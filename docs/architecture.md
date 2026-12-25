@@ -1,0 +1,535 @@
+# Skill Studio, designed again for Blood
+
+This is the design of a new, separate program that does Skill Studio's job. It is not a port.
+[What Skill Studio is](what-skill-studio-is.md) covers the job, the history and the evidence.
+[Blood fit](blood-fit.md) covers what the language can and cannot do today.
+
+## The design in one page
+
+A skill is a folder with a `SKILL.md` file that teaches a coding agent something. You have many of them, in
+folders that several agents read, each by its own rules. The program answers one question and keeps one promise.
+
+- **The question:** in this folder, what does each agent see, and do I use it?
+- **The promise:** what you decided about a skill stays true, also after the next install.
+
+```
+ skill folders, settings ───▶ facts ──▶ view ──────▶ answer, as text or JSON
+ lists the agents wrote down ───┘        │  ▲
+ session logs ──────────────▶ uses ──────┼──┘
+                                         ▼
+ wants file: "pdf: only when I ask" ──▶ plan ──▶ change ──settle──▶ disk
+                                                 (saved first)
+```
+
+Seven decisions carry the design:
+
+1. **Looking is the product.** A look reads the disk fresh, takes under 100 ms and writes nothing. It needs no
+   cache, no background work and no progress state.
+2. **Every question has a place.** An agent sees your global skills plus those of the folder it was started in.
+   So the program looks at one folder, the current one. It never searches for all your projects first.
+3. **The agent's own list is the answer.** Four agents write down the skill list they gave the model. The program
+   shows that list. It never imitates how an agent builds it. It adds what the list cannot say: why a skill is
+   missing, and what a change will do.
+4. **Your wish is stored. The state of the disk is not.** A small text file says what you want. Everything else is
+   read again each time. `apply` makes the disk match the file and can run after every install.
+5. **"Only when I ask" is the main switch.** All six agents have it, and it is a key inside the skill's own
+   folder. No folder moves, and no agent's settings file is touched.
+6. **Nothing is ever deleted.** One function applies a change, undoes it, redoes it and cleans up after a crash.
+7. **One short process per question.** Nothing stays running, so a crash costs one answer.
+
+## Using it
+
+```
+skill-studio                      what each agent sees from this folder, and what needs you
+skill-studio pdf                  one skill: who sees it and why, uses, source, copies, who names it, changes
+skill-studio uses                 how often each skill was used, and which were not
+skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
+skill-studio apply                make the disk match your wants file
+skill-studio away <path>          put one copy aside: a dead link, a second copy
+skill-studio undo                 take back the last command (also: redo, history)
+```
+
+- The text answer is for people and for agents. It stays under 2 KB however many skills there are: counts, and the
+  lines that need you. `--json` prints every row, for programs. `--preview` prints a change without making it.
+- A word or option the program does not know is an error, and nothing runs. It never does more than was asked.
+- Agents use the same commands. All six can run a command and read a skill, so the program ships with one short
+  skill that names the commands. There is no server to connect.
+- Each command is declared once. The help text, the check of its arguments and the shipped skill come from that.
+  A window or a server that comes later starts this program and shows its answer.
+
+## The job is kept
+
+These are the 13 things the evidence calls essential, and where each one went.
+
+| What people need | Here |
+|---|---|
+| One list of every copy, all agents | `skill-studio` |
+| Does anything need me? | The second half of the same answer |
+| Everything about one skill | `skill-studio pdf` |
+| What each agent's skill list shows, and at another limit | The same answer: what was shown, what was cut, and the setting that would show everything |
+| Uses per skill and agent, with "unknown" where history is missing | `skill-studio uses` |
+| Which skills are broken or doubled, and for which agent | In the first answer |
+| Only when I ask | `set pdf ask` |
+| Off for every agent, and on again | `set pdf ask` frees every agent's list. `set pdf off` also hides it from you |
+| Off for one agent | `set pdf off --agent codex`, where the agent has such a setting |
+| Fix a dead link | `away <path>` |
+| Repair a bad header | The answer names the file, the line, the agents that reject it and the corrected line |
+| History, and undo in one step | `history`, `undo` |
+| Something agents can use | `--json` and the skill |
+
+The owner's own words for the job also include installing, updating and keeping your own versions. The first
+version leaves those to the installers. [Room for install and update](#room-for-install-and-update) shows where
+they fit.
+
+## The parts
+
+Each part is one Blood package. The compiler checks the last column: a function that touches the disk must say so
+in its signature.
+
+| Part | What it does | May touch |
+|---|---|---|
+| `disk` | Two services. `Read` lists and reads. `Write` has two functions and no delete | files |
+| `agents` | One row per coding agent: where it looks, how it is told, what it writes down | nothing |
+| `facts` | Folders, settings, install records and the agents' own lists for one place, as flat tables | `Read` |
+| `uses` | Session logs to counts | `Read`, its own index |
+| `view` | What each agent sees, why, and what is wrong | nothing |
+| `wants` | Reads the wants file | `Read` |
+| `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
+| `change` | Saves a change, then settles it | `Read`, `Write` |
+| `app` | Commands, text and JSON | all of the above |
+
+The hard rules live in `view` and `plan`. Both are plain functions from values to values, so they can be tested
+without a disk:
+
+```blood
+pub fn read(folder: str) -> Facts needs { Read }
+pub fn see(facts: Facts, agent: Agent) -> Vec<Row>
+pub fn plan(facts: Facts, skill: str, want: Want) -> Change fails { Refusal }
+pub fn settle(change: Change, side: Side) -> Vec<u64> needs { Read, Write } fails { std.sys.IoError }
+```
+
+## Looking
+
+### What is read
+
+Facts are flat tables that point at each other by index. Nothing is worked out at this stage. What could not be
+read becomes a row, not an error that stops the rest.
+
+| Table | One row is |
+|---|---|
+| Place | A folder some agent looks in, with its real path after links are followed |
+| Entry | One item in a place: a folder, a link or a file |
+| Skill | One real folder with a `SKILL.md`: name, description, header, sizes, the skills its text names |
+| Source | One row of an install record: name, where it came from, version |
+| Switch | One setting about one skill, found in an agent's own settings file |
+| Listed | One line of the newest skill list an agent wrote down for this folder |
+| Unread | Something that could not be read, and why |
+
+An **entry** and a **skill** are different things. On the owner's Mac `~/.claude/skills` is itself a link to
+`~/.agents/skills`, so one folder on disk is one entry that all six agents reach through two places. Places are
+compared by real path. That single rule removes the special cases for linked folders.
+
+A look does not hash files, count tokens or look for other projects. Hashing is needed only to say whether two
+copies with the same name are the same, so only those copies are hashed.
+
+### What each agent sees
+
+For each skill and each agent, `see` puts two things side by side and never mixes them:
+
+```blood
+/// What the rules say about the disk as it is now.
+pub enum Rule {
+    Offered                 // the agent may pick it by itself
+    WhenAsked
+    Off
+    Hidden { by: str }      // another skill with the same name wins
+    Broken { why: str }
+}
+
+/// What the agent gave its model at the start of its last session in this folder, by its own record.
+pub enum Given {
+    Described
+    Shortened { kept: u64 }
+    NameOnly
+    Absent
+}
+```
+
+- **The rule** always names the file or key that caused it. It is per agent: the same header loads in one and fails
+  in another. Today only two defects stop a skill somewhere: no description, or a header that one agent cannot
+  repair.
+- **What was given** comes with the time of that session. Without a session here, or for Cursor and Grok Build, it
+  is "not known", and never "no".
+
+When the two disagree, the answer says which of three things happened: the skill changed after that session, the
+list was full, or our rule is out of date. So a wrong rule shows itself on the user's machine.
+
+**An agent's list holds more than your folders.** Claude Code's newest list on this Mac:
+
+| From | Skills | Characters |
+|---|--:|--:|
+| The shared folder | 91 | 25,621 |
+| Plugins | 72 | 31,295 |
+| Built in | 16 | 6,559 |
+
+A program that reads only skill folders shows half of what the model sees. Here the others get a row from the list
+alone, and the first answer says what fills the list. On this Mac one plugin, `vercel`, takes a quarter of it.
+
+**Why not work out the list ourselves?** Skill Studio does, with about 4,000 lines that copy the private rules of two
+agents. Both changed in December. Claude Code began to shorten descriptions where it had dropped them. Codex
+0.176 stopped giving descriptions at all, unless a setting says otherwise. On this Mac all 70 Codex sessions since
+10 December got bare names. Codex wrote that down each time. The released Skill Studio does not know it.
+
+**What if the limit were higher?** That needs only a sum: the length of all names and descriptions, against the
+list the agent wrote down. Claude Code wrote 266 lists on this Mac in a month. 150 were cut, and 147 of those were
+within 1% of the limit; the other three ran in temporary folders. All 116 whole lists were below it. So the answer
+is one line to paste, for example `"skillListingBudgetFraction": 0.026`. This is the question behind the one
+documented decision ever made from Skill Studio's output.
+
+### How the rules are checked
+
+The rules about agents are a table. Each value names the agent version it was checked with, the date, and how: asked,
+read in the vendor's code or documents, or a guess. "Not known" is a legal value.
+
+A new version of an agent is checked by asking it, not by reading about it. A script makes a throwaway home with a
+handful of test skills, starts the agent there and compares. Four of the six answer without an account, and the
+three that were timed took half a second or less. Codex prints everything it would tell its model in 145 ms
+(`codex debug prompt-input`).
+
+### What needs you
+
+The second half of the answer is a list. Each line names the command that settles it, or says why there is none.
+
+| Line | Shown when |
+|---|---|
+| Broken | An agent does not load it |
+| Not what you wanted | The disk differs from the wants file, for example since the last install |
+| Agents disagree | Only when I ask for one agent, automatic for another, and you did not say so |
+| Doubled | Two different skills have one name, and one hides the other |
+| Did not fit | An agent cut its description or left it out. The line gives the setting that shows everything |
+| Not used | No agent used it since the date the history starts |
+
+"Not used" is never advice to remove. The line says how old the skill is, which other skills name it, and whether
+its description was cut. A skill the model never saw described cannot be blamed for not being picked.
+
+## Counting uses
+
+**One use is one session in which the skill was typed by you, called by the agent, or read as a file.** The
+three kinds are shown apart. A session counts once, however often it reads the file, and a sub-agent belongs to
+its parent's session. Three tools once gave 24, 134 and 29 for one skill because each counted something else.
+
+Reading the file has to count. On this Mac 26 shared skills were read as a file in the last 30 days and never typed or
+called. A typed name counts only if a skill has that name: `/compact` is a command of the agent.
+
+The answer has three possible values:
+
+- a number
+- *none since a date*, which is the date the history starts
+- *unknown*, when a log could not be read or the agent leaves no such trace
+
+It is never "unused", and it always says "on this Mac".
+
+**Reading.** The program searches the raw bytes for the few markers that can mean a use, and decodes only the lines
+that match. A log with the same size and time as in the last run is skipped. One that changed is read again from its
+start, which is fast enough: the prototype reads 1.6 GB in 0.14 seconds once the files are in memory. Logs are looked
+for at any depth, because the sub-agents of a workflow keep theirs two folders deeper. Only `uses` reads the logs. The
+first answer shows the counts of the last run, with their date.
+
+**The index is a record, not a cache.** Claude Code deletes a session after 30 days. The rows stay, so after a
+year the program can say "none in a year". A newer reader reads the logs again and keeps the rows whose log is
+gone. The index is one small file per machine in one folder, and the program adds up every file it finds there. Put
+that folder in a synced place and the counts cover all your Macs. Two runs at once write the same rows, so the
+index needs no lock.
+
+OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-only.
+
+## Changing
+
+### What you want
+
+```toml
+# ~/.agents/wants.toml
+[sources]
+"sergical/pstack-skills" = "ask"
+
+[skills]
+code-review = "ask"
+pdf = { codex = "off" }
+```
+
+| Value | Meaning |
+|---|---|
+| `auto` | The agent may use it by itself |
+| `ask` | Only when I ask. Its description leaves every agent's list |
+| `off` | Not even when I ask |
+
+- A skill is named by its folder. Its own line beats its source's line.
+- A skill without a line is left as its author made it.
+- `set` reaches every global copy, except those inside plugins.
+- If the file is a link, the program edits what it points to. So it can live in a dotfiles repo and reach every Mac.
+- A line for a skill that is not on this Mac is reported and changes nothing.
+- It covers global skills. In a repo, `set` edits that repo's copy and stores no wish, because git remembers it.
+
+`set` writes the line and makes the edits, as one change. `apply` compares every line with the disk and makes the
+edits that are missing. It is repeatable: a second run does nothing. It also carries an author's "only when I
+ask" to agents that cannot read it: Codex ignores the header key, so it gets its own.
+
+Before `ask` or `off`, the answer names the skills whose text sends an agent to this one. That matters: 138 of the
+owner's 180 skills are named by another skill.
+
+### Why the wish and the setting are in two places
+
+An installer replaces the skill's folder on every update, and a setting inside it goes too. That is why the owner
+wrote 143 lines of Ruby that run after each install. Skill Studio keeps the only copy of the choice there, so an
+update either loses it or takes it for an edit of yours ([#1047](https://github.com/sergical/skill-studio/issues/1047)).
+
+Here the choice lives in your file. The key in the skill's folder is only its effect, and `apply` can make it again
+at any time. The key has to be there, because for `ask` there is no other place: only Claude Code also has a
+setting for it, and the other five read the skill's folder.
+
+### How each agent is told
+
+| Agent | `ask`, for every agent that reads the copy | For this agent only | Checked |
+|---|---|---|---|
+| Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only`, `off` | live |
+| Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `[[skills.config]]` in `config.toml`, with the path of the `SKILL.md`: off | live |
+| OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `permission.skill` in `opencode.json`: off for the model, you can still type it | live |
+| pi | the same header | `-<path>` in the `skills` list of `settings.json`: off | off live, `ask` from its documents |
+| Cursor | the same header | none known | its documents |
+| Grok Build | the same header | `[skills].disabled` in `config.toml`: off | its source code |
+
+Live means this Mac shows it. Of the 89 skills set to `ask` here, none is in the newest lists that Claude Code
+2.1.354 and Codex 0.179.0 wrote down, and all 91 automatic ones are.
+
+### Two edits
+
+```blood
+/// What is at a path. An empty folder counts as nothing.
+pub enum Print {
+    Nothing
+    Link { target: str }
+    File { hash: str }
+    Folder { hash: str }
+}
+
+pub enum Edit {
+    /// Set one key in a text file. `None` means the key is not there.
+    SetKey { file: str, at: str, was: Option<str>, now: Option<str> }
+    /// Exchange what is at two paths. `was` and `other` say what each held before the change.
+    Swap { live: str, spare: str, was: Print, other: Print }
+}
+```
+
+| You ask | Edits |
+|---|---|
+| `set pdf ask` | The line in the wants file, the header key, and Codex's key |
+| ... and Codex's file does not exist yet | It is written into the change's folder and swapped in |
+| `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
+| `away ~/.cursor/skills/pdf` | Swap that path with nothing |
+
+A key edit changes one line and leaves every other byte alone. It is undone by setting the key back, so an undo
+also works after the file was replaced by a newer version, and it never drops what an agent wrote into its own
+settings since. A header the program cannot edit safely is refused, with the line to add by hand.
+
+`disk.Write` offers two functions: `swap`, and `keep`, which writes a new file and refuses a name that is taken. A
+key edit is both: keep the new text in the change's folder, with the permission bits of the old file, then swap it with
+the live file, which is the real one behind any link. After each swap the program looks at what came out. If that is not what it had read, another program wrote in between. Then it swaps
+back and says so.
+
+### One function to settle them
+
+`settle(change, side)` puts every edit on the *before* or the *after* side. For each edit it looks at the disk:
+
+- already on the wanted side: skip it
+- on the other side: flip it
+- on neither side: something else changed it, so report it and leave it alone
+
+| Action | Is |
+|---|---|
+| Apply | save the change, then `settle(change, After)` |
+| Undo | `settle(change, Before)` |
+| Redo | `settle(change, After)` |
+| Clean up after a crash | `settle(change, Before)` |
+| Preview | print the change and do not settle it |
+
+A change is a folder, and its name says how far it got:
+
+```
+changes/2026-12-25T073102-k3f.open/     being settled right now, or a crash
+changes/2026-12-25T073102-k3f/          done
+changes/2026-12-25T073102-k3f.undone/   undone, can be redone
+    change.json                         who asked, for what, and the edits
+    0/ 1/ 2/                            what was put aside
+```
+
+Every writing command follows one recipe:
+
+1. Take the lock. There is one, for the whole program. The system frees it if the process dies.
+2. Take back a change that did not finish. It did not happen.
+3. Look, and plan.
+4. Save the change and flush it.
+5. Settle it. Each flip is one system call that swaps two paths, so a file is never half-written or missing.
+6. **Look again, and answer from that.** Ten bugs in Skill Studio had one shape: it reported what it had asked for,
+   not what was on the disk.
+
+More rules:
+
+- One command is one change, however many skills it names. Undo takes back the whole command.
+- Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
+- An unfinished change that cannot be taken back blocks only its own paths. Everything else keeps working.
+- The program has no code that deletes. Change folders are plain folders. Remove them when you like. You lose
+  the undo for those changes and nothing else.
+
+### When the answer is no
+
+| Case | Answer |
+|---|---|
+| The file is generated by chezmoi | The exact line, and the source file it belongs in. One call lists every such file, in 14 ms |
+| A settings file is read-only or has comments the program would lose | The exact line to add by hand |
+| `off` for Cursor | It has no such setting and shares the folder with others. The nearest is `ask`, and `set pdf off` uses that there |
+| A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off |
+| A name that means two different skills | Both paths, and the command with a path |
+| Two disks | The swap needs both paths on one disk. The answer says which folder is on another |
+
+## What is stored
+
+Everything is in `~/.agents/skill-studio/`, beside the skills, because a swap needs both paths on one disk. The
+wants file is one level up, where you will find it.
+
+| Kept | Why it cannot be worked out | If it is lost |
+|---|---|---|
+| The wants file | Only you know what you want | You write it again |
+| The index of uses | Agents delete old logs | Counts start at the oldest log that is left |
+| One folder per change | It holds what was put aside | No undo for that change |
+
+Nothing else. Whether a skill is broken, doubled, hidden or not what you wanted is worked out from the disk each
+time, so it cannot disagree with the disk. The history of changes is for undo and for reading. It is never asked
+what state a skill is in.
+
+## Speed
+
+| Question | Budget | Why it is reachable |
+|---|---|---|
+| What each agent sees, new process | 100 ms | The prototype does it for the global folders of all six agents in 8 ms. A C test over 2,006 folders and 432 skills took 49 to 93 ms |
+| The lists the agents wrote down | in the same 100 ms | The newest session of a folder is found in 0.4 ms for Claude Code and 4 ms for Codex, and the list mostly sits in its first 100 KB |
+| New uses since last time | 100 ms | Listing 782 logs took 17 to 25 ms. Only logs that changed are read |
+| First read of 3.8 GB of logs | 5 s, once | 1.9 to 3.7 s in a C test on 6 threads |
+| `set` for one skill | 150 ms | Two looks, and 6.4 ms for one swap with two full disk flushes |
+
+The budgets are part of the design, because being fast is what removes code. Skill Studio has 14 caches. They
+exist because one look there also finds every project, locks each one, hashes every file and counts tokens, which
+takes 1.3 to 1.8 seconds. This design asks for less, so it needs none.
+
+No budget covers the network, because the program does not use it.
+
+## How we know it works
+
+| Claim | Check |
+|---|---|
+| Each command does its job | One run of the real program for each command, in a temporary home on a real disk |
+| A crash leaves the old state or the new one | Run `settle` on Blood's simulated disk, cutting the power before and after every write |
+| `set` does what it says, `undo` restores every byte, a second `apply` does nothing | For random libraries: set, settle, look again, compare |
+| Uses are counted right | A second program counts the same logs in another way, and the numbers are compared |
+| The rules about agents are true | Every look compares them with the agents' own lists. Each new version is asked |
+| It is better than doing it by hand | Skill Studio's own benchmark (`tools/agent-bench`): agents do a job with and without the program, and what is on the disk afterwards is scored |
+
+There are no tests that two implementations agree, because there is one implementation.
+
+## Working inside Blood's limits
+
+- A failed run-time check ends the process and skips clean-up. So no step relies on clean-up code, and no process
+  lives long.
+- The ownership checker still accepts some unsafe programs. So tables hold indexes instead of borrowed views, a
+  value is never read and changed in one expression, and tests also run with the memory checker on.
+- Blood's network encryption has not been audited, and a skill is text that an agent obeys. So the first version
+  opens no connection at all.
+- Blood's own SQLite packages have lost saved rows, and one changes the databases it opens. So they are not used.
+- All file access goes through the standard file service, which is what makes the simulated disk honest.
+- The language changes weekly. So the program is small, uses the standard library and one package (TOML), and pins
+  its compiler.
+
+## Room for install and update
+
+A line in the wants file can also say where a skill comes from and which version you accepted:
+
+```toml
+[skills]
+pdf = { from = "anthropics/skills", at = "3f2c9e1", want = "ask" }
+my-pdf = { from = "~/src/my-skills/pdf" }
+```
+
+Then `apply` fetches a folder that is missing or has another version, and swaps it in like any other edit.
+Installing is adding a line, updating is moving `at`, removing is deleting the line, and your own version is a
+source that is your own folder. This needs one new part, `fetch`, which starts the system's `git`. It needs no new
+kind of edit, no new record and no new undo. A skill that an installer's record already names stays with that
+installer.
+
+It is not in the first version, because the evidence points elsewhere. The owner's list of sources in git already
+drives an installer. All 53 update checks logged on this Mac ended in an error. In Skill Studio's own benchmark,
+updating showed almost no gain over doing it by hand.
+
+## What is not carried over
+
+**Not needed any more.** The job these did is done another way, and they should not come back.
+
+| Dropped | Why |
+|---|---|
+| Parking, splitting, copies per agent | They exist to turn a skill off by moving folders. The installer puts the folder back. "Off" was redesigned six times in six weeks |
+| Imitating an agent's skill list | It is right for one version of another company's program. The agents write the real list down |
+| Undo data for each kind of change, crash plans, repair passes | The list of edits is the preview, the crash record and the undo |
+| The simulated disk behind dry run | The same list is printed |
+| Event database | The change folders |
+| Scan caches, refresh scheduler, watchers, partial answers | A full look is fast enough |
+| Searching for projects | A question has a place |
+| A second answer format, and one tool per function | One program, one answer per command |
+| Packs as a thing of their own | Skills are grouped by source. `set` accepts a source |
+| A lock for each project | One lock for the program |
+
+**Left out for now.** Each fits this design, and each waits for someone who needs it.
+
+| Left out | Why now | What would bring it back |
+|---|---|---|
+| Install, update, remove, your own versions | See above | Someone without an installer, or the owner replacing theirs |
+| The desktop app | The first version has to be right before it is pretty. Blood cannot yet build a Mac app well | The terminal answer is used every week. Then a small Swift app that starts this program and shows its JSON |
+| The MCP server | No agent on this Mac was connected to it. Agents can run a command | An agent that cannot run commands |
+| Was the skill followed, and does it still help? ([#1017](https://github.com/sergical/skill-studio/issues/1017), [#1018](https://github.com/sergical/skill-studio/issues/1018)) | It needs model calls and is another program | It can start from `uses --json`, one row per session |
+
+**Another job.** Store and search, plugin install, trust prompts, review dates, editing skills, sessions browser.
+
+## What would change this design
+
+- **A look takes over 200 ms in Blood** on this library. Then decision 1 fails and a cache comes back.
+- **An agent stops writing its list down.** Then its column says "not known", and the program asks the agent.
+- **People without an installer start using it.** Then install and update come first.
+- **Someone needs `off` where only `ask` exists.** Then moving folders has to be thought about again.
+- **Blood breaks this code on most releases.** The design does not depend on the language. The same seven decisions
+  fit in Rust, where the crash simulator and the checked "may touch" column would have to be built.
+
+## Order of work
+
+1. **Look**, on the real home, read-only. Compare the rules with the agents' own lists.
+2. **Uses.** Compare the counts with a direct search of the logs.
+3. **`set ask`, `set auto`, `apply` and `undo`**, first on the simulated disk with power cuts, then in a temporary
+   home. This is where the program replaces the owner's Ruby script.
+4. **`away`.**
+5. **`off` and single agents.** These write agents' settings files, which is where Skill Studio had the most trouble.
+
+Then stop and use it for a month before adding anything.
+
+The first version has a budget of 5,000 lines without tests. A part that goes over is a sign that a rule is in the
+wrong place.
+
+## What a prototype has to prove
+
+These are the claims the design would fall with, riskiest first.
+
+1. **The rules agree with the lists Claude Code and Codex wrote down**, for the owner's real skills. A skill the
+   rules call offered is in the list, and no other is. Every difference is explained by name.
+2. **A look at the real home stays under 100 ms**, process start included.
+3. **`set <skill> ask` survives a power cut at every step**, on the simulated disk. It is two key edits and the line in
+   the wants file. After `undo`, every byte is back.
+4. **`apply` puts a lost setting back** after the skill's folder was replaced by a fresh copy, and a second run
+   changes nothing.
+5. **Uses counted as sessions match a direct search** of the logs for a few skills.
+
+Turning a skill off by moving its folder is not one of them. The design does not do that.
