@@ -231,7 +231,7 @@ It is never "unused", and it always says "on this Mac".
 
 **Reading.** The program searches the raw bytes for the few markers that can mean a use, and decodes only the lines
 that match. A log with the same size and time as in the last run is skipped. One that changed is read again from its
-start, which is fast enough: the prototype reads 1.6 GB in 0.14 seconds once the files are in memory. Logs are looked
+start, which is fast enough: the prototype reads 1.9 GB in 0.15 seconds once the files are in memory. Logs are looked
 for at any depth, because the sub-agents of a workflow keep theirs two folders deeper. Only `uses` reads the logs. The
 first answer shows the counts of the last run, with their date.
 
@@ -332,9 +332,9 @@ also works after the file was replaced by a newer version, and it never drops wh
 settings since. A header the program cannot edit safely is refused, with the line to add by hand.
 
 `disk.Write` offers two functions: `swap`, and `keep`, which writes a new file and refuses a name that is taken. A
-key edit is both: keep the new text in the change's folder, with the permission bits of the old file, then swap it with
-the live file, which is the real one behind any link. After each swap the program looks at what came out. If that is not what it had read, another program wrote in between. Then it swaps
-back and says so.
+key edit uses both. It keeps the new text in the change's folder, with the permission bits of the old file. Then it
+swaps that with the live file, which is the real one behind any link. After each swap the program looks at what came
+out. If that is not what it had read, another program wrote in between, so it swaps back and says so.
 
 ### One function to settle them
 
@@ -367,7 +367,7 @@ Every writing command follows one recipe:
 1. Take the lock. There is one, for the whole program. The system frees it if the process dies.
 2. Take back a change that did not finish. It did not happen.
 3. Look, and plan.
-4. Save the change and flush it.
+4. Save the change. Flush it, and the folder it is in.
 5. Settle it. Each flip is one system call that swaps two paths, so a file is never half-written or missing.
 6. **Look again, and answer from that.** Ten bugs in Skill Studio had one shape: it reported what it had asked for,
    not what was on the disk.
@@ -443,8 +443,10 @@ There are no tests that two implementations agree, because there is one implemen
   value is never read and changed in one expression, and tests also run with the memory checker on.
 - Blood's network encryption has not been audited, and a skill is text that an agent obeys. So the first version
   opens no connection at all.
-- Blood's own SQLite packages have lost saved rows, and one changes the databases it opens. So they are not used.
-- All file access goes through the standard file service, which is what makes the simulated disk honest.
+- With Blood's own SQLite packages, reading another program's database can lose a row that program saved. So they are
+  not used.
+- All file access goes through the standard file service, which is what makes the simulated disk honest. It counts a
+  new folder as saved at once, so the flush of the folder above is checked by reading the code.
 - The language changes weekly. So the program is small, uses the standard library and one package (TOML), and pins
   its compiler.
 

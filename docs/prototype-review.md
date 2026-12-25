@@ -9,7 +9,7 @@ program as built on 25 December at 03:02.
 
 **It is the rethink, not a port. It is also only the first half of it.**
 
-- Nothing of Skill Studio's modules, commands or file layout came back. It has eight small parts, about 1,100 lines
+- Nothing of Skill Studio's modules, commands or file layout came back. It has eight small parts, about 1,150 lines
   without tests. One plain function decides what each agent sees and names the reason. One function applies, undoes,
   redoes and cleans up after a crash.
 - It proves the two claims that worried me most: a look is fast, and a change survives a power cut.
@@ -24,7 +24,7 @@ program as built on 25 December at 03:02.
 | 2. A look at the real home takes under 100 ms | **Yes** | 8 ms, the middle of 11 runs, with starting the program. The first run took 79 ms |
 | 3. `set <skill> ask` survives a power cut | Half | The method is proven for moving folders: after each of 1,248 simulated crashes the skill was wholly on or wholly off. `set ask` is not built, because there is no edit yet that sets a key |
 | 4. `apply` puts a lost setting back | Not built | |
-| 5. Uses match a direct search | **Yes** for what it counts | All 41 numbers equal my own count of the same logs, made by a separate script. See below for what it leaves out |
+| 5. Uses match a direct search | **Yes** for what it counts | All 36 numbers equal my own count of the same 523 logs, made by a separate script. It takes 149 ms for 1,890 MB. Skills read as a file are not counted, and the answer says so |
 
 ## Where the old product comes back
 
@@ -33,8 +33,6 @@ program as built on 25 December at 03:02.
 2. **The answer is worked out, not looked up.** The prototype sums 25,214 characters of names and descriptions for
    Claude Code. The list Claude Code really gave its model has 63,474, and half of that comes from plugins. This is
    Skill Studio's most expensive habit, in a small form.
-3. **Sub-agents count as sessions of their own**, "like Skill Studio does". The design counts one session once:
-   `emil-ui-review` was used in 23 sessions, not 30.
 
 ## What to keep as it is
 
@@ -51,12 +49,8 @@ program as built on 25 December at 03:02.
    and shows by itself when a rule is out of date.
 2. **Look at the current folder**, not only at the home folder.
 3. **Add the edit that sets a key, then `set ask`, the wants file and `apply`.** Take out parking.
-4. **Count all uses.** Three things are missing:
-   - Skills read as a file. `testing` was typed or called in 29 sessions, and read as a file in 39 more. 26 shared
-     skills that it lists as "not used" were read this way.
-   - 178 of 522 logs. They belong to agents started by a workflow and lie two folders deeper. The answer does not say
-     that it left them out.
-   - A check that a typed name is a skill. `/usage`, `/compact` and `/context` are listed as if they were.
+4. **Count a skill that was read as a file.** `testing` was typed or called in 29 sessions, and read as a file in 39
+   more. 26 shared skills that nobody typed or called were read this way.
 5. **Bring the table of agents up to date.** It uses facts of 1 October. Since then: OpenCode names a skill by its
    folder and accepts one without a name, pi has a setting that turns a skill off, and Codex keeps both skills when two
    have one name.
