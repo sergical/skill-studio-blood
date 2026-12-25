@@ -10,7 +10,7 @@ usage:
   skill-studio set NAME ask   set a skill to only-when-asked in its SKILL.md (no folder move)
   skill-studio set NAME auto  let a skill trigger on its own again
   skill-studio apply          re-apply desired settings after an installer overwrites them
-  skill-studio set NAME off   turn a skill off for every agent (legacy park)
+  skill-studio set NAME off   turn a skill off without moving its folder or links
   skill-studio undo           take back the last change
   skill-studio redo           make the last undone change again
 """
@@ -20,7 +20,10 @@ const CHANGES: str = ".agents/skill-studio-blood/changes"
 const DESIRED: str = ".agents/skill-studio-blood/desired.json"
 
 @derive(Eq, Show, std.Json)
-struct Desired { ask: Vec<str> }
+struct Desired { ask: Vec<str>, off: Vec<str> }
+
+@derive(Eq, Show, std.Json)
+struct DesiredAsk { ask: Vec<str> }
 
 @derive(std.Json)
 struct Answer { agents: Vec<agents.Agent>, facts: facts.Facts, view: view.View }
@@ -172,8 +175,105 @@ fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
 fn load_desired(home: str) -> Desired needs { disk.Read } {
     let path = std.path.join(home, DESIRED)
     let data = std.bytes.Bytes.new()
-    try { disk.Read.read_into(path, mut data)? } catch { std.sys.IoError { .. } => return Desired { ask: [] } }
-    std.json.decode_bytes<Desired>(data) catch { _ => Desired { ask: [] } }
+    try { disk.Read.read_into(path, mut data)? } catch { std.sys.IoError { .. } => return Desired { ask: [], off: [] } }
+    try { return std.json.decode_bytes<Desired>(data)? } catch { std.json.Bad { .. } => {} }
+    try {
+        let old = std.json.decode_bytes<DesiredAsk>(data)?
+        return Desired { ask: old.ask, off: [] }
+    } catch { std.json.Bad { .. } => {} }
+    Desired { ask: [], off: [] }
+}
+
+
+fn without(items: Vec<str>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in items {
+        if item != name { out.push(item.clone()) }
+    }
+    out
+}
+
+fn with_name(items: Vec<str>, name: str) -> Vec<str> {
+    let out = without(items, name)
+    out.push(name.clone())
+    out
+}
+
+/// Put "name": "off" into Claude Code's skillOverrides, or remove that skill when off is false.
+fn claude_override(content: str, name: str, off: bool) -> Option<str> {
+    let marker = "\"skillOverrides\""
+    let spaced = "\"${name}\": \"off\""
+    let tight = "\"${name}\":\"off\""
+    if !off {
+        let patterns = [
+            ", \"${name}\": \"off\"",
+            ",\"${name}\":\"off\"",
+            "\"${name}\": \"off\", ",
+            "\"${name}\":\"off\",",
+            spaced,
+            tight,
+        ]
+        let out = content.clone()
+        let changed = false
+        for p in patterns {
+            if out.contains(p) {
+                out = std.text.replace(out, p, "")
+                changed = true
+                break
+            }
+        }
+        if !changed { return .None }
+        return .Some(out)
+    }
+    if content.trim().is_empty() {
+        return .Some("{\n  \"skillOverrides\": {\n    \"${name}\": \"off\"\n  }\n}\n")
+    }
+    if content.contains(spaced) || content.contains(tight) { return .None }
+    let at = try { content.find(marker)? } catch { _ => content.len() }
+    if at < content.len() {
+        let rest = content[at + marker.len()..content.len()]
+        let brace = try { rest.find("{")? } catch { _ => return .None }
+        let insert_at = at + marker.len() + brace + 1
+        let before = content[0..insert_at]
+        let after = content[insert_at..content.len()]
+        let comma = if after.trim().starts_with("}") { "" } else { "," }
+        return .Some("${before}\n    \"${name}\": \"off\"${comma}${after}")
+    }
+    let brace = try { content.rfind("}")? } catch { _ => return .None }
+    let before = content[0..brace].trim_end()
+    let comma = if before.ends_with("{") { "" } else { "," }
+    .Some("${before}${comma}\n  \"skillOverrides\": { \"${name}\": \"off\" }\n}\n")
+}
+
+fn set_off(home: str, root: str, name: str) -> (u8, str)
+    needs { std.sys.Fs, disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
+    let f = facts.read(home, agents.all())
+    let targets = plan.ask_targets(f, name)
+    if targets.is_empty() { return (1, "no skill is called ${name}\n") }
+    let staged: Vec<change.Staged> = []
+    for p in targets {
+        let .Some(raw) = read_text_opt(p) else { continue }
+        if plan.with_ask(raw, true) is .Some(updated) {
+            staged.push(change.Staged { live: p.clone(), spare: "${staged.len()}", content: updated })
+        }
+    }
+    let settings = std.path.join(home, ".claude/settings.json")
+    let raw_settings = read_text_opt(settings) ?? ""
+    if claude_override(raw_settings, name, true) is .Some(updated) {
+        staged.push(change.Staged { live: settings, spare: "settings.json", content: updated })
+    }
+    let d = load_desired(home)
+    let next = Desired { ask: without(d.ask, name), off: with_name(d.off, name) }
+    if next != d {
+        staged.push(change.Staged {
+            live: std.path.join(home, DESIRED),
+            spare: "desired.json",
+            content: std.json.encode(next),
+        })
+    }
+    if staged.is_empty() { return (0, "${name} is already off\n") }
+    let done = change.apply_staged(root, new_id(), "set ${name} off", staged)?
+    report(done, "${name} is off (Claude Code skillOverrides off, and only when asked in SKILL.md). No folder or link moved. Take it back with: skill-studio undo")
 }
 
 fn set_ask(home: str, root: str, name: str, ask: bool) -> (u8, str)
@@ -191,18 +291,23 @@ fn set_ask(home: str, root: str, name: str, ask: bool) -> (u8, str)
     }
     let desired_path = std.path.join(home, DESIRED)
     let d = load_desired(home)
-    let next_ask: Vec<str> = []
-    for item in d.ask {
-        if item != name { next_ask.push(item.clone()) }
-    }
-    if ask { next_ask.push(name.clone()) }
-    let desired_changed = next_ask != d.ask
-    if desired_changed {
+    let next_ask = if ask { with_name(d.ask, name) } else { without(d.ask, name) }
+    let next_off = if ask { d.off.clone() } else { without(d.off, name) }
+    let next = Desired { ask: next_ask, off: next_off }
+    if next != d {
         staged.push(change.Staged {
             live: desired_path,
             spare: "desired.json",
-            content: std.json.encode(Desired { ask: next_ask }),
+            content: std.json.encode(next),
         })
+    }
+    if !ask {
+        let settings = std.path.join(home, ".claude/settings.json")
+        if read_text_opt(settings) is .Some(raw_settings) {
+            if claude_override(raw_settings, name, false) is .Some(updated) {
+                staged.push(change.Staged { live: settings, spare: "settings.json", content: updated })
+            }
+        }
     }
     if staged.is_empty() {
         let state = if ask { "only when asked" } else { "on its own" }
@@ -222,7 +327,7 @@ fn set_ask(home: str, root: str, name: str, ask: bool) -> (u8, str)
 fn apply_desired(home: str, root: str) -> (u8, str)
     needs { std.sys.Fs, disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
     let d = load_desired(home)
-    if d.ask.is_empty() { return (0, "Nothing in desired settings to apply.
+    if d.ask.is_empty() && d.off.is_empty() { return (0, "Nothing in desired settings to apply.
 ") }
     let f = facts.read(home, agents.all())
     let staged: Vec<change.Staged> = []
@@ -232,6 +337,19 @@ fn apply_desired(home: str, root: str) -> (u8, str)
             if plan.with_ask(raw, true) is .Some(updated) {
                 staged.push(change.Staged { live: p.clone(), spare: "${staged.len()}", content: updated })
             }
+        }
+    }
+    for name in d.off {
+        for p in plan.ask_targets(f, name) {
+            let .Some(raw) = read_text_opt(p) else { continue }
+            if plan.with_ask(raw, true) is .Some(updated) {
+                staged.push(change.Staged { live: p.clone(), spare: "${staged.len()}", content: updated })
+            }
+        }
+        let settings = std.path.join(home, ".claude/settings.json")
+        let raw_settings = read_text_opt(settings) ?? ""
+        if claude_override(raw_settings, name, true) is .Some(updated) {
+            staged.push(change.Staged { live: settings, spare: "settings-off.json", content: updated })
         }
     }
     if staged.is_empty() { return (0, "Everything already matches desired settings.
@@ -259,15 +377,8 @@ fn write(home: str, args: Vec<str>) -> (u8, str) needs { std.sys.Fs, disk.Read, 
     let name = args[1]
     if args[2] == "ask" { return set_ask(home, root, name, true)? }
     if args[2] == "auto" { return set_ask(home, root, name, false)? }
-    match plan.off(facts.read(home, agents.all()), home, name) {
-        .No { why } => (1, "${why}\n"),
-        .Moves { moves } => {
-            let edits: Vec<change.Edit> = []
-            for m in moves { edits.push(change.swap_of(m.live, m.spare)) }
-            let done = change.apply(root, new_id(), change.Change { asked: "set ${name} off", edits })?
-            report(done, "${name} is off for every agent. Take it back with: skill-studio undo")
-        }
-    }
+    if args[2] == "off" { return set_off(home, root, name)? }
+    (2, USAGE)
 }
 
 fn run(home: str, args: Vec<str>) -> (u8, str)
