@@ -105,8 +105,8 @@ want to park them? does codex not invoke them?"
 
 **7. Imitating the agents.** About 4,000 lines copy the private rules by which Claude Code and Codex build their skill
 lists. Both changed in December. Since version 0.176 Codex gives its model
-[no descriptions at all](https://github.com/openai/codex/issues/67374) unless a setting says otherwise. All 70 Codex
-sessions on this Mac since 10 December show it. Skill Studio 0.5.5 does not know.
+[no descriptions at all](https://github.com/openai/codex/issues/67374) unless a setting says otherwise. That version came
+to this Mac on 10 December, and all 70 Codex sessions since then show it. Skill Studio 0.5.5 does not know.
 
 Two habits made all of these worse: a new guard for each rare case, and new things placed beside old ones that stayed.
 The owner named the first one on 10 November, in the thread

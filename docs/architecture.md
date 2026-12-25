@@ -177,8 +177,10 @@ alone, and the first answer says what fills the list. On this Mac one plugin, `v
 
 **Why not work out the list ourselves?** Skill Studio does, with about 4,000 lines that copy the private rules of two
 agents. Both changed in December. Claude Code began to shorten descriptions where it had dropped them. Codex
-0.176 stopped giving descriptions at all, unless a setting says otherwise. On this Mac all 70 Codex sessions since
-10 December got bare names. Codex wrote that down each time. The released Skill Studio does not know it.
+0.176 stopped giving descriptions at all, unless a setting says otherwise. The owner had just raised Codex's limit so
+that whole descriptions fit ([dotfiles #42](https://github.com/sergical/dotfiles/pull/42)). Ten minutes later the
+first session with bare names started, and all 70 sessions since then got nothing else. Codex wrote that down each
+time. The released Skill Studio does not know it.
 
 **What if the limit were higher?** That needs only a sum: the length of all names and descriptions, against the
 list the agent wrote down. Claude Code wrote 266 lists on this Mac in a month. 150 were cut, and 147 of those were
@@ -216,12 +218,18 @@ its description was cut. A skill the model never saw described cannot be blamed 
 
 **One use is one session in which the skill was typed by you, called by the agent, or read as a file.** The
 three kinds are shown apart. A session counts once, however often it reads the file, and a sub-agent belongs to
-its parent's session. A session that was continued from another one copies its lines. A copied call keeps its id, so it
-counts once, for the first session. Three tools once gave 24, 134 and 29 for one skill because each counted something
-else.
+its parent's session. A session continued from another one starts with a copy of its lines. Claude Code marks those
+lines (`forkedFrom`), and they are skipped. Three tools once gave 24, 134 and 29 for one skill because each counted
+something else.
 
-Reading the file has to count. On this Mac 26 shared skills were read as a file in the last 30 days and never typed or
-called. A typed name counts only if a skill has that name: `/compact` is a command of the agent.
+- **Typed** counts only if a skill has that name: `/compact` is a command of the agent.
+- **Read as a file** means that the agent opened the `SKILL.md` it can see from that folder, or printed it with a
+  command such as `cat` or `sed -n`. A command that only names the file, such as `ls` or `git diff`, is not a use.
+  Neither is reading a copy in a source repo.
+
+Reading has to count: on this Mac `pstack-harness` was never typed or called in the last 30 days, and it was read in 20
+sessions. The rule has to be exact, too. It finds 12 such shared skills. Counting every command that names the file
+finds 26.
 
 The answer has three possible values:
 
@@ -369,14 +377,19 @@ Every writing command follows one recipe:
 1. Take the lock. There is one, for the whole program. The system frees it if the process dies.
 2. Take back a change that did not finish. It did not happen.
 3. Look, and plan.
-4. Save the change. Flush it, and the folder it is in.
-5. Settle it. Each flip is one system call that swaps two paths, so a file is never half-written or missing.
+4. Save the change, with the hash of each folder that will move, which a look does not take. Flush it, and the folder
+   it is in.
+5. Settle it. Each flip is one system call: an exchange of two paths, or a rename when one side is empty. So a file is
+   never half-written or missing.
 6. **Look again, and answer from that.** Ten bugs in Skill Studio had one shape: it reported what it had asked for,
    not what was on the disk.
 
 More rules:
 
 - One command is one change, however many skills it names. Undo takes back the whole command.
+- `undo` takes back the newest change in effect. `redo` makes the oldest undone change again that is newer than all
+  changes in effect. So undo, undo, redo, redo ends where it began, and after a new command there is nothing to redo.
+- Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
 - An unfinished change that cannot be taken back blocks only its own paths. Everything else keeps working.
 - The program has no code that deletes. Change folders are plain folders. Remove them when you like. You lose
@@ -416,7 +429,8 @@ what state a skill is in.
 | The lists the agents wrote down | in the same 100 ms | The newest session of a folder is found in 0.4 ms for Claude Code and 4 ms for Codex, and the list mostly sits in its first 100 KB |
 | New uses since last time | 100 ms | Listing 782 logs took 17 to 25 ms. Only logs that changed are read |
 | First read of 3.8 GB of logs | 5 s, once | 1.9 to 3.7 s in a C test on 6 threads |
-| `set` for one skill | 150 ms | Two looks, and 6.4 ms for one swap with two full disk flushes |
+| `set` for one skill | 150 ms | Two looks of 8 ms, and about 20 disk flushes of 2 to 4 ms each. The prototype turns a skill off by moving one folder in 19 ms |
+| `set` for a source with 50 skills | 1 s | Not measured. About 100 key edits and 200 flushes, if each folder is flushed once |
 
 The budgets are part of the design, because being fast is what removes code. Skill Studio has 14 caches. They
 exist because one look there also finds every project, locks each one, hashes every file and counts tokens, which
@@ -448,7 +462,8 @@ There are no tests that two implementations agree, because there is one implemen
 - With Blood's own SQLite packages, reading another program's database can lose a row that program saved. So they are
   not used.
 - All file access goes through the standard file service, which is what makes the simulated disk honest. It counts a
-  new folder as saved at once, so the flush of the folder above is checked by reading the code.
+  new folder as saved at once, so no test notices when the flush of the folder above is missing. That flush is checked
+  by reading the code.
 - The language changes weekly. So the program is small, uses the standard library and one package (TOML), and pins
   its compiler.
 
