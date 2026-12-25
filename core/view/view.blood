@@ -1,0 +1,102 @@
+/// Works out who sees what. The terminal, an agent and a window all show this answer and work nothing out again.
+namespace view
+
+@derive(Eq, Show, std.Json)
+pub enum Sees {
+    /// The agent offers the skill on its own.
+    Auto
+    /// Only when the person asks for it. `by` names the setting that says so.
+    Asked { by: str }
+    Off { by: str }
+    /// Another skill with the same name comes first for this agent. `by` is that skill's folder.
+    Hidden { by: str }
+    Broken { why: str }
+}
+
+/// What one agent makes of one entry, under the name that agent calls it.
+@derive(Eq, Show, std.Json)
+pub struct Row { agent: u64, entry: u64, name: str, sees: Sees }
+
+/// One name that more than one folder answers to. `same` is true when every copy has the same content.
+@derive(Eq, Show, std.Json)
+pub struct Copies { name: str, folders: Vec<str>, same: bool }
+
+@derive(Eq, Show, std.Json)
+pub struct View {
+    rows: Vec<Row>
+    duplicated: Vec<Copies>
+    /// For each agent, the bytes of names and descriptions it loads before any skill is used.
+    cost: Vec<u64>
+}
+
+fn broken(s: facts.Skill, a: agents.Agent) -> Option<str> {
+    if a.needs_valid_header && s.header is .NotYaml { return .Some("its header is not valid YAML") }
+    if a.needs_name && s.name.is_empty() { return .Some("its header has no name") }
+    if a.needs_description && s.description.is_empty() { return .Some("its header has no description") }
+    .None
+}
+
+fn sees(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, first: Map<str, str>) -> Sees {
+    if broken(s, a) is .Some(why) { return .Broken { why } }
+    if first.lookup_str(name) is .Some(by) { return .Hidden { by } }
+    for w in f.switches {
+        if w.agent != agent || w.skill != name { continue }
+        if w.value == "off" { return .Off { by: "skillOverrides in ${a.switch_file}" } }
+        if w.value == "user-invocable-only" { return .Asked { by: "skillOverrides in ${a.switch_file}" } }
+    }
+    if a.asks_by_sidecar {
+        if s.sidecar_ask_only { return .Asked { by: "allow_implicit_invocation in its agents/openai.yaml" } }
+    } else if s.ask_only {
+        return .Asked { by: "disable-model-invocation in its SKILL.md" }
+    }
+    .Auto
+}
+
+pub fn work_out(f: facts.Facts, who: Vec<agents.Agent>) -> View {
+    let out = View { rows: [], duplicated: [], cost: [] }
+    for agent in 0..who.len() {
+        let a = who[agent]
+        let first: Map<str, str> = Map.new()
+        let met: Vec<u64> = []
+        let cost: u64 = 0
+        for place in f.reads[agent] {
+            for entry in 0..f.entries.len() {
+                let e = f.entries[entry]
+                if e.place != place { continue }
+                if e.kind is .DeadLink {
+                    out.rows.push(Row { agent, entry, name: e.name.clone(), sees: .Broken { why: "it is a link to nothing" } })
+                    continue
+                }
+                let .Some(skill) = e.skill else { continue }
+                if met.contains(skill) { continue }
+                met.push(skill)
+                let s = f.skills[skill]
+                let name = if a.names_by_folder || s.name.is_empty() { e.name.clone() } else { s.name.clone() }
+                let how = sees(f, agent, a, s, name, first)
+                if !(how is .Broken { .. }) && !(how is .Hidden { .. }) { first.insert(name.clone(), s.folder.clone()) }
+                if how is .Auto { cost += name.len() + s.description.len() }
+                out.rows.push(Row { agent, entry, name, sees: how })
+            }
+        }
+        out.cost.push(cost)
+    }
+    let names: Map<str, u64> = Map.new()
+    let hashes: Vec<str> = []
+    for s in f.skills {
+        if s.parked { continue }
+        let name = facts.name_of(s)
+        match names.lookup_str(name) {
+            .Some(i) => {
+                out.duplicated[i].folders.push(s.folder.clone())
+                if s.hash != hashes[i] { out.duplicated[i].same = false }
+            }
+            .None => {
+                names.insert(name.clone(), out.duplicated.len())
+                out.duplicated.push(Copies { name, folders: [s.folder.clone()], same: true })
+                hashes.push(s.hash.clone())
+            }
+        }
+    }
+    out.duplicated.retain { c => c.folders.len() > 1 }
+    out
+}

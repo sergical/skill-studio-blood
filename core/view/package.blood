@@ -1,0 +1,8 @@
+Package {
+    name: "view"
+    caps: [.Fs]
+    deps: [
+        Dep { name: "facts", caps: [.Fs] }
+        Dep { name: "agents" }
+    ]
+}

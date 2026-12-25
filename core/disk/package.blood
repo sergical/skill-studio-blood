@@ -1,0 +1,5 @@
+Package {
+    name: "disk"
+    caps: [.Fs]
+    test_caps: [.Fs]
+}

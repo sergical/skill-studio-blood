@@ -1,0 +1,169 @@
+/// Counts how often each skill was used, from the session logs an agent keeps. Only Claude Code's logs are
+/// read so far. The raw bytes are searched for the two markers that can mean "a skill was typed or called",
+/// and only the lines that hold one are decoded. Reading a skill as a file is not counted yet.
+namespace uses
+
+/// One recorded use: the skill's name as the agent wrote it, the session, the time in nanoseconds, and
+/// whether the person typed it or the agent called it.
+struct Hit { skill: str, session: str, at: i64, typed: bool }
+
+/// What one log gave: its uses, and how many marked lines could not be decoded.
+struct Scanned { hits: Vec<Hit>, undecoded: u64, read: bool }
+
+@derive(Eq, Show, std.Json)
+pub struct Count { skill: str, sessions: u64, last: str }
+
+@derive(Eq, Show, std.Json)
+pub struct Uses {
+    /// Uses before this time are not counted.
+    since: str
+    /// For each skill name, the number of sessions that used it.
+    counts: Vec<Count>
+    files: u64
+    bytes: u64
+    /// Logs that could not be read. If there are any, a skill with no count may still have been used.
+    unread: Vec<str>
+    /// Lines that held a marker and could not be decoded. The same caution applies.
+    undecoded: u64
+}
+
+struct Log { path: str, len: u64 }
+
+/// Every `.jsonl` file under `dir` that changed since `since`, however deep. The helper agents of a
+/// workflow keep their logs four folders below their session's. A link to a folder is not followed.
+fn logs_in(dir: str, since: i64, mut out: Vec<Log>) needs { disk.Read } {
+    for e in disk.Read.list(dir) ?? [] {
+        let path = std.path.join(dir, e.name)
+        if e.kind is .Dir {
+            logs_in(path, since, mut out)
+        } else if e.kind is .File && e.name.ends_with(".jsonl") {
+            let st = disk.Read.stat(path) catch {
+                _ => {
+                    out.push(Log { path, len: 0 })
+                    continue
+                }
+            }
+            if st.modified.ns >= since { out.push(Log { path, len: st.len }) }
+        }
+    }
+}
+
+fn text(v: std.json.Value, key: str) -> str {
+    match v.get_view(key) {
+        .Some(found) => found.as_str() ?? "",
+        .None => "",
+    }
+}
+
+/// The name in `<command-name>/name</command-name>`, when `typed` is a command the person typed.
+fn typed_command(typed: str) -> Option<str> {
+    let start = typed.trim_start()
+    if !start.starts_with("<command-message>") && !start.starts_with("<command-name>") { return .None }
+    let d: [u8] = typed
+    let open = "<command-name>"
+    let from = std.bytes.find(d, 0, d.len(), open)
+    if from == d.len() { return .None }
+    let to = std.bytes.find(d, from, d.len(), "</command-name>")
+    if to == d.len() { return .None }
+    let name = (std.text.from_utf8_slice(d[from + open.len()..to]) ?? "").trim()
+    let bare = std.text.strip_prefix(name, "/") ?? name
+    if bare.is_empty() { .None } else { .Some(bare) }
+}
+
+/// Adds the uses on one log line to `out`, and answers false when the line could not be decoded. Claude
+/// Code writes one JSON record per line: the model calling its `Skill` tool, or the person typing `/name`.
+fn hits_on(line: [u8], mut out: Vec<Hit>) -> bool {
+    let rec = std.json.decode_value_bytes(line, 64) catch { _ => return false }
+    // A session continued from another starts with a copy of the other's lines, each marked `forkedFrom`.
+    // That use belongs to the session it was copied from.
+    if rec.get_view("forkedFrom") is .Some(_) { return true }
+    let kind = text(rec, "type")
+    if kind != "assistant" && kind != "user" { return true }
+    let .Some(message) = rec.get_view("message") else { return true }
+    let .Some(content) = message.get_view("content") else { return true }
+    let at = try { std.time.parse_rfc3339(text(rec, "timestamp"))?.ns } catch { _ => return false }
+    let session = text(rec, "sessionId")
+    if kind == "assistant" {
+        if content is .List { items } {
+            for i in 0..items.len() {
+                if text(items[i], "type") != "tool_use" || text(items[i], "name") != "Skill" { continue }
+                let .Some(input) = items[i].get_view("input") else { continue }
+                let skill = text(input, "skill")
+                if !skill.is_empty() { out.push(Hit { skill, session: session.clone(), at, typed: false }) }
+            }
+        }
+    } else if kind == "user" && !(rec.get_view("isMeta") is .Some(.Bool { value: true })) {
+        if content.as_str() is .Some(typed) && typed_command(typed) is .Some(skill) {
+            out.push(Hit { skill, session, at, typed: true })
+        }
+    }
+    true
+}
+
+fn scan(path: str) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
+    let out = Scanned { hits: [], undecoded: 0, read: true }
+    let map = disk.Read.map(path)?
+    let d = map.view_of()
+    for marker in ["\"Skill\"", "<command-name>"] {
+        let at = 0
+        while at < d.len() {
+            let found = std.bytes.find(d, at, d.len(), marker)
+            if found == d.len() { break }
+            let start = match std.bytes.rfind_byte(d[0..found], '\n') {
+                .Some(n) => n + 1,
+                .None => 0,
+            }
+            at = std.bytes.find_byte(d, found, d.len(), '\n')
+            if !hits_on(d[start..at], mut out.hits) { out.undecoded += 1 }
+        }
+    }
+    std.ReadMap.close(move map) catch { _ => {} }
+    out
+}
+
+/// Whether `name` is one of the skills in `known`, by itself or as `plugin:name`.
+fn is_skill(known: Vec<str>, name: str) -> bool {
+    known.any { k => k == name || name.ends_with(":${k}") }
+}
+
+/// Uses of every skill since `since`, from the logs under `home`. One use is one session in which the skill
+/// was typed or called. A helper agent's log carries its parent's session id, so it counts with its parent.
+/// A typed name counts only when it is in `known`: `/compact` is a command of the agent, not a skill.
+pub fn read(home: str, since: std.time.Timestamp, known: Vec<str>) -> Uses needs { disk.Read, std.tasks.Tasks } {
+    let logs: Vec<Log> = []
+    logs_in(std.path.join(home, ".claude/projects"), since.ns, mut logs)
+    let scanned = std.tasks.par_map(logs) { log =>
+        try { scan(log.path)? } catch { _ => Scanned { hits: [], undecoded: 0, read: false } }
+    }
+    let out = Uses {
+        since: std.time.format_rfc3339(since), counts: [], files: logs.len(), bytes: 0, unread: [], undecoded: 0,
+    }
+    let latest: Vec<i64> = []
+    let counted: Map<str, u64> = Map.new()
+    let at: Map<str, u64> = Map.new()
+    for i in 0..logs.len() {
+        out.bytes += logs[i].len
+        if !scanned[i].read { out.unread.push(logs[i].path.clone()) }
+        out.undecoded += scanned[i].undecoded
+        for hit in scanned[i].hits {
+            if hit.at < since.ns { continue }
+            if hit.typed && !is_skill(known, hit.skill) { continue }
+            let row = at.lookup_str(hit.skill) ?? out.counts.len()
+            if row == out.counts.len() {
+                at.insert(hit.skill.clone(), row)
+                out.counts.push(Count { skill: hit.skill.clone(), sessions: 0, last: "" })
+                latest.push(0)
+            }
+            if hit.at > latest[row] { latest[row] = hit.at }
+            let once = "${hit.session}\t${hit.skill}"
+            if counted.contains_str(once) { continue }
+            counted.insert(once, 1)
+            out.counts[row].sessions += 1
+        }
+    }
+    for row in 0..out.counts.len() {
+        out.counts[row].last = std.time.format_rfc3339(std.time.Timestamp { ns: latest[row] })
+    }
+    out.counts.sort_by { a, b => b.sessions.cmp(a.sessions) }
+    out
+}

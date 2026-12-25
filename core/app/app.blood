@@ -1,0 +1,210 @@
+/// The terminal commands. Each run answers one question and exits.
+namespace app
+
+const USAGE: str = """
+usage:
+  skill-studio [--json]       who sees what, and what is broken, duplicated or parked
+  skill-studio show NAME      one skill: what each agent makes of it, and why
+  skill-studio uses           how many Claude Code sessions typed or called each skill in the last 30 days
+  skill-studio hashes         the hash git gives each skill folder
+  skill-studio set NAME off   turn a skill off for every agent
+  skill-studio undo           take back the last change
+  skill-studio redo           make the last undone change again
+"""
+
+/// Where this program keeps its changes, relative to the home folder.
+const CHANGES: str = ".agents/skill-studio-blood/changes"
+
+@derive(std.Json)
+struct Answer { agents: Vec<agents.Agent>, facts: facts.Facts, view: view.View }
+
+fn look(home: str) -> Answer needs { disk.Read } {
+    let who = agents.all()
+    let found = facts.read(home, who)
+    let worked = view.work_out(found, who)
+    Answer { agents: who, facts: found, view: worked }
+}
+
+fn short(home: str, path: str) -> str {
+    try { "~${std.text.strip_prefix(path, home)?}" } catch { _ => path.clone() }
+}
+
+fn say(how: view.Sees, home: str) -> str {
+    match how {
+        .Auto => "on its own",
+        .Asked { by } => "only when asked (${by})",
+        .Off { by } => "off (${by})",
+        .Hidden { by } => "hidden by ${short(home, by)}",
+        .Broken { why } => "broken: ${why}",
+    }
+}
+
+fn column(how: view.Sees) -> u64 {
+    match how { .Auto => 0, .Asked { .. } => 1, .Off { .. } => 2, .Hidden { .. } => 3, .Broken { .. } => 4 }
+}
+
+fn summary(a: Answer, home: str) -> str {
+    let out = "Who sees what\n"
+    for agent in 0..a.agents.len() {
+        let n: Vec<u64> = [0, 0, 0, 0, 0]
+        for r in a.view.rows {
+            if r.agent == agent { n[column(r.sees)] += 1 }
+        }
+        out.push("  ${a.agents[agent].name}: ${n[0]} on their own, ${n[1]} only when asked, ${n[2]} off, ${n[3]} hidden, ${n[4]} broken. ${a.view.cost[agent]} bytes of names and descriptions.\n")
+    }
+    out.push("Broken\n")
+    for r in a.view.rows {
+        if r.sees is .Broken { why } {
+            out.push("  ${r.name} for ${a.agents[r.agent].name}: ${why} (${short(home, a.facts.entries[r.entry].path)})\n")
+        }
+    }
+    out.push("Duplicated\n")
+    for c in a.view.duplicated {
+        out.push("  ${c.name}, ${if c.same { "same content" } else { "different content" }}:")
+        for folder in c.folders { out.push(" ${short(home, folder)}") }
+        out.push("\n")
+    }
+    out.push("Off for every agent\n")
+    for s in a.facts.skills {
+        if s.parked { out.push("  ${facts.name_of(s)} (${short(home, s.folder)})\n") }
+    }
+    for u in a.facts.unread { out.push("Could not read ${short(home, u.path)}: ${u.why}\n") }
+    out
+}
+
+fn show(a: Answer, home: str, name: str) -> str {
+    let out = ""
+    for r in a.view.rows {
+        if r.name == name {
+            out.push("${a.agents[r.agent].name}: ${say(r.sees, home)}, at ${short(home, a.facts.entries[r.entry].path)}\n")
+        }
+    }
+    for s in a.facts.skills {
+        if s.parked && facts.name_of(s) == name { out.push("off for every agent, kept at ${short(home, s.folder)}\n") }
+    }
+    if out.is_empty() { "no skill is called ${name}\n" } else { out }
+}
+
+/// How many Claude Code sessions typed or called each skill in the last 30 days, and which skills it sees
+/// that no session did.
+fn used(a: Answer, home: str) -> str needs { disk.Read, std.sys.Clock, std.tasks.Tasks } {
+    let now = std.sys.Clock.wall()
+    let known: Vec<str> = []
+    for r in a.view.rows { known.push(r.name.clone()) }
+    for s in a.facts.skills {
+        if s.parked { known.push(facts.name_of(s)) }
+    }
+    let found = uses.read(home, std.time.Timestamp { ns: now.ns - 30 * 86400 * 1000000000 }, known)
+    let out = "Claude Code sessions on this Mac that typed or called each skill since ${found.since} (${found.files} logs, ${found.bytes / 1000000} MB). Reading a skill as a file is not counted yet.\n"
+    for c in found.counts { out.push("  ${c.sessions}  ${c.skill}\n") }
+    for path in found.unread { out.push("Could not read ${short(home, path)}\n") }
+    if found.undecoded > 0 { out.push("Could not decode ${found.undecoded} lines that may record a use\n") }
+    let whole = found.unread.is_empty() && found.undecoded == 0
+    out.push(if whole { "Seen by Claude Code, and neither typed nor called in that time\n" } else { "Seen by Claude Code with no use found, but not every log could be read\n" })
+    for r in a.view.rows {
+        if a.agents[r.agent].name != "Claude Code" || r.sees is .Broken { .. } || r.sees is .Hidden { .. } { continue }
+        let plugin = ":${r.name}"
+        let was_used = found.counts.any { c => c.skill == r.name || c.skill.ends_with(plugin) }
+        if !was_used { out.push("  ${r.name}\n") }
+    }
+    out
+}
+
+/// The hash git gives each skill folder that is not parked, worked out on every core.
+fn hashes(a: Answer, home: str) -> str needs { disk.Read, std.tasks.Tasks } {
+    let folders: Vec<str> = []
+    for s in a.facts.skills {
+        if !s.parked { folders.push(s.folder.clone()) }
+    }
+    let prints = std.tasks.par_map(folders) { folder => disk.print(folder) }
+    let out = ""
+    for i in 0..folders.len() {
+        if prints[i] is .Folder { hash } { out.push("${hash}  ${short(home, folders[i])}\n") }
+    }
+    out
+}
+
+/// A name for a new change that sorts by time, such as `20261225T073102-417`.
+fn new_id() -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let text = std.time.format_rfc3339(std.time.Timestamp { ns: now.ns - now.ns % 1000000000 })
+    let id = std.text.replace(std.text.replace(std.text.replace(text, "-", ""), ":", ""), "Z", "")
+    "${id}-${(now.ns % 1000000000) / 1000000}"
+}
+
+/// The newest change under `root` whose folder name ends in `suffix`, without that suffix.
+fn newest(root: str, suffix: str) -> Option<str> needs { disk.Read } {
+    let best: Option<str> = .None
+    for e in disk.Read.list(root) ?? [] {
+        let id = if suffix.is_empty() {
+            if e.name.contains(".") { continue }
+            e.name.clone()
+        } else {
+            std.text.strip_suffix(e.name, suffix) catch { _ => continue }
+        }
+        if best is .Some(b) && std.text.cmp(id, b) is .Less { continue }
+        best = .Some(id)
+    }
+    best
+}
+
+fn report(done: change.Settled, what: str) -> (u8, str) {
+    if done.changed_since.is_empty() { return (0, "${what}. ${done.flipped} paths moved.\n") }
+    let out = "Nothing was changed, because something else changed these since:\n"
+    for path in done.changed_since { out.push("  ${path}\n") }
+    (1, out)
+}
+
+/// Runs one command that changes the disk. Changes that did not finish are taken back first.
+fn write(home: str, args: Vec<str>) -> (u8, str) needs { disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
+    let root = std.path.join(home, CHANGES)
+    let stuck = change.recover(root)?
+    if !stuck.is_empty() {
+        let out = "An earlier change did not finish and these could not be put back:\n"
+        for path in stuck { out.push("  ${path}\n") }
+        return (1, out)
+    }
+    if args[0] == "undo" || args[0] == "redo" {
+        let undo = args[0] == "undo"
+        let .Some(id) = newest(root, if undo { "" } else { ".undone" }) else { return (1, "there is nothing to ${args[0]}\n") }
+        let done = if undo { change.undo(root, id)? } else { change.redo(root, id)? }
+        return report(done, "${if undo { "Took back" } else { "Made again" }} change ${id}")
+    }
+    let name = args[1]
+    match plan.off(facts.read(home, agents.all()), home, name) {
+        .No { why } => (1, "${why}\n"),
+        .Moves { moves } => {
+            let edits: Vec<change.Edit> = []
+            for m in moves { edits.push(change.swap_of(m.live, m.spare)) }
+            let done = change.apply(root, new_id(), change.Change { asked: "set ${name} off", edits })?
+            report(done, "${name} is off for every agent. Take it back with: skill-studio undo")
+        }
+    }
+}
+
+fn run(home: str, args: Vec<str>) -> (u8, str)
+    needs { std.sys.Fs, disk.Read, disk.Change, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    if args.is_empty() { return (0, summary(look(home), home)) }
+    if args.len() == 1 && args[0] == "--json" { return (0, std.json.encode(look(home))) }
+    if args.len() == 2 && args[0] == "show" { return (0, show(look(home), home, args[1])) }
+    if args.len() == 1 && args[0] == "uses" { return (0, used(look(home), home)) }
+    if args.len() == 1 && args[0] == "hashes" { return (0, hashes(look(home), home)) }
+    let changes = (args.len() == 1 && (args[0] == "undo" || args[0] == "redo"))
+        || (args.len() == 3 && args[0] == "set" && args[2] == "off")
+    if !changes { return (2, USAGE) }
+    std.sys.Fs.make_dir_all(std.path.join(home, CHANGES))?
+    std.sys.Fs.with_lock(std.path.join(home, "${CHANGES}.lock"), .Exclusive) { write(home, args)? }?
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() {
+        std.sys.Stdio.eprintln("HOME is not set")
+        return 2
+    }
+    let (code, text) = provide { disk.Read.Live, disk.Change.Live, std.tasks.PoolTasks } {
+        try { run(home, std.os.args())? } catch { e => (1u8, "${e.kind}: ${e.path}\n") }
+    }
+    std.sys.Stdio.write_out(text) catch { _ => return 1 }
+    code
+}

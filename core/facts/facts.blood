@@ -1,0 +1,232 @@
+/// Reads the skill folders into flat tables that point at each other by index. Nothing is worked out here,
+/// and something that cannot be read becomes a row instead of stopping the rest.
+namespace facts
+
+/// A folder some agent looks in. Two paths with the same real path are one place.
+@derive(Eq, Show, std.Json)
+pub struct Place { path: str, real: str }
+
+@derive(Eq, Show, Copy, std.Json)
+pub enum Kind { Folder, Link, DeadLink }
+
+/// One item in a place. `skill` is the skill it leads to, if it leads to one.
+@derive(Eq, Show, std.Json)
+pub struct Entry { place: u64, name: str, path: str, kind: Kind, skill: Option<u64> }
+
+@derive(Eq, Show, Copy, std.Json)
+pub enum Header { Good, Missing, NotYaml }
+
+/// One real folder with a `SKILL.md`.
+@derive(Eq, Show, std.Json)
+pub struct Skill {
+    folder: str
+    name: str
+    description: str
+    header: Header
+    /// The header says to use it only when the person asks.
+    ask_only: bool
+    /// `agents/openai.yaml` inside the skill says the same, which is where Codex looks.
+    sidecar_ask_only: bool
+    /// Size of `SKILL.md` in bytes.
+    bytes: u64
+    parked: bool
+    /// The hash git gives the folder. Worked out only for skills that share their name with another.
+    hash: str
+}
+
+/// One skill an agent's own settings file names, with the value given.
+@derive(Eq, Show, std.Json)
+pub struct Switch { agent: u64, skill: str, value: str }
+
+@derive(Eq, Show, std.Json)
+pub struct Unread { path: str, why: str }
+
+@derive(Eq, Show, std.Json)
+pub struct Facts {
+    places: Vec<Place>
+    /// For each agent, the places it reads, most important first.
+    reads: Vec<Vec<u64>>
+    entries: Vec<Entry>
+    skills: Vec<Skill>
+    switches: Vec<Switch>
+    unread: Vec<Unread>
+}
+
+pub const PARKED: str = ".agents/skills-parked"
+
+/// The name people know a skill by: the one in its header, or its folder's name when the header has none.
+pub fn name_of(s: Skill) -> str {
+    if s.name.is_empty() { std.path.file_name(s.folder) ?? s.folder.clone() } else { s.name.clone() }
+}
+
+/// Scratch space reused for every file, so reading a library allocates once.
+struct Scratch { data: std.bytes.Bytes, yaml: yaml.ParseScratch, doc: yaml.Doc }
+
+/// The YAML between the leading `---` line and the next `---` line.
+fn front(src: [u8]) -> Option<[u8]> from { src } {
+    if !std.bytes.starts_with(src, "---\n") { return .None }
+    let end = std.bytes.find(src, 3, src.len(), "\n---")
+    if end == src.len() { return .None }
+    .Some(src[4..end + 1])
+}
+
+fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
+    match doc.get_with(src, root, key) {
+        .Some(id) => doc.as_str_with(src, id) ?? "",
+        .None => "",
+    }
+}
+
+/// Whether `agents/openai.yaml` in `folder` sets `policy.allow_implicit_invocation` to false.
+fn sidecar_ask_only(folder: str, mut s: Scratch) -> bool needs { disk.Read } {
+    let side = std.bytes.Bytes.new()
+    disk.Read.read_into(std.path.join(folder, "agents/openai.yaml"), mut side) catch { _ => return false }
+    yaml.Doc.parse_bytes_view_into(side, mut s.yaml, mut s.doc) catch { yaml.Error { .. } => return false }
+    let .Some(root) = s.doc.root_id() else { return false }
+    let .Some(policy) = s.doc.get_with(side, root, "policy") else { return false }
+    text_at(s.doc, side, policy, "allow_implicit_invocation") == "false"
+}
+
+/// The skill in `folder`, or `None` when it has no `SKILL.md`.
+fn read_skill(folder: str, parked: bool, mut s: Scratch, mut out: Facts) -> Option<Skill> needs { disk.Read } {
+    let file = std.path.join(folder, "SKILL.md")
+    s.data.clear()
+    disk.Read.read_into(file, mut s.data) catch {
+        e => {
+            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file, why: "${e.kind}" }) }
+            return .None
+        }
+    }
+    // Its own statement: the call changes `s`, and the next line reads it.
+    let asks = sidecar_ask_only(folder, mut s)
+    let skill = Skill {
+        folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
+        sidecar_ask_only: asks, bytes: s.data.len(), parked, hash: "",
+    }
+    let .Some(y) = front(s.data) else { return .Some(skill) }
+    skill.header = .NotYaml
+    yaml.Doc.parse_bytes_view_into(y, mut s.yaml, mut s.doc) catch { yaml.Error { .. } => return .Some(skill) }
+    let .Some(root) = s.doc.root_id() else { return .Some(skill) }
+    skill.header = .Good
+    skill.name = text_at(s.doc, y, root, "name")
+    skill.description = text_at(s.doc, y, root, "description")
+    skill.ask_only = text_at(s.doc, y, root, "disable-model-invocation") == "true"
+    .Some(skill)
+}
+
+/// The index of the skill in real folder `folder`, reading it the first time it is seen.
+fn skill_at(folder: str, parked: bool, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) -> Option<u64>
+    needs { disk.Read } {
+    if seen.lookup_str(folder) is .Some(i) { return .Some(i) }
+    let skill = read_skill(folder, parked, mut s, mut out)?
+    out.skills.push(skill)
+    seen.insert(folder.clone(), out.skills.len() - 1)
+    .Some(out.skills.len() - 1)
+}
+
+fn read_place(place: u64, parked: bool, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+    let dir = out.places[place].real.clone()
+    let names = disk.Read.list(dir) catch {
+        e => {
+            if !(e.kind is .NotFound) { out.unread.push(Unread { path: dir, why: "${e.kind}" }) }
+            return
+        }
+    }
+    for e in names {
+        if e.hidden { continue }
+        let path = std.path.join(dir, e.name)
+        match e.kind {
+            .Dir => {
+                let skill = skill_at(path, parked, mut seen, mut s, mut out)
+                out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Folder, skill })
+            }
+            .Symlink => {
+                let real = disk.Read.resolve(path) catch {
+                    _ => {
+                        out.entries.push(Entry { place, name: e.name.clone(), path, kind: .DeadLink, skill: .None })
+                        continue
+                    }
+                }
+                let skill = skill_at(real, parked, mut seen, mut s, mut out)
+                out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Link, skill })
+            }
+            .File => {},
+            .Other => {},
+        }
+    }
+}
+
+/// Claude Code's `skillOverrides` in its settings file: skill name to `off`, `user-invocable-only` and so on.
+fn read_claude_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+    s.data.clear()
+    disk.Read.read_into(file, mut s.data) catch {
+        e => {
+            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file.clone(), why: "${e.kind}" }) }
+            return
+        }
+    }
+    let settings = std.json.decode_value_bytes(s.data, 64) catch {
+        _ => {
+            out.unread.push(Unread { path: file.clone(), why: "not JSON" })
+            return
+        }
+    }
+    if settings.get_view("skillOverrides") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            if values[i].as_str() is .Some(value) {
+                out.switches.push(Switch { agent, skill: keys[i].clone(), value })
+            }
+        }
+    }
+}
+
+/// The real path of the folder at `path`, or `None` when no folder is there.
+fn real_folder(path: str) -> Option<str> needs { disk.Read } {
+    try {
+        let real = disk.Read.resolve(path)?
+        if disk.Read.stat(real)?.kind is .Dir { .Some(real) } else { .None }
+    } catch { _ => .None }
+}
+
+/// Everything under `home` that decides which agent sees which skill.
+pub fn read(home: str, who: Vec<agents.Agent>) -> Facts needs { disk.Read } {
+    let out = Facts { places: [], reads: [], entries: [], skills: [], switches: [], unread: [] }
+    let s = Scratch { data: std.bytes.Bytes.new(), yaml: yaml.ParseScratch.new(), doc: yaml.Doc.new() }
+    let seen: Map<str, u64> = Map.new()
+    for a in 0..who.len() {
+        let mine: Vec<u64> = []
+        for rel in who[a].reads {
+            let path = std.path.join(home, rel)
+            let .Some(real) = real_folder(path) else { continue }
+            let at = out.places.find_index { p => p.real == real } ?? out.places.len()
+            if at == out.places.len() {
+                out.places.push(Place { path, real })
+                read_place(at, false, mut seen, mut s, mut out)
+            }
+            if !mine.contains(at) { mine.push(at) }
+        }
+        out.reads.push(mine)
+        if who[a].name == "Claude Code" {
+            read_claude_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
+        }
+    }
+    let parked = std.path.join(home, PARKED)
+    if real_folder(parked) is .Some(real) {
+        out.places.push(Place { path: parked, real })
+        read_place(out.places.len() - 1, true, mut seen, mut s, mut out)
+    }
+    let named: Map<str, u64> = Map.new()
+    for i in 0..out.skills.len() {
+        if out.skills[i].parked { continue }
+        let name = name_of(out.skills[i])
+        let .Some(other) = named.lookup_str(name) else {
+            named.insert(name, i)
+            continue
+        }
+        for copy in [other, i] {
+            if !out.skills[copy].hash.is_empty() { continue }
+            if disk.print(out.skills[copy].folder) is .Folder { hash } { out.skills[copy].hash = hash }
+        }
+    }
+    out
+}

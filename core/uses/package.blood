@@ -1,0 +1,5 @@
+Package {
+    name: "uses"
+    caps: [.Fs, .Scheduler]
+    deps: [Dep { name: "disk", caps: [.Fs] }]
+}

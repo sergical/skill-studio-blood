@@ -1,0 +1,150 @@
+/// Everything the program does to files. `Read` looks. `Change` swaps two paths or keeps a new file.
+/// Nothing here deletes or overwrites, so code that is handed `Change` cannot remove a user's file.
+namespace disk
+
+/// What is at a path. An empty folder counts as nothing.
+@derive(Eq, Show, std.Json)
+pub enum Print {
+    Nothing
+    Link { target: str }
+    File { hash: str }
+    Folder { hash: str }
+}
+
+pub shareable service Read {
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError };
+    /// What the entry at `path` is. A link answers as a link, not as what it points to.
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError };
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError };
+    fn read_link(path: str) -> str fails { std.sys.IoError };
+    /// The real path, after every link in it is followed.
+    fn resolve(path: str) -> str fails { std.sys.IoError };
+    fn map(path: str) -> std.ReadMap from {} fails { std.sys.IoError };
+}
+
+pub layer Read.Live: Read needs { std.sys.Fs } {
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { std.sys.Fs.list(dir)? }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat(path)? }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { std.sys.Fs.read_into(path, mut into)? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.read_link(path)? }
+    fn resolve(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.resolve(path)? }
+    fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))? }
+}
+
+pub service Change {
+    /// Exchanges what is at two paths and flushes both folders. Either side may be nothing.
+    fn swap(a: str, b: str) fails { std.sys.IoError };
+    /// Writes a new file and flushes it, with the folders above it. Fails if something is already there.
+    fn keep(path: str, bytes: [u8]) fails { std.sys.IoError };
+}
+
+fn there(path: str) -> bool needs { std.sys.Fs } {
+    try { let _ = std.sys.Fs.stat(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn folder_of(path: str) -> str { std.path.parent(path) ?? "/" }
+
+fn flush_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))?
+}
+
+fn write_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+pub layer Change.Live: Change needs { std.sys.Fs } {
+    fn swap(a: str, b: str) fails { std.sys.IoError } {
+        let has_a = there(a)
+        let has_b = there(b)
+        if has_a && has_b {
+            std.sys.Fs.exchange(a, b)?
+        } else if has_a {
+            std.sys.Fs.make_dir_all(folder_of(b))?
+            std.sys.Fs.rename(a, b)?
+        } else if has_b {
+            std.sys.Fs.make_dir_all(folder_of(a))?
+            std.sys.Fs.rename(b, a)?
+        }
+        flush_folder(folder_of(a))?
+        flush_folder(folder_of(b))?
+    }
+    fn keep(path: str, bytes: [u8]) fails { std.sys.IoError } {
+        let dir = folder_of(path)
+        std.sys.Fs.make_dir_all(dir)?
+        write_new(path, bytes)?
+        flush_folder(dir)?
+        flush_folder(folder_of(dir))?
+    }
+}
+
+fn hex(bytes: [u8; 20]) -> str { std.enc.hex_str(bytes) }
+
+/// The hash git gives a file holding `bytes`.
+pub fn file_hash(bytes: [u8]) -> [u8; 20] {
+    let h = std.crypto.Sha1.new()
+    h.update("blob ${bytes.len()}")
+    h.update([0u8])
+    h.update(bytes)
+    h.finish()
+}
+
+/// One line of a git folder listing. Git orders lines by name, byte by byte, as if a folder's name ended in a slash.
+struct Row { name: str, order: str, mode: str, hash: [u8; 20] }
+
+/// The hash git gives the folder at `dir`, or `None` when the folder holds no files. `data` is scratch space.
+pub fn folder_hash(dir: str, mut data: std.bytes.Bytes) -> Option<[u8; 20]> needs { Read } {
+    let rows: Vec<Row> = []
+    for e in Read.list(dir) ?? [] {
+        let path = std.path.join(dir, e.name)
+        match e.kind {
+            .Dir => if folder_hash(path, mut data) is .Some(hash) {
+                rows.push(Row { name: e.name.clone(), order: "${e.name}/", mode: "40000", hash })
+            },
+            .File => {
+                data.clear()
+                Read.read_into(path, mut data) catch { std.sys.IoError { .. } => continue }
+                let runs = try { Read.stat(path)?.mode & 0o100 != 0 } catch { std.sys.IoError { .. } => false }
+                rows.push(Row { name: e.name.clone(), order: e.name.clone(), mode: if runs { "100755" } else { "100644" }, hash: file_hash(data) })
+            }
+            .Symlink => {
+                let target = Read.read_link(path) catch { std.sys.IoError { .. } => continue }
+                rows.push(Row { name: e.name.clone(), order: e.name.clone(), mode: "120000", hash: file_hash(target) })
+            }
+            .Other => {}
+        }
+    }
+    if rows.is_empty() { return .None }
+    rows.sort_by { a, b => std.bytes.cmp(a.order, b.order) }
+    let body = std.bytes.Bytes.new()
+    for r in rows {
+        body.push_str("${r.mode} ${r.name}")
+        body.push_byte(0)
+        body.push_bytes(r.hash)
+    }
+    let h = std.crypto.Sha1.new()
+    h.update("tree ${body.len()}")
+    h.update([0u8])
+    h.update(body)
+    .Some(h.finish())
+}
+
+/// What is at `path` right now.
+pub fn print(path: str) -> Print needs { Read } {
+    let st = Read.stat(path) catch { std.sys.IoError { .. } => return .Nothing }
+    let data = std.bytes.Bytes.new()
+    match st.kind {
+        .Symlink => .Link { target: Read.read_link(path) ?? "" },
+        .File => {
+            Read.read_into(path, mut data) catch { std.sys.IoError { .. } => return .Nothing }
+            .File { hash: hex(file_hash(data)) }
+        }
+        .Dir => match folder_hash(path, mut data) {
+            .Some(hash) => .Folder { hash: hex(hash) },
+            .None => .Nothing,
+        },
+        .Other => .Nothing,
+    }
+}

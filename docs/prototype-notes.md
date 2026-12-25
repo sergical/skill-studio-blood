@@ -1,0 +1,269 @@
+# Notes on the prototype
+
+The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
+what it leaves out, what was measured, and what building it showed that the design should know. They describe the
+build of 25 December 2026, 03:30 Eastern time.
+
+The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
+`prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
+The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The answer
+
+- **What it is.** One program of 1.0 MB, written in Blood, in eight small parts and 1,097 lines. It says which coding
+  agent sees which skill and why, counts how often Claude Code used each skill, and turns a skill off and on again.
+  One function makes a change, undoes it, redoes it, and cleans up after a crash.
+- **It is the first half of the design.** The design changed while I built. Its second half is not started: the edit
+  that sets one key, "only when I ask", the file that stores what you want, `apply`, the skill lists that agents write
+  down, and skills of the current folder. See [What it does not cover](#what-it-does-not-cover).
+- **It is fast enough to need no cache.** On the same real library, a full look takes 16.7 ms against 120 ms for
+  Skill Studio 0.5.5, and counting uses takes 166 ms against 1,104 ms. See [Measurements](#measurements) for what
+  makes that comparison unfair in each direction.
+- **A change survives a power cut.** In 1,248 simulated power cuts during "turn off" and "undo", the skill came out
+  wholly on or wholly off every time.
+- **I have no disagreement with the design's seven decisions.** [For the architecture thread](#for-the-architecture-thread)
+  lists nine things that building it showed. Two of them say a sentence in the design is stronger than the code can be.
+
+## Try it
+
+```sh
+. ./env.sh                                            # the project's own Blood 0.0.22
+blood build app.main -o out/skill-studio --release    # 2 seconds
+blood test core/change/change_tests.blood             # 3 tests, 2.6 seconds
+sh checks/flow.sh out/skill-studio                    # the real program in a throwaway home folder
+
+out/skill-studio                 # who sees what, and what is broken or doubled
+out/skill-studio show pdf        # one skill: what each agent makes of it, and why
+out/skill-studio uses            # Claude Code sessions that typed or called each skill, last 30 days
+out/skill-studio set pdf off     # turn it off for every agent
+out/skill-studio undo            # take that back (also: redo)
+out/skill-studio --json          # every row, for programs
+```
+
+It reads the home folder named by `HOME`. Point `HOME` at a copy to try the commands that write.
+
+## What it covers
+
+| Part | Lines | What it does | May touch |
+|---|--:|---|---|
+| `core/disk` | 150 | Two services. `Read` looks. `Change` swaps two paths or keeps a new file, and cannot delete. Also the hash git gives a file or a folder | files |
+| `core/agents` | 63 | One row per agent: Claude Code, Codex, OpenCode, pi, Cursor, Grok Build | nothing |
+| `core/facts` | 232 | Reads folders, links, headers and Claude Code's settings into flat tables | `Read` |
+| `core/view` | 102 | For each agent and skill: what the agent makes of it, and the cause | nothing |
+| `core/plan` | 46 | "Turn this skill off" as a list of paths to move, or a sentence saying why not | nothing |
+| `core/change` | 125 | Saves a change, then settles it. Undo, redo and crash clean-up are the same function | `Read`, `Change` |
+| `core/uses` | 169 | Session logs to counts | `Read` |
+| `core/app` | 210 | The commands, as text and JSON | all of the above |
+
+**Looking.** A folder that an agent reads is compared by its real path, so `~/.claude/skills`, which is a link to
+`~/.agents/skills` on this Mac, is read once. Each skill gets one of five answers per agent: on its own, only when
+asked, off, hidden by another skill with the same name, or broken. Every answer names its cause, such as
+"`disable-model-invocation` in its SKILL.md". Two folders with one name are listed as the same or different, by the
+hash git would give them.
+
+**Counting uses.** One use is one Claude Code session in which a skill was typed by you or called by the agent. A
+helper agent counts inside its parent's session. Logs are read at any depth. A typed name counts only if a skill has
+that name, so `/compact` is not listed. A session that was continued from another starts with a copy of the other's
+lines, and those copies are not counted again. The program searches the raw bytes for two markers and decodes only
+the lines that hold one.
+
+**Changing.** A change is a list of edits, saved in its own folder before any edit is made. The folder's name says
+how far the change got: `<id>.undone` when it is not in effect, `<id>.open` while it is being made or after a crash,
+`<id>` when it is done. To settle a change on a side, the program looks at each edit: already there, skip; on the
+other side, exchange the two paths; on neither, something else changed it, so report it and touch nothing. Every
+command that writes takes one lock and first takes back any change that did not finish.
+
+## What it does not cover
+
+**The second half of the design**, in the order the review gives:
+
+1. The skill lists that agents write down. Without them the program shows only half of what Claude Code gives its
+   model: skills from plugins and built-in ones are missing.
+2. Skills of the current folder. It reads the home folder only.
+3. The edit that sets one key, `set <skill> ask`, the file that stores what you want, and `apply`. The only command
+   that writes is `set <skill> off`, and it works by moving folders. The design has dropped that way of turning a skill
+   off, because an installer puts the folder back.
+4. Uses counted when a skill is read as a file. Uses by the five agents other than Claude Code. The record of old
+   counts that outlives the logs.
+5. The table of agents is from 1 October. The review names three rules that changed since.
+
+**Smaller things the design asks for:**
+
+- After a change, the answer comes from what the settle function did, not from a second look at the disk.
+- `undo` stops when one path was changed by something else. It does not offer to do the rest.
+- Logs are mapped into memory whole. The design reads them in pieces.
+- `set <skill> auto`, `away <path>`, `history`, `--preview`, `--agent`.
+- A typed name of a skill from a plugin is dropped, because the program cannot see plugins yet.
+
+**Left out on purpose, and not planned here:** installing and updating, lock files, the server for agents, the
+window, and repairing a damaged header.
+
+## Where it differs from the design
+
+The review looked first at the build of 03:02 and then at a newer one. Four of its findings were small and inside
+code that already existed, so I fixed them:
+
+| The review said | Now |
+|---|---|
+| A helper agent counted as a session of its own: `emil-ui-review` showed 30, the design says 23 | It counts with its parent. The program now says 23 |
+| 178 of 522 logs were left out, those of agents started by a workflow, and the answer did not say so | Logs are read at any depth: 520 logs on my copy |
+| `/usage`, `/compact` and `/context` were listed as skills | A typed name counts only if a skill has that name |
+| `dev-servers` and `full-send` were one too high, because one session was continued from another and carries its lines along | A copied line is skipped. The program now says 17 and 2 |
+
+Three differences remain:
+
+- **Off is still a folder that moves.** The code that plans this is 46 lines (`core/plan`), plus one field in
+  `facts`. The edit it uses, an exchange of two paths, stays in the design for `away`, so the settle function and its
+  power-cut tests carry over as they are.
+- **The size of what each agent loads is still worked out**, by adding up names and descriptions. The design reads it
+  from the agent's own list.
+- **Reading a skill as a file is not a use yet.** The heading of the `uses` answer says so.
+
+## Measurements
+
+**Input.** A copy of the real skill folders and of the real Claude Code logs. It holds 210 skill folders that an
+agent reads directly, with 205 names, and 520 logs of 1.87 GB, all from the last 30 days. It holds 292 `SKILL.md`
+files in all: 75 lie deeper inside another skill's folder and 7 in Codex's built-in `.system` folder, and neither
+program lists those. The copy was made with `cp -c`, which shares the bytes with the original and keeps file times
+and links. A hash over the name, size and time of every file was the same before and after the runs.
+
+**Method.** Skill Studio is the published program, version 0.5.5, fetched with `npm pack` and never installed. It
+ran only in its read-only mode for a given folder (`--fixture`), with a scrubbed environment, and inside the macOS
+sandbox with the network blocked and the real home folder unreadable. The prototype ran inside the same sandbox. Each
+command ran 10 times after one warm-up run, and the commands took turns. The load average was 3 to 4, from other
+agents on the machine.
+
+| Command | Middle run, ms | Slowest of 10, ms | CPU, ms | Peak memory, MiB |
+|---|--:|--:|--:|--:|
+| Skill Studio `scan` | 120.2 | 128.1 | 255.1 | 95.1 |
+| Skill Studio `diagnose` | 122.3 | 127.6 | 254.1 | 95.2 |
+| Skill Studio `conflicts` | 114.1 | 121.3 | 244.5 | 81.8 |
+| Prototype, the text answer (1 KB) | 16.4 | 25.1 | 14.9 | 3.7 |
+| Prototype, `--json` (302 KB) | 16.7 | 18.7 | 15.0 | 4.0 |
+| Prototype, `hashes`: a look, and git's hash of all 210 folders | 41.7 | 46.0 | 143.4 | 28.0 |
+| Nothing: `/usr/bin/true` in the same sandbox | 7.9 | 14.3 | 6.6 | 0.9 |
+| Skill Studio `usage`, 343 logs, 1.57 GB | 1,104.4 | 1,186.3 | 1,108.2 | 287.4 |
+| Prototype `uses`, 520 logs, 1.87 GB | 165.5 | 174.9 | 675.4 | 264.0 |
+
+Turning a real skill off and on again, on the same copy, on a real disk with every flush: `set cua-driver off` moves
+three paths in 47.2 ms (middle of 7 runs), and `undo` takes 33.9 ms. After 7 rounds, all 15,278 files and links were
+as before in type, permission bits, size, time and link target.
+
+Size on disk: Skill Studio's command-line program is 40,581,296 bytes. The prototype is 999,785 bytes.
+
+**What makes the comparison unfair**
+
+- Against Skill Studio: a scan there does more. It hashes every file, counts tokens, and reads lock files and plugin
+  folders. The prototype reads none of those.
+- Against Skill Studio: `--fixture` has no cache. In daily use its `usage` keeps one and reads only what changed, so
+  1,104 ms is its first read, not its usual one.
+- Against Skill Studio: its `usage` reads on one thread, the prototype on all cores. By CPU time the gap is 1.6
+  times, by the clock 6.7 times.
+- Against the prototype: it read more logs, 520 against 343, because it also reads the logs of workflow helpers.
+- Against the prototype: Skill Studio was asked for counts only and printed about 1 KB. The prototype printed every
+  row.
+- For both: the files were already in memory. An earlier first read of 1.57 GB of logs by the prototype took 1.8 s.
+  I did not time a first read by Skill Studio.
+
+**Do the answers agree?**
+
+- Names: the same 205.
+- Folders: Skill Studio lists 390 copies, the prototype 210. Skill Studio counts the 180 folders behind the
+  `~/.claude/skills` link twice. All 210 are in its list.
+- Doubled names: Skill Studio reports one conflict, `frontend-design`. That is the prototype's one name with
+  different content. Two more names, `ardia` and `cua-driver`, have two identical copies.
+- Uses, by Skill Studio's own rule: an earlier build counted like Skill Studio, and all 205 counts were equal.
+- Uses, by the design's rule: the final build differs from Skill Studio for 12 of 205 skills. Eleven are lower,
+  because a helper agent is no longer a session of its own and a copied line is no longer counted. One is higher,
+  `testing` with 29 against 28, from a log Skill Studio does not read. A second program, written in Python, gives the
+  same number as the final build for all 36 skills that have a use. It reads the logs in its own way and finds a
+  copied call by the call's id, not by the mark the program uses. The review names four of these numbers, and the
+  program gives each: 29 for `testing`, 23 for `emil-ui-review`, and one less than before for `dev-servers` (17) and
+  `full-send` (2).
+- Not used: Skill Studio lists 133 skills, the prototype 147. The 14 extra are exactly the skills whose only use was
+  being read as a file.
+- Skill Studio also reports 12 issues that have no counterpart here: 6 notes about the format that are switched off,
+  4 rows in a lock file without a folder, 1 linked folder, and 1 skill that differs from its install record. The
+  prototype reads no lock files and reports only what stops an agent from loading a skill.
+- Not compared by me: what each agent sees, row by row. The review compared the prototype's rules with the lists that
+  Claude Code and Codex wrote down. All 91 skills the rules call offered were in those lists, and none of the 89
+  others.
+
+## How it was checked
+
+| Check | Result |
+|---|---|
+| `blood check`, `blood build` | Clean. `blood lint` still has 13 findings, listed in the language log |
+| `blood test`, also with the memory checker (`--asan`) | 3 of 3 |
+| Power cut at every step of "turn off" | 22 steps, 720 checks, no bad state |
+| Power cut at every step of "undo" | 16 steps, 528 checks, no bad state |
+| Five breaks made on purpose in the write path | Four were caught by the tests. One was not, see finding 3 |
+| `checks/flow.sh`: the real program in a throwaway home on a real disk | Passes. It fails on the builds from before the four fixes |
+| Folder hash against `git add` and `git write-tree` | 210 of 210 real folders equal |
+| Uses against a second program | 36 of 36 counts equal |
+
+The three tests are one round trip in memory and the two power-cut tests. The power-cut tests do not ask the code
+what it did. After each cut they run the clean-up, then look at the disk: the skill's folder and its link are both
+where an agent reads them, or both put away, and no change is left open.
+
+The flow check builds a small home folder, then runs: look, count uses, turn a skill off, undo, redo, undo. After
+each undo it compares every path's type, permission bits, link target, size, time and content with the start.
+
+## For the architecture thread
+
+These are facts from building. None of them argues against a decision.
+
+1. **"Each flip is one system call that swaps two paths" does not hold when one side is empty.** Then the program
+   checks that the target is free and renames. Blood's file service has no rename that fails when the target exists.
+   The design reaches this case twice: `away <path>`, and the first `agents/openai.yaml` for a skill. The ways out are
+   to accept it, to make an empty placeholder and exchange with that, or to call the system below the file service,
+   where the simulated disk cannot follow. The review files it under rare cases, and I agree. The sentence should say
+   so.
+2. **"After undo, every byte is back" is true. "Every time is back" is not.** Files keep their time and permission
+   bits through a swap. A folder's own time changes when something moves out of it and back. With key edits, the
+   skill's file will get a new time on `set` and another on `undo`. This matters only if an installer or an agent uses
+   times to decide that something changed.
+3. **The simulated disk does not see every missing flush.** I removed the flush of the two folders above a newly
+   saved change. All tests still passed. So that flush rests on reading the code, as `blood-fit.md` already suspects.
+   The other four breaks were caught: no "open" mark, no flush after a swap, the record not flushed, no clean-up.
+4. **The cost of a change grows with the number of paths.** Each exchange flushes two folders. Three paths took
+   47.2 ms in all, and the design measured 6.4 ms for one exchange. The budget of 150 ms is written for one skill.
+   `set` on a source with 50 skills is about 100 key edits. By these numbers that is about 0.7 seconds. I did not
+   measure it.
+5. **Hashing every folder is cheap.** It adds 25 ms to a look, on all cores. So "a look does not hash files" is a
+   choice. But a local hash has little to be compared with: dotagents' `agents.lock` stores a commit, not a folder
+   hash, for 104 skills here, and `.skill-lock.json` has 6 rows. "Edited since install" needs the upstream folder.
+6. **The record of old counts is needed as a record, not for speed.** Reading 1.87 GB from the start takes 166 ms
+   when the files are in memory. All 520 logs here are younger than 30 days, so skipping by date saves nothing.
+7. **The package file cannot hold the "may touch" column.** A package may not depend on one with more permissions,
+   so `view` and `plan` list the file permission only because `facts` has it. The function signature is what is
+   checked, as the design says.
+8. **A plan without the disk works for key edits, and only partly for swaps.** The record of what a path held before
+   is a hash for a folder. Facts hash only folders that share a name. So the prototype takes that record when the
+   change is saved, not when it is planned. For key edits the old value is already in the facts.
+9. **"Read as a file" needs a written rule before it is built.** Skill Studio's rule finds 14 skills on my copy whose
+   only use was a file read. The review's own script finds 26 on the live home. That is two rules and two answers,
+   which is how three tools once gave 24, 134 and 29 for one skill.
+
+## Rare cases, left alone
+
+Each of these is unlikely in a month of normal use, and none loses a skill, because nothing is deleted.
+
+- A power cut during the clean-up after a power cut. It runs the same settle function, and was not tested by itself.
+- The very first run creates the folders `~/.agents/skill-studio-blood/changes`. Those two new names are not
+  flushed, only the change saved inside them.
+- Another program creating a path in the instant between the check and the rename (finding 1).
+- A file that cannot be read is left out of a folder's hash, so two copies could be called the same.
+- A log that an agent shortens while it is mapped would end the program.
+
+## Lines of code
+
+| What | Lines |
+|---|--:|
+| The eight parts under `core/` | 1,097, of which 908 are code and the rest comments and blank lines |
+| Their package files | 55 |
+| Tests (`core/change/change_tests.blood`) | 112 |
+| The flow check (`checks/flow.sh`) | 66 |
+| Language probes under `explore/`, not part of the program | 493 of Blood, 64 in other languages |
+
+The design's budget for the first version is 5,000 lines without tests.

@@ -1,0 +1,5 @@
+Package {
+    name: "change"
+    caps: [.Fs]
+    deps: [Dep { name: "disk", caps: [.Fs] }]
+}

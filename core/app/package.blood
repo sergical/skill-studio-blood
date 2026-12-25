@@ -1,0 +1,14 @@
+Package {
+    name: "app"
+    entry: "app.main"
+    caps: [.Fs, .Stdio, .Env, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "disk", caps: [.Fs] }
+        Dep { name: "agents" }
+        Dep { name: "facts", caps: [.Fs] }
+        Dep { name: "view", caps: [.Fs] }
+        Dep { name: "plan", caps: [.Fs] }
+        Dep { name: "change", caps: [.Fs] }
+        Dep { name: "uses", caps: [.Fs, .Scheduler] }
+    ]
+}

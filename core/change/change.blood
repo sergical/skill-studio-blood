@@ -1,0 +1,125 @@
+/// A change is a list of edits, saved in its own folder before any of them is made. The folder's name says
+/// how far the change got: `<id>.undone` when it is not in effect, `<id>.open` while it is being settled or
+/// after a crash, and `<id>` when it is done.
+namespace change
+
+@derive(Eq, Show, std.Json)
+pub enum Edit {
+    /// Exchange what is at two paths. `was` and `other` say what each held before the change.
+    /// A `spare` that does not start with a slash is inside the change's own folder.
+    Swap { live: str, spare: str, was: disk.Print, other: disk.Print }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Change { asked: str, edits: Vec<Edit> }
+
+@derive(Eq, Show, Copy)
+pub enum Side { Before, After }
+
+/// What happened: how many edits were flipped, and the paths left alone because something else changed them.
+@derive(Eq, Show, std.Json)
+pub struct Settled { flipped: u64, changed_since: Vec<str> }
+
+fn spare_path(dir: str, spare: str) -> str {
+    if spare.starts_with("/") { spare.clone() } else { std.path.join(dir, spare) }
+}
+
+/// The side the disk is on for one edit, or `None` when it is on neither.
+fn side_of(dir: str, e: Edit) -> Option<Side> needs { disk.Read } {
+    match e {
+        .Swap { live, spare, was, other } => {
+            let at_live = disk.print(live)
+            let at_spare = disk.print(spare_path(dir, spare))
+            if at_live == was && at_spare == other {
+                .Some(.Before)
+            } else if at_live == other && at_spare == was {
+                .Some(.After)
+            } else {
+                .None
+            }
+        }
+    }
+}
+
+/// The edit that exchanges `live` with `spare`, recording what each holds now.
+pub fn swap_of(live: str, spare: str) -> Edit needs { disk.Read } {
+    let other = if spare.starts_with("/") { disk.print(spare) } else { disk.Print.Nothing }
+    .Swap { live: live.clone(), spare: spare.clone(), was: disk.print(live), other }
+}
+
+/// Puts every edit of `c` on `side`. An edit already there is skipped, one on the other side is flipped,
+/// and one on neither side is reported and left alone. With `check_first`, nothing is touched unless
+/// every edit can be settled.
+fn settle(dir: str, c: Change, side: Side, check_first: bool) -> Settled
+    needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let out = Settled { flipped: 0, changed_since: [] }
+    let flips: Vec<u64> = []
+    for i in 0..c.edits.len() {
+        match side_of(dir, c.edits[i]) {
+            .Some(at) => if at != side { flips.push(i) },
+            .None => match c.edits[i] { .Swap { live, .. } => out.changed_since.push(live.clone()) },
+        }
+    }
+    if check_first && !out.changed_since.is_empty() { return out }
+    for i in flips {
+        match c.edits[i] { .Swap { live, spare, .. } => disk.Change.swap(live, spare_path(dir, spare))? }
+        out.flipped += 1
+    }
+    out
+}
+
+fn load(dir: str) -> Change needs { disk.Read } fails { std.sys.IoError } {
+    let data = std.bytes.Bytes.new()
+    let file = std.path.join(dir, "change.json")
+    disk.Read.read_into(file, mut data)?
+    std.json.decode_bytes<Change>(data) catch { std.json.Bad { .. } => fail std.sys.io(.Invalid, file) }
+}
+
+/// Moves change `id` from the folder ending in `from` to the one ending in `to`, settling it on `side`
+/// in between. Nothing is touched if any edit was changed by something else.
+fn turn(root: str, id: str, from: str, to: str, side: Side) -> Settled
+    needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let start = std.path.join(root, "${id}${from}")
+    let open = std.path.join(root, "${id}.open")
+    let c = load(start)?
+    disk.Change.swap(start, open)?
+    let out = settle(open, c, side, true)?
+    if out.changed_since.is_empty() {
+        disk.Change.swap(open, std.path.join(root, "${id}${to}"))?
+    } else {
+        disk.Change.swap(open, start)?
+    }
+    out
+}
+
+/// Saves `c` under `root` as change `id`, then makes it.
+pub fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    disk.Change.keep(std.path.join(root, "${id}.undone/change.json"), std.json.encode(c))?
+    redo(root, id)?
+}
+
+pub fn undo(root: str, id: str) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    turn(root, id, "", ".undone", .Before)?
+}
+
+pub fn redo(root: str, id: str) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    turn(root, id, ".undone", "", .After)?
+}
+
+/// Takes back every change under `root` that did not finish, and returns the paths it could not put back.
+/// Call it before any other write.
+pub fn recover(root: str) -> Vec<str> needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let stuck: Vec<str> = []
+    for e in disk.Read.list(root) ?? [] {
+        if !e.name.ends_with(".open") { continue }
+        let open = std.path.join(root, e.name)
+        let out = settle(open, load(open)?, .Before, false)?
+        if out.changed_since.is_empty() {
+            let id = e.name.strip_suffix(".open") ?? e.name.clone()
+            disk.Change.swap(open, std.path.join(root, "${id}.undone"))?
+        } else {
+            stuck.append_cloned(out.changed_since)
+        }
+    }
+    stuck
+}

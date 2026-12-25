@@ -1,0 +1,66 @@
+#!/bin/sh
+# Runs the built program through its main flows in a throwaway home folder: look, count uses, turn a skill
+# off, undo, redo.
+# Usage: checks/flow.sh [path to the built program]. Exits non-zero on the first thing that is wrong.
+set -eu
+bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/skill-studio}")"
+home="$(mktemp -d)"
+trap 'rm -rf "$home"' EXIT
+run() { HOME="$home" "$bin" "$@"; }
+fail() { echo "FAILED: $1"; exit 1; }
+
+# pdf lives in the shared folder, Claude Code reaches it through a link, and pi has its own different copy.
+mkdir -p "$home/.agents/skills/pdf/scripts" "$home/.agents/skills/notes" "$home/.claude/skills" "$home/.pi/agent/skills/pdf"
+printf -- '---\nname: pdf\ndescription: Read PDF files.\n---\nUse pdftotext.\n' > "$home/.agents/skills/pdf/SKILL.md"
+printf 'pdftotext "$1" -\n' > "$home/.agents/skills/pdf/scripts/extract.sh"
+chmod +x "$home/.agents/skills/pdf/scripts/extract.sh"
+printf -- '---\nname: notes\ndescription: Keep notes.\ndisable-model-invocation: true\n---\n' > "$home/.agents/skills/notes/SKILL.md"
+printf -- '---\nname: pdf\ndescription: An older way to read PDF files.\n---\n' > "$home/.pi/agent/skills/pdf/SKILL.md"
+ln -s ../../.agents/skills/pdf "$home/.claude/skills/pdf"
+
+# Three Claude Code sessions. In the first the agent calls pdf, a helper agent of a workflow calls pdf again and
+# also notes, and the person types /compact, which is a command of the agent and not a skill. In the second
+# the person types /pdf. The third was continued from the first, so it starts with a copy of that call of notes.
+now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+logs="$home/.claude/projects/-work"
+mkdir -p "$logs/s1/subagents/workflows/wf_1"
+called() { printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"%s"}}]}}\n' "$1" "$now" "$2"; }
+typed() { printf '{"type":"user","sessionId":"%s","timestamp":"%s","message":{"role":"user","content":"<command-message>%s</command-message><command-name>/%s</command-name>"}}\n' "$1" "$now" "$2" "$2"; }
+{ called s1 pdf; typed s1 compact; } > "$logs/s1.jsonl"
+{ called s1 pdf; called s1 notes; } > "$logs/s1/subagents/workflows/wf_1/agent-a.jsonl"
+typed s2 pdf > "$logs/s2.jsonl"
+called s3 notes | sed 's/^{/{"forkedFrom":{"sessionId":"s1","messageUuid":"m1"},/' > "$logs/s3.jsonl"
+
+# Every path under the agents' folders with its type, mode and link target, every file's size and time, and
+# every file's hash. A folder's own time is left out: moving something out of a folder and back changes it.
+snapshot() {
+    ( cd "$home" && find .agents/skills .claude .pi -exec stat -f '%N %HT %Lp %Y' {} + | LC_ALL=C sort
+      find .agents/skills .claude .pi -type f -exec stat -f '%N %z %m' {} + | LC_ALL=C sort
+      find .agents/skills .claude .pi -type f -exec shasum -a 256 {} + | LC_ALL=C sort )
+}
+before="$(snapshot)"
+
+run show pdf | grep -q '^Claude Code: on its own' || fail "Claude Code should see pdf through its link"
+run show pdf | grep -q '^pi: hidden by' || fail "pi's own pdf should hide the shared one"
+run show notes | grep -q '^Codex: on its own' || fail "Codex ignores the header's ask-only setting"
+run show notes | grep -q '^Claude Code: broken\|^Claude Code: on' && fail "Claude Code cannot see notes: nothing links it"
+run show notes | grep -q '^pi: only when asked' || fail "pi should offer notes only when asked"
+run | grep -q 'pdf, different content' || fail "the two pdf folders should be listed as different copies"
+run uses | grep -q '^  2  pdf$' || fail "pdf was called in one session, by the agent and its helper, and typed in another: two uses"
+run uses | grep -q '^  1  notes$' || fail "notes was called once, by a helper agent, and a continued session only copied that call"
+run uses | grep -q 'compact' && fail "/compact is the agent's own command, so it should not be listed"
+
+run set pdf off | grep -q '3 paths moved' || fail "turning pdf off should move two folders and one link"
+run show pdf | grep -q '^off for every agent' || fail "pdf should be off for every agent"
+run show pdf | grep -q ': on its own\|: hidden' && fail "no agent should still see pdf"
+[ -f "$home/.agents/skills-parked/pdf/SKILL.md" ] || fail "the shared pdf folder should be in the parked folder"
+run set pdf off >/dev/null && fail "turning off a skill that is already off should say no"
+
+run undo >/dev/null || fail "undo should work"
+[ "$(snapshot)" = "$before" ] || fail "undo should put back every file, link, mode and time"
+run redo >/dev/null || fail "redo should work"
+run show pdf | grep -q '^off for every agent' || fail "redo should turn pdf off again"
+run undo >/dev/null
+[ "$(snapshot)" = "$before" ] || fail "the second undo should also put everything back"
+run set nothing-by-this-name off >/dev/null && fail "an unknown skill should say no"
+echo "ok: look, uses, turn off, undo and redo all behave"

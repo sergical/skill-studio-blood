@@ -1,0 +1,9 @@
+Package {
+    name: "facts"
+    caps: [.Fs]
+    deps: [
+        Dep { name: "disk", caps: [.Fs] }
+        Dep { name: "agents" }
+        Dep { name: "yaml", source: .Blood }
+    ]
+}

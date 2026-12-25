@@ -1,0 +1,63 @@
+/// What is known about each coding agent, one row per agent. Adding an agent means adding a row.
+/// Source: Skill Studio's docs/agent-skill-conventions.md, measured 2026-10-01 against Claude Code 2.1.287,
+/// Codex 0.159.2, OpenCode 1.18.30 and pi 0.99.1. Cursor and Grok Build were not measured there, so their
+/// rows assume a skill with a damaged header still loads.
+namespace agents
+
+@derive(Eq, Show, std.Json)
+pub struct Agent {
+    name: str
+    /// Folders it reads for skills, relative to the home folder. When two hold the same name, the earlier wins.
+    reads: Vec<str>
+    /// The settings file where it can be told no for one skill, relative to the home folder. Empty if none.
+    switch_file: str
+    /// It calls a skill by its folder's name, not by the name in the header.
+    names_by_folder: bool
+    /// It skips a skill whose header has no description.
+    needs_description: bool
+    /// It skips a skill whose header has no name.
+    needs_name: bool
+    /// It skips a skill whose header is not valid YAML.
+    needs_valid_header: bool
+    /// "Only when I ask" comes from `agents/openai.yaml` inside the skill, not from the skill's header.
+    asks_by_sidecar: bool
+}
+
+pub fn all() -> Vec<Agent> {
+    [
+        Agent {
+            name: "Claude Code", reads: [".claude/skills"], switch_file: ".claude/settings.json",
+            names_by_folder: true, needs_description: false, needs_name: false, needs_valid_header: false,
+            asks_by_sidecar: false,
+        },
+        Agent {
+            name: "Codex", reads: [".codex/skills", ".agents/skills"], switch_file: ".codex/config.toml",
+            names_by_folder: false, needs_description: true, needs_name: false, needs_valid_header: false,
+            asks_by_sidecar: true,
+        },
+        Agent {
+            name: "OpenCode",
+            reads: [".config/opencode/skills", ".config/opencode/skill", ".agents/skills", ".claude/skills"],
+            switch_file: ".config/opencode/opencode.json",
+            names_by_folder: false, needs_description: true, needs_name: true, needs_valid_header: false,
+            asks_by_sidecar: false,
+        },
+        Agent {
+            name: "pi", reads: [".pi/agent/skills", ".agents/skills"], switch_file: "",
+            names_by_folder: false, needs_description: true, needs_name: false, needs_valid_header: true,
+            asks_by_sidecar: false,
+        },
+        Agent {
+            name: "Cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills"],
+            switch_file: "",
+            names_by_folder: false, needs_description: false, needs_name: false, needs_valid_header: false,
+            asks_by_sidecar: false,
+        },
+        Agent {
+            name: "Grok Build", reads: [".grok/skills", ".agents/skills", ".claude/skills"],
+            switch_file: ".grok/config.toml",
+            names_by_folder: false, needs_description: false, needs_name: false, needs_valid_header: false,
+            asks_by_sidecar: false,
+        },
+    ]
+}

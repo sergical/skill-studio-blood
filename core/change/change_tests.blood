@@ -1,0 +1,112 @@
+namespace change
+
+const ROOT: str = "/h/.agents/skill-studio/changes"
+const SKILL: str = "/h/.agents/skills/pdf"
+const PARKED: str = "/h/.agents/skills-parked/pdf"
+const LINK: str = "/h/.claude/skills/pdf"
+const TARGET: str = "../../.agents/skills/pdf"
+const BODY: str = "---\nname: pdf\ndescription: Read PDF files.\n---\nUse pdftotext.\n"
+const SCRIPT: str = "pdftotext \"$1\" -\n"
+
+fn flush(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))?
+}
+
+/// One skill in the shared folder, with a link to it from Claude Code's folder, all flushed.
+fn library() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${SKILL}/scripts")?
+    std.sys.Fs.make_dir_all("/h/.claude/skills")?
+    std.sys.Fs.write_durable("${SKILL}/SKILL.md", BODY, .Stable)?
+    std.sys.Fs.write_durable("${SKILL}/scripts/extract.sh", SCRIPT, .Stable)?
+    std.sys.Fs.symlink(TARGET, LINK)?
+    for dir in ["${SKILL}/scripts", SKILL, "/h/.agents/skills", "/h/.agents", "/h/.claude/skills", "/h/.claude", "/h", "/"] {
+        flush(dir)?
+    }
+}
+
+/// "Turn pdf off everywhere": the folder goes to the parked folder and the link goes into the change.
+fn pdf_off() -> Change needs { disk.Read } {
+    Change { asked: "set pdf off", edits: [
+        .Swap { live: SKILL, spare: PARKED, was: disk.print(SKILL), other: .Nothing },
+        .Swap { live: LINK, spare: "0", was: disk.print(LINK), other: .Nothing },
+    ] }
+}
+
+fn text(path: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)? } catch { _ => "" }
+}
+
+fn skill_at(dir: str) -> bool needs { std.sys.Fs } {
+    text("${dir}/SKILL.md") == BODY && text("${dir}/scripts/extract.sh") == SCRIPT
+}
+
+fn link_at(path: str) -> bool needs { std.sys.Fs } {
+    (std.sys.Fs.read_link(path) ?? "") == TARGET
+}
+
+/// The library as it was: Claude Code and the shared folder both have pdf.
+fn is_before() -> bool needs { std.sys.Fs } {
+    skill_at(SKILL) && link_at(LINK) && !skill_at(PARKED)
+}
+
+/// The library with pdf off: nothing where agents look, the folder parked, the link kept in the change.
+fn is_after() -> bool needs { std.sys.Fs } {
+    skill_at(PARKED) && link_at("${ROOT}/c1/0") && !skill_at(SKILL) && !link_at(LINK)
+}
+
+/// After the next start cleans up, pdf is wholly on or wholly off, and no change is left half made.
+fn settled_one_way() -> bool needs { std.sys.Fs, disk.Read, disk.Change } fails { std.sys.IoError } {
+    let stuck = recover(ROOT)?
+    let left_open = (std.sys.Fs.list(ROOT) ?? []).any { e => e.name.ends_with(".open") }
+    stuck.is_empty() && !left_open && is_before() != is_after()
+}
+
+layer TurnOff: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+    fn setup() fails { std.sys.IoError } { library()? }
+    fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "c1", pdf_off())? }
+    fn verify() -> bool fails { std.sys.IoError } { settled_one_way()? }
+}
+
+layer TurnBackOn: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+    fn setup() fails { std.sys.IoError } {
+        library()?
+        let _ = apply(ROOT, "c1", pdf_off())?
+    }
+    fn run() fails { std.sys.IoError } { let _ = undo(ROOT, "c1")? }
+    fn verify() -> bool fails { std.sys.IoError } { settled_one_way()? }
+}
+
+test "turning a skill off and undoing it puts back every byte" {
+    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+        library()?
+        let shared = disk.print("/h/.agents/skills")
+        let claude = disk.print("/h/.claude")
+        assert apply(ROOT, "c1", pdf_off())?.flipped == 2
+        assert is_after()
+        assert disk.print("/h/.agents/skills") != shared
+        assert undo(ROOT, "c1")?.flipped == 2
+        assert is_before()
+        assert disk.print("/h/.agents/skills") == shared
+        assert disk.print("/h/.claude") == claude
+        assert redo(ROOT, "c1")?.flipped == 2
+        assert is_after()
+    }
+}
+
+test "losing power at any step of turning a skill off leaves it wholly on or wholly off" {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, TurnOff } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
+        assert sweep.baseline()
+        assert sweep.passed()
+    }
+}
+
+test "losing power at any step of undo leaves the skill wholly on or wholly off" {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, TurnBackOn } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
+        assert sweep.baseline()
+        assert sweep.passed()
+    }
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "plan"
+    caps: [.Fs]
+    deps: [Dep { name: "facts", caps: [.Fs] }]
+}
