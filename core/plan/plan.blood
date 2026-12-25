@@ -1,49 +1,5 @@
-/// Turns what a person asks for into the paths to move, or a sentence saying why it cannot be done.
+/// Turns what a person asks for into the text edits that carry it out.
 namespace plan
-
-/// One path an agent reads, and the place its content should go. A `spare` that does not start with a slash
-/// is inside the change's own folder.
-@derive(Eq, Show, std.Json)
-pub struct Move { live: str, spare: str }
-
-@derive(Eq, Show, std.Json)
-pub enum Planned {
-    Moves { moves: Vec<Move> }
-    No { why: str }
-}
-
-/// "Turn `name` off for every agent": each link to the skill goes into the change, then each folder goes to
-/// the parked folder, where no agent looks and a person can still find it.
-pub fn off(f: facts.Facts, home: str, name: str) -> Planned {
-    let park = std.path.join(home, facts.PARKED)
-    let taken: Vec<str> = []
-    let already = false
-    for e in f.entries {
-        if f.places[e.place].path != park { continue }
-        taken.push(e.name.clone())
-        if e.skill is .Some(skill) && facts.name_of(f.skills[skill]) == name { already = true }
-    }
-    let links: Vec<Move> = []
-    let folders: Vec<Move> = []
-    for e in f.entries {
-        let .Some(skill) = e.skill else { continue }
-        if f.skills[skill].parked || facts.name_of(f.skills[skill]) != name { continue }
-        let inside = "${links.len() + folders.len()}"
-        if e.kind is .Link {
-            links.push(Move { live: e.path.clone(), spare: inside })
-        } else if taken.contains(e.name) {
-            folders.push(Move { live: e.path.clone(), spare: inside })
-        } else {
-            taken.push(e.name.clone())
-            folders.push(Move { live: e.path.clone(), spare: std.path.join(park, e.name) })
-        }
-    }
-    if links.is_empty() && folders.is_empty() {
-        return .No { why: if already { "${name} is already off for every agent" } else { "no skill is called ${name}" } }
-    }
-    links.append_move(move folders)
-    .Moves { moves: links }
-}
 
 /// Updates YAML frontmatter in `content` to set or clear `disable-model-invocation: true`.
 /// Returns None if no frontmatter exists or if the file is already in the requested state.

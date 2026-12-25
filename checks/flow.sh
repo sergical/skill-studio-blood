@@ -94,3 +94,62 @@ run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation 
 run set pdf auto | grep -q 'back on its own' || fail "set pdf auto should clear disable-model-invocation"
 run show pdf | grep -q '^Claude Code: on its own' || fail "set pdf auto should restore on its own"
 echo "ok: set ask, undo, redo, apply after overwrite, and set auto all behave"
+
+# Each agent's own off setting. set off must not move a skill folder.
+run set pdf auto >/dev/null || true
+run set pdf off | grep -q 'No folder or link moved' || fail "set pdf off should say that no folder or link moved"
+[ -d "$home/.agents/skills/pdf" ] || fail "set pdf off moved the shared skill folder"
+[ -L "$home/.claude/skills/pdf" ] || fail "set pdf off moved the Claude Code link"
+[ -d "$home/.pi/agent/skills/pdf" ] || fail "set pdf off moved pi's own copy"
+[ ! -e "$home/.agents/skills-parked/pdf" ] || fail "set pdf off parked the skill folder"
+grep -q '"pdf": "off"' "$home/.claude/settings.json" || fail "set pdf off should write Claude Code skillOverrides off"
+grep -q 'enabled = false' "$home/.codex/config.toml" || fail "set pdf off should write Codex [[skills.config]] enabled = false"
+grep -q 'SKILL.md' "$home/.codex/config.toml" || fail "Codex off setting should name the SKILL.md path"
+grep -q '"pdf": "deny"' "$home/.config/opencode/opencode.json" || fail "set pdf off should write OpenCode permission.skill deny"
+grep -q '"-' "$home/.pi/agent/settings.json" || fail "set pdf off should write pi -<path> in settings.json skills"
+grep -q 'disabled = \["pdf"\]' "$home/.grok/config.toml" || fail "set pdf off should write Grok Build [skills].disabled"
+grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || fail "Cursor has no off setting, so set pdf off should use ask in SKILL.md"
+
+run undo >/dev/null || fail "undo of set pdf off should work"
+run set pdf off --agent codex | grep -q 'off for codex' || fail "set pdf off --agent codex should succeed"
+grep -q 'enabled = false' "$home/.codex/config.toml" || fail "--agent codex should write Codex skills.config"
+[ ! -e "$home/.config/opencode/opencode.json" ] || ! grep -q '"pdf": "deny"' "$home/.config/opencode/opencode.json" || fail "--agent codex should not write OpenCode"
+[ -d "$home/.agents/skills/pdf" ] || fail "--agent codex moved the skill folder"
+run undo >/dev/null
+
+run set pdf off --agent opencode >/dev/null || fail "set pdf off --agent opencode should succeed"
+grep -q '"pdf": "deny"' "$home/.config/opencode/opencode.json" || fail "--agent opencode should write permission.skill deny"
+run undo >/dev/null
+
+run set pdf off --agent pi >/dev/null || fail "set pdf off --agent pi should succeed"
+grep -q '"-' "$home/.pi/agent/settings.json" || fail "--agent pi should write -<path>"
+run undo >/dev/null
+
+run set pdf off --agent grok >/dev/null || fail "set pdf off --agent grok should succeed"
+grep -q 'disabled' "$home/.grok/config.toml" || fail "--agent grok should write [skills].disabled"
+run undo >/dev/null
+
+run set pdf off --agent cursor | grep -q 'only when asked for Cursor' || fail "Cursor has no off setting, so --agent cursor should use ask"
+grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || fail "--agent cursor should set ask in SKILL.md"
+[ -d "$home/.agents/skills/pdf" ] || fail "--agent cursor moved the skill folder"
+run undo >/dev/null
+
+# away puts aside a dead link or a second copy, and refuses the only copy of a skill.
+mkdir -p "$home/.cursor/skills"
+ln -s /no/such/skill "$home/.cursor/skills/gone"
+run away "$home/.cursor/skills/gone" | grep -q 'Put ' || fail "away should put a dead link aside"
+[ ! -L "$home/.cursor/skills/gone" ] || fail "away should remove the dead link from where agents look"
+run undo >/dev/null || fail "undo of away should work"
+[ -L "$home/.cursor/skills/gone" ] || fail "undo should restore the dead link"
+
+run away "$home/.pi/agent/skills/pdf" | grep -q 'Put ' || fail "away should put a second copy aside"
+[ ! -d "$home/.pi/agent/skills/pdf" ] || fail "away should move the second copy aside"
+[ -d "$home/.agents/skills/pdf" ] || fail "away of a second copy must leave the other copy"
+run undo >/dev/null
+[ -d "$home/.pi/agent/skills/pdf" ] || fail "undo should restore the second copy"
+
+mkdir -p "$home/.agents/skills/notes"
+printf -- '---\nname: notes\ndescription: Keep notes.\n---\n' > "$home/.agents/skills/notes/SKILL.md"
+run away "$home/.agents/skills/notes" >/dev/null && fail "away must not turn off the only copy of a skill"
+[ -d "$home/.agents/skills/notes" ] || fail "refused away must leave the only copy"
+echo "ok: each agent's off setting, --agent, and away all behave"
