@@ -161,7 +161,7 @@ fn newest(root: str, suffix: str) -> Option<str> needs { disk.Read } {
 }
 
 fn report(done: change.Settled, what: str) -> (u8, str) {
-    if done.changed_since.is_empty() { return (0, "${what}. ${done.flipped} paths moved.\n") }
+    if done.changed_since.is_empty() { return (0, "${what}.\n") }
     let out = "Nothing was changed, because something else changed these since:\n"
     for path in done.changed_since { out.push("  ${path}\n") }
     (1, out)

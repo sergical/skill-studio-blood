@@ -156,6 +156,133 @@ fn read_place(place: u64, parked: bool, mut seen: Map<str, u64>, mut s: Scratch,
     }
 }
 
+
+fn text_of(data: std.bytes.Bytes) -> str {
+    std.text.from_utf8_slice(data) ?? ""
+}
+
+fn quoted(line: str) -> Option<str> {
+    let a = try { line.find("\"")? } catch { _ => return .None }
+    let rest = line[a + 1..line.len()]
+    let b = try { rest.find("\"")? } catch { _ => return .None }
+    .Some(rest[0..b].clone())
+}
+
+fn folder_name(path: str) -> str {
+    let trimmed = std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()
+    std.path.file_name(trimmed) ?? trimmed.clone()
+}
+
+fn read_file_text(file: str, mut s: Scratch, mut out: Facts) -> Option<str> needs { disk.Read } {
+    s.data.clear()
+    disk.Read.read_into(file, mut s.data) catch {
+        e => {
+            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file.clone(), why: "${e.kind}" }) }
+            return .None
+        }
+    }
+    .Some(text_of(s.data.clone()))
+}
+
+fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+    let .Some(text) = read_file_text(file, mut s, mut out) else { return }
+    let names: Vec<str> = []
+    let offs: Vec<bool> = []
+    let current = ""
+    let in_row = false
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t == "[[skills.config]]" {
+            in_row = true
+            current = ""
+            continue
+        }
+        if t.starts_with("[") { in_row = false }
+        if !in_row { continue }
+        if t.starts_with("path") || t.starts_with("name") {
+            if quoted(t) is .Some(v) { current = folder_name(v) }
+        }
+        if t.starts_with("enabled") && !current.is_empty() {
+            let off = t.contains("false")
+            let at = names.find_index { n => n == current } ?? names.len()
+            if at == names.len() {
+                names.push(current.clone())
+                offs.push(off)
+            } else {
+                offs[at] = off
+            }
+        }
+    }
+    for i in 0..names.len() {
+        if offs[i] { out.switches.push(Switch { agent, skill: names[i].clone(), value: "off" }) }
+    }
+}
+
+fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+    s.data.clear()
+    disk.Read.read_into(file, mut s.data) catch {
+        e => {
+            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file.clone(), why: "${e.kind}" }) }
+            return
+        }
+    }
+    let settings = std.json.decode_value_bytes(s.data, 64) catch {
+        _ => {
+            out.unread.push(Unread { path: file.clone(), why: "not JSON" })
+            return
+        }
+    }
+    if settings.get_view("permission") is .Some(permission) {
+        if permission.get_view("skill") is .Some(.Object { keys, values }) {
+            for i in 0..keys.len() {
+                if values[i].as_str() is .Some(value) && value == "deny" {
+                    out.switches.push(Switch { agent, skill: keys[i].clone(), value: "off" })
+                }
+            }
+        }
+    }
+}
+
+fn read_pi_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+    s.data.clear()
+    disk.Read.read_into(file, mut s.data) catch {
+        e => {
+            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file.clone(), why: "${e.kind}" }) }
+            return
+        }
+    }
+    let settings = std.json.decode_value_bytes(s.data, 64) catch {
+        _ => {
+            out.unread.push(Unread { path: file.clone(), why: "not JSON" })
+            return
+        }
+    }
+    if settings.get_view("skills") is .Some(.List { items }) {
+        for i in 0..items.len() {
+            if items[i].as_str() is .Some(value) && value.starts_with("-") {
+                out.switches.push(Switch { agent, skill: folder_name(value[1..value.len()].clone()), value: "off" })
+            }
+        }
+    }
+}
+
+fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+    let .Some(text) = read_file_text(file, mut s, mut out) else { return }
+    let in_skills = false
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t.starts_with("[") { in_skills = t == "[skills]" }
+        if !in_skills || !t.starts_with("disabled") { continue }
+        let rest = t.clone()
+        while quoted(rest) is .Some(v) {
+            out.switches.push(Switch { agent, skill: folder_name(v), value: "off" })
+            let needle = "\"${v}\""
+            let at = try { rest.find(needle)? } catch { _ => break }
+            rest = rest[at + needle.len()..rest.len()].clone()
+        }
+    }
+}
+
 /// Claude Code's `skillOverrides` in its settings file: skill name to `off`, `user-invocable-only` and so on.
 fn read_claude_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     s.data.clear()
@@ -208,6 +335,18 @@ pub fn read(home: str, who: Vec<agents.Agent>) -> Facts needs { disk.Read } {
         out.reads.push(mine)
         if who[a].name == "Claude Code" {
             read_claude_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
+        }
+        if who[a].name == "Codex" {
+            read_codex_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
+        }
+        if who[a].name == "OpenCode" {
+            read_opencode_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
+        }
+        if who[a].name == "pi" {
+            read_pi_switches(a, std.path.join(home, ".pi/agent/settings.json"), mut s, mut out)
+        }
+        if who[a].name == "Grok Build" {
+            read_grok_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
         }
     }
     let parked = std.path.join(home, PARKED)

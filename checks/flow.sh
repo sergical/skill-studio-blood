@@ -110,6 +110,14 @@ grep -q '"-' "$home/.pi/agent/settings.json" || fail "set pdf off should write p
 grep -q 'disabled = \["pdf"\]' "$home/.grok/config.toml" || fail "set pdf off should write Grok Build [skills].disabled"
 grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || fail "Cursor has no off setting, so set pdf off should use ask in SKILL.md"
 
+run show pdf | grep -q '^Codex: off' || fail "show should say Codex is off from its own setting"
+run show pdf | grep -q '^OpenCode: off' || fail "show should say OpenCode is off from its own setting"
+run show pdf | grep -q '^pi: off' || fail "show should say pi is off from its own setting"
+run show pdf | grep -q '^Grok Build: off' || fail "show should say Grok Build is off from its own setting"
+run show pdf | grep -q '^Cursor: only when asked' || fail "show should say Cursor is only when asked"
+msg="$(run set pdf off)"
+echo "$msg" | grep -q "paths moved" && fail "set off must not say paths moved"
+
 run undo >/dev/null || fail "undo of set pdf off should work"
 run set pdf off --agent codex | grep -q 'off for codex' || fail "set pdf off --agent codex should succeed"
 grep -q 'enabled = false' "$home/.codex/config.toml" || fail "--agent codex should write Codex skills.config"

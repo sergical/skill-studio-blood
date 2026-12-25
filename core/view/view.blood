@@ -36,12 +36,20 @@ fn broken(s: facts.Skill, a: agents.Agent) -> Option<str> {
     .None
 }
 
+fn off_by(a: agents.Agent) -> str {
+    if a.name == "Codex" { return "[[skills.config]] in .codex/config.toml" }
+    if a.name == "OpenCode" { return "permission.skill in .config/opencode/opencode.json" }
+    if a.name == "pi" { return "skills list in .pi/agent/settings.json" }
+    if a.name == "Grok Build" { return "[skills].disabled in .grok/config.toml" }
+    "skillOverrides in ${a.switch_file}"
+}
+
 fn sees(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, first: Map<str, str>) -> Sees {
     if broken(s, a) is .Some(why) { return .Broken { why } }
     if first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     for w in f.switches {
         if w.agent != agent || w.skill != name { continue }
-        if w.value == "off" { return .Off { by: "skillOverrides in ${a.switch_file}" } }
+        if w.value == "off" { return .Off { by: off_by(a) } }
         if w.value == "user-invocable-only" { return .Asked { by: "skillOverrides in ${a.switch_file}" } }
     }
     if a.asks_by_sidecar {
