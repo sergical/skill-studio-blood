@@ -7,13 +7,20 @@ usage:
   skill-studio show NAME      one skill: what each agent makes of it, and why
   skill-studio uses           how many Claude Code sessions typed or called each skill in the last 30 days
   skill-studio hashes         the hash git gives each skill folder
-  skill-studio set NAME off   turn a skill off for every agent
+  skill-studio set NAME ask   set a skill to only-when-asked in its SKILL.md (no folder move)
+  skill-studio set NAME auto  let a skill trigger on its own again
+  skill-studio apply          re-apply desired settings after an installer overwrites them
+  skill-studio set NAME off   turn a skill off for every agent (legacy park)
   skill-studio undo           take back the last change
   skill-studio redo           make the last undone change again
 """
 
 /// Where this program keeps its changes, relative to the home folder.
 const CHANGES: str = ".agents/skill-studio-blood/changes"
+const DESIRED: str = ".agents/skill-studio-blood/desired.json"
+
+@derive(Eq, Show, std.Json)
+struct Desired { ask: Vec<str> }
 
 @derive(std.Json)
 struct Answer { agents: Vec<agents.Agent>, facts: facts.Facts, view: view.View }
@@ -129,7 +136,9 @@ fn new_id() -> str needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let text = std.time.format_rfc3339(std.time.Timestamp { ns: now.ns - now.ns % 1000000000 })
     let id = std.text.replace(std.text.replace(std.text.replace(text, "-", ""), ":", ""), "Z", "")
-    "${id}-${(now.ns % 1000000000) / 1000000}"
+    let ms = (now.ns % 1000000000) / 1000000
+    let pad = if ms < 10 { "00" } else if ms < 100 { "0" } else { "" }
+    "${id}-${pad}${ms}"
 }
 
 /// The newest change under `root` whose folder name ends in `suffix`, without that suffix.
@@ -155,8 +164,84 @@ fn report(done: change.Settled, what: str) -> (u8, str) {
     (1, out)
 }
 
+
+fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch { _ => .None }
+}
+
+fn load_desired(home: str) -> Desired needs { disk.Read } {
+    let path = std.path.join(home, DESIRED)
+    let data = std.bytes.Bytes.new()
+    try { disk.Read.read_into(path, mut data)? } catch { std.sys.IoError { .. } => return Desired { ask: [] } }
+    std.json.decode_bytes<Desired>(data) catch { _ => Desired { ask: [] } }
+}
+
+fn set_ask(home: str, root: str, name: str, ask: bool) -> (u8, str)
+    needs { std.sys.Fs, disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
+    let f = facts.read(home, agents.all())
+    let targets = plan.ask_targets(f, name)
+    if targets.is_empty() { return (1, "no skill is called ${name}
+") }
+    let staged: Vec<change.Staged> = []
+    for p in targets {
+        let .Some(raw) = read_text_opt(p) else { continue }
+        if plan.with_ask(raw, ask) is .Some(updated) {
+            staged.push(change.Staged { live: p.clone(), spare: "${staged.len()}", content: updated })
+        }
+    }
+    let desired_path = std.path.join(home, DESIRED)
+    let d = load_desired(home)
+    let next_ask: Vec<str> = []
+    for item in d.ask {
+        if item != name { next_ask.push(item.clone()) }
+    }
+    if ask { next_ask.push(name.clone()) }
+    let desired_changed = next_ask != d.ask
+    if desired_changed {
+        staged.push(change.Staged {
+            live: desired_path,
+            spare: "desired.json",
+            content: std.json.encode(Desired { ask: next_ask }),
+        })
+    }
+    if staged.is_empty() {
+        let state = if ask { "only when asked" } else { "on its own" }
+        return (0, "${name} is already ${state}
+")
+    }
+    let verb = if ask { "ask" } else { "auto" }
+    let done = change.apply_staged(root, new_id(), "set ${name} ${verb}", staged)?
+    let msg = if ask {
+        "${name} is now only when asked (disable-model-invocation in SKILL.md, no folder moved). Take it back with: skill-studio undo"
+    } else {
+        "${name} is back on its own (disable-model-invocation removed). Take it back with: skill-studio undo"
+    }
+    report(done, msg)
+}
+
+fn apply_desired(home: str, root: str) -> (u8, str)
+    needs { std.sys.Fs, disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
+    let d = load_desired(home)
+    if d.ask.is_empty() { return (0, "Nothing in desired settings to apply.
+") }
+    let f = facts.read(home, agents.all())
+    let staged: Vec<change.Staged> = []
+    for name in d.ask {
+        for p in plan.ask_targets(f, name) {
+            let .Some(raw) = read_text_opt(p) else { continue }
+            if plan.with_ask(raw, true) is .Some(updated) {
+                staged.push(change.Staged { live: p.clone(), spare: "${staged.len()}", content: updated })
+            }
+        }
+    }
+    if staged.is_empty() { return (0, "Everything already matches desired settings.
+") }
+    let done = change.apply_staged(root, new_id(), "apply", staged)?
+    report(done, "Applied desired settings. Take it back with: skill-studio undo")
+}
+
 /// Runs one command that changes the disk. Changes that did not finish are taken back first.
-fn write(home: str, args: Vec<str>) -> (u8, str) needs { disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
+fn write(home: str, args: Vec<str>) -> (u8, str) needs { std.sys.Fs, disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
     let root = std.path.join(home, CHANGES)
     let stuck = change.recover(root)?
     if !stuck.is_empty() {
@@ -170,7 +255,10 @@ fn write(home: str, args: Vec<str>) -> (u8, str) needs { disk.Read, disk.Change,
         let done = if undo { change.undo(root, id)? } else { change.redo(root, id)? }
         return report(done, "${if undo { "Took back" } else { "Made again" }} change ${id}")
     }
+    if args[0] == "apply" { return apply_desired(home, root)? }
     let name = args[1]
+    if args[2] == "ask" { return set_ask(home, root, name, true)? }
+    if args[2] == "auto" { return set_ask(home, root, name, false)? }
     match plan.off(facts.read(home, agents.all()), home, name) {
         .No { why } => (1, "${why}\n"),
         .Moves { moves } => {
@@ -189,8 +277,8 @@ fn run(home: str, args: Vec<str>) -> (u8, str)
     if args.len() == 2 && args[0] == "show" { return (0, show(look(home), home, args[1])) }
     if args.len() == 1 && args[0] == "uses" { return (0, used(look(home), home)) }
     if args.len() == 1 && args[0] == "hashes" { return (0, hashes(look(home), home)) }
-    let changes = (args.len() == 1 && (args[0] == "undo" || args[0] == "redo"))
-        || (args.len() == 3 && args[0] == "set" && args[2] == "off")
+    let changes = (args.len() == 1 && (args[0] == "undo" || args[0] == "redo" || args[0] == "apply"))
+        || (args.len() == 3 && args[0] == "set" && (args[2] == "off" || args[2] == "ask" || args[2] == "auto"))
     if !changes { return (2, USAGE) }
     std.sys.Fs.make_dir_all(std.path.join(home, CHANGES))?
     std.sys.Fs.with_lock(std.path.join(home, "${CHANGES}.lock"), .Exclusive) { write(home, args)? }?

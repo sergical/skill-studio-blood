@@ -64,3 +64,26 @@ run undo >/dev/null
 [ "$(snapshot)" = "$before" ] || fail "the second undo should also put everything back"
 run set nothing-by-this-name off >/dev/null && fail "an unknown skill should say no"
 echo "ok: look, uses, turn off, undo and redo all behave"
+
+# Off-by-setting: set pdf ask (edits SKILL.md without moving folders), undo, redo, overwrite + apply, set auto
+run set pdf ask | grep -q 'only when asked' || fail "set pdf ask should succeed"
+[ -d "$home/.agents/skills/pdf" ] || fail "set pdf ask must not move the skill folder"
+[ -L "$home/.claude/skills/pdf" ] || fail "set pdf ask must not move the link"
+run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "Claude Code should see pdf as only when asked"
+run undo | grep -q '^Took back' || fail "undo of set pdf ask should work"
+run show pdf | grep -q '^Claude Code: on its own' || fail "undo should restore pdf to on its own"
+run redo | grep -q '^Made again' || fail "redo of set pdf ask should work"
+run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "redo should put disable-model-invocation back"
+# Simulate an installer overwriting SKILL.md back to default; apply restores desired.json
+printf -- '---
+name: pdf
+description: Read PDF files.
+---
+Use pdftotext.
+' > "$home/.agents/skills/pdf/SKILL.md"
+run show pdf | grep -q '^Claude Code: on its own' || fail "overwritten SKILL.md should revert to on its own"
+run apply | grep -q '^Applied desired settings' || fail "apply should restore desired settings after overwrite"
+run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "apply should restore disable-model-invocation"
+run set pdf auto | grep -q 'back on its own' || fail "set pdf auto should clear disable-model-invocation"
+run show pdf | grep -q '^Claude Code: on its own' || fail "set pdf auto should restore on its own"
+echo "ok: set ask, undo, redo, apply after overwrite, and set auto all behave"

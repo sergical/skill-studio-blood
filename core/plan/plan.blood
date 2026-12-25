@@ -44,3 +44,55 @@ pub fn off(f: facts.Facts, home: str, name: str) -> Planned {
     links.append_move(move folders)
     .Moves { moves: links }
 }
+
+/// Updates YAML frontmatter in `content` to set or clear `disable-model-invocation: true`.
+/// Returns None if no frontmatter exists or if the file is already in the requested state.
+pub fn with_ask(content: str, ask: bool) -> Option<str> {
+    let lines = std.text.split(content, "
+")
+    if lines.len() < 3 || std.text.trim(lines[0]) != "---" { return .None }
+    let close: Option<u64> = .None
+    for i in 1..lines.len() {
+        if std.text.trim(lines[i]) == "---" {
+            close = .Some(i)
+            break
+        }
+    }
+    let .Some(end_idx) = close else { return .None }
+    let out: Vec<str> = []
+    let found = false
+    let changed = false
+    for i in 0..lines.len() {
+        if i > 0 && i < end_idx && std.text.trim(lines[i]).starts_with("disable-model-invocation:") {
+            found = true
+            if ask {
+                if std.text.trim(lines[i]) != "disable-model-invocation: true" {
+                    changed = true
+                }
+                out.push("disable-model-invocation: true")
+            } else {
+                changed = true
+            }
+            continue
+        }
+        if i == end_idx && ask && !found {
+            out.push("disable-model-invocation: true")
+            changed = true
+        }
+        out.push(lines[i].clone())
+    }
+    if !changed { return .None }
+    .Some(std.text.join(out, "
+"))
+}
+
+/// Returns unique SKILL.md paths for non-parked skills named `name`.
+pub fn ask_targets(f: facts.Facts, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in f.skills {
+        if s.parked || facts.name_of(s) != name { continue }
+        let p = std.path.join(s.folder, "SKILL.md")
+        if !out.contains(p) { out.push(p) }
+    }
+    out
+}

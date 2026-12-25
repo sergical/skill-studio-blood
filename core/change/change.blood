@@ -123,3 +123,24 @@ pub fn recover(root: str) -> Vec<str> needs { disk.Read, disk.Change } fails { s
     }
     stuck
 }
+
+/// One file edit staged inside the change folder and swapped atomically with `live`.
+pub struct Staged { live: str, spare: str, content: str }
+
+/// Stages each new file inside `<id>.undone/`, builds Swap edits with exact hashes, and applies them.
+pub fn apply_staged(root: str, id: str, asked: str, files: Vec<Staged>) -> Settled
+    needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let dir = std.path.join(root, "${id}.undone")
+    let edits: Vec<Edit> = []
+    for f in files {
+        let spare_full = std.path.join(dir, f.spare)
+        disk.Change.keep(spare_full, f.content)?
+        edits.push(.Swap {
+            live: f.live.clone(),
+            spare: f.spare.clone(),
+            was: disk.print(f.live),
+            other: disk.print(spare_full),
+        })
+    }
+    apply(root, id, Change { asked: asked.clone(), edits })?
+}

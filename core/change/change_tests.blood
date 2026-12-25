@@ -110,3 +110,52 @@ test "losing power at any step of undo leaves the skill wholly on or wholly off"
         assert sweep.passed()
     }
 }
+
+const BODY_ASK: str = "---
+name: pdf
+description: Read PDF files.
+disable-model-invocation: true
+---
+Use pdftotext.
+"
+
+fn is_ask_before() -> bool needs { std.sys.Fs } {
+    text("${SKILL}/SKILL.md") == BODY && text("${SKILL}/scripts/extract.sh") == SCRIPT && link_at(LINK)
+}
+
+fn is_ask_after() -> bool needs { std.sys.Fs } {
+    text("${SKILL}/SKILL.md") == BODY_ASK && text("${SKILL}/scripts/extract.sh") == SCRIPT && link_at(LINK)
+}
+
+layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+    fn setup() fails { std.sys.IoError } { library()? }
+    fn run() fails { std.sys.IoError } {
+        let _ = apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK }])?
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let stuck = recover(ROOT)?
+        let left_open = (std.sys.Fs.list(ROOT) ?? []).any { e => e.name.ends_with(".open") }
+        stuck.is_empty() && !left_open && is_ask_before() != is_ask_after()
+    }
+}
+
+test "setting a skill to ask-only and undoing it edits SKILL.md without moving folders" {
+    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+        library()?
+        assert apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK }])?.flipped == 1
+        assert is_ask_after()
+        assert undo(ROOT, "c2")?.flipped == 1
+        assert is_ask_before()
+        assert redo(ROOT, "c2")?.flipped == 1
+        assert is_ask_after()
+    }
+}
+
+test "losing power at any step of set ask leaves SKILL.md wholly before or after" {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, SetAsk } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
+        assert sweep.baseline()
+        assert sweep.passed()
+    }
+}
