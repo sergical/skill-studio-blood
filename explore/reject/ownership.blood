@@ -1,0 +1,65 @@
+/// Probe 2: programs the ownership checker should refuse. Each function is one case.
+namespace reject.ownership
+
+pub struct Row { name: str, n: u64 }
+
+fn consume(move v: Vec<str>) -> u64 { v.len() }
+
+/// a) use after move
+pub fn use_after_move() -> u64 {
+    let v: Vec<str> = ["a", "b"]
+    let n = consume(move v)
+    n + v.len()
+}
+
+/// b) write through a read borrow
+pub fn write_read_borrow(rows: Vec<Row>) {
+    rows[0].n = 5
+}
+
+/// c) a view of a local escapes
+pub fn view_escapes() -> view str {
+    let s: str = "a long enough string to live on the heap, not inline"
+    s[0..5]
+}
+
+/// d) push while a view of an element is live
+pub fn push_under_view() -> u64 {
+    let rows: Vec<Row> = [Row { name: "a", n: 1 }]
+    let first = rows[0]
+    rows.push(Row { name: "b", n: 2 })
+    first.n
+}
+
+/// e) change the list while looping over it
+pub fn push_in_loop() -> u64 {
+    let xs: Vec<u64> = [1, 2, 3]
+    for x in xs {
+        xs.push(x)
+    }
+    xs.len()
+}
+
+/// f) the same place passed as mut and as read
+fn two(mut a: Vec<u64>, b: Vec<u64>) { a.push(b.len()) }
+pub fn aliased_args() {
+    let xs: Vec<u64> = [1]
+    two(mut xs, xs)
+}
+
+/// g) a slice kept after its owner is replaced
+pub fn slice_after_replace() -> u64 {
+    let s: str = "a long enough string to live on the heap, not inline"
+    let head = s[0..5]
+    s = "another long enough string to live on the heap, not inline"
+    head.len()
+}
+
+/// h) a map view kept across an insert
+pub fn map_view_across_insert() -> u64 {
+    let m: Map<str, Row> = Map.new()
+    m.insert("a", Row { name: "a", n: 1 })
+    let v = m.get_view("a")
+    m.insert("b", Row { name: "b", n: 2 })
+    if v is .Some(r) { r.n } else { 0 }
+}

@@ -1,0 +1,60 @@
+/// Probe 3: read each SKILL.md, cut out the frontmatter, parse it with Blood's own YAML package, print JSON.
+namespace explore.frontmatter
+
+@derive(std.Json)
+pub struct Skill {
+    path: str
+    name: str
+    description: str
+    problem: str
+}
+
+/// The YAML between the leading `---` line and the next `---` line.
+fn front(src: [u8]) -> Option<[u8]> from { src } {
+    if !std.bytes.starts_with(src, "---\n") { return .None }
+    let end = std.bytes.find(src, 3, src.len(), "\n---")
+    if end == src.len() { return .None }
+    .Some(src[4..end + 1])
+}
+
+fn broken(path: str, problem: str) -> Skill {
+    Skill { path: path.clone(), name: "", description: "", problem: problem.clone() }
+}
+
+fn read_skill(path: str, mut data: std.bytes.Bytes, mut scratch: yaml.ParseScratch, mut doc: yaml.Doc) -> Skill needs { std.sys.Fs } {
+    data.clear()
+    std.sys.Fs.read_into(path, mut data) catch { std.sys.IoError { .. } => return broken(path, "unreadable") }
+    let .Some(y) = front(data) else { return broken(path, "no frontmatter") }
+    yaml.Doc.parse_bytes_view_into(y, mut scratch, mut doc) catch { yaml.Error { .. } => return broken(path, "bad yaml") }
+    let .Some(root) = doc.root_id() else { return broken(path, "empty frontmatter") }
+    let name = match doc.get_with(y, root, "name") {
+        .Some(id) => doc.as_str_with(y, id) ?? "",
+        .None => "",
+    }
+    let description = match doc.get_with(y, root, "description") {
+        .Some(id) => doc.as_str_with(y, id) ?? "",
+        .None => "",
+    }
+    let problem = if name.is_empty() { "no name" } else if description.is_empty() { "no description" } else { "" }
+    Skill { path: path.clone(), name, description, problem }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("usage: frontmatter DIR")
+        return 2
+    }
+    let found: Vec<explore.walk.Found> = []
+    explore.walk.visit(args[0], 0, mut found)
+    let data = std.bytes.Bytes.new()
+    let scratch = yaml.ParseScratch.new()
+    let doc = yaml.Doc.new()
+    let skills: Vec<Skill> = []
+    for f in found {
+        skills.push(read_skill(f.path, mut data, mut scratch, mut doc))
+    }
+    let text = std.json.encode(skills)
+    std.sys.Stdio.write_out(text) catch { std.sys.IoError { .. } => return 1 }
+    0
+}

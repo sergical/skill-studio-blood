@@ -1,0 +1,38 @@
+/// Probe 8: the smallest undoable change. One folder is put away with a single rename,
+/// and the slot it lands in says where it came from, so there is no separate log to disagree with the disk.
+namespace explore.moves
+
+/// The lowest unused slot number in `store`.
+fn free_slot(store: str) -> u64 needs { std.sys.Fs } {
+    let top: u64 = 0
+    for e in std.sys.Fs.list(store) ?? [] {
+        let n = std.num.parse_u64(e.name) ?? 0
+        if n > top { top = n }
+    }
+    top + 1
+}
+
+fn sync_dir(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))?
+}
+
+/// Moves `from` into a new numbered slot of `store` and returns the slot.
+/// The slot holds `origin`, the path the thing came from, and `item`, the thing itself.
+/// A slot without `item` is a move that never happened.
+pub fn put_away(store: str, from: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(store)?
+    let slot = std.path.join(store, "${free_slot(store)}")
+    std.sys.Fs.create_dir(slot)?
+    std.sys.Fs.write_durable(std.path.join(slot, "origin"), from, .Stable)?
+    sync_dir(slot)?
+    sync_dir(store)?
+    std.sys.Fs.rename(from, std.path.join(slot, "item"))?
+    slot
+}
+
+/// Puts the thing in `slot` back where it came from.
+pub fn put_back(slot: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let origin = std.sys.Fs.read_text(std.path.join(slot, "origin"))?
+    std.sys.Fs.rename(std.path.join(slot, "item"), origin)?
+    std.sys.Fs.remove_tree(slot)?
+}

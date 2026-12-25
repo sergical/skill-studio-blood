@@ -1,0 +1,63 @@
+/// Probe 7: one content hash per skill folder (BLAKE3 over each file's relative path and bytes, in sorted order).
+namespace explore.treehash
+
+/// Relative paths of every regular file under `dir`, unsorted.
+fn files(dir: str, rel: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) ?? []
+    for e in entries {
+        let child = std.path.join(dir, e.name)
+        let child_rel = if rel.is_empty() { e.name.clone() } else { "$rel/${e.name}" }
+        match e.kind {
+            .Dir => files(child, child_rel, mut out),
+            .File => out.push(child_rel),
+            .Symlink => {}
+            .Other => {}
+        }
+    }
+}
+
+pub struct Hashed { hash: str, files: u64, bytes: u64 }
+
+pub fn hash_folder(dir: str, mut data: std.bytes.Bytes) -> Hashed needs { std.sys.Fs } {
+    let rels: Vec<str> = []
+    files(dir, "", mut rels)
+    rels.sort()
+    let h = std.hash.Blake3.new()
+    let bytes: u64 = 0
+    for rel in rels {
+        data.clear()
+        std.sys.Fs.read_into(std.path.join(dir, rel), mut data) catch { std.sys.IoError { .. } => continue }
+        h.update(rel)
+        h.update([0u8])
+        h.update(data)
+        bytes += data.len()
+    }
+    Hashed { hash: std.enc.hex_32(h.finish()), files: rels.len(), bytes }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("usage: treehash SKILLS_DIR")
+        return 2
+    }
+    let t0 = std.perf.now_ns()
+    let data = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.new()
+    let folders: u64 = 0
+    let total_files: u64 = 0
+    let total_bytes: u64 = 0
+    for e in std.sys.Fs.list(args[0]) ?? [] {
+        if !(e.kind is .Dir) { continue }
+        let dir = std.path.join(args[0], e.name)
+        let hashed = hash_folder(dir, mut data)
+        folders += 1
+        total_files += hashed.files
+        total_bytes += hashed.bytes
+        out.push_str("${hashed.hash}  ${e.name}\n")
+    }
+    let ms = (std.perf.now_ns() - t0) / 1000000
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1 }
+    std.sys.Stdio.eprintln("folders=$folders files=$total_files bytes=$total_bytes ms=$ms")
+    0
+}

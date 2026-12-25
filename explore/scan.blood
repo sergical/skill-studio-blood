@@ -1,0 +1,75 @@
+/// Probe 4: count lines and needle hits in every .jsonl file under a folder, on one thread and then on all cores.
+namespace explore.scan
+
+fn collect(dir: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) ?? []
+    for e in entries {
+        let child = std.path.join(dir, e.name)
+        match e.kind {
+            .Dir => collect(child, mut out),
+            .File => if e.name.ends_with(".jsonl") { out.push(child) },
+            .Symlink => {}
+            .Other => {}
+        }
+    }
+}
+
+fn count(d: [u8], needle: [u8]) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < d.len() {
+        let hit = std.bytes.find(d, at, d.len(), needle)
+        if hit == d.len() { break }
+        n += 1
+        at = hit + needle.len()
+    }
+    n
+}
+
+/// Bytes, lines and hits for one file, read through a memory map.
+fn scan_file(path: str, needle: str) -> (u64, u64, u64) needs { std.sys.Fs } {
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path)) catch { std.sys.IoError { .. } => return (0, 0, 0) }
+    let d = map.view_of()
+    let r = (d.len(), std.bytes.count_byte(d, '\n'), count(d, needle))
+    std.ReadMap.close(move map) catch { std.os.Errno { .. } => return r }
+    r
+}
+
+fn report(label: str, parts: Vec<(u64, u64, u64)>, ns: u64) -> str {
+    let bytes: u64 = 0
+    let lines: u64 = 0
+    let hits: u64 = 0
+    for p in parts {
+        bytes += p.0
+        lines += p.1
+        hits += p.2
+    }
+    "$label: files=${parts.len()} bytes=$bytes lines=$lines hits=$hits ms=${ns / 1000000}\n"
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: scan DIR NEEDLE")
+        return 2
+    }
+    let needle = args[1]
+    let files: Vec<str> = []
+    let t0 = std.perf.now_ns()
+    collect(args[0], mut files)
+    let t1 = std.perf.now_ns()
+    let one: Vec<(u64, u64, u64)> = []
+    for f in files {
+        one.push(scan_file(f, needle))
+    }
+    let t2 = std.perf.now_ns()
+    let many = provide { std.tasks.PoolTasks } {
+        std.tasks.par_map(files) { f => scan_file(f, needle) }
+    }
+    let t3 = std.perf.now_ns()
+    let out = "list: files=${files.len()} ms=${(t1 - t0) / 1000000}\n"
+    out.push(report("one thread", one, t2 - t1))
+    out.push(report("all cores", many, t3 - t2))
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1 }
+    0
+}

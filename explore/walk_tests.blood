@@ -1,0 +1,16 @@
+namespace explore.walk
+
+test "finds SKILL.md at any depth and skips other files" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/skills/a")?
+        std.sys.Fs.make_dir_all("/h/skills/b/nested")?
+        std.sys.write_text("/h/skills/a/SKILL.md", "---\nname: a\n---\n")?
+        std.sys.write_text("/h/skills/a/notes.md", "x")?
+        std.sys.write_text("/h/skills/b/nested/SKILL.md", "---\nname: b\n---\n")?
+        let found: Vec<Found> = []
+        visit("/h/skills", 0, mut found)
+        assert found.len() == 2
+        assert found[0].path == "/h/skills/a/SKILL.md"
+        assert found[0].bytes == 16
+    }
+}

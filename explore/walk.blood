@@ -1,0 +1,42 @@
+/// Probe 1: walk a folder tree and count SKILL.md files, with plain std.sys.Fs.
+namespace explore.walk
+
+pub struct Found { path: str, bytes: u64 }
+
+pub fn visit(dir: str, depth: u64, mut out: Vec<Found>) needs { std.sys.Fs } {
+    if depth > 6 { return }
+    let entries = std.sys.Fs.list(dir) ?? []
+    for e in entries {
+        let child = std.path.join(dir, e.name)
+        match e.kind {
+            .Dir => visit(child, depth + 1, mut out),
+            .File => {
+                if e.name == "SKILL.md" {
+                    let st = std.sys.Fs.stat(child) catch { std.sys.IoError { .. } => continue }
+                    out.push(Found { path: child, bytes: st.len })
+                }
+            }
+            .Symlink => {}
+            .Other => {}
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("usage: walk DIR")
+        return 2
+    }
+    let found: Vec<Found> = []
+    visit(args[0], 0, mut found)
+    let out = std.bytes.Bytes.new()
+    for f in found {
+        out.push_str(f.path)
+        out.push_byte('\t')
+        out.push_u64(f.bytes)
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1 }
+    0
+}
