@@ -30,7 +30,7 @@ come from the owner or from bots. A release gets one to six update downloads, an
 ## What is really used
 
 - **The looking half.** On the owner's Mac the history of changes holds 0 entries since 23 November. The app's log has
-  about 52,700 commands in 29 days. None is a park, a turn-off, a fix, a skill update or an undo. The dialogs for
+  almost 53,000 commands in 29 days. None is a park, a turn-off, a fix, a skill update or an undo. The dialogs for
   turning off, parking and removing were opened seven times and never confirmed.
 - **The agents do not call it.** Its MCP server is connected in no agent on this Mac.
 - **The owner manages skills in git.** A list in their dotfiles names 12 pinned sources, which install 104 skills. A
@@ -63,6 +63,9 @@ owner's library grew from 378 to 559 skills while they built the product. They r
 
 ## Where it got stuck
 
+In one sentence (my reading): it turned skills off by moving folders that other programs own, and answered each thing
+that went wrong with one more guard.
+
 **1. Turning a skill off.** It was redesigned six times between 26 August and 7 October. The agents' own switches were
 deleted because they "behaved differently per agent"
 ([#385](https://github.com/sergical/skill-studio/issues/385)). After that, "off for Codex" meant a separate copy for
@@ -76,13 +79,18 @@ documented exceptions, and the code has at least two more. Installers also do mo
 [`dotagents install`](https://github.com/sergical/skill-studio/issues/389) brings back what you turned off.
 
 **3. Two pieces of code for one question.** The app came first and the shared core later, and both kept their rules.
-An audit on 25 December
+The clean-up of this, ["One owner writes each state"](https://github.com/sergical/skill-studio/issues/572),
+was closed as finished on 6 December. An audit on 25 December
 ([Skill Studio: history into evals and invariants](t3-thread://v2/49e92579-f3e4-4d4f-867f-1b7ca5120326/mcp:launch:feddea60dcf0f25a4059048cda00471f3b48f5e8bb8b344e10d806ef9866314c))
 still found nine questions with two answers.
 
 **4. Undo.** Each kind of change writes its own undo data by hand. The function that reads it all back grew from 175
 to [1,188 lines with 103 `if`s](https://github.com/sergical/skill-studio/blob/d97520b0/crates/skill-studio-core/src/ops.rs#L6725-L7912).
-The same audit confirmed 30 broken promises in 0.5.5.
+The same audit confirmed 30 broken promises in 0.5.5. The core does have one lock, and a plan that is saved before a
+change runs. But [only some changes use the plan](https://github.com/sergical/skill-studio/blob/d97520b0/docs/spec-event-store.md).
+Parking does not. It
+[deletes the links first and moves the folder after that](https://github.com/sergical/skill-studio/blob/d97520b0/crates/skill-studio-core/src/ops.rs#L8889-L8924),
+so a crash in between can leave the skill hidden from some agents.
 
 **5. Too many ideas.** Park, split, fork, pack, convert, independent copy, listing, harness. The Home page was drawn
 about 16 times in five days. The owner, looking at it: "What are all these? Like, I don't understand what we're trying
@@ -101,9 +109,17 @@ lists. Both changed in December. Since version 0.176 Codex gives its model
 sessions on this Mac since 10 December show it. Skill Studio 0.5.5 does not know.
 
 Two habits made all of these worse: a new guard for each rare case, and new things placed beside old ones that stayed.
-A rule against the first came on 11 November: stop at about 500 lines, or when "a fix needs a fix"
-([#532](https://github.com/sergical/skill-studio/pull/532)). 136 of the 391 pull requests merged after it added more
-than that. What ended each chain was a simpler approach, never one more guard.
+The owner named the first one on 10 November, in the thread
+[Make App State Machines Explicit](t3-thread://v2/e35fa213-c93b-440b-bf75-0b70654aa129/c5ce6ab3-ffe3-40df-a336-faafc68ebc22),
+when eight pull requests were in review rounds 4 to 8:
+
+> how do you justify: 1. so many retries 2. so many failed tests 3. so many fixes on top of fixes instead of making sure
+> it works right away?
+
+The agent answered "No, I can't justify it", and gave the causes: "The reviews never end", "We patch one case at a
+time", and "We started coding before we agreed on what 'safe' means". The next day brought a rule: stop at about 500
+lines, or when "a fix needs a fix" ([#532](https://github.com/sergical/skill-studio/pull/532)). 136 of the 391 pull requests
+merged after it added more than that. What ended each chain was a simpler approach, never one more guard.
 
 ## What kept growing
 
@@ -134,8 +150,9 @@ list, and each was built by itself.
   code. **It is mostly a symptom.** It found two small, real bugs. But 8 of its 11 tests guard something the design
   itself makes fragile, such as a total kept in two places. The other 3 guard input that other programs write, and
   should stay.
-- [#1078](https://github.com/sergical/skill-studio/pull/1078) deletes 21,051 lines of what "protects nothing". The
-  product code in Rust falls by 274 lines, or 0.2%. Lines go away only when a design goes away.
+- [#1078](https://github.com/sergical/skill-studio/pull/1078) deletes 21,051 lines of what "protects nothing". Two
+  thirds of that is documents and recorded data. The product code in Rust falls by 274 lines, or 0.2%. Lines go away
+  only when a design goes away.
 
 ## Where speed was treated as not mattering
 
@@ -153,11 +170,14 @@ The team did measure, and fixed a lot. These are the places where slowness was s
   ([#604](https://github.com/sergical/skill-studio/issues/604)) is closed. Every question still reads the whole disk.
   There are 14 caches, and none holds the two facts every command needs: which projects and which skills exist.
 - **Nobody noticed the app working all day.** A full look took 15 to 20 seconds, and the app was in one most of the
-  time ([#689](https://github.com/sergical/skill-studio/pull/689)). On this Mac it worked out the skill list 28,576
-  times in 29 days, which is 5 hours of work.
+  time ([#689](https://github.com/sergical/skill-studio/pull/689)). On this Mac it worked out the skill list more than
+  28,000 times in 29 days, which is 5 hours of work. 3 of those hours were on one day, 14 December, from a fault that was
+  fixed that evening ([#1013](https://github.com/sergical/skill-studio/pull/1013)). It still does it: 1,743 times in
+  the eight hours before this was written.
 - **A preview is ten times slower than the change**: 8.7 seconds against 0.9 for parking 100 skills
   ([#1006](https://github.com/sergical/skill-studio/issues/1006)).
-- **Counting uses took 23 to 56 seconds** per question in version 0.5.1, because each one read all history again
+- **Counting uses took 23 to 56 seconds** per question from an agent in version 0.5.1. Each one read all history again
+  whenever the app's saved counts came from another version, and threw the result away
   ([#1025](https://github.com/sergical/skill-studio/pull/1025)).
 
 The cause is mostly what a look has to do, not how fast the code runs. One look finds every project, locks each one,
@@ -179,6 +199,9 @@ logs. A second round that would have checked every citation was cancelled. Inste
 commits, the size and state of each pull request, the counts of issues, the quotes from issues and pull requests, and
 the counts from the app's log. I counted the split between product code and tests again with a second script. The two
 counts put the core at 72,282 and 75,342 lines, and agree on its growth to within 1%.
+
+The thread that wrote the prototype read the same history on its own, with reviewers. I compared their 90 verdicts with
+this page, and checked at the source each point that changed it.
 
 I did not check the other rows of the growth table a second time. Use was measured on one Mac for one month, and the
 owner's second Mac was not read. Skill Studio was only read, never built or run.

@@ -216,7 +216,9 @@ its description was cut. A skill the model never saw described cannot be blamed 
 
 **One use is one session in which the skill was typed by you, called by the agent, or read as a file.** The
 three kinds are shown apart. A session counts once, however often it reads the file, and a sub-agent belongs to
-its parent's session. Three tools once gave 24, 134 and 29 for one skill because each counted something else.
+its parent's session. A session that was continued from another one copies its lines. A copied call keeps its id, so it
+counts once, for the first session. Three tools once gave 24, 134 and 29 for one skill because each counted something
+else.
 
 Reading the file has to count. On this Mac 26 shared skills were read as a file in the last 30 days and never typed or
 called. A typed name counts only if a skill has that name: `/compact` is a command of the agent.
@@ -467,8 +469,8 @@ kind of edit, no new record and no new undo. A skill that an installer's record 
 installer.
 
 It is not in the first version, because the evidence points elsewhere. The owner's list of sources in git already
-drives an installer. All 53 update checks logged on this Mac ended in an error. In Skill Studio's own benchmark,
-updating showed almost no gain over doing it by hand.
+drives an installer. All 53 update checks logged on this Mac reported an error, 51 of them because of one source that
+needs its own sign-in. In Skill Studio's own benchmark, updating showed almost no gain over doing it by hand.
 
 ## What is not carried over
 

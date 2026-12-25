@@ -50,7 +50,8 @@ program as built on 25 December at 03:02.
 2. **Look at the current folder**, not only at the home folder.
 3. **Add the edit that sets a key, then `set ask`, the wants file and `apply`.** Take out parking.
 4. **Count a skill that was read as a file.** `testing` was typed or called in 29 sessions, and read as a file in 39
-   more. 26 shared skills that nobody typed or called were read this way.
+   more. 26 shared skills that nobody typed or called were read this way. And count a copied call once: `dev-servers` and
+   `full-send` are one too high, because one session was continued from another and carries its lines along.
 5. **Bring the table of agents up to date.** It uses facts of 1 October. Since then: OpenCode names a skill by its
    folder and accepts one without a name, pi has a setting that turns a skill off, and Codex keeps both skills when two
    have one name.
