@@ -71,9 +71,11 @@ fn plain(agent: u64, name: str, given: str) -> Listed {
 }
 
 /// A switch that names one skill by the path of its folder or of its `SKILL.md`.
-fn by_path(agent: u64, path: str) -> Switch {
+fn by_path(agent: u64, path: str) -> Switch needs { disk.Read } {
     let folder = std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()
-    Switch { agent, skill: folder_name(path), value: "off", folder: if path.contains("/") { folder } else { "" } }
+    // The setting may name the skill through a link. Skills are known by their real folder.
+    let real = disk.Read.resolve(folder) ?? folder.clone()
+    Switch { agent, skill: folder_name(path), value: "off", folder: if path.contains("/") { real } else { "" } }
 }
 
 /// The session an agent's list was read from. An agent without a row here wrote no list for this folder.
@@ -503,11 +505,12 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { 
         times.push(changed(std.path.join(dir, e.name)))
     }
     // The list with the newest time wins, whichever log holds it: a log changes again when an old session
-    // is resumed, and a session that only just started may hold no list yet. The eight logs that changed
-    // last are enough to find it.
+    // is resumed, and a session that only just started may hold no list yet. Logs are tried from the one
+    // that changed last, until three of them held a list.
     let found: Vec<Listed> = []
     let told: Option<Told> = .None
-    for _ in 0..8 {
+    let held: u64 = 0
+    while held < 3 {
         let pick = logs.len()
         for i in 0..logs.len() {
             if times[i] >= 0 && (pick == logs.len() || times[i] > times[pick]) { pick = i }
@@ -533,6 +536,7 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { 
             mine.append_move(claude_items(agent, text(a, "content"), names))
         }
         let .Some(t) = start else { continue }
+        held += 1
         let newer = match told {
             .Some(best) => std.text.cmp(t.at, best.at) is .Greater,
             .None => true,

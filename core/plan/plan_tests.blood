@@ -15,6 +15,32 @@ test "the wants file reads back what was written and keeps the person's other li
     assert back.off_for == ["codex:pdf", "pi:lint rules"]
     assert write_wants(text, back) == text
     assert write_wants(text, Wants { ask: [], off: [], off_for: [] }) == old
-    // A line the person wrote by hand, with a comment after it, is still read.
-    assert read_wants("[skills]\npdf = \"ask\" # for now\n").ask == ["pdf"]
+}
+
+fn same(a: Vec<str>, b: Vec<str>) -> bool {
+    a.len() == b.len() && a.all { x => b.contains(x) }
+}
+
+test "any wants, written and read back, are the same wants, also with the person's comments added" {
+    let names = ["pdf", "deploy", "old-notes", "lint rules", "a.b"]
+    for seed in 0..300 {
+        let w = Wants { ask: [], off: [], off_for: [] }
+        for n in 0..names.len() {
+            let pick = std.rand.splitmix_word(seed, n) % 8
+            if pick % 3 == 1 { w.ask.push(names[n].clone()) }
+            if pick % 3 == 2 { w.off.push(names[n].clone()) }
+            if pick >= 4 { w.off_for.push("codex:${names[n]}") }
+            if pick >= 6 { w.off_for.push("pi:${names[n]}") }
+        }
+        let text = write_wants("[sync]\nremote = \"x\"\n", w)
+        let commented = ""
+        for line in text.split("\n") {
+            let mark = std.rand.splitmix_word(seed, 100 + commented.len()) % 3
+            commented.push(if line.contains("=") && mark == 1 { "${line} # mine\n" } else if line.contains("=") && mark == 2 { "${line}\t# mine\n" } else { "${line}\n" })
+        }
+        for back in [read_wants(text), read_wants(commented)] {
+            assert same(back.ask, w.ask) && same(back.off, w.off) && same(back.off_for, w.off_for)
+        }
+        assert write_wants(text, read_wants(text)) == text
+    }
 }

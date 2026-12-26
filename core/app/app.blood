@@ -137,11 +137,11 @@ fn differences(a: Answer, agent: u64) -> str {
         if r.agent != agent { continue }
         if r.given is .Some(.Described) || r.given is .Some(.Shortened { .. }) { described = true }
         if r.given is .Some(.NameOnly) && r.differs is .None { bare.push(r.name.clone()) }
-        if r.given is .Some(.Shortened { .. }) && r.rule is .None { cut.push(r.name.clone()) }
+        if r.given is .Some(.Shortened { .. }) { cut.push(r.name.clone()) }
         match r.differs {
             .Some(.ChangedSince) => changed.push(r.name.clone()),
             .Some(.RuleOutOfDate) => stale.push(r.name.clone()),
-            .Some(.ListFull) => if r.given is .Some(.NameOnly) { bare.push(r.name.clone()) } else { cut.push(r.name.clone()) },
+            .Some(.ListFull) => if r.given is .Some(.NameOnly) { bare.push(r.name.clone()) },
             .None => {},
         }
     }

@@ -32,7 +32,7 @@ test "printing a skill's file counts as reading it, naming the file does not" {
     }
     // A skill of a plugin is called by the plugin's name and its own. A repo above the session's folder counts.
     assert printed("cat /h/.claude/plugins/cache/official/vercel/1.2.0/skills/deploy/SKILL.md", "/repo", places) == ["vercel:deploy"]
-    assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", places).is_empty()
+    assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
     assert printed("cat /repo/.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
     for named in [
         "ls -l ~/.agents/skills/pdf/SKILL.md",
@@ -67,7 +67,7 @@ test "each agent's log lines give typed, called and read uses" {
     let pi = Session { id: "p1", cwd: "/repo", skip_before: 0, at: 0 }
     let _ = pi_line(rec("{\"type\":\"message\",${at},\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"name\":\"read\",\"arguments\":{\"path\":\".pi/skills/pdf/SKILL.md\"}}]}}"), pi, places, mut hits)
     let cursor = Session { id: "u1", cwd: "", skip_before: 0, at: 5 }
-    let _ = cursor_line(rec("{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"path\":\"/h/.cursor/skills/pdf/SKILL.md\"}}]}}"), cursor, places, mut hits)
+    let _ = cursor_line(rec("{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"path\":\"/repo/.cursor/skills/pdf/SKILL.md\"}}]}}"), cursor, places, mut hits)
     assert kinds(hits) == "pdf Called c1, pdf Read c1, pdf Typed c1, pdf Read x1, docx Typed x1, pdf Read p1, pdf Read u1"
 }
 

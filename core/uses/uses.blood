@@ -38,7 +38,7 @@ pub struct Index {
 pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64, last: str, agents: Vec<str> }
 
 /// Raised when the way logs are read changes, so that every log is read again.
-const READER: u64 = 3
+const READER: u64 = 4
 
 pub fn empty(machine: str) -> Index {
     Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [] }
@@ -71,15 +71,19 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> {
     for odd in [r"$", r"*", r"?", r"{", r"["] {
         if name.contains(odd) { return .None }
     }
-    let folder = if given.starts_with("~/") {
+    // A session whose folder is not known (Cursor writes none) is taken to see any skill folder it names.
+    let joined = if given.starts_with("~/") {
         "${r.home}${given[1..given.len()]}"
     } else if given.starts_with("/") {
         given.clone()
-    } else if cwd.is_empty() {
-        return .None
     } else {
-        "${cwd}/${std.text.strip_prefix(given, "./") ?? given.clone()}"
+        "${cwd}/${given}"
     }
+    let kept: Vec<str> = []
+    for part in joined.split("/") {
+        if part == ".." { let _ = kept.pop() ?? "" } else if part != "." && !part.is_empty() { kept.push(part.clone()) }
+    }
+    let folder = "/${std.text.join(kept, "/")}"
     // A plugin's skill: `<home>/.claude/plugins/cache/<source>/<plugin>/<version>/skills/<name>`.
     for agent in [".claude", ".codex"] {
         let rest = std.text.strip_prefix(folder, "${r.home}/${agent}/plugins/") catch { _ => continue }
@@ -91,7 +95,7 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> {
         let at = folder.find("/${place}/") ?? folder.len()
         if at == folder.len() { continue }
         let above = folder[0..at]
-        if above == r.home || above == cwd || cwd.starts_with("${above}/") { return .Some(name) }
+        if cwd.is_empty() || above == r.home || above == cwd || cwd.starts_with("${above}/") { return .Some(name) }
     }
     .None
 }
@@ -381,14 +385,15 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
         }
     }
     let at = old.seen.find_index { s => s.agent == "OpenCode" && s.path == db } ?? old.seen.len()
-    let row = if at < old.seen.len() && old.reader == READER { old.seen[at].clone() } else { Seen { agent: "OpenCode", path: db.clone(), len: 0, modified: 0, hits: [], undecoded: 0 } }
+    let row = if at < old.seen.len() { old.seen[at].clone() } else { Seen { agent: "OpenCode", path: db.clone(), len: 0, modified: 0, hits: [], undecoded: 0 } }
     let from = "from session_message m join session_v2 s on s.id = m.session_id"
     let session = "coalesce(nullif(s.parent_id, ''), s.id) as session, m.time_created as at, s.directory as cwd"
     let input = r#"coalesce(json_extract(c.value, '$.state.input.name'), json_extract(c.value, '$.state.input.id'), json_extract(c.value, '$.state.input.path'), json_extract(c.value, '$.state.input.filePath'), json_extract(c.value, '$.state.input.command'), '')"#
     let tools = r#"json_each(m.data, '$.content') c where m.type = 'assistant' and (m.data like '%"name":"skill"%' or m.data like '%SKILL.md%') and json_extract(c.value, '$.type') = 'tool' and json_extract(c.value, '$.name') in ('skill', 'read', 'bash', 'shell') and json_extract(c.value, '$.state.status') is not 'error'"#
     let typed = r#"coalesce(json_extract(m.data, '$.skill'), json_extract(m.data, '$.name'), '')"#
     let name = r#"json_extract(c.value, '$.name')"#
-    let since = row.modified / 1000000
+    // After a change to the reader every row is read again. The uses saved before are kept beside them.
+    let since = if old.reader == READER { row.modified / 1000000 } else { 0 }
     let sql = "select ${session}, ${name} as tool, ${input} as arg ${from}, ${tools} and m.time_created > ${since} union all select ${session}, 'typed', ${typed} ${from} where m.type = 'skill' and m.time_created > ${since}"
     let answer = disk.Database.query(db, sql) catch {
         _ => {
