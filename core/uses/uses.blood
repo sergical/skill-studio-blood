@@ -38,7 +38,7 @@ pub struct Index {
 pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64, last: str, agents: Vec<str> }
 
 /// Raised when the way logs are read changes, so that every log is read again.
-const READER: u64 = 11
+const READER: u64 = 12
 
 pub fn empty(machine: str) -> Index {
     Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [] }
@@ -95,6 +95,7 @@ pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
         let place = disk.Read.resolve(path) ?? path.clone()
         // A skill it reaches through a link can also be read where the link leads.
         for e in disk.Read.list(path) ?? [] {
+            if facts.skipped(e.name) { continue }
             let to = disk.Read.resolve(std.path.join(path, e.name)) ?? ""
             if to.is_empty() || to == std.path.join(place, e.name) { continue }
             let skill = try { let _ = disk.Read.stat("${to}/SKILL.md")?; true } catch { _ => false }
@@ -133,12 +134,13 @@ fn repo_between(above: str, cwd: str) -> bool needs { disk.Read } {
 /// Whether the agent finds the skill in `folder` from `root`, a folder it reads: directly below it, or
 /// deeper by its rule for nested skills. An agent that looks inside grouping folders stops at a skill, so
 /// a skill inside another skill, or inside a linked one, is not its to load. No agent looks deeper than
-/// the look does, or into the folders the look skips.
-fn finds(root: str, folder: str, r: Roots) -> bool needs { disk.Read } {
+/// the look does, or into the folders the look skips. `used` is how many folders deep `root` itself lies
+/// below a folder the agent reads: one for a folder reached through a link.
+fn finds(root: str, folder: str, r: Roots, used: u64) -> bool needs { disk.Read } {
     if !folder.starts_with("${root}/") { return false }
     let below = folder[root.len() + 1..folder.len()].clone().split("/")
     let skipped = below.any { name => facts.skipped(name) }
-    if below.len() > facts.DEEPEST || skipped { return false }
+    if below.len() + used > facts.DEEPEST || skipped { return false }
     let at = std.path.parent(folder) ?? ""
     if at == root || r.nested is .Everywhere { return true }
     if r.nested is .No { return false }
@@ -199,7 +201,7 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
     if r.links.contains(folder) { return .Some(name) }
     for i in 0..r.global.len() + r.groups.len() {
         let root = if i < r.global.len() { r.global[i] } else { r.groups[i - r.global.len()] }
-        if finds(root, folder, r) { return .Some(name) }
+        if finds(root, folder, r, if i < r.global.len() { 0 } else { 1 }) { return .Some(name) }
     }
     for i in 0..r.project.len() + r.shared.len() {
         let place = if i < r.project.len() { r.project[i] } else { r.shared[i - r.project.len()] }
@@ -211,7 +213,7 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         let here = if cwd.is_empty() { r.code == coded(above) } else { above == cwd || (walks && cwd.starts_with("${above}/") && (r.to_top || !repo_between(above, cwd))) }
         if !here { continue }
         if i < r.project.len() {
-            if finds("${above}/${place}", folder, r) { return .Some(name) }
+            if finds("${above}/${place}", folder, r, 0) { return .Some(name) }
             continue
         }
         // Another agent's folder. It loads the skill from there if one of its own folders is a link to
@@ -223,7 +225,7 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
             if !cwd.is_empty() && above != cwd && !r.up.contains(own) { continue }
             let mine = disk.Read.resolve(std.path.join(above, own)) catch { _ => continue }
             let linked = disk.Read.resolve(std.path.join(mine, name)) ?? ""
-            if finds(mine, real, r) || linked == real { return .Some(name) }
+            if finds(mine, real, r, 0) || linked == real { return .Some(name) }
         }
     }
     .None
@@ -232,11 +234,22 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
 /// Adds the skills that one simple command prints. `cat`, `head`, `tail`, `nl`, `less`, `more`, `bat` and
 /// `sed -n` print a file. `ls`, `git diff`, `rg`, `find`, `stat` and `wc` only name it.
 fn add_printed(part: str, cwd: str, r: Roots, mut out: Vec<str>) needs { disk.Read } {
+    // Words end at a blank outside quotes, so a quoted path with a blank in it is one word.
     let words: Vec<str> = []
-    for raw in std.text.replace(part, "\t", " ").split(" ") {
-        let word = raw.clone()
-        for mark in ["'", "\"", "`", "(", ")"] { word = std.text.replace(word, mark, "") }
-        if !word.is_empty() { words.push(word) }
+    let word = ""
+    let quote: u8 = 0
+    let start: u64 = 0
+    for i in 0..=part.len() {
+        let b: u8 = if i < part.len() { part.byte(i) } else { ' ' }
+        let mark = b == '"' || b == 39
+        let ends = if quote != 0 { b == quote } else { mark || b == ' ' || b == '\t' || b == '`' || b == '(' || b == ')' }
+        if !ends && i < part.len() { continue }
+        word.push(part[start..i])
+        start = i + 1
+        if quote != 0 { quote = 0 } else if mark { quote = b } else if !word.is_empty() {
+            words.push(word)
+            word = ""
+        }
     }
     if words.is_empty() { return }
     let tool = std.path.file_name(words[0]) ?? words[0].clone()
@@ -601,16 +614,14 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
     let grok = if sessions.is_empty() { "it left no history on this Mac" } else { "its history is not read yet" }
     out.unknown.push(Unknown { agent: "Grok Build", why: grok })
     let known: Map<str, u64> = Map.new()
-    if old.reader == READER {
-        for i in 0..old.seen.len() { known.insert(old.seen[i].path.clone(), i) }
-    }
+    for i in 0..old.seen.len() { known.insert(old.seen[i].path.clone(), i) }
     let here: Map<str, u64> = Map.new()
     let todo: Vec<Log> = []
     for log in logs {
         here.insert(log.path.clone(), 1)
         if out.since == 0 || log.modified < out.since { out.since = log.modified }
         let at = known.lookup_str(log.path) ?? old.seen.len()
-        if at < old.seen.len() && old.seen[at].len == log.len && old.seen[at].modified == log.modified {
+        if old.reader == READER && at < old.seen.len() && old.seen[at].len == log.len && old.seen[at].modified == log.modified {
             out.seen.push(old.seen[at].clone())
         } else {
             todo.push(Log { agent: log.agent.clone(), path: log.path.clone(), len: log.len, modified: log.modified, roots: log.roots.clone() })
@@ -621,10 +632,15 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
     }
     for i in 0..todo.len() {
         if !scanned[i].read {
-            // What an earlier run counted in this log stays, and the log is read again next time.
+            // What an earlier run counted in this log stays, also one by an older reader. Its time is
+            // set to none, so the log is read again as soon as it can be.
             out.unread.push(todo[i].path.clone())
             let at = known.lookup_str(todo[i].path) ?? old.seen.len()
-            if at < old.seen.len() { out.seen.push(old.seen[at].clone()) }
+            if at < old.seen.len() {
+                let kept = old.seen[at].clone()
+                kept.modified = 0
+                out.seen.push(kept)
+            }
             continue
         }
         out.seen.push(Seen {
@@ -637,6 +653,12 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
         if gone && !s.hits.is_empty() { out.seen.push(s.clone()) }
     }
     opencode(home, old, now.ns, roots[who.find_index { a => a.name == "OpenCode" } ?? 0], mut out)
+    // History starts no later than the first use found in it: a log's own time is when it last changed.
+    for s in out.seen {
+        for h in s.hits {
+            if h.at > 0 && h.at < out.since { out.since = h.at }
+        }
+    }
     out
 }
 
@@ -660,8 +682,9 @@ fn is_skill(known: Vec<str>, name: str) -> bool {
 }
 
 /// Sessions per skill, over every index, most used first. A typed name counts only when it is in `known`:
-/// `/compact` is a command of the agent, not a skill.
-pub fn tally(indexes: Vec<Index>, known: Vec<str>) -> Vec<Count> {
+/// `/compact` is a command of the agent, not a skill. `alias` gives the one name a skill is counted under
+/// for each other name it is used by: the name of a link to it, of its folder, or what one agent calls it.
+pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<Count> {
     let out: Vec<Count> = []
     let latest: Vec<i64> = []
     let rows: Map<str, u64> = Map.new()
@@ -670,15 +693,16 @@ pub fn tally(indexes: Vec<Index>, known: Vec<str>) -> Vec<Count> {
         for s in index.seen {
             for h in s.hits {
                 if h.kind is .Typed && !is_skill(known, h.skill) { continue }
-                let row = rows.lookup_str(h.skill) ?? out.len()
+                let skill = alias.lookup_str(h.skill) ?? h.skill.clone()
+                let row = rows.lookup_str(skill) ?? out.len()
                 if row == out.len() {
-                    rows.insert(h.skill.clone(), row)
-                    out.push(Count { skill: h.skill.clone(), typed: 0, called: 0, read: 0, sessions: 0, last: "", agents: [] })
+                    rows.insert(skill.clone(), row)
+                    out.push(Count { skill: skill.clone(), typed: 0, called: 0, read: 0, sessions: 0, last: "", agents: [] })
                     latest.push(0)
                 }
                 if h.at > latest[row] { latest[row] = h.at }
                 if !out[row].agents.contains(s.agent) { out[row].agents.push(s.agent.clone()) }
-                let session = "${s.agent}\t${h.session}\t${h.skill}"
+                let session = "${s.agent}\t${h.session}\t${skill}"
                 let kind = "${session}\t${h.kind}"
                 if !once.contains_str(kind) {
                     once.insert(kind, 1)

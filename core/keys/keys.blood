@@ -1,0 +1,663 @@
+/// One key in a settings file, named by its place: the section, table or object it stands in. `get` reads
+/// it and `set` writes it, and both find it the same way, so the look, the plan and the change agree on
+/// where a setting is. Text that only looks like the key somewhere else in the file is never the key.
+namespace keys
+
+@derive(Eq, Show, std.Json)
+pub enum Place {
+    /// A top-level key of the YAML header of a Markdown file.
+    Header { key: str }
+    /// A key of the top-level mapping `under` of a YAML file.
+    Yaml { under: str, key: str }
+    /// A member of the JSON object at `at`.
+    Json { at: Vec<str>, key: str }
+    /// A rule in the JSON object at `at`, where the last rule that fits wins and `*` fits everything. A
+    /// rule that stands before `*` does nothing, so it reads as not there, and a rule is written last.
+    Rule { at: Vec<str>, key: str }
+    /// A string in the JSON list at `at`.
+    JsonItem { at: Vec<str>, item: str }
+    /// A key of section `section` of a TOML file. The section is given as its heading, `[skills]`.
+    Toml { section: str, key: str }
+    /// A string in the list `key` of that section.
+    TomlItem { section: str, key: str, item: str }
+    /// `enabled` in Codex's `[[skills.config]]` row for the file `path`.
+    Row { path: str }
+}
+
+const TICK: u8 = 39
+
+/// Where `what` first stands in `line` outside quotes, or the line's length.
+fn outside(line: str, what: u8) -> u64 {
+    let quote: u8 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if quote == 0 {
+            if b == what { return i }
+            if b == '"' || b == TICK { quote = b }
+        } else if b == '\\' && quote == '"' {
+            i += 1
+        } else if b == quote {
+            quote = 0
+        }
+        i += 1
+    }
+    line.len()
+}
+
+/// A line without its comment and without the blanks around it.
+pub fn code(line: str) -> str { line[0..outside(line, '#')].trim().clone() }
+
+/// The comment of a line, with a blank before it, and the line's carriage return.
+fn rest(line: str) -> str {
+    let body = line.trim_end()
+    let at = outside(body, '#')
+    "${if at < body.len() { " ${body[at..body.len()]}" } else { "" }}${if line.ends_with("\r") { "\r" } else { "" }}"
+}
+
+/// `line` with `value` where its value stands, after the first `sep` outside quotes. The blanks around
+/// it and the comment after it stay as the person wrote them.
+fn revalued(line: str, sep: u8, value: str) -> str {
+    let from = skip_blank(line, std.num.min(outside(line, sep) + 1, line.len()))
+    let to = from + line[from..outside(line, '#')].trim_end().len()
+    "${line[0..from]}${if from > 0 && !blank(line.byte(from - 1)) { " " } else { "" }}${value}${line[to..line.len()]}"
+}
+
+/// The key and the value of a `key = value` line, or `None` for any other line.
+pub fn pair(line: str) -> Option<(str, str)> {
+    let t = code(line)
+    let eq = outside(t, '=')
+    if t.starts_with("[") || eq == t.len() { return .None }
+    .Some((t[0..eq].trim().clone(), t[eq + 1..t.len()].trim().clone()))
+}
+
+/// A key or a string without its quotes. Inside double quotes a backslash takes the next character as it is.
+pub fn bare(s: str) -> str {
+    let t = s.trim()
+    if t.len() < 2 || t.byte(0) != t.byte(t.len() - 1) || (t.byte(0) != '"' && t.byte(0) != TICK) { return t.clone() }
+    if t.byte(0) == TICK { return t[1..t.len() - 1].clone() }
+    let out = ""
+    let start: u64 = 1
+    let i: u64 = 1
+    while i < t.len() - 1 {
+        if t.byte(i) == '\\' && i + 2 < t.len() {
+            out.push(t[start..i])
+            start = i + 1
+            i += 1
+        }
+        i += 1
+    }
+    out.push(t[start..t.len() - 1])
+    out
+}
+
+/// `s` in double quotes, as JSON and TOML both read it.
+pub fn quoted(s: str) -> str {
+    "\"${std.text.replace(std.text.replace(s, "\\", "\\\\"), "\"", "\\\"")}\""
+}
+
+fn word(key: str) -> str {
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_') { return quoted(key) }
+    }
+    if key.is_empty() { quoted(key) } else { key.clone() }
+}
+
+fn eol(text: str) -> str { if text.contains("\r\n") { "\r\n" } else { "\n" } }
+
+/// `text` with `block` after it, one empty line between.
+fn after(text: str, block: Vec<str>) -> str {
+    let nl = eol(text)
+    let base = text.trim_end()
+    "${if base.is_empty() { "" } else { "${base}${nl}${nl}" }}${std.text.join(block, nl)}${nl}"
+}
+
+fn spliced(lines: Vec<str>, from: u64, to: u64, with: Vec<str>) -> str {
+    let out = lines.slice(0, from)
+    out.append_cloned(with)
+    out.append_move(lines.slice(to, lines.len()))
+    std.text.join(out, "\n")
+}
+
+/// A section of a TOML file: the line of its heading, the line of the next heading, and the line after
+/// its last line that holds something. `head` is `lines.len()` when the section is not there.
+struct Sect { head: u64, stop: u64, last: u64 }
+
+fn sect(lines: Vec<str>, name: str) -> Sect {
+    let out = Sect { head: lines.len(), stop: lines.len(), last: lines.len() }
+    for i in 0..lines.len() {
+        let t = code(lines[i])
+        if out.head == lines.len() {
+            if t == name {
+                out.head = i
+                out.last = i + 1
+            }
+        } else if t.starts_with("[") && t.ends_with("]") && !t.contains("=") && !t.contains("\"") {
+            out.stop = i
+            break
+        } else if !t.is_empty() {
+            out.last = i + 1
+        }
+    }
+    out
+}
+
+fn key_line(lines: Vec<str>, s: Sect, key: str) -> u64 {
+    if s.head == lines.len() { return lines.len() }
+    for i in s.head + 1..s.stop {
+        if pair(lines[i]) is .Some((k, _)) && bare(k) == key { return i }
+    }
+    lines.len()
+}
+
+/// The keys of section `name` of a TOML file, without their quotes, each with its value as written.
+pub fn pairs(text: str, name: str) -> Vec<(str, str)> {
+    let lines = text.split("\n")
+    let s = sect(lines, name)
+    let out: Vec<(str, str)> = []
+    if s.head == lines.len() { return out }
+    for i in s.head + 1..s.stop {
+        if pair(lines[i]) is .Some((k, v)) { out.push((bare(k), v)) }
+    }
+    out
+}
+
+fn toml_set(text: str, name: str, key: str, to: Option<str>) -> str {
+    let lines = text.split("\n")
+    let s = sect(lines, name)
+    let at = key_line(lines, s, key)
+    let cr = if text.contains("\r\n") { "\r" } else { "" }
+    let .Some(value) = to else {
+        if at == lines.len() { return text.clone() }
+        // A key that goes leaves its comment behind, on a line of its own.
+        let comment = rest(lines[at]).trim().clone()
+        // A section left with nothing but its bare heading goes with its last key.
+        let bare = comment.is_empty() && lines[s.head].trim() == name
+        let alone = bare
+        for i in s.head + 1..s.stop {
+            if i != at && !lines[i].trim().is_empty() { alone = false }
+        }
+        if !alone { return spliced(lines, at, at + 1, if comment.is_empty() { [] } else { ["${comment}${cr}"] }) }
+        let from = s.head
+        while from > 0 && lines[from - 1].trim().is_empty() { from -= 1 }
+        return spliced(lines, from, at + 1, [])
+    }
+    if at < lines.len() { return spliced(lines, at, at + 1, [revalued(lines[at], '=', value)]) }
+    let line = "${word(key)} = ${value}"
+    if s.head == lines.len() { after(text, [name.clone(), line]) } else { spliced(lines, s.last, s.last, ["${line}${cr}"]) }
+}
+
+/// The strings of a TOML list that opens at `open`, which may run over several lines: where each starts
+/// and ends, and where the list closes. `None` when it does not close.
+struct Items { starts: Vec<u64>, ends: Vec<u64>, close: u64 }
+
+fn items_at(text: str, open: u64) -> Option<Items> {
+    let out = Items { starts: [], ends: [], close: 0 }
+    let i = open + 1
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == ']' {
+            out.close = i
+            return .Some(out)
+        }
+        if b == '#' {
+            i = find_at(text, "\n", i)
+        } else if b == '"' || b == TICK {
+            let stop = i + 1
+            while stop < text.len() && text.byte(stop) != b { stop += if text.byte(stop) == '\\' && b == '"' { 2 } else { 1 } }
+            out.starts.push(i)
+            out.ends.push(std.num.min(stop + 1, text.len()))
+            i = stop + 1
+        } else {
+            i += 1
+        }
+    }
+    .None
+}
+
+/// Where the list of `key` in section `name` opens in `text`, or `None` when the key is not there or holds no list.
+fn list_at(text: str, name: str, key: str) -> Option<u64> {
+    let lines = text.split("\n")
+    let at = key_line(lines, sect(lines, name), key)
+    if at == lines.len() { return .None }
+    let start: u64 = 0
+    for i in 0..at { start += lines[i].len() + 1 }
+    let eq = outside(lines[at], '=')
+    let open = find_at(lines[at], "[", eq)
+    if open >= outside(lines[at], '#') { .None } else { .Some(start + open) }
+}
+
+/// The strings in the list `key` of section `name` of a TOML file.
+pub fn items(text: str, name: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(open) = list_at(text, name, key) else { return out }
+    let .Some(found) = items_at(text, open) else { return out }
+    for i in 0..found.starts.len() { out.push(bare(text[found.starts[i]..found.ends[i]])) }
+    out
+}
+
+fn item_set(text: str, name: str, key: str, item: str, on: bool) -> Option<str> {
+    let lines = text.split("\n")
+    let s = sect(lines, name)
+    if key_line(lines, s, key) == lines.len() {
+        if !on { return .Some(text.clone()) }
+        let line = "${word(key)} = [${quoted(item)}]"
+        return .Some(if s.head == lines.len() { after(text, [name.clone(), line]) } else { spliced(lines, s.last, s.last, [line]) })
+    }
+    let open = list_at(text, name, key)?
+    let found = items_at(text, open)?
+    for i in 0..found.starts.len() {
+        if bare(text[found.starts[i]..found.ends[i]]) != item { continue }
+        return .Some(if on { text.clone() } else { cut(text, found.starts[i], found.ends[i]) })
+    }
+    if !on { return .Some(text.clone()) }
+    .Some("${text[0..open + 1]}${quoted(item)}${if found.starts.is_empty() { "" } else { ", " }}${text[open + 1..text.len()]}")
+}
+
+/// One `[[skills.config]]` row of Codex's settings: its lines `from..to`, the file it names, and what it
+/// says for `enabled`, `true` when it does not say. Empty lines and comments above the next heading are
+/// not the row's. `said` is the line of `enabled`, or `to` when the row has none.
+pub struct Row { from: u64, to: u64, path: str, named: u64, enabled: str, said: u64 }
+
+pub fn rows(lines: Vec<str>) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        let j = i + 1
+        if code(lines[i]) == "[[skills.config]]" {
+            let row = Row { from: i, to: 0, path: "", named: i, enabled: "true", said: 0 }
+            let said = lines.len()
+            while j < lines.len() && !code(lines[j]).starts_with("[") {
+                if pair(lines[j]) is .Some((key, value)) {
+                    if key == "path" || key == "name" {
+                        row.path = bare(value)
+                        row.named = j
+                    }
+                    if key == "enabled" {
+                        row.enabled = value
+                        said = j
+                    }
+                }
+                j += 1
+            }
+            row.to = j
+            while row.to > i + 1 && code(lines[row.to - 1]).is_empty() { row.to -= 1 }
+            row.said = if said == lines.len() { row.to } else { said }
+            out.push(row)
+        }
+        i = j
+    }
+    out
+}
+
+/// The last row for `path`, the one Codex goes by.
+fn row_of(found: Vec<Row>, path: str) -> Option<u64> {
+    let i = found.len()
+    while i > 0 {
+        i -= 1
+        if found[i].path == path { return .Some(i) }
+    }
+    .None
+}
+
+fn row_set(text: str, path: str, to: Option<str>) -> str {
+    let lines = text.split("\n")
+    let found = rows(lines)
+    let mine = row_of(found, path) ?? found.len()
+    if mine == found.len() {
+        let .Some(value) = to else { return text.clone() }
+        return after(text, ["[[skills.config]]", "path = ${quoted(path)}", "enabled = ${value}"])
+    }
+    let row = found[mine]
+    if to is .Some(value) {
+        if row.said == row.to { return spliced(lines, row.named + 1, row.named + 1, ["enabled = ${value}"]) }
+        return spliced(lines, row.said, row.said + 1, [revalued(lines[row.said], '=', value)])
+    }
+    let kept = lines.slice(0, row.from)
+    while !kept.is_empty() && kept[kept.len() - 1].trim().is_empty() { let _ = kept.pop() ?? "" }
+    let next = row.to
+    while next < lines.len() && lines[next].trim().is_empty() { next += 1 }
+    let base = std.text.join(kept, "\n")
+    let tail = std.text.join(lines.slice(next, lines.len()), "\n")
+    // Another row for the same file goes too.
+    row_set("${base}${if base.is_empty() { "" } else if tail.is_empty() { "\n" } else { "\n\n" }}${tail}", path, .None)
+}
+
+fn find_at(s: str, what: str, from: u64) -> u64 {
+    if from >= s.len() { return s.len() }
+    s.find_from(what, from) ?? s.len()
+}
+
+fn blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+fn skip_blank(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && blank(s.byte(i)) { i += 1 }
+    i
+}
+
+/// One past the quote that closes the string starting at `at`.
+fn string_end(s: str, at: u64) -> u64 {
+    let i = at + 1
+    while i < s.len() && s.byte(i) != '"' { i += if s.byte(i) == '\\' { 2 } else { 1 } }
+    std.num.min(i + 1, s.len())
+}
+
+/// One past the bracket that closes the one at `open`.
+fn close_of(s: str, open: u64) -> u64 {
+    let depth: u64 = 0
+    let i = open
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '"' {
+            i = string_end(s, i)
+            continue
+        }
+        if b == '{' || b == '[' { depth += 1 }
+        if b == '}' || b == ']' {
+            depth -= 1
+            if depth == 0 { return i + 1 }
+        }
+        i += 1
+    }
+    s.len()
+}
+
+/// Where a member of a JSON object is: its key, its value, and one past the value.
+struct Member { at: u64, value: u64, end: u64 }
+
+/// The member called `key` of the object whose inside is `from..to`. Members of objects nested in it are
+/// not looked at, so a key of the same name elsewhere in the file is left alone.
+fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
+    let name = quoted(key)
+    let i = from
+    while i < to {
+        let b = s.byte(i)
+        if b == '{' || b == '[' {
+            i = close_of(s, i)
+            continue
+        }
+        if b != '"' {
+            i += 1
+            continue
+        }
+        let end = string_end(s, i)
+        let colon = skip_blank(s, end)
+        if colon < to && s.byte(colon) == ':' {
+            let value = skip_blank(s, colon + 1)
+            let first = s.byte(value)
+            let stop = value
+            if first == '{' || first == '[' {
+                stop = close_of(s, value)
+            } else if first == '"' {
+                stop = string_end(s, value)
+            } else {
+                while stop < to && s.byte(stop) != ',' && !blank(s.byte(stop)) { stop += 1 }
+            }
+            if s[i..end] == name { return .Some(Member { at: i, value, end: stop }) }
+            i = stop
+            continue
+        }
+        i = end
+    }
+    .None
+}
+
+/// `content` without `at..end`, one entry of an object or a list, and without the comma that went with it.
+fn cut(content: str, at: u64, end: u64) -> str {
+    let before = at
+    while before > 0 && blank(content.byte(before - 1)) { before -= 1 }
+    let next = skip_blank(content, end)
+    if next < content.len() && content.byte(next) == ',' {
+        let rest = next + 1
+        while before == at && rest < content.len() && content.byte(rest) == ' ' { rest += 1 }
+        return "${content[0..before]}${content[rest..content.len()]}"
+    }
+    if before > 0 && content.byte(before - 1) == ',' { before -= 1 }
+    "${content[0..before]}${content[end..content.len()]}"
+}
+
+/// The inside of the object or list at `keys` in a JSON file: one past its opening bracket, its closing
+/// bracket, and how many of `keys` were found on the way. `None` when the file is no object, or a key on
+/// the way holds something else.
+fn inside(content: str, keys: Vec<str>) -> Option<(u64, u64, u64)> {
+    let open = skip_blank(content, 0)
+    if open == content.len() || content.byte(open) != '{' { return .None }
+    let from = open + 1
+    let to = close_of(content, open) - 1
+    for k in 0..keys.len() {
+        let .Some(m) = member(content, keys[k], from, to) else { return .Some((from, to, k)) }
+        let first = content.byte(m.value)
+        if first != '{' && first != '[' { return .None }
+        from = m.value + 1
+        to = m.end - 1
+    }
+    .Some((from, to, keys.len()))
+}
+
+/// A JSON file with `entry` as the last entry of the object or list at `keys`. Objects on the way that
+/// are missing are made. With `list`, the last of `keys` is a list.
+fn add(content: str, keys: Vec<str>, entry: str, list: bool) -> Option<str> {
+    let empty = content.trim().is_empty()
+    let whole: (u64, u64, u64) = (0, 0, 0)
+    let (from, to, found) = if empty { whole } else { inside(content, keys)? }
+    let e = entry.clone()
+    let i = keys.len()
+    while i > found {
+        i -= 1
+        e = if list && i == keys.len() - 1 { "${quoted(keys[i])}: [${e}]" } else { "${quoted(keys[i])}: { ${e} }" }
+    }
+    if empty { return .Some("{\n  ${e}\n}\n") }
+    let end = from + content[from..to].trim_end().len()
+    .Some("${content[0..end]}${if end == from { "" } else { "," }}\n${"  ".repeat(found + 1)}${e}${content[end..content.len()]}")
+}
+
+/// A JSON file where one answer for every rule, `"skill": "deny"`, is written as the rule for `*`.
+fn wide(text: str, at: Vec<str>) -> str {
+    if at.is_empty() { return text.clone() }
+    let .Some((from, to, found)) = inside(text, at.slice(0, at.len() - 1)) else { return text.clone() }
+    if found + 1 < at.len() { return text.clone() }
+    let .Some(m) = member(text, at[at.len() - 1], from, to) else { return text.clone() }
+    if text.byte(m.value) != '"' { return text.clone() }
+    "${text[0..m.value]}{ \"*\": ${text[m.value..m.end]} }${text[m.end..text.len()]}"
+}
+
+fn json_get(text: str, at: Vec<str>, key: str, ordered: bool) -> Option<str> {
+    let (from, to, found) = inside(text, at)?
+    if found < at.len() { return .None }
+    let own = member(text, key, from, to)?
+    if ordered && key != "*" && member(text, "*", from, to) is .Some(star) && star.at > own.at { return .None }
+    .Some(text[own.value..own.end].clone())
+}
+
+fn json_set(text: str, at: Vec<str>, key: str, to: Option<str>, ordered: bool) -> Option<str> {
+    let (from, end, found) = if text.trim().is_empty() { (0u64, 0u64, 0u64) } else { inside(text, at)? }
+    let own: Option<Member> = if found == at.len() && !text.trim().is_empty() { member(text, key, from, end) } else { .None }
+    let .Some(value) = to else {
+        return .Some(match own {
+            .Some(m) => cut(text, m.at, m.end),
+            .None => text.clone(),
+        })
+    }
+    if own is .Some(m) {
+        if !ordered { return .Some("${text[0..m.value]}${value}${text[m.end..text.len()]}") }
+        return add(cut(text, m.at, m.end), at, "${quoted(key)}: ${value}", false)
+    }
+    add(text, at, "${quoted(key)}: ${value}", false)
+}
+
+fn list_find(text: str, at: Vec<str>, item: str) -> Option<(u64, u64)> {
+    let (from, to, found) = inside(text, at)?
+    if found < at.len() { return .None }
+    let token = quoted(item)
+    let i = from
+    while i < to {
+        if text.byte(i) != '"' {
+            i += 1
+            continue
+        }
+        let end = string_end(text, i)
+        if text[i..end] == token { return .Some((i, end)) }
+        i = end
+    }
+    .None
+}
+
+/// The lines of the YAML header of a Markdown file: the line after its opening `---` and the line of its
+/// closing one. `None` when the file has no header.
+fn header(lines: Vec<str>) -> Option<(u64, u64)> {
+    if lines.len() < 2 || lines[0].trim_end() != "---" { return .None }
+    for i in 1..lines.len() {
+        if lines[i].trim_end() == "---" { return .Some((1, i)) }
+    }
+    .None
+}
+
+/// The line among `from..to` that starts with `key:` after exactly `indent` blanks, or `to`.
+fn yaml_line(lines: Vec<str>, from: u64, to: u64, indent: u64, key: str) -> u64 {
+    let start = "${" ".repeat(indent)}${key}:"
+    for i in from..to {
+        if lines[i].starts_with(start) { return i }
+    }
+    to
+}
+
+fn yaml_value(line: str) -> str {
+    let colon = outside(line, ':')
+    code(line[std.num.min(colon + 1, line.len())..line.len()])
+}
+
+/// The children of the top-level key `under` of a YAML file: the line of the key, one past its last
+/// child, and how far the children are indented. `at` is `lines.len()` when the key is not there.
+struct Block { at: u64, end: u64, indent: u64 }
+
+fn block(lines: Vec<str>, under: str) -> Block {
+    let at = yaml_line(lines, 0, lines.len(), 0, under)
+    let out = Block { at, end: at + 1, indent: 2 }
+    if at == lines.len() { return out }
+    let first = true
+    for i in at + 1..lines.len() {
+        let t = lines[i].trim()
+        if t.is_empty() { continue }
+        let indent = lines[i].len() - lines[i].trim_start().len()
+        if indent == 0 { break }
+        if first { out.indent = indent }
+        first = false
+        out.end = i + 1
+    }
+    out
+}
+
+/// Where `key` and its value stand inside the braces of `under: { ... }` on `line`: the key, the value,
+/// and one past the value. `None` when the line has no braces or the key is not in them.
+fn braced(line: str, key: str) -> Option<Member> {
+    let open = find_at(line, "{", 0)
+    let close = find_at(line, "}", open)
+    if close >= outside(line, '#') { return .None }
+    let at = open + 1
+    while at < close {
+        let start = at + (line[at..close].len() - line[at..close].trim_start().len())
+        let end = std.num.min(find_at(line, ",", start), close)
+        let colon = find_at(line, ":", start)
+        if colon < end && line[start..colon].trim() == key { return .Some(Member { at: start, value: colon + 1, end: start + line[start..end].trim_end().len() }) }
+        at = end + 1
+    }
+    .None
+}
+
+fn yaml_get(text: str, under: str, key: str) -> Option<str> {
+    let lines = text.split("\n")
+    let b = block(lines, under)
+    if b.at == lines.len() { return .None }
+    if lines[b.at].contains("{") {
+        let m = braced(lines[b.at], key)?
+        return .Some(lines[b.at][m.value..m.end].trim().clone())
+    }
+    let at = yaml_line(lines, b.at + 1, b.end, b.indent, key)
+    if at == b.end { .None } else { .Some(yaml_value(lines[at])) }
+}
+
+fn yaml_set(text: str, under: str, key: str, to: Option<str>) -> Option<str> {
+    let lines = text.split("\n")
+    let b = block(lines, under)
+    let cr = if text.contains("\r\n") { "\r" } else { "" }
+    if b.at == lines.len() {
+        let .Some(value) = to else { return .Some(text.clone()) }
+        let base = text.trim_end()
+        let nl = eol(text)
+        return .Some("${if base.is_empty() { "" } else { "${base}${nl}" }}${under}:${nl}  ${key}: ${value}${nl}")
+    }
+    let line = lines[b.at]
+    if line.contains("{") {
+        let found = braced(line, key)
+        let .Some(value) = to else {
+            return .Some(match found {
+                .Some(m) => spliced(lines, b.at, b.at + 1, [cut(line, m.at, m.end)]),
+                .None => text.clone(),
+            })
+        }
+        if found is .Some(m) { return .Some(spliced(lines, b.at, b.at + 1, ["${line[0..m.value]} ${value}${line[m.end..line.len()]}"])) }
+        let open = find_at(line, "{", 0)
+        let inner = line[open + 1..line.len()]
+        return .Some(spliced(lines, b.at, b.at + 1, ["${line[0..open + 1]}${key}: ${value}${if inner.trim().starts_with("}") { "" } else { ", " }}${inner}"]))
+    }
+    if !yaml_value(line).is_empty() { return .None }
+    let at = yaml_line(lines, b.at + 1, b.end, b.indent, key)
+    let .Some(value) = to else { return .Some(if at == b.end { text.clone() } else { spliced(lines, at, at + 1, []) }) }
+    if at < b.end { return .Some(spliced(lines, at, at + 1, [revalued(lines[at], ':', value)])) }
+    .Some(spliced(lines, b.at + 1, b.at + 1, ["${" ".repeat(b.indent)}${key}: ${value}${cr}"]))
+}
+
+/// What the file holds at place `p`, as written there, or `None` when the key is not there. A string in a
+/// list reads as the empty text.
+pub fn get(text: str, p: Place) -> Option<str> {
+    match p {
+        .Header { key } => {
+            let lines = text.split("\n")
+            let (from, to) = header(lines)?
+            let at = yaml_line(lines, from, to, 0, key)
+            if at == to { .None } else { .Some(yaml_value(lines[at])) }
+        }
+        .Yaml { under, key } => yaml_get(text, under, key),
+        .Json { at, key } => json_get(text, at, key, false),
+        .Rule { at, key } => json_get(wide(text, at), at, key, true),
+        .JsonItem { at, item } => if list_find(text, at, item) is .Some(_) { .Some("") } else { .None },
+        .Toml { section, key } => {
+            let lines = text.split("\n")
+            let at = key_line(lines, sect(lines, section), key)
+            if at == lines.len() { .None } else { .Some(pair(lines[at])?.1) }
+        }
+        .TomlItem { section, key, item } => if items(text, section, key).contains(item) { .Some("") } else { .None },
+        .Row { path } => {
+            let found = rows(text.split("\n"))
+            .Some(found[row_of(found, path)?].enabled.clone())
+        }
+    }
+}
+
+/// The file with `to` at place `p`, or without the key for `None`. Every other byte stays. `None` when the
+/// file is not shaped so that the key can be set there.
+pub fn set(text: str, p: Place, to: Option<str>) -> Option<str> {
+    match p {
+        .Header { key } => {
+            let lines = text.split("\n")
+            let (from, end) = header(lines)?
+            let at = yaml_line(lines, from, end, 0, key)
+            let .Some(value) = to else { return .Some(if at == end { text.clone() } else { spliced(lines, at, at + 1, []) }) }
+            let line = if at < end { revalued(lines[at], ':', value) } else { "${key}: ${value}${if lines[0].ends_with("\r") { "\r" } else { "" }}" }
+            .Some(spliced(lines, at, if at < end { at + 1 } else { at }, [line]))
+        }
+        .Yaml { under, key } => yaml_set(text, under, key, to),
+        .Json { at, key } => json_set(text, at, key, to, false),
+        .Rule { at, key } => if to is .None && json_get(wide(text, at), at, key, true) is .None { .Some(text.clone()) } else { json_set(wide(text, at), at, key, to, true) },
+        .JsonItem { at, item } => match (list_find(text, at, item), to) {
+            (.Some((from, end)), .None) => .Some(cut(text, from, end)),
+            (.None, .Some(_)) => add(text, at, quoted(item), true),
+            _ => .Some(text.clone()),
+        },
+        .Toml { section, key } => .Some(toml_set(text, section, key, to)),
+        .TomlItem { section, key, item } => item_set(text, section, key, item, to is .Some(_)),
+        .Row { path } => .Some(row_set(text, path, to)),
+    }
+}

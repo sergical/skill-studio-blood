@@ -16,6 +16,11 @@ pub enum Nested {
     Everywhere
 }
 
+/// How an agent stands to a skill, as far as a person can set it: it picks the skill by itself, it uses
+/// it only when asked, or it does not have it at all.
+@derive(Eq, Show, Copy, std.Json)
+pub enum Want { Auto, Ask, Off }
+
 @derive(Eq, Show, std.Json)
 pub struct Agent {
     name: str

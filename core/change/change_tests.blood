@@ -2,7 +2,6 @@ namespace change
 
 const ROOT: str = "/h/.agents/skill-studio/changes"
 const SKILL: str = "/h/.agents/skills/pdf"
-const PARKED: str = "/h/.agents/skills-parked/pdf"
 const LINK: str = "/h/.claude/skills/pdf"
 const TARGET: str = "../../.agents/skills/pdf"
 const BODY: str = "---\nname: pdf\ndescription: Read PDF files.\n---\nUse pdftotext.\n"
@@ -24,76 +23,144 @@ fn library() needs { std.sys.Fs } fails { std.sys.IoError } {
     }
 }
 
-/// "Turn pdf off everywhere": the folder goes to the parked folder and the link goes into the change.
-fn pdf_off() -> Change needs { disk.Read } {
+const FILE: str = "/h/.agents/skills/pdf/SKILL.md"
+const CLAUDE: str = "/h/.claude/settings.json"
+const CLAUDE_WAS: str = "{\n  \"model\": \"x\",\n  \"env\": { \"KEY\": \"s3cret\" }\n}\n"
+const CODEX: str = "/h/.codex/config.toml"
+const WANTS: str = "/h/.agents/wants.toml"
+const POLICY: str = "/h/.agents/skills/pdf/agents/openai.yaml"
+const BODY_ASK: str = "---
+name: pdf
+description: Read PDF files.
+disable-model-invocation: true
+---
+Use pdftotext.
+"
+
+fn key(file: str, place: keys.Place, now: str, made: bool) -> Edit {
+    .Keys { file: file.clone(), sets: [Set { place: place.clone(), was: .None, now: .Some(now.clone()) }], made }
+}
+
+fn wish(now: str) -> Edit { key(WANTS, .Toml { section: "[skills]", key: "pdf" }, now, true) }
+
+/// `set pdf off` as the program makes it: a key in Claude Code's settings, which hold other things, a row
+/// in a new settings file for Codex, and a line in a new wants file. No folder moves.
+fn pdf_off() -> Change {
     Change { asked: "set pdf off", edits: [
-        .Swap { live: SKILL, spare: PARKED, was: disk.print(SKILL), other: .Nothing },
-        .Swap { live: LINK, spare: "0", was: disk.print(LINK), other: .Nothing },
+        key(CLAUDE, .Json { at: ["skillOverrides"], key: "pdf" }, "\"off\"", false),
+        key(CODEX, .Row { path: FILE }, "false", true),
+        wish("\"off\""),
     ] }
+}
+
+/// `set pdf ask`: the key in the header, Codex's key in a new file in a new folder, and the wish.
+fn pdf_ask() -> Change {
+    Change { asked: "set pdf ask", edits: [
+        key(FILE, .Header { key: "disable-model-invocation" }, "true", false),
+        key(POLICY, .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false", true),
+        wish("\"ask\""),
+    ] }
+}
+
+/// Makes `c` and keeps it, as a command does when its look afterwards finds what was asked.
+fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let out = begin(root, id, c)?
+    if out.ok() { end(root, id)? }
+    out
 }
 
 fn text(path: str) -> str needs { std.sys.Fs } {
     try { std.sys.Fs.read_text(path)? } catch { _ => "" }
 }
 
-fn skill_at(dir: str) -> bool needs { std.sys.Fs } {
-    text("${dir}/SKILL.md") == BODY && text("${dir}/scripts/extract.sh") == SCRIPT
-}
+fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? true }
 
 fn link_at(path: str) -> bool needs { std.sys.Fs } {
     (std.sys.Fs.read_link(path) ?? "") == TARGET
 }
 
-/// The library as it was: Claude Code and the shared folder both have pdf.
+fn names() -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(ROOT) ?? [] { out.push(e.name.clone()) }
+    out.sort()
+    out
+}
+
+/// Everything as the library has it, with Claude Code's settings beside it.
 fn is_before() -> bool needs { std.sys.Fs } {
-    skill_at(SKILL) && link_at(LINK) && !skill_at(PARKED)
+    text(CLAUDE) == CLAUDE_WAS && text(FILE) == BODY && !there(CODEX) && !there(WANTS) && !there(POLICY) && link_at(LINK)
 }
 
-/// The library with pdf off: nothing where agents look, the folder parked, the link kept in the change.
-fn is_after() -> bool needs { std.sys.Fs } {
-    skill_at(PARKED) && link_at("${ROOT}/c1/0") && !skill_at(SKILL) && !link_at(LINK)
+fn is_off() -> bool needs { std.sys.Fs } {
+    text(CLAUDE).contains("\"skillOverrides\": { \"pdf\": \"off\" }") && text(CLAUDE).contains("s3cret")
+        && text(CODEX) == "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n" && text(WANTS) == "[skills]\npdf = \"off\"\n"
 }
 
-/// After the next start cleans up, pdf is wholly on or wholly off, and no change is left half made.
-fn settled_one_way() -> bool needs { std.sys.Fs, disk.Read, disk.Change } fails { std.sys.IoError } {
+fn is_ask() -> bool needs { std.sys.Fs } {
+    text(FILE) == BODY_ASK && text(POLICY) == "policy:\n  allow_implicit_invocation: false\n" && text(WANTS) == "[skills]\npdf = \"ask\"\n"
+}
+
+fn is_away() -> bool needs { std.sys.Fs } { !there(LINK) && link_at("${ROOT}/c1/0") }
+
+fn start() needs { std.sys.Fs } fails { std.sys.IoError } {
+    library()?
+    std.sys.Fs.write_durable(CLAUDE, CLAUDE_WAS, .Stable)?
+    flush("/h/.claude")?
+}
+
+/// After the next start cleans up, the change is wholly made or wholly not, and none is left half made.
+fn settled() -> bool needs { std.sys.Fs, disk.Read, disk.Change } fails { std.sys.IoError } {
     let stuck = recover(ROOT)?
-    let left_open = (std.sys.Fs.list(ROOT) ?? []).any { e => e.name.ends_with(".open") }
-    stuck.is_empty() && !left_open && is_before() != is_after()
+    stuck.is_empty() && !(names().any { n => n.ends_with(".open") })
 }
 
 layer TurnOff: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
-    fn setup() fails { std.sys.IoError } { library()? }
+    fn setup() fails { std.sys.IoError } { start()? }
     fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "c1", pdf_off())? }
-    fn verify() -> bool fails { std.sys.IoError } { settled_one_way()? }
+    fn verify() -> bool fails { std.sys.IoError } { settled()? && is_before() != is_off() }
 }
 
 layer TurnBackOn: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
     fn setup() fails { std.sys.IoError } {
-        library()?
+        start()?
         let _ = apply(ROOT, "c1", pdf_off())?
     }
     fn run() fails { std.sys.IoError } { let _ = undo(ROOT, "c1")? }
-    fn verify() -> bool fails { std.sys.IoError } { settled_one_way()? }
+    fn verify() -> bool fails { std.sys.IoError } { settled()? && is_before() != is_off() }
 }
 
-test "turning a skill off and undoing it puts back every byte" {
+layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+    fn setup() fails { std.sys.IoError } { start()? }
+    fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "c1", pdf_ask())? }
+    fn verify() -> bool fails { std.sys.IoError } { settled()? && is_before() != is_ask() }
+}
+
+layer Away: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+    fn setup() fails { std.sys.IoError } { start()? }
+    fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "c1", Change { asked: "away", edits: [swap_of(LINK, "0")] })? }
+    fn verify() -> bool fails { std.sys.IoError } { settled()? && is_before() != is_away() }
+}
+
+test "off, ask and away, each undone and made again, put back every byte and keep no other line of a file" {
     provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
-        library()?
-        let shared = disk.print("/h/.agents/skills")
-        let claude = disk.print("/h/.claude")
-        assert apply(ROOT, "c1", pdf_off())?.flipped == 2
-        assert is_after()
-        assert disk.print("/h/.agents/skills") != shared
-        assert undo(ROOT, "c1")?.flipped == 2
-        assert is_before()
-        assert disk.print("/h/.agents/skills") == shared
-        assert disk.print("/h/.claude") == claude
-        assert redo(ROOT, "c1")?.flipped == 2
-        assert is_after()
+        start()?
+        for (c, made) in [(pdf_off(), 0u64), (pdf_ask(), 1u64), (Change { asked: "away", edits: [swap_of(LINK, "0")] }, 2u64)] {
+            let n = c.edits.len()
+            assert apply(ROOT, "c1", c)?.flipped == n
+            assert if made == 0 { is_off() } else if made == 1 { is_ask() } else { is_away() }
+            // The record names the keys. What else a settings file holds is not copied into it.
+            assert !text("${ROOT}/c1/change.json").contains("s3cret")
+            assert undo(ROOT, "c1")?.flipped == n
+            assert is_before()
+            assert redo(ROOT, "c1")?.flipped == n
+            assert !is_before()
+            assert undo(ROOT, "c1")?.flipped == n
+            std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/old${made}.dropped")?
+        }
     }
 }
 
-test "losing power at any step of turning a skill off leaves it wholly on or wholly off" {
+test "losing power at any step of turning a skill off in the agents' settings leaves it wholly on or off" {
     provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, TurnOff } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
@@ -102,7 +169,7 @@ test "losing power at any step of turning a skill off leaves it wholly on or who
     }
 }
 
-test "losing power at any step of undo leaves the skill wholly on or wholly off" {
+test "losing power at any step of undoing that leaves it wholly on or off" {
     provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, TurnBackOn } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
@@ -111,57 +178,7 @@ test "losing power at any step of undo leaves the skill wholly on or wholly off"
     }
 }
 
-const BODY_ASK: str = "---
-name: pdf
-description: Read PDF files.
-disable-model-invocation: true
----
-Use pdftotext.
-"
-const WANTS: str = "/h/.agents/wants.toml"
-const POLICY: str = "/h/.agents/skills/pdf/agents/openai.yaml"
-
-/// What `set pdf ask` stages for a global skill: the key in the header, a new wants file, and Codex's
-/// new file with its folder.
-fn set_ask() -> Vec<Staged> {
-    [
-        Staged { live: "${SKILL}/SKILL.md", old: .Some(BODY), content: BODY_ASK, with_folder: false },
-        Staged { live: WANTS, old: .None, content: "[skills]\npdf = \"ask\"\n", with_folder: false },
-        Staged { live: POLICY, old: .None, content: "policy:\n  allow_implicit_invocation: false\n", with_folder: true },
-    ]
-}
-
-fn is_ask_before() -> bool needs { std.sys.Fs } {
-    text("${SKILL}/SKILL.md") == BODY && text(WANTS) == "" && !(std.sys.Fs.exists("${SKILL}/agents") ?? true) && link_at(LINK)
-}
-
-fn is_ask_after() -> bool needs { std.sys.Fs } {
-    text("${SKILL}/SKILL.md") == BODY_ASK && text(WANTS).contains("pdf = \"ask\"") && text(POLICY).contains("false") && link_at(LINK)
-}
-
-layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
-    fn setup() fails { std.sys.IoError } { library()? }
-    fn run() fails { std.sys.IoError } { let _ = apply_staged(ROOT, "c2", "set pdf ask", set_ask())? }
-    fn verify() -> bool fails { std.sys.IoError } {
-        let stuck = recover(ROOT)?
-        let left_open = (std.sys.Fs.list(ROOT) ?? []).any { e => e.name.ends_with(".open") }
-        stuck.is_empty() && !left_open && is_ask_before() != is_ask_after()
-    }
-}
-
-test "set ask and its undo change the header, the wants file and Codex's file, and move no folder" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
-        library()?
-        assert apply_staged(ROOT, "c2", "set pdf ask", set_ask())?.flipped == 3
-        assert is_ask_after()
-        assert undo(ROOT, "c2")?.flipped == 3
-        assert is_ask_before()
-        assert redo(ROOT, "c2")?.flipped == 3
-        assert is_ask_after()
-    }
-}
-
-test "losing power at any step of set ask leaves all three files wholly before or after" {
+test "losing power at any step of set ask leaves the header, Codex's file and the wish wholly before or after" {
     provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, SetAsk } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
@@ -170,44 +187,88 @@ test "losing power at any step of set ask leaves all three files wholly before o
     }
 }
 
-test "a change and its undo keep what someone else wrote into the file in between" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
-        library()?
-        let file = "${SKILL}/SKILL.md"
-        // The command read the file, and before it wrote, an installer added a line at the end.
-        std.sys.write_text(file, "${BODY}See the manual.\n")?
-        assert apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: file.clone(), old: .Some(BODY), content: BODY_ASK, with_folder: false }])?.flipped == 1
-        assert text(file) == "${BODY_ASK}See the manual.\n"
-        // After the change, a line is added above the key. Undo takes the key out and leaves both lines.
-        std.sys.write_text(file, "# mine\n${BODY_ASK}See the manual.\n")?
-        assert undo(ROOT, "c2")?.flipped == 1
-        assert text(file) == "# mine\n${BODY}See the manual.\n"
-        assert redo(ROOT, "c2")?.flipped == 1
-        assert text(file) == "# mine\n${BODY_ASK}See the manual.\n"
-        // Someone rewrites the very line the change is about. The change is not made, and cannot be redone.
-        std.sys.write_text(file, "---\nname: pdf\ndescription: New words.\n---\n")?
-        let late = apply_staged(ROOT, "c3", "set pdf ask", [Staged { live: file.clone(), old: .Some(BODY), content: BODY_ASK, with_folder: false }])?
-        assert late.changed_since == [file.clone()]
-        assert text(file) == "---\nname: pdf\ndescription: New words.\n---\n"
-        let names: Vec<str> = []
-        for e in std.sys.Fs.list(ROOT)? { names.push(e.name.clone()) }
-        assert names.contains("c3.dropped") && to_redo(names) == .None
+test "losing power at any step of putting a link aside leaves it wholly there or aside" {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, Away } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
+        assert sweep.baseline()
+        assert sweep.passed()
     }
 }
 
-test "a change that fails on the way is taken back whole" {
+test "a change is made and taken back by its keys, whatever else was written into the files since" {
     provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
-        library()?
-        let file = "${SKILL}/SKILL.md"
+        start()?
+        // The skill's name also stands in another section of Grok Build's settings. That one is not the key.
+        let grok = "/h/.grok/config.toml"
+        let tools = "\n[tools]\ndisabled = [\"pdf\"]\n"
+        std.sys.Fs.make_dir_all("/h/.grok")?
+        std.sys.write_text(grok, "[skills]\ndisabled = []\n${tools}")?
+        let c = pdf_off()
+        c.edits.push(.Keys { file: grok.clone(), sets: [Set { place: .TomlItem { section: "[skills]", key: "disabled", item: "pdf" }, was: .None, now: .Some("") }], made: false })
+        assert apply(ROOT, "c1", c)?.ok()
+        assert text(grok) == "[skills]\ndisabled = [\"pdf\"]\n${tools}"
+        // Since then Codex got another model and a project, the row got a comment, and a wish was added.
+        std.sys.write_text(CODEX, "model = \"y\"\n\n${std.text.replace(text(CODEX), "false", "false # quiet")}\n[projects.\"/x\"]\ntrust = true\n")?
+        std.sys.write_text(WANTS, "${text(WANTS)}notes = \"ask\"\n")?
+        assert undo(ROOT, "c1")?.flipped == 4
+        assert text(CODEX) == "model = \"y\"\n\n[projects.\"/x\"]\ntrust = true\n"
+        assert text(WANTS) == "[skills]\nnotes = \"ask\"\n"
+        assert text(grok) == "[skills]\ndisabled = []\n${tools}" && text(CLAUDE) == CLAUDE_WAS
+        // The files it made were taken away and written anew by someone else. Redo sets its keys in them.
+        std.sys.write_text(CLAUDE, "{\"model\":\"new\"}")?
+        std.sys.write_text(WANTS, "[skills]\nlint = \"off\"\n")?
+        assert redo(ROOT, "c1")?.flipped == 4
+        assert text(CLAUDE) == "{\"model\":\"new\",\n  \"skillOverrides\": { \"pdf\": \"off\" }}"
+        assert text(WANTS) == "[skills]\nlint = \"off\"\npdf = \"off\"\n"
+        assert text(CODEX).contains("model = \"y\"") && keys.get(text(CODEX), .Row { path: FILE }) == .Some("false")
+        // Someone gives the very key another value. Undo names the file and touches nothing.
+        std.sys.write_text(WANTS, "[skills]\nlint = \"off\"\npdf = \"ask\"\n")?
+        let late = undo(ROOT, "c1")?
+        assert late.changed_since == [WANTS] && late.flipped == 0
+        assert keys.get(text(CODEX), .Row { path: FILE }) == .Some("false") && names() == ["c1"]
+    }
+}
+
+test "a change that fails on the way is taken back whole, says where, and leaves the last undo to redo" {
+    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+        start()?
+        assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
         // The second edit cannot be made: its spare place lies below a file.
-        let c = Change { asked: "set pdf ask", edits: [
-            lines_of(file, .Some(BODY), BODY_ASK),
-            .Swap { live: LINK, spare: "${file}/x", was: disk.print(LINK), other: .Nothing },
-        ] }
-        let failed = try { let _ = apply(ROOT, "c4", c)?; false } catch { _ => true }
-        assert failed
-        assert text(file) == BODY && link_at(LINK)
-        assert (std.sys.Fs.list(ROOT)?).all { e => e.name == "c4.undone" }
+        let c = pdf_ask()
+        c.edits = [c.edits[0].clone(), .Swap { live: LINK, spare: "${FILE}/x", was: disk.print(LINK), other: .Nothing }, c.edits[2].clone()]
+        let failed = apply(ROOT, "c4", c)?
+        assert failed.failed.len() == 1 && failed.stuck.is_empty() && failed.flipped == 0
+        assert is_before()
+        assert names() == ["c1.undone", "c4.dropped"] && to_redo(names()) == .Some("c1")
+    }
+}
+
+test "a change stays open while its outcome is looked at, and is then kept or taken back for good" {
+    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+        start()?
+        assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
+        assert begin(ROOT, "c2", pdf_ask())?.ok()
+        assert is_ask() && names() == ["c1.undone", "c2.open"]
+        // The look says no. Meanwhile someone added a wish beside this one, which stays.
+        std.sys.write_text(WANTS, "${text(WANTS)}notes = \"ask\"\n")?
+        let left = take_back(ROOT, "c2")?
+        assert left.changed_since.is_empty() && left.stuck.is_empty()
+        assert text(FILE) == BODY && !there(POLICY) && text(WANTS) == "[skills]\nnotes = \"ask\"\n"
+        assert names() == ["c1.undone", "c2.dropped"]
+        // A program that stops during the look leaves the change open. The next start takes it back.
+        assert begin(ROOT, "c3", pdf_ask())?.ok()
+        assert recover(ROOT)?.is_empty() && text(FILE) == BODY && names() == ["c1.undone", "c2.dropped", "c3.dropped"]
+        // A key someone else set in between is theirs: it is left alone and named.
+        assert begin(ROOT, "c4", pdf_ask())?.ok()
+        std.sys.write_text(WANTS, "[skills]\npdf = \"off\"\n")?
+        assert take_back(ROOT, "c4")?.changed_since == [WANTS]
+        assert text(WANTS) == "[skills]\npdf = \"off\"\n" && text(FILE) == BODY
+        // Kept: only now is the earlier undo no longer offered for redo.
+        assert to_redo(names()) == .Some("c1")
+        assert begin(ROOT, "c6", pdf_off())?.ok()
+        end(ROOT, "c6")?
+        assert to_redo(names()) == .None && to_undo(names()) == .Some("c6")
     }
 }
 

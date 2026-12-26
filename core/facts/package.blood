@@ -4,6 +4,7 @@ Package {
     deps: [
         Dep { name: "disk", caps: [.Fs, .Process] }
         Dep { name: "agents" }
+        Dep { name: "keys" }
         Dep { name: "yaml", source: .Blood }
     ]
 }

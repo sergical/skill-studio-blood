@@ -2,12 +2,123 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time. The first three sections say what was added on 26 December, and on
-25 December by 23:10 and by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The first four sections say what was added on 26 December by 13:10
+and by 12:30, and on 25 December by 23:10 and by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The fifth part, built on 26 December, 13:10 Eastern
+
+A second review of the fourth part by the same model said it was still not ready: 12 of the earlier findings only
+partly fixed, 12 new blockers, 17 smaller ones. It named two causes: what a command asks for was compared as text,
+with a catch-all that let unknown cases pass, and a change that could not be taken back said nothing. This
+section says what was rebuilt for that. Where it disagrees with the sections below, this section is right.
+
+**What changed in how the program works**
+
+- **A setting has a place, and one part of the program knows places.** The new part `core/keys` names a key by
+  where it stands: a top-level key of a skill's header, a key under a top-level key of a YAML file, a member of a
+  JSON object at a path, an OpenCode rule (where order counts), a string in a JSON or TOML list, a key of a TOML
+  section, Codex's row for one file. `keys.get` reads the key there and `keys.set` writes it there. Text that
+  only looks like the key elsewhere (another section, a prompt's text, the header's metadata, a comment, the
+  body of a Markdown file) is never the key. The look's readers of Codex's and Grok Build's settings, the
+  planner and the change engine all use it. The old line matcher, the planner's own JSON, TOML and YAML
+  writers and the wants-file writer are gone.
+- **A change is a list of keys with their old and new values** (`change.Edit.Keys`), which is the design's
+  `SetKey`. To make it or take it back, the program reads the file as it is then and sets those keys. Whatever
+  else was written into the file since stays, and never blocks. The record holds no other line of the file. The
+  folder of changes is made for its owner alone.
+- **What a command asks for is a type.** `agents.Want` is `Auto`, `Ask` or `Off`. `view.state` turns a rule into
+  one of them, or into nothing for a skill the agent does not load, in a match the compiler checks for every
+  rule. A hope holds only when the agent loads the skill and stands to it exactly so. A wish in the wants file is
+  a `plan.Wish` with the same type, and a line that says something else is marked, named by the look and
+  refused by `apply`.
+- **`set` and `apply` go by one rule** (`fulfil` in the app): for each agent that loads the skill, the wanted
+  state gives the header's key, Codex's key and that agent's own off setting. An agent that does not load the
+  skill, or has it hidden or broken, gets no key.
+- **A change stays open while its outcome is looked at.** `change.begin` makes it and leaves its folder named
+  `.open`. The command looks at the disk and then calls `change.end`, or `change.take_back`. A program that
+  stops in between leaves it open, and the next command takes it back. Only a kept change ends the offer to
+  redo an earlier undo.
+- **Taking back reports.** After every flip the engine looks at the disk. An edit that did not take is put back
+  with the ones before it, judged by what the disk holds, not by whether the call returned. `Settled` and `Left`
+  name the paths that changed since, that failed, and that could not be put back. A change with a path that
+  could not be put back stays open and blocks only that path.
+- **A file moved into a new folder is flushed with every folder that got a new name**, so the power-cut test for
+  a first settings file passes.
+
+**The findings of the second review**
+
+"unit" is a test under `core/`, "flow" a case of the seventh part of `checks/flow.sh`, named by its small home.
+
+| Finding | Now | Shown by |
+|---|---|---|
+| N1. Rollback changed the tools list of Grok Build, or a YAML example in a skill's body | A key is found only at its place | unit: keys "a key is the key only at its place", change "a change is made and taken back by its keys"; flow: "section" |
+| N2. Redo appended a second JSON object or a second `[skills]`; undo claimed success after a comment was added | Redo sets its keys in the file as it is; the result is parsed in the flow. A comment does not hide a key. Undo and redo check the disk after each flip | the same change test; flow: "redo" |
+| N3. A private file's lines were copied into a `0644` record | The record holds keys only; the kept copy has the file's bits; the folder of changes is `0700` | unit: the first change test; flow: "private" |
+| N4. Crash for a skill only Cursor reads; crash for a home or a skill with `ô` | No indexing of an empty list; no slicing inside a character | flow: "cursor-only", "hôme"; the real Codex in a home called `hôme` |
+| N5. A folder that cannot be flushed left Codex changed and the history wrong | The failing edit is put back too, by what the disk holds | flow: "flush" |
+| N6. The look came after the change was marked done; a refused rollback was not said | The change is open during the look; what could not be put back is named | unit: "a change stays open while its outcome is looked at" |
+| N7. A hidden OpenCode skill turned the visible one off; a wish moved to another skill in a folder of the same name | Hidden means no key, and the command is refused. A wish under another name is the same wish only when it leads to the same copies | flow: "hidden", "twonames" |
+| N8. A repo's header that links to the global header changed the global skill | Refused, with both paths | flow: "outside" |
+| N9. `away` took the only copy an agent can load, or a copy with a skill inside | After the move the look runs again: if an agent lost a skill, it is taken back | flow: "lastcopy" |
+| N10. A single-quoted name got a second line; a path with a quote broke the TOML | One reader of keys and quotes; a path is escaped | unit: keys "a key is found however the person wrote it"; flow: "quoted", also read by the real Codex |
+| N11. A prompt over several lines was edited; `set auto` took a key out of the header's metadata | Places again | unit: keys, first test; flow: "place" |
+| N12. Records of an older reader were lost for a log that cannot be read; an unreadable index was replaced by an empty one | The old record stays, marked to be read again; an index that cannot be read stops the count | flow: "alias" |
+| A. Undo refused after the model line changed | Only the change's keys count | flow: "redo" |
+| B. A rejected command ended the offer to redo; a failed one was offered for redo | Only `end` drops older undos; a failed change is `.dropped` | unit: "a change that fails on the way", "a change stays open" |
+| C. pi's off by name was not taken out and success was said; missing, hidden and broken rows passed | The same settings the view counts are the ones taken out; a hope holds only for a loaded skill | flow: "held" |
+| D. An author's ask beside OpenCode's own key made every `apply` roll back | Carrying an ask to Codex hopes for Codex only | flow: "held" |
+| E. A folder's name for two different skills picked the first | Refused, naming both | flow: "folder" |
+| F. `set auto` changed Codex's policy in a skill Codex does not read | No row, no key | flow: "policy" |
+| G. Off for Cursor made other agents ask-only without saying so | The answer says so, and lists every agent that reads the skill | flow: "held" |
+| H. `pdf = {` crashed `look` and `apply`; `pdf = "auto"` was ignored | Named and refused; `auto` is a wish, and such a skill's ask is not carried to Codex | unit: plan "a wish reads back"; flow: "wants" |
+| I. A Grok Build list over several lines and a single-quoted Codex path were not found | Both are read and edited | unit: keys; flow: "lists" |
+| J. A header with Windows line ends was broken for three agents | It is a header; a new line ends as the others do | flow: "lists" |
+| K. A comment after a key was lost | A value is replaced where it stands; the blanks and the comment stay | unit: keys |
+| L. Uses under a link's name and the folder's name were two skills; `show` left out an agent with another name for the skill | Every name leads to the header's name before sessions are counted; `show` lists every agent's row of the skill | unit: uses "a skill's sessions are counted once"; flow: "alias" |
+| M. A hidden link and a skill too deep below a link were counted | The look's skip and depth rules, with the link as one level | unit: uses, nested test |
+| N. `cat` with a quoted path with a blank was missed | Words end at a blank outside quotes | unit: uses, printing test |
+| O. "since" was a log's last change, later than the first use | The first use found | flow: "alias" |
+| P. An empty `agents` folder with mode `0700` was replaced | No folder is swapped in any more: the file is made in the folder that is there | flow: "place" |
+| Q. The power-cut tests moved a folder | They cut the power at every step of the settings-based off, its undo, `set ask` and `away` | unit: four change tests |
+| The 12 partly fixed | Each is one of the rows above: N7 (another agent's skill), N1 (Grok Build), N9 (`away`), N11 (prompt), N10 (wishes and quotes), C (false success), N5 (partial change), A (undo after other writes), M (depth and hidden), L (link's name), N12 (lost records), Q (crash test) | |
+| The nit at `facts.blood:176` | The comment is gone | |
+
+**Limits, on purpose**
+
+- Undo of a change names the file whose key was given another value since, and does nothing. The design's
+  "offers to do the rest" is not built.
+- When a change that is being taken back finds a key that someone else set in between, that key is theirs: it
+  is left, named, and the change is closed. (Design: "neither side: report and leave alone".)
+- When a change makes an agent's first settings file, undo takes the file away and leaves its empty folder. An
+  object or list made for a key (`"skillOverrides": { }`, `disabled = []`) stays behind empty when other things
+  were written into the file since; when nothing was, undo puts the very same file back.
+- A skill without a header is not edited. The answer gives the three lines to add by hand. (Design: "A header
+  the program cannot edit safely is refused, with the line to add by hand".)
+- OpenCode's own key `metadata["opencode/autoinvoke"]` is read, not written. `set ask` on such a skill is
+  refused with OpenCode's row as the reason.
+- Off for Cursor is the header's key, so every agent that reads the header asks first. The answer says so.
+
+**How it was checked, 26 December, 13:10**
+
+| Check | Result |
+|---|---|
+| `blood check core/app/app.blood`, `blood build app.main --release` | Clean |
+| `blood test` on the six parts, with `BLOOD_NO_VERDICT_CACHE=1` | 26 of 26: keys 4, change 9, plan 3, facts 4, uses 4, view 2. Four of them cut the power at every step |
+| `bash checks/flow.sh` | 7 of 7 parts |
+| The real Codex 0.180.0, in a throwaway home called `hôme` | Off for a skill called `français` and for one in a folder `a "b"`: Codex lists neither. `set notes ask`: not listed. Three undos: all listed again, and the settings file and the wants file are gone |
+| Read-only on the real home | `look` 43 ms, 1,973 bytes. `uses`, every log again with reader 12: 5.1 s, 6,346 MB of history; `testing` 195 sessions |
+
+**Lines**
+
+| What | Lines |
+|---|--:|
+| The nine parts under `core/` | 4,221: app 1,026, uses 727, facts 715, keys 663, change 338, view 301, disk 202, plan 139, agents 110 |
+| Tests | 762 |
+| The flow check | 672 |
 
 ## The fourth part, built on 26 December, 12:30 Eastern
 

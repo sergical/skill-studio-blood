@@ -66,6 +66,8 @@ pub service Change {
     /// The file gets the permission bits of `like` when that is a file, so a private file stays private,
     /// and a file its owner may not write is refused.
     fn keep(path: str, bytes: [u8], like: str) fails { std.sys.IoError };
+    /// Makes the folder at `path` for its owner alone, when it is not there yet.
+    fn private_folder(path: str) fails { std.sys.IoError };
 }
 
 fn there(path: str) -> bool needs { std.sys.Fs } {
@@ -76,6 +78,15 @@ fn folder_of(path: str) -> str { std.path.parent(path) ?? "/" }
 
 fn flush_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))?
+}
+
+/// Makes the folder at `dir` and the folders above it, and flushes every folder that got a new name in
+/// it, so a file moved into a new folder is not lost with the folder when power fails.
+fn make_folders(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if there(dir) { return }
+    make_folders(folder_of(dir))?
+    std.sys.Fs.make_dir_all(dir)?
+    flush_folder(folder_of(dir))?
 }
 
 fn write_new(path: str, bytes: [u8], like: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -98,10 +109,10 @@ pub layer Change.Live: Change needs { std.sys.Fs } {
         if has_a && has_b {
             std.sys.Fs.exchange(a, b)?
         } else if has_a {
-            std.sys.Fs.make_dir_all(folder_of(b))?
+            make_folders(folder_of(b))?
             std.sys.Fs.rename(a, b)?
         } else if has_b {
-            std.sys.Fs.make_dir_all(folder_of(a))?
+            make_folders(folder_of(a))?
             std.sys.Fs.rename(b, a)?
         }
         flush_folder(folder_of(a))?
@@ -109,10 +120,15 @@ pub layer Change.Live: Change needs { std.sys.Fs } {
     }
     fn keep(path: str, bytes: [u8], like: str) fails { std.sys.IoError } {
         let dir = folder_of(path)
-        std.sys.Fs.make_dir_all(dir)?
+        make_folders(dir)?
         write_new(path, bytes, like)?
         flush_folder(dir)?
-        flush_folder(folder_of(dir))?
+    }
+    fn private_folder(path: str) fails { std.sys.IoError } {
+        if there(path) { return }
+        make_folders(folder_of(path))?
+        std.sys.Fs.create_dir_mode(path, 0o700u32)?
+        flush_folder(folder_of(path))?
     }
 }
 

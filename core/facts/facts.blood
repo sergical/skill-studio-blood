@@ -123,10 +123,10 @@ struct Scratch { data: std.bytes.Bytes, yaml: yaml.ParseScratch, doc: yaml.Doc }
 
 /// The YAML between the leading `---` line and the next `---` line.
 fn front(src: [u8]) -> Option<[u8]> from { src } {
-    if !std.bytes.starts_with(src, "---\n") { return .None }
+    let start: u64 = if std.bytes.starts_with(src, "---\n") { 4 } else if std.bytes.starts_with(src, "---\r\n") { 5 } else { return .None }
     let end = std.bytes.find(src, 3, src.len(), "\n---")
     if end == src.len() { return .None }
-    .Some(src[4..end + 1])
+    .Some(src[start..end + 1])
 }
 
 fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
@@ -173,7 +173,6 @@ fn read_skill(folder: str, mut s: Scratch, mut out: Facts) -> Option<Skill> need
             return .None
         }
     }
-    // Its own statement: the call changes `s`, and the next line reads it.
     let asks = sidecar_ask_only(folder, mut s)
     let skill = Skill {
         folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
@@ -250,100 +249,7 @@ fn text_of(data: std.bytes.Bytes) -> str {
     std.text.from_utf8_slice(data) ?? ""
 }
 
-/// Where the comment of a settings line starts: its first `#` outside quotes. The line's length when it has none.
-pub fn comment_at(line: str) -> u64 {
-    let quoted = false
-    let i: u64 = 0
-    while i < line.len() {
-        let b = line.byte(i)
-        if b == '\\' && quoted { i += 1 }
-        if b == '"' { quoted = !quoted }
-        if b == '#' && !quoted { return i }
-        i += 1
-    }
-    line.len()
-}
-
-/// A settings line without its comment and without the blanks around it.
-pub fn code(line: str) -> str { line[0..std.num.min(comment_at(line), line.len())].trim().clone() }
-
-/// The key and the value of a `key = value` line of a TOML file, or `None` for any other line. The `=`
-/// is the first one outside quotes. Readers and writers of settings both go by this.
-pub fn pair(line: str) -> Option<(str, str)> {
-    let t = code(line)
-    if t.starts_with("[") { return .None }
-    let quoted = false
-    let i: u64 = 0
-    while i < t.len() {
-        let b = t.byte(i)
-        if b == '\\' && quoted { i += 1 }
-        if b == '"' { quoted = !quoted }
-        if b == '=' && !quoted { return .Some((t[0..i].trim().clone(), t[i + 1..t.len()].trim().clone())) }
-        i += 1
-    }
-    .None
-}
-
-/// A TOML key or value without its quotes, and with `\"` and `\\` inside them read as `"` and `\`.
-pub fn bare(s: str) -> str {
-    let t = s.trim()
-    if t.len() < 2 || !t.starts_with("\"") || !t.ends_with("\"") { return t.clone() }
-    let out = ""
-    let i: u64 = 1
-    while i < t.len() - 1 {
-        if t.byte(i) == '\\' && i + 2 < t.len() { i += 1 }
-        out.push(t[i..i + 1])
-        i += 1
-    }
-    out
-}
-
-/// One `[[skills.config]]` row of Codex's settings: its lines `from..to`, the file it names, and whether
-/// it turns that skill off. Empty lines and comments above the next heading are not the row's.
-pub struct CodexRow { from: u64, to: u64, path: str, off: bool }
-
-pub fn codex_rows(lines: Vec<str>) -> Vec<CodexRow> {
-    let out: Vec<CodexRow> = []
-    let i: u64 = 0
-    while i < lines.len() {
-        let j = i + 1
-        if code(lines[i]) == "[[skills.config]]" {
-            let row = CodexRow { from: i, to: 0, path: "", off: false }
-            while j < lines.len() && !code(lines[j]).starts_with("[") {
-                if pair(lines[j]) is .Some((key, value)) {
-                    if key == "path" || key == "name" { row.path = bare(value) }
-                    if key == "enabled" { row.off = value == "false" }
-                }
-                j += 1
-            }
-            row.to = j
-            while row.to > i + 1 && code(lines[row.to - 1]).is_empty() { row.to -= 1 }
-            out.push(row)
-        }
-        i = j
-    }
-    out
-}
-
-/// The line of the heading `section` in a TOML file, and the line of `key` below it. Each is
-/// `lines.len()` when it is not there.
-pub fn key_line(lines: Vec<str>, section: str, key: str) -> (u64, u64) {
-    let heading = lines.len()
-    let found = lines.len()
-    let inside = false
-    for i in 0..lines.len() {
-        let t = code(lines[i])
-        if t.starts_with("[") {
-            inside = t == section && heading == lines.len()
-            if inside { heading = i }
-        } else if inside && found == lines.len() && pair(lines[i]) is .Some((k, _)) && k == key {
-            found = i
-        }
-    }
-    (heading, found)
-}
-
-fn folder_name(path: str) -> str {
+pub fn folder_name(path: str) -> str {
     let trimmed = std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()
     std.path.file_name(trimmed) ?? trimmed.clone()
 }
@@ -361,8 +267,8 @@ fn read_file_text(file: str, mut s: Scratch, mut out: Facts) -> Option<str> need
 
 fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    for row in codex_rows(text.split("\n")) {
-        if row.off && !row.path.is_empty() { out.switches.push(by_path(agent, row.path)) }
+    for row in keys.rows(text.split("\n")) {
+        if row.enabled == "false" && !row.path.is_empty() { out.switches.push(by_path(agent, row.path)) }
     }
 }
 
@@ -414,12 +320,8 @@ fn read_pi_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs
 
 fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    let lines = text.split("\n")
-    let (_, at) = key_line(lines, "[skills]", "disabled")
-    if at == lines.len() { return }
-    let parts = code(lines[at]).split("\"")
-    for i in 0..parts.len() {
-        if i % 2 == 1 { out.switches.push(Switch { agent, skill: folder_name(parts[i]), value: "off", folder: "", named: "" }) }
+    for item in keys.items(text, "[skills]", "disabled") {
+        out.switches.push(Switch { agent, skill: folder_name(item), value: "off", folder: "", named: item.clone() })
     }
 }
 

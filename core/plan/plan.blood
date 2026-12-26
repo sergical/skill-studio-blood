@@ -1,46 +1,5 @@
-/// Turns what a person asks for into the text edits that carry it out.
+/// Turns what a person asks for into the keys to set, each named by its place in a file.
 namespace plan
-
-/// Updates YAML frontmatter in `content` to set or clear `disable-model-invocation: true`.
-/// Returns None if no frontmatter exists or if the file is already in the requested state.
-pub fn with_ask(content: str, ask: bool) -> Option<str> {
-    let lines = std.text.split(content, "
-")
-    if lines.len() < 3 || std.text.trim(lines[0]) != "---" { return .None }
-    let close: Option<u64> = .None
-    for i in 1..lines.len() {
-        if std.text.trim(lines[i]) == "---" {
-            close = .Some(i)
-            break
-        }
-    }
-    let .Some(end_idx) = close else { return .None }
-    let out: Vec<str> = []
-    let found = false
-    let changed = false
-    for i in 0..lines.len() {
-        if i > 0 && i < end_idx && std.text.trim(lines[i]).starts_with("disable-model-invocation:") {
-            found = true
-            if ask {
-                if std.text.trim(lines[i]) != "disable-model-invocation: true" {
-                    changed = true
-                }
-                out.push("disable-model-invocation: true")
-            } else {
-                changed = true
-            }
-            continue
-        }
-        if i == end_idx && ask && !found {
-            out.push("disable-model-invocation: true")
-            changed = true
-        }
-        out.push(lines[i].clone())
-    }
-    if !changed { return .None }
-    .Some(std.text.join(out, "
-"))
-}
 
 /// The `SKILL.md` of every copy of skill `name`: the copies kept inside the current folder when `project`
 /// is set, the others otherwise. The name in a header comes first. Only when no header has the name is it
@@ -64,438 +23,117 @@ pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     if by_header.is_empty() { by_folder } else { by_header }
 }
 
-/// The copies a command or a wish about `typed` is for: every copy of the skill that name leads to, under
-/// the name in its header. So a command and the wish it stores are about the same copies.
-pub fn aim(f: facts.Facts, typed: str, project: bool) -> Vec<str> {
+/// The skill a command or a wish about `typed` is for: the name in its header and every copy under that
+/// name. So a command and the wish it stores are about the same copies. `mixed` holds the header names
+/// when `typed` is the folder of skills with different names: then it is not known which one is meant.
+pub struct Aim { name: str, files: Vec<str>, mixed: Vec<str> }
+
+pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
     let first = targets(f, typed, project)
-    if first.is_empty() { return first }
-    let folder = std.path.parent(first[0]) ?? ""
-    let at = f.skills.find_index { s => s.folder == folder } ?? f.skills.len()
-    if at == f.skills.len() { first } else { targets(f, facts.name_of(f.skills[at]), project) }
+    let names: Vec<str> = []
+    for file in first {
+        let folder = std.path.parent(file) ?? ""
+        for s in f.skills {
+            if s.folder == folder && !names.contains(facts.name_of(s)) { names.push(facts.name_of(s)) }
+        }
+    }
+    if names.len() > 1 { return Aim { name: typed.clone(), files: [], mixed: names } }
+    if names.is_empty() { return Aim { name: typed.clone(), files: first, mixed: [] } }
+    Aim { name: names[0].clone(), files: targets(f, names[0], project), mixed: [] }
 }
 
-/// What the person wants, as `~/.agents/wants.toml` says it. `off_for` holds `agent:skill`.
+/// What the person wants for one skill, as a line under `[skills]` in `~/.agents/wants.toml` says it:
+/// `pdf = "ask"`, `pdf = "off"`, `pdf = "auto"`, or `pdf = { all = "ask", codex = "off" }`. `all` is for
+/// every agent and `off_for` holds the keys of agents it is off for. A skill without a line is left as
+/// its author made it. `bad` marks a line that says none of this.
 @derive(Eq, Show)
-pub struct Wants { ask: Vec<str>, off: Vec<str>, off_for: Vec<str> }
+pub struct Wish { name: str, all: Option<agents.Want>, off_for: Vec<str>, bad: bool }
 
-/// Reads the `[skills]` section: `pdf = "ask"`, `pdf = "off"`, or `pdf = { all = "ask", codex = "off" }`.
-/// A skill without a line is left as its author made it.
-pub fn read_wants(text: str) -> Wants {
-    let out = Wants { ask: [], off: [], off_for: [] }
-    let inside = false
-    for line in text.split("\n") {
-        let t = facts.code(line)
-        if t.starts_with("[") { inside = t == "[skills]" }
-        if !inside { continue }
-        let .Some((key, value)) = facts.pair(line) else { continue }
-        let name = facts.bare(key)
-        let inner = if value.starts_with("{") { value[1..value.len() - 1].clone() } else { "all = ${value}" }
-        let pairs = inner.split(",")
-        for pair in pairs {
-            let at = pair.find("=") ?? pair.len()
-            if at == pair.len() { continue }
-            let who = facts.bare(pair[0..at])
-            let want = facts.bare(pair[at + 1..pair.len()])
-            if who == "all" && want == "ask" { out.ask.push(name.clone()) }
-            if who == "all" && want == "off" { out.off.push(name.clone()) }
-            if who != "all" && want == "off" { out.off_for.push("${who}:${name}") }
+fn want_of(word: str) -> Option<agents.Want> {
+    if word == "auto" { .Some(.Auto) } else if word == "ask" { .Some(.Ask) } else if word == "off" { .Some(.Off) } else { .None }
+}
+
+pub fn read_wishes(text: str) -> Vec<Wish> {
+    let out: Vec<Wish> = []
+    for (name, value) in keys.pairs(text, "[skills]") {
+        if (out.any { w => w.name == name }) { continue }
+        let w = Wish { name: name.clone(), all: .None, off_for: [], bad: false }
+        let table = value.starts_with("{")
+        if table && (value.len() < 2 || !value.ends_with("}")) { w.bad = true }
+        let inner = if w.bad { "" } else if table { value[1..value.len() - 1].clone() } else { "all = ${value}" }
+        for part in inner.split(",") {
+            if part.trim().is_empty() { continue }
+            let .Some((who, said)) = keys.pair(part) else { w.bad = true; continue }
+            let want = want_of(keys.bare(said))
+            if keys.bare(who) == "all" && want is .Some(_) {
+                w.all = want
+            } else if keys.bare(who) != "all" && want == .Some(.Off) {
+                w.off_for.push(keys.bare(who))
+            } else {
+                w.bad = true
+            }
         }
+        out.push(w)
     }
     out
 }
 
-/// The line that says what `w` wants for `name`, or empty when it wants nothing.
-fn line_for(w: Wants, name: str) -> str {
-    let plain = true
-    for i in 0..name.len() {
-        let b = name.byte(i)
-        let word = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
-        if !word { plain = false }
-    }
-    let key = if plain { name.clone() } else { "\"${std.text.replace(std.text.replace(name, "\\", "\\\\"), "\"", "\\\"")}\"" }
-    let all = if w.off.contains(name) { "off" } else if w.ask.contains(name) { "ask" } else { "" }
-    let some: Vec<str> = []
-    if !all.is_empty() { some.push("all = \"${all}\"") }
-    for item in w.off_for {
-        let colon = item.find(":") ?? 0
-        if item[colon + 1..item.len()] == name { some.push("${item[0..colon]} = \"off\"") }
-    }
-    if some.is_empty() { return "" }
-    if some.len() == 1 && !all.is_empty() { "${key} = \"${all}\"" } else { "${key} = { ${std.text.join(some, ", ")} }" }
+/// The value of the line that says `w`, or `None` when it wishes nothing.
+pub fn wish_text(w: Wish) -> Option<str> {
+    let parts: Vec<str> = []
+    if w.all is .Some(all) { parts.push("all = \"${if all is .Auto { "auto" } else if all is .Ask { "ask" } else { "off" }}\"") }
+    for key in w.off_for { parts.push("${key} = \"off\"") }
+    if parts.is_empty() { return .None }
+    .Some(if parts.len() == 1 && w.all is .Some(_) { parts[0][6..parts[0].len()].clone() } else { "{ ${std.text.join(parts, ", ")} }" })
 }
 
-/// The wants file with its `[skills]` section brought up to `w`. A line whose wish did not change is kept
-/// as the person wrote it, with its comment. So is every comment and every other line of `old`.
-pub fn write_wants(old: str, w: Wants) -> str {
-    let names: Vec<str> = []
-    for name in w.ask {
-        if !names.contains(name) { names.push(name.clone()) }
-    }
-    for name in w.off {
-        if !names.contains(name) { names.push(name.clone()) }
-    }
-    for item in w.off_for {
-        let name = item[(item.find(":") ?? 0) + 1..item.len()].clone()
-        if !names.contains(name) { names.push(name) }
-    }
-    let lines = if old.is_empty() { [] } else { (std.text.strip_suffix(old, "\n") ?? old.clone()).split("\n") }
-    let out: Vec<str> = []
-    // Where the `[skills]` heading is in `out`, where its last line is, and whether it holds anything.
-    let heading = lines.len() + 1
-    let last = 0
-    let inside = false
-    let written: Vec<str> = []
-    for line in lines {
-        let t = facts.code(line)
-        if t.starts_with("[") {
-            inside = t == "[skills]"
-            if inside { heading = out.len() }
+/// How `w` wants agent `key` to stand to the skill, or `None` when it says nothing for that agent.
+pub fn target(w: Wish, key: str) -> Option<agents.Want> {
+    if w.off_for.contains(key) { .Some(.Off) } else { w.all }
+}
+
+/// The key in a skill's header that makes it "only when I ask" for the agents that read the header.
+pub fn ask_key() -> keys.Place { .Header { key: "disable-model-invocation" } }
+
+/// The key in a skill's `agents/openai.yaml` that says the same to Codex, with `false`.
+pub fn codex_key() -> keys.Place { .Yaml { under: "policy", key: "allow_implicit_invocation" } }
+
+/// The keys of agent `a`'s settings file, which holds `text`, that turn one skill off, or take that out
+/// again. `name` is what the agent calls the skill and `file` its `SKILL.md`. `named` are the spellings
+/// under which the settings turn it off now, which may go through a link.
+pub fn switch(a: agents.Agent, text: str, name: str, file: str, named: Vec<str>, off: bool) -> Vec<(keys.Place, Option<str>)> {
+    let out: Vec<(keys.Place, Option<str>)> = []
+    let folder = std.path.parent(file) ?? file.clone()
+    let ways = named.clone()
+    if a.name == "Codex" {
+        if off { return [(.Row { path: file.clone() }, .Some("false"))] }
+        if !ways.contains(file) { ways.push(file.clone()) }
+        for way in ways { out.push((.Row { path: way.clone() }, .None)) }
+    } else if a.name == "pi" {
+        if off { return [(.JsonItem { at: ["skills"], item: "-${folder}" }, .Some(""))] }
+        for way in [file.clone(), folder] {
+            if !ways.contains(way) { ways.push(way.clone()) }
         }
-        if inside && facts.pair(line) is .Some((key, _)) {
-            // The line is about the skill its key names, whatever its value. A value this program does not
-            // know stays as written until there is a wish for that skill.
-            let name = facts.bare(key)
-            let had = read_wants("[skills]\n${line}")
-            let now = line_for(w, name)
-            if !now.is_empty() || !line_for(had, name).is_empty() {
-                let comment = line[facts.comment_at(line)..line.len()]
-                // A wish that goes leaves its comment behind, on a line of its own.
-                if now.is_empty() && !comment.is_empty() {
-                    out.push(comment.clone())
-                    last = out.len()
-                }
-                if now.is_empty() || written.contains(name) { continue }
-                written.push(name.clone())
-                out.push(if line_for(had, name) == now { line.clone() } else if comment.is_empty() { now } else { "${now} ${comment}" })
-                last = out.len()
-                continue
-            }
+        for way in ways { out.push((.JsonItem { at: ["skills"], item: "-${way}" }, .None)) }
+    } else if a.name == "Grok Build" {
+        if off { return [(.TomlItem { section: "[skills]", key: "disabled", item: name.clone() }, .Some(""))] }
+        for item in keys.items(text, "[skills]", "disabled") {
+            if facts.folder_name(item) == name { out.push((.TomlItem { section: "[skills]", key: "disabled", item: item.clone() }, .None)) }
         }
-        out.push(line.clone())
-        if inside && !t.is_empty() { last = out.len() }
-    }
-    let fresh: Vec<str> = []
-    for name in names {
-        if !written.contains(name) { fresh.push(line_for(w, name)) }
-    }
-    if heading > lines.len() {
-        if fresh.is_empty() { return old.clone() }
-        while !out.is_empty() && out[out.len() - 1].trim().is_empty() { let _ = out.pop() ?? "" }
-        if !out.is_empty() { out.push("") }
-        out.push("[skills]")
-        out.append_move(fresh)
-        return "${std.text.join(out, "\n")}\n"
-    }
-    let all: Vec<str> = out.slice(0, last)
-    all.append_move(fresh)
-    // A `[skills]` heading with nothing under it goes, with the empty line before it, unless it has a comment.
-    if all.len() == heading + 1 && all[heading].trim() == "[skills]" {
-        let _ = all.pop() ?? ""
-        while !all.is_empty() && all[all.len() - 1].trim().is_empty() { let _ = all.pop() ?? "" }
-        let rest = out.slice(last, out.len())
-        while !rest.is_empty() && rest[0].trim().is_empty() { rest = rest.slice(1, rest.len()) }
-        if !all.is_empty() && !rest.is_empty() { all.push("") }
-        all.append_move(rest)
-    } else {
-        all.append_move(out.slice(last, out.len()))
-    }
-    if all.is_empty() { "" } else { "${std.text.join(all, "\n")}\n" }
-}
-
-fn find_at(s: str, what: str, from: u64) -> u64 {
-    let rest = s[from..s.len()]
-    (rest.find(what) ?? rest.len()) + from
-}
-
-fn blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
-
-fn skip_blank(s: str, from: u64) -> u64 {
-    let i = from
-    while i < s.len() && blank(s.byte(i)) { i += 1 }
-    i
-}
-
-/// One past the quote that closes the string starting at `at`.
-fn string_end(s: str, at: u64) -> u64 {
-    let i = at + 1
-    while i < s.len() && s.byte(i) != '"' { i += if s.byte(i) == '\\' { 2 } else { 1 } }
-    std.num.min(i + 1, s.len())
-}
-
-/// One past the bracket that closes the one at `open`.
-fn close_of(s: str, open: u64) -> u64 {
-    let depth: u64 = 0
-    let i = open
-    while i < s.len() {
-        let b = s.byte(i)
-        if b == '"' {
-            i = string_end(s, i)
-            continue
-        }
-        if b == '{' || b == '[' { depth += 1 }
-        if b == '}' || b == ']' {
-            depth -= 1
-            if depth == 0 { return i + 1 }
-        }
-        i += 1
-    }
-    s.len()
-}
-
-/// Where a member of a JSON object is: its key, its value, and one past the value.
-struct Member { at: u64, value: u64, end: u64 }
-
-/// The member called `key` of the object whose inside is `from..to`. Members of objects nested in it are
-/// not looked at, so a key of the same name elsewhere in the file is left alone.
-fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
-    let i = from
-    while i < to {
-        let b = s.byte(i)
-        if b == '{' || b == '[' {
-            i = close_of(s, i)
-            continue
-        }
-        if b != '"' {
-            i += 1
-            continue
-        }
-        let end = string_end(s, i)
-        let colon = skip_blank(s, end)
-        if s[i + 1..end - 1] == key && colon < to && s.byte(colon) == ':' {
-            let value = skip_blank(s, colon + 1)
-            let first = s.byte(value)
-            let stop = value
-            if first == '{' || first == '[' {
-                stop = close_of(s, value)
-            } else if first == '"' {
-                stop = string_end(s, value)
-            } else {
-                while stop < to && s.byte(stop) != ',' && !blank(s.byte(stop)) { stop += 1 }
-            }
-            return .Some(Member { at: i, value, end: stop })
-        }
-        i = end
-    }
-    .None
-}
-
-/// `content` without `at..end`, one entry of an object or a list, and without the comma that went with it.
-fn cut(content: str, at: u64, end: u64) -> str {
-    let before = at
-    while before > 0 && blank(content.byte(before - 1)) { before -= 1 }
-    let after = skip_blank(content, end)
-    if after < content.len() && content.byte(after) == ',' {
-        let rest = after + 1
-        while before == at && rest < content.len() && content.byte(rest) == ' ' { rest += 1 }
-        return "${content[0..before]}${content[rest..content.len()]}"
-    }
-    if before > 0 && content.byte(before - 1) == ',' { before -= 1 }
-    "${content[0..before]}${content[end..content.len()]}"
-}
-
-/// `content` with `text` as the last entry of the object or list whose inside is `from..to`. Last, because
-/// OpenCode lets the later of two rules win.
-fn put(content: str, from: u64, to: u64, text: str, depth: u64) -> str {
-    let end = from + content[from..to].trim_end().len()
-    let comma = if end == from { "" } else { "," }
-    "${content[0..end]}${comma}\n${"  ".repeat(depth)}${text}${content[end..content.len()]}"
-}
-
-/// The inside of the object or list at `keys` in a JSON file, such as `permission` then `skill`: one past
-/// its opening bracket and its closing bracket, and how many of `keys` were found on the way.
-fn inside(content: str, keys: Vec<str>) -> Option<(u64, u64, u64)> {
-    let open = content.find("{") catch { _ => return .None }
-    let from = open + 1
-    let to = close_of(content, open) - 1
-    for k in 0..keys.len() {
-        let .Some(m) = member(content, keys[k], from, to) else { return .Some((from, to, k)) }
-        let first = content.byte(m.value)
-        if first != '{' && first != '[' { return .None }
-        from = m.value + 1
-        to = m.end - 1
-    }
-    .Some((from, to, keys.len()))
-}
-
-/// A JSON settings file with `key` set to `value` in the object at `keys`, or, for a list, with the item
-/// `key` in it. Objects on the way that are missing are made. `None` when it already says so, or when the
-/// file is not shaped as expected.
-fn json_set(content: str, keys: Vec<str>, key: str, value: str, list: bool) -> Option<str> {
-    let entry = if list { key.clone() } else { "\"${key}\": \"${value}\"" }
-    let empty: (u64, u64, u64) = (0, 0, 0)
-    let (from, to, found) = if content.trim().is_empty() { empty } else { inside(content, keys)? }
-    if found < keys.len() {
-        let i = keys.len()
-        while i > found {
-            i -= 1
-            entry = if list && i == keys.len() - 1 { "\"${keys[i]}\": [${entry}]" } else { "\"${keys[i]}\": { ${entry} }" }
-        }
-        if content.trim().is_empty() { return .Some("{\n  ${entry}\n}\n") }
-        return .Some(put(content, from, to, entry, found + 1))
-    }
-    if list { return if find_at(content, key, from) < to { .None } else { .Some(put(content, from, to, entry, found + 1)) } }
-    let .Some(m) = member(content, key, from, to) else { return .Some(put(content, from, to, entry, found + 1)) }
-    if content[m.value..m.end] == "\"${value}\"" { return .None }
-    .Some("${content[0..m.value]}\"${value}\"${content[m.end..content.len()]}")
-}
-
-/// The file without `key` in the object at `keys`, when its value is one of `values`, or without the
-/// item `key` of the list there. `None` when it is not there.
-fn json_drop(content: str, keys: Vec<str>, key: str, values: Vec<str>, list: bool) -> Option<str> {
-    let (from, to, found) = inside(content, keys)?
-    if found < keys.len() { return .None }
-    if list {
-        let at = find_at(content, key, from)
-        return if at < to { .Some(cut(content, at, at + key.len())) } else { .None }
-    }
-    let m = member(content, key, from, to)?
-    if !values.contains(content[m.value + 1..m.end - 1]) { return .None }
-    .Some(cut(content, m.at, m.end))
-}
-
-/// Codex: a `[[skills.config]]` row with the path of the `SKILL.md` and `enabled = false`. A row that
-/// names the file in any other way goes, so the file has one row at most.
-fn codex_switch(content: str, file: str, off: bool) -> Option<str> {
-    let lines = content.split("\n")
-    let start = lines.len()
-    let end = lines.len()
-    let is_off = false
-    for row in facts.codex_rows(lines) {
-        if row.path != file { continue }
-        start = row.from
-        end = row.to
-        is_off = row.off
-    }
-    if off == is_off { return .None }
-    let kept = lines.slice(0, start)
-    while !kept.is_empty() && kept[kept.len() - 1].trim().is_empty() { let _ = kept.pop() ?? "" }
-    let base = std.text.join(kept, "\n")
-    let after = end
-    while after < lines.len() && lines[after].trim().is_empty() { after += 1 }
-    let rest = std.text.join(lines.slice(after, lines.len()), "\n")
-    let block = if off { "[[skills.config]]\npath = \"${file}\"\nenabled = false\n" } else { "" }
-    let gap = if base.is_empty() { "" } else if block.is_empty() && rest.is_empty() { "\n" } else { "\n\n" }
-    .Some("${base}${gap}${block}${if !block.is_empty() && !rest.is_empty() { "\n" } else { "" }}${rest}")
-}
-
-/// Grok Build: the name in `disabled = [...]` under `[skills]`. A list that runs over several lines is
-/// left alone.
-fn grok_switch(content: str, name: str, off: bool) -> Option<str> {
-    let item = "\"${name}\""
-    let lines = content.split("\n")
-    let (heading, at) = facts.key_line(lines, "[skills]", "disabled")
-    if at < lines.len() {
-        let line = lines[at]
-        let stop = facts.comment_at(line)
-        let open = find_at(line, "[", 0)
-        let found = find_at(line, item, open)
-        if open >= stop || !facts.code(line).ends_with("]") || off == (found < stop) { return .None }
-        let rest = line[open + 1..line.len()]
-        lines[at] = if off { "${line[0..open + 1]}${item}${if rest.trim().starts_with("]") { "" } else { ", " }}${rest}" } else { cut(line, found, found + item.len()) }
-        return .Some(std.text.join(lines, "\n"))
-    }
-    if !off { return .None }
-    if heading < lines.len() {
-        lines.insert(heading + 1, "disabled = [${item}]") catch { _ => return .None }
-        return .Some(std.text.join(lines, "\n"))
-    }
-    let base = content.trim_end()
-    .Some("${if base.is_empty() { "" } else { "${base}\n\n" }}[skills]\ndisabled = [${item}]\n")
-}
-
-/// The settings file of `agent` with skill `name` turned off, or with that taken out again. `file` is the
-/// skill's `SKILL.md`, for the agents that name a skill by its path, or, to take a setting out, the path
-/// as the setting spells it. `None` when there is nothing to change.
-pub fn switched(agent: str, content: str, name: str, file: str, off: bool) -> Option<str> {
-    if agent == "Codex" { return codex_switch(content, file, off) }
-    if agent == "Grok Build" { return grok_switch(content, name, off) }
-    if agent == "Claude Code" {
+    } else if a.name == "Claude Code" {
         // Taking it out also ends Claude Code's own "only when asked" for the skill.
-        return if off { json_set(content, ["skillOverrides"], name, "off", false) } else { json_drop(content, ["skillOverrides"], name, ["off", "user-invocable-only"], false) }
+        let place: keys.Place = .Json { at: ["skillOverrides"], key: name.clone() }
+        let has = keys.get(text, place)
+        if off { return [(place, .Some("\"off\""))] }
+        if has == .Some("\"off\"") || has == .Some("\"user-invocable-only\"") { out.push((place, .None)) }
+    } else if a.name == "OpenCode" {
+        // The last rule that fits a skill wins, and `*` fits every skill. So the skill follows `*` unless
+        // that is not what is asked, and only then gets a rule of its own, after it.
+        let place: keys.Place = .Rule { at: ["permission", "skill"], key: name.clone() }
+        let star = keys.get(text, .Rule { at: ["permission", "skill"], key: "*" }) == .Some("\"deny\"")
+        let own = keys.get(text, place)
+        let is_off = if own is .Some(v) { v == "\"deny\"" } else { star }
+        if is_off != off { out.push((place, if star == off { .None } else if off { .Some("\"deny\"") } else { .Some("\"allow\"") })) }
     }
-    if agent == "OpenCode" {
-        // `"skill": "allow"` is one answer for every skill. It becomes a rule for `*`, so one skill can differ.
-        let (from, to, found) = inside(content, ["permission"]) ?? (0, 0, 0)
-        if found == 1 && member(content, "skill", from, to) is .Some(m) && content.byte(m.value) == '"' {
-            return switched(agent, "${content[0..m.value]}{ \"*\": ${content[m.value..m.end]} }${content[m.end..content.len()]}", name, file, off)
-        }
-        // OpenCode lets the last rule that fits a skill win, and `*` fits every skill. So what counts now is
-        // the later of the skill's own rule and the rule for `*`, and a new rule goes after both.
-        let (rules, end, depth) = inside(content, ["permission", "skill"]) ?? (0, 0, 0)
-        let own: Option<Member> = if depth == 2 { member(content, name, rules, end) } else { .None }
-        let star: Option<Member> = if depth == 2 { member(content, "*", rules, end) } else { .None }
-        let last = match (own, star) {
-            (.Some(o), .Some(s)) => if o.at > s.at { content[o.value..o.end].clone() } else { content[s.value..s.end].clone() },
-            (.Some(o), .None) => content[o.value..o.end].clone(),
-            (.None, .Some(s)) => content[s.value..s.end].clone(),
-            (.None, .None) => "",
-        }
-        if off == (last == "\"deny\"") { return .None }
-        let without = match own {
-            .Some(o) => cut(content, o.at, o.end),
-            .None => content.clone(),
-        }
-        // Without its own rule the skill follows `*`. Only when that is not what is asked does it get one.
-        let follows = star is .Some(s) && (content[s.value..s.end] == "\"deny\"") == off
-        if !off && !(star is .Some(_)) { return .Some(without) }
-        return if follows { .Some(without) } else { json_set(without, ["permission", "skill"], name, if off { "deny" } else { "allow" }, false) }
-    }
-    if agent != "pi" { return .None }
-    // pi names the skill's folder. A person may have named its file instead: either spelling is taken out.
-    let folder = std.text.strip_suffix(file, "/SKILL.md") ?? file.clone()
-    if off { return json_set(content, ["skills"], "\"-${folder}\"", "", true) }
-    match json_drop(content, ["skills"], "\"-${file}\"", [], true) {
-        .Some(found) => .Some(found),
-        .None => json_drop(content, ["skills"], "\"-${folder}\"", [], true),
-    }
-}
-
-/// Codex's own file in a skill, `agents/openai.yaml`, with `policy.allow_implicit_invocation` set to false
-/// for "only when I ask", or back to true. `content` is empty when the file is not there yet. The key is
-/// changed where it stands, also inside `policy: { ... }` and before a comment.
-pub fn with_codex_ask(content: str, ask: bool) -> Option<str> {
-    let key = "allow_implicit_invocation:"
-    let want = if ask { "false" } else { "true" }
-    let lines = content.split("\n")
-    let out: Vec<str> = []
-    let found = false
-    let changed = false
-    for line in lines {
-        // The key is a line of its own, or stands inside `policy: { ... }`. Text that only holds its name,
-        // such as a prompt in quotes, is not the key.
-        let hash = facts.comment_at(line)
-        let t = line.trim_start()
-        let at = if t.starts_with(key) { line.len() - t.len() } else if t.starts_with("policy:") { line.find(key) ?? line.len() } else { line.len() }
-        if at >= hash || found {
-            out.push(line.clone())
-            continue
-        }
-        found = true
-        let from = at + key.len()
-        let to = from
-        while to < hash && line.byte(to) != ',' && line.byte(to) != '}' { to += 1 }
-        let value = line[from..to].clone()
-        if value.trim() == want {
-            out.push(line.clone())
-        } else {
-            changed = true
-            out.push("${line[0..from]} ${want}${line[from + value.trim_end().len()..line.len()]}")
-        }
-    }
-    if found { return if changed { .Some(std.text.join(out, "\n")) } else { .None } }
-    if !ask { return .None }
-    let policy = lines.find_index { l => l.starts_with("policy:") } ?? lines.len()
-    if policy == lines.len() {
-        let base = content.trim_end()
-        return .Some("${if base.is_empty() { "" } else { "${base}\n" }}policy:\n  allow_implicit_invocation: false\n")
-    }
-    let line = lines[policy]
-    let brace = line.find("{") ?? line.len()
-    if brace == line.len() {
-        out.insert(policy + 1, "  ${key} false") catch { _ => return .None }
-    } else {
-        let rest = line[brace + 1..line.len()]
-        out[policy] = "${line[0..brace + 1]}${key} false${if rest.trim().starts_with("}") { "" } else { ", " }}${rest}"
-    }
-    .Some(std.text.join(out, "\n"))
+    out
 }

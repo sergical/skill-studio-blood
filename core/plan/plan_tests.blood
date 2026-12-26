@@ -1,96 +1,38 @@
 namespace plan
 
-test "the wants file reads back what was written and keeps the person's other lines" {
-    let old = "# mine\n[sync]\nremote = \"git@example.com:me/skills\"\n"
-    let w = Wants { ask: ["pdf", "deploy"], off: ["old-notes"], off_for: ["codex:pdf", "pi:lint rules"] }
-    let text = write_wants(old, w)
-    assert text.starts_with(old)
-    assert text.contains("pdf = { all = \"ask\", codex = \"off\" }\n")
-    assert text.contains("deploy = \"ask\"\n")
-    assert text.contains("old-notes = \"off\"\n")
-    assert text.contains("\"lint rules\" = { pi = \"off\" }\n")
-    let back = read_wants(text)
-    assert back.ask == ["pdf", "deploy"]
-    assert back.off == ["old-notes"]
-    assert back.off_for == ["codex:pdf", "pi:lint rules"]
-    assert write_wants(text, back) == text
-    assert write_wants(text, Wants { ask: [], off: [], off_for: [] }) == old
-}
-
-fn same(a: Vec<str>, b: Vec<str>) -> bool {
-    a.len() == b.len() && a.all { x => b.contains(x) }
-}
-
-test "any wants, written and read back, are the same wants, also with the person's comments added" {
-    let names = ["pdf", "deploy", "old-notes", "lint rules", "C# rules", "say \"hi\"", "a=b", "back\\slash"]
-    for seed in 0..300 {
-        let w = Wants { ask: [], off: [], off_for: [] }
-        for n in 0..names.len() {
-            let pick = std.rand.splitmix_word(seed, n) % 8
-            if pick % 3 == 1 { w.ask.push(names[n].clone()) }
-            if pick % 3 == 2 { w.off.push(names[n].clone()) }
-            if pick >= 4 { w.off_for.push("codex:${names[n]}") }
-            if pick >= 6 { w.off_for.push("pi:${names[n]}") }
-        }
-        let text = write_wants("[sync]\nremote = \"x\"\n", w)
-        let commented = ""
-        for line in text.split("\n") {
-            let mark = std.rand.splitmix_word(seed, 100 + commented.len()) % 3
-            commented.push(if line.contains("=") && mark == 1 { "${line} # mine\n" } else if line.contains("=") && mark == 2 { "${line}\t# mine\n" } else { "${line}\n" })
-        }
-        for back in [read_wants(text), read_wants(commented)] {
-            assert same(back.ask, w.ask) && same(back.off, w.off) && same(back.off_for, w.off_for)
-        }
-        assert write_wants(text, read_wants(text)) == text
+test "a wish reads back as it was written, and a line that says something else is marked, not read" {
+    let wants = ["auto", "ask", "off"]
+    for seed in 0..200 {
+        let pick = std.rand.splitmix_word(seed, 0) % 16
+        let w = Wish { name: "lint rules", all: if pick % 4 == 3 { .None } else { want_of(wants[pick % 4]) }, off_for: [], bad: false }
+        if pick >= 8 { w.off_for.push("codex") }
+        if pick % 8 >= 4 { w.off_for.push("pi") }
+        let place: keys.Place = .Toml { section: "[skills]", key: w.name.clone() }
+        let text = keys.set("[sync]\nremote = \"x\"\n", place, wish_text(w)) ?? ""
+        let back = read_wishes("${text} ")
+        if wish_text(w) is .None { assert back.is_empty() } else { assert back == [w] }
     }
+    let odd = read_wishes("[skills]\npdf = {\nnotes = \"later\"\n'lint' = { all = \"ask\", codex = \"on\" }\nok = { codex = \"off\" } # mine\nok = \"ask\"\n")
+    assert odd.len() == 4 && odd[0].bad && odd[1].bad && odd[2].bad
+    assert odd[3] == Wish { name: "ok", all: .None, off_for: ["codex"], bad: false }
+    assert target(odd[3], "codex") == .Some(.Off) && target(odd[3], "pi") is .None
 }
 
-test "the person's comments and line order in the wants file stay when one wish changes" {
-    let old = "[skills]\n# quiet ones\npdf = \"ask\" # mine\ndeploy = \"off\"\n\n[sync]\nremote = \"x\"\n"
-    let w = read_wants(old)
-    let next = write_wants(old, Wants { ask: w.ask.clone(), off: [], off_for: ["codex:lint"] })
-    assert next == "[skills]\n# quiet ones\npdf = \"ask\" # mine\nlint = { codex = \"off\" }\n\n[sync]\nremote = \"x\"\n"    // A wish that changes keeps its comment, and a heading with a comment is still the heading.
-    let more = write_wants("[skills] # defaults\npdf = \"ask\" # mine\n", Wants { ask: ["pdf"], off: [], off_for: ["codex:pdf"] })
-    assert more == "[skills] # defaults\npdf = { all = \"ask\", codex = \"off\" } # mine\n"
-    assert write_wants(more, Wants { ask: [], off: [], off_for: [] }) == "[skills] # defaults\n# mine\n"
-    assert write_wants("[skills] # defaults\npdf = \"ask\"\n", Wants { ask: [], off: [], off_for: [] }) == "[skills] # defaults\n"
-}
+const FILE: str = "/h/.agents/skills/pdf/SKILL.md"
 
-test "a wish replaces a line of the same skill that holds a value the program does not know" {
-    let next = write_wants("[skills]\npdf = \"auto\" # was on\nnotes = \"later\"\n", Wants { ask: ["pdf"], off: [], off_for: [] })
-    assert next == "[skills]\npdf = \"ask\" # was on\nnotes = \"later\"\n"
-}
-
-test "a setting is found however the person spelled it, and only where it counts" {
-    let file = "/h/.agents/skills/pdf/SKILL.md"
-    // Codex: tabs, Windows line ends, and a comment after the heading. One row is found, not a second one made.
-    let windows = "[[skills.config]] # mine\r\npath\t=\t\"${file}\"\r\nenabled\t=\tfalse\r\n"
-    assert switched("Codex", windows, "pdf", file, true) is .None
-    assert switched("Codex", windows, "pdf", file, false) == .Some("")
-    // Another skill's row that names this file only in a comment is not this skill's row.
-    let other = "[[skills.config]]\npath = \"/h/.agents/skills/notes/SKILL.md\" # not \"${file}\"\nenabled = false\n"
-    assert switched("Codex", other, "pdf", file, false) is .None
-    assert (switched("Codex", other, "pdf", file, true) ?? "").starts_with(other)
-    // Grok Build: the list of another section and a list in a comment are left alone.
-    let tools = "[skills]\n# disabled = [\"old\"]\n\n[tools]\ndisabled = [\"other\"]\n"
-    assert switched("Grok Build", tools, "pdf", file, true) == .Some("[skills]\ndisabled = [\"pdf\"]\n# disabled = [\"old\"]\n\n[tools]\ndisabled = [\"other\"]\n")
-    assert switched("Grok Build", tools, "other", file, false) is .None
-    // pi: an entry that names the skill's file, not its folder, is taken out too.
-    assert switched("pi", "{\"skills\": [\"-${file}\"]}", "pdf", file, false) == .Some("{\"skills\": []}")
-    // OpenCode: "deny every skill" in one word. To turn one skill on it becomes a rule for `*` and one for the skill.
-    assert switched("OpenCode", "{\"permission\":{\"skill\":\"deny\"}}", "pdf", file, true) is .None
-    assert switched("OpenCode", "{\"permission\":{\"skill\":\"deny\"}}", "pdf", file, false) == .Some("{\"permission\":{\"skill\":{ \"*\": \"deny\",\n      \"pdf\": \"allow\" }}}")
-    // Codex's key in a prompt's text is not the key.
-    let prompt = "interface:\n  default_prompt: \"say allow_implicit_invocation: false\"\npolicy:\n  allow_implicit_invocation: true\n"
-    assert with_codex_ask(prompt, true) == .Some("interface:\n  default_prompt: \"say allow_implicit_invocation: false\"\npolicy:\n  allow_implicit_invocation: false\n")
+/// The settings file of `agent` after `pdf` is turned off there, or on again.
+fn turned(agent: str, text: str, named: Vec<str>, off: bool) -> str {
+    let all = agents.all()
+    let out = text.clone()
+    for w in switch(all[all.find_index { a => a.name == agent } ?? 0], text, "pdf", FILE, named, off) { out = keys.set(out, w.0, w.1) ?? "<unfit>" }
+    out
 }
 
 test "a skill turned off and on again leaves each agent's settings file as it was" {
-    let file = "/h/.agents/skills/pdf/SKILL.md"
     let cases = [
         ("Claude Code", "{\n  \"model\": \"x\",\n  \"skillOverrides\": {\"notes\": \"off\"}\n}\n", "\"pdf\": \"off\"", ""),
         ("Claude Code", "{\n  \"model\": \"x\"\n}\n", "\"skillOverrides\": { \"pdf\": \"off\" }", "{\n  \"model\": \"x\",\n  \"skillOverrides\": { }\n}\n"),
-        ("Codex", "model = \"x\"\n\n[[skills.config]]\npath = \"/h/.agents/skills/notes/SKILL.md\"\nenabled = false\n", "path = \"${file}\"\nenabled = false", ""),
+        ("Codex", "model = \"x\"\n\n[[skills.config]]\npath = \"/h/.agents/skills/notes/SKILL.md\"\nenabled = false\n", "path = \"${FILE}\"\nenabled = false", ""),
         // The shell permission of the same name is another setting, and stays.
         ("OpenCode", "{\n  \"permission\": {\"bash\": {\"pdf\": \"deny\"}, \"skill\": {\"notes\":\"deny\"}}\n}\n", "\"notes\":\"deny\",\n      \"pdf\": \"deny\"}", ""),
         ("pi", "{\n  \"skills\": [\"-/h/.agents/skills/notes\"]\n}\n", "\"-/h/.agents/skills/pdf\"", ""),
@@ -98,49 +40,38 @@ test "a skill turned off and on again leaves each agent's settings file as it wa
         ("Grok Build", "model = \"x\"\n", "[skills]\ndisabled = [\"pdf\"]", "model = \"x\"\n\n[skills]\ndisabled = []\n"),
     ]
     for (agent, was, setting, left) in cases {
-        let off = switched(agent, was, "pdf", file, true) ?? ""
+        let off = turned(agent, was, [], true)
         assert off.contains(setting)
-        assert switched(agent, off, "pdf", file, true) is .None
-        let on = switched(agent, off, "pdf", file, false) ?? ""
         // A list or section made for the skill stays behind, empty. Everything else is as it was.
-        assert on == if left.is_empty() { was } else { left }
-        assert switched(agent, was, "pdf", file, false) is .None
+        assert turned(agent, off, [], false) == if left.is_empty() { was } else { left }
+        assert turned(agent, was, [], false) == was
     }
+}
+
+test "a skill is turned on again however its off setting is spelled, and only where that setting counts" {
     // Claude Code's own "only when asked" for a skill is replaced by off, and taken out by on.
     let asked = "{\"skillOverrides\": {\"pdf\":\"user-invocable-only\"}}"
-    assert switched("Claude Code", asked, "pdf", file, true) == .Some("{\"skillOverrides\": {\"pdf\":\"off\"}}")
-    assert switched("Claude Code", asked, "pdf", file, false) == .Some("{\"skillOverrides\": {}}")
-    // A Codex row is found whatever the order of its lines, and with a comment after a value.
-    let row = "[[skills.config]]\nenabled = false # cost\npath = \"${file}\"\n"
-    assert switched("Codex", row, "pdf", file, true) is .None
-    assert switched("Codex", row, "pdf", file, false) == .Some("")
-    // Written without spaces, and with a comment of the next section below it, which stays.
-    let tight = "[[skills.config]]\nenabled=false # stop\npath = \"${file}\"\n\n# my projects\n[projects]\n"
-    assert switched("Codex", tight, "pdf", file, false) == .Some("# my projects\n[projects]\n")
-    // Under OpenCode's "deny every skill", a skill allowed before is allowed again, not left denied.
-    let strict = "{\"permission\":{\"skill\":{\"*\":\"deny\",\"pdf\":\"allow\"}}}"
-    let denied = switched("OpenCode", strict, "pdf", file, true) ?? ""
-    assert switched("OpenCode", denied, "pdf", file, false) == .Some("{\"permission\":{\"skill\":{\"*\":\"deny\",\n      \"pdf\": \"allow\"}}}")
+    assert turned("Claude Code", asked, [], true) == "{\"skillOverrides\": {\"pdf\":\"off\"}}"
+    assert turned("Claude Code", asked, [], false) == "{\"skillOverrides\": {}}"
+    // pi and Codex name the skill by a path, which may be its file, its folder, or go through a link.
+    assert turned("pi", "{\"skills\": [\"-${FILE}\", \"-pdf\"]}", ["pdf"], false) == "{\"skills\": []}"
+    let link = "[[skills.config]]\npath = \"/h/link/pdf/SKILL.md\"\nenabled = false\n"
+    assert turned("Codex", link, [], false) == link
+    assert turned("Codex", link, ["/h/link/pdf/SKILL.md"], false) == ""
+    // Grok Build may name a path too. The list of another section is left alone.
+    assert turned("Grok Build", "[skills]\ndisabled = [\"/x/pdf\"]\n\n[tools]\ndisabled = [\"pdf\"]\n", [], false) == "[skills]\ndisabled = []\n\n[tools]\ndisabled = [\"pdf\"]\n"
+    // OpenCode: under "deny every skill" in one word, a skill is already off. Turned on, it gets its own
+    // rule after the one for every skill, and turned off again it loses that rule.
+    let deny = "{\"permission\":{\"skill\":\"deny\"}}"
+    assert turned("OpenCode", deny, [], true) == deny
+    let on = turned("OpenCode", deny, [], false)
+    assert on == "{\"permission\":{\"skill\":{ \"*\": \"deny\",\n      \"pdf\": \"allow\" }}}"
+    assert turned("OpenCode", on, [], true) == "{\"permission\":{\"skill\":{ \"*\": \"deny\" }}}"
     // The later rule wins. A deny before `"*": "allow"` does nothing, so off puts one after it. A skill
     // that asks first under "deny every skill" is not off, and is left as it is.
     let early = "{\"permission\":{\"skill\":{\"pdf\":\"deny\",\"*\":\"allow\"}}}"
-    assert switched("OpenCode", early, "pdf", file, false) is .None
-    assert switched("OpenCode", early, "pdf", file, true) == .Some("{\"permission\":{\"skill\":{\"*\":\"allow\",\n      \"pdf\": \"deny\"}}}")
-    assert switched("OpenCode", "{\"permission\":{\"skill\":{\"*\":\"deny\",\"pdf\":\"ask\"}}}", "pdf", file, false) is .None
-    // OpenCode's one answer for every skill becomes a rule for `*`, with the skill's own rule after it.
-    assert switched("OpenCode", "{\"permission\":{\"skill\":\"allow\"}}", "pdf", file, true) == .Some("{\"permission\":{\"skill\":{ \"*\": \"allow\",\n      \"pdf\": \"deny\" }}}")
-}
-
-test "Codex's key goes into a new or an existing agents/openai.yaml, and comes out as true" {
-    assert with_codex_ask("", true) == .Some("policy:\n  allow_implicit_invocation: false\n")
-    let mine = "interface:\n  display_name: PDF\n"
-    let asked = with_codex_ask(mine, true) ?? ""
-    assert asked == "${mine}policy:\n  allow_implicit_invocation: false\n"
-    assert with_codex_ask(asked, true) is .None
-    assert with_codex_ask(asked, false) == .Some("${mine}policy:\n  allow_implicit_invocation: true\n")
-    assert with_codex_ask(mine, false) is .None
-    // The key is changed where it stands: inside braces, and before a comment.
-    assert with_codex_ask("policy: {allow_implicit_invocation: true}\n", true) == .Some("policy: {allow_implicit_invocation: false}\n")
-    assert with_codex_ask("policy: {}\n", true) == .Some("policy: {allow_implicit_invocation: false}\n")
-    assert with_codex_ask("policy:\n  allow_implicit_invocation: false # manual\n", false) == .Some("policy:\n  allow_implicit_invocation: true # manual\n")
+    assert turned("OpenCode", early, [], false) == early
+    assert turned("OpenCode", early, [], true) == "{\"permission\":{\"skill\":{\"*\":\"allow\",\n      \"pdf\": \"deny\"}}}"
+    let asks = "{\"permission\":{\"skill\":{\"*\":\"deny\",\"pdf\":\"ask\"}}}"
+    assert turned("OpenCode", asks, [], false) == asks
 }

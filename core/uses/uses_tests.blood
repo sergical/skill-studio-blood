@@ -33,6 +33,9 @@ fn repos() needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.write_text("/h/packs/outer/SKILL.md", "---\nname: outer\n---\n")?
     std.sys.Fs.symlink("/h/packs/outer", "/h/.pi/agent/skills/outer")?
     std.sys.Fs.symlink("/h/packs/team", "/h/.pi/agent/skills/team")?
+    // A hidden link, which no agent follows.
+    std.sys.Fs.make_dir_all("/h/packs/old")?
+    std.sys.Fs.symlink("/h/packs/old", "/h/.pi/agent/skills/.old")?
 }
 
 test "a skill inside a linked skill is read only by an agent that looks inside skills" {
@@ -54,6 +57,11 @@ test "a skill inside a linked skill is read only by an agent that looks inside s
         assert skill_at("/h/.pi/agent/skills/a/b/c/d/e/f/g/SKILL.md", "/repo", codex) == .None
         assert skill_at("/h/.pi/agent/skills/.trash/old/SKILL.md", "/repo", codex) == .None
         assert skill_at("/h/.pi/agent/skills/web/node_modules/pkg/SKILL.md", "/repo", codex) == .None
+        // The folder behind a link is itself one folder deep, and a hidden link is not followed.
+        assert skill_at("/h/packs/team/a/b/c/d/e/SKILL.md", "/repo", pi) == .Some("e")
+        assert skill_at("/h/packs/team/a/b/c/d/e/f/SKILL.md", "/repo", pi) == .None
+        let all = agents.all()
+        assert roots_of(all[all.find_index { a => a.name == "pi" } ?? 0], "/h").links == ["/h/packs/outer", "/h/packs/team"]
     }
 }
 
@@ -69,6 +77,7 @@ test "printing a skill's file counts as reading it, naming the file does not" {
         ] {
             assert printed(read, "/repo", places) == ["pdf"]
         }
+        assert printed("cat \"/h/.agents/skills/my pdf/SKILL.md\" 'x y'", "/repo", places) == ["my pdf"]
         // A skill of a plugin is called by the plugin's name and its own. A repo above the session's folder counts.
         assert printed("cat /h/.codex/plugins/cache/official/vercel/1.2.0/skills/deploy/SKILL.md", "/repo", places) == ["vercel:deploy"]
         assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
@@ -134,13 +143,16 @@ test "a skill's sessions are counted once each, over every agent" {
     ] })
     // A sub-agent's log names its parent's session, so the two logs make one session.
     index.seen.push(Seen { agent: "Claude Code", path: "a/subagents/b", len: 1, modified: 1, undecoded: 0, hits: [hit("pdf", "c1", .Read)] })
-    index.seen.push(Seen { agent: "Codex", path: "c", len: 1, modified: 1, undecoded: 0, hits: [hit("pdf", "x1", .Read)] })
-    let got = tally([index], ["pdf"])
+    // Codex read it once more through a link called `short`: the same skill, and the same session.
+    index.seen.push(Seen { agent: "Codex", path: "c", len: 1, modified: 1, undecoded: 0, hits: [hit("pdf", "x1", .Read), hit("short", "x1", .Read), hit("short", "x2", .Read)] })
+    let alias: Map<str, str> = Map.new()
+    alias.insert("short", "pdf")
+    let got = tally([index], ["pdf"], alias)
     assert got.len() == 1
     assert got[0].skill == "pdf"
     assert got[0].typed == 1
     assert got[0].called == 1
-    assert got[0].read == 2
-    assert got[0].sessions == 3
+    assert got[0].read == 3
+    assert got[0].sessions == 4
     assert got[0].agents == ["Claude Code", "Codex"]
 }

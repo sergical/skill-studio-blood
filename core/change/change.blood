@@ -1,19 +1,24 @@
 /// A change is a list of edits, saved in its own folder before any of them is made. The folder's name says
-/// how far the change got: `<id>.draft` while it is written down, `<id>.undone` when it is not in effect,
-/// `<id>.open` while it is being settled or after a crash, `<id>` when it is done, and `<id>.dropped` when
-/// it can no longer be made again.
+/// how far the change got: `<id>.draft` while it is written down, `<id>.open` while it is being made,
+/// checked or taken back, `<id>` when it is in effect, `<id>.undone` when undo took it back, and
+/// `<id>.dropped` when it was taken back for good.
 namespace change
+
+/// One key of a file: what it held before the change and what it holds after. `None` is a key that is
+/// not there.
+@derive(Eq, Show, std.Json)
+pub struct Set { place: keys.Place, was: Option<str>, now: Option<str> }
 
 @derive(Eq, Show, std.Json)
 pub enum Edit {
     /// Exchange what is at two paths. `was` and `other` say what each held before the change.
     /// A `spare` that does not start with a slash is inside the change's own folder.
     Swap { live: str, spare: str, was: disk.Print, other: disk.Print }
-    /// In a text file, the lines `old` become the lines `new`. They stood at line `at`. Every other line is
-    /// left as it is, so the edit is also made and taken back after something else wrote into the file.
-    /// A file that is not there counts as an empty one. With `made` the change made the file: taking the
-    /// change back takes the file away again, unless something else was written into it.
-    Lines { file: str, at: u64, old: Vec<str>, new: Vec<str>, made: bool }
+    /// Set keys of a text file, each named by its place in the file. Nothing else in the file is part of
+    /// the edit, so it is made and taken back whatever else was written into the file since, and the
+    /// change's record holds no other line of the file. With `made` the file was not there before: taking
+    /// the change back takes the file away again, unless something else was written into it.
+    Keys { file: str, sets: Vec<Set>, made: bool }
 }
 
 @derive(Eq, Show, std.Json)
@@ -22,9 +27,13 @@ pub struct Change { asked: str, edits: Vec<Edit> }
 @derive(Eq, Show, Copy)
 pub enum Side { Before, After }
 
-/// What happened: how many edits were flipped, and the paths left alone because something else changed them.
-@derive(Eq, Show, std.Json)
-pub struct Settled { flipped: u64, changed_since: Vec<str> }
+/// What came of settling a change. `changed_since` are the paths that were on neither side, so nothing
+/// was touched. `failed` are the paths where an edit could not be made, so the others were put back.
+/// `stuck` are the paths that could not be put back: the change stays open until they can.
+@derive(Eq, Show)
+pub struct Settled { flipped: u64, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str> }
+
+pub fn Settled.ok(s: Settled) -> bool { s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() }
 
 fn spare_path(dir: str, spare: str) -> str {
     if spare.starts_with("/") { spare.clone() } else { std.path.join(dir, spare) }
@@ -40,36 +49,16 @@ fn text_at(path: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError
     try { .Some(std.text.from_utf8_slice(data)?.clone()) } catch { _ => fail std.sys.io(.Invalid, path) }
 }
 
-fn fits(lines: Vec<str>, at: u64, seq: Vec<str>) -> bool {
-    if at + seq.len() > lines.len() { return false }
-    for k in 0..seq.len() {
-        if lines[at + k] != seq[k] { return false }
-    }
-    true
+/// `text` with every key of `sets` as it is on `side`, or `None` when the file is no longer shaped so
+/// that a key can be set at its place.
+fn with_sets(text: str, sets: Vec<Set>, side: Side) -> Option<str> {
+    let out = text.clone()
+    for s in sets { out = keys.set(out, s.place, if side is .After { s.now } else { s.was })? }
+    .Some(out)
 }
 
-/// Where `seq` stands in `lines`: at `at` when it is there, else at the one other place it is. No lines
-/// at all are what an empty file held: their place is the end of the file.
-fn spot(lines: Vec<str>, at: u64, seq: Vec<str>) -> Option<u64> {
-    if seq.is_empty() { return .Some(if lines[lines.len() - 1].is_empty() { lines.len() - 1 } else { lines.len() }) }
-    if fits(lines, at, seq) { return .Some(at) }
-    let found: Option<u64> = .None
-    for p in 0..lines.len() {
-        if !fits(lines, p, seq) { continue }
-        if found is .Some(_) { return .None }
-        found = .Some(p)
-    }
-    found
-}
-
-/// Which lines of a `Lines` edit the text holds, and where. The longer run is looked for first, because
-/// the two may begin with the same line.
-fn lines_side(lines: Vec<str>, at: u64, old: Vec<str>, new: Vec<str>) -> Option<Side> {
-    let after_first = new.len() >= old.len()
-    if after_first && spot(lines, at, new) is .Some(_) { return .Some(.After) }
-    if spot(lines, at, old) is .Some(_) { return .Some(.Before) }
-    if !after_first && spot(lines, at, new) is .Some(_) { return .Some(.After) }
-    .None
+fn holds(text: str, sets: Vec<Set>, side: Side) -> bool {
+    sets.all { s => keys.get(text, s.place) == (if side is .After { s.now.clone() } else { s.was.clone() }) }
 }
 
 /// The side the disk is on for one edit, or `None` when it is on neither.
@@ -86,7 +75,10 @@ fn side_of(dir: str, e: Edit) -> Option<Side> needs { disk.Read } fails { std.sy
                 .None
             }
         }
-        .Lines { file, at, old, new, .. } => lines_side((text_at(file)? ?? "").split("\n"), at, old, new),
+        .Keys { file, sets, .. } => {
+            let text = text_at(file)? ?? ""
+            if holds(text, sets, .After) { .Some(.After) } else if holds(text, sets, .Before) { .Some(.Before) } else { .None }
+        }
     }
 }
 
@@ -96,57 +88,63 @@ pub fn swap_of(live: str, spare: str) -> Edit needs { disk.Read } {
     .Swap { live: live.clone(), spare: spare.clone(), was: disk.print(live), other }
 }
 
-/// The edit that turns the text `was` of `file` into `now`, `None` for a file that is not there: the lines
-/// that differ, found from the end first, so that lines added at the end of a file stay apart from lines
-/// someone else adds there.
-pub fn lines_of(file: str, old: Option<str>, now: str) -> Edit {
-    let was = old.clone() ?? ""
-    let a = was.split("\n")
-    let b = now.split("\n")
-    let tail: u64 = 0
-    while tail < a.len() && tail < b.len() && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] { tail += 1 }
-    let at: u64 = 0
-    while at + tail < a.len() && at + tail < b.len() && a[at] == b[at] { at += 1 }
-    // Lines that only come or go have no place of their own, so both sides take a neighbour with them.
-    // An empty file has no line to take.
-    if !was.is_empty() && (at + tail == a.len() || at + tail == b.len()) {
-        if at > 0 { at -= 1 } else { tail -= 1 }
+/// What it takes to give the keys of one file the values `wanted`, when the file holds `old`, `None` for
+/// a file that is not there.
+pub enum Planned {
+    Nothing
+    Edit { edit: Edit, text: str }
+    /// The file is not shaped so that this key can be set safely.
+    Unfit { place: keys.Place }
+}
+
+pub fn plan(file: str, old: Option<str>, wanted: Vec<(keys.Place, Option<str>)>) -> Planned {
+    let text = old.clone() ?? ""
+    let sets: Vec<Set> = []
+    for (place, now) in wanted {
+        let was = keys.get(text, place)
+        if was == now { continue }
+        let .Some(next) = keys.set(text, place, now) else { return .Unfit { place: place.clone() } }
+        if keys.get(next, place) != now { return .Unfit { place: place.clone() } }
+        text = next
+        sets.push(Set { place: place.clone(), was, now: now.clone() })
     }
-    .Lines { file: file.clone(), at, old: a.slice(at, a.len() - tail), new: b.slice(at, b.len() - tail), made: old is .None }
+    // A key set early must still stand after the later ones.
+    for s in sets {
+        if keys.get(text, s.place) != s.now { return .Unfit { place: s.place.clone() } }
+    }
+    if sets.is_empty() { .Nothing } else { .Edit { edit: .Keys { file: file.clone(), sets, made: old is .None }, text } }
 }
 
 fn mode_of(path: str) -> u16 needs { disk.Read } {
     try { disk.Read.stat(path)?.mode } catch { _ => 0u16 }
 }
 
-/// Puts edit `i` of a change on `side`. A swap is one exchange. For lines, the new text is kept in the
-/// change's folder and exchanged with the file, and then the program looks at what came out: if that is
-/// not what it had read, another program wrote in between, so it swaps back and answers false.
+/// Puts edit `i` of a change on `side`. A swap is one exchange. For keys, the new text is kept in the
+/// change's folder, with the permission bits of the file, and exchanged with the file. Then the program
+/// looks at what came out: if that is not what it had read, another program wrote in between, so it
+/// swaps back and answers false.
 fn flip(dir: str, i: u64, e: Edit, side: Side) -> bool needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     match e {
         .Swap { live, spare, .. } => {
             disk.Change.swap(live, spare_path(dir, spare))?
             true
         }
-        .Lines { file, at, old, new, made } => {
-            let from = if side is .After { old } else { new }
-            let to = if side is .After { new } else { old }
+        .Keys { file, sets, made } => {
             let read = text_at(file)?
-            let lines = (read.clone() ?? "").split("\n")
-            let .Some(p) = spot(lines, at, from) else { return false }
-            let out = lines.slice(0, p)
-            out.append_cloned(to)
-            out.append_move(lines.slice(p + from.len(), lines.len()))
-            let text = std.text.join(out, "\n")
+            let .Some(text) = with_sets(read.clone() ?? "", sets, side) else { return false }
             let n: u64 = 0
             while !(disk.print(std.path.join(dir, "${i}.${n}")) is .Nothing) { n += 1 }
-            // The file this text was in before is still here when nothing else touched it. It goes back
-            // as it was, with its time. Otherwise a new file is written, with the bits the file has now.
-            // A file the change made, empty again, goes into the change's folder.
             let last = std.path.join(dir, "${i}.${if n == 0 { 0 } else { n - 1 }}")
-            let kept = n > 0 && text_at(last)? == .Some(text.clone()) && (read is .None || mode_of(last) == mode_of(file))
-            let spare = if kept { last } else { std.path.join(dir, "${i}.${n}") }
-            let goes = made && side is .Before && text.is_empty()
+            let fresh = std.path.join(dir, "${i}.${n}")
+            // A file the change made, holding nothing but the change, goes into the change's folder.
+            let back: Side = if side is .After { .Before } else { .After }
+            let goes = made && side is .Before && read == with_sets("", sets, .After)
+            // The file that was here before the last flip is still in the change's folder. When it is
+            // what this flip would write, or the live file is that file with only this change made to
+            // it, it goes back as it was, with its bytes and its time.
+            let before: Option<str> = if n > 0 { text_at(last)? } else { .None }
+            let kept = !goes && before is .Some(b) && (b == text || with_sets(b, sets, back) == read) && (read is .None || mode_of(last) == mode_of(file))
+            let spare = if kept { last } else { fresh }
             if !kept && !goes { disk.Change.keep(spare, text, file)? }
             disk.Change.swap(file, spare)?
             if text_at(spare)? == read { return true }
@@ -159,47 +157,70 @@ fn flip(dir: str, i: u64, e: Edit, side: Side) -> bool needs { disk.Read, disk.C
 fn path_of(e: Edit) -> str {
     match e {
         .Swap { live, .. } => live.clone(),
-        .Lines { file, .. } => file.clone(),
+        .Keys { file, .. } => file.clone(),
     }
 }
 
-/// Puts every edit of `c` on `side`. An edit already there is skipped, one on the other side is flipped,
-/// and one on neither side is reported and left alone. With `whole`, the change is made wholly or not at
-/// all: nothing is touched unless every edit can be settled, and if one fails on the way, those already
-/// flipped are flipped back.
-fn settle(dir: str, c: Change, side: Side, whole: bool) -> Settled
-    needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    let out = Settled { flipped: 0, changed_since: [] }
+fn on(dir: str, e: Edit, side: Side) -> bool needs { disk.Read } {
+    try { side_of(dir, e)? == .Some(side) } catch { std.sys.IoError { .. } => false }
+}
+
+/// What could not be put on a side: the paths something else changed, which are left to it, and the paths
+/// where the disk said no.
+@derive(Eq, Show)
+pub struct Left { changed_since: Vec<str>, stuck: Vec<str> }
+
+/// Puts the edits `which` of `c` on `side`, last first, going by what the disk holds: an edit already
+/// there is skipped, one on the other side is flipped, and one on neither is left alone and reported.
+fn put(dir: str, c: Change, which: Vec<u64>, side: Side) -> Left needs { disk.Read, disk.Change } {
+    let out = Left { changed_since: [], stuck: [] }
+    let k = which.len()
+    while k > 0 {
+        k -= 1
+        let e = c.edits[which[k]]
+        let at = side_of(dir, e) catch {
+            std.sys.IoError { path, .. } => {
+                out.stuck.push(path)
+                continue
+            }
+        }
+        if at == .Some(side) { continue }
+        if at is .None {
+            out.changed_since.push(path_of(e))
+            continue
+        }
+        let _ = flip(dir, which[k], e, side) ?? false
+        if !on(dir, e, side) { out.stuck.push(path_of(e)) }
+    }
+    out
+}
+
+/// Puts every edit of `c` on `side`, wholly or not at all. Nothing is touched unless every edit is on one
+/// of its two sides. After each flip the disk is looked at again, and if an edit did not take, every edit
+/// tried so far is put back, the failing one too.
+fn settle(dir: str, c: Change, side: Side) -> Settled needs { disk.Read, disk.Change } {
+    let out = Settled { flipped: 0, changed_since: [], failed: [], stuck: [] }
     let flips: Vec<u64> = []
     for i in 0..c.edits.len() {
-        match side_of(dir, c.edits[i])? {
+        match try { side_of(dir, c.edits[i])? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } } {
             .Some(at) => if at != side { flips.push(i) },
             .None => out.changed_since.push(path_of(c.edits[i])),
         }
     }
-    if whole && !out.changed_since.is_empty() { return out }
-    let back: Side = if side is .After { .Before } else { .After }
-    let done: Vec<u64> = []
+    if !out.ok() { return out }
+    let tried: Vec<u64> = []
     for i in flips {
-        let flipped = try { flip(dir, i, c.edits[i], side)? } catch {
-            std.sys.IoError { kind, path } => {
-                if whole {
-                    for d in done { let _ = flip(dir, d, c.edits[d], back) ?? false }
-                }
-                fail std.sys.io(kind, path)
-            }
-        }
-        if flipped {
-            done.push(i)
-            continue
-        }
-        out.changed_since.push(path_of(c.edits[i]))
-        if whole {
-            for d in done { let _ = flip(dir, d, c.edits[d], back)? }
-            return out
-        }
+        tried.push(i)
+        let e = c.edits[i]
+        let why = try { if flip(dir, i, e, side)? { "" } else { path_of(e) } } catch { std.sys.IoError { path, .. } => path }
+        if why.is_empty() && on(dir, e, side) { continue }
+        out.failed.push(if why.is_empty() { path_of(e) } else { why })
+        let left = put(dir, c, tried, if side is .After { .Before } else { .After })
+        out.stuck = left.stuck
+        out.stuck.append_move(left.changed_since)
+        return out
     }
-    out.flipped = done.len()
+    out.flipped = flips.len()
     out
 }
 
@@ -210,45 +231,51 @@ fn load(dir: str) -> Change needs { disk.Read } fails { std.sys.IoError } {
     std.json.decode_bytes<Change>(data) catch { std.json.Bad { .. } => fail std.sys.io(.Invalid, file) }
 }
 
+fn at(root: str, id: str, state: str) -> str { std.path.join(root, "${id}${state}") }
+
 /// Moves change `id` from the folder ending in `from` to the one ending in `to`, settling it on `side`
-/// in between. If it cannot be settled wholly, nothing is changed and the folder keeps its name.
+/// in between. If it cannot be settled wholly, the folder keeps its name. It stays open only when an edit
+/// could not be put back.
 fn turn(root: str, id: str, from: str, to: str, side: Side) -> Settled
     needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    let start = std.path.join(root, "${id}${from}")
-    let open = std.path.join(root, "${id}.open")
-    let c = load(start)?
-    disk.Change.swap(start, open)?
-    let out = settle(open, c, side, true) catch {
-        std.sys.IoError { kind, path } => {
-            disk.Change.swap(open, start)?
-            fail std.sys.io(kind, path)
-        }
-    }
-    disk.Change.swap(open, if out.changed_since.is_empty() { std.path.join(root, "${id}${to}") } else { start })?
+    let c = load(at(root, id, from))?
+    disk.Change.swap(at(root, id, from), at(root, id, ".open"))?
+    let out = settle(at(root, id, ".open"), c, side)
+    if out.stuck.is_empty() { disk.Change.swap(at(root, id, ".open"), at(root, id, if out.ok() { to } else { from }))? }
     out
 }
 
-/// Sets an undone change aside, so `redo` no longer makes it again. It is kept.
-pub fn drop(root: str, id: str) needs { disk.Change } fails { std.sys.IoError } {
-    disk.Change.swap(std.path.join(root, "${id}.undone"), std.path.join(root, "${id}.dropped"))?
+/// Saves `c` under `root` as change `id` and makes it. The change stays open, so that the caller can look
+/// at what came of it: `end` then keeps it, and `take_back` undoes it for good. A program that stops in
+/// between leaves it open, and the next run takes it back. A change that could not be made is set aside.
+pub fn begin(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    disk.Change.private_folder(root)?
+    disk.Change.keep(std.path.join(at(root, id, ".draft"), "change.json"), std.json.encode(c), "")?
+    disk.Change.swap(at(root, id, ".draft"), at(root, id, ".open"))?
+    let out = settle(at(root, id, ".open"), c, .After)
+    if !out.ok() && out.stuck.is_empty() { disk.Change.swap(at(root, id, ".open"), at(root, id, ".dropped"))? }
+    out
 }
 
-/// Saves `c` under `root` as change `id`, then makes it. After it, there is nothing left to redo. A change
-/// that could not be made is set aside.
-pub fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    let draft = std.path.join(root, "${id}.draft")
-    disk.Change.keep(std.path.join(draft, "change.json"), std.json.encode(c), "")?
-    disk.Change.swap(draft, std.path.join(root, "${id}.undone"))?
-    let out = redo(root, id)?
-    if !out.changed_since.is_empty() {
-        drop(root, id)?
-        return out
-    }
+/// Keeps the open change `id`. Only now is there nothing left to redo.
+pub fn end(root: str, id: str) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    disk.Change.swap(at(root, id, ".open"), at(root, id, ""))?
     for e in disk.Read.list(root) ?? [] {
         let old = std.text.strip_suffix(e.name, ".undone") catch { _ => continue }
-        drop(root, old)?
+        disk.Change.swap(at(root, old, ".undone"), at(root, old, ".dropped"))?
     }
-    out
+}
+
+/// Takes the open change `id` back for good, and says what could not be put back. It stays open only
+/// when the disk said no.
+pub fn take_back(root: str, id: str) -> Left needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let open = at(root, id, ".open")
+    let c = load(open)?
+    let all: Vec<u64> = []
+    for i in 0..c.edits.len() { all.push(i) }
+    let left = put(open, c, all, .Before)
+    if left.stuck.is_empty() { disk.Change.swap(open, at(root, id, ".dropped"))? }
+    left
 }
 
 pub fn undo(root: str, id: str) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
@@ -298,45 +325,14 @@ pub fn id_at(ns: i64) -> str {
     "${id}-${pad}${ms}"
 }
 
-/// Takes back every change under `root` that did not finish, and returns the paths it could not put back.
-/// Call it before any other write.
+/// Takes back every change under `root` that did not finish: one a crash cut off, and one that was still
+/// being checked. Returns the paths that could not be put back; their changes stay open. Call it before
+/// any other write.
 pub fn recover(root: str) -> Vec<str> needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let stuck: Vec<str> = []
     for e in disk.Read.list(root) ?? [] {
-        if !e.name.ends_with(".open") { continue }
-        let open = std.path.join(root, e.name)
-        let out = settle(open, load(open)?, .Before, false)?
-        if out.changed_since.is_empty() {
-            let id = e.name.strip_suffix(".open") ?? e.name.clone()
-            disk.Change.swap(open, std.path.join(root, "${id}.undone"))?
-        } else {
-            stuck.append_cloned(out.changed_since)
-        }
+        let id = std.text.strip_suffix(e.name, ".open") catch { _ => continue }
+        stuck.append_cloned(take_back(root, id)?.stuck)
     }
     stuck
-}
-
-/// One file a command means to change: what it held when the command read it, `None` for a file that was
-/// not there, and what it should hold. With `with_folder`, a new file whose folder is not there yet comes
-/// with that folder, so undo takes the folder away again. That is for a folder only this program writes
-/// into: undo says no once something else is in it.
-pub struct Staged { live: str, old: Option<str>, content: str, with_folder: bool }
-
-/// Makes `files` as one change, each changed line by line. Only a file that comes with its folder is
-/// written into the change's folder first and swapped in.
-pub fn apply_staged(root: str, id: str, asked: str, files: Vec<Staged>) -> Settled
-    needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    let edits: Vec<Edit> = []
-    for k in 0..files.len() {
-        let f = files[k]
-        let folder = std.path.parent(f.live) ?? "/"
-        if !(f.with_folder && f.old is .None && disk.print(folder) is .Nothing) {
-            edits.push(lines_of(f.live, f.old, f.content))
-            continue
-        }
-        let spare = std.path.join(root, "${id}.draft/${k}")
-        disk.Change.keep(std.path.join(spare, std.path.file_name(f.live) ?? ""), f.content, "")?
-        edits.push(.Swap { live: folder, spare: "${k}", was: .Nothing, other: disk.print(spare) })
-    }
-    apply(root, id, Change { asked: asked.clone(), edits })?
 }
