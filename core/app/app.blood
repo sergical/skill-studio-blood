@@ -428,15 +428,10 @@ fn new_id() -> str needs { std.sys.Clock } {
     change.id_at(std.sys.Clock.wall().ns)
 }
 
-fn listed(paths: Vec<str>) -> str {
-    let out = ""
-    for path in paths { out.push("  ${path}\n") }
-    out
-}
+fn listed(paths: Vec<str>) -> str { "  ${std.text.join(paths, "\n  ")}\n" }
 
 const STUCK: str = "These could not be put back. The change stays open, and the next command tries again:\n"
 
-/// Why a change was not made, in words.
 fn trouble(done: change.Settled) -> str {
     let out = ""
     if !done.changed_since.is_empty() { out.push("Nothing was changed, because something else changed these since:\n${listed(done.changed_since)}") }
@@ -448,7 +443,7 @@ fn trouble(done: change.Settled) -> str {
 /// What taking a change back left behind, in words. Empty when it left nothing.
 fn left_over(left: change.Left) -> str {
     let out = ""
-    if !left.changed_since.is_empty() { out.push("Left as they are, because something else changed them in between:\n${listed(left.changed_since)}") }
+    if !left.changed_since.is_empty() { out.push("Left as they are, because something else changed them in between. The change stays open until they are set right by hand:\n${listed(left.changed_since)}") }
     if !left.stuck.is_empty() { out.push("${STUCK}${listed(left.stuck)}") }
     if !left.unread.is_empty() { out.push("Unfinished changes this program cannot read, and did not touch:\n${listed(left.unread)}") }
     out
@@ -470,7 +465,7 @@ fn load_wishes(home: str) -> Vec<plan.Wish> needs { std.sys.Fs, disk.Read } fail
 
 /// One file a command has read, as it was then, `None` for a file that was not there, and the keys the
 /// command wants set in it.
-struct File { live: str, old: Option<str>, wanted: Vec<(keys.Place, Option<str>)> }
+struct File { asked: str, live: str, old: Option<str>, wanted: Vec<(keys.Place, Option<str>)> }
 
 /// Where `path` is in `files`. The first time, the file behind any link is read from the disk.
 fn current(mut files: Vec<File>, path: str) -> u64 needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
@@ -478,7 +473,7 @@ fn current(mut files: Vec<File>, path: str) -> u64 needs { std.sys.Fs, disk.Read
     for i in 0..files.len() {
         if files[i].live == live { return i }
     }
-    files.push(File { old: read_text_opt(live)?, live, wanted: [] })
+    files.push(File { asked: path.clone(), old: read_text_opt(live)?, live, wanted: [] })
     files.len() - 1
 }
 
@@ -489,7 +484,6 @@ fn want(mut files: Vec<File>, path: str, place: keys.Place, value: Option<str>) 
     if had < files[at].wanted.len() { files[at].wanted[had] = (place.clone(), value.clone()) } else { files[at].wanted.push((place.clone(), value.clone())) }
 }
 
-/// How many keys of `files` do not hold what is wanted yet.
 fn pending(files: Vec<File>) -> u64 {
     let n: u64 = 0
     for f in files {
@@ -506,9 +500,8 @@ fn agent_named(who: Vec<agents.Agent>, given: str) -> u64 {
     who.find_index { a => a.key == key } ?? who.len()
 }
 
-/// The view's row of agent `i` for the skill kept in `folder`: the name that agent calls it by and its
-/// rule. `None` when the agent does not read the skill. Every write goes by this row, so a setting is
-/// written under the name the view reads it under, and never for an agent that does not load the skill.
+/// The view's row of agent `i` for the skill kept in `folder`, or `None` when the agent does not read it.
+/// Every write goes by this row, so a setting is written under the name the view reads it under.
 fn row_of(a: Answer, i: u64, folder: str) -> Option<view.Row> {
     for r in a.view.rows {
         let .Some(entry) = r.entry else { continue }
@@ -523,8 +516,7 @@ fn state_of(a: Answer, i: u64, folder: str) -> Option<agents.Want> {
     view.state(row_of(a, i, folder)?.rule?)
 }
 
-/// The spellings under which agent `i`'s settings turn the skill of `row` off now: the same settings the
-/// view counts for that row.
+/// The spellings under which agent `i`'s settings turn the skill of `row` off now, as the view counts them.
 fn ways(f: facts.Facts, i: u64, folder: str, row: view.Row) -> Vec<str> {
     let out: Vec<str> = []
     for w in f.switches {
@@ -577,7 +569,7 @@ fn fulfil(a: Answer, file: str, targets: Vec<Option<agents.Want>>, switches: boo
                 want(mut files, path, w.0, w.1)?
             }
         }
-        hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), want: if ask && t is .Auto && !agent.asks_by_sidecar { .Ask } else { t } })
+        hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: change.named(folder), want: if ask && t is .Auto && !agent.asks_by_sidecar { .Ask } else { t } })
     }
 }
 
@@ -585,9 +577,8 @@ fn same_wish(x: plan.Wish, y: plan.Wish) -> bool {
     x.all == y.all && x.off_for.all { k => y.off_for.contains(k) } && y.off_for.all { k => x.off_for.contains(k) }
 }
 
-/// What stands between the disk and the wants file: the skills that need an edit, the wished-for skills
-/// that are not on this Mac, the lines that cannot both hold, the lines that cannot be read, and the skills
-/// wished off for an agent that does not load them.
+/// What stands between the disk and the wants file: skills that need an edit, wished-for skills not on this
+/// Mac, lines that cannot both hold, lines that cannot be read, and skills wished off for an agent without them.
 struct Unmet { names: Vec<str>, missing: Vec<str>, clash: Vec<str>, bad: Vec<str>, idle: Vec<str> }
 
 /// Asks for every key that makes the disk match `wishes`. Nothing is asked for while a line cannot be
@@ -627,7 +618,6 @@ fn wanted(a: Answer, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Ve
     out
 }
 
-/// What is wrong with the wants file itself, in one line, or empty.
 fn wants_line(unmet: Unmet) -> str {
     let out = ""
     if unmet.bad.contains("") {
@@ -664,8 +654,7 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk. `blocked` are the paths an earlier change could not put back: they
-/// are not changed again until it can.
+/// One command that changes the disk. `blocked` are the paths of changes that are still open.
 struct Run { home: str, folder: str, root: str, preview: bool, blocked: Vec<str> }
 
 /// What of `hopes` the disk does not hold, one sentence for each agent and skill. Only an agent that
@@ -769,11 +758,13 @@ fn commit(r: Run, a: Answer, asked: str, files: Vec<File>, hopes: Vec<change.Hop
     let shown = ""
     if !unread_line(r, a).is_empty() { return stop(1, unread_line(r, a)) }
     for f in files {
-        match change.plan(f.live, f.old, f.wanted) {
+        // A file of a skill is that skill's only inside its folder, wherever a link in it leads.
+        let inside = folders_of(hopes).find { dir => f.asked.starts_with("${dir}/") } ?? ""
+        match change.plan(change.spot(f.asked, inside, false), f.old, f.wanted) {
             .Nothing => {},
             .Edit { edit } => {
-                if !within.is_empty() && !f.live.starts_with("${within}/") {
-                    return stop(1, "Nothing was changed, because ${short(r.home, f.live)} is outside this repo: a link in the skill leads there. Change that skill from the folder it belongs to.\n")
+                if !change.own(edit) || (!within.is_empty() && !f.live.starts_with("${within}/")) {
+                    return stop(1, "Nothing was changed, because ${short(r.home, f.live)} is outside this repo or outside the skill's own folder: a link in the skill leads there. Change that skill from the folder it belongs to.\n")
                 }
                 shown.push("  ${short(r.home, f.live)}${if f.old is .None { " (new file)" } else { "" }}\n${told(edit)}")
                 edits.push(edit)
@@ -792,18 +783,11 @@ fn commit(r: Run, a: Answer, asked: str, files: Vec<File>, hopes: Vec<change.Hop
     if r.preview { return stop(0, "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}") }
     let id = new_id()
     let before = loaded(r.home, r.folder, a)
-    let done = change.begin(r.root, id, change.new(asked, r.folder, within, edits, hopes))?
+    let done = change.begin(r.root, id, change.new(asked, r.folder, edits, hopes))?
     if !done.ok() { return stop(1, trouble(done)) }
     let (now, wrong) = checked(r, id, .Make, r.folder, before, hopes)?
     if !wrong.is_empty() { return stop(1, wrong) }
     Made { open: id, code: 0, text: "${msg} Take it back with: skill-studio undo\n${standing(now, folders_of(hopes))}" }
-}
-
-fn finish(r: Run, a: Answer, asked: str, files: Vec<File>, hopes: Vec<change.Hope>, within: str, msg: str, already: str) -> (u8, str)
-    needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
-    let made = commit(r, a, asked, files, hopes, within, msg, already)?
-    if !made.open.is_empty() { change.keep(r.root, made.open, .Make)? }
-    (made.code, made.text)
 }
 
 /// The wish for the skill of `aim` as the wants file has it, and the other names it is written under: a
@@ -853,6 +837,9 @@ fn set(r: Run, typed: str, to: agents.Want, agent: str) -> (u8, str)
     if own {
         for _ in who { targets.push(.Some(to)) }
     } else {
+        // A line of the wants file that cannot be read is not written over: what it meant would be lost.
+        let now = unmet(r, a)?
+        if !now.bad.is_empty() { return (1, "${wants_line(now)} Nothing was changed.\n") }
         let others: Vec<str> = []
         let had = wish_of(a, aim, load_wishes(r.home)?, mut others)
         let next = plan.Wish { name: name.clone(), all: had.all, off_for: had.off_for.clone(), bad: false }
@@ -898,7 +885,9 @@ fn set(r: Run, typed: str, to: agents.Want, agent: str) -> (u8, str)
     let folders: Vec<str> = []
     for file in aim.files { folders.push(std.path.parent(file) ?? "") }
     let already = "Nothing to change: ${name} already stands as asked.\n${standing(a, folders)}"
-    finish(r, a, "set ${name} ${word}${if i < who.len() { " --agent ${who[i].key}" } else { "" }}", files, hopes, if own { a.facts.root.clone() } else { "" }, msg, already.trim_end())?
+    let made = commit(r, a, "set ${name} ${word}${if i < who.len() { " --agent ${who[i].key}" } else { "" }}", files, hopes, if own { a.facts.root.clone() } else { "" }, msg, already.trim_end())?
+    if !made.open.is_empty() { change.keep(r.root, made.open, .Make)? }
+    (made.code, made.text)
 }
 
 /// Puts aside one item of a folder some agent reads: a link to nothing, or one copy of a skill that has
@@ -918,11 +907,14 @@ fn put_away(r: Run, given: str) -> (u8, str)
     if !(e.kind is .DeadLink) && !second {
         return (1, "away puts aside one dead link or one second copy. It does not turn a skill off.\n")
     }
-    if r.blocked.contains(path) { return (1, "Nothing was changed, because an earlier change did not finish and could not put ${short(r.home, path)} back.\n") }
+    // A path in a repo is the repo's to move only while it leads to a place inside the repo.
+    let edit = change.swap_of(path, if path.starts_with("${a.facts.root}/") && a.facts.root != r.home { a.facts.root.clone() } else { "" }, "0")
+    if !change.own(edit) { return (1, "Nothing was changed, because ${given} leads out of this repo, to ${short(r.home, at)}. Put that aside from the folder it belongs to.\n") }
+    if r.blocked.contains(at) { return (1, "Nothing was changed, because an earlier change did not finish and could not put ${short(r.home, path)} back.\n") }
     if r.preview { return (0, "away ${given} would move ${short(r.home, path)} into ~/${CHANGES}. Nothing was changed.\n") }
     let id = new_id()
     let before = loaded(r.home, r.folder, a)
-    let done = change.begin(r.root, id, change.new("away ${path}", r.folder, if at.starts_with("${a.facts.root}/") && a.facts.root != r.home { a.facts.root.clone() } else { "" }, [change.swap_of(at, "0")], []))?
+    let done = change.begin(r.root, id, change.new("away ${path}", r.folder, [edit], []))?
     if !done.ok() { return (1, trouble(done)) }
     let (_, wrong) = checked(r, id, .Make, r.folder, before, [])?
     if !wrong.is_empty() { return (1, wrong) }
@@ -985,7 +977,7 @@ fn apply_wants(r: Run) -> (u8, str)
     let back = change.revert(r.root, made.open, .Make)?
     let out = "Nothing was changed, because apply would not come to rest: a second run would change these again.\n"
     for file in more {
-        if pending([File { live: file.live.clone(), old: file.old.clone(), wanted: file.wanted.clone() }]) > 0 { out.push("  ${short(r.home, file.live)}\n") }
+        if pending([File { asked: file.asked.clone(), live: file.live.clone(), old: file.old.clone(), wanted: file.wanted.clone() }]) > 0 { out.push("  ${short(r.home, file.live)}\n") }
     }
     (1, "${out}${left_over(back)}")
 }
@@ -1058,7 +1050,8 @@ fn write(home: str, folder: str, preview: bool, args: Vec<str>) -> (u8, str) nee
     let root = std.path.join(home, CHANGES)
     // A preview writes nothing, so it also sends nothing back.
     let left = if preview { change.Left { changed_since: [], stuck: [], unread: [] } } else { change.recover(root)? }
-    let r = Run { home: home.clone(), folder: folder.clone(), root, preview, blocked: left.stuck.clone() }
+    let .Some(blocked) = change.held(root) else { return (1, "${left_over(left)}Nothing was changed, because the paths of an unfinished change are not known. Move its folder out of ~/${CHANGES} to go on.\n") }
+    let r = Run { home: home.clone(), folder: folder.clone(), root, preview, blocked }
     // A command that fails still says what was left over before it.
     let (code, text) = try {
         if args[0] == "undo" {

@@ -244,71 +244,23 @@ fn key_at(text: str, i: u64) -> Option<(Vec<str>, u64)> {
     }
 }
 
-/// `v` with every digit written as `d`.
-fn shape(v: str) -> str {
-    let out = ""
-    for i in 0..v.len() {
-        let b = v.byte(i)
-        if b >= 128 { return "" }
-        out.push(if b >= '0' && b <= '9' { "d" } else if b == 'd' { "?" } else { v[i..i + 1] })
-    }
-    out
-}
-
-/// Whether every byte of `v` after the first two is in `set`, with `_` only between two of them.
-fn based(v: str, set: str) -> bool {
-    for i in 2..v.len() {
-        let low = v.byte(i) == '_' && i > 2 && i + 1 < v.len() && v.byte(i - 1) != '_'
-        if !low && !among(set, v.byte(i)) { return false }
-    }
-    v.len() > 2
-}
-
-/// The number the two digits of `v` at `i` make.
-fn two(v: str, i: u64) -> u64 { (v.byte(i) - '0').to_u64() * 10 + (v.byte(i + 1) - '0').to_u64() }
-
-/// Whether `v` is a TOML value that is no string, list or table: true, false, a number, a date or a time.
+/// Whether `v` is a TOML value this program reads that is no string, list or table: true, false, or a
+/// number written in tens. A date, a time and a number in another base are valid TOML that it refuses.
 fn scalar(v: str) -> bool {
     if v == "true" || v == "false" { return true }
-    let s = shape(v)
-    let dated = s.starts_with("dddd-dd-dd")
-    let at: u64 = if dated { 11 } else { 0 }
-    if dated {
-        let year = two(v, 0) * 100 + two(v, 2)
-        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-        let days: Vec<u64> = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-        if two(v, 5) < 1 || two(v, 5) > 12 || two(v, 8) < 1 || two(v, 8) > days[two(v, 5) - 1] { return false }
-        if s.len() == 10 { return true }
-        if !among("Tt ", s.byte(10)) { return false }
-        s = s[11..s.len()].clone()
-    }
-    if s.starts_with("dd:dd:dd") {
-        let end: u64 = 8
-        if s[8..s.len()].starts_with(".d") {
-            end = 10
-            while end < s.len() && s.byte(end) == 'd' { end += 1 }
-        }
-        if two(v, at) > 23 || two(v, at + 3) > 59 || two(v, at + 6) > 59 { return false }
-        let zone = s[end..s.len()]
-        if zone.len() == 6 && (two(v, at + end + 1) > 23 || two(v, at + end + 4) > 59) { return false }
-        return zone.is_empty() || (dated && (zone == "Z" || zone == "z" || zone == "+dd:dd" || zone == "-dd:dd"))
-    }
-    if dated { return false }
-    if v.starts_with("0x") { return based(v, "0123456789abcdefABCDEF") }
-    if v.starts_with("0o") { return based(v, "01234567") }
-    if v.starts_with("0b") { return based(v, "01") }
     let n = if among("+-", v.byte(0)) { v[1..v.len()].clone() } else { v.clone() }
     if n == "inf" || n == "nan" { return true }
     if n.len() > 1 && n.byte(0) == '0' && !among(".eE", n.byte(1)) { return false }
     // Digits in runs, with `_` only between two digits.
     let runs = ""
-    let ns = shape(n)
-    for i in 0..ns.len() {
-        let b = ns.byte(i)
+    for i in 0..n.len() {
+        let b = n.byte(i)
         if b == '_' {
-            if i == 0 || i + 1 >= ns.len() || ns.byte(i - 1) != 'd' || ns.byte(i + 1) != 'd' { return false }
-        } else if b != 'd' || !runs.ends_with("d") {
-            runs.push(if b == 'E' { "e" } else { ns[i..i + 1] })
+            if i == 0 || i + 1 >= n.len() || !among("0123456789", n.byte(i - 1)) || !among("0123456789", n.byte(i + 1)) { return false }
+        } else if !among("0123456789", b) {
+            runs.push(if b == 'E' { "e" } else if among(".e+-", b) { n[i..i + 1] } else { "?" })
+        } else if !runs.ends_with("d") {
+            runs.push("d")
         }
     }
     let numbers: Vec<str> = ["d", "d.d", "ded", "de+d", "de-d", "d.ded", "d.de+d", "d.de-d"]
@@ -322,11 +274,10 @@ fn spot(path: Vec<str>) -> str {
     std.text.join(parts, ".")
 }
 
-/// Goes from table `base` along `names`, as a heading does or, with `dotted`, a key with dots. `defs`
-/// says what each name of the file stands for so far: 1 a table with a heading of its own, 2 a table known
-/// only from a heading below it, 3 a table made by a key with dots, 4 a value, and 10 + n a list of n rows.
-/// A heading may pass through any table and goes into the last row of a list. A key with dots may only
-/// pass through tables such keys made. Answers where it ends, or `None` when TOML does not allow the way.
+/// Goes from table `base` along `names`, as a heading does or, with `dotted`, a key with dots. `defs` says
+/// what each name stands for so far: 1 a table with its own heading, 2 a table known only from a heading
+/// below it, 3 a table made by a key with dots, 4 a value, 10 + n a list of n rows. A heading passes through
+/// any table and into the last row of a list, a key with dots only through tables such keys made.
 fn walk(mut defs: Map<str, u64>, base: Vec<str>, names: Vec<str>, dotted: bool) -> Option<Vec<str>> {
     let at = base.clone()
     for name in names {
@@ -715,10 +666,9 @@ pub fn paths(text: str) -> Option<Vec<Vec<str>>> {
     .Some(out)
 }
 
-/// Codex's rows under `skills.config`, in file order, written under `[[skills.config]]` or as tables in a
-/// list: the file each names and whether it says `enabled`. The last row for a file is the one Codex goes
-/// by. `None` when the file cannot be read, when `skills.config` holds anything but such rows, or when a
-/// row does not name a file and say `enabled = true` or `false`: Codex itself refuses such a file.
+/// Codex's rows under `skills.config`, in file order, in either spelling: the file each names and whether
+/// it says `enabled`. Codex goes by the last row for a file. `None` when the file cannot be read, or
+/// `skills.config` holds anything but rows that name a file and say `enabled = true` or `false`.
 pub fn rows(text: str) -> Option<Vec<(str, bool)>> {
     let out: Vec<(str, bool)> = []
     let found = toml(text)?

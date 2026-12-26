@@ -2,12 +2,68 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time. The first seven sections say what was added on 26 December by 21:30,
-by 19:40, by 19:00, by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The first eight sections say what was added on 26 December by 23:30,
+by 21:30, by 19:40, by 19:00, by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The ninth part, built on 26 December, 23:30 Eastern
+
+A sixth review said the eighth part was still not ready. This part adds no local patches: the change engine
+was rewritten around three records, and the TOML value check was made smaller to pay for it. Where this
+section disagrees with the sections below, this section is right.
+
+**What changed in how the program works**
+
+- **An edit records where it writes, three ways.** The path the command named, the real file or folder
+  behind it at that moment, and the real folder it must stay inside: the skill's own folder for a file of a
+  skill, the repo for a folder that `away` moves in a repo. A turn writes only while the named path still
+  leads to that same real place inside that folder. So a link that was there from the start is refused when
+  it leads out of the skill's folder or out of the repo, and a settings link that leads to another file
+  later stops undo, which then writes neither file.
+- **A change records which skill it was made for.** Each hope holds the name in the skill's header. A folder
+  that holds another skill later stops undo, redo and recovery.
+- **Each turn's record carries its ending.** `turn.N` holds the turn and its edits, and is renamed to
+  `turn.N.kept` or `turn.N.back` when the turn ends, before the folder is renamed. Undo and redo run only when
+  the records agree with the folder's name: the last kept turn made the change for undo, and undid it for
+  redo. A record that is gone or damaged stops the command and touches nothing. Nothing falls back on an
+  older record.
+- **A change with anything left stays open.** If one file could not be put back, or somebody else changed
+  it, the change keeps its turn's name, history calls it not finished, and every path it writes, as named
+  and as real, is held against other changes. An unfinished change whose record cannot be read holds
+  everything: no command writes until its folder is moved out of the changes folder.
+- **The file itself goes back.** What a turn wrote over stays in the change's folder, and when the live file
+  is that file with only the edit made, a later turn moves that very file back: same bytes, time, permission
+  bits and owner. A file that was not there before a turn is marked for that turn, so only a turn that made
+  the file takes it away again.
+- **A wish that cannot be read is not rewritten.** `set` on a global skill refuses while the wants file has
+  a line it cannot read, and leaves the file byte for byte.
+
+**Limits kept on purpose**
+
+- A header or Codex file that is a link out of its skill's folder is refused, also when it leads to a
+  private file of the person's own. Earlier parts edited through such a link.
+- TOML dates, times and numbers written in hex, octal or binary are valid TOML that the reader refuses:
+  a settings file that holds one is reported as unreadable and not written.
+- A skill is known by the name in its header. Another skill with the same name in the same folder counts as
+  the same skill.
+- A file written anew, where the old one does not fit, belongs to whoever runs the program.
+- An undo that stopped is finished without the look at the outcome that a normal undo gets.
+- The record's form is 5: records of earlier builds are named and kept, not read.
+- The view still holds an agent's setting as the word from its file.
+
+**Checked**
+
+| Check | Result |
+|---|---|
+| `blood check core/app/app.blood` | ok |
+| `blood build app.main -o out/skill-studio --release` | ok |
+| `BLOOD_NO_VERDICT_CACHE=1 blood test` on each `core/*/*_tests.blood` | 31 of 31: keys 6, change 12, plan 3, facts 4, uses 4, view 2 |
+| `bash checks/flow.sh`, six runs | 13 of 13 lines each time, with an eleventh part for this review's cases |
+| `checks/toml_cases.py` | 184 files: none read that `tomllib` refuses, the same keys under the same tables and rows |
+| Lines in `core/` without tests | 4,930, and 4,995 with the package files |
 
 ## The eighth part, built on 26 December, 21:30 Eastern
 

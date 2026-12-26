@@ -100,10 +100,6 @@ fn write_new(path: str, bytes: [u8], like: str) needs { std.sys.Fs } fails { std
     }
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.Fs.write_all(fd, bytes)?
-    // A copy that holds what `like` holds is that file again, so it gets its time too.
-    let was = std.bytes.Bytes.new()
-    if copied { std.sys.Fs.read_into(like, mut was)? }
-    if copied && hex(file_hash(was)) == hex(file_hash(bytes)) { std.sys.Fs.set_times_fd(fd, .Omit, .At { value: std.sys.Fs.stat(like)?.modified })? }
     std.sys.Fs.sync(fd, .Stable)?
 }
 

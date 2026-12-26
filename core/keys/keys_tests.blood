@@ -127,11 +127,11 @@ test "a file that cannot be read by its structure, or changed in its place, is r
         assert set(bad, wish, .Some("\"ask\"")) is .None && under(bad, ["skills"]) is .None
     }
     assert set("skills.notes = \"ask\"\n", wish, .Some("\"ask\"")) is .None
-    // TOML values that are no values, and the ones that are.
-    for bad in ["x = d", "x = 1d", "a = {b = {c = 1}, b.d = 2}", "x = nope", "x = 01", "x = 1__0", "x = 1_", "x = 2026-13", "x = 0x", "x = {a = 1,}", "x = {a = 1\n}", "x = \"\\q\"", "x = 1 2", "\"\"\"x\"\"\" = 1"] {
+    // TOML values that are no values, the dates, times and other bases this program leaves alone, and the ones it reads.
+    for bad in ["x = 0xFF", "x = 2026-12-26T10:00:00.5Z", "x = 10:30:00", "x = d", "x = 1d", "a = {b = {c = 1}, b.d = 2}", "x = nope", "x = 01", "x = 1__0", "x = 1_", "x = 2026-13", "x = 0x", "x = {a = 1,}", "x = {a = 1\n}", "x = \"\\q\"", "x = 1 2", "\"\"\"x\"\"\" = 1"] {
         assert under("${bad}\n[skills]\n", ["skills"]) is .None
     }
-    let fine = "a = 1_000\nb = 0xFF\nc = -1.5e-3\nd = 2026-12-26T10:00:00.5Z\ne = -inf\nf = 10:30:00\ng = 2026-12-26 10:00:00+01:00\nh = \"\"\"\nsay \"hi\" \\\n   there\\n\"\"\"\ni = [1, 2,\n]\nj = 0\n[skills]\n"
+    let fine = "a = 1_000\nc = -1.5e-3\ne = -inf\nh = \"\"\"\nsay \"hi\" \\\n   there\\n\"\"\"\ni = [1, 2,\n]\nj = 0\n[skills]\n"
     assert under(fine, ["skills"]) == .Some([])
     // A key the file holds twice, in JSON too.
     assert set("{\"skillOverrides\":{\"pdf\":\"on\",\"p\\u0064f\":\"off\"}}", pdf, .Some("\"off\"")) is .None
