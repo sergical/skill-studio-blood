@@ -20,7 +20,7 @@ pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>
 @derive(Eq, Show, std.Json)
 pub struct Unknown { agent: str, why: str }
 
-/// Everything one machine knows about uses. `since` is when its history starts, in nanoseconds.
+/// Everything one machine knows about uses. `since` is the time of the first use found, in nanoseconds, or 0 when none was.
 @derive(Eq, Show, std.Json)
 pub struct Index {
     reader: u64
@@ -86,8 +86,8 @@ pub struct Roots {
 
 pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
     let out = Roots { home: home.clone(), global: [], links: [], groups: [], project: a.project_reads.clone(), up: a.walks_up.clone(), to_top: a.to_top, nested: a.nested, shared: [], plugins: "", code: "" }
-    if a.name == "Claude Code" { out.plugins = "${home}/.claude/plugins" }
-    if a.name == "Codex" { out.plugins = "${home}/.codex/plugins" }
+    if a.id is .Claude { out.plugins = "${home}/.claude/plugins" }
+    if a.id is .Codex { out.plugins = "${home}/.codex/plugins" }
     let real: Vec<str> = []
     for rel in a.reads {
         let path = std.path.join(home, rel)
@@ -579,13 +579,6 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
     }
     row.len = st.len
     row.modified = now
-    // With no log of another agent, history is known from OpenCode's first use on.
-    if out.since == 0 {
-        out.since = now
-        for h in row.hits {
-            if h.at < out.since { out.since = h.at }
-        }
-    }
     out.seen.push(row)
 }
 
@@ -593,7 +586,7 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
 /// and keeps the uses of logs that are gone.
 pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let out = Index {
-        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: if old.reader == READER { old.since } else { 0 }, seen: [],
+        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [],
         unread: [], unknown: [],
     }
     let who = agents.all()
@@ -619,7 +612,6 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
     let todo: Vec<Log> = []
     for log in logs {
         here.insert(log.path.clone(), 1)
-        if out.since == 0 || log.modified < out.since { out.since = log.modified }
         let at = known.lookup_str(log.path) ?? old.seen.len()
         if old.reader == READER && at < old.seen.len() && old.seen[at].len == log.len && old.seen[at].modified == log.modified {
             out.seen.push(old.seen[at].clone())
@@ -652,11 +644,11 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
         let gone = !here.contains_str(s.path) && s.agent != "OpenCode"
         if gone && !s.hits.is_empty() { out.seen.push(s.clone()) }
     }
-    opencode(home, old, now.ns, roots[who.find_index { a => a.name == "OpenCode" } ?? 0], mut out)
-    // History starts no later than the first use found in it: a log's own time is when it last changed.
+    opencode(home, old, now.ns, roots[who.find_index { a => a.id is .OpenCode } ?? 0], mut out)
+    // The first use found. A log's own time is when it last changed, which says nothing about when it began.
     for s in out.seen {
         for h in s.hits {
-            if h.at > 0 && h.at < out.since { out.since = h.at }
+            if h.at > 0 && (out.since == 0 || h.at < out.since) { out.since = h.at }
         }
     }
     out
@@ -684,6 +676,7 @@ fn is_skill(known: Vec<str>, name: str) -> bool {
 /// Sessions per skill, over every index, most used first. A typed name counts only when it is in `known`:
 /// `/compact` is a command of the agent, not a skill. `alias` gives the one name a skill is counted under
 /// for each other name it is used by: the name of a link to it, of its folder, or what one agent calls it.
+/// A name is looked up as `agent<tab>name` first, because two agents may use one name for different skills.
 pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<Count> {
     let out: Vec<Count> = []
     let latest: Vec<i64> = []
@@ -693,7 +686,7 @@ pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<
         for s in index.seen {
             for h in s.hits {
                 if h.kind is .Typed && !is_skill(known, h.skill) { continue }
-                let skill = alias.lookup_str(h.skill) ?? h.skill.clone()
+                let skill = alias.lookup_str("${s.agent}\t${h.skill}") ?? alias.lookup_str(h.skill) ?? h.skill.clone()
                 let row = rows.lookup_str(skill) ?? out.len()
                 if row == out.len() {
                     rows.insert(skill.clone(), row)

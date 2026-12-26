@@ -45,35 +45,30 @@ pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
 /// What the person wants for one skill, as a line under `[skills]` in `~/.agents/wants.toml` says it:
 /// `pdf = "ask"`, `pdf = "off"`, `pdf = "auto"`, or `pdf = { all = "ask", codex = "off" }`. `all` is for
 /// every agent and `off_for` holds the keys of agents it is off for. A skill without a line is left as
-/// its author made it. `bad` marks a line that says none of this.
+/// its author made it. A value stands in quotes. `bad` marks a line that says none of this.
 @derive(Eq, Show)
 pub struct Wish { name: str, all: Option<agents.Want>, off_for: Vec<str>, bad: bool }
 
-fn want_of(word: str) -> Option<agents.Want> {
+pub fn want_of(word: str) -> Option<agents.Want> {
     if word == "auto" { .Some(.Auto) } else if word == "ask" { .Some(.Ask) } else if word == "off" { .Some(.Off) } else { .None }
 }
 
 pub fn read_wishes(text: str) -> Vec<Wish> {
     let out: Vec<Wish> = []
-    for (name, value) in keys.pairs(text, "[skills]") {
-        if (out.any { w => w.name == name }) { continue }
-        let w = Wish { name: name.clone(), all: .None, off_for: [], bad: false }
-        let table = value.starts_with("{")
-        if table && (value.len() < 2 || !value.ends_with("}")) { w.bad = true }
-        let inner = if w.bad { "" } else if table { value[1..value.len() - 1].clone() } else { "all = ${value}" }
-        for part in inner.split(",") {
-            if part.trim().is_empty() { continue }
-            let .Some((who, said)) = keys.pair(part) else { w.bad = true; continue }
-            let want = want_of(keys.bare(said))
-            if keys.bare(who) == "all" && want is .Some(_) {
-                w.all = want
-            } else if keys.bare(who) != "all" && want == .Some(.Off) {
-                w.off_for.push(keys.bare(who))
-            } else {
-                w.bad = true
-            }
+    // A file that is not TOML is one wish without a name that cannot be read.
+    let .Some(found) = keys.under(text, ["skills"]) else { return [Wish { name: "", all: .None, off_for: [], bad: true }] }
+    for (path, value) in found {
+        let at = out.find_index { w => w.name == path[0] } ?? out.len()
+        if at == out.len() { out.push(Wish { name: path[0].clone(), all: .None, off_for: [], bad: false }) }
+        let want: Option<agents.Want> = if value.starts_with("\"") || value.starts_with("'") { want_of(keys.bare(value)) } else { .None }
+        let who = if path.len() == 1 { "all" } else { path[1].clone() }
+        if path.len() < 3 && who == "all" && want is .Some(_) {
+            out[at].all = want
+        } else if path.len() < 3 && who != "all" && want == .Some(.Off) {
+            out[at].off_for.push(who)
+        } else {
+            out[at].bad = true
         }
-        out.push(w)
     }
     out
 }
@@ -105,28 +100,30 @@ pub fn switch(a: agents.Agent, text: str, name: str, file: str, named: Vec<str>,
     let out: Vec<(keys.Place, Option<str>)> = []
     let folder = std.path.parent(file) ?? file.clone()
     let ways = named.clone()
-    if a.name == "Codex" {
+    if a.id is .Codex {
         if off { return [(.Row { path: file.clone() }, .Some("false"))] }
         if !ways.contains(file) { ways.push(file.clone()) }
-        for way in ways { out.push((.Row { path: way.clone() }, .None)) }
-    } else if a.name == "pi" {
+        for way in ways {
+            if keys.get(text, .Row { path: way.clone() }) == .Some("false") { out.push((.Row { path: way.clone() }, .None)) }
+        }
+    } else if a.id is .Pi {
         if off { return [(.JsonItem { at: ["skills"], item: "-${folder}" }, .Some(""))] }
         for way in [file.clone(), folder] {
             if !ways.contains(way) { ways.push(way.clone()) }
         }
         for way in ways { out.push((.JsonItem { at: ["skills"], item: "-${way}" }, .None)) }
-    } else if a.name == "Grok Build" {
-        if off { return [(.TomlItem { section: "[skills]", key: "disabled", item: name.clone() }, .Some(""))] }
-        for item in keys.items(text, "[skills]", "disabled") {
-            if facts.folder_name(item) == name { out.push((.TomlItem { section: "[skills]", key: "disabled", item: item.clone() }, .None)) }
+    } else if a.id is .Grok {
+        if off { return [(.TomlItem { at: ["skills"], key: "disabled", item: name.clone() }, .Some(""))] }
+        for item in keys.items(text, ["skills"], "disabled") {
+            if facts.folder_name(item) == name { out.push((.TomlItem { at: ["skills"], key: "disabled", item: item.clone() }, .None)) }
         }
-    } else if a.name == "Claude Code" {
+    } else if a.id is .Claude {
         // Taking it out also ends Claude Code's own "only when asked" for the skill.
         let place: keys.Place = .Json { at: ["skillOverrides"], key: name.clone() }
         let has = keys.get(text, place)
         if off { return [(place, .Some("\"off\""))] }
         if has == .Some("\"off\"") || has == .Some("\"user-invocable-only\"") { out.push((place, .None)) }
-    } else if a.name == "OpenCode" {
+    } else if a.id is .OpenCode {
         // The last rule that fits a skill wins, and `*` fits every skill. So the skill follows `*` unless
         // that is not what is asked, and only then gets a rule of its own, after it.
         let place: keys.Place = .Rule { at: ["permission", "skill"], key: name.clone() }

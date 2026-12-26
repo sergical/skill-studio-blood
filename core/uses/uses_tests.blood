@@ -145,10 +145,13 @@ test "a skill's sessions are counted once each, over every agent" {
     index.seen.push(Seen { agent: "Claude Code", path: "a/subagents/b", len: 1, modified: 1, undecoded: 0, hits: [hit("pdf", "c1", .Read)] })
     // Codex read it once more through a link called `short`: the same skill, and the same session.
     index.seen.push(Seen { agent: "Codex", path: "c", len: 1, modified: 1, undecoded: 0, hits: [hit("pdf", "x1", .Read), hit("short", "x1", .Read), hit("short", "x2", .Read)] })
+    // pi calls another skill `short`: that name is pi's own, and counts for pi's skill.
+    index.seen.push(Seen { agent: "pi", path: "p", len: 1, modified: 1, undecoded: 0, hits: [hit("short", "p1", .Read)] })
     let alias: Map<str, str> = Map.new()
-    alias.insert("short", "pdf")
+    alias.insert("Codex\tshort", "pdf")
+    alias.insert("short", "short")
     let got = tally([index], ["pdf"], alias)
-    assert got.len() == 1
+    assert got.len() == 2 && got[1].skill == "short" && got[1].sessions == 1 && got[1].agents == ["pi"]
     assert got[0].skill == "pdf"
     assert got[0].typed == 1
     assert got[0].called == 1

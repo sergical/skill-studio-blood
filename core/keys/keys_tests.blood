@@ -5,13 +5,22 @@ fn put(text: str, p: Place, to: Option<str>) -> str { set(text, p, to) ?? "<unfi
 const FILE: str = "/h/.agents/skills/pdf/SKILL.md"
 
 test "a key is the key only at its place, not where its text stands elsewhere" {
-    // Grok Build: the list of another section, and a list in a comment.
-    let grok = "[skills]\n# disabled = [\"old\"]\n\n[tools]\ndisabled = [\"pdf\"]\n"
-    let item: Place = .TomlItem { section: "[skills]", key: "disabled", item: "pdf" }
+    // Grok Build: a list in a comment, and the list of a table whose name is in quotes.
+    let grok = "[skills]\n# disabled = [\"old\"]\n\n[tools.\"local\"]\ndisabled = [\"x\"]\n"
+    let item: Place = .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }
     assert get(grok, item) is .None
     assert put(grok, item, .None) == grok
-    assert put(grok, item, .Some("")) == "[skills]\ndisabled = [\"pdf\"]\n# disabled = [\"old\"]\n\n[tools]\ndisabled = [\"pdf\"]\n"
-    // Codex: a prompt that runs over lines and holds the key's words, above the real key.
+    assert put(grok, item, .Some("")) == "[skills]\ndisabled = [\"pdf\"]\n# disabled = [\"old\"]\n\n[tools.\"local\"]\ndisabled = [\"x\"]\n"
+    // Codex: a row written out inside a string over several lines is text, not a row.
+    let row: Place = .Row { path: FILE }
+    let told = "instructions = \"\"\"\n[[skills.config]]\npath = \"${FILE}\"\nenabled = true\n\"\"\"\n"
+    assert get(told, row) is .None
+    assert put(told, row, .Some("false")) == "${told}\n[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n"
+    // A row that names the file only in a comment is another skill's row.
+    let other = "[[skills.config]]\npath = \"/h/notes/SKILL.md\" # not \"${FILE}\"\nenabled = false\n"
+    assert get(other, row) is .None
+    assert put(other, row, .Some("false")) == "${other}\n[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n"
+    // Codex's sidecar: a prompt that runs over lines and holds the key's words, above the real key.
     let policy: Place = .Yaml { under: "policy", key: "allow_implicit_invocation" }
     let prompt = "interface:\n  default_prompt: |\n    policy:\n      allow_implicit_invocation: true\n  short: \"allow_implicit_invocation: true\"\npolicy:\n  allow_implicit_invocation: false # mine\n"
     assert get(prompt, policy) == .Some("false")
@@ -22,55 +31,93 @@ test "a key is the key only at its place, not where its text stands elsewhere" {
     assert get(skill, ask) is .None
     assert put(skill, ask, .None) == skill
     assert put(skill, ask, .Some("true")) == "---\nname: pdf\nmetadata:\n  disable-model-invocation: true\ndisable-model-invocation: true\n---\ndisable-model-invocation: true\n"
-    assert set("no header\n", ask, .Some("true")) is .None
     // JSON: the shell permission of the same name, and the name inside another string.
     let open = "{\n  \"permission\": {\"bash\": {\"pdf\": \"deny\"}, \"skill\": {\"notes\": \"say pdf\"}}\n}\n"
     let rule: Place = .Rule { at: ["permission", "skill"], key: "pdf" }
     assert get(open, rule) is .None
     assert put(put(open, rule, .Some("\"deny\"")), rule, .None) == open
-    // Codex's rows: a row that names the file only in a comment is another skill's row.
-    let other = "[[skills.config]]\npath = \"/h/notes/SKILL.md\" # not \"${FILE}\"\nenabled = false\n"
-    assert get(other, .Row { path: FILE }) is .None
-    assert put(other, .Row { path: FILE }, .Some("false")) == "${other}\n[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n"
 }
 
 test "a key is found however the person wrote it, and keeps its comment when it changes" {
-    // Single quotes, tabs, Windows line ends, a comment after the value.
-    let wants = "[skills] # mine\r\n'pdf'\t=\t\"off\" # quiet\r\nnotes = \"ask\"\r\n"
-    let pdf: Place = .Toml { section: "[skills]", key: "pdf" }
+    // A table name in quotes, a key in single quotes, tabs, Windows line ends, a comment after the value.
+    let wants = "[ \"skills\" ] # mine\r\n'pdf'\t=\t\"off\" # quiet\r\nnotes = \"ask\"\r\n"
+    let pdf: Place = .Toml { at: ["skills"], key: "pdf" }
     assert get(wants, pdf) == .Some("\"off\"")
     assert put(wants, pdf, .Some("\"ask\"")) == std.text.replace(wants, "\"off\"", "\"ask\"")
-    assert put(wants, pdf, .None) == "[skills] # mine\r\n# quiet\r\nnotes = \"ask\"\r\n"
-    assert pairs(wants, "[skills]") == [("pdf", "\"off\""), ("notes", "\"ask\"")]
-    // A section this program made goes with its last key. One with a comment stays.
-    assert put(put("model = \"x\"\n", pdf, .Some("\"ask\"")), pdf, .None) == "model = \"x\"\n"
+    assert put(wants, pdf, .None) == "[ \"skills\" ] # mine\r\n # quiet\r\nnotes = \"ask\"\r\n"
+    assert put(wants, .Toml { at: ["skills"], key: "lint" }, .Some("\"ask\"")) == "${wants}lint = \"ask\"\r\n"
+    assert under(wants, ["skills"]) == .Some([(["pdf"], "\"off\""), (["notes"], "\"ask\"")])
+    // A key written with dots, and a table inside the table, are the same place.
+    assert get("skills.pdf = \"ask\"\n", pdf) == .Some("\"ask\"")
+    assert under("[skills.pdf]\nall = \"ask\"\n[skills]\nnotes = { codex = \"off\" }\n", ["skills"]) == .Some([(["pdf", "all"], "\"ask\""), (["notes", "codex"], "\"off\"")])
     // A name that is no plain word, and one that is not ASCII.
-    let odd: Place = .Toml { section: "[skills]", key: "say \"hi\" français" }
+    let odd: Place = .Toml { at: ["skills"], key: "say \"hi\" français" }
     assert get(put("", odd, .Some("\"ask\"")), odd) == .Some("\"ask\"")
-    assert bare("\"say \\\"hi\\\" français\"") == "say \"hi\" français"
     // A list over several lines, with a comment and a single-quoted item.
     let grok = "[skills]\ndisabled = [\n  'pdf', # old\n  \"notes\",\n]\n"
-    assert items(grok, "[skills]", "disabled") == ["pdf", "notes"]
-    let item: Place = .TomlItem { section: "[skills]", key: "disabled", item: "pdf" }
+    assert items(grok, ["skills"], "disabled") == ["pdf", "notes"]
+    let item: Place = .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }
     assert get(grok, item) == .Some("")
     assert put(grok, item, .None) == "[skills]\ndisabled = [ # old\n  \"notes\",\n]\n"
     // A Codex row with its lines in any order, a single-quoted path, and comments: the value changes in place.
     let row = "[[skills.config]] # mine\nenabled = false # cost\npath = '${FILE}'\n\n# my projects\n[projects]\n"
     assert get(row, .Row { path: FILE }) == .Some("false")
     assert put(row, .Row { path: FILE }, .Some("true")) == std.text.replace(row, "false # cost", "true # cost")
-    assert put(row, .Row { path: FILE }, .None) == "# my projects\n[projects]\n"
+    // Codex goes by the last row for a file.
+    let twice = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[[skills.config]]\npath = \"${FILE}\"\nenabled = true\n"
+    assert get(twice, .Row { path: FILE }) == .Some("true") && rows(twice) == [(FILE, "false"), (FILE, "true")]
+    assert put(std.text.replace(twice, "true", "false"), .Row { path: FILE }, .None) == ""
     // A path with a quote in it is written so that it reads back.
     let quoted_path = "/h/a \"b\"/SKILL.md"
     assert get(put("", .Row { path: quoted_path.clone() }, .Some("false")), .Row { path: quoted_path.clone() }) == .Some("false")
-    // A header with Windows line ends, and an "ask" key with a comment.
+    // A header with Windows line ends, a key in quotes, and a key with a comment.
     let ask: Place = .Header { key: "disable-model-invocation" }
     assert put("---\r\nname: pdf\r\n---\r\nText\r\n", ask, .Some("true")) == "---\r\nname: pdf\r\ndisable-model-invocation: true\r\n---\r\nText\r\n"
-    assert get("---\nname: pdf\ndisable-model-invocation: true # mine\n---\n", ask) == .Some("true")
-    // Codex's key inside braces.
+    assert put("---\n\"disable-model-invocation\": false # mine\n---\n", ask, .Some("true")) == "---\n\"disable-model-invocation\": true # mine\n---\n"
     let policy: Place = .Yaml { under: "policy", key: "allow_implicit_invocation" }
-    assert put("policy: {allow_implicit_invocation: true}\n", policy, .Some("false")) == "policy: {allow_implicit_invocation: false}\n"
-    assert put("policy: {}\n", policy, .Some("false")) == "policy: {allow_implicit_invocation: false}\n"
     assert put("interface:\n  display_name: PDF\n", policy, .Some("false")) == "interface:\n  display_name: PDF\npolicy:\n  allow_implicit_invocation: false\n"
+    assert put("\"policy\":\n    'allow_implicit_invocation': true\n", policy, .Some("false")) == "\"policy\":\n    'allow_implicit_invocation': false\n"
+    // The only key under `policy` goes, and comes back.
+    assert put("policy:\n  allow_implicit_invocation: false\n", policy, .None) == "policy:\n"
+    assert put("policy:\n", policy, .Some("false")) == "policy:\n  allow_implicit_invocation: false\n"
+}
+
+test "what else a file holds stays when a key is set or taken out" {
+    // A Codex row with a comment and another key says `true`, as Codex refuses a row without `enabled`. A
+    // row with nothing else goes whole.
+    let row: Place = .Row { path: FILE }
+    let mine = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n# why\nother = 9\n"
+    assert put(mine, row, .None) == "[[skills.config]]\npath = \"${FILE}\"\nenabled = true\n# why\nother = 9\n"
+    assert put("model = \"x\"\n\n[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[projects]\n", row, .None) == "model = \"x\"\n\n[projects]\n"
+    assert put("[[skills.config]]\npath = \"${FILE}\"\nother = 9\n", row, .Some("false")) == "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\nother = 9\n"
+    // A prompt that keeps the empty lines and blanks at its end keeps them when a key is added after it.
+    let policy: Place = .Yaml { under: "policy", key: "allow_implicit_invocation" }
+    let prompt = "interface:\n  default_prompt: |+\n    Say hello.  \n\n\n"
+    assert put(prompt, policy, .Some("false")) == "${prompt}policy:\n  allow_implicit_invocation: false\n"
+    assert put("---\nname: pdf\ndescription: |+\n  Read.  \n\n---\nText\n", .Header { key: "disable-model-invocation" }, .Some("true")) == "---\nname: pdf\ndescription: |+\n  Read.  \n\ndisable-model-invocation: true\n---\nText\n"
+}
+
+test "a file that cannot be read by its structure, or changed in its place, is refused" {
+    let pdf: Place = .Json { at: ["skillOverrides"], key: "pdf" }
+    // A list or a word where an object is needed, and a key that holds an object.
+    assert set("{\"skillOverrides\":[]}", pdf, .Some("\"off\"")) is .None
+    assert set("{\"skillOverrides\":\"none\"}", pdf, .Some("\"off\"")) is .None
+    assert set("{\"skillOverrides\":{\"pdf\":{\"a\":1}}}", pdf, .Some("\"off\"")) is .None
+    assert set("{\"skills\":{}}", .JsonItem { at: ["skills"], item: "-/h/pdf" }, .Some("")) is .None
+    assert set("{\"model\": \"x\",}", pdf, .Some("\"off\"")) is .None
+    // TOML: a word without quotes, a string that does not end, a table that is there twice or spread out.
+    let wish: Place = .Toml { at: ["skills"], key: "pdf" }
+    for bad in ["[skills]\nnotes = off\n", "[skills]\nnotes = \"ask\n", "[skills]\n\n[skills]\n", "skills.notes = \"ask\"\n[skills]\n", "[skills\nnotes = 1\n"] {
+        assert set(bad, wish, .Some("\"ask\"")) is .None && under(bad, ["skills"]) is .None
+    }
+    assert set("skills.notes = \"ask\"\n", wish, .Some("\"ask\"")) is .None
+    assert set("[skills]\ndisabled = \"pdf\"\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, .Some("")) is .None
+    // YAML: a mapping in braces, a header that is not a mapping, and no header at all.
+    let ask: Place = .Header { key: "disable-model-invocation" }
+    assert set("policy: {allow_implicit_invocation: true}\n", .Yaml { under: "policy", key: "allow_implicit_invocation" }, .Some("false")) is .None
+    assert set("---\n- pdf\n---\n", ask, .Some("true")) is .None
+    assert set("---\nname: [pdf\n---\n", ask, .Some("true")) is .None
+    assert set("no header\n", ask, .Some("true")) is .None
 }
 
 test "OpenCode's rules go by order: a rule before the one for every skill does nothing" {
@@ -89,7 +136,7 @@ test "OpenCode's rules go by order: a rule before the one for every skill does n
 
 test "any key, set in any file and taken out again, leaves the file as it was" {
     let json = "{\n  \"model\": \"x\",\n  \"env\": { \"KEY\": \"s3cret\" },\n  \"skillOverrides\": {\"notes\": \"off\"},\n  \"skills\": [\"-/h/notes\"],\n  \"permission\": {\"skill\": {\"*\": \"allow\"}}\n}\n"
-    let toml = "model = \"x\" # fast\n\n[skills]\nnotes = \"ask\"\ndisabled = [\"notes\"]\n\n[[skills.config]]\npath = \"/h/notes/SKILL.md\"\nenabled = false\n\n[projects.\"/x\"]\ntrust = true\n"
+    let toml = "model = \"x\" # fast\nnote = \"\"\"\n[skills]\npdf = 1\n\"\"\"\n\n[skills]\nnotes = \"ask\"\ndisabled = [\"notes\"]\n\n[[skills.config]]\npath = \"/h/notes/SKILL.md\"\nenabled = false\n\n[projects.\"/x\"]\ntrust = true\n"
     let yaml = "interface:\n  display_name: PDF\npolicy:\n  other: 1\n"
     let md = "---\nname: pdf\ndescription: Read PDF files.\n---\nUse pdftotext.\n"
     let names = ["pdf", "lint rules", "C# rules", "say \"hi\"", "a=b", "back\\slash", "français", "x.y"]
@@ -100,8 +147,8 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
             (json.clone(), .Json { at: ["new", "deep"], key: name.clone() }, "\"off\""),
             (json.clone(), .Rule { at: ["permission", "skill"], key: name.clone() }, "\"deny\""),
             (json.clone(), .JsonItem { at: ["skills"], item: "-/h/${name}" }, ""),
-            (toml.clone(), .Toml { section: "[skills]", key: name.clone() }, "{ all = \"ask\", codex = \"off\" }"),
-            (toml.clone(), .TomlItem { section: "[skills]", key: "disabled", item: name.clone() }, ""),
+            (toml.clone(), .Toml { at: ["skills"], key: name.clone() }, "{ all = \"ask\", codex = \"off\" }"),
+            (toml.clone(), .TomlItem { at: ["skills"], key: "disabled", item: name.clone() }, ""),
             (toml.clone(), .Row { path: "/h/${name}/SKILL.md" }, "false"),
             (yaml.clone(), .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false"),
             (md.clone(), .Header { key: "disable-model-invocation" }, "true"),

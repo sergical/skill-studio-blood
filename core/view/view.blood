@@ -94,10 +94,10 @@ fn broken(s: facts.Skill, a: agents.Agent) -> Option<str> {
 }
 
 fn off_by(a: agents.Agent) -> str {
-    if a.name == "Codex" { return "[[skills.config]] in ${a.switch_file}" }
-    if a.name == "OpenCode" { return "permission.skill in ${a.switch_file}" }
-    if a.name == "pi" { return "skills list in ${a.switch_file}" }
-    if a.name == "Grok Build" { return "[skills].disabled in ${a.switch_file}" }
+    if a.id is .Codex { return "[[skills.config]] in ${a.switch_file}" }
+    if a.id is .OpenCode { return "permission.skill in ${a.switch_file}" }
+    if a.id is .Pi { return "skills list in ${a.switch_file}" }
+    if a.id is .Grok { return "[skills].disabled in ${a.switch_file}" }
     "skillOverrides in ${a.switch_file}"
 }
 
@@ -112,8 +112,11 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     }
     if last == "off" { return .Off { by: off_by(a) } }
     if last == "user-invocable-only" { return .WhenAsked { by: "skillOverrides in ${a.switch_file}" } }
+    // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
+    let on: Vec<str> = ["", "on", "name-only", "allow", "ask"]
+    if !on.contains(last) { return .Broken { why: "${off_by(a)} says \"${last}\", which this program does not know" } }
     // OpenCode puts its own key in the header's metadata above the header's key. Codex reads neither.
-    let own = a.name == "OpenCode" && !s.opencode_auto.is_empty()
+    let own = a.id is .OpenCode && !s.opencode_auto.is_empty()
     let asks = if a.asks_by_sidecar { s.sidecar_ask_only } else if own { s.opencode_auto == "false" } else { s.ask_only }
     let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
     if asks { return .WhenAsked { by } }
@@ -268,7 +271,7 @@ fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: 
         }
     }
     if !full_list || !described { return }
-    if a.name == "Claude Code" && listed > 0 { budget.setting = claude_setting(f.budget, listed, budget.needed) }
+    if a.id is .Claude && listed > 0 { budget.setting = claude_setting(f.budget, listed, budget.needed) }
     out.budgets.push(budget)
 }
 

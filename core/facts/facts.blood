@@ -267,8 +267,11 @@ fn read_file_text(file: str, mut s: Scratch, mut out: Facts) -> Option<str> need
 
 fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    for row in keys.rows(text.split("\n")) {
-        if row.enabled == "false" && !row.path.is_empty() { out.switches.push(by_path(agent, row.path)) }
+    let rows = keys.rows(text)
+    for i in 0..rows.len() {
+        // Codex goes by the last row for a file.
+        let last = !(rows.slice(i + 1, rows.len()).any { r => r.0 == rows[i].0 })
+        if last && rows[i].1 == "false" && !rows[i].0.is_empty() { out.switches.push(by_path(agent, rows[i].0)) }
     }
 }
 
@@ -320,7 +323,7 @@ fn read_pi_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs
 
 fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    for item in keys.items(text, "[skills]", "disabled") {
+    for item in keys.items(text, ["skills"], "disabled") {
         out.switches.push(Switch { agent, skill: folder_name(item), value: "off", folder: "", named: item.clone() })
     }
 }
@@ -681,23 +684,23 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> Facts needs { dis
         out.reads.push(mine)
         let settings = std.path.join(home, who[a].switch_file)
         out.switch_changed.push(if who[a].switch_file.is_empty() { 0 } else { changed(settings) })
-        if who[a].name == "Claude Code" {
+        if who[a].id is .Claude {
             read_claude_switches(a, settings, mut s, mut out)
             read_claude_list(a, home, folder, mut out)
         }
-        if who[a].name == "Codex" {
+        if who[a].id is .Codex {
             read_codex_switches(a, settings, mut s, mut out)
             read_codex_list(a, home, folder, mut out)
         }
-        if who[a].name == "OpenCode" {
+        if who[a].id is .OpenCode {
             read_opencode_switches(a, settings, mut s, mut out)
             read_opencode_list(a, home, folder, mut out)
         }
-        if who[a].name == "pi" {
+        if who[a].id is .Pi {
             read_pi_switches(a, settings, mut s, mut out)
             read_pi_list(a, home, folder, mut out)
         }
-        if who[a].name == "Grok Build" { read_grok_switches(a, settings, mut s, mut out) }
+        if who[a].id is .Grok { read_grok_switches(a, settings, mut s, mut out) }
     }
     let named: Map<str, u64> = Map.new()
     for i in 0..out.skills.len() {

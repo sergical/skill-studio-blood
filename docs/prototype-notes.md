@@ -2,12 +2,63 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time. The first four sections say what was added on 26 December by 13:10
-and by 12:30, and on 25 December by 23:10 and by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The first five sections say what was added on 26 December by 19:00,
+by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The sixth part, built on 26 December, 19:00 Eastern
+
+A third review said the fifth part was still not ready: 14 new blockers and 11 smaller findings. It named the
+causes: settings files were still read by line patterns, the writer checked itself with the same reading, redo
+and recovery skipped the command's checks, and failures were dropped. This section says what was rebuilt. Where
+it disagrees with the sections below, this section is right.
+
+**What changed in how the program works**
+
+- **Every settings file is read by its structure.** JSON and YAML go through the library's parsers. TOML has
+  its own reader in `core/keys`: table headings with quoted and dotted names, rows of tables, strings in one or
+  three quotes, lists and inline tables over lines, comments. Each file becomes a list of items with the full
+  path of each. A place is found by that path. A file the reader cannot follow (a bare word, a key or table
+  twice, a JSON list where an object is needed) is refused, not guessed at.
+- **A write is accepted only after an independent second reading.** `keys.set` writes by the item's position,
+  reads the result again, and takes it only when the place holds what was asked and every other item of the
+  file is as before. The flow checks the same files with Python's `tomllib` and `json`.
+- **A turn of a change is a type.** `change.Turn` is `Make`, `Undo` or `Redo`, and the folder's ending says
+  which one is under way, so a stopped run is finished in the right direction and a redo is not lost. The
+  record holds what the command hoped for, by agent key. Make, undo and redo all end in the same check
+  (`checked` in the app): look again, no agent may lose the last copy of a skill, the hopes must hold, else
+  the turn is taken back.
+- **What could not be put back is said.** Recovery returns the paths changed by someone else, the paths that
+  could not be written, and the records it cannot read, and every writing command prints them first.
+- **A repo's border holds for every file a command writes**, Codex's policy file included, by its real path.
+- **History is private, also when an earlier build made it.** The folder, each change's folder and each
+  record lose group and other access at every start. A record in the earlier build's form is named as one
+  this build does not read. It stops no later change.
+- **Agents are told apart by an `Id` type**, not by their display names. A setting value the program does not
+  know makes the skill broken, not on.
+
+**Limits kept on purpose**
+
+- A YAML mapping written in braces is refused; the program writes block form only.
+- A table left empty after its last key went stays in the file.
+- Codex refuses a settings row without `enabled` (checked with Codex 0.180.0: "missing field `enabled`"). So a
+  row that holds a comment or other keys is never removed and never loses the key: turning the skill on again
+  writes `enabled = true` there. Only a row that holds nothing but the path and `enabled` goes whole.
+- `apply` ends with exit code 1 when a wish asks off for an agent that does not load the skill, and names it.
+- Undo is checked for lost skills and prints how the skill stands, but does not demand the old states.
+- Undo refuses a file its owner may not write. A link that took a made file's place stays.
+
+**Checked**
+
+`blood check` and the release build are clean. 29 of 29 unit tests pass without the verdict cache (keys 6,
+change 10, plan 3, facts 4, uses 4, view 2). `checks/flow.sh` prints eight `ok` lines; the eighth holds one small
+home per finding of the third review. Real Codex 0.180.0, in a throwaway home, agrees with the program on: the
+last of two rows counts, a row inside a three-quote string is no row, and a row with other keys made to say
+`true` lists the skill again. `look` on the real home takes 0.04 s. `core/` holds 4,530 lines without tests,
+the tests 866, the flow 802.
 
 ## The fifth part, built on 26 December, 13:10 Eastern
 

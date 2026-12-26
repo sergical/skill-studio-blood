@@ -121,7 +121,7 @@ echo "$uses" | grep -q 'compact' && fail "/compact is the agent's own command, s
 echo "$uses" | grep -q '^Unknown for Grok Build: it left no history' || fail "an agent with no history should be reported as unknown"
 echo "$uses" | grep -q '^Unknown for OpenCode: it left no history' || fail "OpenCode without a database should be reported as unknown"
 echo "$uses" | grep -q '^  fresh$' || fail "a skill no session used should be listed as never used"
-run | grep -q '^Uses, counted .* 3 skills were used .* pdf 5, notes 3, deploy 1\.' || fail "look should show the counts of the last run without reading the logs"
+run | grep -q '^Uses, counted .* 3 skills were used, the first on .* pdf 5, notes 3, deploy 1\.' || fail "look should show the counts of the last run without reading the logs"
 run show pdf | grep -q '^Used in 5 sessions on this Mac (typed in 1, called in 1, read as a file in 3) by Claude Code, Codex, Cursor' || fail "show should give a skill's uses by kind"
 # The index is a record: a log that is gone keeps its uses, and a second run reads nothing again.
 rm "$cursorlogs/u1.jsonl"
@@ -200,7 +200,7 @@ run set pdf off | grep -q 'No folder or link moved' || fail "set pdf off should 
 grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || fail "set pdf off should set only-when-asked in SKILL.md"
 grep -q '"pdf": "off"' "$home/.claude/settings.json" || fail "set pdf off should set Claude Code skillOverrides to off"
 run show pdf | grep -q '^Claude Code: off (skillOverrides in .claude/settings.json)' || fail "Claude Code should see pdf as off"
-run set pdf off | grep -q 'already off' || fail "turning off a skill that is already off should say so"
+run set pdf off | grep -q 'pdf already stands as asked' || fail "turning off a skill that is already off should say so"
 [ "$(stat -f %Lp "$home/.claude/settings.json")" = 644 ] || fail "a new settings file should be readable as usual"
 # Claude Code's list in `work` gave pdf with a cut description. Turned off, it is still named as cut.
 run_in "$work" look | grep -q 'Did not fit for Claude Code: 1 descriptions were cut (pdf)' || fail "a skill whose description was cut should still be named after it was turned off"
@@ -628,9 +628,20 @@ r set pdf auto >/dev/null; grep -q 'false' "$h/.claude/skills/pdf/agents/openai.
 # The wants file: a line that cannot be read is named, never a crash, and "auto" is a wish.
 new_home wants; skill .agents/skills/pdf pdf; printf 'disable-model-invocation: true\n---\n' > "$h/tail"
 sed -i '' '$d' "$h/.agents/skills/pdf/SKILL.md"; cat "$h/tail" >> "$h/.agents/skills/pdf/SKILL.md"
-printf '[skills]\npdf = {\n' > "$h/.agents/wants.toml"
+printf '[skills]\npdf = "later"\n' > "$h/.agents/wants.toml"
 r | grep -q 'has a line this program cannot read, for: pdf' || fail "look should name a line of the wants file it cannot read"
 r apply | grep -q 'cannot read, for: pdf.* Nothing was changed' || fail "apply should refuse a wants file with a line it cannot read"
+# A file that is not TOML is refused whole: a table that does not close, and a word without quotes. So is
+# a line for an agent nobody knows.
+for text in 'pdf = {' 'pdf = off'; do
+    printf '[skills]\n%s\n' "$text" > "$h/.agents/wants.toml"
+    r | grep -q 'is not TOML this program can read' || fail "look should say that the wants file is not TOML: $text"
+    r apply > "$h/out.txt" && fail "apply should refuse a wants file that is not TOML: $text"
+    grep -q 'is not TOML this program can read.* Nothing was changed' "$h/out.txt" || fail "apply should say why it refused: $text"
+done
+printf '[skills]\npdf = { codxe = "off" }\n' > "$h/.agents/wants.toml"
+r apply | grep -q 'cannot read, for: pdf.* Nothing was changed' || fail "apply should refuse a wish for an agent it does not know"
+[ ! -e "$h/.claude/settings.json" ] && [ ! -e "$h/.codex/config.toml" ] || fail "a refused apply must change nothing"
 printf '[skills]\npdf = "auto"\n' > "$h/.agents/wants.toml"
 r apply | grep -q '^Applied' || fail "apply should honour an explicit auto"
 grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "an explicit auto should take the author's ask out"
@@ -657,7 +668,7 @@ claude_read n1 "$h/.agents/skills/manual/SKILL.md" > "$h/.claude/projects/-w/n1.
 claude_read n2 "$h/.claude/skills/short/SKILL.md" > "$h/.claude/projects/-w/n2.jsonl"
 r uses > "$h/out.txt"
 grep -q '^ *2 *0 *0 *2  pdf ' "$h/out.txt" || fail "reads through the folder and through a link should count as two sessions of one skill"
-grep -q 'since 2026-12-01' "$h/out.txt" || fail "history starts with the first use, not with a log's last change"
+grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "the date given is that of the first use, not of a log's last change"
 r show pdf | grep -q '^Used in 2 sessions' || fail "show should give the uses under the skill's own name"
 r show pdf | grep -q '^OpenCode: ' || fail "show should list an agent that calls the skill by its folder"
 index="$(ls "$h"/.agents/skill-studio-blood/uses/*.json)"
@@ -670,3 +681,122 @@ cp "$index" "$h/index.was"; chmod 000 "$index"
 r uses >/dev/null && fail "an index that cannot be read should stop the count"
 chmod 600 "$index"; cmp -s "$index" "$h/index.was" || fail "an index that cannot be read must not be replaced"
 echo "ok: what the second review found stays fixed: a setting only at its place, redo into a changed file, private files, letters beyond ASCII, a failed flush, hidden skills, two names, links out of a repo, away, quotes, the look after a change, the wants file, spellings, and uses"
+
+# What the third review found. An outside reader, Python's tomllib and json, says what each file holds afterwards.
+toml() { f="$1"; shift; python3 -c 'import tomllib,sys; d=tomllib.load(open(sys.argv[1],"rb")); sys.exit(0 if eval(sys.argv[2]) else 1)' "$f" "$@"; }
+changes() { echo "$h/.agents/skill-studio-blood/changes"; }
+
+# A table whose name is in quotes is another table, and a row written inside a string is text.
+new_home tables; skill .agents/skills/pdf pdf; mkdir -p "$h/.grok" "$h/.codex"; file="$h/.agents/skills/pdf/SKILL.md"
+printf '[skills]\n\n[tools."local"]\ndisabled = ["x"]\n' > "$h/.grok/config.toml"
+r set pdf off --agent grok >/dev/null || fail "off for Grok Build should work beside a table with a quoted name"
+toml "$h/.grok/config.toml" 'd == {"skills": {"disabled": ["pdf"]}, "tools": {"local": {"disabled": ["x"]}}}' || fail "Grok Build's off list must be the one under [skills], and the other table's list must stay"
+printf 'notes = """\n[[skills.config]]\npath = "%s"\nenabled = true\n"""\n' "$file" > "$h/.codex/config.toml"
+r set pdf off --agent codex >/dev/null || fail "off for Codex should work beside a string that holds a row's text"
+toml "$h/.codex/config.toml" '"enabled = true" in d["notes"] and d["skills"]["config"] == [{"path": sys.argv[3], "enabled": False}]' "$file" || fail "the string must stay as it is and the row must be a real one"
+# The row gets a comment and another key. Codex refuses a row without `enabled`, so undo makes it say true.
+printf '# why\nother = 9\n' >> "$h/.codex/config.toml"
+r undo >/dev/null || fail "undo should work after the row got a comment and a key"
+toml "$h/.codex/config.toml" 'd["skills"]["config"] == [{"path": sys.argv[3], "enabled": True, "other": 9}]' "$file" && grep -q '^# why$' "$h/.codex/config.toml" || fail "undo must leave what else the row holds"
+# A row that says enabled, with comments, is not this program's to remove. Of two rows for one file, Codex goes by the last.
+new_home rows; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex"; file="$h/.agents/skills/pdf/SKILL.md"
+printf '[[skills.config]]\npath = "%s"\nenabled = false\n\n[[skills.config]]\npath = "%s"\nenabled = true # keep\n# mine\n' "$file" "$file" > "$h/.codex/config.toml"
+cp "$h/.codex/config.toml" "$h/config.was"
+r show pdf | grep -q '^Codex: on its own' || fail "of two rows for one file the last one counts"
+r set pdf ask >/dev/null || fail "set ask should work beside rows that leave the skill on"
+cmp -s "$h/.codex/config.toml" "$h/config.was" || fail "set ask must leave rows that say enabled, with their comments"
+
+# Names in quotes, in TOML and in YAML, and a prompt that keeps the blanks at its end.
+new_home quotedkeys; mkdir -p "$h/.agents/skills/pdf/agents"
+printf -- '---\nname: pdf\ndescription: About pdf.\n"disable-model-invocation": false\n---\n' > "$h/.agents/skills/pdf/SKILL.md"
+printf 'interface:\n  default_prompt: |+\n    Say hello.  \n\n\n' > "$h/.agents/skills/pdf/agents/openai.yaml"; cp "$h/.agents/skills/pdf/agents/openai.yaml" "$h/prompt.was"
+printf '[ "skills" ]\npdf = "off"\n' > "$h/.agents/wants.toml"
+r set pdf ask >/dev/null || fail "set ask should work with names in quotes"
+toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "a table named in quotes must not get a second table beside it"
+[ "$(grep -c 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md")" = 1 ] && grep -q '^"disable-model-invocation": true$' "$h/.agents/skills/pdf/SKILL.md" || fail "a header key in quotes must be changed where it stands"
+head -c "$(wc -c < "$h/prompt.was" | tr -d ' ')" "$h/.agents/skills/pdf/agents/openai.yaml" | cmp -s - "$h/prompt.was" || fail "a prompt must keep every byte when a policy is added after it"
+grep -q '^  allow_implicit_invocation: false$' "$h/.agents/skills/pdf/agents/openai.yaml" || fail "the policy should be added"
+
+# A repo's skill whose Codex file is behind a link out of the repo is not changed from the repo.
+new_home boundary; skill .agents/skills/pdf pdf; skill work/.agents/skills/pdf pdf; mkdir -p "$h/.agents/skills/pdf/agents" "$h/work/.git"
+printf 'policy:\n  allow_implicit_invocation: true\n' > "$h/.agents/skills/pdf/agents/openai.yaml"
+ln -s "$h/.agents/skills/pdf/agents" "$h/work/.agents/skills/pdf/agents"
+( cd "$h/work" && HOME="$h" "$bin" set pdf ask ) | grep -q 'outside this repo' || fail "a Codex file that links out of the repo should be refused"
+grep -q 'true' "$h/.agents/skills/pdf/agents/openai.yaml" || fail "the global skill's Codex file must not change from inside a repo"
+grep -q 'disable-model-invocation' "$h/work/.agents/skills/pdf/SKILL.md" && fail "a refused command must change nothing"
+
+# Redo is checked like the command it makes again.
+new_home redo2; skill .claude/skills/pdf pdf
+r set pdf off --agent claude >/dev/null; r undo >/dev/null
+printf '{"skillOverrides":[]}' > "$h/.claude/settings.json"
+r redo >/dev/null && fail "redo into a list where an object stood must be refused"
+[ "$(cat "$h/.claude/settings.json")" = '{"skillOverrides":[]}' ] || fail "a refused redo must leave the settings as they are"
+new_home lastredo; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r away .codex/skills/pdf >/dev/null || fail "away of a second copy should work"
+r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
+r redo | grep -q 'no copy is left for Codex:pdf' || fail "redo of away must refuse to take the last copy"
+[ -d "$h/.codex/skills/pdf" ] || fail "a refused redo must leave the last copy"
+r history | grep -q 'away .*(taken back, redo makes it again)' || fail "a refused redo stays there to redo"
+new_home redoskill; skill .agents/skills/pdf pdf
+r set pdf off --agent codex >/dev/null; r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
+r redo | grep -q 'Codex no longer loads the skill' || fail "redo for a skill that is gone must be refused"
+[ ! -e "$h/.codex/config.toml" ] || fail "a refused redo must leave no setting"
+
+# Undo does not take away a file its owner may not write, and keeps a link that took the file's place.
+new_home linked; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; chmod 400 "$h/.agents/wants.toml"
+r undo >/dev/null && fail "undo must not take away a file its owner may not write"
+grep -q 'pdf = "ask"' "$h/.agents/wants.toml" && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "a refused undo must leave everything"
+chmod 644 "$h/.agents/wants.toml"; mkdir "$h/dot"; mv "$h/.agents/wants.toml" "$h/dot/wants.toml"; ln -s "$h/dot/wants.toml" "$h/.agents/wants.toml"
+r undo | grep -q '^Took back' || fail "undo should work through a link that took the file's place"
+[ -L "$h/.agents/wants.toml" ] && [ -f "$h/dot/wants.toml" ] && ! grep -q pdf "$h/dot/wants.toml" || fail "undo must keep the link and take the wish out of the file behind it"
+
+# A change that a stopped run left unfinished: what cannot be put back, and what someone else changed, is said.
+new_home stuck; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; id="$(ls "$(changes)")"; mv "$(changes)/$id" "$(changes)/$id.making"
+printf '[skills]\npdf = "off"\n' > "$h/.agents/wants.toml"; chmod 444 "$h/.agents/skills/pdf/SKILL.md"
+r undo > "$h/out.txt" || true
+grep -q 'could not be put back' "$h/out.txt" && grep -q 'skills/pdf/SKILL.md' "$h/out.txt" || fail "what could not be put back should be named"
+grep -q 'something else changed them' "$h/out.txt" && grep -q 'wants.toml' "$h/out.txt" || fail "what someone else changed should be named"
+[ -d "$(changes)/$id.making" ] || fail "a change that could not be put back stays unfinished"
+chmod 644 "$h/.agents/skills/pdf/SKILL.md"; r undo >/dev/null || true
+[ -d "$(changes)/$id.dropped" ] && ! grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "the next command should finish taking it back"
+
+# What an earlier build left: its records are named, not read, they stop nothing, and the folder is closed.
+new_home oldbuild; skill .agents/skills/pdf pdf; c="$(changes)"
+mkdir -p "$c/20261201T000000-001" "$c/20261201T000000-002.open"
+printf '{"asked":"set pdf ask","edits":[{"Lines":{"file":"%s","was":[],"now":[]}}]}' "$h/.agents/skills/pdf/SKILL.md" > "$c/20261201T000000-001/change.json"
+cp "$c/20261201T000000-001/change.json" "$c/20261201T000000-002.open/change.json"
+chmod 755 "$c" "$c"/2*; chmod 644 "$c"/2*/change.json
+r history | grep -q '^20261201T000000-001  written by an earlier build' || fail "history should say which records it cannot read"
+r undo > "$h/out.txt" && fail "undo of a change this build cannot read must be refused"
+grep -q 'change 20261201T000000-001 was written by an earlier build' "$h/out.txt" && ! grep -q 'Invalid' "$h/out.txt" || fail "undo should say why in words"
+grep -q 'Left by an earlier build' "$h/out.txt" && grep -q '002.open' "$h/out.txt" || fail "an unfinished change of an earlier build should be named"
+[ "$(stat -f %Lp "$c")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001/change.json")" = 600 ] || fail "history an earlier build left open must be closed"
+r set pdf ask | grep -q 'now only when asked' || fail "what an earlier build left must not stop a new change"
+[ "$(stat -f %Lp "$(ls "$c"/2*/change.json | tail -1)")" = 600 ] || fail "a new record is for its owner alone"
+
+# A wish for an agent that does not load the skill is said, and is no success.
+new_home idle; mkdir -p "$h/.agents/skills/bare"; printf -- '---\nname: bare\n---\n' > "$h/.agents/skills/bare/SKILL.md"
+printf '[skills]\nbare = { codex = "off" }\n' > "$h/.agents/wants.toml"
+r apply > "$h/out.txt" && fail "apply should not report success for a wish it cannot meet"
+grep -q 'Wished off for an agent that does not load it.*bare for Codex' "$h/out.txt" || fail "apply should name the wish it cannot meet"
+
+# A preview shows the key, not the line. Off for Cursor twice says how Cursor stands.
+new_home preview; skill .claude/skills/pdf pdf; skill .cursor/skills/note note
+printf '{"env":{"TOKEN":"s3cret"},"skillOverrides":{}}' > "$h/.claude/settings.json"
+r set pdf off --preview > "$h/out.txt"
+grep -q 's3cret' "$h/out.txt" && fail "a preview must not print other settings"
+grep -q 'skillOverrides.pdf: not set -> "off"' "$h/out.txt" || fail "a preview should name the key and its values"
+r set note off --agent cursor >/dev/null; r set note off --agent cursor > "$h/out.txt"
+grep -q 'already off' "$h/out.txt" && fail "Cursor has no off: the answer must not say off"
+grep -q 'note already stands as asked' "$h/out.txt" && grep -q '^  Cursor: only when asked' "$h/out.txt" || fail "the answer should say how Cursor stands"
+
+# Uses: a name two agents use for different skills counts for the agent that used it, and an empty log gives no date.
+new_home sharedname; skill .claude/skills/manual pdf; skill .codex/skills/guide manual; mkdir -p "$h/.claude/projects/-w"
+claude_read m1 "$h/.claude/skills/manual/SKILL.md" > "$h/.claude/projects/-w/m1.jsonl"
+: > "$h/.claude/projects/-w/empty.jsonl"; touch -t 202501010000 "$h/.claude/projects/-w/empty.jsonl"
+r uses > "$h/out.txt"
+grep -q '^ *1 *0 *0 *1  pdf ' "$h/out.txt" && ! grep -q '^ *[0-9][0-9 ]*  manual ' "$h/out.txt" || fail "Claude Code's read of its folder manual is a use of pdf, not of Codex's skill manual"
+grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "an empty log from an earlier day must not move the date"
+echo "ok: what the third review found stays fixed: quoted tables and keys, text inside strings, rows with other contents, a repo's border for every file, redo and undo checked like the command, unfinished changes reported, an earlier build's history, wishes that cannot be met, previews, and names two agents share"

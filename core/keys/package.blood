@@ -1,3 +1,4 @@
 Package {
     name: "keys"
+    deps: [Dep { name: "yaml", source: .Blood }]
 }

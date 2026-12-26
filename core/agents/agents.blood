@@ -21,8 +21,13 @@ pub enum Nested {
 @derive(Eq, Show, Copy, std.Json)
 pub enum Want { Auto, Ask, Off }
 
+/// Which agent a row is about. Code that treats one agent differently asks for it by this, not by its name.
+@derive(Eq, Show, Copy, std.Json)
+pub enum Id { Claude, Codex, OpenCode, Pi, Cursor, Grok }
+
 @derive(Eq, Show, std.Json)
 pub struct Agent {
+    id: Id
     name: str
     /// The short name for it in commands and in the wants file.
     key: str
@@ -57,7 +62,7 @@ fn checked(version: str, how: str) -> Checked { Checked { version: version.clone
 pub fn all() -> Vec<Agent> {
     [
         Agent {
-            name: "Claude Code", key: "claude", reads: [".claude/skills"], project_reads: [".claude/skills"],
+            id: .Claude, name: "Claude Code", key: "claude", reads: [".claude/skills"], project_reads: [".claude/skills"],
             walks_up: [".claude/skills"], to_top: false, nested: .No, project_first: false,
             switch_file: ".claude/settings.json",
             names_by_folder: true, needs_description: false, needs_valid_header: false,
@@ -65,7 +70,7 @@ pub fn all() -> Vec<Agent> {
             checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos"),
         },
         Agent {
-            name: "Codex", key: "codex", reads: [".codex/skills", ".agents/skills"], project_reads: [".codex/skills", ".agents/skills"],
+            id: .Codex, name: "Codex", key: "codex", reads: [".codex/skills", ".agents/skills"], project_reads: [".codex/skills", ".agents/skills"],
             walks_up: [".codex/skills", ".agents/skills"], to_top: false, nested: .Everywhere,
             project_first: true, switch_file: ".codex/config.toml",
             names_by_folder: false, needs_description: true, needs_valid_header: false,
@@ -73,7 +78,7 @@ pub fn all() -> Vec<Agent> {
             checked: checked("0.180.0", "asked: `codex debug prompt-input` in a throwaway home with test skills, in a repo two folders deep, with nested skills and an agents/openai.yaml"),
         },
         Agent {
-            name: "OpenCode", key: "opencode",
+            id: .OpenCode, name: "OpenCode", key: "opencode",
             reads: [".config/opencode/skills", ".config/opencode/skill", ".agents/skills", ".claude/skills"],
             project_reads: [".opencode/skills", ".opencode/skill", ".agents/skills", ".claude/skills"],
             walks_up: [".opencode/skills", ".opencode/skill", ".agents/skills", ".claude/skills"], to_top: true, nested: .Grouped,
@@ -83,7 +88,7 @@ pub fn all() -> Vec<Agent> {
             checked: checked("2.6.6", "not asked: 2.6.6 prints its skills only to a model. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill"),
         },
         Agent {
-            name: "pi", key: "pi", reads: [".pi/agent/skills", ".agents/skills"], project_reads: [".pi/skills", ".agents/skills"],
+            id: .Pi, name: "pi", key: "pi", reads: [".pi/agent/skills", ".agents/skills"], project_reads: [".pi/skills", ".agents/skills"],
             walks_up: [".agents/skills"], to_top: false, nested: .Grouped,
             project_first: true, switch_file: ".pi/agent/settings.json",
             names_by_folder: false, needs_description: true, needs_valid_header: true,
@@ -91,7 +96,7 @@ pub fn all() -> Vec<Agent> {
             checked: checked("1.11.0", "read: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill"),
         },
         Agent {
-            name: "Cursor", key: "cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills"],
+            id: .Cursor, name: "Cursor", key: "cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills"],
             project_reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills"],
             walks_up: [], to_top: false, nested: .No, project_first: true, switch_file: "",
             names_by_folder: false, needs_description: false, needs_valid_header: false,
@@ -99,7 +104,7 @@ pub fn all() -> Vec<Agent> {
             checked: checked("", "read: its documents on 2026-10-01. Its command-line agent is not on this Mac. A damaged header still loading, no folders above and no nested skills are guesses"),
         },
         Agent {
-            name: "Grok Build", key: "grok", reads: [".grok/skills", ".agents/skills", ".claude/skills"],
+            id: .Grok, name: "Grok Build", key: "grok", reads: [".grok/skills", ".agents/skills", ".claude/skills"],
             project_reads: [".grok/skills", ".agents/skills", ".claude/skills"],
             walks_up: [], to_top: false, nested: .No, project_first: true, switch_file: ".grok/config.toml",
             names_by_folder: false, needs_description: false, needs_valid_header: false,

@@ -7,15 +7,18 @@ test "a wish reads back as it was written, and a line that says something else i
         let w = Wish { name: "lint rules", all: if pick % 4 == 3 { .None } else { want_of(wants[pick % 4]) }, off_for: [], bad: false }
         if pick >= 8 { w.off_for.push("codex") }
         if pick % 8 >= 4 { w.off_for.push("pi") }
-        let place: keys.Place = .Toml { section: "[skills]", key: w.name.clone() }
+        let place: keys.Place = .Toml { at: ["skills"], key: w.name.clone() }
         let text = keys.set("[sync]\nremote = \"x\"\n", place, wish_text(w)) ?? ""
         let back = read_wishes("${text} ")
         if wish_text(w) is .None { assert back.is_empty() } else { assert back == [w] }
     }
-    let odd = read_wishes("[skills]\npdf = {\nnotes = \"later\"\n'lint' = { all = \"ask\", codex = \"on\" }\nok = { codex = \"off\" } # mine\nok = \"ask\"\n")
-    assert odd.len() == 4 && odd[0].bad && odd[1].bad && odd[2].bad
+    let odd = read_wishes("[skills]\npdf = \"later\"\n'lint' = { all = \"ask\", codex = \"on\" }\nn = 3\nok = { codex = \"off\" } # mine\n[skills.deep]\nall = \"ask\"\n")
+    assert odd.len() == 5 && odd[0].bad && odd[1].bad && odd[2].bad
     assert odd[3] == Wish { name: "ok", all: .None, off_for: ["codex"], bad: false }
+    assert odd[4] == Wish { name: "deep", all: .Some(.Ask), off_for: [], bad: false }
     assert target(odd[3], "codex") == .Some(.Off) && target(odd[3], "pi") is .None
+    // A value without quotes is not TOML: the whole file is one wish that cannot be read.
+    assert read_wishes("[skills]\npdf = off\n") == [Wish { name: "", all: .None, off_for: [], bad: true }]
 }
 
 const FILE: str = "/h/.agents/skills/pdf/SKILL.md"
