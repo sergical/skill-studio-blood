@@ -59,14 +59,22 @@ printf '{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Rea
 mkdir -p "$work/.claude/skills/deploy" "$work/.agents/skills/pdf"
 printf -- '---\nname: deploy\ndescription: Deploy this repo to the test server.\n---\nRun make deploy.\n' > "$work/.claude/skills/deploy/SKILL.md"
 printf -- '---\nname: pdf\ndescription: This repo keeps its PDF files in docs.\n---\n' > "$work/.agents/skills/pdf/SKILL.md"
+# The repo also keeps a skill in its own shared folder, with a link from where Claude Code looks.
+mkdir -p "$work/skills/build"
+printf -- '---\nname: build\ndescription: Build this repo.\n---\n' > "$work/skills/build/SKILL.md"
+ln -s ../../skills/build "$work/.claude/skills/build"
 # The lists three agents wrote down at the start of their newest session in `work`, later than every file here.
 # Claude Code's had no room for all of pdf's description, and holds a plugin's skill and a built-in one.
 then="2099-01-01T00:00:00.000Z"
 lists="$home/.claude/projects/$(printf %s "$work" | sed 's/[^A-Za-z0-9]/-/g')"
 mkdir -p "$lists"
-printf '{"type":"attachment","sessionId":"l1","cwd":"%s","version":"2.1.358","timestamp":"%s","attachment":{"type":"skill_listing","isInitial":true,"skillCount":4,"names":["pdf","deploy","vercel:deploy","init"],"content":"- pdf: Read PDF…\\n- deploy: Deploy this repo to the test server.\\n- vercel:deploy: Deploy the project to Vercel.\\n- init"}}\n' "$work" "$then" > "$lists/l1.jsonl"
-# A session that started after that one has written no list yet. The list above still counts.
+printf '{"type":"attachment","sessionId":"l1","cwd":"%s","version":"2.1.358","timestamp":"%s","attachment":{"type":"skill_listing","isInitial":true,"skillCount":5,"names":["pdf","deploy","build","vercel:deploy","init"],"content":"- pdf: Read PDF…\\n- deploy: Deploy this repo to the test server.\\n- build: Build this repo.\\n- vercel:deploy: Deploy the project to Vercel.\\n- init"}}\n' "$work" "$then" > "$lists/l1.jsonl"
+# An older session with another list was resumed after that one, so its log changed last. A session that
+# started later still has written no list. The list above, the newest by its own time, still counts.
+printf '{"type":"attachment","sessionId":"l0","cwd":"%s","version":"2.1.300","timestamp":"2098-01-01T00:00:00.000Z","attachment":{"type":"skill_listing","isInitial":true,"skillCount":1,"names":["old-thing"],"content":"- old-thing"}}\n' "$work" > "$lists/l0.jsonl"
 printf '{"type":"user","sessionId":"l2","cwd":"%s","timestamp":"%s","message":{"role":"user","content":"hello"}}\n' "$work" "$then" > "$lists/l2.jsonl"
+# A log last changes after the time of the list inside it.
+touch -t 209901020000 "$lists/l1.jsonl"; touch -t 209901030000 "$lists/l0.jsonl"; touch -t 209901040000 "$lists/l2.jsonl"
 # Codex gives names only, keeps both skills called pdf, and has a built-in skill of its own.
 printf '{"timestamp":"%s","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<skills_instructions>\\n### Skill roots\\n- `r0` = `%s`\\n- `r1` = `%s`\\n### Available skills\\n- pdf (file: r0/pdf/SKILL.md)\\n- pdf (file: r1/pdf/SKILL.md)\\n- notes (file: r0/notes/SKILL.md)\\n- fresh (file: r0/fresh/SKILL.md)\\n- imagegen (file: %s/.codex/skills/.system/imagegen/SKILL.md)\\n</skills_instructions>"}]}}\n' "$then" "$home/.agents/skills" "$work/.agents/skills" "$home" >> "$codex/rollout-2026-12-01T10-05-00-x2.jsonl"
 # pi's newest session here was long ago, before the skill `fresh` was made.
@@ -109,8 +117,8 @@ echo "ok: uses by four agents, read as a file, and the kept index all behave"
 
 # The agents' own lists, seen from the repo `work`.
 seen="$(run_in "$work" look)"
-echo "$seen" | grep -q 'Its list of 2099-01-01 00:00, version 2.1.358: 4 skills in 118 characters. 1 global (17), 1 this folder (47), 1 built in (7), 1 from plugins (47, of which vercel 47)' || fail "Claude Code's list should be split into global, this folder, built in and plugins, with sizes"
-echo "$seen" | grep -q 'Did not fit for Claude Code: 1 descriptions were cut (pdf), .* The list has 118 characters and needs at least 125. Add to ~/.claude/settings.json: "skillListingBudgetFraction": 0\.0' || fail "a full list should name what was cut and the setting line that makes room"
+echo "$seen" | grep -q 'Its list of 2099-01-01 00:00, version 2.1.358: 5 skills in 144 characters. 1 global (17), 2 this folder (73), 1 built in (7), 1 from plugins (47, of which vercel 47)' || fail "Claude Code's list should be split into global, this folder, built in and plugins, with sizes"
+echo "$seen" | grep -q 'Did not fit for Claude Code: 1 descriptions were cut (pdf), .* The list has 144 characters and needs at least 151. Add to ~/.claude/settings.json: "skillListingBudgetFraction": 0\.0' || fail "a full list should name what was cut and the setting line that makes room"
 echo "$seen" | grep -q 'Codex gave every skill by name only' || fail "Codex's names-only list should be said once, not as a full list"
 echo "$seen" | grep -q "Changed since pi's session: fresh" || fail "a skill made after pi's session should be reported as changed since"
 echo "$seen" | grep -q 'Not known what OpenCode, Cursor, Grok Build gave the model' || fail "agents with no list should be said to be unknown"
@@ -130,6 +138,9 @@ run show deploy >/dev/null && fail "a repo's skill should not be seen from the h
 run_in "$work" set deploy ask | grep -q "only when asked in this folder's copy" || fail "set ask on a repo's skill should edit the repo's copy"
 grep -q 'disable-model-invocation: true' "$work/.claude/skills/deploy/SKILL.md" || fail "the repo's SKILL.md should hold the ask setting"
 [ ! -e "$home/.agents/wants.toml" ] || fail "a repo's skill must store no wish in ~/.agents/wants.toml"
+run_in "$work" set build ask | grep -q "only when asked in this folder's copy" || fail "a skill the repo links to from its own shared folder is the repo's"
+[ ! -e "$home/.agents/wants.toml" ] || fail "a repo's linked skill must store no wish in ~/.agents/wants.toml"
+run_in "$work" undo >/dev/null
 run_in "$work" set deploy off >/dev/null && fail "set off on a repo's skill should be refused: off lives in global settings"
 run_in "$work" undo | grep -q '^Took back: set deploy ask (change ' || fail "undo should repeat what it takes back"
 grep -q 'disable-model-invocation' "$work/.claude/skills/deploy/SKILL.md" && fail "undo should put the repo's SKILL.md back"

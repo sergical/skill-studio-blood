@@ -22,7 +22,7 @@ fn same(a: Vec<str>, b: Vec<str>) -> bool {
 }
 
 test "any wants, written and read back, are the same wants, also with the person's comments added" {
-    let names = ["pdf", "deploy", "old-notes", "lint rules", "a.b"]
+    let names = ["pdf", "deploy", "old-notes", "lint rules", "C# rules"]
     for seed in 0..300 {
         let w = Wants { ask: [], off: [], off_for: [] }
         for n in 0..names.len() {

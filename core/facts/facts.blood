@@ -506,16 +506,16 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { 
     }
     // The list with the newest time wins, whichever log holds it: a log changes again when an old session
     // is resumed, and a session that only just started may hold no list yet. Logs are tried from the one
-    // that changed last, until three of them held a list.
+    // that changed last, until the rest last changed before the best list found: those cannot hold a newer one.
     let found: Vec<Listed> = []
     let told: Option<Told> = .None
-    let held: u64 = 0
-    while held < 3 {
+    let best: i64 = 0
+    loop {
         let pick = logs.len()
         for i in 0..logs.len() {
             if times[i] >= 0 && (pick == logs.len() || times[i] > times[pick]) { pick = i }
         }
-        if pick == logs.len() { break }
+        if pick == logs.len() || (told is .Some(_) && times[pick] < best) { break }
         times[pick] = -1
         let map = disk.Read.map(logs[pick]) catch { _ => continue }
         let recs = records(map.view_of(), "\"type\":\"skill_listing\"", std.u64.MAX)
@@ -536,12 +536,9 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { 
             mine.append_move(claude_items(agent, text(a, "content"), names))
         }
         let .Some(t) = start else { continue }
-        held += 1
-        let newer = match told {
-            .Some(best) => std.text.cmp(t.at, best.at) is .Greater,
-            .None => true,
-        }
-        if newer {
+        let at = try { std.time.parse_rfc3339(t.at)?.ns } catch { _ => 0 }
+        if told is .None || at > best {
+            best = at
             told = .Some(t)
             found = mine
         }

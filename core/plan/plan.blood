@@ -75,8 +75,14 @@ pub fn read_wants(text: str) -> Wants {
     for line in text.split("\n") {
         let t = line.trim()
         if t.starts_with("[") { inside = t == "[skills]" }
-        // A `#` starts a comment. No skill or agent has one in its name.
-        let t = if t.starts_with("#") { t.clone() } else { t[0..t.find("#") ?? t.len()].trim().clone() }
+        // A `#` outside quotes starts a comment.
+        let end = t.len()
+        let quoted = false
+        for i in 0..t.len() {
+            if t.byte(i) == '"' { quoted = !quoted }
+            if t.byte(i) == '#' && !quoted && i > 0 && end == t.len() { end = i }
+        }
+        let t = t[0..end].trim()
         let eq = t.find("=") ?? t.len()
         if !inside || t.starts_with("#") || t.starts_with("[") || eq == t.len() { continue }
         let name = bare(t[0..eq])

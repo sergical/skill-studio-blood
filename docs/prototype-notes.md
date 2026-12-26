@@ -48,7 +48,7 @@ branch `feat/blood-off-by-setting`. Where the two disagree, this section is righ
 
 | Command | Time | Answer |
 |---|--:|---|
-| `look` from the Skill Studio repo | 14 to 16 ms | 1,952 bytes |
+| `look` from the Skill Studio repo | 47 to 58 ms by the wall clock, on a busy machine. It reads every Claude Code log of the folder that changed after the newest list | 1,952 bytes |
 | `look --json` | 16 ms | 440 KB, 1,280 rows, 152 of them from a list alone |
 | `show testing` | 16 ms | |
 | `uses`, nothing changed since the last run | 45 to 65 ms | 171 skills |
@@ -76,7 +76,7 @@ The times of the first three rows are the wall clock less about 20 ms that the t
 | `blood build`, `blood check` | Clean |
 | `blood test` on `core/change`, `core/facts`, `core/plan`, `core/uses`, `core/view` | 17 of 17: 6, 4, 2, 3 and 2. One is a round trip of the wants file over 300 random sets of wishes |
 | `bash checks/flow.sh` | 5 of 5 parts, in a throwaway home with a repo inside it and the histories of five agents |
-| A review by another model (Codex, `gpt-6.3-astra`), two rounds | 12 findings, then 8 about the fixes. All fixed but one, which the reviewer accepted: wishes saved by the build of this morning in `desired.json` are not read, because that build was never used on a real home |
+| A review by another model (Codex, `gpt-6.3-astra`), three rounds | 12 findings, then 8 and 5 about the fixes. Fixed, except: wishes saved by the build of this morning in `desired.json` are not read (accepted by the reviewer, that build never ran on a real home), and the three open ones under "Still missing" |
 | Read-only commands on the real home | The table above |
 
 **Still missing or not known**
@@ -95,15 +95,19 @@ The times of the first three rows are the wall clock less about 20 ms that the t
 - Comments inside the `[skills]` section of the wants file are lost when the program writes it.
 - A session in one checkout that reads a skill of another checkout of the same repo is not counted as a read.
 - Cursor writes no folder for a session, so for Cursor a read of any skill folder counts, also another repo's.
+- Open from the review: a read counts for a skill in any agent's folder, also one the reading agent does not
+  load itself, such as Cursor opening a skill only pi loads.
+- Open from the review: the flow check has no case for an off setting that names a skill through a link, for a
+  shortened skill that was turned off, or for OpenCode sessions that left the database before a reader change.
 
 **Lines**
 
 | What | Lines |
 |---|--:|
-| The eight parts under `core/` | 2,985: app 815, facts 724, uses 551, view 286, change 191, disk 178, plan 140, agents 100 |
+| The eight parts under `core/` | 2,988: app 815, facts 721, uses 551, view 286, change 191, disk 178, plan 146, agents 100 |
 | Their package files | 58 |
 | Tests | 430 |
-| The flow check | 281 |
+| The flow check | 292 |
 
 ## The answer
 
