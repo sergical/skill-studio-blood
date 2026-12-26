@@ -65,6 +65,8 @@ then="2099-01-01T00:00:00.000Z"
 lists="$home/.claude/projects/$(printf %s "$work" | sed 's/[^A-Za-z0-9]/-/g')"
 mkdir -p "$lists"
 printf '{"type":"attachment","sessionId":"l1","cwd":"%s","version":"2.1.358","timestamp":"%s","attachment":{"type":"skill_listing","isInitial":true,"skillCount":4,"names":["pdf","deploy","vercel:deploy","init"],"content":"- pdf: Read PDF…\\n- deploy: Deploy this repo to the test server.\\n- vercel:deploy: Deploy the project to Vercel.\\n- init"}}\n' "$work" "$then" > "$lists/l1.jsonl"
+# A session that started after that one has written no list yet. The list above still counts.
+printf '{"type":"user","sessionId":"l2","cwd":"%s","timestamp":"%s","message":{"role":"user","content":"hello"}}\n' "$work" "$then" > "$lists/l2.jsonl"
 # Codex gives names only, keeps both skills called pdf, and has a built-in skill of its own.
 printf '{"timestamp":"%s","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<skills_instructions>\\n### Skill roots\\n- `r0` = `%s`\\n- `r1` = `%s`\\n### Available skills\\n- pdf (file: r0/pdf/SKILL.md)\\n- pdf (file: r1/pdf/SKILL.md)\\n- notes (file: r0/notes/SKILL.md)\\n- fresh (file: r0/fresh/SKILL.md)\\n- imagegen (file: %s/.codex/skills/.system/imagegen/SKILL.md)\\n</skills_instructions>"}]}}\n' "$then" "$home/.agents/skills" "$work/.agents/skills" "$home" >> "$codex/rollout-2026-12-01T10-05-00-x2.jsonl"
 # pi's newest session here was long ago, before the skill `fresh` was made.
@@ -131,6 +133,23 @@ grep -q 'disable-model-invocation: true' "$work/.claude/skills/deploy/SKILL.md" 
 run_in "$work" set deploy off >/dev/null && fail "set off on a repo's skill should be refused: off lives in global settings"
 run_in "$work" undo | grep -q '^Took back: set deploy ask (change ' || fail "undo should repeat what it takes back"
 grep -q 'disable-model-invocation' "$work/.claude/skills/deploy/SKILL.md" && fail "undo should put the repo's SKILL.md back"
+
+# OpenCode keeps its history and its lists in a database. Its uses stay counted after the database is gone.
+db="$home/.local/share/opencode"
+mkdir -p "$db"
+sqlite3 "$db/opencode.db" "
+create table session_v2 (id text, parent_id text, directory text, version text, time_created integer);
+create table session_message (session_id text, type text, data text, time_created integer);
+create table instruction_state (session_id text, current_values text);
+create table instruction_blob (hash text, value text);
+insert into session_v2 values ('o1', '', '$work', '2.6.6', 4070908800000);
+insert into session_message values ('o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', 4070908800000);
+insert into instruction_state values ('o1', '{\"core/skill-guidance\":\"h1\"}');
+insert into instruction_blob values ('h1', '[{\"id\":\"fresh\",\"name\":\"fresh\",\"description\":\"Made after pi last ran here.\"}]');"
+run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode calling a skill should be counted from its database"
+run_in "$work" look | grep -A1 '^  OpenCode:' | grep -q 'Its list of 2099-01-01 00:00, version 2.6.6: 1 skills in 38 characters' || fail "OpenCode's list should be read from its database"
+rm "$db/opencode.db"
+run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode's uses should stay counted after its database is gone"
 echo "ok: the agents' lists, plugin and built-in rows, and a repo's skills all behave"
 
 run set pdf off | grep -q 'No folder or link moved' || fail "set pdf off should say that no folder or link moved"
@@ -208,6 +227,7 @@ grep -q 'disabled = \["pdf"\]' "$home/.grok/config.toml" || fail "set pdf off sh
 grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || fail "Cursor has no off setting, so set pdf off should use ask in SKILL.md"
 
 run show pdf | grep -q '^Codex: off' || fail "show should say Codex is off from its own setting"
+run_in "$work" show pdf | grep -q "^Codex: on its own.*work/.agents/skills/pdf" || fail "Codex's off setting names the global pdf by its path, so the repo's own pdf should stay on"
 run show pdf | grep -q '^OpenCode: off' || fail "show should say OpenCode is off from its own setting"
 run show pdf | grep -q '^pi: off' || fail "show should say pi is off from its own setting"
 run show pdf | grep -q '^Grok Build: off' || fail "show should say Grok Build is off from its own setting"

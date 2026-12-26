@@ -30,8 +30,9 @@ branch `feat/blood-off-by-setting`. Where the two disagree, this section is righ
   `pdf = { all = "ask", codex = "off" }`. `apply` makes the disk match it again, and a second run does nothing.
 - **Uses by every agent, typed, called and read apart.** A session counts as a read when the agent opened the
   `SKILL.md` it can see with its own tool, or printed it with `cat`, `head`, `tail`, `nl`, `less`, `more`, `bat` or
-  `sed -n`. A command that only names the file (`ls`, `git diff`, `rg`, `find`, `stat`, `wc`) does not count, and
-  neither does a copy in a source repo. Readers exist for Claude Code, Codex, pi and Cursor logs and for OpenCode's
+  `sed -n`. "Can see" means the file is in a skill folder under the home folder, under the session's folder or a
+  folder above it, or in a plugin the home folder holds. A command that only names the file (`ls`, `git diff`,
+  `rg`, `find`, `stat`, `wc`) does not count, and neither does a copy in a source repo or in another repo. Readers exist for Claude Code, Codex, pi and Cursor logs and for OpenCode's
   database. An agent with no history is reported as unknown. The index is a record, one file per machine under
   `~/.agents/skill-studio-blood/uses/`: a log is read again only when its size or time changed, and a log that is
   gone keeps its uses. `look` and `show` print the last counts without reading a log.
@@ -47,11 +48,11 @@ branch `feat/blood-off-by-setting`. Where the two disagree, this section is righ
 
 | Command | Time | Answer |
 |---|--:|---|
-| `look` from the Skill Studio repo | 14 to 16 ms | 1,948 bytes |
-| `look --json` | 16 ms | 436 KB, 1,280 rows, 152 of them from a list alone |
+| `look` from the Skill Studio repo | 14 to 16 ms | 1,952 bytes |
+| `look --json` | 16 ms | 440 KB, 1,280 rows, 152 of them from a list alone |
 | `show testing` | 16 ms | |
-| `uses`, nothing changed since the last run | 45 to 55 ms | 168 skills |
-| `uses`, from an empty index: 645 Claude Code logs, 263 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 3.2 s | |
+| `uses`, nothing changed since the last run | 45 to 65 ms | 171 skills |
+| `uses`, from an empty index: 651 Claude Code logs, 270 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 3.2 s, and 4.4 s with a load average of 13 | |
 
 The times of the first three rows are the wall clock less about 20 ms that the timing script itself takes.
 
@@ -61,10 +62,12 @@ The times of the first three rows are the wall clock less about 20 ms that the t
   the folder (1,209), 16 built in (6,559) and 72 from plugins (31,295). That is the design's table, to the
   character. No rule disagrees with that list.
 - Uses, against a second program in Python that parses every line whole, reads Codex's commands from the model's own
-  calls instead of the finished-command events, and has its own copy of the shell rule: Claude Code typed 92, called
-  192, read 261 and Codex typed 8 are equal for every skill and session. Codex read is 460 against 456. The four
-  extra are real: the model built a `cat` command from variables, so only the finished command names the file.
-- Not compared: OpenCode (277 uses), Cursor (48) and pi (4) have no second count.
+  calls instead of the finished-command events, and has its own copy of the rule: Claude Code typed 92, called 203,
+  read 265 and Codex typed 8 are equal for every skill and session. Codex read is 464 in the program. The script
+  misses four of those, which are real: the model built a `cat` command from variables, so only the finished
+  command names the file. The script also counted 7 paths whose name is a shell variable or a pattern, such as
+  `$s`, which the rule leaves out.
+- Not compared: OpenCode (266 uses), Cursor (47) and pi (5) have no second count.
 
 **How it was checked**
 
@@ -72,7 +75,8 @@ The times of the first three rows are the wall clock less about 20 ms that the t
 |---|---|
 | `blood build`, `blood check` | Clean |
 | `blood test` on `core/change`, `core/facts`, `core/plan`, `core/uses`, `core/view` | 16 of 16: 6, 4, 1, 3 and 2 |
-| `bash checks/flow.sh` | 5 of 5 parts, in a throwaway home with a repo inside it and the histories of four agents |
+| `bash checks/flow.sh` | 5 of 5 parts, in a throwaway home with a repo inside it and the histories of five agents |
+| A review by another model (Codex, `gpt-6.3-astra`) | 12 findings. 11 fixed. One left: wishes saved by the build of this morning in `desired.json` are not read, because that build was never used on a real home |
 | Read-only commands on the real home | The table above |
 
 **Still missing or not known**
@@ -89,15 +93,16 @@ The times of the first three rows are the wall clock less about 20 ms that the t
 - Not seen on this Mac, so not verified: a typed skill in OpenCode, and a Codex call through a `skills` tool.
 - Not built: a line for what the wants file asks that the disk does not have, `history`, `--preview`.
 - Comments inside the `[skills]` section of the wants file are lost when the program writes it.
+- A session in one checkout that reads a skill of another checkout of the same repo is not counted as a read.
 
 **Lines**
 
 | What | Lines |
 |---|--:|
-| The eight parts under `core/` | 2,892: app 808, facts 673, uses 514, view 292, change 191, disk 178, plan 136, agents 100 |
+| The eight parts under `core/` | 2,976: app 815, facts 720, uses 546, view 286, change 191, disk 178, plan 140, agents 100 |
 | Their package files | 58 |
-| Tests | 398 |
-| The flow check | 261 |
+| Tests | 404 |
+| The flow check | 281 |
 
 ## The answer
 

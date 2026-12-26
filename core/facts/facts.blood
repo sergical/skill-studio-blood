@@ -41,12 +41,40 @@ pub struct Skill {
 
 /// One skill an agent's own settings file names, with the value given.
 @derive(Eq, Show, std.Json)
-pub struct Switch { agent: u64, skill: str, value: str }
+pub struct Switch {
+    agent: u64
+    skill: str
+    value: str
+    /// The skill's folder, when the setting names one skill by its path. Empty when it goes by name.
+    folder: str
+}
 
 /// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the
-/// description as given (empty when it gave the name alone), and the skill's file when the list names it.
+/// description as given (empty when it gave the name alone), the skill's file when the list names it, and
+/// the number of characters the whole entry takes in the list.
 @derive(Eq, Show, std.Json)
-pub struct Listed { agent: u64, name: str, given: str, path: str }
+pub struct Listed { agent: u64, name: str, given: str, path: str, size: u64 }
+
+/// The number of characters in `s`. Agents count their lists in characters, not bytes.
+pub fn chars(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) & 0xC0 != 0x80 { n += 1 }
+    }
+    n
+}
+
+/// A list line that is `- name: description`, or `- name` alone.
+fn plain(agent: u64, name: str, given: str) -> Listed {
+    let size = 3 + chars(name) + if given.is_empty() { 0 } else { 2 + chars(given) }
+    Listed { agent, name: name.clone(), given: given.clone(), path: "", size }
+}
+
+/// A switch that names one skill by the path of its folder or of its `SKILL.md`.
+fn by_path(agent: u64, path: str) -> Switch {
+    let folder = std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()
+    Switch { agent, skill: folder_name(path), value: "off", folder: if path.contains("/") { folder } else { "" } }
+}
 
 /// The session an agent's list was read from. An agent without a row here wrote no list for this folder.
 @derive(Eq, Show, std.Json)
@@ -238,7 +266,7 @@ fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) ne
         if t.starts_with("[") { in_row = false }
         if !in_row { continue }
         if t.starts_with("path") || t.starts_with("name") {
-            if quoted(t) is .Some(v) { current = folder_name(v) }
+            if quoted(t) is .Some(v) { current = v }
         }
         if t.starts_with("enabled") && !current.is_empty() {
             let off = t.contains("false")
@@ -252,7 +280,7 @@ fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) ne
         }
     }
     for i in 0..names.len() {
-        if offs[i] { out.switches.push(Switch { agent, skill: names[i].clone(), value: "off" }) }
+        if offs[i] { out.switches.push(by_path(agent, names[i])) }
     }
 }
 
@@ -279,7 +307,7 @@ fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts)
         if permission.get_view("skill") is .Some(.Object { keys, values }) {
             for i in 0..keys.len() {
                 if values[i].as_str() is .Some(value) && value == "deny" {
-                    out.switches.push(Switch { agent, skill: keys[i].clone(), value: "off" })
+                    out.switches.push(Switch { agent, skill: keys[i].clone(), value: "off", folder: "" })
                 }
             }
         }
@@ -291,7 +319,7 @@ fn read_pi_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs
     if settings.get_view("skills") is .Some(.List { items }) {
         for i in 0..items.len() {
             if items[i].as_str() is .Some(value) && value.starts_with("-") {
-                out.switches.push(Switch { agent, skill: folder_name(value[1..value.len()].clone()), value: "off" })
+                out.switches.push(by_path(agent, value[1..value.len()].clone()))
             }
         }
     }
@@ -306,7 +334,7 @@ fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) nee
         if !in_skills || !t.starts_with("disabled") { continue }
         let rest = t.clone()
         while quoted(rest) is .Some(v) {
-            out.switches.push(Switch { agent, skill: folder_name(v), value: "off" })
+            out.switches.push(Switch { agent, skill: folder_name(v), value: "off", folder: "" })
             let needle = "\"${v}\""
             let at = try { rest.find(needle)? } catch { _ => break }
             rest = rest[at + needle.len()..rest.len()].clone()
@@ -321,7 +349,7 @@ fn read_claude_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) n
     if settings.get_view("skillOverrides") is .Some(.Object { keys, values }) {
         for i in 0..keys.len() {
             if values[i].as_str() is .Some(value) {
-                out.switches.push(Switch { agent, skill: keys[i].clone(), value })
+                out.switches.push(Switch { agent, skill: keys[i].clone(), value, folder: "" })
             }
         }
     }
@@ -370,7 +398,7 @@ pub fn claude_items(agent: u64, content: str, names: Vec<str>) -> Vec<Listed> {
         }
         let body = content[starts[i] + 2 + names[i].len()..next]
         let given = std.text.strip_prefix(body, ": ") ?? body.clone()
-        out.push(Listed { agent, name: names[i].clone(), given: given.trim().clone(), path: "" })
+        out.push(plain(agent, names[i], given.trim()))
     }
     out
 }
@@ -406,7 +434,7 @@ pub fn codex_items(agent: u64, list: str) -> Vec<Listed> {
             let root = std.num.parse_u64(path[1..slash]) ?? roots.len()
             if root < roots.len() { path = "${roots[root]}${path[slash..path.len()]}" }
         }
-        out.push(Listed { agent, name, given, path })
+        out.push(Listed { agent, name, given, path, size: chars(entry) })
         entry = ""
     }
     out
@@ -430,7 +458,8 @@ pub fn pi_items(agent: u64, list: str) -> Vec<Listed> {
     let at = find_at(list, "<skill>", 0)
     while at < list.len() {
         let block = list[at..find_at(list, "</skill>", at)]
-        out.push(Listed { agent, name: tag(block, "name"), given: tag(block, "description"), path: tag(block, "location") })
+        let size = chars(block) + 8
+        out.push(Listed { agent, name: tag(block, "name"), given: tag(block, "description"), path: tag(block, "location"), size })
         at = find_at(list, "<skill>", at + 1)
     }
     out
@@ -466,34 +495,52 @@ pub fn claude_slug(folder: str) -> str {
 /// are added later. The newest log of this folder gives the list.
 fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { disk.Read } {
     let dir = std.path.join(home, ".claude/projects/${claude_slug(folder)}")
-    let log = ""
-    let newest: i64 = 0
+    let logs: Vec<str> = []
+    let times: Vec<i64> = []
     for e in disk.Read.list(dir) ?? [] {
         if !e.name.ends_with(".jsonl") { continue }
-        let at = changed(std.path.join(dir, e.name))
-        if log.is_empty() || at > newest {
-            newest = at
-            log = std.path.join(dir, e.name)
-        }
+        logs.push(std.path.join(dir, e.name))
+        times.push(changed(std.path.join(dir, e.name)))
     }
-    if log.is_empty() { return }
-    let map = disk.Read.map(log) catch { _ => return }
-    let recs = records(map.view_of(), "\"type\":\"skill_listing\"", std.u64.MAX)
-    std.ReadMap.close(move map) catch { _ => {} }
+    // The list with the newest time wins, whichever log holds it: a log changes again when an old session
+    // is resumed, and a session that only just started may hold no list yet. The eight logs that changed
+    // last are enough to find it.
     let found: Vec<Listed> = []
     let told: Option<Told> = .None
-    for rec in recs {
-        let .Some(a) = rec.get_view("attachment") else { continue }
-        if text(a, "type") != "skill_listing" || text(rec, "cwd") != folder { continue }
-        let names: Vec<str> = []
-        if a.get_view("names") is .Some(.List { items }) {
-            for i in 0..items.len() { names.push(items[i].as_str() ?? "") }
+    for _ in 0..8 {
+        let pick = logs.len()
+        for i in 0..logs.len() {
+            if times[i] >= 0 && (pick == logs.len() || times[i] > times[pick]) { pick = i }
         }
-        if a.get_view("isInitial") is .Some(.Bool { value: true }) {
-            found.clear()
-            told = .Some(Told { agent, at: text(rec, "timestamp"), log: log.clone(), version: text(rec, "version") })
+        if pick == logs.len() { break }
+        times[pick] = -1
+        let map = disk.Read.map(logs[pick]) catch { _ => continue }
+        let recs = records(map.view_of(), "\"type\":\"skill_listing\"", std.u64.MAX)
+        std.ReadMap.close(move map) catch { _ => {} }
+        let mine: Vec<Listed> = []
+        let start: Option<Told> = .None
+        for rec in recs {
+            let .Some(a) = rec.get_view("attachment") else { continue }
+            if text(a, "type") != "skill_listing" || text(rec, "cwd") != folder { continue }
+            let names: Vec<str> = []
+            if a.get_view("names") is .Some(.List { items }) {
+                for i in 0..items.len() { names.push(items[i].as_str() ?? "") }
+            }
+            if a.get_view("isInitial") is .Some(.Bool { value: true }) {
+                mine.clear()
+                start = .Some(Told { agent, at: text(rec, "timestamp"), log: logs[pick].clone(), version: text(rec, "version") })
+            }
+            mine.append_move(claude_items(agent, text(a, "content"), names))
         }
-        found.append_move(claude_items(agent, text(a, "content"), names))
+        let .Some(t) = start else { continue }
+        let newer = match told {
+            .Some(best) => std.text.cmp(t.at, best.at) is .Greater,
+            .None => true,
+        }
+        if newer {
+            told = .Some(t)
+            found = mine
+        }
     }
     let .Some(t) = told else { return }
     out.told.push(t)
@@ -585,7 +632,7 @@ fn read_opencode_list(agent: u64, home: str, folder: str, mut out: Facts) needs 
     out.told.push(Told { agent, at: std.time.format_rfc3339(std.time.Timestamp { ns: at * 1000000 }), log: db, version: text(row, "version") })
     if list is .List { items } {
         for i in 0..items.len() {
-            out.listed.push(Listed { agent, name: text(items[i], "name"), given: text(items[i], "description"), path: "" })
+            out.listed.push(plain(agent, text(items[i], "name"), text(items[i], "description")))
         }
     }
 }

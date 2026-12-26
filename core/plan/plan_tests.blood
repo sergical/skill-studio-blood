@@ -15,4 +15,6 @@ test "the wants file reads back what was written and keeps the person's other li
     assert back.off_for == ["codex:pdf", "pi:lint rules"]
     assert write_wants(text, back) == text
     assert write_wants(text, Wants { ask: [], off: [], off_for: [] }) == old
+    // A line the person wrote by hand, with a comment after it, is still read.
+    assert read_wants("[skills]\npdf = \"ask\" # for now\n").ask == ["pdf"]
 }

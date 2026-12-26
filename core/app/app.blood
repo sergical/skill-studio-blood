@@ -137,6 +137,7 @@ fn differences(a: Answer, agent: u64) -> str {
         if r.agent != agent { continue }
         if r.given is .Some(.Described) || r.given is .Some(.Shortened { .. }) { described = true }
         if r.given is .Some(.NameOnly) && r.differs is .None { bare.push(r.name.clone()) }
+        if r.given is .Some(.Shortened { .. }) && r.rule is .None { cut.push(r.name.clone()) }
         match r.differs {
             .Some(.ChangedSince) => changed.push(r.name.clone()),
             .Some(.RuleOutOfDate) => stale.push(r.name.clone()),
@@ -713,7 +714,10 @@ fn apply_wants(home: str, folder: str, root: str) -> (u8, str)
     }
     for name in w.off {
         let targets = plan.targets(f, name, false)
-        if targets.is_empty() { missing.push(name.clone()) }
+        if targets.is_empty() {
+            missing.push(name.clone())
+            continue
+        }
         for path in targets {
             let .Some(raw) = read_text_opt(path) else { continue }
             if plan.with_ask(raw, true) is .Some(updated) { stage(mut staged, path, updated) }
@@ -725,7 +729,10 @@ fn apply_wants(home: str, folder: str, root: str) -> (u8, str)
         let who = item[0..at].clone()
         let name = item[at + 1..item.len()].clone()
         let targets = plan.targets(f, name, false)
-        if targets.is_empty() { missing.push(name.clone()) }
+        if targets.is_empty() {
+            missing.push(name.clone())
+            continue
+        }
         if who == "cursor" {
             for path in targets {
                 let .Some(raw) = read_text_opt(path) else { continue }

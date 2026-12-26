@@ -21,15 +21,19 @@ fn kinds(hits: Vec<Hit>) -> str {
 }
 
 test "printing a skill's file counts as reading it, naming the file does not" {
-    let places = agents.skill_places()
+    let places = Roots { home: "/h", places: agents.skill_places() }
     for read in [
         "cat ~/.agents/skills/pdf/SKILL.md",
-        "cd /repo && head -40 .claude/skills/pdf/SKILL.md | grep name",
+        "cd docs && head -40 ./.claude/skills/pdf/SKILL.md | grep name",
         "sed -n '1,80p' \"/h/.codex/skills/pdf/SKILL.md\"",
         "git status; bat /h/.agents/skills/pdf/SKILL.md",
     ] {
-        assert printed(read, places) == ["pdf"]
+        assert printed(read, "/repo", places) == ["pdf"]
     }
+    // A skill of a plugin is called by the plugin's name and its own. A repo above the session's folder counts.
+    assert printed("cat /h/.claude/plugins/cache/official/vercel/1.2.0/skills/deploy/SKILL.md", "/repo", places) == ["vercel:deploy"]
+    assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", places).is_empty()
+    assert printed("cat /repo/.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
     for named in [
         "ls -l ~/.agents/skills/pdf/SKILL.md",
         "git diff -- .agents/skills/pdf/SKILL.md",
@@ -39,14 +43,15 @@ test "printing a skill's file counts as reading it, naming the file does not" {
         "sed -i '' 's/a/b/' ~/.agents/skills/pdf/SKILL.md",
         "cat notes.md > ~/.agents/skills/pdf/SKILL.md",
         "cat ~/src/skill-studio/skills/pdf/SKILL.md",
+        "cat /other/repo/.agents/skills/pdf/SKILL.md",
         "cat ~/.agents/skills/$$name/SKILL.md",
     ] {
-        assert printed(named, places).is_empty()
+        assert printed(named, "/repo", places).is_empty()
     }
 }
 
 test "each agent's log lines give typed, called and read uses" {
-    let places = agents.skill_places()
+    let places = Roots { home: "/h", places: agents.skill_places() }
     let hits: Vec<Hit> = []
     let at = "\"timestamp\":\"2026-12-01T10:00:00.000Z\""
     let claude = "\"sessionId\":\"c1\",\"cwd\":\"/repo\",${at}"

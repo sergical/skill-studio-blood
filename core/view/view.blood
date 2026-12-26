@@ -94,7 +94,8 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     if broken(s, a) is .Some(why) { return .Broken { why } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     for w in f.switches {
-        if w.agent != agent || w.skill != name { continue }
+        let meant = if w.folder.is_empty() { w.skill == name } else { w.folder == s.folder }
+        if w.agent != agent || !meant { continue }
         if w.value == "off" { return .Off { by: off_by(a) } }
         if w.value == "user-invocable-only" { return .WhenAsked { by: "skillOverrides in ${a.switch_file}" } }
     }
@@ -132,22 +133,13 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
     }
 }
 
-/// The number of characters in `s`. Agents count their lists in characters, not bytes.
-fn chars(s: str) -> u64 {
-    let n: u64 = 0
-    for i in 0..s.len() {
-        if s.byte(i) & 0xC0 != 0x80 { n += 1 }
-    }
-    n
-}
-
 /// How much of `full` the agent gave. `full` is the description on disk, or empty when it is not known.
 pub fn given_of(given: str, full: str) -> Given {
     if given.is_empty() { return .NameOnly }
     let kept = (std.text.strip_suffix(given, "…") ?? given.clone()).trim()
     let whole = full.trim()
-    if kept.len() < whole.len() && whole.starts_with(kept) { return .Shortened { kept: chars(kept) } }
-    if given.ends_with("…") && whole.is_empty() { return .Shortened { kept: chars(kept) } }
+    if kept.len() < whole.len() && whole.starts_with(kept) { return .Shortened { kept: facts.chars(kept) } }
+    if given.ends_with("…") && whole.is_empty() { return .Shortened { kept: facts.chars(kept) } }
     .Described
 }
 
@@ -207,7 +199,7 @@ fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: 
     let listed: u64 = 0
     for l in f.listed {
         if l.agent != agent { continue }
-        let size = 3 + chars(l.name) + if l.given.is_empty() { 0 } else { 2 + chars(l.given) }
+        let size = l.size
         listed += size
         let row = row_of(f, out.rows, start, l)
         if row == out.rows.len() {
@@ -234,11 +226,13 @@ fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: 
             .None => .None,
         }
         let description: u64 = match skill {
-            .Some(s) => chars(f.skills[s].description.trim()),
+            .Some(s) => facts.chars(f.skills[s].description.trim()),
             .None => 0,
         }
         if given is .Shortened { kept } {
+            // A plugin's description is not on disk, so how much was cut from it is not known.
             if description > kept { budget.needed += description - kept } else { budget.at_least = true }
+            full_list = true
         }
         if given is .NameOnly {
             if description > 0 { budget.needed += 2 + description } else { budget.at_least = true }

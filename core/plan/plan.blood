@@ -42,13 +42,15 @@ pub fn with_ask(content: str, ask: bool) -> Option<str> {
 "))
 }
 
-/// The `SKILL.md` of every copy of skill `name`, by its header's name or its folder's: the copies in the
-/// current folder's own skill folders when `project` is set, the global copies otherwise.
+/// The `SKILL.md` of every copy of skill `name`, by its header's name or its folder's: the copies kept
+/// inside the current folder when `project` is set, the others otherwise. A link in the repo to a global
+/// skill is a global skill: its file is not the repo's.
 pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     let out: Vec<str> = []
     for e in f.entries {
         let .Some(skill) = e.skill else { continue }
-        if f.places[e.place].project != project { continue }
+        let inside = f.folder != f.home && f.skills[skill].folder.starts_with("${f.places[e.place].real}/")
+        if (f.places[e.place].project && inside) != project { continue }
         if facts.name_of(f.skills[skill]) != name && e.name != name { continue }
         let file = std.path.join(f.skills[skill].folder, "SKILL.md")
         if !out.contains(file) { out.push(file) }
@@ -73,6 +75,8 @@ pub fn read_wants(text: str) -> Wants {
     for line in text.split("\n") {
         let t = line.trim()
         if t.starts_with("[") { inside = t == "[skills]" }
+        // A `#` after a space starts a comment. No skill or agent has one in its name.
+        let t = t[0..t.find(" #") ?? t.len()].trim()
         let eq = t.find("=") ?? t.len()
         if !inside || t.starts_with("#") || t.starts_with("[") || eq == t.len() { continue }
         let name = bare(t[0..eq])
