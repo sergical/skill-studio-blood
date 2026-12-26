@@ -31,7 +31,7 @@ fn repos() needs { std.sys.Fs } fails { std.sys.IoError } {
 test "printing a skill's file counts as reading it, naming the file does not" {
     provide { std.sys.MemFs, disk.Read.Live } {
         repos()?
-        let places = Roots { home: "/h", global: ["/h/.codex/skills", "/h/.agents/skills", "/h/.claude/skills"], links: [], project: [".codex/skills", ".agents/skills"], up: [".codex/skills", ".agents/skills"], to_top: false, nested: true, shared: [".pi/skills", ".claude/skills"], plugins: "/h/.codex/plugins", code: "" }
+        let places = Roots { home: "/h", global: ["/h/.codex/skills", "/h/.agents/skills", "/h/.claude/skills"], links: [], groups: [], project: [".codex/skills", ".agents/skills"], up: [".codex/skills", ".agents/skills"], to_top: false, shared: [".pi/skills", ".claude/skills"], plugins: "/h/.codex/plugins", code: "" }
         for read in [
             "cat ~/.agents/skills/pdf/SKILL.md",
             "cd docs && head -40 ./.agents/skills/pdf/SKILL.md | grep name",
@@ -45,13 +45,13 @@ test "printing a skill's file counts as reading it, naming the file does not" {
         assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
         assert printed("cat /repo/.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
         // Cursor writes no folder for a session, only a folder named after it. That name places a project's skill.
-        let cursor = Roots { home: "/h", global: ["/h/.cursor/skills"], links: [], project: [".cursor/skills"], up: [], to_top: false, nested: false, shared: [], plugins: "", code: "Users-me-src-app" }
+        let cursor = Roots { home: "/h", global: ["/h/.cursor/skills"], links: [], groups: [], project: [".cursor/skills"], up: [], to_top: false, shared: [], plugins: "", code: "Users-me-src-app" }
         assert skill_at("/Users/me/src/app/.cursor/skills/pdf/SKILL.md", "", cursor) == .Some("pdf")
         assert skill_at("/Users/me/src/.cursor/skills/pdf/SKILL.md", "", cursor) == .None
         assert skill_at("/Users/me/src/other/.cursor/skills/pdf/SKILL.md", "", cursor) == .None
         assert skill_at("/h/.pi/agent/skills/pdf/SKILL.md", "", cursor) == .None
         // Claude Code does not read a repo's `.agents/skills`, unless its own folder is a link to it.
-        let claude = Roots { home: "/h", global: ["/h/.claude/skills"], links: ["/h/.agents/skills/pdf"], project: [".claude/skills"], up: [".claude/skills"], to_top: false, nested: false, shared: [".agents/skills"], plugins: "", code: "" }
+        let claude = Roots { home: "/h", global: ["/h/.claude/skills"], links: ["/h/.agents/skills/pdf"], groups: [], project: [".claude/skills"], up: [".claude/skills"], to_top: false, shared: [".agents/skills"], plugins: "", code: "" }
         assert skill_at("/linked/.agents/skills/ship/SKILL.md", "/linked", claude) == .Some("ship")
         assert skill_at("/repo/.agents/skills/pdf/SKILL.md", "/repo", claude) == .None
         assert skill_at("/h/.agents/skills/pdf/SKILL.md", "/repo", claude) == .Some("pdf")
@@ -77,7 +77,7 @@ test "printing a skill's file counts as reading it, naming the file does not" {
 test "each agent's log lines give typed, called and read uses" {
     provide { std.sys.MemFs, disk.Read.Live } {
         repos()?
-        let places = Roots { home: "/h", global: ["/h/.codex/skills", "/h/.agents/skills", "/h/.claude/skills"], links: [], project: [".codex/skills", ".agents/skills"], up: [".codex/skills", ".agents/skills"], to_top: false, nested: true, shared: [".pi/skills", ".claude/skills"], plugins: "/h/.codex/plugins", code: "" }
+        let places = Roots { home: "/h", global: ["/h/.codex/skills", "/h/.agents/skills", "/h/.claude/skills"], links: [], groups: [], project: [".codex/skills", ".agents/skills"], up: [".codex/skills", ".agents/skills"], to_top: false, shared: [".pi/skills", ".claude/skills"], plugins: "/h/.codex/plugins", code: "" }
         let hits: Vec<Hit> = []
         let at = "\"timestamp\":\"2026-12-01T10:00:00.000Z\""
         let claude = "\"sessionId\":\"c1\",\"cwd\":\"/repo\",${at}"

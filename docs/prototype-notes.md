@@ -91,7 +91,7 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 | `bash checks/flow.sh` | 5 of 5 parts. New cases: Codex's key and its undo, `set auto` after `set off` for every agent, an off setting through a link, a cut skill that was turned off, OpenCode sessions that left its database before a reader change, a repo's skill seen from a folder below, a nested skill, a read by an agent that cannot load the skill, `--preview`, `history`, "Not what you wanted", comments in the wants file |
 | The real Codex | The table above |
 | Read-only commands on the real home | The table above |
-| A review by another model (Codex, `gpt-6.3-astra`) | Round two: 11 findings about the fixes and about links to groups of skills, all fixed. Round one: 15 findings, all fixed. Among them: taking a skill out of a JSON settings file now stays inside the right object (OpenCode's `permission.bash` kept an entry of the same name), `set ask` after `set off` takes the off settings out, a new settings file keeps the permission bits of the old one, only Codex's `agents` folder comes and goes with a change, a copy in a folder above the repo is not written by `apply`, a preview writes nothing, and Cursor's project must match exactly |
+| A review by another model (Codex, `gpt-6.3-astra`), three rounds | Round three: 5 findings, all fixed, and those fixes were not reviewed again: a Codex row with its lines in another order or with a comment, a wish kept under one name when a skill's folder and header differ, OpenCode's `"*": "deny"`, read counts for a skill inside a linked skill, and a heading with a comment. Round two: 11 findings about the fixes and about links to groups of skills, all fixed. Round one: 15 findings, all fixed. Among them: taking a skill out of a JSON settings file now stays inside the right object (OpenCode's `permission.bash` kept an entry of the same name), `set ask` after `set off` takes the off settings out, a new settings file keeps the permission bits of the old one, only Codex's `agents` folder comes and goes with a change, a copy in a folder above the repo is not written by `apply`, a preview writes nothing, and Cursor's project must match exactly |
 
 **Decided, with the reason**
 
@@ -111,6 +111,9 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 - An "ask" wish ends an off setting for the skill, also one the person wrote into an agent's settings by hand.
   To keep it, the wants file has to say so: `pdf = { all = "ask", codex = "off" }`.
 - A wish in the wants file cannot say "ask for every agent but Codex".
+- OpenCode's rules are read for a skill's own name and for `*`. A pattern such as `internal-*` is not.
+- Two lines for one skill in a wants file written by hand, one under its folder's name and one under its header's,
+  are not merged. The program itself keeps a wish under the header's name.
 - Not seen on this Mac, so not verified: a typed skill in OpenCode, and a Codex call through a `skills` tool.
 - Wishes saved by the first build in `desired.json` are not read. That build never ran on a real home.
 
@@ -118,9 +121,9 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 
 | What | Lines |
 |---|--:|
-| The eight parts under `core/` | 3,479: app 821, facts 747, uses 662, plan 474, view 288, change 200, disk 180, agents 107 |
+| The eight parts under `core/` | 3,494: app 836, facts 735, uses 668, plan 478, view 290, change 200, disk 180, agents 107 |
 | Their package files | 58 |
-| Tests | 510 |
+| Tests | 519 |
 | The flow check | 366 |
 
 ## The second half, built on 25 December, 22:30 Eastern

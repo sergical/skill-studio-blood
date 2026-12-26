@@ -93,12 +93,14 @@ fn off_by(a: agents.Agent) -> str {
 fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, first: Map<str, str>) -> Rule {
     if broken(s, a) is .Some(why) { return .Broken { why } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
+    // The last setting that fits the skill counts. `*` fits every skill.
+    let last = ""
     for w in f.switches {
-        let meant = if w.folder.is_empty() { w.skill == name } else { w.folder == s.folder }
-        if w.agent != agent || !meant { continue }
-        if w.value == "off" { return .Off { by: off_by(a) } }
-        if w.value == "user-invocable-only" { return .WhenAsked { by: "skillOverrides in ${a.switch_file}" } }
+        let meant = if w.folder.is_empty() { w.skill == name || w.skill == "*" } else { w.folder == s.folder }
+        if w.agent == agent && meant { last = w.value.clone() }
     }
+    if last == "off" { return .Off { by: off_by(a) } }
+    if last == "user-invocable-only" { return .WhenAsked { by: "skillOverrides in ${a.switch_file}" } }
     if a.asks_by_sidecar {
         if s.sidecar_ask_only { return .WhenAsked { by: "allow_implicit_invocation in its agents/openai.yaml" } }
     } else if s.ask_only {

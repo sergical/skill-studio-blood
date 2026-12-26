@@ -267,35 +267,22 @@ fn read_file_text(file: str, mut s: Scratch, mut out: Facts) -> Option<str> need
 
 fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    let names: Vec<str> = []
-    let offs: Vec<bool> = []
-    let current = ""
-    let in_row = false
-    for line in text.split("\n") {
+    // One row is `[[skills.config]]` with a path and `enabled`, in either order, each maybe with a comment.
+    let path = ""
+    let off = false
+    let lines = text.split("\n")
+    lines.push("[")
+    for line in lines {
         let t = line.trim()
-        if t == "[[skills.config]]" {
-            in_row = true
-            current = ""
+        if t.starts_with("[") {
+            if off && !path.trim().is_empty() { out.switches.push(by_path(agent, path)) }
+            path = if t == "[[skills.config]]" { " " } else { "" }
+            off = false
             continue
         }
-        if t.starts_with("[") { in_row = false }
-        if !in_row { continue }
-        if t.starts_with("path") || t.starts_with("name") {
-            if quoted(t) is .Some(v) { current = v }
-        }
-        if t.starts_with("enabled") && !current.is_empty() {
-            let off = t.contains("false")
-            let at = names.find_index { n => n == current } ?? names.len()
-            if at == names.len() {
-                names.push(current.clone())
-                offs.push(off)
-            } else {
-                offs[at] = off
-            }
-        }
-    }
-    for i in 0..names.len() {
-        if offs[i] { out.switches.push(by_path(agent, names[i])) }
+        if path.is_empty() { continue }
+        if (t.starts_with("path") || t.starts_with("name")) && quoted(t) is .Some(v) { path = v }
+        if t.starts_with("enabled") { off = t[0..t.find("#") ?? t.len()].contains("false") }
     }
 }
 
@@ -321,8 +308,9 @@ fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts)
     if settings.get_view("permission") is .Some(permission) {
         if permission.get_view("skill") is .Some(.Object { keys, values }) {
             for i in 0..keys.len() {
-                if values[i].as_str() is .Some(value) && value == "deny" {
-                    out.switches.push(Switch { agent, skill: keys[i].clone(), value: "off", folder: "", named: "" })
+                // In file order: OpenCode lets the last rule that fits a skill win, and `*` fits every skill.
+                if values[i].as_str() is .Some(value) {
+                    out.switches.push(Switch { agent, skill: keys[i].clone(), value: if value == "deny" { "off" } else { value.clone() }, folder: "", named: "" })
                 }
             }
         }

@@ -189,8 +189,8 @@ pub fn write_wants(old: str, w: Wants) -> str {
     }
     let all: Vec<str> = out.slice(0, last)
     all.append_move(fresh)
-    // A `[skills]` heading with nothing under it goes, with the empty line before it.
-    if all.len() == heading + 1 {
+    // A `[skills]` heading with nothing under it goes, with the empty line before it, unless it has a comment.
+    if all.len() == heading + 1 && all[heading].trim() == "[skills]" {
         let _ = all.pop() ?? ""
         while !all.is_empty() && all[all.len() - 1].trim().is_empty() { let _ = all.pop() ?? "" }
         let rest = out.slice(last, out.len())
@@ -365,7 +365,7 @@ fn codex_switch(content: str, file: str, off: bool) -> Option<str> {
         let j = i + 1
         if lines[i].trim() == "[[skills.config]]" {
             while j < lines.len() && !lines[j].trim().starts_with("[") { j += 1 }
-            let mine = lines.slice(i, j).any { l => l.trim() == path }
+            let mine = lines.slice(i, j).any { l => l[0..comment_at(l)].trim() == path }
             if mine {
                 start = i
                 end = j
@@ -373,7 +373,7 @@ fn codex_switch(content: str, file: str, off: bool) -> Option<str> {
         }
         i = j
     }
-    let is_off = start < lines.len() && lines.slice(start, end).any { l => l.trim() == "enabled = false" }
+    let is_off = start < lines.len() && lines.slice(start, end).any { l => l[0..comment_at(l)].trim() == "enabled = false" }
     if off == is_off { return .None }
     let kept = lines.slice(0, start)
     while !kept.is_empty() && kept[kept.len() - 1].trim().is_empty() { let _ = kept.pop() ?? "" }
@@ -419,7 +419,11 @@ pub fn switched(agent: str, content: str, name: str, file: str, off: bool) -> Op
             let wide = "${content[0..m.value]}{ \"*\": ${content[m.value..m.end]} }${content[m.end..content.len()]}"
             return json_set(wide, ["permission", "skill"], name, "deny", false)
         }
-        return if off { json_set(content, ["permission", "skill"], name, "deny", false) } else { json_drop(content, ["permission", "skill"], name, ["deny"], false) }
+        if off { return json_set(content, ["permission", "skill"], name, "deny", false) }
+        // Under a `"*": "deny"`, taking the skill's own rule out would leave it off: it is allowed instead.
+        let (rules, end, depth) = inside(content, ["permission", "skill"]) ?? (0, 0, 0)
+        let all_off = depth == 2 && member(content, "*", rules, end) is .Some(m) && content[m.value..m.end] == "\"deny\""
+        return if all_off { json_set(content, ["permission", "skill"], name, "allow", false) } else { json_drop(content, ["permission", "skill"], name, ["deny"], false) }
     }
     if agent != "pi" { return .None }
     let item = "\"-${std.text.strip_suffix(file, "/SKILL.md") ?? file.clone()}\""

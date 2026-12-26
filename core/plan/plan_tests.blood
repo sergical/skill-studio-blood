@@ -53,6 +53,7 @@ test "the person's comments and line order in the wants file stay when one wish 
     let more = write_wants("[skills] # defaults\npdf = \"ask\" # mine\n", Wants { ask: ["pdf"], off: [], off_for: ["codex:pdf"] })
     assert more == "[skills] # defaults\npdf = { all = \"ask\", codex = \"off\" } # mine\n"
     assert write_wants(more, Wants { ask: [], off: [], off_for: [] }) == "[skills] # defaults\n# mine\n"
+    assert write_wants("[skills] # defaults\npdf = \"ask\"\n", Wants { ask: [], off: [], off_for: [] }) == "[skills] # defaults\n"
 }
 
 test "a skill turned off and on again leaves each agent's settings file as it was" {
@@ -80,6 +81,14 @@ test "a skill turned off and on again leaves each agent's settings file as it wa
     let asked = "{\"skillOverrides\": {\"pdf\":\"user-invocable-only\"}}"
     assert switched("Claude Code", asked, "pdf", file, true) == .Some("{\"skillOverrides\": {\"pdf\":\"off\"}}")
     assert switched("Claude Code", asked, "pdf", file, false) == .Some("{\"skillOverrides\": {}}")
+    // A Codex row is found whatever the order of its lines, and with a comment after a value.
+    let row = "[[skills.config]]\nenabled = false # cost\npath = \"${file}\"\n"
+    assert switched("Codex", row, "pdf", file, true) is .None
+    assert switched("Codex", row, "pdf", file, false) == .Some("")
+    // Under OpenCode's "deny every skill", a skill allowed before is allowed again, not left denied.
+    let strict = "{\"permission\":{\"skill\":{\"*\":\"deny\",\"pdf\":\"allow\"}}}"
+    let denied = switched("OpenCode", strict, "pdf", file, true) ?? ""
+    assert switched("OpenCode", denied, "pdf", file, false) == .Some(strict)
     // OpenCode's one answer for every skill becomes a rule for `*`, with the skill's own rule after it.
     assert switched("OpenCode", "{\"permission\":{\"skill\":\"allow\"}}", "pdf", file, true) == .Some("{\"permission\":{\"skill\":{ \"*\": \"allow\",\n      \"pdf\": \"deny\" }}}")
 }
