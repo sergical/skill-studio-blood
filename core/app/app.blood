@@ -461,6 +461,24 @@ fn known_as(f: facts.Facts, file: str, typed: str) -> str {
     if at < f.skills.len() { facts.name_of(f.skills[at]) } else { typed.clone() }
 }
 
+/// The wishes with every wish for one skill kept under `name`, the name in its header. A wish written
+/// under the name of its folder or of a link to it is the same wish.
+fn under(f: facts.Facts, files: Vec<str>, typed: str, name: str, w: plan.Wants) -> plan.Wants {
+    let other: Vec<str> = [typed.clone()]
+    for e in f.entries {
+        if e.skill is .Some(s) && files.contains(std.path.join(f.skills[s].folder, "SKILL.md")) { other.push(e.name.clone()) }
+    }
+    let out = plan.Wants { ask: [], off: [], off_for: [] }
+    for n in w.ask { out.ask = with_name(out.ask, if other.contains(n) { name } else { n }) }
+    for n in w.off { out.off = with_name(out.off, if other.contains(n) { name } else { n }) }
+    for item in w.off_for {
+        let at = item.find(":") ?? 0
+        let n = item[at + 1..item.len()].clone()
+        out.off_for = with_name(out.off_for, if other.contains(n) { "${item[0..at]}:${name}" } else { item })
+    }
+    out
+}
+
 /// Stages the settings file of agent `i` with skill `name` turned off, or with its off settings taken out
 /// again. `files` are the skill's copies. Returns how many edits it staged.
 fn turn(home: str, f: facts.Facts, who: Vec<agents.Agent>, i: u64, name: str, files: Vec<str>, off: bool, mut staged: Vec<change.Staged>) -> u64
@@ -471,10 +489,17 @@ fn turn(home: str, f: facts.Facts, who: Vec<agents.Agent>, i: u64, name: str, fi
     let n: u64 = 0
     for file in files {
         let folder = std.path.parent(file) ?? ""
-        // Claude Code and OpenCode call a skill by its folder's name, whatever its header says.
-        let called = if who[i].names_by_folder { std.path.file_name(folder) ?? name.clone() } else { name.clone() }
-        // A setting that names the skill through a link already turns it off.
-        let is_off = f.switches.any { w => w.agent == i && w.value == "off" && (if w.folder.is_empty() { w.skill == called } else { w.folder == folder }) }
+        // Claude Code and OpenCode call a skill by the name of the folder or link they reach it through.
+        let seen = f.entries.find_index { e => e.skill is .Some(s) && f.skills[s].folder == folder && f.reads[i].contains(e.place) } ?? f.entries.len()
+        let by_folder = if seen < f.entries.len() { f.entries[seen].name.clone() } else { std.path.file_name(folder) ?? name.clone() }
+        let called = if who[i].names_by_folder { by_folder } else { name.clone() }
+        // The last setting that fits the skill counts, as in the view. One through a link fits too.
+        let last = ""
+        for w in f.switches {
+            let meant = if w.folder.is_empty() { w.skill == called || w.skill == "*" } else { w.folder == folder }
+            if w.agent == i && meant { last = w.value.clone() }
+        }
+        let is_off = last == "off"
         // Codex and pi name one copy by its path. A copy they do not read needs no setting.
         let by_path = who[i].name == "Codex" || who[i].name == "pi"
         if off && (is_off || (by_path && !reaches(f, i, folder))) { continue }
@@ -626,16 +651,18 @@ fn set_off(r: Run, name: str, agent: str) -> (u8, str)
     }
     let files = plan.targets(f, name, false)
     if files.is_empty() { return (1, "no skill is called ${name}\n") }
+    let typed = name.clone()
     let name = known_as(f, files[0], name)
     let staged: Vec<change.Staged> = []
     let _ = off_in(r.home, f, who, i, name, files, mut staged)
-    let w = load_wants(r.home)
+    let was = load_wants(r.home)
+    let w = under(f, files, typed, name, was)
     let next = if i == who.len() {
         plan.Wants { ask: without(w.ask, name), off: with_name(w.off, name), off_for: w.off_for.clone() }
     } else {
         plan.Wants { ask: w.ask.clone(), off: w.off.clone(), off_for: with_name(w.off_for, "${who[i].key}:${name}") }
     }
-    stage_wants(r.home, w, next, mut staged)
+    stage_wants(r.home, was, next, mut staged)
     if staged.is_empty() { return (0, "${name} is already off\n") }
     let asked = if i == who.len() { "set ${name} off" } else { "set ${name} off --agent ${who[i].key}" }
     let msg = if i == who.len() {
@@ -687,17 +714,19 @@ fn set_ask(r: Run, name: str, ask: bool) -> (u8, str)
     let global = plan.targets(f, name, false)
     let files = if repo.is_empty() { global.clone() } else { repo.clone() }
     if files.is_empty() { return (1, "no skill is called ${name}\n") }
+    let typed = name.clone()
     let name = known_as(f, files[0], name)
     let staged: Vec<change.Staged> = []
     for file in files { let _ = ask_in(f, who, file, ask, mut staged) }
     if repo.is_empty() {
-        let w = load_wants(r.home)
+        let was = load_wants(r.home)
+        let w = under(f, files, typed, name, was)
         let rest: Vec<str> = []
         for item in w.off_for {
             if ask || !item.ends_with(":${name}") { rest.push(item.clone()) }
         }
         let next = plan.Wants { ask: if ask { with_name(w.ask, name) } else { without(w.ask, name) }, off: without(w.off, name), off_for: rest }
-        stage_wants(r.home, w, next, mut staged)
+        stage_wants(r.home, was, next, mut staged)
         // `auto` takes every agent's off setting out. So does `ask`, except an off asked for one agent.
         for agent in 0..who.len() {
             let kept = ask && w.off_for.contains("${who[agent].key}:${name}")

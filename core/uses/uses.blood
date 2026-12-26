@@ -38,7 +38,7 @@ pub struct Index {
 pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64, last: str, agents: Vec<str> }
 
 /// Raised when the way logs are read changes, so that every log is read again.
-const READER: u64 = 9
+const READER: u64 = 10
 
 pub fn empty(machine: str) -> Index {
     Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [] }
@@ -216,7 +216,7 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         let real = disk.Read.resolve(folder) ?? folder.clone()
         for own in r.project {
             // Above the session's folder, only a folder it looks for there can lead to the skill.
-            if above != cwd && !r.up.contains(own) { continue }
+            if !cwd.is_empty() && above != cwd && !r.up.contains(own) { continue }
             let mine = disk.Read.resolve(std.path.join(above, own)) catch { _ => continue }
             let linked = disk.Read.resolve(std.path.join(mine, name)) ?? ""
             if finds(mine, real, r) || linked == real { return .Some(name) }

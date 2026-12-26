@@ -85,10 +85,19 @@ test "a skill turned off and on again leaves each agent's settings file as it wa
     let row = "[[skills.config]]\nenabled = false # cost\npath = \"${file}\"\n"
     assert switched("Codex", row, "pdf", file, true) is .None
     assert switched("Codex", row, "pdf", file, false) == .Some("")
+    // Written without spaces, and with a comment of the next section below it, which stays.
+    let tight = "[[skills.config]]\nenabled=false # stop\npath = \"${file}\"\n\n# my projects\n[projects]\n"
+    assert switched("Codex", tight, "pdf", file, false) == .Some("# my projects\n[projects]\n")
     // Under OpenCode's "deny every skill", a skill allowed before is allowed again, not left denied.
     let strict = "{\"permission\":{\"skill\":{\"*\":\"deny\",\"pdf\":\"allow\"}}}"
     let denied = switched("OpenCode", strict, "pdf", file, true) ?? ""
-    assert switched("OpenCode", denied, "pdf", file, false) == .Some(strict)
+    assert switched("OpenCode", denied, "pdf", file, false) == .Some("{\"permission\":{\"skill\":{\"*\":\"deny\",\n      \"pdf\": \"allow\"}}}")
+    // The later rule wins. A deny before `"*": "allow"` does nothing, so off puts one after it. A skill
+    // that asks first under "deny every skill" is not off, and is left as it is.
+    let early = "{\"permission\":{\"skill\":{\"pdf\":\"deny\",\"*\":\"allow\"}}}"
+    assert switched("OpenCode", early, "pdf", file, false) is .None
+    assert switched("OpenCode", early, "pdf", file, true) == .Some("{\"permission\":{\"skill\":{\"*\":\"allow\",\n      \"pdf\": \"deny\"}}}")
+    assert switched("OpenCode", "{\"permission\":{\"skill\":{\"*\":\"deny\",\"pdf\":\"ask\"}}}", "pdf", file, false) is .None
     // OpenCode's one answer for every skill becomes a rule for `*`, with the skill's own rule after it.
     assert switched("OpenCode", "{\"permission\":{\"skill\":\"allow\"}}", "pdf", file, true) == .Some("{\"permission\":{\"skill\":{ \"*\": \"allow\",\n      \"pdf\": \"deny\" }}}")
 }

@@ -358,6 +358,8 @@ fn json_drop(content: str, keys: Vec<str>, key: str, values: Vec<str>, list: boo
 fn codex_switch(content: str, file: str, off: bool) -> Option<str> {
     let lines = content.split("\n")
     let path = "path = \"${file}\""
+    // A line of a row without its comment and its spaces, so `enabled=false # why` reads as `enabled = false`.
+    let quoted = "\"${file}\""
     let start = lines.len()
     let end = lines.len()
     let i: u64 = 0
@@ -365,7 +367,9 @@ fn codex_switch(content: str, file: str, off: bool) -> Option<str> {
         let j = i + 1
         if lines[i].trim() == "[[skills.config]]" {
             while j < lines.len() && !lines[j].trim().starts_with("[") { j += 1 }
-            let mine = lines.slice(i, j).any { l => l[0..comment_at(l)].trim() == path }
+            // Empty lines and comments above the next heading belong to what follows, not to this row.
+            while j > i + 1 && (lines[j - 1].trim().is_empty() || lines[j - 1].trim().starts_with("#")) { j -= 1 }
+            let mine = lines.slice(i, j).any { l => l.trim().starts_with("path") && l.contains(quoted) }
             if mine {
                 start = i
                 end = j
@@ -373,12 +377,14 @@ fn codex_switch(content: str, file: str, off: bool) -> Option<str> {
         }
         i = j
     }
-    let is_off = start < lines.len() && lines.slice(start, end).any { l => l[0..comment_at(l)].trim() == "enabled = false" }
+    let is_off = start < lines.len() && lines.slice(start, end).any { l => std.text.replace(l[0..comment_at(l)].clone(), " ", "") == "enabled=false" }
     if off == is_off { return .None }
     let kept = lines.slice(0, start)
     while !kept.is_empty() && kept[kept.len() - 1].trim().is_empty() { let _ = kept.pop() ?? "" }
     let base = std.text.join(kept, "\n")
-    let rest = std.text.join(lines.slice(end, lines.len()), "\n")
+    let after = end
+    while after < lines.len() && lines[after].trim().is_empty() { after += 1 }
+    let rest = std.text.join(lines.slice(after, lines.len()), "\n")
     let block = if off { "[[skills.config]]\n${path}\nenabled = false\n" } else { "" }
     let gap = if base.is_empty() { "" } else if block.is_empty() && rest.is_empty() { "\n" } else { "\n\n" }
     .Some("${base}${gap}${block}${if !block.is_empty() && !rest.is_empty() { "\n" } else { "" }}${rest}")
@@ -419,11 +425,26 @@ pub fn switched(agent: str, content: str, name: str, file: str, off: bool) -> Op
             let wide = "${content[0..m.value]}{ \"*\": ${content[m.value..m.end]} }${content[m.end..content.len()]}"
             return json_set(wide, ["permission", "skill"], name, "deny", false)
         }
-        if off { return json_set(content, ["permission", "skill"], name, "deny", false) }
-        // Under a `"*": "deny"`, taking the skill's own rule out would leave it off: it is allowed instead.
+        // OpenCode lets the last rule that fits a skill win, and `*` fits every skill. So what counts now is
+        // the later of the skill's own rule and the rule for `*`, and a new rule goes after both.
         let (rules, end, depth) = inside(content, ["permission", "skill"]) ?? (0, 0, 0)
-        let all_off = depth == 2 && member(content, "*", rules, end) is .Some(m) && content[m.value..m.end] == "\"deny\""
-        return if all_off { json_set(content, ["permission", "skill"], name, "allow", false) } else { json_drop(content, ["permission", "skill"], name, ["deny"], false) }
+        let own: Option<Member> = if depth == 2 { member(content, name, rules, end) } else { .None }
+        let star: Option<Member> = if depth == 2 { member(content, "*", rules, end) } else { .None }
+        let last = match (own, star) {
+            (.Some(o), .Some(s)) => if o.at > s.at { content[o.value..o.end].clone() } else { content[s.value..s.end].clone() },
+            (.Some(o), .None) => content[o.value..o.end].clone(),
+            (.None, .Some(s)) => content[s.value..s.end].clone(),
+            (.None, .None) => "",
+        }
+        if off == (last == "\"deny\"") { return .None }
+        let without = match own {
+            .Some(o) => cut(content, o.at, o.end),
+            .None => content.clone(),
+        }
+        // Without its own rule the skill follows `*`. Only when that is not what is asked does it get one.
+        let follows = star is .Some(s) && (content[s.value..s.end] == "\"deny\"") == off
+        if !off && !(star is .Some(_)) { return .Some(without) }
+        return if follows { .Some(without) } else { json_set(without, ["permission", "skill"], name, if off { "deny" } else { "allow" }, false) }
     }
     if agent != "pi" { return .None }
     let item = "\"-${std.text.strip_suffix(file, "/SKILL.md") ?? file.clone()}\""
