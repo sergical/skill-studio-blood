@@ -2,11 +2,102 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time.
+build of 25 December 2026, 03:30 Eastern time, and then, in the first section, what was added by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The second half, built on 25 December, 22:30 Eastern
+
+Everything below this section describes the first build of 03:30. This section says what was added since, on the
+branch `feat/blood-off-by-setting`. Where the two disagree, this section is right.
+
+**What is new**
+
+- **The agents' own lists.** `facts` reads the newest skill list each agent wrote down for the current folder:
+  Claude Code's `skill_listing` record, Codex's `<skills_instructions>` message, pi's `<available_skills>` section
+  and OpenCode's `instruction_blob` rows (through the system's `sqlite3`, opened read-only). `view` keeps two answers
+  per agent and skill: `rule` (what the rules say about the disk) and `given` (described, shortened to N characters,
+  name only, absent, or not known when the agent wrote no list). A skill of a plugin or a built-in one is a row from
+  the list alone, with no rule. The text answer says what fills each list, in characters, and where rule and list
+  disagree: the skill or the settings changed after that session, the list was full (with the
+  `skillListingBudgetFraction` line that makes room), or nothing changed, so a rule in the table of agents is wrong.
+- **Skills of the current folder.** The folder the program is started in is read beside the home folder, by each
+  agent's own project folders and order. `set NAME ask` on a repo's skill edits the repo's copy and stores no wish.
+  `set NAME off` on a repo's skill is refused, because off lives in an agent's global settings.
+- **The wants file.** `~/.agents/wants.toml` holds a `[skills]` section: `pdf = "ask"`, `pdf = "off"` or
+  `pdf = { all = "ask", codex = "off" }`. `apply` makes the disk match it again, and a second run does nothing.
+- **Uses by every agent, typed, called and read apart.** A session counts as a read when the agent opened the
+  `SKILL.md` it can see with its own tool, or printed it with `cat`, `head`, `tail`, `nl`, `less`, `more`, `bat` or
+  `sed -n`. A command that only names the file (`ls`, `git diff`, `rg`, `find`, `stat`, `wc`) does not count, and
+  neither does a copy in a source repo. Readers exist for Claude Code, Codex, pi and Cursor logs and for OpenCode's
+  database. An agent with no history is reported as unknown. The index is a record, one file per machine under
+  `~/.agents/skill-studio-blood/uses/`: a log is read again only when its size or time changed, and a log that is
+  gone keeps its uses. `look` and `show` print the last counts without reading a log.
+- **The table of agents**, checked on 25 December. Each row says the version, the date and how it was checked.
+  Codex 0.180.0 was asked with `codex debug prompt-input` in a throwaway home: it keeps both skills that share a
+  name. OpenCode names a skill by its folder and needs no name in the header. pi's settings are in
+  `.pi/agent/settings.json`.
+- **Undo and redo.** A change's name has three digits of milliseconds, so names sort by time. `redo` makes again the
+  change undone last, so undo, undo, redo, redo ends where it began. A new change sets older undone ones aside
+  (`<id>.dropped`), so they cannot come back by surprise. Both commands say what they took back or made again.
+
+**Measured on this Mac, 25 December**, 183 skill folders seen from the Skill Studio repo, 6.2 GB of history:
+
+| Command | Time | Answer |
+|---|--:|---|
+| `look` from the Skill Studio repo | 14 to 16 ms | 1,948 bytes |
+| `look --json` | 16 ms | 436 KB, 1,280 rows, 152 of them from a list alone |
+| `show testing` | 16 ms | |
+| `uses`, nothing changed since the last run | 45 to 55 ms | 168 skills |
+| `uses`, from an empty index: 645 Claude Code logs, 263 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 3.2 s | |
+
+The times of the first three rows are the wall clock less about 20 ms that the timing script itself takes.
+
+**Do the answers agree with the logs?**
+
+- Claude Code's list for the Skill Studio repo: 182 skills in 64,684 characters, of which 91 global (25,621), 3 of
+  the folder (1,209), 16 built in (6,559) and 72 from plugins (31,295). That is the design's table, to the
+  character. No rule disagrees with that list.
+- Uses, against a second program in Python that parses every line whole, reads Codex's commands from the model's own
+  calls instead of the finished-command events, and has its own copy of the shell rule: Claude Code typed 92, called
+  192, read 261 and Codex typed 8 are equal for every skill and session. Codex read is 460 against 456. The four
+  extra are real: the model built a `cat` command from variables, so only the finished command names the file.
+- Not compared: OpenCode (277 uses), Cursor (48) and pi (4) have no second count.
+
+**How it was checked**
+
+| Check | Result |
+|---|---|
+| `blood build`, `blood check` | Clean |
+| `blood test` on `core/change`, `core/facts`, `core/plan`, `core/uses`, `core/view` | 16 of 16: 6, 4, 1, 3 and 2 |
+| `bash checks/flow.sh` | 5 of 5 parts, in a throwaway home with a repo inside it and the histories of four agents |
+| Read-only commands on the real home | The table above |
+
+**Still missing or not known**
+
+- `set NAME auto` takes out only Claude Code's off setting. For a skill that is off for another agent it says so and
+  changes nothing. Until that is built, `undo` is the way back.
+- `set NAME ask` does not write Codex's `agents/openai.yaml`, so Codex still offers such a skill by itself.
+- Only the folder the program is started in is read, not the folders above it up to the repo's root.
+- With a repo's skill and a global one of the same name, `set NAME ask` from the repo edits only the repo's copy.
+- OpenCode's rules were not asked: 2.6.6 prints its skills only to a model. pi's order of global and project skills
+  is a guess. Cursor's command-line agent and Grok Build are not on this Mac.
+- Codex reads skill folders at any depth (`~/.agents/skills/synced/…`). The rules read one level, so such a skill is
+  a row from Codex's list alone.
+- Not seen on this Mac, so not verified: a typed skill in OpenCode, and a Codex call through a `skills` tool.
+- Not built: a line for what the wants file asks that the disk does not have, `history`, `--preview`.
+- Comments inside the `[skills]` section of the wants file are lost when the program writes it.
+
+**Lines**
+
+| What | Lines |
+|---|--:|
+| The eight parts under `core/` | 2,892: app 808, facts 673, uses 514, view 292, change 191, disk 178, plan 136, agents 100 |
+| Their package files | 58 |
+| Tests | 398 |
+| The flow check | 261 |
 
 ## The answer
 
