@@ -33,7 +33,7 @@ section is right.
   a link in one of those, its own project folders in the session's folder or above, and its plugins. Another
   agent's project folder counts only when one of its own folders is a link to it (the Skill Studio repo links
   `.claude/skills` to `.agents/skills`). For Cursor, which writes no folder for a session, the project is told by
-  the name of the folder its transcript is in.
+  the name of the folder its transcript is in, which has to match exactly.
 - **`look` says more of what needs you.** "Not what you wanted" names the skills for which the wants file asks more
   than the disk has, with the command that fixes it. "Agents disagree" names a skill one agent offers on its own
   while another holds it back. The answer stays under 2 KB: lines that do not fit are counted, and `--json` has all.
@@ -87,6 +87,7 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 | `bash checks/flow.sh` | 5 of 5 parts. New cases: Codex's key and its undo, `set auto` after `set off` for every agent, an off setting through a link, a cut skill that was turned off, OpenCode sessions that left its database before a reader change, a repo's skill seen from a folder below, a nested skill, a read by an agent that cannot load the skill, `--preview`, `history`, "Not what you wanted", comments in the wants file |
 | The real Codex | The table above |
 | Read-only commands on the real home | The table above |
+| A review by another model (Codex, `gpt-6.3-astra`) | Round one: 15 findings, all fixed. Among them: taking a skill out of a JSON settings file now stays inside the right object (OpenCode's `permission.bash` kept an entry of the same name), `set ask` after `set off` takes the off settings out, a new settings file keeps the permission bits of the old one, only Codex's `agents` folder comes and goes with a change, a copy in a folder above the repo is not written by `apply`, a preview writes nothing, and Cursor's project must match exactly |
 
 **Decided, with the reason**
 
@@ -111,10 +112,10 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 
 | What | Lines |
 |---|--:|
-| The eight parts under `core/` | 3,289: app 799, facts 741, uses 636, plan 342, view 288, change 198, disk 178, agents 107 |
+| The eight parts under `core/` | 3,440: app 816, facts 744, uses 644, plan 461, view 288, change 200, disk 180, agents 107 |
 | Their package files | 58 |
-| Tests | 496 |
-| The flow check | 357 |
+| Tests | 507 |
+| The flow check | 366 |
 
 ## The second half, built on 25 December, 22:30 Eastern
 

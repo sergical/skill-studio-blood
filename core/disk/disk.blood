@@ -63,7 +63,8 @@ pub service Change {
     /// Exchanges what is at two paths and flushes both folders. Either side may be nothing.
     fn swap(a: str, b: str) fails { std.sys.IoError };
     /// Writes a new file and flushes it, with the folders above it. Fails if something is already there.
-    fn keep(path: str, bytes: [u8]) fails { std.sys.IoError };
+    /// The file gets the permission bits of `like` when that is a file, so a private file stays private.
+    fn keep(path: str, bytes: [u8], like: str) fails { std.sys.IoError };
 }
 
 fn there(path: str) -> bool needs { std.sys.Fs } {
@@ -76,8 +77,9 @@ fn flush_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))?
 }
 
-fn write_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .CreateNew)?
+fn write_new(path: str, bytes: [u8], like: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bits = try { std.sys.Fs.stat(like)?.mode.to_u32() & 511 } catch { std.sys.IoError { .. } => 0u32 }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, if bits == 0 { 420u32 } else { bits })?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.Fs.write_all(fd, bytes)?
     std.sys.Fs.sync(fd, .Stable)?
@@ -99,10 +101,10 @@ pub layer Change.Live: Change needs { std.sys.Fs } {
         flush_folder(folder_of(a))?
         flush_folder(folder_of(b))?
     }
-    fn keep(path: str, bytes: [u8]) fails { std.sys.IoError } {
+    fn keep(path: str, bytes: [u8], like: str) fails { std.sys.IoError } {
         let dir = folder_of(path)
         std.sys.Fs.make_dir_all(dir)?
-        write_new(path, bytes)?
+        write_new(path, bytes, like)?
         flush_folder(dir)?
         flush_folder(folder_of(dir))?
     }

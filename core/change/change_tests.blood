@@ -130,7 +130,7 @@ fn is_ask_after() -> bool needs { std.sys.Fs } {
 layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
     fn setup() fails { std.sys.IoError } { library()? }
     fn run() fails { std.sys.IoError } {
-        let _ = apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK }])?
+        let _ = apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK, with_folder: false }])?
     }
     fn verify() -> bool fails { std.sys.IoError } {
         let stuck = recover(ROOT)?
@@ -142,7 +142,7 @@ layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change 
 test "setting a skill to ask-only and undoing it edits SKILL.md without moving folders" {
     provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
         library()?
-        assert apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK }])?.flipped == 1
+        assert apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK, with_folder: false }])?.flipped == 1
         assert is_ask_after()
         assert undo(ROOT, "c2")?.flipped == 1
         assert is_ask_before()

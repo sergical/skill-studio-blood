@@ -50,7 +50,9 @@ pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     for e in f.entries {
         let .Some(skill) = e.skill else { continue }
         let inside = f.folder != f.home && f.skills[skill].folder.starts_with("${f.root}/")
-        if (f.places[e.place].project && inside) != project { continue }
+        // A copy in a folder above the repo, which only some agents read, is neither the repo's nor global.
+        if f.places[e.place].project && !inside { continue }
+        if f.places[e.place].project != project { continue }
         if facts.name_of(f.skills[skill]) != name && e.name != name { continue }
         let file = std.path.join(f.skills[skill].folder, "SKILL.md")
         if !out.contains(file) { out.push(file) }
@@ -67,22 +69,24 @@ fn bare(s: str) -> str {
     if t.len() >= 2 && t.starts_with("\"") && t.ends_with("\"") { t[1..t.len() - 1].clone() } else { t.clone() }
 }
 
+/// Where the comment of a line starts: its first `#` outside quotes. The line's length when it has none.
+fn comment_at(line: str) -> u64 {
+    let quoted = false
+    for i in 0..line.len() {
+        if line.byte(i) == '"' { quoted = !quoted }
+        if line.byte(i) == '#' && !quoted { return i }
+    }
+    line.len()
+}
+
 /// Reads the `[skills]` section: `pdf = "ask"`, `pdf = "off"`, or `pdf = { all = "ask", codex = "off" }`.
 /// A skill without a line is left as its author made it.
 pub fn read_wants(text: str) -> Wants {
     let out = Wants { ask: [], off: [], off_for: [] }
     let inside = false
     for line in text.split("\n") {
-        let t = line.trim()
+        let t = line[0..comment_at(line)].trim()
         if t.starts_with("[") { inside = t == "[skills]" }
-        // A `#` outside quotes starts a comment.
-        let end = t.len()
-        let quoted = false
-        for i in 0..t.len() {
-            if t.byte(i) == '"' { quoted = !quoted }
-            if t.byte(i) == '#' && !quoted && i > 0 && end == t.len() { end = i }
-        }
-        let t = t[0..end].trim()
         let eq = t.find("=") ?? t.len()
         if !inside || t.starts_with("#") || t.starts_with("[") || eq == t.len() { continue }
         let name = bare(t[0..eq])
@@ -143,12 +147,12 @@ pub fn write_wants(old: str, w: Wants) -> str {
     let inside = false
     let written: Vec<str> = []
     for line in lines {
-        let t = line.trim()
+        let t = line[0..comment_at(line)].trim()
         if t.starts_with("[") {
             inside = t == "[skills]"
             if inside { heading = out.len() }
         }
-        if inside && !t.starts_with("[") && !t.starts_with("#") && !t.is_empty() {
+        if inside && !t.starts_with("[") && !t.is_empty() {
             let had = read_wants("[skills]\n${line}")
             let name = if !had.ask.is_empty() { had.ask[0].clone() } else if !had.off.is_empty() { had.off[0].clone() } else if !had.off_for.is_empty() {
                 had.off_for[0][(had.off_for[0].find(":") ?? 0) + 1..had.off_for[0].len()].clone()
@@ -157,7 +161,8 @@ pub fn write_wants(old: str, w: Wants) -> str {
             if !name.is_empty() {
                 if now.is_empty() || written.contains(name) { continue }
                 written.push(name.clone())
-                out.push(if line_for(had, name) == now { line.clone() } else { now })
+                let comment = line[comment_at(line)..line.len()]
+                out.push(if line_for(had, name) == now { line.clone() } else if comment.is_empty() { now } else { "${now} ${comment}" })
                 last = out.len()
                 continue
             }
@@ -200,56 +205,146 @@ fn find_at(s: str, what: str, from: u64) -> u64 {
 
 fn blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
 
-/// `content` without `item`, one entry of a JSON object or of a list at or after `from`, and without the
-/// comma that went with it. `None` when it is not there.
-fn drop_item(content: str, item: str, from: u64) -> Option<str> {
-    let at = find_at(content, item, from)
-    if at == content.len() { return .None }
-    let end = at + item.len()
+fn skip_blank(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && blank(s.byte(i)) { i += 1 }
+    i
+}
+
+/// One past the quote that closes the string starting at `at`.
+fn string_end(s: str, at: u64) -> u64 {
+    let i = at + 1
+    while i < s.len() && s.byte(i) != '"' { i += if s.byte(i) == '\\' { 2 } else { 1 } }
+    std.num.min(i + 1, s.len())
+}
+
+/// One past the bracket that closes the one at `open`.
+fn close_of(s: str, open: u64) -> u64 {
+    let depth: u64 = 0
+    let i = open
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '"' {
+            i = string_end(s, i)
+            continue
+        }
+        if b == '{' || b == '[' { depth += 1 }
+        if b == '}' || b == ']' {
+            depth -= 1
+            if depth == 0 { return i + 1 }
+        }
+        i += 1
+    }
+    s.len()
+}
+
+/// Where a member of a JSON object is: its key, its value, and one past the value.
+struct Member { at: u64, value: u64, end: u64 }
+
+/// The member called `key` of the object whose inside is `from..to`. Members of objects nested in it are
+/// not looked at, so a key of the same name elsewhere in the file is left alone.
+fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
+    let i = from
+    while i < to {
+        let b = s.byte(i)
+        if b == '{' || b == '[' {
+            i = close_of(s, i)
+            continue
+        }
+        if b != '"' {
+            i += 1
+            continue
+        }
+        let end = string_end(s, i)
+        let colon = skip_blank(s, end)
+        if s[i + 1..end - 1] == key && colon < to && s.byte(colon) == ':' {
+            let value = skip_blank(s, colon + 1)
+            let first = s.byte(value)
+            let stop = value
+            if first == '{' || first == '[' {
+                stop = close_of(s, value)
+            } else if first == '"' {
+                stop = string_end(s, value)
+            } else {
+                while stop < to && s.byte(stop) != ',' && !blank(s.byte(stop)) { stop += 1 }
+            }
+            return .Some(Member { at: i, value, end: stop })
+        }
+        i = end
+    }
+    .None
+}
+
+/// `content` without `at..end`, one entry of an object or a list, and without the comma that went with it.
+fn cut(content: str, at: u64, end: u64) -> str {
     let before = at
     while before > 0 && blank(content.byte(before - 1)) { before -= 1 }
-    let after = end
-    while after < content.len() && blank(content.byte(after)) { after += 1 }
+    let after = skip_blank(content, end)
     if after < content.len() && content.byte(after) == ',' {
         let rest = after + 1
         while before == at && rest < content.len() && content.byte(rest) == ' ' { rest += 1 }
-        return .Some("${content[0..before]}${content[rest..content.len()]}")
+        return "${content[0..before]}${content[rest..content.len()]}"
     }
     if before > 0 && content.byte(before - 1) == ',' { before -= 1 }
-    .Some("${content[0..before]}${content[end..content.len()]}")
+    "${content[0..before]}${content[end..content.len()]}"
 }
 
-/// `content`, a JSON object, with `item` added inside the object or list at `keys`, such as
-/// `permission` then `skill`. Keys that are missing are made. `None` when `item` is already there, or
-/// when the text is not shaped as expected.
-fn json_add(content: str, keys: Vec<str>, item: str, list: bool) -> Option<str> {
-    if content.contains(item) { return .None }
-    let have: u64 = 0
-    let at = content.len()
-    for i in 0..keys.len() {
-        let found = find_at(content, "\"${keys[i]}\"", 0)
-        if found < content.len() {
-            have = i + 1
-            at = found + keys[i].len() + 2
+/// `content` with `text` as the first entry of the object or list whose inside is `from..to`.
+fn put(content: str, from: u64, to: u64, text: str, depth: u64) -> str {
+    let comma = if content[from..to].trim().is_empty() { "" } else { "," }
+    "${content[0..from]}\n${"  ".repeat(depth)}${text}${comma}${content[from..content.len()]}"
+}
+
+/// The inside of the object or list at `keys` in a JSON file, such as `permission` then `skill`: one past
+/// its opening bracket and its closing bracket, and how many of `keys` were found on the way.
+fn inside(content: str, keys: Vec<str>) -> Option<(u64, u64, u64)> {
+    let open = content.find("{") catch { _ => return .None }
+    let from = open + 1
+    let to = close_of(content, open) - 1
+    for k in 0..keys.len() {
+        let .Some(m) = member(content, keys[k], from, to) else { return .Some((from, to, k)) }
+        let first = content.byte(m.value)
+        if first != '{' && first != '[' { return .None }
+        from = m.value + 1
+        to = m.end - 1
+    }
+    .Some((from, to, keys.len()))
+}
+
+/// A JSON settings file with `key` set to `value` in the object at `keys`, or, for a list, with the item
+/// `key` in it. Objects on the way that are missing are made. `None` when it already says so, or when the
+/// file is not shaped as expected.
+fn json_set(content: str, keys: Vec<str>, key: str, value: str, list: bool) -> Option<str> {
+    let entry = if list { key.clone() } else { "\"${key}\": \"${value}\"" }
+    let empty: (u64, u64, u64) = (0, 0, 0)
+    let (from, to, found) = if content.trim().is_empty() { empty } else { inside(content, keys)? }
+    if found < keys.len() {
+        let i = keys.len()
+        while i > found {
+            i -= 1
+            entry = if list && i == keys.len() - 1 { "\"${keys[i]}\": [${entry}]" } else { "\"${keys[i]}\": { ${entry} }" }
         }
+        if content.trim().is_empty() { return .Some("{\n  ${entry}\n}\n") }
+        return .Some(put(content, from, to, entry, found + 1))
     }
-    let inner = item.clone()
-    let i = keys.len()
-    while i > have {
-        i -= 1
-        inner = if list && i == keys.len() - 1 { "\"${keys[i]}\": [${inner}]" } else { "\"${keys[i]}\": { ${inner} }" }
+    if list { return if find_at(content, key, from) < to { .None } else { .Some(put(content, from, to, entry, found + 1)) } }
+    let .Some(m) = member(content, key, from, to) else { return .Some(put(content, from, to, entry, found + 1)) }
+    if content[m.value..m.end] == "\"${value}\"" { return .None }
+    .Some("${content[0..m.value]}\"${value}\"${content[m.end..content.len()]}")
+}
+
+/// The file without `key` in the object at `keys`, when its value is one of `values`, or without the
+/// item `key` of the list there. `None` when it is not there.
+fn json_drop(content: str, keys: Vec<str>, key: str, values: Vec<str>, list: bool) -> Option<str> {
+    let (from, to, found) = inside(content, keys)?
+    if found < keys.len() { return .None }
+    if list {
+        let at = find_at(content, key, from)
+        return if at < to { .Some(cut(content, at, at + key.len())) } else { .None }
     }
-    if have > 0 {
-        let open = find_at(content, if list && have == keys.len() { "[" } else { "{" }, at)
-        if open == content.len() { return .None }
-        let after = content[open + 1..content.len()]
-        let closes = after.trim().starts_with("}") || after.trim().starts_with("]")
-        return .Some("${content[0..open + 1]}\n    ${inner}${if closes { "" } else { "," }}${after}")
-    }
-    if content.trim().is_empty() { return .Some("{\n  ${inner}\n}\n") }
-    let brace = content.rfind("}") catch { _ => return .None }
-    let head = content[0..brace].trim_end()
-    .Some("${head}${if head.ends_with("{") { "" } else { "," }}\n  ${inner}\n}\n")
+    let m = member(content, key, from, to)?
+    if !values.contains(content[m.value + 1..m.end - 1]) { return .None }
+    .Some(cut(content, m.at, m.end))
 }
 
 /// Codex: a `[[skills.config]]` row with the path of the `SKILL.md` and `enabled = false`.
@@ -289,7 +384,7 @@ fn grok_switch(content: str, name: str, off: bool) -> Option<str> {
     let list = if section < content.len() { find_at(content, "disabled", section) } else { content.len() }
     let is_off = list < content.len() && content[list..find_at(content, "\n", list)].contains(item)
     if off == is_off { return .None }
-    if !off { return drop_item(content, item, list) }
+    if !off { return .Some(cut(content, find_at(content, item, list), find_at(content, item, list) + item.len())) }
     if list < content.len() {
         let open = find_at(content, "[", list)
         if open == content.len() { return .None }
@@ -306,37 +401,61 @@ fn grok_switch(content: str, name: str, off: bool) -> Option<str> {
 pub fn switched(agent: str, content: str, name: str, file: str, off: bool) -> Option<str> {
     if agent == "Codex" { return codex_switch(content, file, off) }
     if agent == "Grok Build" { return grok_switch(content, name, off) }
-    let folder = std.text.strip_suffix(file, "/SKILL.md") ?? file.clone()
-    let keys: Vec<str> = if agent == "Claude Code" { ["skillOverrides"] } else if agent == "OpenCode" { ["permission", "skill"] } else { ["skills"] }
-    let item = if agent == "Claude Code" { "\"${name}\": \"off\"" } else if agent == "OpenCode" { "\"${name}\": \"deny\"" } else { "\"-${folder}\"" }
-    if agent != "Claude Code" && agent != "OpenCode" && agent != "pi" { return .None }
-    if off { json_add(content, keys, item, agent == "pi") } else { drop_item(content, item, 0) }
+    if agent == "Claude Code" {
+        // Taking it out also ends Claude Code's own "only when asked" for the skill.
+        return if off { json_set(content, ["skillOverrides"], name, "off", false) } else { json_drop(content, ["skillOverrides"], name, ["off", "user-invocable-only"], false) }
+    }
+    if agent == "OpenCode" {
+        return if off { json_set(content, ["permission", "skill"], name, "deny", false) } else { json_drop(content, ["permission", "skill"], name, ["deny"], false) }
+    }
+    if agent != "pi" { return .None }
+    let item = "\"-${std.text.strip_suffix(file, "/SKILL.md") ?? file.clone()}\""
+    if off { json_set(content, ["skills"], item, "", true) } else { json_drop(content, ["skills"], item, [], true) }
 }
 
 /// Codex's own file in a skill, `agents/openai.yaml`, with `policy.allow_implicit_invocation` set to false
-/// for "only when I ask", or back to true. `content` is empty when the file is not there yet.
+/// for "only when I ask", or back to true. `content` is empty when the file is not there yet. The key is
+/// changed where it stands, also inside `policy: { ... }` and before a comment.
 pub fn with_codex_ask(content: str, ask: bool) -> Option<str> {
     let key = "allow_implicit_invocation:"
+    let want = if ask { "false" } else { "true" }
     let lines = content.split("\n")
-    let at = lines.find_index { l => l.trim().starts_with(key) } ?? lines.len()
-    let policy = lines.find_index { l => l.trim_end() == "policy:" } ?? lines.len()
     let out: Vec<str> = []
-    if at < lines.len() {
-        let value = lines[at].trim()[key.len()..lines[at].trim().len()].trim()
-        if (value == "false") == ask { return .None }
-        for i in 0..lines.len() {
-            out.push(if i == at { "${lines[at][0..lines[at].find(key) ?? 0]}${key} ${if ask { "false" } else { "true" }}" } else { lines[i].clone() })
+    let found = false
+    let changed = false
+    for line in lines {
+        let hash = line.find("#") ?? line.len()
+        let at = line.find(key) ?? line.len()
+        if at >= hash || found {
+            out.push(line.clone())
+            continue
         }
-        return .Some(std.text.join(out, "\n"))
+        found = true
+        let from = at + key.len()
+        let to = from
+        while to < hash && line.byte(to) != ',' && line.byte(to) != '}' { to += 1 }
+        let value = line[from..to].clone()
+        if value.trim() == want {
+            out.push(line.clone())
+        } else {
+            changed = true
+            out.push("${line[0..from]} ${want}${line[from + value.trim_end().len()..line.len()]}")
+        }
     }
+    if found { return if changed { .Some(std.text.join(out, "\n")) } else { .None } }
     if !ask { return .None }
+    let policy = lines.find_index { l => l.starts_with("policy:") } ?? lines.len()
     if policy == lines.len() {
         let base = content.trim_end()
         return .Some("${if base.is_empty() { "" } else { "${base}\n" }}policy:\n  allow_implicit_invocation: false\n")
     }
-    for i in 0..lines.len() {
-        out.push(lines[i].clone())
-        if i == policy { out.push("  allow_implicit_invocation: false") }
+    let line = lines[policy]
+    let brace = line.find("{") ?? line.len()
+    if brace == line.len() {
+        out.insert(policy + 1, "  ${key} false") catch { _ => return .None }
+    } else {
+        let rest = line[brace + 1..line.len()]
+        out[policy] = "${line[0..brace + 1]}${key} false${if rest.trim().starts_with("}") { "" } else { ", " }}${rest}"
     }
     .Some(std.text.join(out, "\n"))
 }

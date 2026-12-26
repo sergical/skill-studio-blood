@@ -183,12 +183,14 @@ fn uses_line(a: Answer) -> str {
 }
 
 /// The skills that one agent offers on its own while another holds them back.
-fn disagree(a: Answer) -> str {
+fn disagree(a: Answer, w: plan.Wants) -> str {
     let names: Vec<str> = []
     let first = ""
     for r in a.view.rows {
         let .Some(entry) = r.entry else { continue }
-        if !(r.rule is .Some(.Offered)) || names.contains(r.name) { continue }
+        // A difference the wants file asks for, off for one agent, is not a disagreement.
+        let asked = w.off_for.any { item => item.ends_with(":${r.name}") }
+        if !(r.rule is .Some(.Offered)) || names.contains(r.name) || asked { continue }
         for o in a.view.rows {
             if o.entry is .None || a.facts.entries[o.entry ?? 0].skill != a.facts.entries[entry].skill { continue }
             let held = match o.rule {
@@ -242,7 +244,7 @@ fn summary(a: Answer, home: str) -> str needs { std.sys.Fs, disk.Read } {
     }
     if broken > 5 { needs.push("  and ${broken - 5} more broken. See them with --json.\n") }
     needs.push(unmet_line(home, a))
-    needs.push(disagree(a))
+    needs.push(disagree(a, load_wants(home)))
     for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
     for u in a.facts.unread { needs.push("  Could not read ${short(home, u.path)}: ${u.why}\n") }
     for c in a.view.duplicated {
@@ -410,11 +412,12 @@ fn with_name(items: Vec<str>, name: str) -> Vec<str> {
 fn stage(mut staged: Vec<change.Staged>, live: str, content: str) {
     for i in 0..staged.len() {
         if staged[i].live == live {
-            staged[i] = change.Staged { live: live.clone(), spare: staged[i].spare.clone(), content: content.clone() }
+            staged[i].content = content.clone()
             return
         }
     }
-    staged.push(change.Staged { live: live.clone(), spare: "${staged.len()}", content: content.clone() })
+    // Codex's file in a skill may need its `agents` folder made. Only that folder comes and goes with it.
+    staged.push(change.Staged { live: live.clone(), spare: "${staged.len()}", content: content.clone(), with_folder: live.ends_with("/agents/openai.yaml") })
 }
 
 fn current(staged: Vec<change.Staged>, live: str) -> Option<str> needs { std.sys.Fs } {
@@ -551,8 +554,10 @@ fn wanted(home: str, f: facts.Facts, who: Vec<agents.Agent>, w: plan.Wants, mut 
 fn unmet_line(home: str, a: Answer) -> str needs { std.sys.Fs, disk.Read } {
     let staged: Vec<change.Staged> = []
     let unmet = wanted(home, a.facts, a.agents, load_wants(home), mut staged)
-    if unmet.names.is_empty() { return "" }
-    "  Not what you wanted: ${some(unmet.names)}. ~/${WANTS} asks for more than the disk has. Run: skill-studio apply\n"
+    let out = ""
+    if !unmet.names.is_empty() { out.push("  Not what you wanted: ${some(unmet.names)}. ~/${WANTS} asks for more than the disk has. Run: skill-studio apply\n") }
+    if !unmet.missing.is_empty() { out.push("  Wanted in ~/${WANTS} but not on this Mac: ${some(unmet.missing)}\n") }
+    out
 }
 
 /// The lines of `new` that `old` does not have, and the other way round.
@@ -587,7 +592,10 @@ fn finish(home: str, root: str, asked: str, staged: Vec<change.Staged>, msg: str
 fn stage_wants(home: str, was: plan.Wants, next: plan.Wants, mut staged: Vec<change.Staged>) needs { std.sys.Fs, disk.Read } {
     if next == was { return }
     let file = wants_file(home)
-    stage(mut staged, file, plan.write_wants(read_text_opt(file) ?? "", next))
+    let old = read_text_opt(file) ?? ""
+    let text = plan.write_wants(old, next)
+    // The same wishes in another order are no change.
+    if text != old { stage(mut staged, file, text) }
 }
 
 struct Run { home: str, folder: str, root: str, preview: bool }
@@ -673,8 +681,11 @@ fn set_ask(r: Run, name: str, ask: bool) -> (u8, str)
         }
         let next = plan.Wants { ask: if ask { with_name(w.ask, name) } else { without(w.ask, name) }, off: without(w.off, name), off_for: rest }
         stage_wants(r.home, w, next, mut staged)
-        if !ask {
-            for agent in 0..who.len() { let _ = turn(r.home, f, who, agent, name, files, false, mut staged) }
+        // `auto` takes every agent's off setting out. `ask` after "off for every agent" takes those out too,
+        // and keeps an off that was asked for one agent.
+        for agent in 0..who.len() {
+            let kept = ask && (!w.off.contains(name) || w.off_for.contains("${who[agent].key}:${name}"))
+            if !kept { let _ = turn(r.home, f, who, agent, name, files, false, mut staged) }
         }
     }
     let state = if ask { "only when asked" } else { "on its own for every agent" }
@@ -700,11 +711,15 @@ fn apply_wants(r: Run) -> (u8, str)
     let who = agents.all()
     let f = facts.read(r.home, r.folder, who)
     let staged: Vec<change.Staged> = []
-    let unmet = wanted(r.home, f, who, load_wants(r.home), mut staged)
+    let w = load_wants(r.home)
+    let unmet = wanted(r.home, f, who, w, mut staged)
     let carried: u64 = 0
     for s in f.skills {
         let file = std.path.join(s.folder, "SKILL.md")
-        if !s.ask_only || s.sidecar_ask_only || !plan.targets(f, facts.name_of(s), false).contains(file) { continue }
+        let name = facts.name_of(s)
+        // A header key this program wrote to turn the skill off for Cursor is not the author's.
+        let ours = w.off.contains(name) || w.off_for.contains("cursor:${name}")
+        if ours || !s.ask_only || s.sidecar_ask_only || !plan.targets(f, name, false).contains(file) { continue }
         let before = staged.len()
         let _ = ask_in(f, who, file, true, mut staged)
         if staged.len() > before { carried += 1 }
@@ -732,7 +747,8 @@ fn history(home: str) -> str needs { disk.Read } {
 
 /// Runs one command that changes the disk. Changes that did not finish are taken back first.
 fn write(r: Run, args: Vec<str>) -> (u8, str) needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
-    let stuck = change.recover(r.root)?
+    // A preview writes nothing, so it also takes nothing back.
+    let stuck = if r.preview { [] } else { change.recover(r.root)? }
     if !stuck.is_empty() {
         let out = "An earlier change did not finish and these could not be put back:\n"
         for path in stuck { out.push("  ${path}\n") }
@@ -777,6 +793,7 @@ fn run(home: str, folder: str, given: Vec<str>) -> (u8, str)
         || (args.len() == 5 && args[0] == "set" && args[2] == "off" && args[3] == "--agent")
     if !changes { return (2, "${USAGE}\n") }
     let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview }
+    if preview { return write(r, args)? }
     std.sys.Fs.make_dir_all(r.root)?
     std.sys.Fs.with_lock(std.path.join(home, "${CHANGES}.lock"), .Exclusive) { write(r, args)? }?
 }

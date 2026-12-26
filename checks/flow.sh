@@ -198,6 +198,7 @@ grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || 
 grep -q '"pdf": "off"' "$home/.claude/settings.json" || fail "set pdf off should set Claude Code skillOverrides to off"
 run show pdf | grep -q '^Claude Code: off (skillOverrides in .claude/settings.json)' || fail "Claude Code should see pdf as off"
 run set pdf off | grep -q 'already off' || fail "turning off a skill that is already off should say so"
+[ "$(stat -f %Lp "$home/.claude/settings.json")" = 644 ] || fail "a new settings file should be readable as usual"
 # Claude Code's list in `work` gave pdf with a cut description. Turned off, it is still named as cut.
 run_in "$work" look | grep -q 'Did not fit for Claude Code: 1 descriptions were cut (pdf)' || fail "a skill whose description was cut should still be named after it was turned off"
 run_in "$work" show pdf | grep -q '^Claude Code: off (skillOverrides in .claude/settings.json); given with the first 8 characters of its description' || fail "show should give the new rule beside what the old list gave"
@@ -289,6 +290,14 @@ run show pdf | grep -q '^Grok Build: off' || fail "show should say Grok Build is
 run show pdf | grep -q '^Cursor: only when asked' || fail "show should say Cursor is only when asked"
 msg="$(run set pdf off)"
 echo "$msg" | grep -q "paths moved" && fail "set off must not say paths moved"
+# A settings file that only its owner may read stays so when the program writes it again.
+chmod 600 "$home/.codex/config.toml"
+# From off for every agent to only when asked: the off settings go, and Codex gets its key instead.
+run set pdf ask >/dev/null
+run show pdf | grep -q '^Codex: only when asked' || fail "set ask after set off should leave Codex with only when asked, not off"
+run show pdf | grep -q '^OpenCode: only when asked' || fail "set ask after set off should take OpenCode's off setting out"
+[ "$(stat -f %Lp "$home/.codex/config.toml")" = 600 ] || fail "a private settings file should stay private after the program writes it"
+run undo >/dev/null
 # set auto turns the skill back on for every agent: it takes each agent's off setting out again.
 run set pdf auto | grep -q 'pdf is back on its own for every agent' || fail "set auto should turn pdf back on for every agent"
 for file in .claude/settings.json .codex/config.toml .config/opencode/opencode.json .pi/agent/settings.json .grok/config.toml .agents/wants.toml; do

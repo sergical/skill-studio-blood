@@ -94,7 +94,7 @@ fn turn(root: str, id: str, from: str, to: str, side: Side) -> Settled
 
 /// Saves `c` under `root` as change `id`, then makes it. After it, there is nothing left to redo.
 pub fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    disk.Change.keep(std.path.join(root, "${id}.undone/change.json"), std.json.encode(c))?
+    disk.Change.keep(std.path.join(root, "${id}.undone/change.json"), std.json.encode(c), "")?
     let out = redo(root, id)?
     // A new change ends the chance to redo what was undone before it. Those changes are kept, set aside.
     for e in disk.Read.list(root) ?? [] {
@@ -169,11 +169,13 @@ pub fn recover(root: str) -> Vec<str> needs { disk.Read, disk.Change } fails { s
     stuck
 }
 
-/// One file edit staged inside the change folder and swapped atomically with `live`.
-pub struct Staged { live: str, spare: str, content: str }
+/// One file edit staged inside the change folder and swapped atomically with `live`. With `with_folder`, a
+/// file whose folder is not there yet is staged with that folder, so undo takes the folder away again.
+/// That is for a folder only this program writes into: undo says no once something else is in it.
+pub struct Staged { live: str, spare: str, content: str, with_folder: bool }
 
 /// Stages each new file inside `<id>.undone/`, builds Swap edits with exact hashes, and applies them.
-/// A file whose folder is not there yet is staged with its folder, so undo takes the folder away again.
+/// A new file gets the permission bits of the one it replaces.
 pub fn apply_staged(root: str, id: str, asked: str, files: Vec<Staged>) -> Settled
     needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let dir = std.path.join(root, "${id}.undone")
@@ -181,12 +183,12 @@ pub fn apply_staged(root: str, id: str, asked: str, files: Vec<Staged>) -> Settl
     for f in files {
         let folder = std.path.parent(f.live) ?? "/"
         let spare_full = std.path.join(dir, f.spare)
-        if disk.print(folder) is .Nothing {
-            disk.Change.keep(std.path.join(spare_full, std.path.file_name(f.live) ?? ""), f.content)?
+        if f.with_folder && disk.print(folder) is .Nothing {
+            disk.Change.keep(std.path.join(spare_full, std.path.file_name(f.live) ?? ""), f.content, "")?
             edits.push(.Swap { live: folder, spare: f.spare.clone(), was: .Nothing, other: disk.print(spare_full) })
             continue
         }
-        disk.Change.keep(spare_full, f.content)?
+        disk.Change.keep(spare_full, f.content, f.live)?
         edits.push(.Swap {
             live: f.live.clone(),
             spare: f.spare.clone(),

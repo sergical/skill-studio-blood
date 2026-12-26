@@ -196,7 +196,7 @@ fn skill_at(folder: str, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts
 }
 
 /// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, six folders deep
-/// at most. Hidden folders and `node_modules` are left out, and a link is not looked into.
+/// at most, which is where Codex 0.180.0 stops. Hidden folders and `node_modules` are left out, and a link is not looked into.
 fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts)
     needs { disk.Read } {
     let names = disk.Read.list(dir) catch {
@@ -214,7 +214,7 @@ fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: M
                 let skill = skill_at(path, mut seen, mut s, mut out)
                 if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path: path.clone(), kind: .Folder, skill, nested }) }
                 let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
-                if depth < 6 { read_dir(place, path, below, depth + 1, mut seen, mut s, mut out) }
+                if depth < 5 { read_dir(place, path, below, depth + 1, mut seen, mut s, mut out) }
             }
             .Symlink => {
                 let real = disk.Read.resolve(path) catch {
@@ -225,6 +225,9 @@ fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: M
                 }
                 let skill = skill_at(real, mut seen, mut s, mut out)
                 if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Link, skill, nested }) }
+                // A link to a folder that groups skills is looked into, as the agents do.
+                let groups = skill is .None && depth < 5 && (try { disk.Read.stat(real)?.kind is .Dir } catch { _ => false })
+                if groups { read_dir(place, real, if nested is .Everywhere { .Everywhere } else { .Grouped }, depth + 1, mut seen, mut s, mut out) }
             }
             .File => {},
             .Other => {},

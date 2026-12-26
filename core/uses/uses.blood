@@ -67,6 +67,8 @@ pub struct Roots {
     links: Vec<str>
     /// The names of the folders it reads in a project, such as `.agents/skills`.
     project: Vec<str>
+    /// It also reads some of those in the folders above the one it was started in.
+    up: bool
     /// The names of the folders only other agents read in a project. One of its own may be a link to one.
     shared: Vec<str>
     /// The folder that holds its plugins, or empty when it has none.
@@ -76,7 +78,7 @@ pub struct Roots {
 }
 
 pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
-    let out = Roots { home: home.clone(), global: [], links: [], project: a.project_reads.clone(), shared: [], plugins: "", code: "" }
+    let out = Roots { home: home.clone(), global: [], links: [], project: a.project_reads.clone(), up: !a.walks_up.is_empty(), shared: [], plugins: "", code: "" }
     if a.name == "Claude Code" { out.plugins = "${home}/.claude/plugins" }
     if a.name == "Codex" { out.plugins = "${home}/.codex/plugins" }
     let real: Vec<str> = []
@@ -159,9 +161,9 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         let at = folder.find("/${place}/") ?? folder.len()
         if at == folder.len() { continue }
         let above = folder[0..at].clone()
-        let here = !cwd.is_empty() && (above == cwd || cwd.starts_with("${above}/"))
-        let code = coded(above)
-        if !here && (r.code.is_empty() || (r.code != code && !r.code.starts_with("${code}-"))) { continue }
+        // Cursor writes no folder for a session: the name of its project's folder has to be this folder's.
+        let here = if cwd.is_empty() { r.code == coded(above) } else { above == cwd || (r.up && cwd.starts_with("${above}/")) }
+        if !here { continue }
         if i < r.project.len() { return .Some(name) }
         // Another agent's folder. It loads the skill from there if one of its own folders is a link to
         // that folder, or holds a link to the skill. A project that is gone cannot be checked: it counts.
@@ -483,6 +485,12 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
             out.unknown.push(Unknown { agent: "OpenCode", why: "sqlite3 could not read its database" })
             return
         }
+    }
+    // Read again with a new reader, the sessions still in the database are counted afresh. Only the uses
+    // of sessions that left it are kept as they were.
+    if old.reader != READER {
+        let there = disk.Database.query(db, "select coalesce(nullif(parent_id, ''), id) as session from session_v2") ?? ""
+        row.hits.retain { h => !there.contains("\"${h.session}\"") }
     }
     let rows = std.json.decode_value_bytes(answer, 8) ?? std.json.Value.Null
     if rows is .List { items } {
