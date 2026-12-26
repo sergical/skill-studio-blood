@@ -31,7 +31,10 @@ section is right.
   The evidence is in the next list.
 - **A read counts only where the reading agent can load the skill.** Its own global folders, the real folder behind
   a link in one of those, its own project folders in the session's folder or above, and its plugins. Another
-  agent's project folder counts only when one of its own folders is a link to it (the Skill Studio repo links
+  agent's project folder counts only when one of its own folders is a link to it. Below any of these, a skill
+  that lies deeper counts by the agent's own rule for nested skills: never for Claude Code, inside grouping folders
+  but not inside a skill for OpenCode and pi, anywhere for Codex. Another
+  agent's project folder still counts only when one of its own folders is a link to it (the Skill Studio repo links
   `.claude/skills` to `.agents/skills`). For Cursor, which writes no folder for a session, the project is told by
   the name of the folder its transcript is in, which has to match exactly.
 - **`look` says more of what needs you.** "Not what you wanted" names the skills for which the wants file asks more
@@ -87,7 +90,7 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 | Check | Result |
 |---|---|
 | `blood build`, `blood check` | Clean |
-| `blood test` on the five parts | 20 of 20: change 6, facts 4, plan 5, uses 3, view 2. New: the settings round trip (off, then on, for five agents), Codex's key, and the wants file's comments |
+| `blood test` on the five parts | 21 of 21: change 6, facts 4, plan 5, uses 4, view 2. The newest: a skill inside a linked skill is read only by an agent that looks inside skills (it counted for pi before). Before that, 20 of 20. New: the settings round trip (off, then on, for five agents), Codex's key, and the wants file's comments |
 | `bash checks/flow.sh` | 5 of 5 parts. New cases: Codex's key and its undo, `set auto` after `set off` for every agent, an off setting through a link, a cut skill that was turned off, OpenCode sessions that left its database before a reader change, a repo's skill seen from a folder below, a nested skill, a read by an agent that cannot load the skill, `--preview`, `history`, "Not what you wanted", comments in the wants file |
 | The real Codex | The table above |
 | Read-only commands on the real home | The table above |
@@ -121,9 +124,9 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 
 | What | Lines |
 |---|--:|
-| The eight parts under `core/` | 3,494: app 836, facts 735, uses 668, plan 478, view 290, change 200, disk 180, agents 107 |
+| The eight parts under `core/` | 3,517: app 836, facts 735, uses 691, plan 478, view 290, change 200, disk 180, agents 107 |
 | Their package files | 58 |
-| Tests | 519 |
+| Tests | 543 |
 | The flow check | 366 |
 
 ## The second half, built on 25 December, 22:30 Eastern
