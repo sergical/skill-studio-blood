@@ -1,11 +1,12 @@
 #!/bin/sh
 # Runs the built program through its main flows in a throwaway home folder: look, the agents' own lists, a
-# repo's skills, count uses by every agent, set ask and off, the wants file, undo and redo.
+# repo's skills also from a folder below, count uses by every agent, set ask, auto and off with every agent's
+# own setting, the wants file, a preview, the history, undo and redo.
 # Usage: checks/flow.sh [path to the built program]. Exits non-zero on the first thing that is wrong.
 set -eu
 bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/skill-studio}")"
 home="$(cd "$(mktemp -d)" && pwd -P)"
-trap 'rm -rf "$home"' EXIT
+[ -n "${KEEP:-}" ] || trap 'rm -rf "$home"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
 # Every command runs from a folder of the throwaway home, so the folder it is started in is never a real one.
 run() { ( cd "$home" && HOME="$home" "$bin" "$@" ); }
 run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" ); }
@@ -19,6 +20,10 @@ chmod +x "$home/.agents/skills/pdf/scripts/extract.sh"
 printf -- '---\nname: notes\ndescription: Keep notes.\ndisable-model-invocation: true\n---\n' > "$home/.agents/skills/notes/SKILL.md"
 printf -- '---\nname: pdf\ndescription: An older way to read PDF files.\n---\n' > "$home/.pi/agent/skills/pdf/SKILL.md"
 ln -s ../../.agents/skills/pdf "$home/.claude/skills/pdf"
+# lint lies one folder deeper, in a folder that groups skills. pionly is a skill only pi can load.
+mkdir -p "$home/.agents/skills/team/lint" "$home/.pi/agent/skills/pionly"
+printf -- '---\nname: lint\ndescription: Lint the code.\n---\n' > "$home/.agents/skills/team/lint/SKILL.md"
+printf -- '---\nname: pionly\ndescription: Only pi has this.\n---\n' > "$home/.pi/agent/skills/pionly/SKILL.md"
 
 # Histories of four agents, each in its own format.
 # Claude Code: in s1 the agent calls pdf, a helper agent of a workflow calls pdf again and also notes, and the
@@ -48,15 +53,19 @@ ran() { printf '{"timestamp":"%s","type":"event_msg","payload":{"type":"item_com
   ran "cat $home/.agents/skills/pdf/SKILL.md"; } > "$codex/rollout-2026-12-01T10-00-00-x1.jsonl"
 { printf '{"timestamp":"%s","type":"session_meta","payload":{"id":"x2","session_id":"x1","cwd":"%s","cli_version":"0.180.0"}}\n' "$now" "$work"
   ran "cat $home/.agents/skills/pdf/SKILL.md"; ran "sed -n 1,40p $home/.agents/skills/notes/SKILL.md"; } > "$codex/rollout-2026-12-01T10-05-00-x2.jsonl"
-# pi opens notes' file with its read tool. Cursor opens pdf's.
+# pi opens notes' file with its read tool. Cursor opens pdf's, the file of its project's skill deploy, and
+# the file of a skill that only pi can load, which is no use by Cursor.
 pilogs="$home/.pi/agent/sessions/--$(printf %s "${work#/}" | tr / -)--"
-mkdir -p "$pilogs" "$home/.cursor/projects/work/agent-transcripts/u1"
+cursorlogs="$home/.cursor/projects/$(printf %s "${work#/}" | sed -E 's/[^A-Za-z0-9]+/-/g')/agent-transcripts/u1"
+mkdir -p "$pilogs" "$cursorlogs"
 { printf '{"type":"session","id":"p1","cwd":"%s","timestamp":"%s"}\n' "$work" "$now"
   printf '{"type":"message","timestamp":"%s","message":{"role":"assistant","content":[{"type":"toolCall","name":"read","arguments":{"path":"%s"}}]}}\n' "$now" "$home/.agents/skills/notes/SKILL.md"; } > "$pilogs/2026-12-01_p1.jsonl"
-printf '{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"path":"%s"}}]}}\n' "$home/.agents/skills/pdf/SKILL.md" > "$home/.cursor/projects/work/agent-transcripts/u1/u1.jsonl"
+for file in "$home/.agents/skills/pdf/SKILL.md" "$work/.claude/skills/deploy/SKILL.md" "$home/.pi/agent/skills/pionly/SKILL.md"; do
+    printf '{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"path":"%s"}}]}}\n' "$file"
+done > "$cursorlogs/u1.jsonl"
 
 # The folder `work` is a repo with two skills of its own: deploy, and its own copy of pdf.
-mkdir -p "$work/.claude/skills/deploy" "$work/.agents/skills/pdf"
+mkdir -p "$work/.git" "$work/packages/web" "$work/.claude/skills/deploy" "$work/.agents/skills/pdf"
 printf -- '---\nname: deploy\ndescription: Deploy this repo to the test server.\n---\nRun make deploy.\n' > "$work/.claude/skills/deploy/SKILL.md"
 printf -- '---\nname: pdf\ndescription: This repo keeps its PDF files in docs.\n---\n' > "$work/.agents/skills/pdf/SKILL.md"
 # The repo also keeps a skill in its own shared folder, with a link from where Claude Code looks.
@@ -76,7 +85,7 @@ printf '{"type":"user","sessionId":"l2","cwd":"%s","timestamp":"%s","message":{"
 # A log last changes after the time of the list inside it.
 touch -t 209901020000 "$lists/l1.jsonl"; touch -t 209901030000 "$lists/l0.jsonl"; touch -t 209901040000 "$lists/l2.jsonl"
 # Codex gives names only, keeps both skills called pdf, and has a built-in skill of its own.
-printf '{"timestamp":"%s","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<skills_instructions>\\n### Skill roots\\n- `r0` = `%s`\\n- `r1` = `%s`\\n### Available skills\\n- pdf (file: r0/pdf/SKILL.md)\\n- pdf (file: r1/pdf/SKILL.md)\\n- notes (file: r0/notes/SKILL.md)\\n- fresh (file: r0/fresh/SKILL.md)\\n- imagegen (file: %s/.codex/skills/.system/imagegen/SKILL.md)\\n</skills_instructions>"}]}}\n' "$then" "$home/.agents/skills" "$work/.agents/skills" "$home" >> "$codex/rollout-2026-12-01T10-05-00-x2.jsonl"
+printf '{"timestamp":"%s","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<skills_instructions>\\n### Skill roots\\n- `r0` = `%s`\\n- `r1` = `%s`\\n### Available skills\\n- pdf (file: r0/pdf/SKILL.md)\\n- pdf (file: r1/pdf/SKILL.md)\\n- notes (file: r0/notes/SKILL.md)\\n- fresh (file: r0/fresh/SKILL.md)\\n- lint (file: r0/team/lint/SKILL.md)\\n- imagegen (file: %s/.codex/skills/.system/imagegen/SKILL.md)\\n</skills_instructions>"}]}}\n' "$then" "$home/.agents/skills" "$work/.agents/skills" "$home" >> "$codex/rollout-2026-12-01T10-05-00-x2.jsonl"
 # pi's newest session here was long ago, before the skill `fresh` was made.
 mkdir -p "$home/.agents/skills/fresh"
 printf -- '---\nname: fresh\ndescription: Made after pi last ran here.\n---\n' > "$home/.agents/skills/fresh/SKILL.md"
@@ -103,14 +112,16 @@ run | grep -q '^Uses are not counted yet' || fail "before the first count, look 
 uses="$(run uses)"
 echo "$uses" | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Cursor)$' || fail "pdf: typed in 1 session, called in 1, read in 3 (Claude Code's Read tool, Codex's cat with its helper, Cursor), 5 sessions"
 echo "$uses" | grep -q '^ *3 *0 *1 *2  notes (Claude Code, Codex, pi)$' || fail "notes: called by a helper agent, read by Codex's sed -n and by pi; ls, git diff, a source repo's copy and a continued session's copy are no uses"
+echo "$uses" | grep -q '^ *1 *0 *0 *1  deploy (Cursor)$' || fail "Cursor opening the file of its project's skill should count as a use"
+echo "$uses" | grep -q 'pionly (' && fail "Cursor opening a skill only pi can load is not a use of it"
 echo "$uses" | grep -q 'compact' && fail "/compact is the agent's own command, so it should not be listed"
 echo "$uses" | grep -q '^Unknown for Grok Build: it left no history' || fail "an agent with no history should be reported as unknown"
 echo "$uses" | grep -q '^Unknown for OpenCode: it left no history' || fail "OpenCode without a database should be reported as unknown"
 echo "$uses" | grep -q '^  fresh$' || fail "a skill no session used should be listed as never used"
-run | grep -q '^Uses, counted .* 2 skills were used .* pdf 5, notes 3\.' || fail "look should show the counts of the last run without reading the logs"
+run | grep -q '^Uses, counted .* 3 skills were used .* pdf 5, notes 3, deploy 1\.' || fail "look should show the counts of the last run without reading the logs"
 run show pdf | grep -q '^Used in 5 sessions on this Mac (typed in 1, called in 1, read as a file in 3) by Claude Code, Codex, Cursor' || fail "show should give a skill's uses by kind"
 # The index is a record: a log that is gone keeps its uses, and a second run reads nothing again.
-rm "$home/.cursor/projects/work/agent-transcripts/u1/u1.jsonl"
+rm "$cursorlogs/u1.jsonl"
 run uses | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Cursor)$' || fail "uses from a log that is gone should stay counted"
 ls "$home/.agents/skill-studio-blood/uses/"*.json >/dev/null || fail "uses should keep its index under ~/.agents/skill-studio-blood/uses"
 echo "ok: uses by four agents, read as a file, and the kept index all behave"
@@ -120,7 +131,7 @@ seen="$(run_in "$work" look)"
 echo "$seen" | grep -q 'Its list of 2099-01-01 00:00, version 2.1.358: 5 skills in 144 characters. 1 global (17), 2 this folder (73), 1 built in (7), 1 from plugins (47, of which vercel 47)' || fail "Claude Code's list should be split into global, this folder, built in and plugins, with sizes"
 echo "$seen" | grep -q 'Did not fit for Claude Code: 1 descriptions were cut (pdf), .* The list has 144 characters and needs at least 151. Add to ~/.claude/settings.json: "skillListingBudgetFraction": 0\.0' || fail "a full list should name what was cut and the setting line that makes room"
 echo "$seen" | grep -q 'Codex gave every skill by name only' || fail "Codex's names-only list should be said once, not as a full list"
-echo "$seen" | grep -q "Changed since pi's session: fresh" || fail "a skill made after pi's session should be reported as changed since"
+echo "$seen" | grep -q "Changed since pi's session: pdf, pionly, fresh, lint" || fail "a skill made after pi's session should be reported as changed since"
 echo "$seen" | grep -q 'Not known what OpenCode, Cursor, Grok Build gave the model' || fail "agents with no list should be said to be unknown"
 echo "$seen" | grep -q 'Rule and list disagree' && fail "no rule should disagree with these lists"
 [ "$(printf %s "$seen" | wc -c)" -lt 2048 ] || fail "look should answer in under 2 KB"
@@ -135,6 +146,14 @@ run_in "$work" look --json | python3 -c 'import json,sys; v=json.load(sys.stdin)
 run_in "$work" show pdf | grep -q "^OpenCode: on its own.*work/.agents/skills/pdf (this folder's)" || fail "OpenCode should put the repo's pdf first"
 run_in "$work" show deploy | grep -q "^Claude Code: on its own; given with its description, at ~/work/.claude/skills/deploy (this folder's)" || fail "a repo's skill should be marked as this folder's"
 run show deploy >/dev/null && fail "a repo's skill should not be seen from the home folder"
+# From a folder below the repo's root, the agents that look in the folders above still see the repo's skills.
+web="$work/packages/web"
+run_in "$web" show deploy | grep -q "^Claude Code: on its own.*work/.claude/skills/deploy (this folder's)" || fail "Claude Code reads .claude/skills in every folder up to the repo's root"
+run_in "$web" show deploy | grep -q '^Cursor' && fail "Cursor is not known to look in the folders above"
+[ "$(run_in "$web" show pdf | grep -c '^Codex: on its own')" = 2 ] || fail "Codex reads .agents/skills in every folder up to the repo's root"
+# A skill one folder deeper is seen by the agents that look inside grouping folders.
+run show lint | grep -q '^Codex: on its own' || fail "Codex finds a skill inside a folder that groups skills"
+run show lint | grep -q '^Cursor' && fail "Cursor is not known to find a skill one folder deeper"
 run_in "$work" set deploy ask | grep -q "only when asked in this folder's copy" || fail "set ask on a repo's skill should edit the repo's copy"
 grep -q 'disable-model-invocation: true' "$work/.claude/skills/deploy/SKILL.md" || fail "the repo's SKILL.md should hold the ask setting"
 [ ! -e "$home/.agents/wants.toml" ] || fail "a repo's skill must store no wish in ~/.agents/wants.toml"
@@ -159,9 +178,15 @@ insert into instruction_state values ('o1', '{\"core/skill-guidance\":\"h1\"}');
 insert into instruction_blob values ('h1', '[{\"id\":\"fresh\",\"name\":\"fresh\",\"description\":\"Made after pi last ran here.\"}]');"
 run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode calling a skill should be counted from its database"
 run_in "$work" look | grep -A1 '^  OpenCode:' | grep -q 'Its list of 2099-01-01 00:00, version 2.6.6: 1 skills in 38 characters' || fail "OpenCode's list should be read from its database"
+# OpenCode deletes old sessions from its database. A newer version of this program reads every log again
+# with its new reader: the uses of the sessions that are gone stay counted.
+sqlite3 "$db/opencode.db" "delete from session_message; delete from session_v2;"
+index="$(ls "$home/.agents/skill-studio-blood/uses/"*.json)"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["reader"]=1; json.dump(d,open(p,"w"))' "$index"
+run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "uses of OpenCode sessions that left its database should stay counted after a change to the reader"
 rm "$db/opencode.db"
 run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode's uses should stay counted after its database is gone"
-echo "ok: the agents' lists, plugin and built-in rows, and a repo's skills all behave"
+echo "ok: the agents' lists, plugin and built-in rows, a repo's skills also from a folder below, and nested skills all behave"
 
 run set pdf off | grep -q 'No folder or link moved' || fail "set pdf off should say that no folder or link moved"
 [ -d "$home/.agents/skills/pdf" ] || fail "set pdf off must not move the shared skill folder"
@@ -173,6 +198,9 @@ grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || 
 grep -q '"pdf": "off"' "$home/.claude/settings.json" || fail "set pdf off should set Claude Code skillOverrides to off"
 run show pdf | grep -q '^Claude Code: off (skillOverrides in .claude/settings.json)' || fail "Claude Code should see pdf as off"
 run set pdf off | grep -q 'already off' || fail "turning off a skill that is already off should say so"
+# Claude Code's list in `work` gave pdf with a cut description. Turned off, it is still named as cut.
+run_in "$work" look | grep -q 'Did not fit for Claude Code: 1 descriptions were cut (pdf)' || fail "a skill whose description was cut should still be named after it was turned off"
+run_in "$work" show pdf | grep -q '^Claude Code: off (skillOverrides in .claude/settings.json); given with the first 8 characters of its description' || fail "show should give the new rule beside what the old list gave"
 
 run undo >/dev/null || fail "undo should work"
 [ "$(snapshot)" = "$before" ] || fail "undo should put back every file, link, mode and time"
@@ -186,11 +214,16 @@ run set nothing-by-this-name off >/dev/null && fail "an unknown skill should say
 echo "ok: turn off, undo and redo all behave"
 
 # Off-by-setting: set pdf ask (edits SKILL.md without moving folders), undo, redo, overwrite + apply, set auto
+run set pdf ask --preview | grep -q '^set pdf ask would change 4 files. Nothing was changed.' || fail "--preview should name the four files set ask would change: two copies, Codex's file and the wants file"
+[ "$(snapshot)" = "$before" ] || fail "--preview must change nothing"
 run set pdf ask | grep -q 'only when asked' || fail "set pdf ask should succeed"
+grep -q '^  allow_implicit_invocation: false$' "$home/.agents/skills/pdf/agents/openai.yaml" || fail "set ask should write Codex's key into agents/openai.yaml"
+run show pdf | grep -q '^Codex: only when asked (allow_implicit_invocation in its agents/openai.yaml)' || fail "Codex should see pdf as only when asked"
 [ -d "$home/.agents/skills/pdf" ] || fail "set pdf ask must not move the skill folder"
 [ -L "$home/.claude/skills/pdf" ] || fail "set pdf ask must not move the link"
 run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "Claude Code should see pdf as only when asked"
 run undo | grep -q '^Took back' || fail "undo of set pdf ask should work"
+[ "$(snapshot)" = "$before" ] || fail "undo of set ask should take Codex's new file and its folder away again"
 run show pdf | grep -q '^Claude Code: on its own' || fail "undo should restore pdf to on its own"
 run redo | grep -q '^Made again' || fail "redo of set pdf ask should work"
 run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "redo should put disable-model-invocation back"
@@ -203,12 +236,22 @@ description: Read PDF files.
 Use pdftotext.
 ' > "$home/.agents/skills/pdf/SKILL.md"
 run show pdf | grep -q '^Claude Code: on its own' || fail "overwritten SKILL.md should revert to on its own"
-run apply | grep -q '^Applied ~/.agents/wants.toml' || fail "apply should put the wish back after an install"
+run | grep -q 'Not what you wanted: pdf\. .* Run: skill-studio apply' || fail "look should say that the disk no longer has what the wants file asks"
+# The person writes comments into the wants file. They stay when the program writes it.
+printf '# my wishes\n[skills]\npdf = "ask" # quiet\n' > "$home/.agents/wants.toml"
+run apply | grep -q '^Applied ~/.agents/wants.toml. Told Codex about 1 skills whose author made them only when asked' || fail "apply should put the wish back after an install, and carry the author's ask of notes to Codex"
+run | grep -q 'Not what you wanted' && fail "after apply the disk has what the wants file asks"
+run show notes | grep -q '^Codex: only when asked (allow_implicit_invocation' || fail "apply should tell Codex that notes is only when asked"
+run set fresh ask >/dev/null; run set fresh auto >/dev/null
+[ "$(cat "$home/.agents/wants.toml")" = "$(printf '# my wishes\n[skills]\npdf = "ask" # quiet')" ] || fail "the person's comments in the wants file should stay when the program writes it"
 run apply | grep -q '^Everything already matches' || fail "a second apply should find nothing to do"
 run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "apply should restore disable-model-invocation"
 run set pdf auto | grep -q 'back on its own' || fail "set pdf auto should clear disable-model-invocation"
 run show pdf | grep -q '^Claude Code: on its own' || fail "set pdf auto should restore on its own"
 grep -q 'pdf' "$home/.agents/wants.toml" && fail "set auto should take the wish out of ~/.agents/wants.toml"
+[ ! -e "$home/.agents/skills/pdf/agents/openai.yaml" ] || grep -q 'allow_implicit_invocation: true' "$home/.agents/skills/pdf/agents/openai.yaml" || fail "set auto should set Codex's key back"
+run show pdf | grep -q '^Codex: on its own' || fail "set auto should give pdf back to Codex"
+run history | grep -q '^[0-9T-]*  set pdf auto  (in effect)$' || fail "history should list each change with whether it is in effect"
 
 # Three changes, then undo, undo, redo, redo: the last one undone is made again first, and all three end in effect.
 run set pdf ask >/dev/null; run set fresh ask >/dev/null; run set fresh off --agent codex >/dev/null
@@ -221,9 +264,10 @@ run redo | grep -q '^Made again: set fresh off --agent codex (change ' || fail "
 run redo >/dev/null && fail "with nothing undone, redo should say no"
 ls "$home/.agents/skill-studio-blood/changes" | grep -Evq '^[0-9]{8}T[0-9]{6}-[0-9]{3}(\.undone|\.dropped)?$' && fail "every change should be named by time with three digits of milliseconds"
 run undo >/dev/null; run undo >/dev/null; run undo >/dev/null
-echo "ok: set ask, the wants file, apply after an install, set auto, and undo and redo in order all behave"
+echo "ok: set ask with Codex's key, a preview, the wants file and its comments, apply after an install, set auto, history, and undo and redo in order all behave"
 
 # Each agent's own off setting. set off must not move a skill folder.
+before2="$(snapshot)"
 run set pdf off | grep -q 'No folder or link moved' || fail "set pdf off should say that no folder or link moved"
 [ -d "$home/.agents/skills/pdf" ] || fail "set pdf off moved the shared skill folder"
 [ -L "$home/.claude/skills/pdf" ] || fail "set pdf off moved the Claude Code link"
@@ -245,10 +289,31 @@ run show pdf | grep -q '^Grok Build: off' || fail "show should say Grok Build is
 run show pdf | grep -q '^Cursor: only when asked' || fail "show should say Cursor is only when asked"
 msg="$(run set pdf off)"
 echo "$msg" | grep -q "paths moved" && fail "set off must not say paths moved"
-run set pdf auto | grep -q 'Nothing was changed' || fail "set auto cannot take the other agents' off settings out yet, so it should say so and change nothing"
-
+# set auto turns the skill back on for every agent: it takes each agent's off setting out again.
+run set pdf auto | grep -q 'pdf is back on its own for every agent' || fail "set auto should turn pdf back on for every agent"
+for file in .claude/settings.json .codex/config.toml .config/opencode/opencode.json .pi/agent/settings.json .grok/config.toml .agents/wants.toml; do
+    grep -q 'pdf' "$home/$file" && fail "set auto should take pdf out of ~/$file"
+done
+for agent in 'Claude Code' Codex OpenCode Cursor 'Grok Build'; do
+    run show pdf | grep -q "^$agent: on its own" || fail "after set auto, $agent should offer pdf on its own"
+done
+run show pdf | grep -q '^pi: on its own.*\.pi/agent/skills/pdf' || fail "after set auto, pi should offer its own pdf"
+run undo | grep -q '^Took back: set pdf auto' || fail "undo of set auto should work"
+run show pdf | grep -q '^Codex: off' || fail "undo of set auto should turn pdf off again for Codex"
 run undo >/dev/null || fail "undo of set pdf off should work"
-run set pdf off --agent codex | grep -q 'off for codex' || fail "set pdf off --agent codex should succeed"
+[ "$(snapshot)" = "$before2" ] || fail "undo of set auto and of set off should put everything back"
+# An off setting the person wrote names pdf through Claude Code's link. It counts, set off adds no second
+# one, and set auto takes it out.
+printf '[[skills.config]]\npath = "%s/.claude/skills/pdf/SKILL.md"\nenabled = false\n' "$home" > "$home/.codex/config.toml"
+run show pdf | grep -q '^Codex: off' || fail "an off setting that names the skill through a link should count"
+run set pdf off --agent codex >/dev/null
+[ "$(grep -c 'skills.config' "$home/.codex/config.toml")" = 1 ] || fail "set off should not add a second setting beside one that names the skill through a link"
+grep -q '^pdf = { codex = "off" }$' "$home/.agents/wants.toml" || fail "set off for one agent should store the wish for that agent"
+run set pdf auto >/dev/null
+grep -q 'pdf' "$home/.codex/config.toml" "$home/.agents/wants.toml" && fail "set auto should take out an off setting that names the skill through a link, and the wish for one agent"
+run show pdf | grep -q '^Codex: on its own' || fail "after set auto, Codex should offer pdf"
+run undo >/dev/null; run undo >/dev/null; rm "$home/.codex/config.toml"
+run set pdf off --agent codex | grep -q 'off for Codex' || fail "set pdf off --agent codex should succeed"
 grep -q 'enabled = false' "$home/.codex/config.toml" || fail "--agent codex should write Codex skills.config"
 [ ! -e "$home/.config/opencode/opencode.json" ] || ! grep -q '"pdf": "deny"' "$home/.config/opencode/opencode.json" || fail "--agent codex should not write OpenCode"
 [ -d "$home/.agents/skills/pdf" ] || fail "--agent codex moved the skill folder"
@@ -289,4 +354,4 @@ mkdir -p "$home/.agents/skills/notes"
 printf -- '---\nname: notes\ndescription: Keep notes.\n---\n' > "$home/.agents/skills/notes/SKILL.md"
 run away "$home/.agents/skills/notes" >/dev/null && fail "away must not turn off the only copy of a skill"
 [ -d "$home/.agents/skills/notes" ] || fail "refused away must leave the only copy"
-echo "ok: each agent's off setting, --agent, and away all behave"
+echo "ok: each agent's off setting, set auto taking them out, a setting through a link, --agent, and away all behave"

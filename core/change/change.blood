@@ -173,12 +173,19 @@ pub fn recover(root: str) -> Vec<str> needs { disk.Read, disk.Change } fails { s
 pub struct Staged { live: str, spare: str, content: str }
 
 /// Stages each new file inside `<id>.undone/`, builds Swap edits with exact hashes, and applies them.
+/// A file whose folder is not there yet is staged with its folder, so undo takes the folder away again.
 pub fn apply_staged(root: str, id: str, asked: str, files: Vec<Staged>) -> Settled
     needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let dir = std.path.join(root, "${id}.undone")
     let edits: Vec<Edit> = []
     for f in files {
+        let folder = std.path.parent(f.live) ?? "/"
         let spare_full = std.path.join(dir, f.spare)
+        if disk.print(folder) is .Nothing {
+            disk.Change.keep(std.path.join(spare_full, std.path.file_name(f.live) ?? ""), f.content)?
+            edits.push(.Swap { live: folder, spare: f.spare.clone(), was: .Nothing, other: disk.print(spare_full) })
+            continue
+        }
         disk.Change.keep(spare_full, f.content)?
         edits.push(.Swap {
             live: f.live.clone(),

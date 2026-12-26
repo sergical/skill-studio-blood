@@ -49,7 +49,7 @@ pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     let out: Vec<str> = []
     for e in f.entries {
         let .Some(skill) = e.skill else { continue }
-        let inside = f.folder != f.home && f.skills[skill].folder.starts_with("${f.folder}/")
+        let inside = f.folder != f.home && f.skills[skill].folder.starts_with("${f.root}/")
         if (f.places[e.place].project && inside) != project { continue }
         if facts.name_of(f.skills[skill]) != name && e.name != name { continue }
         let file = std.path.join(f.skills[skill].folder, "SKILL.md")
@@ -102,15 +102,28 @@ pub fn read_wants(text: str) -> Wants {
     out
 }
 
-/// The wants file with its `[skills]` section written again from `w`. Every other line of `old` is kept.
-pub fn write_wants(old: str, w: Wants) -> str {
-    let kept: Vec<str> = []
-    let inside = false
-    for line in old.split("\n") {
-        if line.trim().starts_with("[") { inside = line.trim() == "[skills]" }
-        if !inside { kept.push(line.clone()) }
+/// The line that says what `w` wants for `name`, or empty when it wants nothing.
+fn line_for(w: Wants, name: str) -> str {
+    let plain = true
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let word = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+        if !word { plain = false }
     }
-    while !kept.is_empty() && kept[kept.len() - 1].trim().is_empty() { let _ = kept.pop() ?? "" }
+    let key = if plain { name.clone() } else { "\"${name}\"" }
+    let all = if w.off.contains(name) { "off" } else if w.ask.contains(name) { "ask" } else { "" }
+    let some: Vec<str> = []
+    if !all.is_empty() { some.push("all = \"${all}\"") }
+    for item in w.off_for {
+        if item.ends_with(":${name}") { some.push("${item[0..item.len() - name.len() - 1]} = \"off\"") }
+    }
+    if some.is_empty() { return "" }
+    if some.len() == 1 && !all.is_empty() { "${key} = \"${all}\"" } else { "${key} = { ${std.text.join(some, ", ")} }" }
+}
+
+/// The wants file with its `[skills]` section brought up to `w`. A line whose wish did not change is kept
+/// as the person wrote it, with its comment. So is every comment and every other line of `old`.
+pub fn write_wants(old: str, w: Wants) -> str {
     let names: Vec<str> = []
     for name in w.ask {
         if !names.contains(name) { names.push(name.clone()) }
@@ -122,25 +135,208 @@ pub fn write_wants(old: str, w: Wants) -> str {
         let name = item[(item.find(":") ?? 0) + 1..item.len()].clone()
         if !names.contains(name) { names.push(name) }
     }
-    let out = std.text.join(kept, "\n")
-    if names.is_empty() { return if out.is_empty() { "" } else { "${out}\n" } }
-    if !out.is_empty() { out.push("\n\n") }
-    out.push("[skills]\n")
-    for name in names {
-        let plain = true
-        for i in 0..name.len() {
-            let b = name.byte(i)
-            let word = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
-            if !word { plain = false }
+    let lines = if old.is_empty() { [] } else { (std.text.strip_suffix(old, "\n") ?? old.clone()).split("\n") }
+    let out: Vec<str> = []
+    // Where the `[skills]` heading is in `out`, where its last line is, and whether it holds anything.
+    let heading = lines.len() + 1
+    let last = 0
+    let inside = false
+    let written: Vec<str> = []
+    for line in lines {
+        let t = line.trim()
+        if t.starts_with("[") {
+            inside = t == "[skills]"
+            if inside { heading = out.len() }
         }
-        let key = if plain { name.clone() } else { "\"${name}\"" }
-        let all = if w.off.contains(name) { "off" } else if w.ask.contains(name) { "ask" } else { "" }
-        let some: Vec<str> = []
-        if !all.is_empty() { some.push("all = \"${all}\"") }
-        for item in w.off_for {
-            if item.ends_with(":${name}") { some.push("${item[0..item.len() - name.len() - 1]} = \"off\"") }
+        if inside && !t.starts_with("[") && !t.starts_with("#") && !t.is_empty() {
+            let had = read_wants("[skills]\n${line}")
+            let name = if !had.ask.is_empty() { had.ask[0].clone() } else if !had.off.is_empty() { had.off[0].clone() } else if !had.off_for.is_empty() {
+                had.off_for[0][(had.off_for[0].find(":") ?? 0) + 1..had.off_for[0].len()].clone()
+            } else { "" }
+            let now = line_for(w, name)
+            if !name.is_empty() {
+                if now.is_empty() || written.contains(name) { continue }
+                written.push(name.clone())
+                out.push(if line_for(had, name) == now { line.clone() } else { now })
+                last = out.len()
+                continue
+            }
         }
-        out.push(if some.len() == 1 && !all.is_empty() { "${key} = \"${all}\"\n" } else { "${key} = { ${std.text.join(some, ", ")} }\n" })
+        out.push(line.clone())
+        if inside && !t.is_empty() { last = out.len() }
     }
-    out
+    let fresh: Vec<str> = []
+    for name in names {
+        if !written.contains(name) { fresh.push(line_for(w, name)) }
+    }
+    if heading > lines.len() {
+        if fresh.is_empty() { return old.clone() }
+        while !out.is_empty() && out[out.len() - 1].trim().is_empty() { let _ = out.pop() ?? "" }
+        if !out.is_empty() { out.push("") }
+        out.push("[skills]")
+        out.append_move(fresh)
+        return "${std.text.join(out, "\n")}\n"
+    }
+    let all: Vec<str> = out.slice(0, last)
+    all.append_move(fresh)
+    // A `[skills]` heading with nothing under it goes, with the empty line before it.
+    if all.len() == heading + 1 {
+        let _ = all.pop() ?? ""
+        while !all.is_empty() && all[all.len() - 1].trim().is_empty() { let _ = all.pop() ?? "" }
+        let rest = out.slice(last, out.len())
+        while !rest.is_empty() && rest[0].trim().is_empty() { rest = rest.slice(1, rest.len()) }
+        if !all.is_empty() && !rest.is_empty() { all.push("") }
+        all.append_move(rest)
+    } else {
+        all.append_move(out.slice(last, out.len()))
+    }
+    if all.is_empty() { "" } else { "${std.text.join(all, "\n")}\n" }
+}
+
+fn find_at(s: str, what: str, from: u64) -> u64 {
+    let rest = s[from..s.len()]
+    (rest.find(what) ?? rest.len()) + from
+}
+
+fn blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+/// `content` without `item`, one entry of a JSON object or of a list at or after `from`, and without the
+/// comma that went with it. `None` when it is not there.
+fn drop_item(content: str, item: str, from: u64) -> Option<str> {
+    let at = find_at(content, item, from)
+    if at == content.len() { return .None }
+    let end = at + item.len()
+    let before = at
+    while before > 0 && blank(content.byte(before - 1)) { before -= 1 }
+    let after = end
+    while after < content.len() && blank(content.byte(after)) { after += 1 }
+    if after < content.len() && content.byte(after) == ',' {
+        let rest = after + 1
+        while before == at && rest < content.len() && content.byte(rest) == ' ' { rest += 1 }
+        return .Some("${content[0..before]}${content[rest..content.len()]}")
+    }
+    if before > 0 && content.byte(before - 1) == ',' { before -= 1 }
+    .Some("${content[0..before]}${content[end..content.len()]}")
+}
+
+/// `content`, a JSON object, with `item` added inside the object or list at `keys`, such as
+/// `permission` then `skill`. Keys that are missing are made. `None` when `item` is already there, or
+/// when the text is not shaped as expected.
+fn json_add(content: str, keys: Vec<str>, item: str, list: bool) -> Option<str> {
+    if content.contains(item) { return .None }
+    let have: u64 = 0
+    let at = content.len()
+    for i in 0..keys.len() {
+        let found = find_at(content, "\"${keys[i]}\"", 0)
+        if found < content.len() {
+            have = i + 1
+            at = found + keys[i].len() + 2
+        }
+    }
+    let inner = item.clone()
+    let i = keys.len()
+    while i > have {
+        i -= 1
+        inner = if list && i == keys.len() - 1 { "\"${keys[i]}\": [${inner}]" } else { "\"${keys[i]}\": { ${inner} }" }
+    }
+    if have > 0 {
+        let open = find_at(content, if list && have == keys.len() { "[" } else { "{" }, at)
+        if open == content.len() { return .None }
+        let after = content[open + 1..content.len()]
+        let closes = after.trim().starts_with("}") || after.trim().starts_with("]")
+        return .Some("${content[0..open + 1]}\n    ${inner}${if closes { "" } else { "," }}${after}")
+    }
+    if content.trim().is_empty() { return .Some("{\n  ${inner}\n}\n") }
+    let brace = content.rfind("}") catch { _ => return .None }
+    let head = content[0..brace].trim_end()
+    .Some("${head}${if head.ends_with("{") { "" } else { "," }}\n  ${inner}\n}\n")
+}
+
+/// Codex: a `[[skills.config]]` row with the path of the `SKILL.md` and `enabled = false`.
+fn codex_switch(content: str, file: str, off: bool) -> Option<str> {
+    let lines = content.split("\n")
+    let path = "path = \"${file}\""
+    let start = lines.len()
+    let end = lines.len()
+    let i: u64 = 0
+    while i < lines.len() {
+        let j = i + 1
+        if lines[i].trim() == "[[skills.config]]" {
+            while j < lines.len() && !lines[j].trim().starts_with("[") { j += 1 }
+            let mine = lines.slice(i, j).any { l => l.trim() == path }
+            if mine {
+                start = i
+                end = j
+            }
+        }
+        i = j
+    }
+    let is_off = start < lines.len() && lines.slice(start, end).any { l => l.trim() == "enabled = false" }
+    if off == is_off { return .None }
+    let kept = lines.slice(0, start)
+    while !kept.is_empty() && kept[kept.len() - 1].trim().is_empty() { let _ = kept.pop() ?? "" }
+    let base = std.text.join(kept, "\n")
+    let rest = std.text.join(lines.slice(end, lines.len()), "\n")
+    let block = if off { "[[skills.config]]\n${path}\nenabled = false\n" } else { "" }
+    let gap = if base.is_empty() { "" } else if block.is_empty() && rest.is_empty() { "\n" } else { "\n\n" }
+    .Some("${base}${gap}${block}${if !block.is_empty() && !rest.is_empty() { "\n" } else { "" }}${rest}")
+}
+
+/// Grok Build: the name in `disabled = [...]` under `[skills]`.
+fn grok_switch(content: str, name: str, off: bool) -> Option<str> {
+    let item = "\"${name}\""
+    let section = find_at(content, "[skills]", 0)
+    let list = if section < content.len() { find_at(content, "disabled", section) } else { content.len() }
+    let is_off = list < content.len() && content[list..find_at(content, "\n", list)].contains(item)
+    if off == is_off { return .None }
+    if !off { return drop_item(content, item, list) }
+    if list < content.len() {
+        let open = find_at(content, "[", list)
+        if open == content.len() { return .None }
+        let after = content[open + 1..content.len()]
+        return .Some("${content[0..open + 1]}${item}${if after.trim().starts_with("]") { "" } else { ", " }}${after}")
+    }
+    if section < content.len() { return .Some("${content[0..section + 8]}\ndisabled = [${item}]${content[section + 8..content.len()]}") }
+    let base = content.trim_end()
+    .Some("${if base.is_empty() { "" } else { "${base}\n\n" }}[skills]\ndisabled = [${item}]\n")
+}
+
+/// The settings file of `agent` with skill `name` turned off, or with that taken out again. `file` is the
+/// skill's `SKILL.md`, for the agents that name a skill by its path. `None` when there is nothing to change.
+pub fn switched(agent: str, content: str, name: str, file: str, off: bool) -> Option<str> {
+    if agent == "Codex" { return codex_switch(content, file, off) }
+    if agent == "Grok Build" { return grok_switch(content, name, off) }
+    let folder = std.text.strip_suffix(file, "/SKILL.md") ?? file.clone()
+    let keys: Vec<str> = if agent == "Claude Code" { ["skillOverrides"] } else if agent == "OpenCode" { ["permission", "skill"] } else { ["skills"] }
+    let item = if agent == "Claude Code" { "\"${name}\": \"off\"" } else if agent == "OpenCode" { "\"${name}\": \"deny\"" } else { "\"-${folder}\"" }
+    if agent != "Claude Code" && agent != "OpenCode" && agent != "pi" { return .None }
+    if off { json_add(content, keys, item, agent == "pi") } else { drop_item(content, item, 0) }
+}
+
+/// Codex's own file in a skill, `agents/openai.yaml`, with `policy.allow_implicit_invocation` set to false
+/// for "only when I ask", or back to true. `content` is empty when the file is not there yet.
+pub fn with_codex_ask(content: str, ask: bool) -> Option<str> {
+    let key = "allow_implicit_invocation:"
+    let lines = content.split("\n")
+    let at = lines.find_index { l => l.trim().starts_with(key) } ?? lines.len()
+    let policy = lines.find_index { l => l.trim_end() == "policy:" } ?? lines.len()
+    let out: Vec<str> = []
+    if at < lines.len() {
+        let value = lines[at].trim()[key.len()..lines[at].trim().len()].trim()
+        if (value == "false") == ask { return .None }
+        for i in 0..lines.len() {
+            out.push(if i == at { "${lines[at][0..lines[at].find(key) ?? 0]}${key} ${if ask { "false" } else { "true" }}" } else { lines[i].clone() })
+        }
+        return .Some(std.text.join(out, "\n"))
+    }
+    if !ask { return .None }
+    if policy == lines.len() {
+        let base = content.trim_end()
+        return .Some("${if base.is_empty() { "" } else { "${base}\n" }}policy:\n  allow_implicit_invocation: false\n")
+    }
+    for i in 0..lines.len() {
+        out.push(lines[i].clone())
+        if i == policy { out.push("  allow_implicit_invocation: false") }
+    }
+    .Some(std.text.join(out, "\n"))
 }

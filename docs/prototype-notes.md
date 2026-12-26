@@ -2,11 +2,119 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time, and then, in the first section, what was added by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The first two sections say what was added by 23:10 and by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The third part, built on 25 December, 23:10 Eastern
+
+This section says what was added after the second half below, on the same branch. Where they disagree, this
+section is right.
+
+**What is new**
+
+- **`set NAME ask` also tells Codex.** Codex does not read the header key. For each copy of the skill that Codex
+  reads, the program writes `policy.allow_implicit_invocation: false` into the skill's `agents/openai.yaml`, keeping
+  what the file already holds. A file, or an `agents` folder, that was not there is made inside the change's folder
+  and swapped in, so `undo` takes it away again. `apply` does the same for an "ask" wish, and also for a skill whose
+  author made it only-when-asked (it says how many). Checked with Codex 0.180.0 itself, see below.
+- **`set NAME auto` turns a skill back on for every agent.** It takes out the header key, sets Codex's key to true,
+  takes the skill out of Claude Code's `skillOverrides`, Codex's `[[skills.config]]`, OpenCode's
+  `permission.skill`, pi's `skills` list and Grok Build's `[skills].disabled`, and drops the wish from the wants
+  file, also a wish for one agent. An off setting that names the skill through a link is found too. It is one
+  change, so `undo` puts all of it back.
+- **Folders above the current one.** From `repo/packages/web`, a skill in `repo/.claude/skills` is seen, for the
+  agents that look there. The table of agents holds, per agent, which project folders it also looks for in the
+  folders above, whether it stops at the repo's root, and whether it finds skills that lie deeper than one folder.
+  The evidence is in the next list.
+- **A read counts only where the reading agent can load the skill.** Its own global folders, the real folder behind
+  a link in one of those, its own project folders in the session's folder or above, and its plugins. Another
+  agent's project folder counts only when one of its own folders is a link to it (the Skill Studio repo links
+  `.claude/skills` to `.agents/skills`). For Cursor, which writes no folder for a session, the project is told by
+  the name of the folder its transcript is in.
+- **`look` says more of what needs you.** "Not what you wanted" names the skills for which the wants file asks more
+  than the disk has, with the command that fixes it. "Agents disagree" names a skill one agent offers on its own
+  while another holds it back. The answer stays under 2 KB: lines that do not fit are counted, and `--json` has all.
+- **`history`** lists every change with what was asked and whether it is in effect. **`--preview`** on `set`,
+  `apply`, `away`, `undo` and `redo` prints the files and lines that would change, and changes nothing.
+- **The wants file keeps the person's comments and line order** inside `[skills]` when the program writes it.
+
+**Which agents look in the folders above, and how that is known**
+
+| Agent | Folders above the current one | Nested skills | How it is known |
+|---|---|---|---|
+| Claude Code 2.1.358 | `.claude/skills` in every folder up to the repo's root | no | Its documents (code.claude.com/docs/en/skills). Its logs here agree: `~/src/.claude/skills`, which is above three repos and outside them, is in none of their lists |
+| Codex 0.180.0 | `.agents/skills` and `.codex/skills` up to the repo's root | at any depth, also inside another skill | Asked: `codex debug prompt-input` in a throwaway home, from `repo/packages/web`, listed the skill in `repo/.agents/skills` and the one in `~/.agents/skills/team/lint` |
+| OpenCode 2.6.6 | all four of its project folders, up to the top of the disk | inside grouping folders, six deep | Its documents (opencode.ai/docs/skills). Not asked: it prints its skills only to a model |
+| pi 1.11.0 | `.agents/skills` up to the repo's root; `.pi/skills` only in the current folder | inside grouping folders, not inside a skill | Its `docs/skills.md` and its code. The same code puts project skills before global ones, which the table now says |
+| Cursor | none | no | A guess. Its documents page moved and its command-line agent is not on this Mac |
+| Grok Build | none | no | A guess. It is not on this Mac |
+
+**Asked of Codex 0.180.0** in a throwaway home with the skills pdf, notes, `team/lint` and a repo's skill `top`,
+from `repo/packages/web`. After each command, `codex debug prompt-input` listed:
+
+| After | Codex lists |
+|---|---|
+| nothing yet | lint, notes, pdf, top |
+| `set pdf ask` | lint, notes, top |
+| `undo` (the `agents` folder is gone again) | lint, notes, pdf, top |
+| `set notes off --agent codex` | lint, pdf, top |
+| `set notes auto` | lint, notes, pdf, top |
+| `set pdf ask`, then `set pdf auto` (the key now says true) | lint, notes, pdf, top |
+
+**Measured on this Mac, 25 December 23:07**, from the Skill Studio repo, read-only, 6.3 GB of history:
+
+| Command | Time by the wall clock | Answer |
+|---|--:|---|
+| `look` | 30 to 50 ms | 1,897 bytes |
+| `look --json` | 30 ms | 509 KB, 1,323 rows, 137 from a list alone, 241 skill folders, 15 of them nested |
+| `show testing` | 30 ms | |
+| `uses`, nothing changed | 70 to 90 ms | |
+| `uses`, every log again: 658 Claude Code logs, 280 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 5.5 to 6.3 s, with a load average near 9 | |
+
+The stricter rule for reads changed the counts on this Mac like this: Claude Code 281 reads to 261, Codex 511 to 514
+(three new sessions), Cursor 48 to 47. The 20 that went are Claude Code sessions in the readily repo opening
+`.agents/skills/verify-readily/SKILL.md`: that repo has no `.claude/skills`, so Claude Code cannot load that skill.
+
+**How it was checked**
+
+| Check | Result |
+|---|---|
+| `blood build`, `blood check` | Clean |
+| `blood test` on the five parts | 20 of 20: change 6, facts 4, plan 5, uses 3, view 2. New: the settings round trip (off, then on, for five agents), Codex's key, and the wants file's comments |
+| `bash checks/flow.sh` | 5 of 5 parts. New cases: Codex's key and its undo, `set auto` after `set off` for every agent, an off setting through a link, a cut skill that was turned off, OpenCode sessions that left its database before a reader change, a repo's skill seen from a folder below, a nested skill, a read by an agent that cannot load the skill, `--preview`, `history`, "Not what you wanted", comments in the wants file |
+| The real Codex | The table above |
+| Read-only commands on the real home | The table above |
+
+**Decided, with the reason**
+
+- In a repo, `set NAME ask` edits the repo's copy only, as the design says. When a global skill has the same name,
+  the answer now says that it was left alone and how to change it.
+- `apply` does not touch a repo's skills. Carrying an author's "ask" to Codex there would edit files the repo owns.
+- A list or section the program made for one skill (`"skillOverrides": { }`, `disabled = []`) stays behind, empty,
+  after `set auto`. Taking it out could take a person's comment with it. `undo` restores the file exactly.
+
+**Still missing or not known**
+
+- OpenCode's, Cursor's and Grok Build's rules were not asked of the agents themselves. See the table.
+- pi goes on to the top of the disk when the folder is in no repo. The program stops at the current folder then.
+- A repo's skill that Claude Code reaches through a link from `.claude/skills/NAME` to a folder that is no agent's
+  folder (`repo/skills/NAME`): a read of the real file is not counted. Global links of that kind are.
+- A read in a project that is gone from the disk cannot be checked, so it counts.
+- A wish in the wants file cannot say "ask for every agent but Codex".
+- Not seen on this Mac, so not verified: a typed skill in OpenCode, and a Codex call through a `skills` tool.
+- Wishes saved by the first build in `desired.json` are not read. That build never ran on a real home.
+
+**Lines**
+
+| What | Lines |
+|---|--:|
+| The eight parts under `core/` | 3,289: app 799, facts 741, uses 636, plan 342, view 288, change 198, disk 178, agents 107 |
+| Their package files | 58 |
+| Tests | 496 |
+| The flow check | 357 |
 
 ## The second half, built on 25 December, 22:30 Eastern
 
@@ -79,26 +187,7 @@ The times of the first three rows are the wall clock less about 20 ms that the t
 | A review by another model (Codex, `gpt-6.3-astra`), three rounds | 12 findings, then 8 and 5 about the fixes. Fixed, except: wishes saved by the build of this morning in `desired.json` are not read (accepted by the reviewer, that build never ran on a real home), and the three open ones under "Still missing" |
 | Read-only commands on the real home | The table above |
 
-**Still missing or not known**
-
-- `set NAME auto` takes out only Claude Code's off setting. For a skill that is off for another agent it says so and
-  changes nothing. Until that is built, `undo` is the way back.
-- `set NAME ask` does not write Codex's `agents/openai.yaml`, so Codex still offers such a skill by itself.
-- Only the folder the program is started in is read, not the folders above it up to the repo's root.
-- With a repo's skill and a global one of the same name, `set NAME ask` from the repo edits only the repo's copy.
-- OpenCode's rules were not asked: 2.6.6 prints its skills only to a model. pi's order of global and project skills
-  is a guess. Cursor's command-line agent and Grok Build are not on this Mac.
-- Codex reads skill folders at any depth (`~/.agents/skills/synced/…`). The rules read one level, so such a skill is
-  a row from Codex's list alone.
-- Not seen on this Mac, so not verified: a typed skill in OpenCode, and a Codex call through a `skills` tool.
-- Not built: a line for what the wants file asks that the disk does not have, `history`, `--preview`.
-- Comments inside the `[skills]` section of the wants file are lost when the program writes it.
-- A session in one checkout that reads a skill of another checkout of the same repo is not counted as a read.
-- Cursor writes no folder for a session, so for Cursor a read of any skill folder counts, also another repo's.
-- Open from the review: a read counts for a skill in any agent's folder, also one the reading agent does not
-  load itself, such as Cursor opening a skill only pi loads.
-- Open from the review: the flow check has no case for an off setting that names a skill through a link, for a
-  shortened skill that was turned off, or for OpenCode sessions that left the database before a reader change.
+**Still missing or not known**: see the list in "The third part" above. It replaces the one that stood here.
 
 **Lines**
 
