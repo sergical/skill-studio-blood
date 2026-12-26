@@ -435,17 +435,21 @@ fn cursor_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) ->
 }
 
 /// A log to read: which agent wrote it, its size and its time.
-struct Log { agent: str, path: str, len: u64, modified: i64, roots: Roots }
+struct Log { id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots }
 
 /// What one log gave: its uses, how many marked lines could not be decoded, and whether it could be read.
 struct Scanned { hits: Vec<Hit>, undecoded: u64, read: bool }
 
 /// The bytes that can mean a use in an agent's log, and the bytes a line must also hold to be worth decoding.
-fn markers(agent: str) -> (Vec<str>, Vec<str>) {
-    if agent == "Claude Code" { return (["\"Skill\"", "<command-name>", "SKILL.md"], ["\"tool_use\"", "<command-name>"]) }
-    if agent == "Codex" { return (["SKILL.md", "<skill>\\n<name>"], ["\"CommandExecution\"", "\"function_call\"", "<skill>\\n<name>"]) }
-    if agent == "pi" { return (["SKILL.md", "<skill name="], ["\"toolCall\"", "<skill name="]) }
-    (["SKILL.md"], ["\"tool_use\""])
+fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
+    match id {
+        .Claude => (["\"Skill\"", "<command-name>", "SKILL.md"], ["\"tool_use\"", "<command-name>"]),
+        .Codex => (["SKILL.md", "<skill>\\n<name>"], ["\"CommandExecution\"", "\"function_call\"", "<skill>\\n<name>"]),
+        .Pi => (["SKILL.md", "<skill name="], ["\"toolCall\"", "<skill name="]),
+        .Cursor => (["SKILL.md"], ["\"tool_use\""]),
+        .OpenCode => ([], []),
+        .Grok => ([], []),
+    }
 }
 
 fn soonest(next: Vec<u64>, end: u64) -> u64 {
@@ -471,9 +475,9 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
     let s = Session { id: std.path.file_name(std.path.parent(log.path) ?? "") ?? "", cwd: "", skip_before: 0, at: log.modified }
     // Codex and pi say once, in the first line, which session and folder the log belongs to. A helper
     // agent's log names its parent's session, so it counts with its parent.
-    if log.agent == "Codex" || log.agent == "pi" {
+    if log.id is .Codex || log.id is .Pi {
         let first = std.json.decode_value_bytes(d[0..std.bytes.find_byte(d, 0, d.len(), '\n')], 64) ?? std.json.Value.Null
-        let meta = if log.agent == "pi" { first.clone() } else { first.get("payload") ?? std.json.Value.Null }
+        let meta = if log.id is .Pi { first.clone() } else { first.get("payload") ?? std.json.Value.Null }
         s.id = if text(meta, "session_id").is_empty() { text(meta, "id") } else { text(meta, "session_id") }
         s.cwd = text(meta, "cwd")
         // A forked Codex session starts with a copy of its parent's lines.
@@ -481,7 +485,7 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
             s.skip_before = n.as_u64() ?? 0
         }
     }
-    let (marks, needs) = markers(log.agent)
+    let (marks, needs) = markers(log.id)
     let next: Vec<u64> = []
     for m in marks { next.push(std.bytes.find(d, 0, d.len(), m)) }
     let found = soonest(next, d.len())
@@ -492,10 +496,14 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
         if worth {
             let ok = match std.json.decode_value_bytes(line, 64) ?? std.json.Value.Null {
                 .Null => false,
-                rec => if log.agent == "Claude Code" { claude_line(rec, r, mut out.hits) }
-                    else if log.agent == "Codex" { codex_line(rec, s, r, mut out.hits) }
-                    else if log.agent == "pi" { pi_line(rec, s, r, mut out.hits) }
-                    else { cursor_line(rec, s, r, mut out.hits) },
+                rec => match log.id {
+                    .Claude => claude_line(rec, r, mut out.hits),
+                    .Codex => codex_line(rec, s, r, mut out.hits),
+                    .Pi => pi_line(rec, s, r, mut out.hits),
+                    .Cursor => cursor_line(rec, s, r, mut out.hits),
+                    .OpenCode => false,
+                    .Grok => false,
+                },
             }
             if !ok { out.undecoded += 1 }
         }
@@ -510,14 +518,14 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
 
 /// Every `.jsonl` file under `dir`, however deep. The helper agents of a workflow keep their logs four
 /// folders below their session's. A link to a folder is not followed.
-fn logs_in(dir: str, agent: str, under: str, roots: Roots, mut out: Vec<Log>) needs { disk.Read } {
+fn logs_in(dir: str, a: agents.Agent, under: str, roots: Roots, mut out: Vec<Log>) needs { disk.Read } {
     for e in disk.Read.list(dir) ?? [] {
         let path = std.path.join(dir, e.name)
         if e.kind is .Dir {
-            logs_in(path, agent, under, roots, mut out)
+            logs_in(path, a, under, roots, mut out)
         } else if e.kind is .File && e.name.ends_with(".jsonl") && path.contains(under) {
             let st = disk.Read.stat(path) catch { _ => continue }
-            out.push(Log { agent: agent.clone(), path, len: st.len, modified: st.modified.ns, roots: roots.clone() })
+            out.push(Log { id: a.id, agent: a.name.clone(), path, len: st.len, modified: st.modified.ns, roots: roots.clone() })
         }
     }
 }
@@ -593,15 +601,22 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
     let roots: Vec<Roots> = []
     for a in who { roots.push(roots_of(a, home)) }
     let logs: Vec<Log> = []
-    let folders = [
-        ["Claude Code", ".claude/projects", ""], ["Codex", ".codex/sessions", ""], ["Codex", ".codex/archived_sessions", ""],
-        ["pi", ".pi/agent/sessions", ""], ["Cursor", ".cursor/projects", "/agent-transcripts/"],
-    ]
-    for f in folders {
-        let before = logs.len()
-        logs_in(std.path.join(home, f[1]), f[0], f[2], roots[who.find_index { a => a.name == f[0] } ?? 0], mut logs)
-        let missing = logs.len() == before && f[1] != ".codex/archived_sessions"
-        if missing { out.unknown.push(Unknown { agent: f[0].clone(), why: "it left no history on this Mac" }) }
+    for i in 0..who.len() {
+        // Where each agent keeps its history, and what a log's path must hold.
+        let folders: Vec<(str, str)> = match who[i].id {
+            .Claude => [(".claude/projects", "")],
+            .Codex => [(".codex/sessions", ""), (".codex/archived_sessions", "")],
+            .Pi => [(".pi/agent/sessions", "")],
+            .Cursor => [(".cursor/projects", "/agent-transcripts/")],
+            .OpenCode => [],
+            .Grok => [],
+        }
+        for f in folders {
+            let before = logs.len()
+            logs_in(std.path.join(home, f.0), who[i], f.1, roots[i], mut logs)
+            let missing = logs.len() == before && f.0 != ".codex/archived_sessions"
+            if missing { out.unknown.push(Unknown { agent: who[i].name.clone(), why: "it left no history on this Mac" }) }
+        }
     }
     let sessions = disk.Read.list(std.path.join(home, ".grok/sessions")) ?? []
     let grok = if sessions.is_empty() { "it left no history on this Mac" } else { "its history is not read yet" }
@@ -616,7 +631,7 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
         if old.reader == READER && at < old.seen.len() && old.seen[at].len == log.len && old.seen[at].modified == log.modified {
             out.seen.push(old.seen[at].clone())
         } else {
-            todo.push(Log { agent: log.agent.clone(), path: log.path.clone(), len: log.len, modified: log.modified, roots: log.roots.clone() })
+            todo.push(Log { id: log.id, agent: log.agent.clone(), path: log.path.clone(), len: log.len, modified: log.modified, roots: log.roots.clone() })
         }
     }
     let scanned = std.tasks.par_map(todo) { log =>

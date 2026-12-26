@@ -134,18 +134,24 @@ pub layer Change.Live: Change needs { std.sys.Fs } {
 }
 
 /// Closes the folder of changes at `root` to everyone but its owner, with the folder and the record of
-/// each change in it, when an earlier build left it open. What a change moved aside keeps its own bits.
+/// each change in it, wherever one of them is open to others. Every start of the program does this. What a
+/// change moved aside keeps its own bits, behind those folders.
 pub fn close(root: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    let st = std.sys.Fs.stat(root) catch { std.sys.IoError { .. } => return }
-    if st.mode & 0o077 == 0 { return }
-    let cmd = std.sys.command("chmod")
-    for a in ["go-rwx", root.clone()] { std.sys.arg(mut cmd, a) }
-    for e in std.sys.Fs.list(root)? {
-        let folder = std.path.join(root, e.name)
-        std.sys.arg(mut cmd, folder)
-        if there(std.path.join(folder, "change.json")) { std.sys.arg(mut cmd, std.path.join(folder, "change.json")) }
+    let paths: Vec<str> = [root.clone()]
+    for e in std.sys.Fs.list(root) ?? [] {
+        paths.push(std.path.join(root, e.name))
+        paths.push(std.path.join(std.path.join(root, e.name), "change.json"))
     }
-    let _ = std.sys.Process.run(cmd) catch { _ => fail std.sys.io(.Denied, root) }
+    let cmd = std.sys.command("chmod")
+    std.sys.arg(mut cmd, "go-rwx")
+    let open = false
+    for path in paths {
+        if (try { std.sys.Fs.stat(path)?.mode & 0o077 != 0 } catch { std.sys.IoError { .. } => false }) {
+            std.sys.arg(mut cmd, path)
+            open = true
+        }
+    }
+    if open { let _ = std.sys.Process.run(cmd) catch { _ => fail std.sys.io(.Denied, root) } }
 }
 
 fn hex(bytes: [u8; 20]) -> str { std.enc.hex_str(bytes) }

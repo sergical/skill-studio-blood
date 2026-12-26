@@ -2,12 +2,68 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time. The first five sections say what was added on 26 December by 19:00,
-by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The first six sections say what was added on 26 December by 19:40,
+by 19:00, by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The seventh part, built on 26 December, 19:40 Eastern
+
+A fourth review said the sixth part was still not ready: 7 new blockers and 8 smaller findings, all in cases
+the checks did not cover. This section says what was rebuilt. Where it disagrees with the sections below, this
+section is right.
+
+**What changed in how the program works**
+
+- **A name is one name however it is written.** TOML keys and strings are decoded once (`plain` in
+  `core/keys`): quotes, escapes such as `\u0064`, strings in three quotes. JSON names are decoded by the
+  library, also where the writer looks for the bytes to change. After every read, a key the file holds twice
+  at the place asked for refuses the file.
+- **TOML is checked by its grammar.** A value that is no string must be a real number, date, time, `true` or
+  `false`. A table, a key or a list of rows may not stand where TOML forbids it: under a name that holds a
+  value, a list or a table in braces. So a `[[skills.config]]` row is never added to a file that already has
+  `config = []`: the command is refused and the file stays as it was.
+- **Codex's rows are read in both spellings**, under `[[skills.config]]` and as tables in a list. A row that
+  does not say `enabled = true` or `false` makes the file one the program reports as unreadable, as Codex
+  itself refuses it. While an agent's settings file cannot be read, no writing command builds on it.
+- **A change carries its scope.** The record holds the folder the command ran in and, for a repo's skill, the
+  repo's folder. Undo, redo and recovery look at the outcome from that folder, wherever they run, and also
+  from the home folder, so a repo's copy cannot stand in for the last global one. A file that a link now leads
+  out of the repo is not written by any turn.
+- **A turn takes back only what it did.** Before a turn touches anything, the edits it will make are written
+  into the change's folder (`turn.N`). A refused outcome and a recovery after a crash reverse those edits and
+  no others: a wish the person wrote again by hand stays.
+- **A file that cannot be read is said.** A settings file that is no longer TOML, JSON or YAML stops undo,
+  redo and recovery with its name. It is never taken for a file without the key. What an unfinished change
+  left behind is printed also when the command after it fails.
+- **Redo is held against the wants file as it is now.** A redo that would leave a skill against its wish is
+  taken back, with the advice to run `apply`.
+- **History is closed at every start**, by every command, for the folder, each change's folder and each
+  record. A new change's folder is made for its owner alone. A record cut short is called damaged, one in
+  another form is called an earlier build's.
+
+**Limits kept on purpose**
+
+- Records written by earlier builds, the sixth part's included (form 2), are named and kept but not read:
+  the record now holds the scope, which the old ones lack. This is a break of compatibility in a prototype.
+  An old unfinished change stops no new one.
+- The TOML reader refuses four valid forms: a time without seconds, a trailing comma or a line break inside
+  a table in braces (all newer than TOML 1.0), and the `\U` escape. It reads no file Python's `tomllib`
+  refuses, on the 160 short files in `checks/toml_cases.py`.
+- TOML has one reader in the program, so a TOML write is checked by that reader's second pass and, in the
+  checks, by `tomllib`. JSON and YAML writes are checked in the program by the library parsers.
+- A comment on a line of its own after a row can stay behind when the row goes.
+- The limits of the sixth part still hold.
+
+**Checked**
+
+`blood check` and the release build are clean. 30 of 30 unit tests pass without the verdict cache (keys 6,
+change 11, plan 3, facts 4, uses 4, view 2). `checks/flow.sh` prints eleven `ok` lines: the nine parts, the
+comparison of the TOML reader with `tomllib`, and a pass of `tomllib`, `json` and Ruby's YAML over every
+settings file left in the homes. `look` on the real home takes 0.04 s. `core/` holds 4,798 lines without
+tests (4,863 with the package files), the tests 926, the flow 923 and its TOML cases 34.
 
 ## The sixth part, built on 26 December, 19:00 Eastern
 

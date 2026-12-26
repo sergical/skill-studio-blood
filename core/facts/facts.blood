@@ -267,11 +267,14 @@ fn read_file_text(file: str, mut s: Scratch, mut out: Facts) -> Option<str> need
 
 fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    let rows = keys.rows(text)
+    let .Some(rows) = keys.rows(text) else {
+        out.unread.push(Unread { path: file.clone(), why: "not TOML this program can read, or a row under skills.config does not say enabled = true or false" })
+        return
+    }
     for i in 0..rows.len() {
         // Codex goes by the last row for a file.
         let last = !(rows.slice(i + 1, rows.len()).any { r => r.0 == rows[i].0 })
-        if last && rows[i].1 == "false" && !rows[i].0.is_empty() { out.switches.push(by_path(agent, rows[i].0)) }
+        if last && !rows[i].1 && !rows[i].0.is_empty() { out.switches.push(by_path(agent, rows[i].0)) }
     }
 }
 
@@ -323,7 +326,11 @@ fn read_pi_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs
 
 fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    for item in keys.items(text, ["skills"], "disabled") {
+    let .Some(items) = keys.items(text, ["skills"], "disabled") else {
+        out.unread.push(Unread { path: file.clone(), why: "not TOML this program can read" })
+        return
+    }
+    for item in items {
         out.switches.push(Switch { agent, skill: folder_name(item), value: "off", folder: "", named: item.clone() })
     }
 }

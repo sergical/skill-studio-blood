@@ -55,7 +55,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert get(put("", odd, .Some("\"ask\"")), odd) == .Some("\"ask\"")
     // A list over several lines, with a comment and a single-quoted item.
     let grok = "[skills]\ndisabled = [\n  'pdf', # old\n  \"notes\",\n]\n"
-    assert items(grok, ["skills"], "disabled") == ["pdf", "notes"]
+    assert items(grok, ["skills"], "disabled") == .Some(["pdf", "notes"])
     let item: Place = .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }
     assert get(grok, item) == .Some("")
     assert put(grok, item, .None) == "[skills]\ndisabled = [ # old\n  \"notes\",\n]\n"
@@ -65,8 +65,21 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert put(row, .Row { path: FILE }, .Some("true")) == std.text.replace(row, "false # cost", "true # cost")
     // Codex goes by the last row for a file.
     let twice = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[[skills.config]]\npath = \"${FILE}\"\nenabled = true\n"
-    assert get(twice, .Row { path: FILE }) == .Some("true") && rows(twice) == [(FILE, "false"), (FILE, "true")]
+    assert get(twice, .Row { path: FILE }) == .Some("true") && rows(twice) == .Some([(FILE, false), (FILE, true)])
     assert put(std.text.replace(twice, "true", "false"), .Row { path: FILE }, .None) == ""
+    // A name with an escape is the same name: no second key is written beside it.
+    let escaped = "[skills]\n\"p\\u0064f\" = \"auto\"\n"
+    assert get(escaped, pdf) == .Some("\"auto\"") && under(escaped, ["skills"]) == .Some([(["pdf"], "\"auto\"")])
+    assert put(escaped, pdf, .Some("\"ask\"")) == std.text.replace(escaped, "auto", "ask")
+    let claude = "{\"skillOverr\\u0069des\":{\"notes\":\"off\",\"p\\u0064f\":\"on\"}}"
+    let over: Place = .Json { at: ["skillOverrides"], key: "pdf" }
+    assert get(claude, over) == .Some("\"on\"")
+    assert put(claude, over, .Some("\"off\"")) == std.text.replace(claude, "\"on\"", "\"off\"")
+    assert put(claude, .Json { at: ["skillOverrides"], key: "lint" }, .Some("\"off\"")).contains("\"notes\":\"off\",\"p\\u0064f\":\"on\",\n")
+    // Codex's rows written as tables in a list are rows too. Such a row says true where it cannot go.
+    let inline = "[skills]\nconfig = [{path = \"${FILE}\", enabled = false}, {path = \"/h/x/SKILL.md\", enabled = true}]\n"
+    assert rows(inline) == .Some([(FILE, false), ("/h/x/SKILL.md", true)]) && get(inline, .Row { path: FILE }) == .Some("false")
+    assert put(inline, .Row { path: FILE }, .None) == std.text.replace(inline, "false", "true")
     // A path with a quote in it is written so that it reads back.
     let quoted_path = "/h/a \"b\"/SKILL.md"
     assert get(put("", .Row { path: quoted_path.clone() }, .Some("false")), .Row { path: quoted_path.clone() }) == .Some("false")
@@ -89,7 +102,6 @@ test "what else a file holds stays when a key is set or taken out" {
     let mine = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n# why\nother = 9\n"
     assert put(mine, row, .None) == "[[skills.config]]\npath = \"${FILE}\"\nenabled = true\n# why\nother = 9\n"
     assert put("model = \"x\"\n\n[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[projects]\n", row, .None) == "model = \"x\"\n\n[projects]\n"
-    assert put("[[skills.config]]\npath = \"${FILE}\"\nother = 9\n", row, .Some("false")) == "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\nother = 9\n"
     // A prompt that keeps the empty lines and blanks at its end keeps them when a key is added after it.
     let policy: Place = .Yaml { under: "policy", key: "allow_implicit_invocation" }
     let prompt = "interface:\n  default_prompt: |+\n    Say hello.  \n\n\n"
@@ -111,6 +123,21 @@ test "a file that cannot be read by its structure, or changed in its place, is r
         assert set(bad, wish, .Some("\"ask\"")) is .None && under(bad, ["skills"]) is .None
     }
     assert set("skills.notes = \"ask\"\n", wish, .Some("\"ask\"")) is .None
+    // TOML values that are no values, and the ones that are.
+    for bad in ["x = nope", "x = 01", "x = 1__0", "x = 1_", "x = 2026-13", "x = 0x", "x = {a = 1,}", "x = {a = 1\n}", "x = \"\\q\"", "x = 1 2", "\"\"\"x\"\"\" = 1"] {
+        assert under("${bad}\n[skills]\n", ["skills"]) is .None
+    }
+    let fine = "a = 1_000\nb = 0xFF\nc = -1.5e-3\nd = 2026-12-26T10:00:00.5Z\ne = -inf\nf = 10:30:00\ng = 2026-12-26 10:00:00+01:00\nh = \"\"\"\nsay \"hi\" \\\n   there\\n\"\"\"\ni = [1, 2,\n]\nj = 0\n[skills]\n"
+    assert under(fine, ["skills"]) == .Some([])
+    // A key the file holds twice, in JSON too.
+    assert set("{\"skillOverrides\":{\"pdf\":\"on\",\"p\\u0064f\":\"off\"}}", pdf, .Some("\"off\"")) is .None
+    // Codex: rows where a list or a table already stands under that name cannot get a `[[...]]` row, and a
+    // row that does not say enabled = true or false is one Codex refuses.
+    let row: Place = .Row { path: FILE }
+    for bad in ["[skills]\nconfig = []\n", "skills = {config = []}\n", "[skills.config]\n", "[[skills.config]]\npath = \"${FILE}\"\n", "[[skills.config]]\npath = \"${FILE}\"\nenabled = \"no\"\n"] {
+        assert set(bad, row, .Some("false")) is .None
+    }
+    assert rows("[[skills.config]]\npath = \"${FILE}\"\n") is .None
     assert set("[skills]\ndisabled = \"pdf\"\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, .Some("")) is .None
     // YAML: a mapping in braces, a header that is not a mapping, and no header at all.
     let ask: Place = .Header { key: "disable-model-invocation" }

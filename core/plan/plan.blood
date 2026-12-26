@@ -114,7 +114,7 @@ pub fn switch(a: agents.Agent, text: str, name: str, file: str, named: Vec<str>,
         for way in ways { out.push((.JsonItem { at: ["skills"], item: "-${way}" }, .None)) }
     } else if a.id is .Grok {
         if off { return [(.TomlItem { at: ["skills"], key: "disabled", item: name.clone() }, .Some(""))] }
-        for item in keys.items(text, ["skills"], "disabled") {
+        for item in keys.items(text, ["skills"], "disabled") ?? [] {
             if facts.folder_name(item) == name { out.push((.TomlItem { at: ["skills"], key: "disabled", item: item.clone() }, .None)) }
         }
     } else if a.id is .Claude {

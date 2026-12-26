@@ -2,22 +2,23 @@
 /// how far the change got: `<id>.draft` while it is written down, `<id>` when it is in effect,
 /// `<id>.undone` when undo took it back, and `<id>.dropped` when it was taken back for good. While it goes
 /// from one of these to another and its outcome is checked, the name says which way: `<id>.making`,
-/// `<id>.undoing` or `<id>.redoing`. So a run that stops in between is sent back to where it came from.
+/// `<id>.undoing` or `<id>.redoing`, and a file in the folder says which edits that turn makes. So a run
+/// that stops in between is sent back to where it came from, and only what the turn did is taken back.
 namespace change
 
 /// The form of a change's record. A record in another form is one an earlier build wrote: it is not read.
-const FORM: u64 = 2
+const FORM: u64 = 3
 
 /// One way a change goes: it is made, taken back by undo, or made again by redo.
 @derive(Eq, Show, Copy)
 pub enum Turn { Make, Undo, Redo }
 
 /// The ending of the folder's name before the turn, during it, after it, and when it is sent back.
-fn Turn.from(t: Turn) -> str { if t is .Make { ".draft" } else if t is .Undo { "" } else { ".undone" } }
-pub fn Turn.during(t: Turn) -> str { if t is .Make { ".making" } else if t is .Undo { ".undoing" } else { ".redoing" } }
-fn Turn.to(t: Turn) -> str { if t is .Undo { ".undone" } else { "" } }
-fn Turn.back(t: Turn) -> str { if t is .Make { ".dropped" } else { t.from() } }
-fn Turn.side(t: Turn) -> Side { if t is .Undo { .Before } else { .After } }
+fn Turn.from(t: Turn) -> str { match t { .Make => ".draft", .Undo => "", .Redo => ".undone" } }
+pub fn Turn.during(t: Turn) -> str { match t { .Make => ".making", .Undo => ".undoing", .Redo => ".redoing" } }
+fn Turn.to(t: Turn) -> str { match t { .Make => "", .Undo => ".undone", .Redo => "" } }
+fn Turn.back(t: Turn) -> str { match t { .Make => ".dropped", .Undo => "", .Redo => ".undone" } }
+fn Turn.side(t: Turn) -> Side { match t { .Make => .After, .Undo => .Before, .Redo => .After } }
 
 /// What a change is for: how the agent with key `agent` should stand to the skill in `folder` once it is
 /// made. After the change, and after it is made again, the disk is looked at and held against these.
@@ -41,10 +42,15 @@ pub enum Edit {
     Keys { file: str, sets: Vec<Set>, made: bool }
 }
 
+/// `from` is the folder the command was run in: what came of the change, and of undoing it and making it
+/// again, is looked at from there. With `within`, the change is a repo's: a file that is outside that
+/// folder when a turn comes to it, through a link, is not this change's to write.
 @derive(Eq, Show, std.Json)
-pub struct Change { form: u64, asked: str, edits: Vec<Edit>, hopes: Vec<Hope> }
+pub struct Change { form: u64, asked: str, from: str, within: str, edits: Vec<Edit>, hopes: Vec<Hope> }
 
-pub fn new(asked: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change { Change { form: FORM, asked: asked.clone(), edits: edits.clone(), hopes: hopes.clone() } }
+pub fn new(asked: str, from: str, within: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change {
+    Change { form: FORM, asked: asked.clone(), from: from.clone(), within: within.clone(), edits: edits.clone(), hopes: hopes.clone() }
+}
 
 @derive(Eq, Show, Copy)
 pub enum Side { Before, After }
@@ -83,8 +89,16 @@ fn holds(text: str, sets: Vec<Set>, side: Side) -> bool {
     sets.all { s => keys.meets(s.place, keys.get(text, s.place), if side is .After { s.now.clone() } else { s.was.clone() }) }
 }
 
-/// The side the disk is on for one edit, or `None` when it is on neither.
-fn side_of(dir: str, e: Edit) -> Option<Side> needs { disk.Read } fails { std.sys.IoError } {
+/// The file behind `file` after every link, or `None` when that is outside `within`.
+fn real_in(within: str, file: str) -> Option<str> needs { disk.Read } {
+    let real = disk.Read.resolve(file) ?? file.clone()
+    if within.is_empty() || real.starts_with("${within}/") { .Some(real) } else { .None }
+}
+
+/// The side the disk is on for one edit, or `None` when it is on neither, or the file is no longer within
+/// the change's bounds. A file that cannot be read by its structure fails: it is not taken for one
+/// without the key.
+fn side_of(dir: str, within: str, e: Edit) -> Option<Side> needs { disk.Read } fails { std.sys.IoError } {
     match e {
         .Swap { live, spare, was, other } => {
             let at_live = disk.print(live)
@@ -98,7 +112,9 @@ fn side_of(dir: str, e: Edit) -> Option<Side> needs { disk.Read } fails { std.sy
             }
         }
         .Keys { file, sets, .. } => {
+            if real_in(within, file) is .None { return .None }
             let text = text_at(file)? ?? ""
+            if !(sets.all { s => keys.reads(text, s.place) }) { fail std.sys.io(.Invalid, file) }
             if holds(text, sets, .After) { .Some(.After) } else if holds(text, sets, .Before) { .Some(.Before) } else { .None }
         }
     }
@@ -141,18 +157,18 @@ fn mode_of(path: str) -> u16 needs { disk.Read } {
 }
 
 /// Puts edit `i` of a change on `side`. A swap is one exchange. For keys, the file behind any link is the
-/// one changed. It must hold the keys of the other side when it is read here, and its owner must be
-/// allowed to write it. The new text is kept in the change's folder, with the permission bits of the file,
+/// one changed. It must be within the change's bounds, hold the keys of the other side when it is read
+/// here, and its owner must be allowed to write it. The new text is kept in the change's folder, with the permission bits of the file,
 /// and exchanged with the file. Then the program looks at what came out: if that is not what it had read,
 /// another program wrote in between, so it swaps back and answers false.
-fn flip(dir: str, i: u64, e: Edit, side: Side) -> bool needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+fn flip(dir: str, within: str, i: u64, e: Edit, side: Side) -> bool needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     match e {
         .Swap { live, spare, .. } => {
             disk.Change.swap(live, spare_path(dir, spare))?
             true
         }
         .Keys { file, sets, made } => {
-            let real = disk.Read.resolve(file) ?? file.clone()
+            let .Some(real) = real_in(within, file) else { return false }
             let read = text_at(real)?
             let back: Side = if side is .After { .Before } else { .After }
             // Permission bits that are all zero are those of a disk that keeps none.
@@ -195,12 +211,13 @@ fn path_of(e: Edit) -> str {
     }
 }
 
-fn on(dir: str, e: Edit, side: Side) -> bool needs { disk.Read } {
-    try { side_of(dir, e)? == .Some(side) } catch { std.sys.IoError { .. } => false }
+fn on(dir: str, c: Change, e: Edit, side: Side) -> bool needs { disk.Read } {
+    try { side_of(dir, c.within, e)? == .Some(side) } catch { std.sys.IoError { .. } => false }
 }
 
 /// What could not be put on a side: the paths something else changed, which are left to it, and the paths
-/// where the disk said no. `unread` are folders of changes whose record this build cannot read.
+/// where the disk said no or the file cannot be read. `unread` are folders of changes whose record this
+/// build cannot read, each with why.
 @derive(Eq, Show)
 pub struct Left { changed_since: Vec<str>, stuck: Vec<str>, unread: Vec<str> }
 
@@ -214,7 +231,7 @@ fn put(dir: str, c: Change, which: Vec<u64>, side: Side) -> Left needs { disk.Re
     while k > 0 {
         k -= 1
         let e = c.edits[which[k]]
-        let at = side_of(dir, e) catch {
+        let at = side_of(dir, c.within, e) catch {
             std.sys.IoError { path, .. } => {
                 out.stuck.push(path)
                 continue
@@ -225,65 +242,94 @@ fn put(dir: str, c: Change, which: Vec<u64>, side: Side) -> Left needs { disk.Re
             out.changed_since.push(path_of(e))
             continue
         }
-        let _ = flip(dir, which[k], e, side) ?? false
-        if !on(dir, e, side) { out.stuck.push(path_of(e)) }
+        let _ = flip(dir, c.within, which[k], e, side) ?? false
+        if !on(dir, c, e, side) { out.stuck.push(path_of(e)) }
     }
     out
 }
 
-/// Puts every edit of `c` on `side`, wholly or not at all. Nothing is touched unless every edit is on one
-/// of its two sides. After each flip the disk is looked at again, and if an edit did not take, every edit
-/// tried so far is put back, the failing one too.
-fn settle(dir: str, c: Change, side: Side) -> Settled needs { disk.Read, disk.Change } {
-    let out = Settled { flipped: 0, changed_since: [], failed: [], stuck: [] }
-    let flips: Vec<u64> = []
-    for i in 0..c.edits.len() {
-        match try { side_of(dir, c.edits[i])? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } } {
-            .Some(at) => if at != side { flips.push(i) },
-            .None => out.changed_since.push(path_of(c.edits[i])),
-        }
-    }
-    if !out.ok() { return out }
+/// The file in a change's folder that says which edits its turn number `n` makes.
+fn turn_file(dir: str, n: u64) -> str { std.path.join(dir, "turn.${n}") }
+
+fn turns(dir: str) -> u64 needs { disk.Read } {
+    let n: u64 = 0
+    while !(disk.print(turn_file(dir, n)) is .Nothing) { n += 1 }
+    n
+}
+
+/// Flips the edits `flips` of `c` to `side`. After each flip the disk is looked at again, and if an edit
+/// did not take, every edit tried so far is put back, the failing one too.
+fn settle(dir: str, c: Change, flips: Vec<u64>, side: Side, mut out: Settled) needs { disk.Read, disk.Change } {
     let tried: Vec<u64> = []
     for i in flips {
         tried.push(i)
         let e = c.edits[i]
-        let why = try { if flip(dir, i, e, side)? { "" } else { path_of(e) } } catch { std.sys.IoError { path, .. } => path }
-        if why.is_empty() && on(dir, e, side) { continue }
+        let why = try { if flip(dir, c.within, i, e, side)? { "" } else { path_of(e) } } catch { std.sys.IoError { path, .. } => path }
+        if why.is_empty() && on(dir, c, e, side) { continue }
         // An edit that is on neither side now was changed by something else in between.
-        if (try { side_of(dir, e)? is .None } catch { std.sys.IoError { .. } => false }) { out.changed_since.push(path_of(e)) } else { out.failed.push(if why.is_empty() { path_of(e) } else { why }) }
+        if (try { side_of(dir, c.within, e)? is .None } catch { std.sys.IoError { .. } => false }) { out.changed_since.push(path_of(e)) } else { out.failed.push(if why.is_empty() { path_of(e) } else { why }) }
         let left = put(dir, c, tried, if side is .After { .Before } else { .After })
         out.stuck = left.stuck
         out.stuck.append_move(left.changed_since)
-        return out
+        return
     }
     out.flipped = flips.len()
-    out
 }
 
-/// The change kept in folder `name` under `root`, or `None` when its record is not there or is not in
-/// the form this build writes.
-pub fn read(root: str, name: str) -> Option<Change> needs { disk.Read } {
+/// What is kept in a change's folder: a change, a record an earlier build wrote in another form, or a
+/// record that is missing, cut short or not readable.
+pub enum Kept {
+    Is { c: Change }
+    Old
+    Damaged
+}
+
+/// Why a record that is no change of this build's cannot be used.
+pub fn Kept.why(k: Kept) -> str {
+    if k is .Old { "written by an earlier build of this program, in a form this one does not read" } else { "its record is damaged or cannot be read" }
+}
+
+/// What is kept in folder `name` under `root`.
+pub fn read(root: str, name: str) -> Kept needs { disk.Read } {
     let data = std.bytes.Bytes.new()
-    disk.Read.read_into(std.path.join(std.path.join(root, name), "change.json"), mut data) catch { _ => return .None }
-    let c = std.json.decode_bytes<Change>(data) catch { _ => return .None }
-    if c.form == FORM { .Some(c) } else { .None }
+    disk.Read.read_into(std.path.join(std.path.join(root, name), "change.json"), mut data) catch { _ => return .Damaged }
+    let whole = try { let _ = std.json.decode_value_bytes(data, 64)?; true } catch { _ => false }
+    let c = std.json.decode_bytes<Change>(data) catch { _ => return if whole { .Old } else { .Damaged } }
+    if c.form == FORM { .Is { c } } else { .Old }
 }
 
 fn at(root: str, id: str, state: str) -> str { std.path.join(root, "${id}${state}") }
 
 fn load(root: str, id: str, state: str) -> Change needs { disk.Read } fails { std.sys.IoError } {
-    read(root, "${id}${state}") ?? fail std.sys.io(.Invalid, at(root, id, state))
+    match read(root, "${id}${state}") {
+        .Is { c } => c,
+        _ => fail std.sys.io(.Invalid, at(root, id, state)),
+    }
 }
 
-/// Sends change `id` on turn `t`: its folder takes the name of the turn and every edit is put on the
-/// turn's side, wholly or not at all. A change that went stays in the turn, so that the caller can look at
-/// what came of it: `keep` then ends the turn and `revert` sends the change back. One that did not go is
-/// back where it came from, unless an edit could not be put back.
+/// Sends change `id` on turn `t`. Nothing is touched unless every edit is on one of its two sides. The
+/// edits that are not yet on the turn's side are the ones the turn makes: they are written down, the
+/// folder takes the name of the turn, and they are made, wholly or not at all. A change that went stays in
+/// the turn, so that the caller can look at what came of it: `keep` then ends the turn and `revert` sends
+/// the change back. One that did not go is back where it came from, unless an edit could not be put back.
 pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let c = load(root, id, t.from())?
-    disk.Change.swap(at(root, id, t.from()), at(root, id, t.during()))?
-    let out = settle(at(root, id, t.during()), c, t.side())
+    let from = at(root, id, t.from())
+    let out = Settled { flipped: 0, changed_since: [], failed: [], stuck: [] }
+    let flips: Vec<u64> = []
+    for i in 0..c.edits.len() {
+        match try { side_of(from, c.within, c.edits[i])? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } } {
+            .Some(at) => if at != t.side() { flips.push(i) },
+            .None => out.changed_since.push(path_of(c.edits[i])),
+        }
+    }
+    if !out.ok() {
+        if t is .Make { disk.Change.swap(from, at(root, id, t.back()))? }
+        return out
+    }
+    disk.Change.keep(turn_file(from, turns(from)), std.json.encode(flips), "")?
+    disk.Change.swap(from, at(root, id, t.during()))?
+    settle(at(root, id, t.during()), c, flips, t.side(), mut out)
     if !out.ok() && out.stuck.is_empty() { disk.Change.swap(at(root, id, t.during()), at(root, id, t.back()))? }
     out
 }
@@ -291,6 +337,7 @@ pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Change
 /// Saves `c` under `root` as change `id` and makes it. See `go`.
 pub fn begin(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     disk.Change.private_folder(root)?
+    disk.Change.private_folder(at(root, id, ".draft"))?
     disk.Change.keep(std.path.join(at(root, id, ".draft"), "change.json"), std.json.encode(c), "")?
     go(root, id, .Make)?
 }
@@ -313,13 +360,14 @@ pub fn keep(root: str, id: str, t: Turn) needs { disk.Read, disk.Change } fails 
     sweep(root, t is .Make)?
 }
 
-/// Sends change `id` back from turn `t` to where it came from, and says what could not be put back. It
-/// stays in the turn only when the disk said no.
+/// Sends change `id` back from turn `t` to where it came from: the edits that turn made are taken back,
+/// and no other. Says what could not be put back. The change stays in the turn only when the disk said no.
 pub fn revert(root: str, id: str, t: Turn) -> Left needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let dir = at(root, id, t.during())
     let c = load(root, id, t.during())?
-    let all: Vec<u64> = []
-    for i in 0..c.edits.len() { all.push(i) }
-    let left = put(at(root, id, t.during()), c, all, if t.side() is .After { .Before } else { .After })
+    let n = turns(dir)
+    let made: Vec<u64> = if n == 0 { [] } else { std.json.decode_bytes<Vec<u64>>(text_at(turn_file(dir, n - 1))? ?? "") catch { _ => fail std.sys.io(.Invalid, turn_file(dir, n - 1)) } }
+    let left = put(dir, c, made, if t.side() is .After { .Before } else { .After })
     if left.stuck.is_empty() { disk.Change.swap(at(root, id, t.during()), at(root, id, t.back()))? }
     left
 }
@@ -360,14 +408,16 @@ pub fn id_at(ns: i64) -> str {
 
 /// Sends back every change under `root` that a run left in a turn: one a crash cut off, and one that was
 /// still being checked. Says every path that could not be put back or that something else changed, and
-/// every folder a build before this one left that cannot be read. Call it before any other write.
+/// every unfinished folder whose record cannot be read, with why. Call it before any other write.
 pub fn recover(root: str) -> Left needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let out = Left { changed_since: [], stuck: [], unread: [] }
     for e in disk.Read.list(root) ?? [] {
         let turn: Option<Turn> = if e.name.ends_with(".making") { .Some(.Make) } else if e.name.ends_with(".undoing") { .Some(.Undo) } else if e.name.ends_with(".redoing") { .Some(.Redo) } else { .None }
-        if (turn is .Some(_) || e.name.ends_with(".open")) && read(root, e.name) is .None { out.unread.push(std.path.join(root, e.name)) }
+        let kept = read(root, e.name)
+        let fine = kept is .Is { .. }
+        if (turn is .Some(_) || e.name.ends_with(".open")) && !fine { out.unread.push("${std.path.join(root, e.name)}: ${kept.why()}") }
         let .Some(t) = turn else { continue }
-        if read(root, e.name) is .None { continue }
+        if !fine { continue }
         let left = revert(root, e.name[0..e.name.len() - t.during().len()].clone(), t)?
         out.changed_since.append_cloned(left.changed_since)
         out.stuck.append_cloned(left.stuck)

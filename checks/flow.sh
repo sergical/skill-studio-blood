@@ -770,8 +770,8 @@ cp "$c/20261201T000000-001/change.json" "$c/20261201T000000-002.open/change.json
 chmod 755 "$c" "$c"/2*; chmod 644 "$c"/2*/change.json
 r history | grep -q '^20261201T000000-001  written by an earlier build' || fail "history should say which records it cannot read"
 r undo > "$h/out.txt" && fail "undo of a change this build cannot read must be refused"
-grep -q 'change 20261201T000000-001 was written by an earlier build' "$h/out.txt" && ! grep -q 'Invalid' "$h/out.txt" || fail "undo should say why in words"
-grep -q 'Left by an earlier build' "$h/out.txt" && grep -q '002.open' "$h/out.txt" || fail "an unfinished change of an earlier build should be named"
+grep -q 'change 20261201T000000-001 cannot be used: written by an earlier build' "$h/out.txt" && ! grep -q 'Invalid' "$h/out.txt" || fail "undo should say why in words"
+grep -q 'Unfinished changes this program cannot read' "$h/out.txt" && grep -q '002.open' "$h/out.txt" || fail "an unfinished change of an earlier build should be named"
 [ "$(stat -f %Lp "$c")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001/change.json")" = 600 ] || fail "history an earlier build left open must be closed"
 r set pdf ask | grep -q 'now only when asked' || fail "what an earlier build left must not stop a new change"
 [ "$(stat -f %Lp "$(ls "$c"/2*/change.json | tail -1)")" = 600 ] || fail "a new record is for its owner alone"
@@ -800,3 +800,124 @@ r uses > "$h/out.txt"
 grep -q '^ *1 *0 *0 *1  pdf ' "$h/out.txt" && ! grep -q '^ *[0-9][0-9 ]*  manual ' "$h/out.txt" || fail "Claude Code's read of its folder manual is a use of pdf, not of Codex's skill manual"
 grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "an empty log from an earlier day must not move the date"
 echo "ok: what the third review found stays fixed: quoted tables and keys, text inside strings, rows with other contents, a repo's border for every file, redo and undo checked like the command, unfinished changes reported, an earlier build's history, wishes that cannot be met, previews, and names two agents share"
+
+# What the fourth review found. Python's tomllib and json and Ruby's YAML say what each written file holds.
+rin() { ( cd "$h/$1" && shift && HOME="$h" "$bin" "$@" ); }
+json() { python3 -c 'import json,sys
+def once(pairs):
+    assert len({k for k, _ in pairs}) == len(pairs), "a key is there twice"
+    return dict(pairs)
+d = json.load(open(sys.argv[1]), object_pairs_hook=once); sys.exit(0 if eval(sys.argv[2]) else 1)' "$@"; }
+policy_is() { ruby -ryaml -e 'exit(YAML.load_file(ARGV[0])["policy"]["allow_implicit_invocation"].to_s == ARGV[1] ? 0 : 1)' "$@"; }
+
+# Codex's rows where a list already stands under that name, written as tables in a list, or without a
+# true or false: no file that TOML refuses is written, and a row is read however it is written.
+new_home codexlist; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex"; file="$h/.agents/skills/pdf/SKILL.md"
+for text in '[skills]\nconfig = []\n' 'skills = {config = []}\n'; do
+  printf "$text" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was.toml"
+  r set pdf off --agent codex >/dev/null && fail "a row under a name that already holds a list must be refused"
+  cmp -s "$h/.codex/config.toml" "$h/was.toml" && toml "$h/.codex/config.toml" 'True' || fail "a refused command must leave Codex's settings as valid as they were"
+done
+printf '[skills]\nconfig = [{path = "%s", enabled = false}]\n' "$file" > "$h/.codex/config.toml"
+r show pdf | grep -q '^Codex: off' || fail "a row written as a table in a list turns the skill off too"
+r set pdf auto >/dev/null || fail "set auto should work on a row written in a list"
+toml "$h/.codex/config.toml" 'd == {"skills": {"config": [{"path": sys.argv[3], "enabled": True}]}}' "$file" || fail "the row in the list must say enabled = true"
+r show pdf | grep -q '^Codex: on its own' || fail "after set auto Codex has the skill on its own"
+printf '[[skills.config]]\npath = "%s"\nenabled = false\n\n[tools]\nfoo = nope\n' "$file" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was.toml"
+r set pdf auto >/dev/null && fail "a file with a value that is no TOML value must be refused"
+cmp -s "$h/.codex/config.toml" "$h/was.toml" || fail "a refused command must not edit a file it cannot read"
+printf '[[skills.config]]\npath = "%s"\nenabled = "bad"\n' "$file" > "$h/.codex/config.toml"
+r look | grep -q 'Could not read ~/.codex/config.toml' || fail "a row that says neither true nor false must be reported, not read as on"
+
+# A name written with an escape is the same name, in TOML and in JSON.
+new_home escaped; skill .agents/skills/pdf pdf; skill .claude/skills/pdf pdf; mkdir -p "$h/.claude"
+printf '[skills]\n"p\\u0064f" = "auto"\n' > "$h/.agents/wants.toml"
+r set pdf ask >/dev/null || fail "set ask should work on a wish whose name is written with an escape"
+toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "the wish must be one line, changed in place"
+printf '{"skillOverr\\u0069des":{"notes":"off","p\\u0064f":"on"}}' > "$h/.claude/settings.json"
+r set pdf off --agent claude >/dev/null || fail "off for Claude Code should work on names written with escapes"
+json "$h/.claude/settings.json" 'd == {"skillOverrides": {"notes": "off", "pdf": "off"}}' || fail "Claude Code's settings must hold each key once, with the other override kept"
+
+# A repo's change stays in the repo when it is undone and made again: a link put there later is not followed.
+new_home relink; skill .agents/skills/pdf pdf; skill work/.agents/skills/pdf pdf; mkdir -p "$h/.agents/skills/pdf/agents" "$h/work/.agents/skills/pdf/agents" "$h/work/.git"
+printf 'policy:\n  allow_implicit_invocation: true\n' | tee "$h/.agents/skills/pdf/agents/openai.yaml" > "$h/work/.agents/skills/pdf/agents/openai.yaml"
+rin work set pdf ask >/dev/null || fail "set ask in a repo should work"
+policy_is "$h/work/.agents/skills/pdf/agents/openai.yaml" false || fail "the repo's Codex file should say false"
+rin work undo >/dev/null || fail "undo in a repo should work"
+rm "$h/work/.agents/skills/pdf/agents/openai.yaml"; ln -s "$h/.agents/skills/pdf/agents/openai.yaml" "$h/work/.agents/skills/pdf/agents/openai.yaml"
+rin work redo >/dev/null && fail "redo through a link out of the repo must be refused"
+policy_is "$h/.agents/skills/pdf/agents/openai.yaml" true || fail "redo of a repo's change must not write the global Codex file"
+grep -q 'disable-model-invocation' "$h/work/.agents/skills/pdf/SKILL.md" && fail "a refused redo must change nothing"
+
+# Redo is judged from the folder the change was made in, and from the home folder: a repo's copy does not
+# stand in for the last global one. A repo's change can be undone and made again from anywhere.
+new_home repohides; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; skill work/.agents/skills/pdf pdf; mkdir -p "$h/work/.git"
+r away .codex/skills/pdf >/dev/null || fail "away of a second copy should work"
+r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
+rin work redo > "$h/out.txt" && fail "redo from a repo must not take the last global copy"
+grep -q 'no copy is left for Codex:pdf' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "the last global copy must stay, and the answer say why"
+new_home anywhere; skill work/.agents/skills/pdf pdf; mkdir -p "$h/work/.git"
+rin work set pdf ask >/dev/null || fail "set ask in a repo should work"
+r undo | grep -q 'Codex: on its own' || fail "undo from the home folder should say how the repo's skill stands"
+r redo >/dev/null || fail "redo of a repo's change should work from the home folder"
+grep -q 'disable-model-invocation: true' "$h/work/.agents/skills/pdf/SKILL.md" || fail "redo from the home folder should make the repo's change again"
+
+# A redo that is refused takes back only what it did: a wish the person wrote again by hand stays.
+new_home handwish; skill .agents/skills/pdf pdf
+r set pdf off --agent codex >/dev/null; r undo >/dev/null
+printf '[skills]\npdf = { codex = "off" }\n' > "$h/.agents/wants.toml"; mv "$h/.agents/skills/pdf" "$h/gone"
+r redo >/dev/null && fail "redo for a skill that is gone must be refused"
+toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": {"codex": "off"}}}' || fail "a refused redo must leave the wish the person wrote"
+[ ! -e "$h/.codex/config.toml" ] || fail "a refused redo must take back the setting it made"
+# And a redo that would leave a skill against what the wants file asks now is refused.
+new_home rewish; skill .agents/skills/pdf pdf; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+r apply >/dev/null || fail "apply should work"
+r undo >/dev/null; printf '[skills]\npdf = "auto"\n' > "$h/.agents/wants.toml"
+r redo > "$h/out.txt" && fail "redo against the wants file must be refused"
+grep -q 'now asks something else for pdf' "$h/out.txt" && ! grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "redo must say the wants file asks otherwise, and change nothing"
+
+# A file that can no longer be read is said, never taken for one without the key. What an unfinished
+# change left is said also when the command after it fails.
+new_home unreadable; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; printf 'bad syntax!\n' > "$h/.agents/wants.toml"
+r undo > "$h/out.txt" && fail "undo over a wants file that is not TOML must be refused"
+grep -q 'wants.toml' "$h/out.txt" && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "undo must name the file and change nothing"
+new_home lostnote; skill .agents/skills/pdf pdf; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+r apply >/dev/null; id="$(ls "$(changes)")"; mv "$(changes)/$id" "$(changes)/$id.making"
+chmod 400 "$h/.agents/skills/pdf/SKILL.md"; chmod 000 "$h/.agents/wants.toml"
+r apply > "$h/out.txt" && fail "apply over a wants file it may not read must fail"
+chmod 644 "$h/.agents/skills/pdf/SKILL.md" "$h/.agents/wants.toml"
+grep -q 'could not be put back' "$h/out.txt" && grep -q 'skills/pdf/SKILL.md' "$h/out.txt" || fail "what an unfinished change left must be said though the command failed"
+
+# History is closed to others at every start, also by a command that only reads, and a record cut short
+# is called damaged, not old.
+new_home closed; skill .agents/skills/pdf pdf; r set pdf ask >/dev/null; c="$(changes)"; id="$(ls "$c")"
+[ "$(stat -f %Lp "$c/$id")" = 700 ] || fail "a new change's folder is for its owner alone"
+chmod 755 "$c" "$c/$id"; chmod 644 "$c/$id/change.json"; r history >/dev/null
+[ "$(stat -f %Lp "$c")$(stat -f %Lp "$c/$id")$(stat -f %Lp "$c/$id/change.json")" = 700700600 ] || fail "history must close what was left open"
+chmod 755 "$c/$id"; chmod 644 "$c/$id/change.json"; r show pdf >/dev/null
+[ "$(stat -f %Lp "$c/$id")$(stat -f %Lp "$c/$id/change.json")" = 700600 ] || fail "any start must close a change's folder and record behind a closed root"
+printf '{' > "$c/$id/change.json"
+r history | grep -q 'damaged' || fail "a record cut short should be called damaged"
+r undo | grep -q 'damaged' || fail "undo should say the record is damaged"
+echo "ok: what the fourth review found stays fixed: Codex rows in every spelling, names with escapes, a repo's border on undo and redo, the last global copy, redo taking back only its own edits, redo against the wants file, unreadable files and unfinished changes reported, and history closed at every start"
+
+# The program's own TOML reader, held against Python's tomllib on 160 short files: it reads none that tomllib refuses.
+new_home tomlcases; mkdir -p "$h/.agents"
+python3 "$(dirname "$0")/toml_cases.py" "$h" "$bin" || fail "the TOML reader and tomllib disagree"
+rm "$h/.agents/wants.toml"
+echo "ok: the TOML reader reads no file that tomllib refuses"
+
+# Every settings file left in every home above, read by an outside parser: Python's tomllib and json, and
+# Ruby's YAML. The only ones they refuse are the three a case broke on purpose.
+broken="$(python3 -c 'import sys, os, json, tomllib, subprocess
+for root, _, files in os.walk(sys.argv[1]):
+    for f in files:
+        p = os.path.join(root, f)
+        try:
+            if f.endswith(".toml"): tomllib.load(open(p, "rb"))
+            elif f.endswith(".json") and os.path.getsize(p) > 0: json.load(open(p))
+            elif f.endswith(".yaml"): subprocess.run(["ruby", "-ryaml", "-e", "YAML.load_file(ARGV[0])", p], check=True, capture_output=True)
+        except Exception: print(os.path.relpath(p, sys.argv[1]))' "$home" | sort | sed 's|/changes/[^/]*/|/changes/ID/|' | tr '\n' ' ')"
+[ "$broken" = "case-closed/.agents/skill-studio-blood/changes/ID/change.json case-codexlist/was.toml case-unreadable/.agents/wants.toml " ] || fail "an outside parser refuses a settings file a case did not break on purpose: $broken"
+echo "ok: every TOML, JSON and YAML file left in the homes is one an outside parser reads"

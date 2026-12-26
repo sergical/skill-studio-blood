@@ -1,8 +1,9 @@
 /// One key in a settings file, named by its place: the table, list or object it stands in. A file is read
 /// by its structure: JSON and YAML by the library's parsers, TOML by the reader here, which knows tables,
-/// quoted names, strings over several lines, lists and inline tables. `set` writes the key and then reads
-/// the result again: it answers only when the key holds the new value and everything else the file holds
-/// is what it held before. A file that cannot be read that way is refused.
+/// quoted names, strings over several lines, lists and inline tables. A name is the same name however it is
+/// quoted or escaped. `set` writes the key and then reads the result again: it answers only when that
+/// reading finds the key once, with the new value, and every other key and list entry as before. A file
+/// that cannot be read that way is refused.
 namespace keys
 
 @derive(Eq, Show, std.Json)
@@ -22,8 +23,9 @@ pub enum Place {
     Toml { at: Vec<str>, key: str }
     /// A string in the list `key` of that table.
     TomlItem { at: Vec<str>, key: str, item: str }
-    /// `enabled` in Codex's `[[skills.config]]` rows for the file `path`. Codex goes by the last such row,
-    /// so that one is read and written. Taking the key out takes it out of every row for the file.
+    /// `enabled` in Codex's rows under `skills.config` for the file `path`. Codex goes by the last such
+    /// row, so that one is read and written. Codex refuses a row without the key, so "not there" is written
+    /// as no row, when the row holds nothing else and stands under its own heading, and as `true` otherwise.
     Row { path: str }
 }
 
@@ -67,25 +69,61 @@ fn joined(at: Vec<str>, key: str) -> Vec<str> {
     out
 }
 
-/// A key or a string without its quotes. Inside double quotes a backslash takes the next character as it is.
-pub fn bare(s: str) -> str {
+/// The string a JSON string stands for, with its escapes read by the library.
+fn unquoted(s: str) -> Option<str> {
+    match std.json.decode_value_bytes(s, 2) catch { _ => return .None } {
+        .Str { value } => .Some(value),
+        _ => .None,
+    }
+}
+
+/// What a TOML key or string stands for: a bare word as it is, a string in quotes without them and with
+/// its escapes read. `None` for a string with an escape TOML does not know or this program does not read.
+fn plain(s: str) -> Option<str> {
     let t = s.trim()
-    if t.len() < 2 || t.byte(0) != t.byte(t.len() - 1) || (t.byte(0) != '"' && t.byte(0) != TICK) { return t.clone() }
-    if t.byte(0) == TICK { return t[1..t.len() - 1].clone() }
-    let out = ""
-    let start: u64 = 1
-    let i: u64 = 1
-    while i < t.len() - 1 {
-        if t.byte(i) == '\\' && i + 2 < t.len() {
-            out.push(t[start..i])
+    if t.is_empty() || (t.byte(0) != '"' && t.byte(0) != TICK) { return .Some(t.clone()) }
+    let q = t.byte(0)
+    let n: u64 = if t.len() >= 6 && t.byte(1) == q && t.byte(2) == q { 3 } else { 1 }
+    if t.len() < 2 * n || t.byte(t.len() - 1) != q { return .None }
+    let inner = t[n..t.len() - n].clone()
+    // The line break right after three quotes is not part of the string.
+    if n == 3 && inner.starts_with("\n") { inner = inner[1..inner.len()].clone() } else if n == 3 && inner.starts_with("\r\n") { inner = inner[2..inner.len()].clone() }
+    if q == TICK { return .Some(inner) }
+    // The same string as JSON writes it, for the library to read.
+    let out = "\""
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < inner.len() {
+        let b = inner.byte(i)
+        let with = if b == '"' { "\\\"" } else if b == '\n' { "\\n" } else if b == '\r' { "\\r" } else if b == '\t' { "\\t" } else { "" }
+        if b == '\\' {
+            if i + 1 >= inner.len() || among("/U", inner.byte(i + 1)) { return .None }
+            // A backslash that ends a line takes the line break and the blanks after it away.
+            let rest = skip(inner, i + 1, false)
+            if n == 3 && rest < inner.len() && among("\r\n", inner.byte(rest)) {
+                out.push(inner[start..i])
+                while rest < inner.len() && blank(inner.byte(rest)) { rest += 1 }
+                start = rest
+                i = rest
+            } else {
+                i += 2
+            }
+        } else if !with.is_empty() {
+            out.push(inner[start..i])
+            out.push(with)
             start = i + 1
             i += 1
+        } else {
+            i += 1
         }
-        i += 1
     }
-    out.push(t[start..t.len() - 1])
-    out
+    out.push(inner[start..inner.len()])
+    out.push("\"")
+    unquoted(out)
 }
+
+/// A TOML key or string as `plain` reads it, or as written when it cannot be read.
+pub fn bare(s: str) -> str { plain(s) ?? s.trim().clone() }
 
 /// `s` in double quotes, as JSON and TOML both read it.
 pub fn quoted(s: str) -> str {
@@ -193,7 +231,9 @@ fn key_at(text: str, i: u64) -> Option<(Vec<str>, u64)> {
         let end = j
         if text.byte(j) == '"' || text.byte(j) == TICK {
             end = string_end(text, j)?
-            parts.push(bare(text[j..end]))
+            // A key is a string in one pair of quotes.
+            if end - j > 2 && text.byte(j + 1) == text.byte(j) && text.byte(j + 2) == text.byte(j) { return .None }
+            parts.push(plain(text[j..end])?)
         } else {
             while end < text.len() && wordy(text.byte(end)) { end += 1 }
             if end == j { return .None }
@@ -205,21 +245,99 @@ fn key_at(text: str, i: u64) -> Option<(Vec<str>, u64)> {
     }
 }
 
+/// `v` with every digit written as `d`.
+fn shape(v: str) -> str {
+    let out = ""
+    for i in 0..v.len() {
+        let b = v.byte(i)
+        if b >= 128 { return "" }
+        out.push(if b >= '0' && b <= '9' { "d" } else { v[i..i + 1] })
+    }
+    out
+}
+
+/// Whether every byte of `v` after the first two is in `set`, with `_` only between two of them.
+fn based(v: str, set: str) -> bool {
+    for i in 2..v.len() {
+        let low = v.byte(i) == '_' && i > 2 && i + 1 < v.len() && v.byte(i - 1) != '_'
+        if !low && !among(set, v.byte(i)) { return false }
+    }
+    v.len() > 2
+}
+
+/// The number the two digits of `v` at `i` make.
+fn two(v: str, i: u64) -> u64 { (v.byte(i) - '0').to_u64() * 10 + (v.byte(i + 1) - '0').to_u64() }
+
+/// Whether `v` is a TOML value that is no string, list or table: true, false, a number, a date or a time.
+fn scalar(v: str) -> bool {
+    if v == "true" || v == "false" { return true }
+    let s = shape(v)
+    let dated = s.starts_with("dddd-dd-dd")
+    let at: u64 = if dated { 11 } else { 0 }
+    if dated {
+        let year = two(v, 0) * 100 + two(v, 2)
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        let days: Vec<u64> = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        if two(v, 5) < 1 || two(v, 5) > 12 || two(v, 8) < 1 || two(v, 8) > days[two(v, 5) - 1] { return false }
+        if s.len() == 10 { return true }
+        if !among("Tt ", s.byte(10)) { return false }
+        s = s[11..s.len()].clone()
+    }
+    if s.starts_with("dd:dd:dd") {
+        let end: u64 = 8
+        if s[8..s.len()].starts_with(".d") {
+            end = 10
+            while end < s.len() && s.byte(end) == 'd' { end += 1 }
+        }
+        if two(v, at) > 23 || two(v, at + 3) > 59 || two(v, at + 6) > 59 { return false }
+        let zone = s[end..s.len()]
+        if zone.len() == 6 && (two(v, at + end + 1) > 23 || two(v, at + end + 4) > 59) { return false }
+        return zone.is_empty() || (dated && (zone == "Z" || zone == "z" || zone == "+dd:dd" || zone == "-dd:dd"))
+    }
+    if dated { return false }
+    if v.starts_with("0x") { return based(v, "0123456789abcdefABCDEF") }
+    if v.starts_with("0o") { return based(v, "01234567") }
+    if v.starts_with("0b") { return based(v, "01") }
+    let n = if among("+-", v.byte(0)) { v[1..v.len()].clone() } else { v.clone() }
+    if n == "inf" || n == "nan" { return true }
+    if n.len() > 1 && n.byte(0) == '0' && !among(".eE", n.byte(1)) { return false }
+    // Digits in runs, with `_` only between two digits.
+    let runs = ""
+    let ns = shape(n)
+    for i in 0..ns.len() {
+        let b = ns.byte(i)
+        if b == '_' {
+            if i == 0 || i + 1 >= ns.len() || ns.byte(i - 1) != 'd' || ns.byte(i + 1) != 'd' { return false }
+        } else if b != 'd' || !runs.ends_with("d") {
+            runs.push(if b == 'E' { "e" } else { ns[i..i + 1] })
+        }
+    }
+    let numbers: Vec<str> = ["d", "d.d", "ded", "de+d", "de-d", "d.ded", "d.de+d", "d.de-d"]
+    numbers.contains(runs)
+}
+
 /// Reads the TOML value at `i` into `out`, with what it holds, and answers where it ends.
 fn value(text: str, i: u64, move first: Item, mut out: Vec<Item>) -> Option<u64> {
     if i >= text.len() { return .None }
     let b = text.byte(i)
     let mine = out.len()
     let path = first.path.clone()
-    let row = first.row
+    // A table in a list is a row, like one under a `[[...]]` heading: what it holds is found by it.
+    let first_is_elem = first.kind is .Elem
+    let entry = b == '{' && first_is_elem
+    let row = if entry { mine } else { first.row }
     out.push(move first)
     let end = i
     if b == '"' || b == TICK {
         end = string_end(text, i)?
+        let _ = plain(text[i..end])?
     } else if b == '[' || b == '{' {
-        out[mine].kind = .Box
+        // A list in a list stays an entry of it: it has no name of its own.
+        if !(first_is_elem && b == '[') { out[mine].kind = if entry { .Rows } else { .Box } }
         let close: u8 = if b == '[' { ']' } else { '}' }
-        let j = skip(text, i + 1, true)
+        // A list may go over lines and end in a comma. A table in braces may not.
+        let lines = b == '['
+        let j = skip(text, i + 1, lines)
         while j < text.len() && text.byte(j) != close {
             if b == '[' {
                 j = value(text, j, Item { kind: .Elem, path: path.clone(), text: "", row, depth: 0, at: j, from: j, to: j }, mut out)?
@@ -231,16 +349,20 @@ fn value(text: str, i: u64, move first: Item, mut out: Vec<Item>) -> Option<u64>
                 let from = skip(text, eq + 1, false)
                 j = value(text, from, Item { kind: .Key, path: full, text: "", row, depth: NONE, at: j, from, to: from }, mut out)?
             }
-            j = skip(text, j, true)
-            if j < text.len() && text.byte(j) == ',' { j = skip(text, j + 1, true) } else if j >= text.len() || text.byte(j) != close { return .None }
+            j = skip(text, j, lines)
+            if j < text.len() && text.byte(j) == ',' {
+                j = skip(text, j + 1, lines)
+                if !lines && (j >= text.len() || text.byte(j) == close) { return .None }
+            } else if j >= text.len() || text.byte(j) != close {
+                return .None
+            }
         }
         if j >= text.len() { return .None }
         end = j + 1
     } else {
         while end < text.len() && !among(",]}#\n\r", text.byte(end)) { end += 1 }
         end = i + text[i..end].trim_end().len()
-        // A number, a date, true, false, inf or nan. Any other word must stand in quotes.
-        if end == i || !((b >= '0' && b <= '9') || among("+-tfin", b)) { return .None }
+        if end == i || !scalar(text[i..end]) { return .None }
     }
     out[mine].to = end
     out[mine].text = text[i..end].clone()
@@ -264,7 +386,7 @@ fn toml(text: str) -> Option<Vec<Item>> {
             if n == 2 {
                 rows = path.clone()
                 row = out.len()
-            } else if rows.is_empty() || !starts(path, rows) {
+            } else if rows.is_empty() || path.len() == rows.len() || !starts(path, rows) {
                 rows = []
                 row = NONE
             }
@@ -282,18 +404,37 @@ fn toml(text: str) -> Option<Vec<Item>> {
         if next < text.len() && !among("#\n\r", text.byte(next)) { return .None }
         i = skip(text, next, true)
     }
-    // A table or a key that is there twice makes the file one that no agent reads.
     for x in 0..out.len() {
-        let a = out[x]
-        if a.kind is .Rows || a.kind is .Elem { continue }
         for y in 0..x {
-            let b = out[y]
-            if b.kind is .Rows || b.kind is .Elem || b.row != a.row { continue }
-            let spread = a.kind is .Head && !(b.kind is .Head) && b.depth < a.path.len() && b.path.len() > a.path.len() && starts(b.path, a.path)
-            if a.path == b.path || spread { return .None }
+            if clash(out[x], out[y]) { return .None }
         }
     }
     .Some(out)
+}
+
+fn valued(it: Item) -> bool { it.kind is .Key || it.kind is .Box }
+
+fn named(it: Item) -> bool { it.kind is .Head || valued(it) }
+
+/// A row written as a `[[...]]` heading, not as a table in a list.
+fn heading(it: Item) -> bool { it.kind is .Rows && it.text.is_empty() }
+
+/// Whether the later item `a` and the earlier `b` cannot both stand in a TOML file: a table or a key that
+/// is there twice, a table under a name that holds a value, or rows under a name that is no list of rows.
+fn clash(a: Item, b: Item) -> bool {
+    if heading(a) || heading(b) {
+        let (rows, other) = if heading(a) { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) }
+        return named(other) && other.row == NONE && (starts(other.path, rows.path) || (valued(other) && starts(rows.path, other.path)))
+    }
+    if !named(a) || !named(b) || a.row != b.row { return false }
+    let spread = a.kind is .Head && valued(b) && b.depth < a.path.len() && b.path.len() > a.path.len() && starts(b.path, a.path)
+    a.path == b.path || spread || extends(a, b) || extends(b, a)
+}
+
+/// Whether `o` adds to what `v` holds from outside it: a value, a list or a table in braces is whole
+/// where it is written.
+fn extends(v: Item, o: Item) -> bool {
+    valued(v) && o.path.len() > v.path.len() && starts(o.path, v.path) && (v.kind is .Key || o.depth != NONE)
 }
 
 fn json_into(v: std.json.Value, path: Vec<str>, elem: bool, mut out: Vec<Item>) {
@@ -359,7 +500,7 @@ fn header(lines: Vec<str>) -> Option<(u64, u64)> {
 
 /// What the file holds, read as place `p` asks. For a rule, one answer for every rule is the rule for `*`.
 fn read(text: str, p: Place) -> Option<Vec<Item>> {
-    match p {
+    let found: Option<Vec<Item>> = match p {
         .Header { .. } => {
             let lines = text.split("\n")
             let (from, to) = header(lines)?
@@ -375,8 +516,20 @@ fn read(text: str, p: Place) -> Option<Vec<Item>> {
             }
             .Some(out)
         }
+        .Row { .. } => {
+            let _ = rows(text)?
+            toml(text)
+        }
         _ => toml(text),
     }
+    let out = found?
+    // A key that the file holds twice is not one this program can speak for.
+    let to = way(p)
+    let times: u64 = 0
+    for it in out {
+        if it.kind is .Key && it.row == NONE && it.path == to { times += 1 }
+    }
+    if times > 1 && !(p is .Row { .. }) { .None } else { .Some(out) }
 }
 
 /// The keys that lead to place `p`.
@@ -417,7 +570,7 @@ fn rows_of(items: Vec<Item>, path: str) -> Vec<u64> {
 }
 
 /// A row that holds nothing but the file it names and `enabled`.
-fn plain(items: Vec<Item>, row: u64) -> bool {
+fn lone(items: Vec<Item>, row: u64) -> bool {
     items.all { it => it.row != row || it.kind is .Rows || (it.kind is .Key && it.path.len() == 3 && (it.path[2] == "path" || it.path[2] == "name" || it.path[2] == "enabled")) }
 }
 
@@ -427,7 +580,7 @@ fn marked(items: Vec<Item>, p: Place) -> Vec<bool> {
     let rows: Vec<u64> = if p is .Row { path } { rows_of(items, path) } else { [] }
     let whole: Vec<u64> = []
     for row in rows {
-        if plain(items, row) { whole.push(row) }
+        if lone(items, row) { whole.push(row) }
     }
     let out: Vec<bool> = []
     for it in items {
@@ -469,6 +622,9 @@ fn others(items: Vec<Item>, p: Place) -> Vec<str> {
     out
 }
 
+/// Whether the file can be read by its structure, as place `p` needs it.
+pub fn reads(text: str, p: Place) -> bool { read(text, p) is .Some(_) }
+
 /// What the file holds at place `p`, as written there, or `None` when the key is not there or the file
 /// cannot be read. A string in a list reads as the empty text.
 pub fn get(text: str, p: Place) -> Option<str> { got(read(text, p)?, p) }
@@ -501,33 +657,36 @@ pub fn under(text: str, at: Vec<str>) -> Option<Vec<(Vec<str>, str)>> {
     .Some(out)
 }
 
-/// The strings in the list `key` of table `at` of a TOML file.
-pub fn items(text: str, at: Vec<str>, key: str) -> Vec<str> {
+/// The strings in the list `key` of table `at` of a TOML file. `None` when the file cannot be read.
+pub fn items(text: str, at: Vec<str>, key: str) -> Option<Vec<str>> {
     let out: Vec<str> = []
     let to = joined(at, key)
-    for it in toml(text) ?? [] {
+    for it in toml(text)? {
         if it.kind is .Elem && it.path == to { out.push(bare(it.text)) }
     }
-    out
+    .Some(out)
 }
 
-/// Codex's `[[skills.config]]` rows, in file order: the file each names and what it says for `enabled`,
-/// `true` when it does not say. The last row for a file is the one Codex goes by.
-pub fn rows(text: str) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    let found = toml(text) ?? []
+/// Codex's rows under `skills.config`, in file order, written under `[[skills.config]]` or as tables in a
+/// list: the file each names and whether it says `enabled`. The last row for a file is the one Codex goes
+/// by. `None` when the file cannot be read, or a row does not say `enabled = true` or `false`: Codex
+/// itself refuses such a file.
+pub fn rows(text: str) -> Option<Vec<(str, bool)>> {
+    let out: Vec<(str, bool)> = []
+    let found = toml(text)?
     for i in 0..found.len() {
         if !(found[i].kind is .Rows) || found[i].path != ["skills", "config"] { continue }
         let path = ""
-        let enabled = "true"
+        let enabled = ""
         for it in found {
             if it.row != i || !(it.kind is .Key) || it.path.len() != 3 { continue }
             if it.path[2] == "path" || it.path[2] == "name" { path = bare(it.text) }
             if it.path[2] == "enabled" { enabled = it.text.clone() }
         }
-        out.push((path, enabled))
+        if enabled != "true" && enabled != "false" { return .None }
+        out.push((path, enabled == "true"))
     }
-    out
+    .Some(out)
 }
 
 fn place_of(items: Vec<Item>, path: Vec<str>, row: u64) -> Option<u64> {
@@ -581,11 +740,7 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
                     .None => text.clone(),
                 })
             }
-            let .Some(said) = place_of(items, way(p), row) else {
-                let .Some(v) = to else { return .Some(text.clone()) }
-                let named = items.find_index { it => it.row == row && it.kind is .Key && bare(it.text) == path }
-                return .Some(add_line(text, line_end(text, items[named?].to), "enabled = ${v}"))
-            }
+            let said = place_of(items, way(p), row)?
             if to is .Some(v) { return .Some(splice(text, items[said].from, items[said].to, v)) }
             let from = line_start(text, items[row].at)
             let end = items[row].to
@@ -593,11 +748,11 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
                 if it.row == row { end = std.num.max(end, it.to) }
             }
             end = line_end(text, end)
-            // A row that holds nothing else goes whole, with the empty line above it. Any other row says
-            // `true`, since Codex refuses a row without `enabled`.
-            let noted = false
+            // A row under a heading that holds nothing else goes whole, with the empty line above it. Any
+            // other row says `true`, since Codex refuses a row without `enabled`.
+            let noted = !heading(items[row])
             for line in text[from..end].clone().split("\n") { noted = noted || outside(line, '#') < line.len() }
-            if !plain(items, row) || noted { return .Some(splice(text, items[said].from, items[said].to, "true")) }
+            if !lone(items, row) || noted { return .Some(splice(text, items[said].from, items[said].to, "true")) }
             let start = if text[0..from].ends_with("${nl}${nl}") { from - nl.len() } else { from }
             .Some(splice(text, start, end, ""))
         }
@@ -661,7 +816,7 @@ fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
             } else {
                 while stop < to && s.byte(stop) != ',' && !blank(s.byte(stop)) { stop += 1 }
             }
-            if bare(s[i..end]) == key { return .Some(Member { at: i, value, end: stop }) }
+            if unquoted(s[i..end]) == .Some(key.clone()) { return .Some(Member { at: i, value, end: stop }) }
             i = stop
             continue
         }
@@ -757,7 +912,7 @@ fn list_find(text: str, at: Vec<str>, item: str) -> Option<(u64, u64)> {
             continue
         }
         let end = json_string_end(text, i)
-        if bare(text[i..end]) == item { return .Some((i, end)) }
+        if unquoted(text[i..end]) == .Some(item.clone()) { return .Some((i, end)) }
         i = end
     }
     .None
