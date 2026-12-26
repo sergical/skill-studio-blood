@@ -1,7 +1,7 @@
-"""Holds the program's TOML reader against Python's tomllib: each text below is the wants file of a
-throwaway home. The program may refuse a file tomllib reads, and those are listed. It must never read a
-file tomllib refuses. Run by flow.sh as: toml_cases.py HOME PROGRAM"""
-import tomllib, subprocess, os, sys
+"""Holds the program's TOML reader against Python's tomllib on each text below. Where both read a text,
+they must find the same keys under the same tables and rows. The program may refuse a text tomllib reads,
+and those are listed. It must never read one tomllib refuses. Run by flow.sh as: toml_cases.py HOME PROGRAM"""
+import tomllib, subprocess, os, sys, json
 home, binp = sys.argv[1], sys.argv[2]
 cases = [
  'a = 1', 'a = 01', 'a = +1', 'a = -0', 'a = 1_0', 'a = _1', 'a = 1_', 'a = 1__0', 'a = 0x1F', 'a = 0x', 'a = 0X1', 'a = 0o17', 'a = 0o8', 'a = 0b101', 'a = 0b2',
@@ -19,16 +19,38 @@ cases = [
  'a = 2026-02-30', 'a = 2024-02-29', 'a = 2025-02-29', 'a = 2026-00-10', 'a = 24:00:00', 'a = 10:60:00', 'a = 10:00:61', 'a = 2026-01-01T10:00:00+25:00', 'a = 2026-01-01T10:00:00.5-07:00',
  'a = [[1, [2]], []]', 'a = [[]]\n[[a]]', 'x = {a = 1, a.b = 2}', 'x = {a = {b = 1}}', 'a.c = 2\na = {b = 1}', 'a = [1]\na.b = 2', '[a]\nb = [1]\n[a.b.c]', '[[a]]\n[a.b]\n[[a]]\n[a.b]', '[[a]]\n[a.b]\n[a.b]',
  'a = {b = [1, {c = 2}]}', '[a]\nb = 1\n[a.c]\n[a.d]', 'a = "\\b\\t\\n\\f\\r\\"\\\\"', "a = 'c:\\x'", 'a = "c:\\x"',
+ 'x = d', 'x = 1d', 'x = dd:dd:dd', 'x = dddd-dd-dd', 'a = {b = {c = 1}, b.d = 2}', 'a = {b.c = 1, b = 2}', '[[a]]\nx = 1\n[[a.b]]\ny = 1\n[[a]]\nx = 2',
+ '[[a.b]]\ny = 1\n[[a]]\nx = 2', '[[a]]\nx = 1\n[[a]]\nx = 2\n[[a.b]]\ny = 1\n[[a.b]]\ny = 2\n[a.c]\nz = 1', '[[a]]\n[[a.b]]\n[a.b.c]\nz = 1\n[[a.b]]\n[a.b.c]\nz = 2',
+ 'a = [{b = 1}, {b = 2, c = [{d = 1}, 5]}]', 'a = [[{b = 1}], [{b = 1}]]', 'a = [1, {b = 1}]', '[a]\nb.c = 1\n[a.b.d]\ne = 1', 'a = []', '[a]\n[a.b]\n[[a.b.c]]\nd = 1\n[a.x]',
+ '[[skills]]\npdf = "ask"', 'skills = [{pdf = "ask"}]', '"#0" = 1\n[[a]]\n"#0" = 2', 'a = {b = 1}\n[[a.c]]', '[a.b]\n[[a]]', '[[a]]\nb = 1\n[a.b]', '[[a]]\nb.c = 1\n[[a.b]]', '[[a]]\n[a.b]\nc = 1\n[[a.b.c]]',
 ]
-# Valid TOML this program refuses on purpose: forms newer than TOML 1.0, and the \U escape.
+# Valid TOML this program refuses on purpose: forms newer than TOML 1.0, and the \\U escape.
 refused_on_purpose = ['a = 07:32', 'a = "\\U00000041"', 'a = {b = 1,}', 'a = {b = 1\n}']
+
+def paths(v, at, out):
+    """The names that lead to each value or list of values, with #n for the nth table of a list."""
+    if isinstance(v, dict):
+        for k in v: paths(v[k], at + [k], out)
+    elif isinstance(v, list):
+        if not v or any(not isinstance(e, dict) for e in v): out.append(at)
+        rows(v, at, out)
+    else: out.append(at)
+    return out
+
+def rows(v, at, out):
+    for n, e in enumerate(v):
+        if isinstance(e, dict): paths(e, at + ["#%d" % n], out)
+        elif isinstance(e, list): rows(e, at + ["#%d" % n], out)
+
 wrong = []
 for c in cases:
-    try: tomllib.loads(c); valid = True
-    except Exception: valid = False
-    open(os.path.join(home, ".agents/wants.toml"), "w", newline="").write(c + "\n")
-    out = subprocess.run([binp, "apply", "--preview"], cwd=home, env={"HOME": home}, capture_output=True, text=True).stdout
-    reads = "is not TOML this program can read" not in out
-    if reads != valid and not (valid and c in refused_on_purpose): wrong.append(("reads a file tomllib refuses: " if reads else "refuses: ") + repr(c))
+    try: theirs = sorted(paths(tomllib.loads(c), [], []))
+    except Exception: theirs = None
+    open(os.path.join(home, "case.toml"), "w", newline="").write(c + "\n")
+    ran = subprocess.run([binp, "paths", os.path.join(home, "case.toml")], cwd=home, env={"HOME": home}, capture_output=True, text=True)
+    ours = sorted(json.loads(ran.stdout)) if ran.returncode == 0 else None
+    if ours is None and theirs is not None and c in refused_on_purpose: continue
+    if ours != theirs: wrong.append("%r: this program reads %s, tomllib %s" % (c, ours, theirs))
+os.remove(os.path.join(home, "case.toml"))
 if wrong: print("\n".join(wrong))
 sys.exit(1 if wrong else 0)

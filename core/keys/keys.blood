@@ -30,13 +30,12 @@ pub enum Place {
 }
 
 const TICK: u8 = 39
-const NONE: u64 = 18446744073709551615
 
 @derive(Eq, Show, Copy)
 enum Kind {
     /// The heading of a table, `[a.b]`.
     Head
-    /// The heading of one row of a list of tables, `[[a.b]]`.
+    /// One row of a list of tables: its `[[a.b]]` heading, or a table in braces in a list.
     Rows
     /// A key that holds a list or an inline table. What is inside follows as items of its own.
     Box
@@ -46,13 +45,13 @@ enum Kind {
     Elem
 }
 
-/// One thing a file holds: the keys that lead to it and its value as written. `row` is the item of the
-/// `[[...]]` heading it stands under. For TOML, `at..to` is where it stands and `from` where its value
-/// starts, and `depth` says how many of its keys come from the heading above it.
-struct Item { kind: Kind, path: Vec<str>, text: str, row: u64, depth: u64, at: u64, from: u64, to: u64 }
+/// One thing a file holds: the names that lead to it and its value as written. In TOML a row of a list of
+/// tables is one name of its own, `#0` for the first, so what a row holds is told from what the next
+/// holds. For TOML, `at..to` is where the item stands and `from` where its value starts.
+struct Item { kind: Kind, path: Vec<str>, text: str, at: u64, from: u64, to: u64 }
 
 fn leaf(path: Vec<str>, text: str, elem: bool) -> Item {
-    Item { kind: if elem { .Elem } else { .Key }, path: path.clone(), text: text.clone(), row: NONE, depth: 0, at: 0, from: 0, to: 0 }
+    Item { kind: if elem { .Elem } else { .Key }, path: path.clone(), text: text.clone(), at: 0, from: 0, to: 0 }
 }
 
 fn starts(path: Vec<str>, with: Vec<str>) -> bool {
@@ -251,7 +250,7 @@ fn shape(v: str) -> str {
     for i in 0..v.len() {
         let b = v.byte(i)
         if b >= 128 { return "" }
-        out.push(if b >= '0' && b <= '9' { "d" } else { v[i..i + 1] })
+        out.push(if b >= '0' && b <= '9' { "d" } else if b == 'd' { "?" } else { v[i..i + 1] })
     }
     out
 }
@@ -316,38 +315,73 @@ fn scalar(v: str) -> bool {
     numbers.contains(runs)
 }
 
+/// The name under which `defs` knows what stands at `path`.
+fn spot(path: Vec<str>) -> str {
+    let parts: Vec<str> = []
+    for p in path { parts.push(quoted(p)) }
+    std.text.join(parts, ".")
+}
+
+/// Goes from table `base` along `names`, as a heading does or, with `dotted`, a key with dots. `defs`
+/// says what each name of the file stands for so far: 1 a table with a heading of its own, 2 a table known
+/// only from a heading below it, 3 a table made by a key with dots, 4 a value, and 10 + n a list of n rows.
+/// A heading may pass through any table and goes into the last row of a list. A key with dots may only
+/// pass through tables such keys made. Answers where it ends, or `None` when TOML does not allow the way.
+fn walk(mut defs: Map<str, u64>, base: Vec<str>, names: Vec<str>, dotted: bool) -> Option<Vec<str>> {
+    let at = base.clone()
+    for name in names {
+        at.push(name.clone())
+        let d = defs.lookup_str(spot(at)) ?? 0
+        if d == 0 {
+            defs.insert(spot(at), if dotted { 3 } else { 2 })
+        } else if d >= 10 && !dotted {
+            at.push("#${d - 11}")
+        } else if d == 4 || d >= 10 || (dotted && d != 3) {
+            return .None
+        }
+    }
+    .Some(at)
+}
+
+/// Reads `key = value` at `i`, a key of table `base`, into `out`, and answers where it ends.
+fn pair(text: str, i: u64, base: Vec<str>, mut defs: Map<str, u64>, mut out: Vec<Item>) -> Option<u64> {
+    let (names, eq) = key_at(text, i)?
+    if eq >= text.len() || text.byte(eq) != '=' { return .None }
+    let path = walk(mut defs, base, names.slice(0, names.len() - 1), true)?
+    path.push(names[names.len() - 1].clone())
+    if (defs.lookup_str(spot(path)) ?? 0) != 0 { return .None }
+    defs.insert(spot(path), 4)
+    let from = skip(text, eq + 1, false)
+    value(text, from, Item { kind: .Key, path, text: "", at: i, from, to: from }, mut defs, mut out)
+}
+
 /// Reads the TOML value at `i` into `out`, with what it holds, and answers where it ends.
-fn value(text: str, i: u64, move first: Item, mut out: Vec<Item>) -> Option<u64> {
+fn value(text: str, i: u64, move first: Item, mut defs: Map<str, u64>, mut out: Vec<Item>) -> Option<u64> {
     if i >= text.len() { return .None }
     let b = text.byte(i)
     let mine = out.len()
     let path = first.path.clone()
-    // A table in a list is a row, like one under a `[[...]]` heading: what it holds is found by it.
-    let first_is_elem = first.kind is .Elem
-    let entry = b == '{' && first_is_elem
-    let row = if entry { mine } else { first.row }
+    let elem = first.kind is .Elem
     out.push(move first)
     let end = i
     if b == '"' || b == TICK {
         end = string_end(text, i)?
         let _ = plain(text[i..end])?
     } else if b == '[' || b == '{' {
-        // A list in a list stays an entry of it: it has no name of its own.
-        if !(first_is_elem && b == '[') { out[mine].kind = if entry { .Rows } else { .Box } }
+        // A table in a list is a row. A list in a list has no name of its own.
+        if !elem { out[mine].kind = .Box } else if b == '{' { out[mine].kind = .Rows }
         let close: u8 = if b == '[' { ']' } else { '}' }
         // A list may go over lines and end in a comma. A table in braces may not.
         let lines = b == '['
         let j = skip(text, i + 1, lines)
+        let n: u64 = 0
         while j < text.len() && text.byte(j) != close {
             if b == '[' {
-                j = value(text, j, Item { kind: .Elem, path: path.clone(), text: "", row, depth: 0, at: j, from: j, to: j }, mut out)?
+                let deep = text.byte(j) == '[' || text.byte(j) == '{'
+                j = value(text, j, Item { kind: .Elem, path: if deep { joined(path, "#${n}") } else { path.clone() }, text: "", at: j, from: j, to: j }, mut defs, mut out)?
+                n += 1
             } else {
-                let (more, eq) = key_at(text, j)?
-                if eq >= text.len() || text.byte(eq) != '=' { return .None }
-                let full = path.clone()
-                full.append_move(more)
-                let from = skip(text, eq + 1, false)
-                j = value(text, from, Item { kind: .Key, path: full, text: "", row, depth: NONE, at: j, from, to: from }, mut out)?
+                j = pair(text, j, path, mut defs, mut out)?
             }
             j = skip(text, j, lines)
             if j < text.len() && text.byte(j) == ',' {
@@ -369,73 +403,45 @@ fn value(text: str, i: u64, move first: Item, mut out: Vec<Item>) -> Option<u64>
     .Some(end)
 }
 
-/// Everything a TOML file holds, in file order, or `None` when it cannot be read as TOML.
+/// Everything a TOML file holds, in file order, each thing under the table or the row that holds it, or
+/// `None` when it cannot be read as TOML: also when a name is given a second meaning.
 fn toml(text: str) -> Option<Vec<Item>> {
     let out: Vec<Item> = []
+    let defs: Map<str, u64> = Map.new()
     let table: Vec<str> = []
-    let rows: Vec<str> = []
-    let row = NONE
     let i = skip(text, 0, true)
     while i < text.len() {
         let end = i
         if text.byte(i) == '[' {
             let n: u64 = if i + 1 < text.len() && text.byte(i + 1) == '[' { 2 } else { 1 }
-            let (path, j) = key_at(text, i + n)?
+            let (names, j) = key_at(text, i + n)?
             end = j + n
             if end > text.len() || text[j..end] != (if n == 2 { "]]" } else { "]" }) { return .None }
+            let path = walk(mut defs, [], names.slice(0, names.len() - 1), false)?
+            path.push(names[names.len() - 1].clone())
+            let d = defs.lookup_str(spot(path)) ?? 0
             if n == 2 {
-                rows = path.clone()
-                row = out.len()
-            } else if rows.is_empty() || path.len() == rows.len() || !starts(path, rows) {
-                rows = []
-                row = NONE
+                if d != 0 && d < 10 { return .None }
+                defs.insert(spot(path), if d == 0 { 11 } else { d + 1 })
+                path.push("#${if d == 0 { 0 } else { d - 10 }}")
+            } else {
+                if d != 0 && d != 2 { return .None }
+                defs.insert(spot(path), 1)
             }
-            out.push(Item { kind: if n == 2 { .Rows } else { .Head }, path: path.clone(), text: "", row, depth: 0, at: i, from: i, to: end })
+            out.push(Item { kind: if n == 2 { .Rows } else { .Head }, path: path.clone(), text: "", at: i, from: i, to: end })
             table = path
         } else {
-            let (more, eq) = key_at(text, i)?
-            if eq >= text.len() || text.byte(eq) != '=' { return .None }
-            let path = table.clone()
-            path.append_move(more)
-            let from = skip(text, eq + 1, false)
-            end = value(text, from, Item { kind: .Key, path, text: "", row, depth: table.len(), at: i, from, to: from }, mut out)?
+            end = pair(text, i, table, mut defs, mut out)?
         }
         let next = skip(text, end, false)
         if next < text.len() && !among("#\n\r", text.byte(next)) { return .None }
         i = skip(text, next, true)
     }
-    for x in 0..out.len() {
-        for y in 0..x {
-            if clash(out[x], out[y]) { return .None }
-        }
-    }
     .Some(out)
 }
 
-fn valued(it: Item) -> bool { it.kind is .Key || it.kind is .Box }
-
-fn named(it: Item) -> bool { it.kind is .Head || valued(it) }
-
 /// A row written as a `[[...]]` heading, not as a table in a list.
 fn heading(it: Item) -> bool { it.kind is .Rows && it.text.is_empty() }
-
-/// Whether the later item `a` and the earlier `b` cannot both stand in a TOML file: a table or a key that
-/// is there twice, a table under a name that holds a value, or rows under a name that is no list of rows.
-fn clash(a: Item, b: Item) -> bool {
-    if heading(a) || heading(b) {
-        let (rows, other) = if heading(a) { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) }
-        return named(other) && other.row == NONE && (starts(other.path, rows.path) || (valued(other) && starts(rows.path, other.path)))
-    }
-    if !named(a) || !named(b) || a.row != b.row { return false }
-    let spread = a.kind is .Head && valued(b) && b.depth < a.path.len() && b.path.len() > a.path.len() && starts(b.path, a.path)
-    a.path == b.path || spread || extends(a, b) || extends(b, a)
-}
-
-/// Whether `o` adds to what `v` holds from outside it: a value, a list or a table in braces is whole
-/// where it is written.
-fn extends(v: Item, o: Item) -> bool {
-    valued(v) && o.path.len() > v.path.len() && starts(o.path, v.path) && (v.kind is .Key || o.depth != NONE)
-}
 
 fn json_into(v: std.json.Value, path: Vec<str>, elem: bool, mut out: Vec<Item>) {
     match v {
@@ -446,12 +452,30 @@ fn json_into(v: std.json.Value, path: Vec<str>, elem: bool, mut out: Vec<Item>) 
     }
 }
 
+/// Whether some object in `v` has one name twice. Such a file says two things, and is read as neither.
+pub fn twice(v: std.json.Value) -> bool {
+    if v is .List { items } {
+        for i in 0..items.len() {
+            if twice(items[i]) { return true }
+        }
+    }
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if twice(values[i]) { return true }
+            for j in 0..i {
+                if keys[j] == keys[i] { return true }
+            }
+        }
+    }
+    false
+}
+
 /// Every value of a JSON file, as the library's parser reads it. An empty file holds nothing.
 fn json(text: str) -> Option<Vec<Item>> {
     let out: Vec<Item> = []
     if text.trim().is_empty() { return .Some(out) }
     let v = std.json.decode_value_bytes(text, 64) catch { _ => return .None }
-    if !(v is .Object { .. }) { return .None }
+    if !(v is .Object { .. }) || twice(v) { return .None }
     json_into(v, [], false, mut out)
     .Some(out)
 }
@@ -527,7 +551,7 @@ fn read(text: str, p: Place) -> Option<Vec<Item>> {
     let to = way(p)
     let times: u64 = 0
     for it in out {
-        if it.kind is .Key && it.row == NONE && it.path == to { times += 1 }
+        if it.kind is .Key && it.path == to { times += 1 }
     }
     if times > 1 && !(p is .Row { .. }) { .None } else { .Some(out) }
 }
@@ -546,8 +570,6 @@ fn way(p: Place) -> Vec<str> {
     }
 }
 
-fn last(rows: Vec<u64>) -> u64 { if rows.is_empty() { NONE } else { rows[rows.len() - 1] } }
-
 /// The place in words, as a preview shows it.
 pub fn name(p: Place) -> str {
     let item = match p {
@@ -559,36 +581,33 @@ pub fn name(p: Place) -> str {
     "${std.text.join(way(p), ".")}${item}"
 }
 
-/// The `[[skills.config]]` rows for the file `path`, in file order.
-fn rows_of(items: Vec<Item>, path: str) -> Vec<u64> {
-    let found: Vec<u64> = []
+/// Codex's rows under `skills.config` for the file `path`, in file order: the names that lead to each.
+fn rows_of(items: Vec<Item>, path: str) -> Vec<Vec<str>> {
+    let found: Vec<Vec<str>> = []
     for it in items {
-        let names = it.kind is .Key && it.row != NONE && it.path.len() == 3 && it.path[0] == "skills" && it.path[1] == "config" && (it.path[2] == "path" || it.path[2] == "name")
-        if names && bare(it.text) == path && !found.contains(it.row) { found.push(it.row) }
+        if !(it.kind is .Key) || it.path.len() != 4 || !starts(it.path, ["skills", "config"]) || (it.path[3] != "path" && it.path[3] != "name") { continue }
+        if bare(it.text) == path && !found.contains(it.path.slice(0, 3)) { found.push(it.path.slice(0, 3)) }
     }
     found
 }
 
-/// A row that holds nothing but the file it names and `enabled`.
-fn lone(items: Vec<Item>, row: u64) -> bool {
-    items.all { it => it.row != row || it.kind is .Rows || (it.kind is .Key && it.path.len() == 3 && (it.path[2] == "path" || it.path[2] == "name" || it.path[2] == "enabled")) }
+/// A row that holds nothing but the file it names and `enabled`: no other key, and no table or row below it.
+fn lone(items: Vec<Item>, row: Vec<str>) -> bool {
+    items.all { it => !starts(it.path, row) || it.path.len() == 3 || (it.kind is .Key && it.path.len() == 4 && (it.path[3] == "path" || it.path[3] == "name" || it.path[3] == "enabled")) }
 }
 
 /// For each item, whether it is part of place `p`. A row that holds nothing else is part of it whole.
 fn marked(items: Vec<Item>, p: Place) -> Vec<bool> {
     let to = way(p)
-    let rows: Vec<u64> = if p is .Row { path } { rows_of(items, path) } else { [] }
-    let whole: Vec<u64> = []
-    for row in rows {
-        if lone(items, row) { whole.push(row) }
-    }
+    let rows: Vec<Vec<str>> = if p is .Row { path } { rows_of(items, path) } else { [] }
     let out: Vec<bool> = []
     for it in items {
+        let in_row = rows.any { r => starts(it.path, r) && (it.path == joined(r, "enabled") || lone(items, r)) }
         out.push(match p {
             .JsonItem { item, .. } => it.path == to && it.text == quoted(item),
             .TomlItem { item, .. } => it.kind is .Elem && it.path == to && bare(it.text) == item,
-            .Row { .. } => rows.contains(it.row) && (whole.contains(it.row) || it.path == to),
-            _ => it.row == NONE && starts(it.path, to),
+            .Row { .. } => in_row,
+            _ => starts(it.path, to),
         })
     }
     out
@@ -596,14 +615,15 @@ fn marked(items: Vec<Item>, p: Place) -> Vec<bool> {
 
 fn got(items: Vec<Item>, p: Place) -> Option<str> {
     let on = marked(items, p)
-    let to = way(p)
     let star: Vec<str> = if p is .Rule { at, .. } { joined(at, "*") } else { [] }
     let listed = p is .JsonItem { .. } || p is .TomlItem { .. }
-    let last = if p is .Row { path } { last(rows_of(items, path)) } else { NONE }
+    // Codex goes by the last row for a file.
+    let rows: Vec<Vec<str>> = if p is .Row { path } { rows_of(items, path) } else { [] }
+    let to = if rows.is_empty() { way(p) } else { joined(rows[rows.len() - 1], "enabled") }
     let found: Option<str> = .None
     for i in 0..items.len() {
         let it = items[i]
-        if on[i] && it.path == to && !(it.kind is .Rows) && (last == NONE || it.row == last) {
+        if on[i] && it.path == to && !(it.kind is .Rows) {
             found = .Some(if listed { "" } else { it.text.clone() })
         } else if it.path == star {
             found = .None
@@ -612,12 +632,24 @@ fn got(items: Vec<Item>, p: Place) -> Option<str> {
     found
 }
 
-/// Everything the file holds that is not part of the place, in file order.
+/// Everything the file holds that is not part of the place, in file order, each with the names that lead
+/// to it. Codex's rows are counted without the ones that are part of the place whole, so a row that goes
+/// does not rename the rows after it, and a table that comes under another row shows.
 fn others(items: Vec<Item>, p: Place) -> Vec<str> {
     let on = marked(items, p)
     let out: Vec<str> = []
+    let rows: u64 = 0
+    let label = ""
     for i in 0..items.len() {
-        if !on[i] && (items[i].kind is .Key || items[i].kind is .Elem) { out.push("${std.text.join(items[i].path, "\n")}\n=${items[i].text}") }
+        let path = items[i].path.clone()
+        if p is .Row { .. } && path.len() >= 3 && starts(path, ["skills", "config"]) {
+            if items[i].kind is .Rows && path.len() == 3 {
+                if !on[i] { rows += 1 }
+                label = if on[i] { "" } else { "#${rows}" }
+            }
+            path[2] = label.clone()
+        }
+        if !on[i] && (items[i].kind is .Key || items[i].kind is .Elem) { out.push("${std.text.join(path, "\n")}\n=${items[i].text}") }
     }
     out
 }
@@ -647,12 +679,15 @@ pub fn set(text: str, p: Place, to: Option<str>) -> Option<str> {
 }
 
 /// The keys of the TOML table `at` and of the tables inside it, each with the keys that lead to it from
-/// there and its value as written. `None` when the file cannot be read.
+/// there and its value as written. `None` when the file cannot be read, or `at` is no table: a value, a
+/// list, or a list of rows.
 pub fn under(text: str, at: Vec<str>) -> Option<Vec<(Vec<str>, str)>> {
     let out: Vec<(Vec<str>, str)> = []
     for it in toml(text)? {
-        let inline = it.kind is .Box && it.text.starts_with("{")
-        if (it.kind is .Key || it.kind is .Box) && !inline && it.path.len() > at.len() && starts(it.path, at) { out.push((it.path.slice(at.len(), it.path.len()), it.text.clone())) }
+        if !starts(it.path, at) { continue }
+        let braces = it.kind is .Box && it.text.starts_with("{")
+        if it.kind is .Rows || it.kind is .Elem || (it.path.len() == at.len() && !(it.kind is .Head) && !braces) { return .None }
+        if (it.kind is .Key || it.kind is .Box) && !braces && it.path.len() > at.len() { out.push((it.path.slice(at.len(), it.path.len()), it.text.clone())) }
     }
     .Some(out)
 }
@@ -667,30 +702,46 @@ pub fn items(text: str, at: Vec<str>, key: str) -> Option<Vec<str>> {
     .Some(out)
 }
 
+/// The names that lead to every key of a TOML file that holds one value or a list of values, as this
+/// program reads the file. The checks hold this against another parser's reading.
+pub fn paths(text: str) -> Option<Vec<Vec<str>>> {
+    let out: Vec<Vec<str>> = []
+    let found = toml(text)?
+    for i in 0..found.len() {
+        let it = found[i]
+        let plain_list = it.kind is .Box && it.text.starts_with("[") && (i + 1 == found.len() || found[i + 1].at >= it.to || found.any { e => e.kind is .Elem && e.at > it.at && e.at < it.to && e.path.len() <= it.path.len() + 1 && starts(e.path, it.path) })
+        if it.kind is .Key || plain_list { out.push(it.path.clone()) }
+    }
+    .Some(out)
+}
+
 /// Codex's rows under `skills.config`, in file order, written under `[[skills.config]]` or as tables in a
 /// list: the file each names and whether it says `enabled`. The last row for a file is the one Codex goes
-/// by. `None` when the file cannot be read, or a row does not say `enabled = true` or `false`: Codex
-/// itself refuses such a file.
+/// by. `None` when the file cannot be read, when `skills.config` holds anything but such rows, or when a
+/// row does not name a file and say `enabled = true` or `false`: Codex itself refuses such a file.
 pub fn rows(text: str) -> Option<Vec<(str, bool)>> {
     let out: Vec<(str, bool)> = []
     let found = toml(text)?
-    for i in 0..found.len() {
-        if !(found[i].kind is .Rows) || found[i].path != ["skills", "config"] { continue }
+    for row in found {
+        if !starts(row.path, ["skills", "config"]) || row.path.len() > 3 { continue }
+        let list = row.path.len() == 2 && row.kind is .Box && row.text.starts_with("[")
+        if list { continue }
+        if !(row.kind is .Rows) { return .None }
         let path = ""
         let enabled = ""
         for it in found {
-            if it.row != i || !(it.kind is .Key) || it.path.len() != 3 { continue }
-            if it.path[2] == "path" || it.path[2] == "name" { path = bare(it.text) }
-            if it.path[2] == "enabled" { enabled = it.text.clone() }
+            if !(it.kind is .Key) || it.path.len() != 4 || !starts(it.path, row.path) { continue }
+            if it.path[3] == "path" || it.path[3] == "name" { path = bare(it.text) }
+            if it.path[3] == "enabled" { enabled = it.text.clone() }
         }
-        if enabled != "true" && enabled != "false" { return .None }
+        if path.is_empty() || (enabled != "true" && enabled != "false") { return .None }
         out.push((path, enabled == "true"))
     }
     .Some(out)
 }
 
-fn place_of(items: Vec<Item>, path: Vec<str>, row: u64) -> Option<u64> {
-    items.find_index { it => (it.kind is .Key || it.kind is .Box) && it.row == row && it.path == path }
+fn place_of(items: Vec<Item>, path: Vec<str>) -> Option<u64> {
+    items.find_index { it => (it.kind is .Key || it.kind is .Box) && it.path == path }
 }
 
 /// A TOML file with `line` as the last line of table `at`, which is made when it is not there.
@@ -703,7 +754,7 @@ fn toml_add(text: str, items: Vec<Item>, at: Vec<str>, line: str) -> str {
     }
     let last = head
     for i in head + 1..items.len() {
-        if items[i].kind is .Head || items[i].kind is .Rows { break }
+        if items[i].kind is .Head || heading(items[i]) { break }
         last = i
     }
     add_line(text, line_end(text, items[last].to), line)
@@ -711,14 +762,14 @@ fn toml_add(text: str, items: Vec<Item>, at: Vec<str>, line: str) -> str {
 
 fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> {
     match p {
-        .Toml { at, key } => .Some(match (place_of(items, joined(at, key), NONE), to) {
+        .Toml { at, key } => .Some(match (place_of(items, joined(at, key)), to) {
             (.Some(i), .Some(v)) => splice(text, items[i].from, items[i].to, v),
             (.Some(i), .None) => cut_line(text, items[i].at, items[i].to),
             (.None, .Some(v)) => toml_add(text, items, at, "${word(key)} = ${v}"),
             (.None, .None) => text.clone(),
         }),
         .TomlItem { at, key, item } => {
-            let .Some(list) = place_of(items, joined(at, key), NONE) else {
+            let .Some(list) = place_of(items, joined(at, key)) else {
                 return .Some(if to is .None { text.clone() } else { toml_add(text, items, at, "${word(key)} = [${quoted(item)}]") })
             }
             if !items[list].text.starts_with("[") { return .None }
@@ -733,26 +784,28 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
         }
         .Row { path } => {
             let nl = eol(text)
-            let row = last(rows_of(items, path))
-            if row == NONE {
+            let rows = rows_of(items, path)
+            if rows.is_empty() {
                 return .Some(match to {
                     .Some(v) => after(text, "[[skills.config]]${nl}path = ${quoted(path)}${nl}enabled = ${v}"),
                     .None => text.clone(),
                 })
             }
-            let said = place_of(items, way(p), row)?
+            let row = rows[rows.len() - 1]
+            let said = place_of(items, joined(row, "enabled"))?
             if to is .Some(v) { return .Some(splice(text, items[said].from, items[said].to, v)) }
-            let from = line_start(text, items[row].at)
-            let end = items[row].to
+            let head = items.find_index { it => it.kind is .Rows && it.path == row }?
+            let from = line_start(text, items[head].at)
+            let end = items[head].to
             for it in items {
-                if it.row == row { end = std.num.max(end, it.to) }
+                if starts(it.path, row) { end = std.num.max(end, it.to) }
             }
             end = line_end(text, end)
-            // A row under a heading that holds nothing else goes whole, with the empty line above it. Any
-            // other row says `true`, since Codex refuses a row without `enabled`.
-            let noted = !heading(items[row])
-            for line in text[from..end].clone().split("\n") { noted = noted || outside(line, '#') < line.len() }
-            if !lone(items, row) || noted { return .Some(splice(text, items[said].from, items[said].to, "true")) }
+            // A row under its own heading that holds nothing else, and no comment, goes whole, with the
+            // empty line above it. Any other row says `true`, since Codex refuses a row without `enabled`.
+            let stays = !heading(items[head]) || !lone(items, row)
+            for line in text[from..end].clone().split("\n") { stays = stays || outside(line, '#') < line.len() }
+            if stays { return .Some(splice(text, items[said].from, items[said].to, "true")) }
             let start = if text[0..from].ends_with("${nl}${nl}") { from - nl.len() } else { from }
             .Some(splice(text, start, end, ""))
         }

@@ -268,7 +268,7 @@ test "a change is made and taken back by its keys, whatever else was written int
         assert late.changed_since == [WANTS] && late.flipped == 0
         assert keys.get(text(CODEX), .Row { path: FILE }) == .Some("false") && names() == ["c1"]
         // And had they set it between the look and the write, the write itself would stop and leave the file.
-        assert !flip("${ROOT}/c1", "", 2, c.edits[2], .Before)? && text(WANTS).contains("pdf = \"ask\"")
+        assert !flip(c, 2, 9, .Before, "${ROOT}/c1/2.9")? && text(WANTS).contains("pdf = \"ask\"")
     }
 }
 
@@ -278,7 +278,7 @@ test "a change that fails on the way is taken back whole, says where, and leaves
         assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
         // The second edit cannot be made: its spare place lies below a file.
         let c = pdf_ask()
-        c.edits = [c.edits[0].clone(), .Swap { live: LINK, spare: "${FILE}/x", was: disk.print(LINK), other: .Nothing }, c.edits[2].clone()]
+        c.edits = [c.edits[0].clone(), .Swap { live: LINK, spare: "change.json/x", was: disk.print(LINK), other: .Nothing }, c.edits[2].clone()]
         let failed = apply(ROOT, "c4", c)?
         assert failed.failed.len() == 1 && failed.stuck.is_empty() && failed.flipped == 0
         assert is_before()
@@ -340,9 +340,9 @@ test "a turn takes back only what it did itself, stays within the change's folde
         assert go(ROOT, "c1", .Redo)?.flipped == 2 && recover(ROOT)?.none() && text(WANTS) == wish && names() == ["c1.undone"]
         // A file that is no longer TOML is not one without the key: undo names it and changes nothing.
         assert redo(ROOT, "c1")?.ok()
-        std.sys.write_text(WANTS, "bad syntax!\n")?
+        std.sys.write_text(CODEX, "bad syntax!\n")?
         let late = undo(ROOT, "c1")?
-        assert late.failed == [WANTS] && late.flipped == 0 && text(CODEX).contains("enabled = false") && names() == ["c1"]
+        assert late.failed == [CODEX] && late.flipped == 0 && text(CLAUDE).contains("skillOverrides") && names() == ["c1"]
         // A repo's change: a link put where its file stood leads out of the repo, and is not followed.
         let policy = "/h/repo/skills/pdf/agents/openai.yaml"
         std.sys.Fs.make_dir_all("/h/repo/skills/pdf/agents")?
@@ -353,6 +353,41 @@ test "a turn takes back only what it did itself, stays within the change's folde
         std.sys.Fs.remove(policy)?
         std.sys.Fs.symlink("/h/global.yaml", policy)?
         assert redo(ROOT, "c2")?.changed_since == [policy] && !text("/h/global.yaml").contains("policy")
+    }
+}
+
+test "settling an unfinished turn leaves what it did not make, puts no skill aside, follows no link, and reports a turn it cannot read" {
+    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+        start()?
+        // A redo that stopped before its first edit made nothing: the wish written by hand since then stays.
+        assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
+        std.sys.write_text("${ROOT}/c1.undone/turn.2", std.json.encode(Step { turn: .Redo, edits: [0, 1, 2] }))?
+        std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/c1.redoing")?
+        let wish = "[skills]\npdf = \"off\"\n"
+        std.sys.write_text(WANTS, wish)?
+        assert recover(ROOT)?.none() && text(WANTS) == wish && names() == ["c1.undone"]
+        std.sys.Fs.remove(WANTS)?
+        // An undo that stopped is finished, not sent back: the link is not put aside again.
+        std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/c1.dropped")?
+        assert apply(ROOT, "c2", away())?.ok() && undo(ROOT, "c2")?.ok()
+        std.sys.Fs.rename("${ROOT}/c2.undone", "${ROOT}/c2.undoing")?
+        assert recover(ROOT)?.none() && link_at(LINK) && names() == ["c1.dropped", "c2.undone"]
+        // The folder the link stood in is now a link to another folder: redo names it and moves nothing there.
+        std.sys.Fs.make_dir_all("/h/other")?
+        std.sys.Fs.rename("/h/.claude/skills/pdf", "/h/other/pdf")?
+        std.sys.Fs.rename("/h/.claude/skills", "/h/.claude/was")?
+        std.sys.Fs.symlink("/h/other", "/h/.claude/skills")?
+        assert redo(ROOT, "c2")?.changed_since == [LINK] && link_at("/h/other/pdf")
+        // A turn whose record is gone, or names an edit the change does not have, is reported and left open.
+        assert begin(ROOT, "c3", pdf_ask())?.ok()
+        std.sys.Fs.rename("${ROOT}/c3.making/turn.0", "${ROOT}/c3.making/was")?
+        let lost = recover(ROOT)?
+        assert lost.unread == ["${ROOT}/c3.making: the record of its last turn is missing or damaged"] && lost.stuck == paths(pdf_ask()) && is_ask()
+        std.sys.write_text("${ROOT}/c3.making/turn.0", std.json.encode(Step { turn: .Make, edits: [100] }))?
+        assert recover(ROOT)?.unread == lost.unread && is_ask() && names().contains("c3.making")
+        // A record in this build's form that is no change is damaged, not old.
+        std.sys.write_text("${ROOT}/c3.making/change.json", "{\"form\":${FORM}}")?
+        assert read(ROOT, "c3.making") is .Damaged
     }
 }
 

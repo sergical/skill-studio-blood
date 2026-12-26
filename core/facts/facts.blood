@@ -292,6 +292,10 @@ fn read_json(file: str, mut s: Scratch, mut out: Facts) -> Option<std.json.Value
             return .None
         }
     }
+    if keys.twice(settings) {
+        out.unread.push(Unread { path: file.clone(), why: "a name stands twice in one object" })
+        return .None
+    }
     .Some(settings)
 }
 

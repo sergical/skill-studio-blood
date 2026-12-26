@@ -100,6 +100,10 @@ fn write_new(path: str, bytes: [u8], like: str) needs { std.sys.Fs } fails { std
     }
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.Fs.write_all(fd, bytes)?
+    // A copy that holds what `like` holds is that file again, so it gets its time too.
+    let was = std.bytes.Bytes.new()
+    if copied { std.sys.Fs.read_into(like, mut was)? }
+    if copied && hex(file_hash(was)) == hex(file_hash(bytes)) { std.sys.Fs.set_times_fd(fd, .Omit, .At { value: std.sys.Fs.stat(like)?.modified })? }
     std.sys.Fs.sync(fd, .Stable)?
 }
 
@@ -133,14 +137,19 @@ pub layer Change.Live: Change needs { std.sys.Fs } {
     }
 }
 
-/// Closes the folder of changes at `root` to everyone but its owner, with the folder and the record of
-/// each change in it, wherever one of them is open to others. Every start of the program does this. What a
-/// change moved aside keeps its own bits, behind those folders.
+/// Closes the folder of changes at `root` to everyone but its owner, with the folder of each change in it
+/// and that change's own records, wherever one of them is open to others. A link is never followed or
+/// changed. Every start of the program does this. What a change moved aside keeps its own bits.
 pub fn close(root: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let paths: Vec<str> = [root.clone()]
+    if !(try { std.sys.Fs.stat(root)?.kind is .Dir } catch { std.sys.IoError { .. } => false }) { return }
     for e in std.sys.Fs.list(root) ?? [] {
-        paths.push(std.path.join(root, e.name))
-        paths.push(std.path.join(std.path.join(root, e.name), "change.json"))
+        if !(e.kind is .Dir) { continue }
+        let dir = std.path.join(root, e.name)
+        paths.push(dir.clone())
+        for f in std.sys.Fs.list(dir) ?? [] {
+            if f.kind is .File && (f.name == "change.json" || f.name.starts_with("turn.")) { paths.push(std.path.join(dir, f.name)) }
+        }
     }
     let cmd = std.sys.command("chmod")
     std.sys.arg(mut cmd, "go-rwx")

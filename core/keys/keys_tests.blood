@@ -80,6 +80,10 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     let inline = "[skills]\nconfig = [{path = \"${FILE}\", enabled = false}, {path = \"/h/x/SKILL.md\", enabled = true}]\n"
     assert rows(inline) == .Some([(FILE, false), ("/h/x/SKILL.md", true)]) && get(inline, .Row { path: FILE }) == .Some("false")
     assert put(inline, .Row { path: FILE }, .None) == std.text.replace(inline, "false", "true")
+    // A row with a list of its own below it is not taken out: it says true, and the list stays its own.
+    let nested = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[[skills.config.extra]]\ntext = \"pdf\"\n\n[[skills.config]]\npath = \"/h/x/SKILL.md\"\nenabled = true\n"
+    assert put(nested, .Row { path: FILE }, .None) == std.text.replace(nested, "false", "true")
+    assert paths(nested) == .Some([["skills", "config", "#0", "path"], ["skills", "config", "#0", "enabled"], ["skills", "config", "#0", "extra", "#0", "text"], ["skills", "config", "#1", "path"], ["skills", "config", "#1", "enabled"]])
     // A path with a quote in it is written so that it reads back.
     let quoted_path = "/h/a \"b\"/SKILL.md"
     assert get(put("", .Row { path: quoted_path.clone() }, .Some("false")), .Row { path: quoted_path.clone() }) == .Some("false")
@@ -124,7 +128,7 @@ test "a file that cannot be read by its structure, or changed in its place, is r
     }
     assert set("skills.notes = \"ask\"\n", wish, .Some("\"ask\"")) is .None
     // TOML values that are no values, and the ones that are.
-    for bad in ["x = nope", "x = 01", "x = 1__0", "x = 1_", "x = 2026-13", "x = 0x", "x = {a = 1,}", "x = {a = 1\n}", "x = \"\\q\"", "x = 1 2", "\"\"\"x\"\"\" = 1"] {
+    for bad in ["x = d", "x = 1d", "a = {b = {c = 1}, b.d = 2}", "x = nope", "x = 01", "x = 1__0", "x = 1_", "x = 2026-13", "x = 0x", "x = {a = 1,}", "x = {a = 1\n}", "x = \"\\q\"", "x = 1 2", "\"\"\"x\"\"\" = 1"] {
         assert under("${bad}\n[skills]\n", ["skills"]) is .None
     }
     let fine = "a = 1_000\nb = 0xFF\nc = -1.5e-3\nd = 2026-12-26T10:00:00.5Z\ne = -inf\nf = 10:30:00\ng = 2026-12-26 10:00:00+01:00\nh = \"\"\"\nsay \"hi\" \\\n   there\\n\"\"\"\ni = [1, 2,\n]\nj = 0\n[skills]\n"
@@ -134,9 +138,12 @@ test "a file that cannot be read by its structure, or changed in its place, is r
     // Codex: rows where a list or a table already stands under that name cannot get a `[[...]]` row, and a
     // row that does not say enabled = true or false is one Codex refuses.
     let row: Place = .Row { path: FILE }
-    for bad in ["[skills]\nconfig = []\n", "skills = {config = []}\n", "[skills.config]\n", "[[skills.config]]\npath = \"${FILE}\"\n", "[[skills.config]]\npath = \"${FILE}\"\nenabled = \"no\"\n"] {
+    for bad in ["[skills]\nconfig = []\n", "skills = {config = []}\n", "[skills.config]\n", "[[skills.config]]\npath = \"${FILE}\"\n", "[[skills.config]]\npath = \"${FILE}\"\nenabled = \"no\"\n", "[skills]\nconfig = [false]\n", "[[skills.config]]\nenabled = false\n"] {
         assert set(bad, row, .Some("false")) is .None
     }
+    assert rows("[skills]\nconfig = [false]\n") is .None && rows("[[skills.config]]\nenabled = false\n") is .None
+    // Wishes are keys of the table `skills`, not of a row in a list of that name.
+    assert under("[[skills]]\npdf = \"ask\"\n", ["skills"]) is .None
     assert rows("[[skills.config]]\npath = \"${FILE}\"\n") is .None
     assert set("[skills]\ndisabled = \"pdf\"\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, .Some("")) is .None
     // YAML: a mapping in braces, a header that is not a mapping, and no header at all.

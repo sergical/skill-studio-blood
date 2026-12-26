@@ -742,14 +742,15 @@ r set pdf off --agent codex >/dev/null; r undo >/dev/null; mv "$h/.agents/skills
 r redo | grep -q 'Codex no longer loads the skill' || fail "redo for a skill that is gone must be refused"
 [ ! -e "$h/.codex/config.toml" ] || fail "a refused redo must leave no setting"
 
-# Undo does not take away a file its owner may not write, and keeps a link that took the file's place.
+# Undo does not take away a file its owner may not write. A link that took the file's place leads to
+# another file than the one the change wrote: undo names it and follows it nowhere.
 new_home linked; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; chmod 400 "$h/.agents/wants.toml"
 r undo >/dev/null && fail "undo must not take away a file its owner may not write"
 grep -q 'pdf = "ask"' "$h/.agents/wants.toml" && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "a refused undo must leave everything"
 chmod 644 "$h/.agents/wants.toml"; mkdir "$h/dot"; mv "$h/.agents/wants.toml" "$h/dot/wants.toml"; ln -s "$h/dot/wants.toml" "$h/.agents/wants.toml"
-r undo | grep -q '^Took back' || fail "undo should work through a link that took the file's place"
-[ -L "$h/.agents/wants.toml" ] && [ -f "$h/dot/wants.toml" ] && ! grep -q pdf "$h/dot/wants.toml" || fail "undo must keep the link and take the wish out of the file behind it"
+r undo | grep -q 'something else changed these since' || fail "undo must name a link that took the file's place"
+[ -L "$h/.agents/wants.toml" ] && grep -q 'pdf = "ask"' "$h/dot/wants.toml" && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "undo must not write the file behind a link that took the file's place"
 
 # A change that a stopped run left unfinished: what cannot be put back, and what someone else changed, is said.
 new_home stuck; skill .agents/skills/pdf pdf
@@ -902,11 +903,126 @@ r history | grep -q 'damaged' || fail "a record cut short should be called damag
 r undo | grep -q 'damaged' || fail "undo should say the record is damaged"
 echo "ok: what the fourth review found stays fixed: Codex rows in every spelling, names with escapes, a repo's border on undo and redo, the last global copy, redo taking back only its own edits, redo against the wants file, unreadable files and unfinished changes reported, and history closed at every start"
 
-# The program's own TOML reader, held against Python's tomllib on 160 short files: it reads none that tomllib refuses.
+# What the fifth review found. The same outside parsers say what each written file holds.
+c() { changes; }
+# A Codex row with a list of its own below it: the row stays, says true, and keeps its list.
+new_home nested; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.codex"
+file="$h/.agents/skills/pdf/SKILL.md"; other="$h/.agents/skills/notes/SKILL.md"
+printf '[[skills.config]]\npath = "%s"\nenabled = false\n\n[[skills.config.extra]]\ntext = "pdf"\n\n[[skills.config]]\npath = "%s"\nenabled = true\n' "$file" "$other" > "$h/.codex/config.toml"
+r set pdf auto >/dev/null || fail "set auto should work on a row that has a list below it"
+toml "$h/.codex/config.toml" 'd == {"skills": {"config": [{"path": sys.argv[3], "enabled": True, "extra": [{"text": "pdf"}]}, {"path": sys.argv[4], "enabled": True}]}}' "$file" "$other" || fail "the row must keep its own list, and the next row its own keys"
+# Rows that do not say which file, or true or false, are reported by show too, and nothing is built on them.
+printf '[skills]\npdf = "auto"\n' > "$h/.agents/wants.toml"
+for rows in '[[skills.config]]\npath = "%s"\n' '[[skills.config]]\npath = "%s"\nenabled = "no"\n' '[skills]\nconfig = [false]\n# %s\n' '[[skills.config]]\nenabled = false\n# %s\n'; do
+  printf "$rows" "$file" > "$h/.codex/config.toml"
+  r show pdf | grep -q 'Could not read ~/.codex/config.toml' || fail "show must say that Codex's rows cannot be read"
+  r apply >/dev/null && fail "apply must not call everything matched over rows it cannot read"
+done
+printf '' > "$h/.codex/config.toml"
+
+# A skill put aside in a repo goes back into that repo only: a link put in the folder's place is not followed.
+new_home awaylink; skill work/.agents/skills/pdf pdf; skill work/.codex/skills/pdf pdf; mkdir -p "$h/work/.git" "$h/.codex/skills"
+rin work away .codex/skills/pdf >/dev/null || fail "away of a second copy in a repo should work"
+rmdir "$h/work/.codex/skills"; ln -s "$h/.codex/skills" "$h/work/.codex/skills"
+r undo >/dev/null && fail "undo of a repo's away through a link to the global folder must be refused"
+[ ! -e "$h/.codex/skills/pdf" ] || fail "undo of a repo's away must not put a skill into the global folder"
+rm "$h/work/.codex/skills"; mkdir "$h/work/.codex/skills"
+r undo >/dev/null && [ -f "$h/work/.codex/skills/pdf/SKILL.md" ] || fail "undo should put the copy back once the folder is the repo's own again"
+
+# An undo that a stopped run left unfinished is finished, not sent back: the last copy stays.
+new_home lastundo; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r away .codex/skills/pdf >/dev/null; r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
+id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/${id%.undone}.undoing"
+r set missing ask >/dev/null 2>&1 || true
+[ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "settling an unfinished undo must not take the last copy"
+[ -d "$(c)/$id" ] || fail "an unfinished undo is finished"
+
+# A redo that stopped before its first edit made nothing: a wish written by hand since is not taken away.
+new_home crashredo; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; r undo >/dev/null; id="$(ls "$(c)")"
+sed 's/Make/Redo/' "$(c)/$id/turn.0" > "$(c)/$id/turn.2"; grep -q Redo "$(c)/$id/turn.2" || fail "a turn's record names the turn"
+mv "$(c)/$id" "$(c)/${id%.undone}.redoing"; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+r set missing ask >/dev/null 2>&1 || true
+toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "settling a redo that made nothing must leave a wish written by hand"
+[ -d "$(c)/$id" ] || fail "a redo that made nothing is still there to redo"
+# And undo takes back what the redo made, not the wish the person wrote before it.
+new_home handundo; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; r undo >/dev/null; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+r redo >/dev/null || fail "redo beside a wish written by hand should work"
+r undo >/dev/null || fail "undo after that redo should work"
+toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "undo must leave the wish the person wrote by hand"
+grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "undo must take back what the redo made"
+
+# A link to another skill's file in the same repo is not this change's file: undo and a later start leave it.
+new_home otherskill; skill work/.agents/skills/pdf pdf; skill work/.agents/skills/notes notes; mkdir -p "$h/work/.git" "$h/work/.agents/skills/pdf/agents" "$h/work/.agents/skills/notes/agents"
+printf 'policy:\n  allow_implicit_invocation: true\n' > "$h/work/.agents/skills/pdf/agents/openai.yaml"
+printf 'policy:\n  allow_implicit_invocation: false\n' > "$h/work/.agents/skills/notes/agents/openai.yaml"
+rin work set pdf ask >/dev/null || fail "set ask in a repo should work"
+rm "$h/work/.agents/skills/pdf/agents/openai.yaml"; ln -s ../../notes/agents/openai.yaml "$h/work/.agents/skills/pdf/agents/openai.yaml"
+rin work undo >/dev/null && fail "undo through a link to another skill's file must be refused"
+id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/$id.making"; rin work set missing ask >/dev/null 2>&1 || true
+policy_is "$h/work/.agents/skills/notes/agents/openai.yaml" false || fail "another skill's file must stay as it is"
+
+# Redo is held against what the wants file asks now, also for a skill that already was against it.
+new_home wishoff; skill .agents/skills/pdf pdf; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+r apply >/dev/null || fail "apply should work"
+r undo >/dev/null; printf '[skills]\npdf = "off"\n' > "$h/.agents/wants.toml"
+r redo > "$h/out.txt" && fail "redo to ask against a wish for off must be refused"
+grep -q 'now asks something else for pdf' "$h/out.txt" && ! grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "redo must say the wants file asks otherwise, and change nothing"
+# Redo builds on no settings or wants file it cannot read.
+new_home redoblind; skill .agents/skills/pdf pdf; skill .claude/skills/pdf pdf; mkdir -p "$h/.codex"
+r set pdf off --agent claude >/dev/null; r undo >/dev/null
+printf 'bad syntax!\n' > "$h/.codex/config.toml"
+r redo | grep -q 'config.toml cannot be read' || fail "redo over Codex settings it cannot read must be refused"
+printf '' > "$h/.codex/config.toml"; printf 'bad syntax!\n' > "$h/.agents/wants.toml"
+r redo | grep -q 'is not TOML this program can read' || fail "redo over a wants file it cannot read must be refused"
+[ ! -e "$h/.claude/settings.json" ] || ! grep -q pdf "$h/.claude/settings.json" || fail "a refused redo must change nothing"
+printf '' > "$h/.agents/wants.toml"
+
+# An unfinished change whose turn record is gone or names an edit it does not have is reported and left
+# open, and its files are not built on.
+new_home noturn; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/$id.making"; mv "$(c)/$id.making/turn.0" "$h/turn.was"
+for record in '' '[100]' '{"turn":"Make","edits":[100]}'; do
+  [ -z "$record" ] || printf '%s' "$record" > "$(c)/$id.making/turn.0"
+  code=0; r set pdf auto > "$h/out.txt" 2>&1 || code=$?
+  [ "$code" = 1 ] || fail "a command after a change without a usable turn record must answer 1, not $code"
+  grep -q 'the record of its last turn is missing or damaged' "$h/out.txt" || fail "a missing or damaged turn record must be reported"
+  [ -d "$(c)/$id.making" ] && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "such a change must stay open and untouched"
+  rm -f "$(c)/$id.making/turn.0"
+done
+
+# Closing the history follows no link, and closes the turn records too. A record in this build's form
+# that is no change is damaged, not old.
+new_home shut; skill .agents/skills/pdf pdf; r set pdf ask >/dev/null; id="$(ls "$(c)")"
+mkdir "$h/elsewhere"; printf '{}' > "$h/elsewhere/change.json"; printf 'x' > "$h/open.txt"; chmod 644 "$h/elsewhere/change.json" "$h/open.txt"; chmod 755 "$h/elsewhere"
+ln -s "$h/open.txt" "$(c)/a-file"; ln -s "$h/elsewhere" "$(c)/a-folder"; ln -s "$h/open.txt" "$(c)/$id/turn.9"; chmod 644 "$(c)/$id/turn.0"
+r history >/dev/null
+[ "$(stat -f %Lp "$h/open.txt")$(stat -f %Lp "$h/elsewhere")$(stat -f %Lp "$h/elsewhere/change.json")" = 644755644 ] || fail "closing the history must not change a file or folder behind a link"
+[ "$(stat -f %Lp "$(c)/$id/turn.0")" = 600 ] || fail "a turn record must be closed to others"
+rm "$(c)/a-file" "$(c)/a-folder" "$(c)/$id/turn.9"; form="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["form"])' "$(c)/$id/change.json")"
+printf '{"form":%s}' "$form" > "$(c)/$id/change.json"
+r history | grep -q 'damaged' || fail "a record in this build's form that is no change is damaged"
+r history | grep -q 'earlier build' && fail "a damaged record of this build must not be called old"
+printf '{"form":%s}' "$((form - 1))" > "$(c)/$id/change.json"
+r history | grep -q 'earlier build' || fail "a record in another form is an earlier build's"
+
+# A wants file whose skills are a list of tables is not read as wishes, and a name twice in Claude Code's
+# settings is not read as either value.
+new_home listwish; skill .agents/skills/pdf pdf; skill .claude/skills/pdf pdf; mkdir -p "$h/.claude"
+printf '[[skills]]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+r apply >/dev/null && fail "wishes written as a list of tables must be refused"
+grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "a refused apply must change nothing"
+printf '[skills]\n' > "$h/.agents/wants.toml"; printf '{"skillOverrides":{"p\\u0064f":"on","pdf":"off"}}' > "$h/.claude/settings.json"; cp "$h/.claude/settings.json" "$h/was.json"
+r set pdf off --agent claude > "$h/out.txt" && fail "settings that name a skill twice must be refused, also when the last one says off"
+grep -q 'settings.json cannot be read' "$h/out.txt" && cmp -s "$h/.claude/settings.json" "$h/was.json" || fail "the answer must name the settings, and leave them"
+echo "ok: what the fifth review found stays fixed: a Codex row with its own list, rows that say too little, a repo's away through a link, an unfinished undo and redo, wishes written by hand, another skill's file behind a link, redo against the wants file and unreadable settings, turn records gone or wrong, history closed without following links, and names written twice"
+
+# The program's own TOML reader, held against Python's tomllib on 184 short files: it reads none that tomllib
+# refuses, and finds the same keys under the same tables and rows.
 new_home tomlcases; mkdir -p "$h/.agents"
 python3 "$(dirname "$0")/toml_cases.py" "$h" "$bin" || fail "the TOML reader and tomllib disagree"
-rm "$h/.agents/wants.toml"
-echo "ok: the TOML reader reads no file that tomllib refuses"
+echo "ok: the TOML reader reads no file that tomllib refuses, and finds every key under the same table or row"
 
 # Every settings file left in every home above, read by an outside parser: Python's tomllib and json, and
 # Ruby's YAML. The only ones they refuse are the three a case broke on purpose.

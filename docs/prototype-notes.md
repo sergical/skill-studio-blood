@@ -2,12 +2,79 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time. The first six sections say what was added on 26 December by 19:40,
-by 19:00, by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The first seven sections say what was added on 26 December by 21:30,
+by 19:40, by 19:00, by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The eighth part, built on 26 December, 21:30 Eastern
+
+A fifth review said the seventh part was still not ready: 7 new blockers and 10 smaller findings, again in
+cases the checks did not cover. This section says what was rebuilt. Where it disagrees with the sections
+below, this section is right.
+
+**What changed in how the program works**
+
+- **Every TOML entry belongs to the table or row that holds it.** The reader keeps one list of what each name
+  is (a table, a value, a list of rows) and gives each row of a list its own name, `#0`, `#1`, in the path of
+  everything under it, a list of rows inside a row too. A Codex row that has anything of its own below it is
+  not taken out: it is set to `enabled = true`. After a write the file is read again, and every other entry
+  must still be under the same table or row with the same text. `skill-studio paths FILE` prints that reading,
+  and `checks/toml_cases.py` holds it against Python's `tomllib` on 184 short files: the same files accepted,
+  and the same keys under the same tables and rows.
+- **The value grammar no longer takes the letter `d` for a digit**, and a table in braces cannot be added to
+  by a later dotted key. A wants file whose `skills` is a list is not read as wishes. Codex rows that do not
+  name a file and say `true` or `false`, or a `config` that holds something else, make the file unreadable.
+- **A change writes only the file or folder it recorded.** Every edit's path is recorded as the real path,
+  with no link in it, for moved folders (`away`) as for keys, and `away` in a repo records the repo's folder as
+  its bounds. Before any turn writes, the path must still be its own real path inside those bounds. A link
+  put in its place, to a global folder or to another skill in the same repo, is named and not followed.
+- **A turn's record says which turn it is, and what a turn wrote over shows what it made.** `turn.N` holds
+  the turn (make, undo, redo) and the edits it set out to make. The file a turn wrote over stays in the
+  change's folder as `EDIT.N` (a mark where there was no file). Taking a turn back reverses an edit only when
+  that is there, so a wish somebody wrote after a crash, with the same text, stays. Undo takes back the edits
+  that the last making or redo made, not ones the person made again by hand before it.
+- **Settling an unfinished change never puts a skill aside.** A change that stopped while it was made, or
+  made again, is taken back. An undo that stopped is finished. Both lead to the side before the change, where
+  every copy is in place. A turn record that is missing, damaged, another turn's, or names an edit the change
+  does not have is reported, the change stays open, and its files are not built on. Nothing traps.
+- **Redo is checked like apply.** It refuses while an agent's settings or the wants file cannot be read, and
+  it is taken back when any skill of the change is then against what the wants file asks now, whether or not
+  that skill was against it before.
+- **Settings that cannot be read are said by `show` too**, and JSON settings with one name twice in an object
+  are unreadable, also when the last of the two already says what was asked.
+- **Closing the history** touches the changes folder, each change's folder, and the `change.json` and
+  `turn.*` files in it, and nothing that is a link. A record in this build's form that is not a change is
+  called damaged. Only another form is called an earlier build's.
+
+**Limits kept on purpose**
+
+- **Undo no longer writes through a link that took a file's place.** The seventh part followed such a link, so
+  a settings file moved into a dotfiles folder and linked back could still be undone. That is the same thing
+  as a link to another skill's file, which must not be followed. Now undo names the file and stops. A change
+  made after the link is there records the real file and is undone as before.
+- The record's form is 4. Records of earlier builds, the seventh part's included, are named and kept but not
+  read. An old unfinished change stops no new one, because its record does not say which paths it holds.
+- An undo that stopped is finished without the look at the outcome that a normal undo gets.
+- TOML still has one reader in the program. What covers it now: the reader keeps owners, the pass after each
+  write compares owners and text of every other entry, and the checks compare the reader with `tomllib` on
+  syntax and on owners, and read every file the flow leaves behind with outside parsers.
+- The view still holds an agent's setting as the word from its file, and the history's states are read from
+  folder names in two places. Typing both did not fit under 5,000 lines with the rest of this part.
+- The limits of the seventh part still hold, except where this section says otherwise.
+
+**Checked**
+
+| Check | Result |
+|---|---|
+| `blood check core/app/app.blood` | ok |
+| `blood build app.main -o out/skill-studio --release` | ok |
+| `BLOOD_NO_VERDICT_CACHE=1 blood test` on each `core/*/*_tests.blood` | 31 of 31: keys 6, change 12, plan 3, facts 4, uses 4, view 2 |
+| `bash checks/flow.sh` | 12 of 12 lines, with a tenth part for this review's cases |
+| `checks/toml_cases.py` | 184 files, no difference from `tomllib` in what is accepted or where a key is |
+| Lines in `core/` without tests | 4,930, and 4,995 with the package files |
 
 ## The seventh part, built on 26 December, 19:40 Eastern
 
