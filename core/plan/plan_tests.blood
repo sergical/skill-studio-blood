@@ -22,7 +22,7 @@ fn same(a: Vec<str>, b: Vec<str>) -> bool {
 }
 
 test "any wants, written and read back, are the same wants, also with the person's comments added" {
-    let names = ["pdf", "deploy", "old-notes", "lint rules", "C# rules"]
+    let names = ["pdf", "deploy", "old-notes", "lint rules", "C# rules", "say \"hi\"", "a=b", "back\\slash"]
     for seed in 0..300 {
         let w = Wants { ask: [], off: [], off_for: [] }
         for n in 0..names.len() {
@@ -54,6 +54,35 @@ test "the person's comments and line order in the wants file stay when one wish 
     assert more == "[skills] # defaults\npdf = { all = \"ask\", codex = \"off\" } # mine\n"
     assert write_wants(more, Wants { ask: [], off: [], off_for: [] }) == "[skills] # defaults\n# mine\n"
     assert write_wants("[skills] # defaults\npdf = \"ask\"\n", Wants { ask: [], off: [], off_for: [] }) == "[skills] # defaults\n"
+}
+
+test "a wish replaces a line of the same skill that holds a value the program does not know" {
+    let next = write_wants("[skills]\npdf = \"auto\" # was on\nnotes = \"later\"\n", Wants { ask: ["pdf"], off: [], off_for: [] })
+    assert next == "[skills]\npdf = \"ask\" # was on\nnotes = \"later\"\n"
+}
+
+test "a setting is found however the person spelled it, and only where it counts" {
+    let file = "/h/.agents/skills/pdf/SKILL.md"
+    // Codex: tabs, Windows line ends, and a comment after the heading. One row is found, not a second one made.
+    let windows = "[[skills.config]] # mine\r\npath\t=\t\"${file}\"\r\nenabled\t=\tfalse\r\n"
+    assert switched("Codex", windows, "pdf", file, true) is .None
+    assert switched("Codex", windows, "pdf", file, false) == .Some("")
+    // Another skill's row that names this file only in a comment is not this skill's row.
+    let other = "[[skills.config]]\npath = \"/h/.agents/skills/notes/SKILL.md\" # not \"${file}\"\nenabled = false\n"
+    assert switched("Codex", other, "pdf", file, false) is .None
+    assert (switched("Codex", other, "pdf", file, true) ?? "").starts_with(other)
+    // Grok Build: the list of another section and a list in a comment are left alone.
+    let tools = "[skills]\n# disabled = [\"old\"]\n\n[tools]\ndisabled = [\"other\"]\n"
+    assert switched("Grok Build", tools, "pdf", file, true) == .Some("[skills]\ndisabled = [\"pdf\"]\n# disabled = [\"old\"]\n\n[tools]\ndisabled = [\"other\"]\n")
+    assert switched("Grok Build", tools, "other", file, false) is .None
+    // pi: an entry that names the skill's file, not its folder, is taken out too.
+    assert switched("pi", "{\"skills\": [\"-${file}\"]}", "pdf", file, false) == .Some("{\"skills\": []}")
+    // OpenCode: "deny every skill" in one word. To turn one skill on it becomes a rule for `*` and one for the skill.
+    assert switched("OpenCode", "{\"permission\":{\"skill\":\"deny\"}}", "pdf", file, true) is .None
+    assert switched("OpenCode", "{\"permission\":{\"skill\":\"deny\"}}", "pdf", file, false) == .Some("{\"permission\":{\"skill\":{ \"*\": \"deny\",\n      \"pdf\": \"allow\" }}}")
+    // Codex's key in a prompt's text is not the key.
+    let prompt = "interface:\n  default_prompt: \"say allow_implicit_invocation: false\"\npolicy:\n  allow_implicit_invocation: true\n"
+    assert with_codex_ask(prompt, true) == .Some("interface:\n  default_prompt: \"say allow_implicit_invocation: false\"\npolicy:\n  allow_implicit_invocation: false\n")
 }
 
 test "a skill turned off and on again leaves each agent's settings file as it was" {

@@ -118,20 +118,30 @@ disable-model-invocation: true
 ---
 Use pdftotext.
 "
+const WANTS: str = "/h/.agents/wants.toml"
+const POLICY: str = "/h/.agents/skills/pdf/agents/openai.yaml"
+
+/// What `set pdf ask` stages for a global skill: the key in the header, a new wants file, and Codex's
+/// new file with its folder.
+fn set_ask() -> Vec<Staged> {
+    [
+        Staged { live: "${SKILL}/SKILL.md", old: .Some(BODY), content: BODY_ASK, with_folder: false },
+        Staged { live: WANTS, old: .None, content: "[skills]\npdf = \"ask\"\n", with_folder: false },
+        Staged { live: POLICY, old: .None, content: "policy:\n  allow_implicit_invocation: false\n", with_folder: true },
+    ]
+}
 
 fn is_ask_before() -> bool needs { std.sys.Fs } {
-    text("${SKILL}/SKILL.md") == BODY && text("${SKILL}/scripts/extract.sh") == SCRIPT && link_at(LINK)
+    text("${SKILL}/SKILL.md") == BODY && text(WANTS) == "" && !(std.sys.Fs.exists("${SKILL}/agents") ?? true) && link_at(LINK)
 }
 
 fn is_ask_after() -> bool needs { std.sys.Fs } {
-    text("${SKILL}/SKILL.md") == BODY_ASK && text("${SKILL}/scripts/extract.sh") == SCRIPT && link_at(LINK)
+    text("${SKILL}/SKILL.md") == BODY_ASK && text(WANTS).contains("pdf = \"ask\"") && text(POLICY).contains("false") && link_at(LINK)
 }
 
 layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
     fn setup() fails { std.sys.IoError } { library()? }
-    fn run() fails { std.sys.IoError } {
-        let _ = apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK, with_folder: false }])?
-    }
+    fn run() fails { std.sys.IoError } { let _ = apply_staged(ROOT, "c2", "set pdf ask", set_ask())? }
     fn verify() -> bool fails { std.sys.IoError } {
         let stuck = recover(ROOT)?
         let left_open = (std.sys.Fs.list(ROOT) ?? []).any { e => e.name.ends_with(".open") }
@@ -139,24 +149,65 @@ layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change 
     }
 }
 
-test "setting a skill to ask-only and undoing it edits SKILL.md without moving folders" {
+test "set ask and its undo change the header, the wants file and Codex's file, and move no folder" {
     provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
         library()?
-        assert apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: "${SKILL}/SKILL.md", spare: "0", content: BODY_ASK, with_folder: false }])?.flipped == 1
+        assert apply_staged(ROOT, "c2", "set pdf ask", set_ask())?.flipped == 3
         assert is_ask_after()
-        assert undo(ROOT, "c2")?.flipped == 1
+        assert undo(ROOT, "c2")?.flipped == 3
         assert is_ask_before()
-        assert redo(ROOT, "c2")?.flipped == 1
+        assert redo(ROOT, "c2")?.flipped == 3
         assert is_ask_after()
     }
 }
 
-test "losing power at any step of set ask leaves SKILL.md wholly before or after" {
+test "losing power at any step of set ask leaves all three files wholly before or after" {
     provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, SetAsk } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
         assert sweep.baseline()
         assert sweep.passed()
+    }
+}
+
+test "a change and its undo keep what someone else wrote into the file in between" {
+    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+        library()?
+        let file = "${SKILL}/SKILL.md"
+        // The command read the file, and before it wrote, an installer added a line at the end.
+        std.sys.write_text(file, "${BODY}See the manual.\n")?
+        assert apply_staged(ROOT, "c2", "set pdf ask", [Staged { live: file.clone(), old: .Some(BODY), content: BODY_ASK, with_folder: false }])?.flipped == 1
+        assert text(file) == "${BODY_ASK}See the manual.\n"
+        // After the change, a line is added above the key. Undo takes the key out and leaves both lines.
+        std.sys.write_text(file, "# mine\n${BODY_ASK}See the manual.\n")?
+        assert undo(ROOT, "c2")?.flipped == 1
+        assert text(file) == "# mine\n${BODY}See the manual.\n"
+        assert redo(ROOT, "c2")?.flipped == 1
+        assert text(file) == "# mine\n${BODY_ASK}See the manual.\n"
+        // Someone rewrites the very line the change is about. The change is not made, and cannot be redone.
+        std.sys.write_text(file, "---\nname: pdf\ndescription: New words.\n---\n")?
+        let late = apply_staged(ROOT, "c3", "set pdf ask", [Staged { live: file.clone(), old: .Some(BODY), content: BODY_ASK, with_folder: false }])?
+        assert late.changed_since == [file.clone()]
+        assert text(file) == "---\nname: pdf\ndescription: New words.\n---\n"
+        let names: Vec<str> = []
+        for e in std.sys.Fs.list(ROOT)? { names.push(e.name.clone()) }
+        assert names.contains("c3.dropped") && to_redo(names) == .None
+    }
+}
+
+test "a change that fails on the way is taken back whole" {
+    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+        library()?
+        let file = "${SKILL}/SKILL.md"
+        // The second edit cannot be made: its spare place lies below a file.
+        let c = Change { asked: "set pdf ask", edits: [
+            lines_of(file, .Some(BODY), BODY_ASK),
+            .Swap { live: LINK, spare: "${file}/x", was: disk.print(LINK), other: .Nothing },
+        ] }
+        let failed = try { let _ = apply(ROOT, "c4", c)?; false } catch { _ => true }
+        assert failed
+        assert text(file) == BODY && link_at(LINK)
+        assert (std.sys.Fs.list(ROOT)?).all { e => e.name == "c4.undone" }
     }
 }
 
@@ -171,4 +222,6 @@ test "undo takes back the newest change and redo makes again the one undone last
     assert to_redo(["t-009", "t-047", "t-120"]) == .None
     // A new command after an undo leaves nothing to redo.
     assert to_redo(["t-009", "t-047.undone", "t-120"]) == .None
+    // A change that was only being written down when the command stopped was never made.
+    assert to_redo(["t-009", "t-120.draft"]) == .None && to_undo(["t-009", "t-120.draft"]) == .Some("t-009")
 }

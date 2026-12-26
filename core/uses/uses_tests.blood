@@ -49,6 +49,11 @@ test "a skill inside a linked skill is read only by an agent that looks inside s
         let codex = Roots { home: "/h", global: ["/h/.pi/agent/skills"], links: ["/h/packs/outer"], groups: ["/h/packs/outer"], project: [], up: [], to_top: false, nested: .Everywhere, shared: [], plugins: "", code: "" }
         assert skill_at("/h/.pi/agent/skills/outer/child/SKILL.md", "/repo", codex) == .Some("child")
         assert skill_at("/h/packs/outer/child/SKILL.md", "/repo", codex) == .Some("child")
+        // No agent looks deeper than the look does, or into hidden folders and `node_modules`.
+        assert skill_at("/h/.pi/agent/skills/a/b/c/d/e/f/SKILL.md", "/repo", codex) == .Some("f")
+        assert skill_at("/h/.pi/agent/skills/a/b/c/d/e/f/g/SKILL.md", "/repo", codex) == .None
+        assert skill_at("/h/.pi/agent/skills/.trash/old/SKILL.md", "/repo", codex) == .None
+        assert skill_at("/h/.pi/agent/skills/web/node_modules/pkg/SKILL.md", "/repo", codex) == .None
     }
 }
 

@@ -33,6 +33,9 @@ pub struct Skill {
     ask_only: bool
     /// `agents/openai.yaml` inside the skill says the same, which is where Codex looks.
     sidecar_ask_only: bool
+    /// `metadata["opencode/autoinvoke"]` in the header, `true` or `false`, which OpenCode puts above the
+    /// header's own key. Empty when it is not set.
+    opencode_auto: str
     /// Size of `SKILL.md` in bytes, and when it last changed, in nanoseconds.
     bytes: u64
     changed: i64
@@ -174,7 +177,7 @@ fn read_skill(folder: str, mut s: Scratch, mut out: Facts) -> Option<Skill> need
     let asks = sidecar_ask_only(folder, mut s)
     let skill = Skill {
         folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
-        sidecar_ask_only: asks, bytes: s.data.len(), changed: changed(file), hash: "",
+        sidecar_ask_only: asks, opencode_auto: "", bytes: s.data.len(), changed: changed(file), hash: "",
     }
     let .Some(y) = front(s.data) else { return .Some(skill) }
     skill.header = .NotYaml
@@ -184,6 +187,7 @@ fn read_skill(folder: str, mut s: Scratch, mut out: Facts) -> Option<Skill> need
     skill.name = text_at(s.doc, y, root, "name")
     skill.description = text_at(s.doc, y, root, "description")
     skill.ask_only = text_at(s.doc, y, root, "disable-model-invocation") == "true"
+    if s.doc.get_with(y, root, "metadata") is .Some(meta) { skill.opencode_auto = text_at(s.doc, y, meta, "opencode/autoinvoke") }
     .Some(skill)
 }
 
@@ -197,8 +201,14 @@ fn skill_at(folder: str, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts
     .Some(out.skills.len() - 1)
 }
 
-/// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, six folders deep
-/// at most, which is where Codex 0.180.0 stops. Hidden folders and `node_modules` are left out, and a link is not looked into.
+/// How many folders below a folder an agent reads a skill may lie. Codex 0.180.0 stops there.
+pub const DEEPEST: u64 = 6
+
+/// A folder no agent looks into for skills: a hidden one, or `node_modules`.
+pub fn skipped(name: str) -> bool { name.starts_with(".") || name == "node_modules" }
+
+/// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders
+/// deep at most. What a link leads to is looked into as a folder is.
 fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts)
     needs { disk.Read } {
     let names = disk.Read.list(dir) catch {
@@ -209,28 +219,26 @@ fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: M
     }
     let top = nested is .No
     for e in names {
-        if e.name.starts_with(".") || e.name == "node_modules" { continue }
+        if skipped(e.name) { continue }
         let path = std.path.join(dir, e.name)
         match e.kind {
             .Dir => {
                 let skill = skill_at(path, mut seen, mut s, mut out)
                 if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path: path.clone(), kind: .Folder, skill, nested }) }
                 let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
-                if depth < 5 { read_dir(place, path, below, depth + 1, mut seen, mut s, mut out) }
+                if depth + 1 < DEEPEST { read_dir(place, path, below, depth + 1, mut seen, mut s, mut out) }
             }
             .Symlink => {
-                let real = disk.Read.resolve(path) catch {
-                    _ => {
-                        if top { out.entries.push(Entry { place, name: e.name.clone(), path, kind: .DeadLink, skill: .None, nested }) }
-                        continue
-                    }
+                // A link is dead when it cannot be followed, or when nothing is where it leads.
+                let real = disk.Read.resolve(path) ?? ""
+                let .Some(to) = (try { .Some(disk.Read.stat(real)?.kind) } catch { _ => .None }) else {
+                    if top { out.entries.push(Entry { place, name: e.name.clone(), path, kind: .DeadLink, skill: .None, nested }) }
+                    continue
                 }
                 let skill = skill_at(real, mut seen, mut s, mut out)
                 if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Link, skill, nested }) }
-                // What a link leads to is looked into as a folder is: a group of skills, or a skill with more in it.
                 let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
-                let folder = depth < 5 && (try { disk.Read.stat(real)?.kind is .Dir } catch { _ => false })
-                if folder { read_dir(place, real, below, depth + 1, mut seen, mut s, mut out) }
+                if depth + 1 < DEEPEST && to is .Dir { read_dir(place, real, below, depth + 1, mut seen, mut s, mut out) }
             }
             .File => {},
             .Other => {},
@@ -242,11 +250,97 @@ fn text_of(data: std.bytes.Bytes) -> str {
     std.text.from_utf8_slice(data) ?? ""
 }
 
-fn quoted(line: str) -> Option<str> {
-    let a = try { line.find("\"")? } catch { _ => return .None }
-    let rest = line[a + 1..line.len()]
-    let b = try { rest.find("\"")? } catch { _ => return .None }
-    .Some(rest[0..b].clone())
+/// Where the comment of a settings line starts: its first `#` outside quotes. The line's length when it has none.
+pub fn comment_at(line: str) -> u64 {
+    let quoted = false
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == '\\' && quoted { i += 1 }
+        if b == '"' { quoted = !quoted }
+        if b == '#' && !quoted { return i }
+        i += 1
+    }
+    line.len()
+}
+
+/// A settings line without its comment and without the blanks around it.
+pub fn code(line: str) -> str { line[0..std.num.min(comment_at(line), line.len())].trim().clone() }
+
+/// The key and the value of a `key = value` line of a TOML file, or `None` for any other line. The `=`
+/// is the first one outside quotes. Readers and writers of settings both go by this.
+pub fn pair(line: str) -> Option<(str, str)> {
+    let t = code(line)
+    if t.starts_with("[") { return .None }
+    let quoted = false
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == '\\' && quoted { i += 1 }
+        if b == '"' { quoted = !quoted }
+        if b == '=' && !quoted { return .Some((t[0..i].trim().clone(), t[i + 1..t.len()].trim().clone())) }
+        i += 1
+    }
+    .None
+}
+
+/// A TOML key or value without its quotes, and with `\"` and `\\` inside them read as `"` and `\`.
+pub fn bare(s: str) -> str {
+    let t = s.trim()
+    if t.len() < 2 || !t.starts_with("\"") || !t.ends_with("\"") { return t.clone() }
+    let out = ""
+    let i: u64 = 1
+    while i < t.len() - 1 {
+        if t.byte(i) == '\\' && i + 2 < t.len() { i += 1 }
+        out.push(t[i..i + 1])
+        i += 1
+    }
+    out
+}
+
+/// One `[[skills.config]]` row of Codex's settings: its lines `from..to`, the file it names, and whether
+/// it turns that skill off. Empty lines and comments above the next heading are not the row's.
+pub struct CodexRow { from: u64, to: u64, path: str, off: bool }
+
+pub fn codex_rows(lines: Vec<str>) -> Vec<CodexRow> {
+    let out: Vec<CodexRow> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        let j = i + 1
+        if code(lines[i]) == "[[skills.config]]" {
+            let row = CodexRow { from: i, to: 0, path: "", off: false }
+            while j < lines.len() && !code(lines[j]).starts_with("[") {
+                if pair(lines[j]) is .Some((key, value)) {
+                    if key == "path" || key == "name" { row.path = bare(value) }
+                    if key == "enabled" { row.off = value == "false" }
+                }
+                j += 1
+            }
+            row.to = j
+            while row.to > i + 1 && code(lines[row.to - 1]).is_empty() { row.to -= 1 }
+            out.push(row)
+        }
+        i = j
+    }
+    out
+}
+
+/// The line of the heading `section` in a TOML file, and the line of `key` below it. Each is
+/// `lines.len()` when it is not there.
+pub fn key_line(lines: Vec<str>, section: str, key: str) -> (u64, u64) {
+    let heading = lines.len()
+    let found = lines.len()
+    let inside = false
+    for i in 0..lines.len() {
+        let t = code(lines[i])
+        if t.starts_with("[") {
+            inside = t == section && heading == lines.len()
+            if inside { heading = i }
+        } else if inside && found == lines.len() && pair(lines[i]) is .Some((k, _)) && k == key {
+            found = i
+        }
+    }
+    (heading, found)
 }
 
 fn folder_name(path: str) -> str {
@@ -267,22 +361,8 @@ fn read_file_text(file: str, mut s: Scratch, mut out: Facts) -> Option<str> need
 
 fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    // One row is `[[skills.config]]` with a path and `enabled`, in either order, each maybe with a comment.
-    let path = ""
-    let off = false
-    let lines = text.split("\n")
-    lines.push("[")
-    for line in lines {
-        let t = line.trim()
-        if t.starts_with("[") {
-            if off && !path.trim().is_empty() { out.switches.push(by_path(agent, path)) }
-            path = if t == "[[skills.config]]" { " " } else { "" }
-            off = false
-            continue
-        }
-        if path.is_empty() { continue }
-        if (t.starts_with("path") || t.starts_with("name")) && quoted(t) is .Some(v) { path = v }
-        if t.starts_with("enabled") { off = t[0..t.find("#") ?? t.len()].contains("false") }
+    for row in codex_rows(text.split("\n")) {
+        if row.off && !row.path.is_empty() { out.switches.push(by_path(agent, row.path)) }
     }
 }
 
@@ -306,6 +386,10 @@ fn read_json(file: str, mut s: Scratch, mut out: Facts) -> Option<std.json.Value
 fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(settings) = read_json(file, mut s, mut out) else { return }
     if settings.get_view("permission") is .Some(permission) {
+        // One answer for every skill is a rule for `*`.
+        if permission.get_view("skill") is .Some(all) && all.as_str() is .Some(value) {
+            out.switches.push(Switch { agent, skill: "*", value: if value == "deny" { "off" } else { value.clone() }, folder: "", named: "" })
+        }
         if permission.get_view("skill") is .Some(.Object { keys, values }) {
             for i in 0..keys.len() {
                 // In file order: OpenCode lets the last rule that fits a skill win, and `*` fits every skill.
@@ -330,18 +414,12 @@ fn read_pi_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs
 
 fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let .Some(text) = read_file_text(file, mut s, mut out) else { return }
-    let in_skills = false
-    for line in text.split("\n") {
-        let t = line.trim()
-        if t.starts_with("[") { in_skills = t == "[skills]" }
-        if !in_skills || !t.starts_with("disabled") { continue }
-        let rest = t.clone()
-        while quoted(rest) is .Some(v) {
-            out.switches.push(Switch { agent, skill: folder_name(v), value: "off", folder: "", named: "" })
-            let needle = "\"${v}\""
-            let at = try { rest.find(needle)? } catch { _ => break }
-            rest = rest[at + needle.len()..rest.len()].clone()
-        }
+    let lines = text.split("\n")
+    let (_, at) = key_line(lines, "[skills]", "disabled")
+    if at == lines.len() { return }
+    let parts = code(lines[at]).split("\"")
+    for i in 0..parts.len() {
+        if i % 2 == 1 { out.switches.push(Switch { agent, skill: folder_name(parts[i]), value: "off", folder: "", named: "" }) }
     }
 }
 

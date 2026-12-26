@@ -178,6 +178,7 @@ fn uses_line(a: Answer) -> str {
     for c in a.uses {
         if top.len() < 5 { top.push("${c.skill} ${c.sessions}") }
     }
+    if since == 0 { return "Uses, counted ${day(ran)}: no agent left a history, so no use is known. Count again with: skill-studio uses\n" }
     let from = std.time.format_rfc3339(std.time.Timestamp { ns: since })
     "Uses, counted ${day(ran)} on ${if a.counted.len() == 1 { "this Mac" } else { "${a.counted.len()} machines" }}: ${a.uses.len()} skills were used since ${from[0..10]}. Most sessions: ${std.text.join(top, ", ")}. Count again with: skill-studio uses\n"
 }
@@ -246,8 +247,14 @@ fn summary(a: Answer, home: str) -> str needs { std.sys.Fs, disk.Read } {
         }
     }
     if broken > 5 { needs.push("  and ${broken - 5} more broken. See them with --json.\n") }
-    needs.push(unmet_line(home, a))
-    needs.push(disagree(a, load_wants(home)))
+    let w = try { load_wants(home)? } catch {
+        e => {
+            needs.push("  Could not read ~/${WANTS}: ${e.kind}\n")
+            plan.Wants { ask: [], off: [], off_for: [] }
+        }
+    }
+    needs.push(unmet_line(a, w))
+    needs.push(disagree(a, w))
     for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
     for u in a.facts.unread { needs.push("  Could not read ${short(home, u.path)}: ${u.why}\n") }
     for c in a.view.duplicated {
@@ -268,14 +275,29 @@ fn summary(a: Answer, home: str) -> str needs { std.sys.Fs, disk.Read } {
     out
 }
 
+/// The names a use of the skill in `row` may be counted under: the one the agent calls it by, the name of
+/// the folder or link it is reached through, the real folder's name, and the name in its header.
+fn names_of(a: Answer, row: view.Row) -> Vec<str> {
+    let out: Vec<str> = [row.name.clone()]
+    let .Some(entry) = row.entry else { return out }
+    out.push(a.facts.entries[entry].name.clone())
+    if a.facts.entries[entry].skill is .Some(s) {
+        out.push(std.path.file_name(a.facts.skills[s].folder) ?? "")
+        out.push(facts.name_of(a.facts.skills[s]))
+    }
+    out
+}
+
 fn show(a: Answer, home: str, name: str) -> str {
     let out = ""
+    let names: Vec<str> = [name.clone()]
     for r in a.view.rows {
         let folder = match r.entry {
             .Some(entry) => a.facts.entries[entry].name.clone(),
             .None => "",
         }
         if r.name != name && folder != name { continue }
+        names.append_move(names_of(a, r))
         let rule = match r.rule {
             .Some(rule) => say(rule, home),
             .None => "known from its list alone (${say_from(r.from)})",
@@ -291,7 +313,7 @@ fn show(a: Answer, home: str, name: str) -> str {
         out.push("${a.agents[r.agent].name}: ${rule}; ${say_given(r.given)}${why}${at}\n")
     }
     if out.is_empty() { return "no skill is called ${name}\n" }
-    let used = a.uses.find_index { c => c.skill == name || c.skill.ends_with(":${name}") } ?? a.uses.len()
+    let used = a.uses.find_index { c => names.contains(c.skill) || c.skill.ends_with(":${name}") } ?? a.uses.len()
     if a.counted.is_empty() {
         out.push("Uses are not counted yet. Run: skill-studio uses\n")
     } else if used == a.uses.len() {
@@ -321,8 +343,9 @@ fn count_uses(home: str, folder: str) -> str
     let fresh = uses.refresh(home, old, std.sys.Clock.wall())
     uses.Record.save(std.path.join(dir, "${machine}.json"), std.json.encode(fresh))?
     let a = look(home, folder)
-    let since = std.time.format_rfc3339(std.time.Timestamp { ns: fresh.since })[0..10].clone()
-    let out = "Uses on this Mac since ${since}, counted ${day(fresh.ran)}. One use is one session in which the skill was typed, called or read as a file.\n  total  typed called   read  skill (agents)\n"
+    // With no log of any agent there is no first day, and nothing is known about uses.
+    let since = if fresh.since == 0 { "" } else { " since ${std.time.format_rfc3339(std.time.Timestamp { ns: fresh.since })[0..10]}" }
+    let out = "Uses on this Mac${since}, counted ${day(fresh.ran)}. One use is one session in which the skill was typed, called or read as a file.\n  total  typed called   read  skill (agents)\n"
     for c in a.uses {
         out.push("  ${right(c.sessions, 5)} ${right(c.typed, 6)} ${right(c.called, 6)} ${right(c.read, 6)}  ${c.skill} (${std.text.join(c.agents, ", ")})\n")
     }
@@ -346,15 +369,14 @@ fn count_uses(home: str, folder: str) -> str
     for u in fresh.unknown { out.push("Unknown for ${u.agent}: ${u.why}.\n") }
     for path in fresh.unread { out.push("Could not read ${short(home, path)}\n") }
     if undecoded > 0 { out.push("Could not decode ${undecoded} lines that may record a use\n") }
-    let whole = fresh.unread.is_empty() && undecoded == 0
-    out.push(if whole { "Seen by an agent from here, with no use since ${since}\n" } else { "Seen by an agent from here with no use found, but not every log could be read\n" })
+    let whole = fresh.unread.is_empty() && undecoded == 0 && fresh.since != 0
+    out.push(if whole { "Seen by an agent from here, with no use${since}\n" } else if fresh.since == 0 { "Seen by an agent from here. No agent left a history on this Mac, so whether they were used is not known\n" } else { "Seen by an agent from here with no use found, but not every log could be read\n" })
     let said: Vec<str> = []
     for r in a.view.rows {
-        let .Some(entry) = r.entry else { continue }
-        if r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || said.contains(r.name) { continue }
-        let folder_name = a.facts.entries[entry].name
+        if r.entry is .None || r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || said.contains(r.name) { continue }
+        let names = names_of(a, r)
         let plugin = ":${r.name}"
-        let was_used = a.uses.any { c => c.skill == r.name || c.skill == folder_name || c.skill.ends_with(plugin) }
+        let was_used = a.uses.any { c => names.contains(c.skill) || c.skill.ends_with(plugin) }
         if !was_used { out.push("  ${r.name}\n") }
         said.push(r.name.clone())
     }
@@ -384,18 +406,18 @@ fn report(done: change.Settled, what: str) -> (u8, str) {
     (1, out)
 }
 
-fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
-    try { .Some(std.sys.Fs.read_text(path)?) } catch { _ => .None }
+/// The text of the file at `path`, or `None` when no file is there. A file that is there and cannot be
+/// read stops the command: it is never taken for an empty one.
+fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { .None } else { fail std.sys.io(kind, path) },
+        std.Malformed { .. } => fail std.sys.io(.Invalid, path),
+    }
 }
 
-/// The wants file. If it is a link, the program edits what it points to.
-fn wants_file(home: str) -> str needs { disk.Read } {
+fn load_wants(home: str) -> plan.Wants needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
     let path = std.path.join(home, WANTS)
-    disk.Read.resolve(path) ?? path
-}
-
-fn load_wants(home: str) -> plan.Wants needs { std.sys.Fs, disk.Read } {
-    plan.read_wants(read_text_opt(wants_file(home)) ?? "")
+    plan.read_wants(read_text_opt(disk.Read.resolve(path) ?? path)? ?? "")
 }
 
 fn without(items: Vec<str>, name: str) -> Vec<str> {
@@ -412,22 +434,30 @@ fn with_name(items: Vec<str>, name: str) -> Vec<str> {
     out
 }
 
-fn stage(mut staged: Vec<change.Staged>, live: str, content: str) {
+/// Where `path` is in `staged`, the files this command has read. The first time, the file behind any link
+/// is read from the disk and kept as it was, so the change is made against what the command saw.
+fn current(mut staged: Vec<change.Staged>, path: str) -> u64 needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
+    let live = disk.Read.resolve(path) ?? path.clone()
     for i in 0..staged.len() {
-        if staged[i].live == live {
-            staged[i].content = content.clone()
-            return
-        }
+        if staged[i].live == live { return i }
     }
+    let old = read_text_opt(live)?
     // Codex's file in a skill may need its `agents` folder made. Only that folder comes and goes with it.
-    staged.push(change.Staged { live: live.clone(), spare: "${staged.len()}", content: content.clone(), with_folder: live.ends_with("/agents/openai.yaml") })
+    staged.push(change.Staged { live, old: old.clone(), content: old ?? "", with_folder: path.ends_with("/agents/openai.yaml") })
+    staged.len() - 1
 }
 
-fn current(staged: Vec<change.Staged>, live: str) -> Option<str> needs { std.sys.Fs } {
-    for f in staged {
-        if f.live == live { return .Some(f.content.clone()) }
+/// The files of `staged` that the command changes.
+fn changed(staged: Vec<change.Staged>) -> Vec<change.Staged> {
+    let out: Vec<change.Staged> = []
+    for s in staged {
+        let same = match s.old {
+            .Some(old) => old == s.content,
+            .None => s.content.is_empty(),
+        }
+        if !same { out.push(change.Staged { live: s.live.clone(), old: s.old.clone(), content: s.content.clone(), with_folder: s.with_folder }) }
     }
-    read_text_opt(live)
+    out
 }
 
 /// The agent a person means by `given`, or `who.len()` for none.
@@ -436,22 +466,27 @@ fn agent_named(who: Vec<agents.Agent>, given: str) -> u64 {
     who.find_index { a => a.key == key } ?? who.len()
 }
 
-/// One skill's `SKILL.md` as agent `i`'s settings may name it: the real file, then each spelling its off
+/// One skill's `SKILL.md` as agent `i`'s settings may name it: the file, and each spelling its off
 /// settings use, which may go through a link.
 fn ways(f: facts.Facts, i: u64, file: str) -> Vec<str> {
     let folder = std.path.parent(file) ?? ""
     let out = [file.clone()]
     for w in f.switches {
-        if w.agent != i || w.folder != folder || w.named.is_empty() { continue }
-        let way = if w.named.ends_with("/SKILL.md") { w.named.clone() } else { "${w.named}/SKILL.md" }
-        if !out.contains(way) { out.push(way) }
+        if w.agent == i && w.folder == folder && !out.contains(w.named) { out.push(w.named.clone()) }
     }
     out
 }
 
-/// Whether agent `i` reads the skill kept in `folder`.
-fn reaches(f: facts.Facts, i: u64, folder: str) -> bool {
-    f.entries.any { e => e.skill is .Some(s) && f.skills[s].folder == folder && f.reads[i].contains(e.place) }
+/// The view's row of agent `i` for the skill kept in `folder`: the name that agent calls it by and its
+/// rule. `None` when the agent does not read the skill. Every write goes by this row, so a setting is
+/// written under the name the view reads it under, and never for an agent that does not load the skill.
+fn row_of(a: Answer, i: u64, folder: str) -> Option<view.Row> {
+    for r in a.view.rows {
+        let .Some(entry) = r.entry else { continue }
+        let .Some(skill) = a.facts.entries[entry].skill else { continue }
+        if r.agent == i && a.facts.skills[skill].folder == folder { return .Some(r.clone()) }
+    }
+    .None
 }
 
 /// The name a skill's wish is kept under: the one in its header, whichever of its names the person typed.
@@ -479,34 +514,25 @@ fn under(f: facts.Facts, files: Vec<str>, typed: str, name: str, w: plan.Wants) 
     out
 }
 
-/// Stages the settings file of agent `i` with skill `name` turned off, or with its off settings taken out
-/// again. `files` are the skill's copies. Returns how many edits it staged.
-fn turn(home: str, f: facts.Facts, who: Vec<agents.Agent>, i: u64, name: str, files: Vec<str>, off: bool, mut staged: Vec<change.Staged>) -> u64
-    needs { std.sys.Fs, disk.Read } {
-    if who[i].switch_file.is_empty() { return 0 }
-    let path = std.path.join(home, who[i].switch_file)
-    let settings = disk.Read.resolve(path) ?? path
+/// What a change is for: how agent `agent` should stand to the skill in `folder` afterwards, as `auto`,
+/// `ask` or `off`. After the change the disk is looked at again and held against these.
+struct Hope { agent: u64, folder: str, want: str }
+
+/// Stages the settings file of agent `i` with each skill of `files` turned off, or with its off settings
+/// taken out again. Returns how many edits it staged.
+fn turn(a: Answer, i: u64, files: Vec<str>, off: bool, mut staged: Vec<change.Staged>) -> u64
+    needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
+    let agent = a.agents[i]
+    if agent.switch_file.is_empty() { return 0 }
     let n: u64 = 0
     for file in files {
-        let folder = std.path.parent(file) ?? ""
-        // Claude Code and OpenCode call a skill by the name of the folder or link they reach it through.
-        let seen = f.entries.find_index { e => e.skill is .Some(s) && f.skills[s].folder == folder && f.reads[i].contains(e.place) } ?? f.entries.len()
-        let by_folder = if seen < f.entries.len() { f.entries[seen].name.clone() } else { std.path.file_name(folder) ?? name.clone() }
-        let called = if who[i].names_by_folder { by_folder } else { name.clone() }
-        // The last setting that fits the skill counts, as in the view. One through a link fits too.
-        let last = ""
-        for w in f.switches {
-            let meant = if w.folder.is_empty() { w.skill == called || w.skill == "*" } else { w.folder == folder }
-            if w.agent == i && meant { last = w.value.clone() }
-        }
-        let is_off = last == "off"
-        // Codex and pi name one copy by its path. A copy they do not read needs no setting.
-        let by_path = who[i].name == "Codex" || who[i].name == "pi"
-        if off && (is_off || (by_path && !reaches(f, i, folder))) { continue }
-        let named: Vec<str> = if off { [file.clone()] } else { ways(f, i, file) }
+        let .Some(row) = row_of(a, i, std.path.parent(file) ?? "") else { continue }
+        if off && row.rule is .Some(.Off { .. }) { continue }
+        let at = current(mut staged, std.path.join(a.facts.home, agent.switch_file))?
+        let named: Vec<str> = if off { [file.clone()] } else { ways(a.facts, i, file) }
         for way in named {
-            if plan.switched(who[i].name, current(staged, settings) ?? "", called, way, off) is .Some(updated) {
-                stage(mut staged, settings, updated)
+            if plan.switched(agent.name, staged[at].content, row.name, way, off) is .Some(updated) {
+                staged[at].content = updated
                 n += 1
             }
         }
@@ -516,85 +542,125 @@ fn turn(home: str, f: facts.Facts, who: Vec<agents.Agent>, i: u64, name: str, fi
 
 /// Stages "only when I ask", or its end, for one copy of a skill: the key in its header and, when Codex
 /// reads that copy, Codex's key in `agents/openai.yaml`. Returns how many edits it staged.
-fn ask_in(f: facts.Facts, who: Vec<agents.Agent>, file: str, ask: bool, mut staged: Vec<change.Staged>) -> u64 needs { std.sys.Fs } {
+fn ask_in(a: Answer, file: str, ask: bool, mut staged: Vec<change.Staged>, mut hopes: Vec<Hope>) -> u64
+    needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
     let n: u64 = 0
-    if plan.with_ask(current(staged, file) ?? "", ask) is .Some(updated) {
-        stage(mut staged, file, updated)
-        n += 1
-    }
     let folder = std.path.parent(file) ?? ""
-    let codex = who.find_index { a => a.asks_by_sidecar } ?? who.len()
-    let reads = codex < who.len() && reaches(f, codex, folder)
-    let side = std.path.join(folder, "agents/openai.yaml")
-    if (reads || !ask) && plan.with_codex_ask(current(staged, side) ?? "", ask) is .Some(updated) {
-        stage(mut staged, side, updated)
+    let at = current(mut staged, file)?
+    if plan.with_ask(staged[at].content, ask) is .Some(updated) {
+        staged[at].content = updated
         n += 1
     }
+    let codex = a.agents.find_index { x => x.asks_by_sidecar } ?? a.agents.len()
+    let reads = codex < a.agents.len() && row_of(a, codex, folder) is .Some(_)
+    let side = current(mut staged, std.path.join(folder, "agents/openai.yaml"))?
+    if (reads || !ask) && plan.with_codex_ask(staged[side].content, ask) is .Some(updated) {
+        staged[side].content = updated
+        n += 1
+    }
+    for agent in 0..a.agents.len() { hopes.push(Hope { agent, folder: folder.clone(), want: if ask { "ask" } else { "auto" } }) }
     n
 }
 
-/// Stages what makes skill `name` off for agent `i`, or for every agent when `i` is `who.len()`. Cursor has
-/// no off setting, so off for Cursor is "only when I ask" in the header.
-fn off_in(home: str, f: facts.Facts, who: Vec<agents.Agent>, i: u64, name: str, files: Vec<str>, mut staged: Vec<change.Staged>) -> u64
-    needs { std.sys.Fs, disk.Read } {
+/// Stages what makes the skill of `files` off for agent `i`, or for every agent when `i` is past the
+/// last. Cursor has no off setting, so off for Cursor is "only when I ask" in the header.
+fn off_in(a: Answer, i: u64, files: Vec<str>, mut staged: Vec<change.Staged>, mut hopes: Vec<Hope>) -> u64
+    needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
     let n: u64 = 0
-    for agent in 0..who.len() {
-        if i < who.len() && i != agent { continue }
-        if who[agent].switch_file.is_empty() {
-            for file in files {
-                if plan.with_ask(current(staged, file) ?? "", true) is .Some(updated) {
-                    stage(mut staged, file, updated)
-                    n += 1
-                }
+    for agent in 0..a.agents.len() {
+        if i < a.agents.len() && i != agent { continue }
+        let by_header = a.agents[agent].switch_file.is_empty()
+        for file in files {
+            let folder = std.path.parent(file) ?? ""
+            if row_of(a, agent, folder) is .None { continue }
+            if !by_header {
+                hopes.push(Hope { agent, folder, want: "off" })
+                continue
             }
+            let at = current(mut staged, file)?
+            if plan.with_ask(staged[at].content, true) is .Some(updated) {
+                staged[at].content = updated
+                n += 1
+            }
+            if i == agent { hopes.push(Hope { agent, folder, want: "ask" }) }
         }
-        n += turn(home, f, who, agent, name, files, true, mut staged)
+        n += turn(a, agent, files, true, mut staged)?
     }
     n
 }
 
-/// What stands between the disk and the wants file.
-struct Unmet { names: Vec<str>, missing: Vec<str> }
+/// What stands between the disk and the wants file: the skills that need an edit, the wished-for skills
+/// that are not on this Mac, and the pairs of names that ask different things of one skill.
+struct Unmet { names: Vec<str>, missing: Vec<str>, clash: Vec<str> }
 
-/// Stages every edit that makes the disk match `w`. Names the skills that needed one, and the wished-for
-/// skills that are not on this Mac.
-fn wanted(home: str, f: facts.Facts, who: Vec<agents.Agent>, w: plan.Wants, mut staged: Vec<change.Staged>) -> Unmet
-    needs { std.sys.Fs, disk.Read } {
-    let out = Unmet { names: [], missing: [] }
+/// Stages every edit that makes the disk match `w`. Two lines that ask different things of one skill,
+/// one under its header's name and one under a folder's, cannot both hold: nothing is staged then.
+fn wanted(a: Answer, w: plan.Wants, mut staged: Vec<change.Staged>, mut hopes: Vec<Hope>) -> Unmet
+    needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
+    let out = Unmet { names: [], missing: [], clash: [] }
     let wishes: Vec<str> = []
     for name in w.ask { wishes.push("ask:${name}") }
     for name in w.off { wishes.push("off:${name}") }
-    wishes.append_cloned(w.off_for)
+    let some = w.off_for.clone()
+    some.sort()
+    wishes.append_move(some)
+    let names: Vec<str> = []
+    let asks: Vec<str> = []
+    let aims: Vec<Vec<str>> = []
     for wish in wishes {
-        let at = wish.find(":") ?? 0
-        let key = wish[0..at].clone()
-        let name = wish[at + 1..wish.len()].clone()
-        let files = plan.targets(f, name, false)
+        let colon = wish.find(":") ?? 0
+        let name = wish[colon + 1..wish.len()].clone()
+        let at = names.find_index { n => n == name } ?? names.len()
+        if at == names.len() {
+            aims.push(plan.aim(a.facts, name, false))
+            asks.push("")
+            names.push(name)
+        }
+        asks[at] = "${asks[at]} ${wish[0..colon]}"
+    }
+    for x in 0..names.len() {
+        for y in x + 1..names.len() {
+            let shared = aims[x].any { file => aims[y].contains(file) }
+            if asks[x] != asks[y] && shared { out.clash.push("${names[x]} and ${names[y]}") }
+        }
+    }
+    if !out.clash.is_empty() { return out }
+    for wish in wishes {
+        let colon = wish.find(":") ?? 0
+        let key = wish[0..colon].clone()
+        let name = wish[colon + 1..wish.len()].clone()
+        let files = aims[names.find_index { n => n == name } ?? 0]
         if files.is_empty() {
             if !out.missing.contains(name) { out.missing.push(name) }
             continue
         }
         let n: u64 = 0
         if key == "ask" {
-            for file in files { n += ask_in(f, who, file, true, mut staged) }
+            for file in files { n += ask_in(a, file, true, mut staged, mut hopes)? }
             // "Ask" for every agent ends an off setting, except where the wants file asks for off.
-            for agent in 0..who.len() {
-                if !w.off_for.contains("${who[agent].key}:${name}") { n += turn(home, f, who, agent, name, files, false, mut staged) }
+            for agent in 0..a.agents.len() {
+                if !w.off_for.contains("${a.agents[agent].key}:${name}") { n += turn(a, agent, files, false, mut staged)? }
             }
         } else {
-            let agent = agent_named(who, key)
-            if key == "off" || agent < who.len() { n += off_in(home, f, who, agent, name, files, mut staged) }
+            let agent = agent_named(a.agents, key)
+            if key == "off" || agent < a.agents.len() { n += off_in(a, agent, files, mut staged, mut hopes)? }
         }
         if n > 0 && !out.names.contains(name) { out.names.push(name) }
     }
     out
 }
 
-/// The line for what the wants file asks that the disk does not have.
-fn unmet_line(home: str, a: Answer) -> str needs { std.sys.Fs, disk.Read } {
+fn clash_line(clash: Vec<str>) -> str {
+    "~/${WANTS} asks different things of one skill under two names: ${std.text.join(clash, "; ")}. Keep one line for it."
+}
+
+/// The lines for what the wants file asks that the disk does not have.
+fn unmet_line(a: Answer, w: plan.Wants) -> str needs { std.sys.Fs, disk.Read } {
     let staged: Vec<change.Staged> = []
-    let unmet = wanted(home, a.facts, a.agents, load_wants(home), mut staged)
+    let hopes: Vec<Hope> = []
+    let unmet = wanted(a, w, mut staged, mut hopes) catch { e => return "  Could not compare the disk with ~/${WANTS}: ${e.kind}: ${e.path}\n" }
     let out = ""
+    if !unmet.clash.is_empty() { out.push("  ${clash_line(unmet.clash)}\n") }
     if !unmet.names.is_empty() { out.push("  Not what you wanted: ${some(unmet.names)}. ~/${WANTS} asks for more than the disk has. Run: skill-studio apply\n") }
     if !unmet.missing.is_empty() { out.push("  Wanted in ~/${WANTS} but not on this Mac: ${some(unmet.missing)}\n") }
     out
@@ -614,127 +680,180 @@ fn changed_lines(old: str, new: str) -> str {
     out
 }
 
-/// Makes the staged edits as one change, or with `preview` only prints them.
-fn finish(home: str, root: str, asked: str, staged: Vec<change.Staged>, msg: str, preview: bool) -> (u8, str)
-    needs { std.sys.Fs, disk.Read, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
-    if preview {
-        let out = "${asked} would change ${staged.len()} ${if staged.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n"
-        for file in staged {
-            let old = read_text_opt(file.live)
-            out.push("  ${short(home, file.live)}${if old is .None { " (new file)" } else { "" }}\n${changed_lines(old ?? "", file.content)}")
+struct Run { home: str, folder: str, root: str, preview: bool }
+
+/// What of `hopes` the disk does not hold, one sentence for each agent and skill.
+fn unheld(a: Answer, hopes: Vec<Hope>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in hopes {
+        let .Some(row) = row_of(a, h.agent, h.folder) else { continue }
+        let .Some(rule) = row.rule else { continue }
+        let held = match rule {
+            .Offered => h.want == "auto",
+            .WhenAsked { .. } => h.want == "ask",
+            .Off { .. } => h.want != "auto",
+            _ => true,
+        }
+        let line = "${row.name} is ${say(rule, a.facts.home)} for ${a.agents[h.agent].name}"
+        if !held && !out.contains(line) { out.push(line) }
+    }
+    out
+}
+
+/// How the agents stand to the skills of `hopes` now, one line each: the one agent a command was for, or
+/// every agent that reads the skill.
+fn standing(a: Answer, hopes: Vec<Hope>) -> str {
+    let folders: Vec<str> = []
+    for h in hopes {
+        if !folders.contains(h.folder) { folders.push(h.folder.clone()) }
+    }
+    let one = hopes.all { h => h.agent == hopes[0].agent }
+    let out = ""
+    for agent in 0..a.agents.len() {
+        if one && agent != hopes[0].agent { continue }
+        for folder in folders {
+            let .Some(row) = row_of(a, agent, folder) else { continue }
+            let .Some(rule) = row.rule else { continue }
+            out.push("  ${a.agents[agent].name}: ${say(rule, a.facts.home)}${if folders.len() > 1 { ", at ${short(a.facts.home, folder)}" } else { "" }}\n")
+        }
+    }
+    out
+}
+
+/// Takes change `id` back and sets it aside, after it turned out not to do what was asked.
+fn revoke(r: Run, id: str) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    if change.undo(r.root, id)?.changed_since.is_empty() { change.drop(r.root, id)? }
+}
+
+/// Makes the staged edits as one change, or with `preview` only prints them. Then it looks at the disk
+/// again and answers from that: a change that did not do what was asked is taken back, and said so.
+fn finish(r: Run, asked: str, staged: Vec<change.Staged>, hopes: Vec<Hope>, msg: str, already: str) -> (u8, str)
+    needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
+    let files = changed(staged)
+    if files.is_empty() {
+        let left = unheld(look(r.home, r.folder), hopes)
+        return if left.is_empty() { (0, "${already}\n") } else { (1, "This program has nothing it can change, and still ${std.text.join(left, "; ")}.\n") }
+    }
+    if r.preview {
+        let out = "${asked} would change ${files.len()} ${if files.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n"
+        for file in files {
+            out.push("  ${short(r.home, file.live)}${if file.old is .None { " (new file)" } else { "" }}\n${changed_lines(file.old ?? "", file.content)}")
         }
         return (0, out)
     }
-    report(change.apply_staged(root, new_id(), asked, staged)?, "${msg} Take it back with: skill-studio undo")
+    let id = new_id()
+    let done = change.apply_staged(r.root, id, asked, files)?
+    if !done.changed_since.is_empty() { return report(done, "") }
+    let now = look(r.home, r.folder)
+    let left = unheld(now, hopes)
+    if left.is_empty() { return (0, "${msg} Take it back with: skill-studio undo\n${standing(now, hopes)}") }
+    revoke(r, id)?
+    let bare = now.facts.skills.any { s => s.header is .Missing && hopes.any { h => h.folder == s.folder } }
+    let hint = if bare { " A SKILL.md without a header is not edited. To make it only when asked, start it with three lines: ---, disable-model-invocation: true, ---." } else { "" }
+    (1, "Nothing was changed, because afterwards ${std.text.join(left, "; ")}.${hint}\n")
 }
 
 /// Stages the wants file when `next` differs from what it says now.
-fn stage_wants(home: str, was: plan.Wants, next: plan.Wants, mut staged: Vec<change.Staged>) needs { std.sys.Fs, disk.Read } {
+fn stage_wants(home: str, was: plan.Wants, next: plan.Wants, mut staged: Vec<change.Staged>)
+    needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
     if next == was { return }
-    let file = wants_file(home)
-    let old = read_text_opt(file) ?? ""
-    let text = plan.write_wants(old, next)
-    // The same wishes in another order are no change.
-    if text != old { stage(mut staged, file, text) }
+    let at = current(mut staged, std.path.join(home, WANTS))?
+    staged[at].content = plan.write_wants(staged[at].content, next)
 }
 
-struct Run { home: str, folder: str, root: str, preview: bool }
-
-fn set_off(r: Run, name: str, agent: str) -> (u8, str)
+fn set_off(r: Run, typed: str, agent: str) -> (u8, str)
     needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
-    let who = agents.all()
+    let a = look(r.home, r.folder)
+    let who = a.agents
     let i = agent_named(who, agent)
     if !agent.is_empty() && i == who.len() { return (2, "no agent is called ${agent}\n") }
-    let f = facts.read(r.home, r.folder, who)
-    if !plan.targets(f, name, true).is_empty() {
-        return (1, "${name} is a skill of this folder. Off is kept in each agent's global settings, which a repo should not change. Use: skill-studio set ${name} ask\n")
+    if !plan.aim(a.facts, typed, true).is_empty() {
+        return (1, "${typed} is a skill of this folder. Off is kept in each agent's global settings, which a repo should not change. Use: skill-studio set ${typed} ask\n")
     }
-    let files = plan.targets(f, name, false)
-    if files.is_empty() { return (1, "no skill is called ${name}\n") }
-    let typed = name.clone()
-    let name = known_as(f, files[0], name)
+    let files = plan.aim(a.facts, typed, false)
+    if files.is_empty() { return (1, "no skill is called ${typed}\n") }
+    let name = known_as(a.facts, files[0], typed)
     let staged: Vec<change.Staged> = []
-    let _ = off_in(r.home, f, who, i, name, files, mut staged)
-    let was = load_wants(r.home)
-    let w = under(f, files, typed, name, was)
+    let hopes: Vec<Hope> = []
+    let _ = off_in(a, i, files, mut staged, mut hopes)?
+    if i < who.len() && hopes.is_empty() { return (1, "${who[i].name} does not read ${name} from here, so there is nothing to turn off for it.\n") }
+    let was = load_wants(r.home)?
+    let w = under(a.facts, files, typed, name, was)
     let next = if i == who.len() {
         plan.Wants { ask: without(w.ask, name), off: with_name(w.off, name), off_for: w.off_for.clone() }
     } else {
         plan.Wants { ask: w.ask.clone(), off: w.off.clone(), off_for: with_name(w.off_for, "${who[i].key}:${name}") }
     }
-    stage_wants(r.home, was, next, mut staged)
-    if staged.is_empty() { return (0, "${name} is already off\n") }
+    stage_wants(r.home, was, next, mut staged)?
     let asked = if i == who.len() { "set ${name} off" } else { "set ${name} off --agent ${who[i].key}" }
     let msg = if i == who.len() {
-        "${name} is off for Claude Code, Codex, OpenCode, pi and Grok Build, and only when asked for Cursor. No folder or link moved."
+        "${name} is off for every agent that reads it and has an off setting. Cursor has none: its line below says how it stands. No folder or link moved."
     } else if who[i].switch_file.is_empty() {
         "${name} is only when asked for ${who[i].name}, which has no off setting. No folder or link moved."
     } else {
         "${name} is off for ${who[i].name}. No folder or link moved."
     }
-    finish(r.home, r.root, asked, staged, msg, r.preview)?
+    finish(r, asked, staged, hopes, msg, "${name} is already off")?
 }
 
+/// `path` with every link in the folders above it followed, so two spellings of one place compare equal.
+fn firm(path: str) -> str needs { disk.Read } {
+    let above = std.path.parent(path) ?? "/"
+    std.path.join(disk.Read.resolve(above) ?? above, std.path.file_name(path) ?? "")
+}
+
+/// Puts aside one item of a folder some agent reads: a link to nothing, or one copy of a skill that has
+/// another copy. Anything else is refused.
 fn put_away(r: Run, given: str) -> (u8, str)
     needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
-    let path = if given.starts_with("~/") { std.path.join(r.home, given[2..given.len()].clone()) } else { given.clone() }
-    try { disk.Read.stat(path)? } catch { _ => return (1, "nothing is at ${path}\n") }
-    let dead = false
-    let linked: Option<str> = try { .Some(disk.Read.read_link(path)?) } catch { _ => .None }
-    if linked is .Some(target) {
-        let dest = if target.starts_with("/") { target.clone() } else { std.path.join(std.path.parent(path) ?? "", target) }
-        let there = try { disk.Read.stat(dest)?; true } catch { _ => false }
-        if !there { dead = true }
+    let path = if given.starts_with("~/") { std.path.join(r.home, given[2..given.len()].clone()) } else if given.starts_with("/") { given.clone() } else { std.path.join(r.folder, given) }
+    let a = look(r.home, r.folder)
+    let at = firm(path)
+    let found = a.facts.entries.len()
+    for i in 0..a.facts.entries.len() {
+        if found == a.facts.entries.len() && firm(a.facts.entries[i].path) == at { found = i }
     }
-    let f = facts.read(r.home, r.folder, agents.all())
-    let name = std.path.file_name(path) ?? ""
-    let copies: u64 = 0
-    for skill in f.skills {
-        if facts.name_of(skill) == name { copies += 1 }
-    }
-    let is_link = linked is .Some(_)
-    let second = copies > 1 || (is_link && copies >= 1 && !dead)
-    if !dead && !second {
+    if found == a.facts.entries.len() { return (1, "${path} is not a skill or a link in a folder an agent reads from here. away puts aside one dead link or one second copy.\n") }
+    let e = a.facts.entries[found]
+    let second = e.skill is .Some(s) && a.view.duplicated.any { c => c.folders.contains(a.facts.skills[s].folder) }
+    if !(e.kind is .DeadLink) && !second {
         return (1, "away puts aside one dead link or one second copy. It does not turn a skill off.\n")
     }
     if r.preview { return (0, "away ${given} would move ${short(r.home, path)} into ~/${CHANGES}. Nothing was changed.\n") }
-    let edit = change.swap_of(path, "0")
-    let done = change.apply(r.root, new_id(), change.Change { asked: "away ${given}", edits: [edit] })?
-    report(done, "Put ${given} aside. Take it back with: skill-studio undo")
+    let done = change.apply(r.root, new_id(), change.Change { asked: "away ${path}", edits: [change.swap_of(path, "0")] })?
+    report(done, "Put ${short(r.home, path)} aside. Take it back with: skill-studio undo")
 }
 
 /// `set NAME ask` and `set NAME auto`. A skill of the current folder is edited there and no wish is
 /// stored, because git remembers a repo's skills. A global skill also gets a line in the wants file.
 /// `auto` turns the skill back on for every agent: it takes out each agent's off setting too.
-fn set_ask(r: Run, name: str, ask: bool) -> (u8, str)
+fn set_ask(r: Run, typed: str, ask: bool) -> (u8, str)
     needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
-    let who = agents.all()
-    let f = facts.read(r.home, r.folder, who)
-    let repo = plan.targets(f, name, true)
-    let global = plan.targets(f, name, false)
+    let a = look(r.home, r.folder)
+    let repo = plan.aim(a.facts, typed, true)
+    let global = plan.aim(a.facts, typed, false)
     let files = if repo.is_empty() { global.clone() } else { repo.clone() }
-    if files.is_empty() { return (1, "no skill is called ${name}\n") }
-    let typed = name.clone()
-    let name = known_as(f, files[0], name)
+    if files.is_empty() { return (1, "no skill is called ${typed}\n") }
+    let name = known_as(a.facts, files[0], typed)
     let staged: Vec<change.Staged> = []
-    for file in files { let _ = ask_in(f, who, file, ask, mut staged) }
+    let hopes: Vec<Hope> = []
+    for file in files { let _ = ask_in(a, file, ask, mut staged, mut hopes)? }
     if repo.is_empty() {
-        let was = load_wants(r.home)
-        let w = under(f, files, typed, name, was)
+        let was = load_wants(r.home)?
+        let w = under(a.facts, files, typed, name, was)
         let rest: Vec<str> = []
         for item in w.off_for {
             if ask || !item.ends_with(":${name}") { rest.push(item.clone()) }
         }
         let next = plan.Wants { ask: if ask { with_name(w.ask, name) } else { without(w.ask, name) }, off: without(w.off, name), off_for: rest }
-        stage_wants(r.home, was, next, mut staged)
+        stage_wants(r.home, was, next, mut staged)?
         // `auto` takes every agent's off setting out. So does `ask`, except an off asked for one agent.
-        for agent in 0..who.len() {
-            let kept = ask && w.off_for.contains("${who[agent].key}:${name}")
-            if !kept { let _ = turn(r.home, f, who, agent, name, files, false, mut staged) }
+        for agent in 0..a.agents.len() {
+            let kept = ask && w.off_for.contains("${a.agents[agent].key}:${name}")
+            if !kept { let _ = turn(a, agent, files, false, mut staged)? }
         }
     }
     let state = if ask { "only when asked" } else { "on its own for every agent" }
-    if staged.is_empty() { return (0, "${name} is already ${state}\n") }
     let place = if repo.is_empty() {
         ""
     } else {
@@ -746,47 +865,69 @@ fn set_ask(r: Run, name: str, ask: bool) -> (u8, str)
     } else {
         "${name} is back on its own for every agent${place}."
     }
-    finish(r.home, r.root, "set ${name} ${if ask { "ask" } else { "auto" }}", staged, msg, r.preview)?
+    finish(r, "set ${name} ${if ask { "ask" } else { "auto" }}", staged, hopes, msg, "${name} is already ${state}")?
 }
 
-/// Makes the disk match the wants file, and carries an author's "only when I ask" to Codex, which does not
-/// read the header key. A second run finds nothing to do.
-fn apply_wants(r: Run) -> (u8, str)
-    needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
-    let who = agents.all()
-    let f = facts.read(r.home, r.folder, who)
-    let staged: Vec<change.Staged> = []
-    let w = load_wants(r.home)
-    let unmet = wanted(r.home, f, who, w, mut staged)
-    let carried: u64 = 0
+/// Carries an author's "only when I ask" to Codex, which does not read the header key. Returns how many
+/// skills it staged that for.
+fn carry(a: Answer, w: plan.Wants, mut staged: Vec<change.Staged>, mut hopes: Vec<Hope>) -> u64
+    needs { std.sys.Fs, disk.Read } fails { std.sys.IoError } {
     // A header key this program wrote to turn a skill off for Cursor is not the author's.
     let ours: Vec<str> = []
-    for name in w.off { ours.append_move(plan.targets(f, name, false)) }
+    for name in w.off { ours.append_move(plan.aim(a.facts, name, false)) }
     for item in w.off_for {
-        if item.starts_with("cursor:") { ours.append_move(plan.targets(f, item[7..item.len()].clone(), false)) }
+        if item.starts_with("cursor:") { ours.append_move(plan.aim(a.facts, item[7..item.len()].clone(), false)) }
     }
-    for s in f.skills {
+    let carried: u64 = 0
+    for s in a.facts.skills {
         let file = std.path.join(s.folder, "SKILL.md")
-        let name = facts.name_of(s)
-        if ours.contains(file) || !s.ask_only || s.sidecar_ask_only || !plan.targets(f, name, false).contains(file) { continue }
-        let before = staged.len()
-        let _ = ask_in(f, who, file, true, mut staged)
-        if staged.len() > before { carried += 1 }
+        if ours.contains(file) || !s.ask_only || s.sidecar_ask_only || !plan.targets(a.facts, facts.name_of(s), false).contains(file) { continue }
+        if ask_in(a, file, true, mut staged, mut hopes)? > 0 { carried += 1 }
     }
+    carried
+}
+
+fn names_in(root: str) -> Vec<str> needs { disk.Read } {
+    let names: Vec<str> = []
+    for e in disk.Read.list(root) ?? [] { names.push(e.name.clone()) }
+    names.sort()
+    names
+}
+
+/// Makes the disk match the wants file, and carries an author's "only when I ask" to Codex. A second
+/// run finds nothing to do: a run after which that is not so is taken back.
+fn apply_wants(r: Run) -> (u8, str)
+    needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
+    let w = load_wants(r.home)?
+    let staged: Vec<change.Staged> = []
+    let hopes: Vec<Hope> = []
+    let a = look(r.home, r.folder)
+    let unmet = wanted(a, w, mut staged, mut hopes)?
+    if !unmet.clash.is_empty() { return (1, "${clash_line(unmet.clash)} Nothing was changed.\n") }
+    let carried = carry(a, w, mut staged, mut hopes)?
     let absent = if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }
-    if staged.is_empty() { return (0, "Everything already matches ~/${WANTS}.${absent}\n") }
     let told = if carried == 0 { "" } else { " Told Codex about ${carried} skills whose author made them only when asked." }
-    finish(r.home, r.root, "apply", staged, "Applied ~/${WANTS}.${told}${absent}", r.preview)?
+    let (code, text) = finish(r, "apply", staged, hopes, "Applied ~/${WANTS}.${told}${absent}", "Everything already matches ~/${WANTS}.${absent}")?
+    if code != 0 || r.preview || changed(staged).is_empty() { return (code, text) }
+    let again = look(r.home, r.folder)
+    let more: Vec<change.Staged> = []
+    let _ = wanted(again, w, mut more, mut hopes)?
+    let _ = carry(again, w, mut more, mut hopes)?
+    let rest = changed(more)
+    if rest.is_empty() { return (code, text) }
+    revoke(r, change.to_undo(names_in(r.root)) ?? "")?
+    let out = "Nothing was changed, because apply would not come to rest: a second run would change these again.\n"
+    for file in rest { out.push("  ${short(r.home, file.live)}\n") }
+    (1, out)
 }
 
 /// Every change this program made, oldest first, with whether it is in effect.
 fn history(home: str) -> str needs { disk.Read } {
     let root = std.path.join(home, CHANGES)
-    let names: Vec<str> = []
-    for e in disk.Read.list(root) ?? [] { names.push(e.name.clone()) }
-    names.sort()
     let out = ""
-    for name in names {
+    for name in names_in(root) {
+        // A draft is a change that was never made: the command stopped while writing it down.
+        if name.ends_with(".draft") { continue }
         let dot = name.find(".") ?? name.len()
         let state = if dot == name.len() { "in effect" } else if name.ends_with(".undone") { "taken back, redo makes it again" } else if name.ends_with(".dropped") { "taken back" } else { "not finished" }
         out.push("${name[0..dot]}  ${change.asked(root, name)}  (${state})\n")
@@ -805,8 +946,7 @@ fn write(r: Run, args: Vec<str>) -> (u8, str) needs { std.sys.Fs, disk.Read, dis
     }
     if args[0] == "undo" || args[0] == "redo" {
         let undo = args[0] == "undo"
-        let names: Vec<str> = []
-        for e in disk.Read.list(r.root) ?? [] { names.push(e.name.clone()) }
+        let names = names_in(r.root)
         let picked = if undo { change.to_undo(names) } else { change.to_redo(names) }
         let .Some(id) = picked else { return (1, "there is nothing to ${args[0]}\n") }
         let asked = change.asked(r.root, if undo { id.clone() } else { "${id}.undone" })

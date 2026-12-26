@@ -2,11 +2,108 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time. The first two sections say what was added by 23:10 and by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The first three sections say what was added on 26 December, and on
+25 December by 23:10 and by 22:30.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The fourth part, built on 26 December, 12:30 Eastern
+
+A review of the third part by another model (Codex, `gpt-6.3-astra`) said it was not ready: 12 blockers, 16
+smaller findings and 2 notes. This section says what was changed for them. Where it disagrees with the sections
+below, this section is right.
+
+**What changed in how the program works**
+
+- **A change to a file is a change to its lines.** Before, the program swapped in a whole new file and undo swapped
+  the old one back. Now the change record holds the lines that go and the lines that come
+  (`change.Edit.Lines`). To make or take back the change, the program reads the file as it is then, replaces
+  those lines, keeps the new text in the change's folder and exchanges it with the file. So a line another
+  program wrote into the file in the meantime stays, on the way in and on undo. If the lines of the change
+  itself were rewritten, the change is refused and the file is named. When nothing else touched the file, undo
+  still puts the very same file back, with its time. This is the design's key edit ("A key edit changes one line
+  and leaves every other byte alone. It is undone by setting the key back").
+- **After each exchange the program looks at what came out.** If that is not what it had read, another program
+  wrote in between, so it swaps back and says so. A change that fails on the way is taken back whole.
+- **After each command the program looks at the disk again and answers from that.** Each command says what it is
+  for, per agent and skill. If the disk does not hold that afterwards, the change is taken back and the answer
+  says which agent still sees what. The answer of a command that worked lists each agent's rule as read back.
+  `apply` also plans a second run: if that would change anything, the first is taken back.
+- **One name per agent, taken from the view.** A setting is written under the name in the view's row for that
+  agent and skill, and for no agent without such a row. So the reader and the writer cannot disagree about what
+  an agent calls a skill, and a command for one agent cannot reach a skill that agent does not load.
+- **One reader for each settings format, shared by the look and the writers**: a line without its comment, a
+  `key = value` pair, Codex's rows, a key in a section. Tabs, Windows line ends and comments read the same in
+  both.
+- **A file that is there and cannot be read stops the command.** It is no longer taken for an empty file.
+- **Permission bits are kept exactly**, by copying the file and writing into the copy. A file its owner may not
+  write is refused.
+
+**The findings**
+
+| Finding | Now | Shown by |
+|---|---|---|
+| Two wishes for one skill, under its folder's name and its header's, made `apply` alternate | `apply` refuses them when they ask different things, names both, and changes nothing. Two that ask the same are one wish. `look` names them too | flow: "wishes" |
+| A setting under the wrong name (Claude Code's link name given to OpenCode, a nested skill's own name given to Claude Code, a folder's name given to Grok Build) | The name is the view's row name for that agent | flow: "names" |
+| A command for one agent reached skills that agent does not load | No row, no write. For one agent it is refused: "Cursor does not read solo from here" | flow: "reach" |
+| Codex: another skill's row was removed because a comment held this skill's path | A row is this skill's when its `path` value is the file | unit: "a setting is found however the person spelled it" |
+| Grok Build: the list of another section, or one in a comment, was edited | Only `disabled` under `[skills]`, line by line | the same unit test, and flow: "spell" |
+| A linked private header or Codex file became an ordinary file | The file behind the link is edited. The link and the mode stay | flow: "modes" |
+| Settings that could not be read were replaced | The command stops, the file keeps content and mode | flow: "modes" |
+| A change by another program while the command ran was overwritten | The lines are replaced in the file as it is at that moment | unit: "a change and its undo keep what someone else wrote" |
+| `away` took a folder no agent reads, and the link to a skill's only copy | Only an item the look knows: a dead link, or a copy of a skill that has another copy | flow: "away" |
+| `away` with a path from the current folder was undone into another folder | The path is made whole before it is saved | flow: "away" |
+| Codex's key inside a quoted prompt was edited instead of the real key | Only a line that starts with the key, or `policy: { ... }` | the same unit test |
+| A wants line with a value the program does not know got a second line; a quote in a name gave a broken file | The line's key says which skill it is about; quotes and backslashes in a name are escaped | unit: the two wants tests (the 300-seed one now has such names), flow: "wishes" |
+| Success was said without looking | The look after the change, above | flow: "truth" |
+| OpenCode's one-word `"skill": "deny"` was not read; `metadata["opencode/autoinvoke"]` was ignored | Both are read. The second is from the design, not asked of OpenCode | unit and flow: "spell" |
+| Codex spellings with tabs, Windows line ends, a comment after the heading | The shared reader | unit and flow: "spell" |
+| pi: an entry that names the skill's file was shown as off and not taken out | Either spelling is taken out | unit and flow: "spell" |
+| Two folders with one header name: `set` edited one copy and `apply` the other; a folder's name that is another skill's header name changed both | A name in a header comes first. A command by a folder's name is for every copy of that skill | flow: "reach" |
+| Permission bits only partly kept; a read-only file was edited | Kept exactly; refused | flow: "modes" |
+| A failed command left a part done and held up the next | Taken back whole | unit: "a change that fails on the way", flow: "modes" |
+| A command stopped while it wrote the change down left a change that `redo` could not make | It is written into `<id>.draft` and named `.undone` only when it is whole. `history` and `redo` do not see a draft | unit: the last change test. flow: a draft folder put there by hand, not a kill at that moment |
+| Undo refused after another setting was added to the file; undo loosened permission bits that were tightened since | Undo takes the change's lines out and keeps the rest and the bits | flow: "merge", also asked of Codex 0.180.0: after the undo it lists the skill again and the added table is still in its file |
+| Reads were counted seven folders deep, in hidden folders and `node_modules` | The read rule uses the look's own depth and skip rule | unit: the nested-read test |
+| A read of the real folder was counted under that name while the link's name was listed as unused | A skill's uses are found under any of its names | flow: "names" |
+| A log that could not be read for a while lost its counted uses | The old record of that log stays | flow: "names" |
+| "no use since 1970" with no history | It says no agent left a history | flow: "truth" |
+| The last use in a session was the first one's time | The latest counts | flow: "names" |
+| The power-cut test staged one file; the flow's snapshot left out the wants file and three agents' settings | The test stages what `set ask` stages: the header, a new wants file, Codex's file with its folder. The snapshot holds all of them | unit, flow |
+| A link to nothing with an absolute target was not read as dead (found while fixing `away`) | It is | flow: the first `away` case |
+| Two notes: a comment said links are not looked into; `needs_name` was false for every agent | The comment is right now; the field is gone | |
+
+**Still not as the design says**
+
+- Undo "offers to do the rest" when one edit was changed since. It stops and names the file, and does nothing.
+- An unfinished change that cannot be taken back blocks every writing command, not only its own paths. With line
+  edits this needs a crash and then someone rewriting the very lines of the change.
+- A line edit is as wide as a line. Settings in JSON on one line are one line: another program's change to that
+  line, between a change and its undo, makes undo refuse.
+- When a change makes an agent's first settings file, undo takes the file away and leaves its empty folder.
+- Not edited, and said so by the look after the change: a Grok Build list over several lines, a TOML path in
+  single quotes, a skill without a header (the answer gives the lines to add by hand).
+- OpenCode's `metadata["opencode/autoinvoke"]` is read as the design says. OpenCode itself was not asked.
+
+**How it was checked, 26 December**
+
+| Check | Result |
+|---|---|
+| `blood check`, `blood build --release` | Clean |
+| `blood test` on the five parts, with `BLOOD_NO_VERDICT_CACHE=1` | 25 of 25: change 8, facts 4, plan 7, uses 4, view 2. Three of them cut the power at every step of turning off, undo and `set ask` |
+| `bash checks/flow.sh` | 6 of 6 parts. The sixth holds one small home per group of findings |
+| The real Codex 0.180.0, throwaway home | `set pdf off --agent codex` hides pdf; a table added to its file, then `undo`: pdf is back and the table stayed; `set notes ask` hides notes; `set notes auto` brings it back |
+| Read-only on the real home, from the Skill Studio repo | `look` 30 ms, 1,897 bytes. `uses`, every log again with the new read rule: 6.3 s on a busy machine. Claude Code called 226, read 262, typed 92; Codex read 512 (514 before: reads in hidden or too deep folders went), typed 8; Cursor read 47; OpenCode called 202, read 64; pi read 5 |
+
+**Lines**
+
+| What | Lines |
+|---|--:|
+| The eight parts under `core/` | 3,944: app 1,005, facts 813, uses 703, plan 501, change 342, view 289, disk 186, agents 105 |
+| Tests | 639 |
+| The flow check | 509 |
 
 ## The third part, built on 25 December, 23:10 Eastern
 
@@ -115,8 +212,8 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
   To keep it, the wants file has to say so: `pdf = { all = "ask", codex = "off" }`.
 - A wish in the wants file cannot say "ask for every agent but Codex".
 - OpenCode's rules are read for a skill's own name and for `*`. A pattern such as `internal-*` is not.
-- Two lines for one skill in a wants file written by hand, one under its folder's name and one under its header's,
-  are merged by the next `set` for that skill, not by `apply`.
+- Two lines for one skill in a wants file written by hand, one under its folder's name and one under its header's:
+  see "The fourth part". `apply` now refuses them when they differ.
 - Not seen on this Mac, so not verified: a typed skill in OpenCode, and a Codex call through a `skills` tool.
 - Wishes saved by the first build in `desired.json` are not read. That build never ran on a real home.
 

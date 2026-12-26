@@ -77,7 +77,6 @@ pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, bud
 
 fn broken(s: facts.Skill, a: agents.Agent) -> Option<str> {
     if a.needs_valid_header && s.header is .NotYaml { return .Some("its header is not valid YAML") }
-    if a.needs_name && s.name.is_empty() { return .Some("its header has no name") }
     if a.needs_description && s.description.is_empty() { return .Some("its header has no description") }
     .None
 }
@@ -101,11 +100,11 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     }
     if last == "off" { return .Off { by: off_by(a) } }
     if last == "user-invocable-only" { return .WhenAsked { by: "skillOverrides in ${a.switch_file}" } }
-    if a.asks_by_sidecar {
-        if s.sidecar_ask_only { return .WhenAsked { by: "allow_implicit_invocation in its agents/openai.yaml" } }
-    } else if s.ask_only {
-        return .WhenAsked { by: "disable-model-invocation in its SKILL.md" }
-    }
+    // OpenCode puts its own key in the header's metadata above the header's key. Codex reads neither.
+    let own = a.name == "OpenCode" && !s.opencode_auto.is_empty()
+    let asks = if a.asks_by_sidecar { s.sidecar_ask_only } else if own { s.opencode_auto == "false" } else { s.ask_only }
+    let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
+    if asks { return .WhenAsked { by } }
     .Offered
 }
 

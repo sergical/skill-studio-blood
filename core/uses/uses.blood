@@ -38,7 +38,7 @@ pub struct Index {
 pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64, last: str, agents: Vec<str> }
 
 /// Raised when the way logs are read changes, so that every log is read again.
-const READER: u64 = 10
+const READER: u64 = 11
 
 pub fn empty(machine: str) -> Index {
     Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [] }
@@ -132,9 +132,13 @@ fn repo_between(above: str, cwd: str) -> bool needs { disk.Read } {
 
 /// Whether the agent finds the skill in `folder` from `root`, a folder it reads: directly below it, or
 /// deeper by its rule for nested skills. An agent that looks inside grouping folders stops at a skill, so
-/// a skill inside another skill, or inside a linked one, is not its to load.
+/// a skill inside another skill, or inside a linked one, is not its to load. No agent looks deeper than
+/// the look does, or into the folders the look skips.
 fn finds(root: str, folder: str, r: Roots) -> bool needs { disk.Read } {
     if !folder.starts_with("${root}/") { return false }
+    let below = folder[root.len() + 1..folder.len()].clone().split("/")
+    let skipped = below.any { name => facts.skipped(name) }
+    if below.len() > facts.DEEPEST || skipped { return false }
     let at = std.path.parent(folder) ?? ""
     if at == root || r.nested is .Everywhere { return true }
     if r.nested is .No { return false }
@@ -280,11 +284,16 @@ fn time(rec: std.json.Value) -> Option<i64> {
     try { .Some(std.time.parse_rfc3339(text(rec, "timestamp"))?.ns) } catch { _ => .None }
 }
 
-/// A use counts once per session, skill and kind in one log.
+/// A use counts once per session, skill and kind in one log, at the time of the last one.
 fn add(mut hits: Vec<Hit>, skill: str, session: str, at: i64, kind: Kind) {
     if skill.is_empty() { return }
-    let known = hits.any { h => h.skill == skill && h.session == session && h.kind == kind }
-    if !known { hits.push(Hit { skill: skill.clone(), session: session.clone(), at, kind }) }
+    for i in 0..hits.len() {
+        if hits[i].skill == skill && hits[i].session == session && hits[i].kind == kind {
+            if at > hits[i].at { hits[i].at = at }
+            return
+        }
+    }
+    hits.push(Hit { skill: skill.clone(), session: session.clone(), at, kind })
 }
 
 /// A file the agent opened with its own tool.
@@ -612,7 +621,10 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
     }
     for i in 0..todo.len() {
         if !scanned[i].read {
+            // What an earlier run counted in this log stays, and the log is read again next time.
             out.unread.push(todo[i].path.clone())
+            let at = known.lookup_str(todo[i].path) ?? old.seen.len()
+            if at < old.seen.len() { out.seen.push(old.seen[at].clone()) }
             continue
         }
         out.seen.push(Seen {
