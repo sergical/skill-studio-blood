@@ -188,9 +188,7 @@ fn disagree(a: Answer, w: plan.Wants) -> str {
     let first = ""
     for r in a.view.rows {
         let .Some(entry) = r.entry else { continue }
-        // A difference the wants file asks for, off for one agent, is not a disagreement.
-        let asked = w.off_for.any { item => item.ends_with(":${r.name}") }
-        if !(r.rule is .Some(.Offered)) || names.contains(r.name) || asked { continue }
+        if !(r.rule is .Some(.Offered)) || names.contains(r.name) { continue }
         for o in a.view.rows {
             if o.entry is .None || a.facts.entries[o.entry ?? 0].skill != a.facts.entries[entry].skill { continue }
             let held = match o.rule {
@@ -198,7 +196,8 @@ fn disagree(a: Answer, w: plan.Wants) -> str {
                 .Some(.Off { .. }) => "off",
                 _ => "",
             }
-            if held.is_empty() { continue }
+            // A difference the wants file asks for, off for that one agent, is not a disagreement.
+            if held.is_empty() || w.off_for.contains("${a.agents[o.agent].key}:${r.name}") { continue }
             if names.is_empty() { first = "${r.name} is on its own for ${a.agents[r.agent].name} and ${held} for ${a.agents[o.agent].name}." }
             names.push(r.name.clone())
             break
@@ -404,8 +403,8 @@ fn without(items: Vec<str>, name: str) -> Vec<str> {
 }
 
 fn with_name(items: Vec<str>, name: str) -> Vec<str> {
-    let out = without(items, name)
-    out.push(name.clone())
+    let out = items.clone()
+    if !out.contains(name) { out.push(name.clone()) }
     out
 }
 
@@ -433,16 +432,15 @@ fn agent_named(who: Vec<agents.Agent>, given: str) -> u64 {
     who.find_index { a => a.key == key } ?? who.len()
 }
 
-/// One skill's `SKILL.md` as a settings file may name it: the real file, then the same file through each link.
-fn ways(f: facts.Facts, file: str) -> Vec<str> {
+/// One skill's `SKILL.md` as agent `i`'s settings may name it: the real file, then each spelling its off
+/// settings use, which may go through a link.
+fn ways(f: facts.Facts, i: u64, file: str) -> Vec<str> {
     let folder = std.path.parent(file) ?? ""
     let out = [file.clone()]
-    for e in f.entries {
-        let .Some(s) = e.skill else { continue }
-        if f.skills[s].folder != folder { continue }
-        for way in [std.path.join(e.path, "SKILL.md"), std.path.join(f.places[e.place].path, "${e.name}/SKILL.md")] {
-            if !out.contains(way) { out.push(way.clone()) }
-        }
+    for w in f.switches {
+        if w.agent != i || w.folder != folder || w.named.is_empty() { continue }
+        let way = if w.named.ends_with("/SKILL.md") { w.named.clone() } else { "${w.named}/SKILL.md" }
+        if !out.contains(way) { out.push(way) }
     }
     out
 }
@@ -467,7 +465,7 @@ fn turn(home: str, f: facts.Facts, who: Vec<agents.Agent>, i: u64, name: str, fi
         // Codex and pi name one copy by its path. A copy they do not read needs no setting.
         let by_path = who[i].name == "Codex" || who[i].name == "pi"
         if off && (is_off || (by_path && !reaches(f, i, folder))) { continue }
-        let named: Vec<str> = if off { [file.clone()] } else { ways(f, file) }
+        let named: Vec<str> = if off { [file.clone()] } else { ways(f, i, file) }
         for way in named {
             if plan.switched(who[i].name, current(staged, settings) ?? "", name, way, off) is .Some(updated) {
                 stage(mut staged, settings, updated)
@@ -541,6 +539,10 @@ fn wanted(home: str, f: facts.Facts, who: Vec<agents.Agent>, w: plan.Wants, mut 
         let n: u64 = 0
         if key == "ask" {
             for file in files { n += ask_in(f, who, file, true, mut staged) }
+            // "Ask" for every agent ends an off setting, except where the wants file asks for off.
+            for agent in 0..who.len() {
+                if !w.off_for.contains("${who[agent].key}:${name}") { n += turn(home, f, who, agent, name, files, false, mut staged) }
+            }
         } else {
             let agent = agent_named(who, key)
             if key == "off" || agent < who.len() { n += off_in(home, f, who, agent, name, files, mut staged) }
@@ -681,10 +683,9 @@ fn set_ask(r: Run, name: str, ask: bool) -> (u8, str)
         }
         let next = plan.Wants { ask: if ask { with_name(w.ask, name) } else { without(w.ask, name) }, off: without(w.off, name), off_for: rest }
         stage_wants(r.home, w, next, mut staged)
-        // `auto` takes every agent's off setting out. `ask` after "off for every agent" takes those out too,
-        // and keeps an off that was asked for one agent.
+        // `auto` takes every agent's off setting out. So does `ask`, except an off asked for one agent.
         for agent in 0..who.len() {
-            let kept = ask && (!w.off.contains(name) || w.off_for.contains("${who[agent].key}:${name}"))
+            let kept = ask && w.off_for.contains("${who[agent].key}:${name}")
             if !kept { let _ = turn(r.home, f, who, agent, name, files, false, mut staged) }
         }
     }
@@ -714,12 +715,16 @@ fn apply_wants(r: Run) -> (u8, str)
     let w = load_wants(r.home)
     let unmet = wanted(r.home, f, who, w, mut staged)
     let carried: u64 = 0
+    // A header key this program wrote to turn a skill off for Cursor is not the author's.
+    let ours: Vec<str> = []
+    for name in w.off { ours.append_move(plan.targets(f, name, false)) }
+    for item in w.off_for {
+        if item.starts_with("cursor:") { ours.append_move(plan.targets(f, item[7..item.len()].clone(), false)) }
+    }
     for s in f.skills {
         let file = std.path.join(s.folder, "SKILL.md")
         let name = facts.name_of(s)
-        // A header key this program wrote to turn the skill off for Cursor is not the author's.
-        let ours = w.off.contains(name) || w.off_for.contains("cursor:${name}")
-        if ours || !s.ask_only || s.sidecar_ask_only || !plan.targets(f, name, false).contains(file) { continue }
+        if ours.contains(file) || !s.ask_only || s.sidecar_ask_only || !plan.targets(f, name, false).contains(file) { continue }
         let before = staged.len()
         let _ = ask_in(f, who, file, true, mut staged)
         if staged.len() > before { carried += 1 }

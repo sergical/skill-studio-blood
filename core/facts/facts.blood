@@ -48,6 +48,8 @@ pub struct Switch {
     value: str
     /// The skill's folder, when the setting names one skill by its path. Empty when it goes by name.
     folder: str
+    /// That path as the settings file spells it, which may go through a link.
+    named: str
 }
 
 /// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the
@@ -76,7 +78,7 @@ fn by_path(agent: u64, path: str) -> Switch needs { disk.Read } {
     let folder = std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()
     // The setting may name the skill through a link. Skills are known by their real folder.
     let real = disk.Read.resolve(folder) ?? folder.clone()
-    Switch { agent, skill: folder_name(path), value: "off", folder: if path.contains("/") { real } else { "" } }
+    Switch { agent, skill: folder_name(path), value: "off", folder: if path.contains("/") { real } else { "" }, named: path.clone() }
 }
 
 /// The session an agent's list was read from. An agent without a row here wrote no list for this folder.
@@ -225,9 +227,10 @@ fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: M
                 }
                 let skill = skill_at(real, mut seen, mut s, mut out)
                 if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Link, skill, nested }) }
-                // A link to a folder that groups skills is looked into, as the agents do.
-                let groups = skill is .None && depth < 5 && (try { disk.Read.stat(real)?.kind is .Dir } catch { _ => false })
-                if groups { read_dir(place, real, if nested is .Everywhere { .Everywhere } else { .Grouped }, depth + 1, mut seen, mut s, mut out) }
+                // What a link leads to is looked into as a folder is: a group of skills, or a skill with more in it.
+                let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
+                let folder = depth < 5 && (try { disk.Read.stat(real)?.kind is .Dir } catch { _ => false })
+                if folder { read_dir(place, real, below, depth + 1, mut seen, mut s, mut out) }
             }
             .File => {},
             .Other => {},
@@ -319,7 +322,7 @@ fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts)
         if permission.get_view("skill") is .Some(.Object { keys, values }) {
             for i in 0..keys.len() {
                 if values[i].as_str() is .Some(value) && value == "deny" {
-                    out.switches.push(Switch { agent, skill: keys[i].clone(), value: "off", folder: "" })
+                    out.switches.push(Switch { agent, skill: keys[i].clone(), value: "off", folder: "", named: "" })
                 }
             }
         }
@@ -346,7 +349,7 @@ fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) nee
         if !in_skills || !t.starts_with("disabled") { continue }
         let rest = t.clone()
         while quoted(rest) is .Some(v) {
-            out.switches.push(Switch { agent, skill: folder_name(v), value: "off", folder: "" })
+            out.switches.push(Switch { agent, skill: folder_name(v), value: "off", folder: "", named: "" })
             let needle = "\"${v}\""
             let at = try { rest.find(needle)? } catch { _ => break }
             rest = rest[at + needle.len()..rest.len()].clone()
@@ -361,7 +364,7 @@ fn read_claude_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) n
     if settings.get_view("skillOverrides") is .Some(.Object { keys, values }) {
         for i in 0..keys.len() {
             if values[i].as_str() is .Some(value) {
-                out.switches.push(Switch { agent, skill: keys[i].clone(), value, folder: "" })
+                out.switches.push(Switch { agent, skill: keys[i].clone(), value, folder: "", named: "" })
             }
         }
     }

@@ -12,7 +12,7 @@ pub enum Nested {
     No
     /// Inside folders that only group skills, such as `skills/team/pdf`.
     Grouped
-    /// Also inside another skill's folder.
+    /// Also inside another skill's folder. Codex stops six folders deep.
     Everywhere
 }
 

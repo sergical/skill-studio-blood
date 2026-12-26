@@ -159,9 +159,14 @@ pub fn write_wants(old: str, w: Wants) -> str {
             } else { "" }
             let now = line_for(w, name)
             if !name.is_empty() {
+                let comment = line[comment_at(line)..line.len()]
+                // A wish that goes leaves its comment behind, on a line of its own.
+                if now.is_empty() && !comment.is_empty() {
+                    out.push(comment.clone())
+                    last = out.len()
+                }
                 if now.is_empty() || written.contains(name) { continue }
                 written.push(name.clone())
-                let comment = line[comment_at(line)..line.len()]
                 out.push(if line_for(had, name) == now { line.clone() } else if comment.is_empty() { now } else { "${now} ${comment}" })
                 last = out.len()
                 continue
@@ -289,10 +294,12 @@ fn cut(content: str, at: u64, end: u64) -> str {
     "${content[0..before]}${content[end..content.len()]}"
 }
 
-/// `content` with `text` as the first entry of the object or list whose inside is `from..to`.
+/// `content` with `text` as the last entry of the object or list whose inside is `from..to`. Last, because
+/// OpenCode lets the later of two rules win.
 fn put(content: str, from: u64, to: u64, text: str, depth: u64) -> str {
-    let comma = if content[from..to].trim().is_empty() { "" } else { "," }
-    "${content[0..from]}\n${"  ".repeat(depth)}${text}${comma}${content[from..content.len()]}"
+    let end = from + content[from..to].trim_end().len()
+    let comma = if end == from { "" } else { "," }
+    "${content[0..end]}${comma}\n${"  ".repeat(depth)}${text}${content[end..content.len()]}"
 }
 
 /// The inside of the object or list at `keys` in a JSON file, such as `permission` then `skill`: one past
@@ -406,6 +413,12 @@ pub fn switched(agent: str, content: str, name: str, file: str, off: bool) -> Op
         return if off { json_set(content, ["skillOverrides"], name, "off", false) } else { json_drop(content, ["skillOverrides"], name, ["off", "user-invocable-only"], false) }
     }
     if agent == "OpenCode" {
+        // `"skill": "allow"` is one answer for every skill. It becomes a rule for `*`, so one skill can differ.
+        let (from, to, found) = inside(content, ["permission"]) ?? (0, 0, 0)
+        if off && found == 1 && member(content, "skill", from, to) is .Some(m) && content.byte(m.value) == '"' {
+            let wide = "${content[0..m.value]}{ \"*\": ${content[m.value..m.end]} }${content[m.end..content.len()]}"
+            return json_set(wide, ["permission", "skill"], name, "deny", false)
+        }
         return if off { json_set(content, ["permission", "skill"], name, "deny", false) } else { json_drop(content, ["permission", "skill"], name, ["deny"], false) }
     }
     if agent != "pi" { return .None }

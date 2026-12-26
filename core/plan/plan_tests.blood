@@ -52,16 +52,17 @@ test "the person's comments and line order in the wants file stay when one wish 
     assert next == "[skills]\n# quiet ones\npdf = \"ask\" # mine\nlint = { codex = \"off\" }\n\n[sync]\nremote = \"x\"\n"    // A wish that changes keeps its comment, and a heading with a comment is still the heading.
     let more = write_wants("[skills] # defaults\npdf = \"ask\" # mine\n", Wants { ask: ["pdf"], off: [], off_for: ["codex:pdf"] })
     assert more == "[skills] # defaults\npdf = { all = \"ask\", codex = \"off\" } # mine\n"
+    assert write_wants(more, Wants { ask: [], off: [], off_for: [] }) == "[skills] # defaults\n# mine\n"
 }
 
 test "a skill turned off and on again leaves each agent's settings file as it was" {
     let file = "/h/.agents/skills/pdf/SKILL.md"
     let cases = [
         ("Claude Code", "{\n  \"model\": \"x\",\n  \"skillOverrides\": {\"notes\": \"off\"}\n}\n", "\"pdf\": \"off\"", ""),
-        ("Claude Code", "{\n  \"model\": \"x\"\n}\n", "\"skillOverrides\": { \"pdf\": \"off\" }", "{\n  \"skillOverrides\": { },\n  \"model\": \"x\"\n}\n"),
+        ("Claude Code", "{\n  \"model\": \"x\"\n}\n", "\"skillOverrides\": { \"pdf\": \"off\" }", "{\n  \"model\": \"x\",\n  \"skillOverrides\": { }\n}\n"),
         ("Codex", "model = \"x\"\n\n[[skills.config]]\npath = \"/h/.agents/skills/notes/SKILL.md\"\nenabled = false\n", "path = \"${file}\"\nenabled = false", ""),
         // The shell permission of the same name is another setting, and stays.
-        ("OpenCode", "{\n  \"permission\": {\"bash\": {\"pdf\": \"deny\"}, \"skill\": {\"notes\":\"deny\"}}\n}\n", "\"pdf\": \"deny\",\"notes\"", ""),
+        ("OpenCode", "{\n  \"permission\": {\"bash\": {\"pdf\": \"deny\"}, \"skill\": {\"notes\":\"deny\"}}\n}\n", "\"notes\":\"deny\",\n      \"pdf\": \"deny\"}", ""),
         ("pi", "{\n  \"skills\": [\"-/h/.agents/skills/notes\"]\n}\n", "\"-/h/.agents/skills/pdf\"", ""),
         ("Grok Build", "[skills]\ndisabled = [\"notes\"]\n", "disabled = [\"pdf\", \"notes\"]", ""),
         ("Grok Build", "model = \"x\"\n", "[skills]\ndisabled = [\"pdf\"]", "model = \"x\"\n\n[skills]\ndisabled = []\n"),
@@ -79,6 +80,8 @@ test "a skill turned off and on again leaves each agent's settings file as it wa
     let asked = "{\"skillOverrides\": {\"pdf\":\"user-invocable-only\"}}"
     assert switched("Claude Code", asked, "pdf", file, true) == .Some("{\"skillOverrides\": {\"pdf\":\"off\"}}")
     assert switched("Claude Code", asked, "pdf", file, false) == .Some("{\"skillOverrides\": {}}")
+    // OpenCode's one answer for every skill becomes a rule for `*`, with the skill's own rule after it.
+    assert switched("OpenCode", "{\"permission\":{\"skill\":\"allow\"}}", "pdf", file, true) == .Some("{\"permission\":{\"skill\":{ \"*\": \"allow\",\n      \"pdf\": \"deny\" }}}")
 }
 
 test "Codex's key goes into a new or an existing agents/openai.yaml, and comes out as true" {

@@ -37,8 +37,9 @@ section is right.
 - **`look` says more of what needs you.** "Not what you wanted" names the skills for which the wants file asks more
   than the disk has, with the command that fixes it. "Agents disagree" names a skill one agent offers on its own
   while another holds it back. The answer stays under 2 KB: lines that do not fit are counted, and `--json` has all.
-- **`history`** lists every change with what was asked and whether it is in effect. **`--preview`** on `set`,
-  `apply`, `away`, `undo` and `redo` prints the files and lines that would change, and changes nothing.
+- **`history`** lists every change with what was asked and whether it is in effect. **`--preview`** on `set` and
+  `apply` prints the files and lines that would change. On `away`, `undo` and `redo` it names what would be moved
+  or which change would be taken back or made again. A preview writes nothing.
 - **The wants file keeps the person's comments and line order** inside `[skills]` when the program writes it.
 
 **Which agents look in the folders above, and how that is known**
@@ -46,14 +47,17 @@ section is right.
 | Agent | Folders above the current one | Nested skills | How it is known |
 |---|---|---|---|
 | Claude Code 2.1.358 | `.claude/skills` in every folder up to the repo's root | no | Its documents (code.claude.com/docs/en/skills). Its logs here agree: `~/src/.claude/skills`, which is above three repos and outside them, is in none of their lists |
-| Codex 0.180.0 | `.agents/skills` and `.codex/skills` up to the repo's root | at any depth, also inside another skill | Asked: `codex debug prompt-input` in a throwaway home, from `repo/packages/web`, listed the skill in `repo/.agents/skills` and the one in `~/.agents/skills/team/lint` |
+| Codex 0.180.0 | `.agents/skills` and `.codex/skills` up to the repo's root | six folders deep, also inside another skill and behind a link | Asked: `codex debug prompt-input` in a throwaway home, from `repo/packages/web`, listed the skill in `repo/.agents/skills` and the one in `~/.agents/skills/team/lint` |
 | OpenCode 2.6.6 | all four of its project folders, up to the top of the disk | inside grouping folders, six deep | Its documents (opencode.ai/docs/skills). Not asked: it prints its skills only to a model |
 | pi 1.11.0 | `.agents/skills` up to the repo's root; `.pi/skills` only in the current folder | inside grouping folders, not inside a skill | Its `docs/skills.md` and its code. The same code puts project skills before global ones, which the table now says |
 | Cursor | none | no | A guess. Its documents page moved and its command-line agent is not on this Mac |
 | Grok Build | none | no | A guess. It is not on this Mac |
 
 **Asked of Codex 0.180.0** in a throwaway home with the skills pdf, notes, `team/lint` and a repo's skill `top`,
-from `repo/packages/web`. After each command, `codex debug prompt-input` listed:
+from `repo/packages/web`. After each command, `codex debug prompt-input` listed: The same was asked again after
+the review fixes, with a link to a group of skills (`team/lint`) and a skill inside a linked skill (`outer/child`):
+both are listed by Codex and shown by the program, an off setting written by hand through the link is taken out by
+`set lint auto`, and `set child ask` hides `child` from Codex.
 
 | After | Codex lists |
 |---|---|
@@ -72,7 +76,7 @@ from `repo/packages/web`. After each command, `codex debug prompt-input` listed:
 | `look --json` | 30 ms | 509 KB, 1,323 rows, 137 from a list alone, 241 skill folders, 15 of them nested |
 | `show testing` | 30 ms | |
 | `uses`, nothing changed | 70 to 90 ms | |
-| `uses`, every log again: 658 Claude Code logs, 280 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 5.5 to 6.3 s, with a load average near 9 | |
+| `uses`, every log again: 658 Claude Code logs, 282 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 1.7 s on a quiet machine, 5.5 to 6.3 s with a load average near 9 | |
 
 The stricter rule for reads changed the counts on this Mac like this: Claude Code 281 reads to 261, Codex 511 to 514
 (three new sessions), Cursor 48 to 47. The 20 that went are Claude Code sessions in the readily repo opening
@@ -87,7 +91,7 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 | `bash checks/flow.sh` | 5 of 5 parts. New cases: Codex's key and its undo, `set auto` after `set off` for every agent, an off setting through a link, a cut skill that was turned off, OpenCode sessions that left its database before a reader change, a repo's skill seen from a folder below, a nested skill, a read by an agent that cannot load the skill, `--preview`, `history`, "Not what you wanted", comments in the wants file |
 | The real Codex | The table above |
 | Read-only commands on the real home | The table above |
-| A review by another model (Codex, `gpt-6.3-astra`) | Round one: 15 findings, all fixed. Among them: taking a skill out of a JSON settings file now stays inside the right object (OpenCode's `permission.bash` kept an entry of the same name), `set ask` after `set off` takes the off settings out, a new settings file keeps the permission bits of the old one, only Codex's `agents` folder comes and goes with a change, a copy in a folder above the repo is not written by `apply`, a preview writes nothing, and Cursor's project must match exactly |
+| A review by another model (Codex, `gpt-6.3-astra`) | Round two: 11 findings about the fixes and about links to groups of skills, all fixed. Round one: 15 findings, all fixed. Among them: taking a skill out of a JSON settings file now stays inside the right object (OpenCode's `permission.bash` kept an entry of the same name), `set ask` after `set off` takes the off settings out, a new settings file keeps the permission bits of the old one, only Codex's `agents` folder comes and goes with a change, a copy in a folder above the repo is not written by `apply`, a preview writes nothing, and Cursor's project must match exactly |
 
 **Decided, with the reason**
 
@@ -104,6 +108,8 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 - A repo's skill that Claude Code reaches through a link from `.claude/skills/NAME` to a folder that is no agent's
   folder (`repo/skills/NAME`): a read of the real file is not counted. Global links of that kind are.
 - A read in a project that is gone from the disk cannot be checked, so it counts.
+- An "ask" wish ends an off setting for the skill, also one the person wrote into an agent's settings by hand.
+  To keep it, the wants file has to say so: `pdf = { all = "ask", codex = "off" }`.
 - A wish in the wants file cannot say "ask for every agent but Codex".
 - Not seen on this Mac, so not verified: a typed skill in OpenCode, and a Codex call through a `skills` tool.
 - Wishes saved by the first build in `desired.json` are not read. That build never ran on a real home.
@@ -112,9 +118,9 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 
 | What | Lines |
 |---|--:|
-| The eight parts under `core/` | 3,440: app 816, facts 744, uses 644, plan 461, view 288, change 200, disk 180, agents 107 |
+| The eight parts under `core/` | 3,479: app 821, facts 747, uses 662, plan 474, view 288, change 200, disk 180, agents 107 |
 | Their package files | 58 |
-| Tests | 507 |
+| Tests | 510 |
 | The flow check | 366 |
 
 ## The second half, built on 25 December, 22:30 Eastern

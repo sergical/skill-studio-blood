@@ -38,7 +38,7 @@ pub struct Index {
 pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64, last: str, agents: Vec<str> }
 
 /// Raised when the way logs are read changes, so that every log is read again.
-const READER: u64 = 6
+const READER: u64 = 7
 
 pub fn empty(machine: str) -> Index {
     Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [] }
@@ -67,8 +67,12 @@ pub struct Roots {
     links: Vec<str>
     /// The names of the folders it reads in a project, such as `.agents/skills`.
     project: Vec<str>
-    /// It also reads some of those in the folders above the one it was started in.
-    up: bool
+    /// Those of `project` it also reads in the folders above the one it was started in, up to the repo's
+    /// root, or with `to_top` up to the top of the disk.
+    up: Vec<str>
+    to_top: bool
+    /// It finds skills that lie deeper than one folder.
+    nested: bool
     /// The names of the folders only other agents read in a project. One of its own may be a link to one.
     shared: Vec<str>
     /// The folder that holds its plugins, or empty when it has none.
@@ -78,7 +82,7 @@ pub struct Roots {
 }
 
 pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
-    let out = Roots { home: home.clone(), global: [], links: [], project: a.project_reads.clone(), up: !a.walks_up.is_empty(), shared: [], plugins: "", code: "" }
+    let out = Roots { home: home.clone(), global: [], links: [], project: a.project_reads.clone(), up: a.walks_up.clone(), to_top: a.to_top, nested: !(a.nested is .No), shared: [], plugins: "", code: "" }
     if a.name == "Claude Code" { out.plugins = "${home}/.claude/plugins" }
     if a.name == "Codex" { out.plugins = "${home}/.codex/plugins" }
     let real: Vec<str> = []
@@ -106,6 +110,18 @@ pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
         if !out.global.contains(path) { out.global.push(path.clone()) }
     }
     out
+}
+
+/// Whether a repo's root lies below `above`, at `cwd` or between the two. An agent that stops at the repo's
+/// root does not look in `above` then.
+fn repo_between(above: str, cwd: str) -> bool needs { disk.Read } {
+    let at = cwd.clone()
+    while at.len() > above.len() {
+        let found = try { let _ = disk.Read.stat("${at}/.git")?; true } catch { _ => false }
+        if found { return true }
+        at = std.path.parent(at) ?? ""
+    }
+    false
 }
 
 /// A folder's path as Cursor writes it in the name of a project's folder: its words, joined by `-`.
@@ -154,7 +170,8 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         if parts.len() < 2 || parts[parts.len() - 2] != "skills" { return .None }
         return .Some(if parts.len() == 6 && parts[0] == "cache" { "${parts[2]}:${name}" } else { name })
     }
-    let global = r.global.any { g => folder.starts_with("${g}/") } || r.links.contains(folder)
+    let linked = r.links.any { l => folder == l || (r.nested && folder.starts_with("${l}/")) }
+    let global = r.global.any { g => folder.starts_with("${g}/") } || linked
     if global { return .Some(name) }
     for i in 0..r.project.len() + r.shared.len() {
         let place = if i < r.project.len() { r.project[i] } else { r.shared[i - r.project.len()] }
@@ -162,7 +179,8 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         if at == folder.len() { continue }
         let above = folder[0..at].clone()
         // Cursor writes no folder for a session: the name of its project's folder has to be this folder's.
-        let here = if cwd.is_empty() { r.code == coded(above) } else { above == cwd || (r.up && cwd.starts_with("${above}/")) }
+        let walks = if i < r.project.len() { r.up.contains(place) } else { !r.up.is_empty() }
+        let here = if cwd.is_empty() { r.code == coded(above) } else { above == cwd || (walks && cwd.starts_with("${above}/") && (r.to_top || !repo_between(above, cwd))) }
         if !here { continue }
         if i < r.project.len() { return .Some(name) }
         // Another agent's folder. It loads the skill from there if one of its own folders is a link to
