@@ -159,3 +159,17 @@ test "losing power at any step of set ask leaves SKILL.md wholly before or after
         assert sweep.passed()
     }
 }
+
+test "undo takes back the newest change and redo makes again the one undone last" {
+    assert id_at(1798182364009000000).ends_with("04-009")
+    assert id_at(1798182364047000000).ends_with("04-047")
+    assert id_at(1798182364120000000).ends_with("04-120")
+    assert to_undo(["t-047", "t-009", "t-120"]) == .Some("t-120")
+    // After undo, undo: redo makes 047 again first, then 120, so the library ends where it began.
+    assert to_undo(["t-009", "t-047.undone", "t-120.undone"]) == .Some("t-009")
+    assert to_redo(["t-009", "t-047.undone", "t-120.undone"]) == .Some("t-047")
+    assert to_redo(["t-009", "t-047", "t-120.undone"]) == .Some("t-120")
+    assert to_redo(["t-009", "t-047", "t-120"]) == .None
+    // A new command after an undo leaves nothing to redo.
+    assert to_redo(["t-009", "t-047.undone", "t-120"]) == .None
+}

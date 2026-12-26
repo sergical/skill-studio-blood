@@ -42,13 +42,95 @@ pub fn with_ask(content: str, ask: bool) -> Option<str> {
 "))
 }
 
-/// Returns unique SKILL.md paths for non-parked skills named `name`.
-pub fn ask_targets(f: facts.Facts, name: str) -> Vec<str> {
+/// The `SKILL.md` of every copy of skill `name`, by its header's name or its folder's: the copies in the
+/// current folder's own skill folders when `project` is set, the global copies otherwise.
+pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     let out: Vec<str> = []
-    for s in f.skills {
-        if s.parked || facts.name_of(s) != name { continue }
-        let p = std.path.join(s.folder, "SKILL.md")
-        if !out.contains(p) { out.push(p) }
+    for e in f.entries {
+        let .Some(skill) = e.skill else { continue }
+        if f.places[e.place].project != project { continue }
+        if facts.name_of(f.skills[skill]) != name && e.name != name { continue }
+        let file = std.path.join(f.skills[skill].folder, "SKILL.md")
+        if !out.contains(file) { out.push(file) }
+    }
+    out
+}
+
+/// What the person wants, as `~/.agents/wants.toml` says it. `off_for` holds `agent:skill`.
+@derive(Eq, Show)
+pub struct Wants { ask: Vec<str>, off: Vec<str>, off_for: Vec<str> }
+
+fn bare(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2 && t.starts_with("\"") && t.ends_with("\"") { t[1..t.len() - 1].clone() } else { t.clone() }
+}
+
+/// Reads the `[skills]` section: `pdf = "ask"`, `pdf = "off"`, or `pdf = { all = "ask", codex = "off" }`.
+/// A skill without a line is left as its author made it.
+pub fn read_wants(text: str) -> Wants {
+    let out = Wants { ask: [], off: [], off_for: [] }
+    let inside = false
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t.starts_with("[") { inside = t == "[skills]" }
+        let eq = t.find("=") ?? t.len()
+        if !inside || t.starts_with("#") || t.starts_with("[") || eq == t.len() { continue }
+        let name = bare(t[0..eq])
+        let value = t[eq + 1..t.len()].trim()
+        let inner = if value.starts_with("{") { value[1..value.len() - 1].clone() } else { "all = ${value}" }
+        let pairs = inner.split(",")
+        for pair in pairs {
+            let at = pair.find("=") ?? pair.len()
+            if at == pair.len() { continue }
+            let who = bare(pair[0..at])
+            let want = bare(pair[at + 1..pair.len()])
+            if who == "all" && want == "ask" { out.ask.push(name.clone()) }
+            if who == "all" && want == "off" { out.off.push(name.clone()) }
+            if who != "all" && want == "off" { out.off_for.push("${who}:${name}") }
+        }
+    }
+    out
+}
+
+/// The wants file with its `[skills]` section written again from `w`. Every other line of `old` is kept.
+pub fn write_wants(old: str, w: Wants) -> str {
+    let kept: Vec<str> = []
+    let inside = false
+    for line in old.split("\n") {
+        if line.trim().starts_with("[") { inside = line.trim() == "[skills]" }
+        if !inside { kept.push(line.clone()) }
+    }
+    while !kept.is_empty() && kept[kept.len() - 1].trim().is_empty() { let _ = kept.pop() ?? "" }
+    let names: Vec<str> = []
+    for name in w.ask {
+        if !names.contains(name) { names.push(name.clone()) }
+    }
+    for name in w.off {
+        if !names.contains(name) { names.push(name.clone()) }
+    }
+    for item in w.off_for {
+        let name = item[(item.find(":") ?? 0) + 1..item.len()].clone()
+        if !names.contains(name) { names.push(name) }
+    }
+    let out = std.text.join(kept, "\n")
+    if names.is_empty() { return if out.is_empty() { "" } else { "${out}\n" } }
+    if !out.is_empty() { out.push("\n\n") }
+    out.push("[skills]\n")
+    for name in names {
+        let plain = true
+        for i in 0..name.len() {
+            let b = name.byte(i)
+            let word = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+            if !word { plain = false }
+        }
+        let key = if plain { name.clone() } else { "\"${name}\"" }
+        let all = if w.off.contains(name) { "off" } else if w.ask.contains(name) { "ask" } else { "" }
+        let some: Vec<str> = []
+        if !all.is_empty() { some.push("all = \"${all}\"") }
+        for item in w.off_for {
+            if item.ends_with(":${name}") { some.push("${item[0..item.len() - name.len() - 1]} = \"off\"") }
+        }
+        out.push(if some.len() == 1 && !all.is_empty() { "${key} = \"${all}\"\n" } else { "${key} = { ${std.text.join(some, ", ")} }\n" })
     }
     out
 }

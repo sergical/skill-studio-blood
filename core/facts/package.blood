@@ -1,8 +1,8 @@
 Package {
     name: "facts"
-    caps: [.Fs]
+    caps: [.Fs, .Process]
     deps: [
-        Dep { name: "disk", caps: [.Fs] }
+        Dep { name: "disk", caps: [.Fs, .Process] }
         Dep { name: "agents" }
         Dep { name: "yaml", source: .Blood }
     ]

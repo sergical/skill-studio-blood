@@ -31,6 +31,34 @@ pub layer Read.Live: Read needs { std.sys.Fs } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))? }
 }
 
+/// Asks a SQLite database a question. It is opened read-only, so nothing here can change an agent's history.
+pub shareable service Database {
+    /// What the system's `sqlite3` prints for `sql`, as JSON.
+    fn query(db: str, sql: str) -> str fails { std.sys.IoError };
+}
+
+pub layer Database.Live: Database needs { std.sys.Process } {
+    fn query(db: str, sql: str) -> str fails { std.sys.IoError } {
+        let cmd = std.sys.command("sqlite3")
+        for a in ["-readonly", "-json", db.clone(), sql.clone()] { std.sys.arg(mut cmd, a) }
+        std.sys.timeout(mut cmd, 60 * 1000000000)
+        let out = std.sys.Process.run(cmd) catch {
+            std.sys.Nonzero { .. } => fail std.sys.io(.Invalid, db),
+            std.sys.IoError { kind, .. } => fail std.sys.io(kind, "sqlite3"),
+        }
+        out.stdout
+    }
+}
+
+/// Where the line that holds byte `at` starts and ends in `d`, without its line break.
+pub fn line_around(d: [u8], at: u64) -> (u64, u64) {
+    let start = match std.bytes.rfind_byte(d[0..at], '\n') {
+        .Some(n) => n + 1,
+        .None => 0,
+    }
+    (start, std.bytes.find_byte(d, at, d.len(), '\n'))
+}
+
 pub service Change {
     /// Exchanges what is at two paths and flushes both folders. Either side may be nothing.
     fn swap(a: str, b: str) fails { std.sys.IoError };

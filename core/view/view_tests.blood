@@ -1,0 +1,85 @@
+namespace view
+
+layer NoDatabase: disk.Database {
+    fn query(db: str, sql: str) -> str fails { std.sys.IoError } { fail std.sys.io(.NotFound, db) }
+}
+
+fn skill(folder: str, header: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.write_text("${folder}/SKILL.md", "---\n${header}\n---\nSteps.\n")?
+}
+
+fn word(r: Row) -> str {
+    let from = match r.from {
+        .Global => "global",
+        .Project => "project",
+        .Plugin { name } => "plugin ${name}",
+        .BuiltIn => "built in",
+    }
+    let rule = match r.rule {
+        .Some(.Offered) => "offered",
+        .Some(.Hidden { .. }) => "hidden",
+        .Some(_) => "other",
+        .None => "no rule",
+    }
+    let given = match r.given {
+        .Some(.Described) => " described",
+        .Some(.Shortened { kept }) => " cut at ${kept}",
+        .Some(.NameOnly) => " name only",
+        .Some(.Absent) => " absent",
+        .None => "",
+    }
+    let differs = match r.differs {
+        .Some(.ChangedSince) => " changed since",
+        .Some(.ListFull) => " list full",
+        .Some(.RuleOutOfDate) => " rule out of date",
+        .None => "",
+    }
+    "${r.name} ${from} ${rule}${given}${differs}"
+}
+
+fn rows_of(v: View, agent: u64) -> str {
+    let out: Vec<str> = []
+    for r in v.rows {
+        if r.agent == agent { out.push(word(r)) }
+    }
+    std.text.join(out, "; ")
+}
+
+test "a repo's skills stand beside the global ones, and each agent treats a shared name its own way" {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase } {
+        skill("/h/.claude/skills/pdf", "name: pdf\ndescription: Read PDF files.")?
+        skill("/h/.agents/skills/pdf", "name: pdf\ndescription: Read PDF files.")?
+        skill("/h/.codex/skills/pdf", "name: pdf\ndescription: Codex's own way to read PDF files.")?
+        skill("/h/repo/.claude/skills/pdf", "name: pdf\ndescription: This repo's PDF rules.")?
+        skill("/h/repo/.opencode/skills/build", "description: Build this repo.")?
+        let who = agents.all()
+        let v = work_out(facts.read("/h", "/h/repo", who), who)
+        // Claude Code offers the global one and hides the repo's. Codex offers both of its two.
+        assert rows_of(v, 0) == "pdf global offered; pdf project hidden"
+        assert rows_of(v, 1) == "pdf global offered; pdf global offered"
+        // OpenCode calls a skill by its folder and needs no name in the header.
+        assert rows_of(v, 2).starts_with("build project offered; ")
+        // From the home folder itself there are no repo skills.
+        let home = work_out(facts.read("/h", "/h", who), who)
+        assert rows_of(home, 0) == "pdf global offered"
+    }
+}
+
+test "the agent's own list adds plugin and built-in skills and shows a list that was full" {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase } {
+        skill("/h/.claude/skills/pdf", "name: pdf\ndescription: Read PDF files and fill in forms.")?
+        skill("/h/.claude/skills/notes", "name: notes\ndescription: Keep notes.")?
+        std.sys.Fs.make_dir_all("/h/.claude/projects/-h-repo")?
+        let list = "{\"type\":\"attachment\",\"cwd\":\"/h/repo\",\"version\":\"2.1.358\",\"timestamp\":\"2099-01-01T00:00:00.000Z\",\"attachment\":{\"type\":\"skill_listing\",\"isInitial\":true,\"names\":[\"pdf\",\"notes\",\"vercel:deploy\",\"init\"],\"content\":\"- pdf: Read PDF…\\n- notes: Keep notes.\\n- vercel:deploy: Deploy the project.\\n- init\"}}\n"
+        std.sys.write_text("/h/.claude/projects/-h-repo/s1.jsonl", list)?
+        let who = agents.all()
+        let v = work_out(facts.read("/h", "/h/repo", who), who)
+        assert rows_of(v, 0) == "pdf global offered cut at 8 list full; notes global offered described; vercel:deploy plugin vercel no rule described; init built in no rule name only"
+        assert v.budgets.len() == 1
+        // The list held 82 characters and needs 25 more for the rest of pdf's description.
+        assert v.budgets[0].listed == 82
+        assert v.budgets[0].needed == 107
+        assert v.budgets[0].setting.starts_with("\"skillListingBudgetFraction\": 0.")
+    }
+}

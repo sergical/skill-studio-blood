@@ -1,5 +1,5 @@
 Package {
     name: "disk"
-    caps: [.Fs]
-    test_caps: [.Fs]
+    caps: [.Fs, .Process]
+    test_caps: [.Fs, .Process]
 }

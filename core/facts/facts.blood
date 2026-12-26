@@ -4,7 +4,12 @@ namespace facts
 
 /// A folder some agent looks in. Two paths with the same real path are one place.
 @derive(Eq, Show, std.Json)
-pub struct Place { path: str, real: str }
+pub struct Place {
+    path: str
+    real: str
+    /// It belongs to the current folder, not to the home folder.
+    project: bool
+}
 
 @derive(Eq, Show, Copy, std.Json)
 pub enum Kind { Folder, Link, DeadLink }
@@ -27,9 +32,9 @@ pub struct Skill {
     ask_only: bool
     /// `agents/openai.yaml` inside the skill says the same, which is where Codex looks.
     sidecar_ask_only: bool
-    /// Size of `SKILL.md` in bytes.
+    /// Size of `SKILL.md` in bytes, and when it last changed, in nanoseconds.
     bytes: u64
-    parked: bool
+    changed: i64
     /// The hash git gives the folder. Worked out only for skills that share their name with another.
     hash: str
 }
@@ -38,21 +43,37 @@ pub struct Skill {
 @derive(Eq, Show, std.Json)
 pub struct Switch { agent: u64, skill: str, value: str }
 
+/// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the
+/// description as given (empty when it gave the name alone), and the skill's file when the list names it.
+@derive(Eq, Show, std.Json)
+pub struct Listed { agent: u64, name: str, given: str, path: str }
+
+/// The session an agent's list was read from. An agent without a row here wrote no list for this folder.
+@derive(Eq, Show, std.Json)
+pub struct Told { agent: u64, at: str, log: str, version: str }
+
 @derive(Eq, Show, std.Json)
 pub struct Unread { path: str, why: str }
 
 @derive(Eq, Show, std.Json)
 pub struct Facts {
+    home: str
+    /// The folder the question is about. Its own skills are read only when it is not the home folder.
+    folder: str
     places: Vec<Place>
     /// For each agent, the places it reads, most important first.
     reads: Vec<Vec<u64>>
     entries: Vec<Entry>
     skills: Vec<Skill>
     switches: Vec<Switch>
+    /// For each agent, when its settings file last changed, in nanoseconds. Zero when it has none.
+    switch_changed: Vec<i64>
+    /// Claude Code's `skillListingBudgetFraction` as its settings file has it. Empty when it is not set.
+    budget: str
+    told: Vec<Told>
+    listed: Vec<Listed>
     unread: Vec<Unread>
 }
-
-pub const PARKED: str = ".agents/skills-parked"
 
 /// The name people know a skill by: the one in its header, or its folder's name when the header has none.
 pub fn name_of(s: Skill) -> str {
@@ -87,8 +108,25 @@ fn sidecar_ask_only(folder: str, mut s: Scratch) -> bool needs { disk.Read } {
     text_at(s.doc, side, policy, "allow_implicit_invocation") == "false"
 }
 
+/// When the file at `path` last changed, in nanoseconds, or zero when it is not there.
+fn changed(path: str) -> i64 needs { disk.Read } {
+    try { disk.Read.stat(path)?.modified.ns } catch { _ => 0 }
+}
+
+/// A header that is not valid YAML, read line by line as most agents do: `key: the rest of the line`. A
+/// description with a colon in it is the usual cause. The header stays marked as not valid.
+fn loosely(y: [u8], skill: Skill) -> Skill {
+    let out = skill.clone()
+    for line in (std.text.from_utf8_slice(y) ?? "").split("\n") {
+        if line.starts_with("name:") { out.name = line[5..line.len()].trim().clone() }
+        if line.starts_with("description:") { out.description = line[12..line.len()].trim().clone() }
+        if line.trim() == "disable-model-invocation: true" { out.ask_only = true }
+    }
+    out
+}
+
 /// The skill in `folder`, or `None` when it has no `SKILL.md`.
-fn read_skill(folder: str, parked: bool, mut s: Scratch, mut out: Facts) -> Option<Skill> needs { disk.Read } {
+fn read_skill(folder: str, mut s: Scratch, mut out: Facts) -> Option<Skill> needs { disk.Read } {
     let file = std.path.join(folder, "SKILL.md")
     s.data.clear()
     disk.Read.read_into(file, mut s.data) catch {
@@ -101,11 +139,11 @@ fn read_skill(folder: str, parked: bool, mut s: Scratch, mut out: Facts) -> Opti
     let asks = sidecar_ask_only(folder, mut s)
     let skill = Skill {
         folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
-        sidecar_ask_only: asks, bytes: s.data.len(), parked, hash: "",
+        sidecar_ask_only: asks, bytes: s.data.len(), changed: changed(file), hash: "",
     }
     let .Some(y) = front(s.data) else { return .Some(skill) }
     skill.header = .NotYaml
-    yaml.Doc.parse_bytes_view_into(y, mut s.yaml, mut s.doc) catch { yaml.Error { .. } => return .Some(skill) }
+    yaml.Doc.parse_bytes_view_into(y, mut s.yaml, mut s.doc) catch { yaml.Error { .. } => return .Some(loosely(y, skill)) }
     let .Some(root) = s.doc.root_id() else { return .Some(skill) }
     skill.header = .Good
     skill.name = text_at(s.doc, y, root, "name")
@@ -115,16 +153,16 @@ fn read_skill(folder: str, parked: bool, mut s: Scratch, mut out: Facts) -> Opti
 }
 
 /// The index of the skill in real folder `folder`, reading it the first time it is seen.
-fn skill_at(folder: str, parked: bool, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) -> Option<u64>
+fn skill_at(folder: str, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) -> Option<u64>
     needs { disk.Read } {
     if seen.lookup_str(folder) is .Some(i) { return .Some(i) }
-    let skill = read_skill(folder, parked, mut s, mut out)?
+    let skill = read_skill(folder, mut s, mut out)?
     out.skills.push(skill)
     seen.insert(folder.clone(), out.skills.len() - 1)
     .Some(out.skills.len() - 1)
 }
 
-fn read_place(place: u64, parked: bool, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+fn read_place(place: u64, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     let dir = out.places[place].real.clone()
     let names = disk.Read.list(dir) catch {
         e => {
@@ -137,7 +175,7 @@ fn read_place(place: u64, parked: bool, mut seen: Map<str, u64>, mut s: Scratch,
         let path = std.path.join(dir, e.name)
         match e.kind {
             .Dir => {
-                let skill = skill_at(path, parked, mut seen, mut s, mut out)
+                let skill = skill_at(path, mut seen, mut s, mut out)
                 out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Folder, skill })
             }
             .Symlink => {
@@ -147,7 +185,7 @@ fn read_place(place: u64, parked: bool, mut seen: Map<str, u64>, mut s: Scratch,
                         continue
                     }
                 }
-                let skill = skill_at(real, parked, mut seen, mut s, mut out)
+                let skill = skill_at(real, mut seen, mut s, mut out)
                 out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Link, skill })
             }
             .File => {},
@@ -218,20 +256,25 @@ fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) ne
     }
 }
 
-fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+fn read_json(file: str, mut s: Scratch, mut out: Facts) -> Option<std.json.Value> needs { disk.Read } {
     s.data.clear()
     disk.Read.read_into(file, mut s.data) catch {
         e => {
             if !(e.kind is .NotFound) { out.unread.push(Unread { path: file.clone(), why: "${e.kind}" }) }
-            return
+            return .None
         }
     }
     let settings = std.json.decode_value_bytes(s.data, 64) catch {
         _ => {
             out.unread.push(Unread { path: file.clone(), why: "not JSON" })
-            return
+            return .None
         }
     }
+    .Some(settings)
+}
+
+fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
+    let .Some(settings) = read_json(file, mut s, mut out) else { return }
     if settings.get_view("permission") is .Some(permission) {
         if permission.get_view("skill") is .Some(.Object { keys, values }) {
             for i in 0..keys.len() {
@@ -244,19 +287,7 @@ fn read_opencode_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts)
 }
 
 fn read_pi_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
-    s.data.clear()
-    disk.Read.read_into(file, mut s.data) catch {
-        e => {
-            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file.clone(), why: "${e.kind}" }) }
-            return
-        }
-    }
-    let settings = std.json.decode_value_bytes(s.data, 64) catch {
-        _ => {
-            out.unread.push(Unread { path: file.clone(), why: "not JSON" })
-            return
-        }
-    }
+    let .Some(settings) = read_json(file, mut s, mut out) else { return }
     if settings.get_view("skills") is .Some(.List { items }) {
         for i in 0..items.len() {
             if items[i].as_str() is .Some(value) && value.starts_with("-") {
@@ -285,24 +316,276 @@ fn read_grok_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) nee
 
 /// Claude Code's `skillOverrides` in its settings file: skill name to `off`, `user-invocable-only` and so on.
 fn read_claude_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
-    s.data.clear()
-    disk.Read.read_into(file, mut s.data) catch {
-        e => {
-            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file.clone(), why: "${e.kind}" }) }
-            return
-        }
-    }
-    let settings = std.json.decode_value_bytes(s.data, 64) catch {
-        _ => {
-            out.unread.push(Unread { path: file.clone(), why: "not JSON" })
-            return
-        }
-    }
+    let .Some(settings) = read_json(file, mut s, mut out) else { return }
+    if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
     if settings.get_view("skillOverrides") is .Some(.Object { keys, values }) {
         for i in 0..keys.len() {
             if values[i].as_str() is .Some(value) {
                 out.switches.push(Switch { agent, skill: keys[i].clone(), value })
             }
+        }
+    }
+}
+
+/// Where `needle` starts in `s` at or after `from`, or the length of `s` when it is not there.
+fn find_at(s: str, needle: str, from: u64) -> u64 {
+    s.find_from(needle, from) ?? s.len()
+}
+
+fn text(v: std.json.Value, key: str) -> str {
+    match v.get_view(key) {
+        .Some(found) => found.as_str() ?? "",
+        .None => "",
+    }
+}
+
+/// Claude Code's list. `content` has one entry per name: a line that starts with `- name`, then `: ` and
+/// the description, which may run over several lines, or nothing when only the name was given.
+pub fn claude_items(agent: u64, content: str, names: Vec<str>) -> Vec<Listed> {
+    let starts: Vec<u64> = []
+    let from: u64 = 0
+    for n in names {
+        let key = "- ${n}"
+        let at = find_at(content, key, from)
+        while at < content.len() {
+            let end = at + key.len()
+            let opens = at == 0 || content.byte(at - 1) == '\n'
+            let closes = end == content.len() || content.byte(end) == ':' || content.byte(end) == '\n'
+            if opens && closes { break }
+            at = find_at(content, key, at + 1)
+        }
+        starts.push(at)
+        if at < content.len() { from = at + key.len() }
+    }
+    let out: Vec<Listed> = []
+    for i in 0..names.len() {
+        if starts[i] == content.len() { continue }
+        let next = content.len()
+        let after = i + 1
+        for j in after..names.len() {
+            if starts[j] < content.len() {
+                next = starts[j] - 1
+                break
+            }
+        }
+        let body = content[starts[i] + 2 + names[i].len()..next]
+        let given = std.text.strip_prefix(body, ": ") ?? body.clone()
+        out.push(Listed { agent, name: names[i].clone(), given: given.trim().clone(), path: "" })
+    }
+    out
+}
+
+/// Codex's list: a table of short names for folders, then one entry per skill, `- name: description (file:
+/// r0/folder/SKILL.md)`. Since Codex 0.176 the description is left out.
+pub fn codex_items(agent: u64, list: str) -> Vec<Listed> {
+    let roots: Vec<str> = []
+    let out: Vec<Listed> = []
+    let entry = ""
+    for line in list.split("\n") {
+        if line.starts_with("- `r") && line.ends_with("`") {
+            let at = find_at(line, "` = `", 0)
+            if at < line.len() { roots.push(line[at + 5..line.len() - 1].clone()) }
+            continue
+        }
+        if line.starts_with("#") || line.starts_with("<") { entry = "" }
+        if entry.is_empty() && !line.starts_with("- ") { continue }
+        entry = if entry.is_empty() { line.clone() } else { "${entry}\n${line}" }
+        if !entry.ends_with("SKILL.md)") { continue }
+        let file = try { entry.rfind(" (file: ")? } catch { _ => entry.len() }
+        if file == entry.len() || file < 2 {
+            entry = ""
+            continue
+        }
+        let head = entry[2..file]
+        let colon = find_at(head, ": ", 0)
+        let name = if colon < head.len() { head[0..colon].clone() } else { std.text.strip_suffix(head, ":") ?? head.clone() }
+        let given = if colon < head.len() { head[colon + 2..head.len()].trim().clone() } else { "" }
+        let path = entry[file + 8..entry.len() - 1].clone()
+        let slash = find_at(path, "/", 0)
+        if path.starts_with("r") && slash < path.len() {
+            let root = std.num.parse_u64(path[1..slash]) ?? roots.len()
+            if root < roots.len() { path = "${roots[root]}${path[slash..path.len()]}" }
+        }
+        out.push(Listed { agent, name, given, path })
+        entry = ""
+    }
+    out
+}
+
+fn tag(s: str, name: str) -> str {
+    let open = "<${name}>"
+    let from = find_at(s, open, 0)
+    if from == s.len() { return "" }
+    let inner = s[from + open.len()..find_at(s, "</${name}>", from)].trim()
+    let plain = inner.clone()
+    for pair in [["&quot;", "\""], ["&apos;", "'"], ["&lt;", "<"], ["&gt;", ">"], ["&amp;", "&"]] {
+        plain = std.text.replace(plain, pair[0], pair[1])
+    }
+    plain
+}
+
+/// pi's list: `<skill>` blocks with a `<name>`, a `<description>` and a `<location>`.
+pub fn pi_items(agent: u64, list: str) -> Vec<Listed> {
+    let out: Vec<Listed> = []
+    let at = find_at(list, "<skill>", 0)
+    while at < list.len() {
+        let block = list[at..find_at(list, "</skill>", at)]
+        out.push(Listed { agent, name: tag(block, "name"), given: tag(block, "description"), path: tag(block, "location") })
+        at = find_at(list, "<skill>", at + 1)
+    }
+    out
+}
+
+/// The first `most` records in `d` on a line that holds `marker`. A line that is not JSON is left out.
+fn records(d: [u8], marker: str, most: u64) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let at: u64 = 0
+    while at < d.len() && out.len() < most {
+        let found = std.bytes.find(d, at, d.len(), marker)
+        if found == d.len() { break }
+        let (start, end) = disk.line_around(d, found)
+        at = end
+        let rec = std.json.decode_value_bytes(d[start..end], 64) catch { _ => continue }
+        out.push(rec)
+    }
+    out
+}
+
+/// The name Claude Code gives the folder that holds a project's session logs.
+pub fn claude_slug(folder: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..folder.len() {
+        let b = folder.byte(i)
+        let keep = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        out.push_byte(if keep { b } else { '-' })
+    }
+    out.to_str() ?? ""
+}
+
+/// Claude Code writes a `skill_listing` record at the start of a session, and a shorter one when skills
+/// are added later. The newest log of this folder gives the list.
+fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { disk.Read } {
+    let dir = std.path.join(home, ".claude/projects/${claude_slug(folder)}")
+    let log = ""
+    let newest: i64 = 0
+    for e in disk.Read.list(dir) ?? [] {
+        if !e.name.ends_with(".jsonl") { continue }
+        let at = changed(std.path.join(dir, e.name))
+        if log.is_empty() || at > newest {
+            newest = at
+            log = std.path.join(dir, e.name)
+        }
+    }
+    if log.is_empty() { return }
+    let map = disk.Read.map(log) catch { _ => return }
+    let recs = records(map.view_of(), "\"type\":\"skill_listing\"", std.u64.MAX)
+    std.ReadMap.close(move map) catch { _ => {} }
+    let found: Vec<Listed> = []
+    let told: Option<Told> = .None
+    for rec in recs {
+        let .Some(a) = rec.get_view("attachment") else { continue }
+        if text(a, "type") != "skill_listing" || text(rec, "cwd") != folder { continue }
+        let names: Vec<str> = []
+        if a.get_view("names") is .Some(.List { items }) {
+            for i in 0..items.len() { names.push(items[i].as_str() ?? "") }
+        }
+        if a.get_view("isInitial") is .Some(.Bool { value: true }) {
+            found.clear()
+            told = .Some(Told { agent, at: text(rec, "timestamp"), log: log.clone(), version: text(rec, "version") })
+        }
+        found.append_move(claude_items(agent, text(a, "content"), names))
+    }
+    let .Some(t) = told else { return }
+    out.told.push(t)
+    out.listed.append_move(found)
+}
+
+fn logs_under(dir: str, mut out: Vec<str>) needs { disk.Read } {
+    for e in disk.Read.list(dir) ?? [] {
+        let path = std.path.join(dir, e.name)
+        if e.kind is .Dir { logs_under(path, mut out) } else if e.name.ends_with(".jsonl") { out.push(path) }
+    }
+}
+
+/// The list in one Codex log, when that session ran in the folder named by `here`.
+fn codex_list_in(agent: u64, d: [u8], here: str, log: str, mut out: Facts) -> bool {
+    let first = std.bytes.find_byte(d, 0, d.len(), '\n')
+    if std.bytes.find(d, 0, first, here) == first { return false }
+    let key = "\"cli_version\":\""
+    let from = std.bytes.find(d, 0, first, key)
+    let version = if from == first { "" } else {
+        std.text.from_utf8_slice(d[from + key.len()..std.bytes.find_byte(d, from + key.len(), first, '"')]) ?? ""
+    }
+    for rec in records(d, "\"text\":\"<skills_instructions>", 1) {
+        let .Some(payload) = rec.get_view("payload") else { continue }
+        if payload.get_view("content") is .Some(.List { items }) {
+            for i in 0..items.len() {
+                let list = text(items[i], "text")
+                if !list.starts_with("<skills_instructions>") { continue }
+                out.told.push(Told { agent, at: text(rec, "timestamp"), log: log.clone(), version })
+                out.listed.append_move(codex_items(agent, list))
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Codex names a session's folder in the first line of its log and writes the list a few lines later. Logs
+/// are tried newest first, and only the newest 400, so a folder Codex never ran in costs little.
+fn read_codex_list(agent: u64, home: str, folder: str, mut out: Facts) needs { disk.Read } {
+    let logs: Vec<str> = []
+    logs_under(std.path.join(home, ".codex/sessions"), mut logs)
+    logs.sort_by { a, b => std.text.cmp(std.path.file_name(b) ?? "", std.path.file_name(a) ?? "") }
+    let here = "\"cwd\":\"${folder}\""
+    for i in 0..std.num.min(logs.len(), 400) {
+        let map = disk.Read.map(logs[i]) catch { _ => continue }
+        let found = codex_list_in(agent, map.view_of(), here, logs[i], mut out)
+        std.ReadMap.close(move map) catch { _ => {} }
+        if found { return }
+    }
+}
+
+/// pi keeps a folder of logs per working folder, and writes its whole system prompt into each log.
+fn read_pi_list(agent: u64, home: str, folder: str, mut out: Facts) needs { disk.Read } {
+    if !folder.starts_with("/") { return }
+    let name = std.text.replace(folder[1..folder.len()].clone(), "/", "-")
+    let dir = std.path.join(home, ".pi/agent/sessions/--${name}--")
+    let newest = ""
+    for e in disk.Read.list(dir) ?? [] {
+        if e.name.ends_with(".jsonl") && std.text.cmp(e.name, newest) is .Greater { newest = e.name.clone() }
+    }
+    if newest.is_empty() { return }
+    let log = std.path.join(dir, newest)
+    let map = disk.Read.map(log) catch { _ => return }
+    let recs = records(map.view_of(), "<available_skills>", 1)
+    std.ReadMap.close(move map) catch { _ => {} }
+    for rec in recs {
+        let .Some(message) = rec.get_view("message") else { continue }
+        let .Some(sections) = message.get_view("sections") else { continue }
+        out.told.push(Told { agent, at: text(rec, "timestamp"), log: log.clone(), version: "" })
+        out.listed.append_move(pi_items(agent, text(sections, "skills")))
+    }
+}
+
+/// OpenCode 2 keeps the list it gave each session in its database. The system's `sqlite3` reads it.
+fn read_opencode_list(agent: u64, home: str, folder: str, mut out: Facts) needs { disk.Read, disk.Database } {
+    let db = std.path.join(home, ".local/share/opencode/opencode.db")
+    if changed(db) == 0 { return }
+    let key = r#"'$."core/skill-guidance"'"#
+    let sql = "select s.time_created as at, s.version as version, b.value as list from session_v2 s join instruction_state i on i.session_id = s.id join instruction_blob b on b.hash = json_extract(i.current_values, ${key}) where s.directory = '${std.text.replace(folder, "'", "''")}' order by s.time_created desc limit 1"
+    let answer = disk.Database.query(db, sql) catch { _ => return }
+    let rows = std.json.decode_value_bytes(answer, 8) catch { _ => return }
+    let row = rows.at(0) catch { _ => return }
+    let list = std.json.decode_value_bytes(text(row, "list"), 8) catch { _ => return }
+    let at = match row.get_view("at") {
+        .Some(ms) => ms.as_i64() ?? 0,
+        .None => 0,
+    }
+    out.told.push(Told { agent, at: std.time.format_rfc3339(std.time.Timestamp { ns: at * 1000000 }), log: db, version: text(row, "version") })
+    if list is .List { items } {
+        for i in 0..items.len() {
+            out.listed.push(Listed { agent, name: text(items[i], "name"), given: text(items[i], "description"), path: "" })
         }
     }
 }
@@ -315,48 +598,67 @@ fn real_folder(path: str) -> Option<str> needs { disk.Read } {
     } catch { _ => .None }
 }
 
-/// Everything under `home` that decides which agent sees which skill.
-pub fn read(home: str, who: Vec<agents.Agent>) -> Facts needs { disk.Read } {
-    let out = Facts { places: [], reads: [], entries: [], skills: [], switches: [], unread: [] }
+/// The index of the place at `path`, reading it the first time it is seen. Two paths with one real path
+/// are one place, and the first one seen says whether it is a project's.
+fn place_at(path: str, project: bool, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) -> Option<u64>
+    needs { disk.Read } {
+    let real = real_folder(path)?
+    let at = out.places.find_index { p => p.real == real } ?? out.places.len()
+    if at == out.places.len() {
+        out.places.push(Place { path: path.clone(), real, project })
+        read_place(at, mut seen, mut s, mut out)
+    }
+    .Some(at)
+}
+
+/// Everything that decides which agent sees which skill from `folder`: the global skills under `home`, the
+/// skills of `folder` itself, each agent's settings, and the newest list each agent wrote down for `folder`.
+pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> Facts needs { disk.Read, disk.Database } {
+    let out = Facts {
+        home: home.clone(), folder: folder.clone(), places: [], reads: [], entries: [], skills: [], switches: [],
+        switch_changed: [], budget: "", told: [], listed: [], unread: [],
+    }
     let s = Scratch { data: std.bytes.Bytes.new(), yaml: yaml.ParseScratch.new(), doc: yaml.Doc.new() }
     let seen: Map<str, u64> = Map.new()
+    // Global places first, so a folder that both the home and the project reach counts as global.
+    for a in who {
+        for rel in a.reads { let _ = place_at(std.path.join(home, rel), false, mut seen, mut s, mut out) }
+    }
     for a in 0..who.len() {
-        let mine: Vec<u64> = []
+        let global: Vec<u64> = []
         for rel in who[a].reads {
-            let path = std.path.join(home, rel)
-            let .Some(real) = real_folder(path) else { continue }
-            let at = out.places.find_index { p => p.real == real } ?? out.places.len()
-            if at == out.places.len() {
-                out.places.push(Place { path, real })
-                read_place(at, false, mut seen, mut s, mut out)
-            }
-            if !mine.contains(at) { mine.push(at) }
+            if place_at(std.path.join(home, rel), false, mut seen, mut s, mut out) is .Some(at) && !global.contains(at) { global.push(at) }
         }
+        let mine: Vec<u64> = []
+        if !who[a].project_first { mine.append_cloned(global) }
+        for rel in who[a].project_reads {
+            if folder == home { break }
+            if place_at(std.path.join(folder, rel), true, mut seen, mut s, mut out) is .Some(at) && !mine.contains(at) && !global.contains(at) { mine.push(at) }
+        }
+        if who[a].project_first { mine.append_cloned(global) }
         out.reads.push(mine)
+        let settings = std.path.join(home, who[a].switch_file)
+        out.switch_changed.push(if who[a].switch_file.is_empty() { 0 } else { changed(settings) })
         if who[a].name == "Claude Code" {
-            read_claude_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
+            read_claude_switches(a, settings, mut s, mut out)
+            read_claude_list(a, home, folder, mut out)
         }
         if who[a].name == "Codex" {
-            read_codex_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
+            read_codex_switches(a, settings, mut s, mut out)
+            read_codex_list(a, home, folder, mut out)
         }
         if who[a].name == "OpenCode" {
-            read_opencode_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
+            read_opencode_switches(a, settings, mut s, mut out)
+            read_opencode_list(a, home, folder, mut out)
         }
         if who[a].name == "pi" {
-            read_pi_switches(a, std.path.join(home, ".pi/agent/settings.json"), mut s, mut out)
+            read_pi_switches(a, settings, mut s, mut out)
+            read_pi_list(a, home, folder, mut out)
         }
-        if who[a].name == "Grok Build" {
-            read_grok_switches(a, std.path.join(home, who[a].switch_file), mut s, mut out)
-        }
-    }
-    let parked = std.path.join(home, PARKED)
-    if real_folder(parked) is .Some(real) {
-        out.places.push(Place { path: parked, real })
-        read_place(out.places.len() - 1, true, mut seen, mut s, mut out)
+        if who[a].name == "Grok Build" { read_grok_switches(a, settings, mut s, mut out) }
     }
     let named: Map<str, u64> = Map.new()
     for i in 0..out.skills.len() {
-        if out.skills[i].parked { continue }
         let name = name_of(out.skills[i])
         let .Some(other) = named.lookup_str(name) else {
             named.insert(name, i)

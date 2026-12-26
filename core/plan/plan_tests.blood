@@ -1,0 +1,18 @@
+namespace plan
+
+test "the wants file reads back what was written and keeps the person's other lines" {
+    let old = "# mine\n[sync]\nremote = \"git@example.com:me/skills\"\n"
+    let w = Wants { ask: ["pdf", "deploy"], off: ["old-notes"], off_for: ["codex:pdf", "pi:lint rules"] }
+    let text = write_wants(old, w)
+    assert text.starts_with(old)
+    assert text.contains("pdf = { all = \"ask\", codex = \"off\" }\n")
+    assert text.contains("deploy = \"ask\"\n")
+    assert text.contains("old-notes = \"off\"\n")
+    assert text.contains("\"lint rules\" = { pi = \"off\" }\n")
+    let back = read_wants(text)
+    assert back.ask == ["pdf", "deploy"]
+    assert back.off == ["old-notes"]
+    assert back.off_for == ["codex:pdf", "pi:lint rules"]
+    assert write_wants(text, back) == text
+    assert write_wants(text, Wants { ask: [], off: [], off_for: [] }) == old
+}

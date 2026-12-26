@@ -92,10 +92,16 @@ fn turn(root: str, id: str, from: str, to: str, side: Side) -> Settled
     out
 }
 
-/// Saves `c` under `root` as change `id`, then makes it.
+/// Saves `c` under `root` as change `id`, then makes it. After it, there is nothing left to redo.
 pub fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     disk.Change.keep(std.path.join(root, "${id}.undone/change.json"), std.json.encode(c))?
-    redo(root, id)?
+    let out = redo(root, id)?
+    // A new change ends the chance to redo what was undone before it. Those changes are kept, set aside.
+    for e in disk.Read.list(root) ?? [] {
+        let old = std.text.strip_suffix(e.name, ".undone") catch { _ => continue }
+        if old != id { disk.Change.swap(std.path.join(root, e.name), std.path.join(root, "${old}.dropped"))? }
+    }
+    out
 }
 
 pub fn undo(root: str, id: str) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
@@ -104,6 +110,45 @@ pub fn undo(root: str, id: str) -> Settled needs { disk.Read, disk.Change } fail
 
 pub fn redo(root: str, id: str) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     turn(root, id, ".undone", "", .After)?
+}
+
+/// What the person asked for in the change kept in folder `name` under `root`, such as "set pdf ask".
+pub fn asked(root: str, name: str) -> str needs { disk.Read } {
+    try { load(std.path.join(root, name))?.asked } catch { _ => "" }
+}
+
+/// The change `undo` takes back: the newest one in effect. `names` are the folders under the changes root.
+pub fn to_undo(names: Vec<str>) -> Option<str> {
+    let best: Option<str> = .None
+    for name in names {
+        if name.contains(".") { continue }
+        if best is .Some(b) && std.text.cmp(name, b) is .Less { continue }
+        best = .Some(name.clone())
+    }
+    best
+}
+
+/// The change `redo` makes again: the oldest undone one that is newer than every change in effect. So
+/// undo, undo, redo, redo ends where it began, and after a new command there is nothing to redo.
+pub fn to_redo(names: Vec<str>) -> Option<str> {
+    let newest = to_undo(names) ?? ""
+    let best: Option<str> = .None
+    for name in names {
+        let id = std.text.strip_suffix(name, ".undone") catch { _ => continue }
+        if !(std.text.cmp(id, newest) is .Greater) { continue }
+        if best is .Some(b) && std.text.cmp(id, b) is .Greater { continue }
+        best = .Some(id)
+    }
+    best
+}
+
+/// A name for a change made at `ns` nanoseconds since 1970, such as `20261225T073102-047`. Names sort by time.
+pub fn id_at(ns: i64) -> str {
+    let text = std.time.format_rfc3339(std.time.Timestamp { ns: ns - ns % 1000000000 })
+    let id = std.text.replace(std.text.replace(std.text.replace(text, "-", ""), ":", ""), "Z", "")
+    let ms = (ns % 1000000000) / 1000000
+    let pad = if ms < 10 { "00" } else if ms < 100 { "0" } else { "" }
+    "${id}-${pad}${ms}"
 }
 
 /// Takes back every change under `root` that did not finish, and returns the paths it could not put back.

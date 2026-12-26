@@ -1,33 +1,79 @@
 /// Works out who sees what. The terminal, an agent and a window all show this answer and work nothing out again.
 namespace view
 
+/// What the rules say about the disk as it is now.
 @derive(Eq, Show, std.Json)
-pub enum Sees {
-    /// The agent offers the skill on its own.
-    Auto
+pub enum Rule {
+    /// The agent may pick the skill by itself.
+    Offered
     /// Only when the person asks for it. `by` names the setting that says so.
-    Asked { by: str }
+    WhenAsked { by: str }
     Off { by: str }
     /// Another skill with the same name comes first for this agent. `by` is that skill's folder.
     Hidden { by: str }
     Broken { why: str }
 }
 
-/// What one agent makes of one entry, under the name that agent calls it.
+/// What the agent gave its model at the start of its newest session in this folder, by its own record.
 @derive(Eq, Show, std.Json)
-pub struct Row { agent: u64, entry: u64, name: str, sees: Sees }
+pub enum Given {
+    Described
+    /// Only the first `kept` characters of the description.
+    Shortened { kept: u64 }
+    NameOnly
+    Absent
+}
+
+/// Where a skill comes from. Plugin and built-in skills are known from an agent's list alone.
+@derive(Eq, Show, std.Json)
+pub enum From {
+    Global
+    /// A skill of the current folder.
+    Project
+    Plugin { name: str }
+    BuiltIn
+}
+
+/// Why the rule and the agent's list disagree.
+@derive(Eq, Show, Copy, std.Json)
+pub enum Why {
+    /// The skill or the agent's settings changed after that session started.
+    ChangedSince
+    /// The list was full, so the description was cut or left out.
+    ListFull
+    /// Nothing changed since, so a rule in the table of agents is wrong.
+    RuleOutOfDate
+}
+
+/// What one agent makes of one skill, under the name that agent calls it. `rule` and `given` are kept
+/// apart: `rule` is `None` where no rule covers the skill (a plugin's, a built-in one), and `given` is
+/// `None` where the agent wrote no list for this folder.
+@derive(Eq, Show, std.Json)
+pub struct Row {
+    agent: u64
+    entry: Option<u64>
+    name: str
+    from: From
+    rule: Option<Rule>
+    given: Option<Given>
+    differs: Option<Why>
+}
 
 /// One name that more than one folder answers to. `same` is true when every copy has the same content.
 @derive(Eq, Show, std.Json)
 pub struct Copies { name: str, folders: Vec<str>, same: bool }
 
+/// What fills an agent's list: the skills from one origin, and the characters they take.
 @derive(Eq, Show, std.Json)
-pub struct View {
-    rows: Vec<Row>
-    duplicated: Vec<Copies>
-    /// For each agent, the bytes of names and descriptions it loads before any skill is used.
-    cost: Vec<u64>
-}
+pub struct Fill { agent: u64, from: From, skills: u64, chars: u64 }
+
+/// A list that did not fit: its size, the size it needs to hold every description, and the line for the
+/// agent's settings that makes room. `at_least` is set when a cut skill's full description is not on disk.
+@derive(Eq, Show, std.Json)
+pub struct Budget { agent: u64, listed: u64, needed: u64, at_least: bool, setting: str }
+
+@derive(Eq, Show, std.Json)
+pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, budgets: Vec<Budget> }
 
 fn broken(s: facts.Skill, a: agents.Agent) -> Option<str> {
     if a.needs_valid_header && s.header is .NotYaml { return .Some("its header is not valid YAML") }
@@ -37,61 +83,197 @@ fn broken(s: facts.Skill, a: agents.Agent) -> Option<str> {
 }
 
 fn off_by(a: agents.Agent) -> str {
-    if a.name == "Codex" { return "[[skills.config]] in .codex/config.toml" }
-    if a.name == "OpenCode" { return "permission.skill in .config/opencode/opencode.json" }
-    if a.name == "pi" { return "skills list in .pi/agent/settings.json" }
-    if a.name == "Grok Build" { return "[skills].disabled in .grok/config.toml" }
+    if a.name == "Codex" { return "[[skills.config]] in ${a.switch_file}" }
+    if a.name == "OpenCode" { return "permission.skill in ${a.switch_file}" }
+    if a.name == "pi" { return "skills list in ${a.switch_file}" }
+    if a.name == "Grok Build" { return "[skills].disabled in ${a.switch_file}" }
     "skillOverrides in ${a.switch_file}"
 }
 
-fn sees(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, first: Map<str, str>) -> Sees {
+fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, first: Map<str, str>) -> Rule {
     if broken(s, a) is .Some(why) { return .Broken { why } }
-    if first.lookup_str(name) is .Some(by) { return .Hidden { by } }
+    if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     for w in f.switches {
         if w.agent != agent || w.skill != name { continue }
         if w.value == "off" { return .Off { by: off_by(a) } }
-        if w.value == "user-invocable-only" { return .Asked { by: "skillOverrides in ${a.switch_file}" } }
+        if w.value == "user-invocable-only" { return .WhenAsked { by: "skillOverrides in ${a.switch_file}" } }
     }
     if a.asks_by_sidecar {
-        if s.sidecar_ask_only { return .Asked { by: "allow_implicit_invocation in its agents/openai.yaml" } }
+        if s.sidecar_ask_only { return .WhenAsked { by: "allow_implicit_invocation in its agents/openai.yaml" } }
     } else if s.ask_only {
-        return .Asked { by: "disable-model-invocation in its SKILL.md" }
+        return .WhenAsked { by: "disable-model-invocation in its SKILL.md" }
     }
-    .Auto
+    .Offered
+}
+
+/// One row per skill the agent reaches on disk, in the order the agent prefers its folders.
+fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>) {
+    let first: Map<str, str> = Map.new()
+    let met: Vec<u64> = []
+    for place in f.reads[agent] {
+        let from: From = if f.places[place].project { .Project } else { .Global }
+        for entry in 0..f.entries.len() {
+            let e = f.entries[entry]
+            if e.place != place { continue }
+            if e.kind is .DeadLink {
+                let rule: Rule = .Broken { why: "it is a link to nothing" }
+                rows.push(Row { agent, entry: .Some(entry), name: e.name.clone(), from: from.clone(), rule: .Some(rule), given: .None, differs: .None })
+                continue
+            }
+            let .Some(skill) = e.skill else { continue }
+            if met.contains(skill) { continue }
+            met.push(skill)
+            let s = f.skills[skill]
+            let name = if a.names_by_folder || s.name.is_empty() { e.name.clone() } else { s.name.clone() }
+            let rule = rule_of(f, agent, a, s, name, first)
+            if !(rule is .Broken { .. }) && !(rule is .Hidden { .. }) { first.insert(name.clone(), s.folder.clone()) }
+            rows.push(Row { agent, entry: .Some(entry), name, from: from.clone(), rule: .Some(rule), given: .None, differs: .None })
+        }
+    }
+}
+
+/// The number of characters in `s`. Agents count their lists in characters, not bytes.
+fn chars(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) & 0xC0 != 0x80 { n += 1 }
+    }
+    n
+}
+
+/// How much of `full` the agent gave. `full` is the description on disk, or empty when it is not known.
+pub fn given_of(given: str, full: str) -> Given {
+    if given.is_empty() { return .NameOnly }
+    let kept = (std.text.strip_suffix(given, "…") ?? given.clone()).trim()
+    let whole = full.trim()
+    if kept.len() < whole.len() && whole.starts_with(kept) { return .Shortened { kept: chars(kept) } }
+    if given.ends_with("…") && whole.is_empty() { return .Shortened { kept: chars(kept) } }
+    .Described
+}
+
+/// Which of the three things happened when the rule and the list disagree, or `None` when they agree.
+pub fn differs_of(rule: Rule, given: Given, changed: bool) -> Option<Why> {
+    let offered = rule is .Offered
+    let listed = !(given is .Absent)
+    if offered != listed { return .Some(if changed { .ChangedSince } else { .RuleOutOfDate }) }
+    if offered && !(given is .Described) { return .Some(.ListFull) }
+    .None
+}
+
+/// The row of this agent, at or after `start`, that list line `l` is about, or `rows.len()` for none. A
+/// list that names files is matched by folder, so two skills with one name stay apart.
+fn row_of(f: facts.Facts, rows: Vec<Row>, start: u64, l: facts.Listed) -> u64 {
+    let folder = std.text.strip_suffix(l.path, "/SKILL.md") ?? l.path.clone()
+    for r in start..rows.len() {
+        if rows[r].given is .Some(_) { continue }
+        let .Some(entry) = rows[r].entry else { continue }
+        if l.path.is_empty() {
+            if rows[r].name == l.name { return r }
+            continue
+        }
+        let e = f.entries[entry]
+        if folder == e.path || folder == std.path.join(f.places[e.place].path, e.name) { return r }
+        if e.skill is .Some(s) && f.skills[s].folder == folder { return r }
+    }
+    rows.len()
+}
+
+/// Where a skill that only the list knows comes from, told by its file or, without one, by its name.
+fn origin(f: facts.Facts, l: facts.Listed) -> From {
+    let colon = l.name.find(":") ?? l.name.len()
+    let plugin = if colon < l.name.len() { l.name[0..colon].clone() } else { "" }
+    if l.path.is_empty() { return if plugin.is_empty() { .BuiltIn } else { .Plugin { name: plugin } } }
+    if l.path.contains("/plugins/") { return .Plugin { name: plugin } }
+    if l.path.contains("/.system/") { return .BuiltIn }
+    if f.folder != f.home && l.path.starts_with("${f.folder}/") { return .Project }
+    if l.path.starts_with("${f.home}/") { return .Global }
+    .BuiltIn
+}
+
+/// The settings line that lets Claude Code's list hold `needed` characters where it now holds `listed`.
+/// Its limit is a share of the model's context, so the share grows by the same factor, plus 2%.
+fn claude_setting(budget: str, listed: u64, needed: u64) -> str {
+    let now = ((std.num.parse_f64(budget) ?? 0.01) * 1000000.0).to_u64()
+    let thousandths = (now * needed * 102 / (listed * 100) + 999) / 1000
+    let part = thousandths % 1000
+    let pad = if part < 10 { "00" } else if part < 100 { "0" } else { "" }
+    "\"skillListingBudgetFraction\": ${thousandths / 1000}.${pad}${part}"
+}
+
+/// Puts the agent's own list beside the rows from `start` on: what each skill was given, a row for each
+/// skill only the list knows, what fills the list, and where rule and list disagree.
+fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: u64, mut out: View) {
+    let at = try { std.time.parse_rfc3339(told.at)?.ns } catch { _ => 0 }
+    let listed: u64 = 0
+    for l in f.listed {
+        if l.agent != agent { continue }
+        let size = 3 + chars(l.name) + if l.given.is_empty() { 0 } else { 2 + chars(l.given) }
+        listed += size
+        let row = row_of(f, out.rows, start, l)
+        if row == out.rows.len() {
+            out.rows.push(Row { agent, entry: .None, name: l.name.clone(), from: origin(f, l), rule: .None, given: .Some(given_of(l.given, "")), differs: .None })
+        } else {
+            let full = match f.entries[out.rows[row].entry ?? 0].skill {
+                .Some(s) => f.skills[s].description.clone(),
+                .None => "",
+            }
+            out.rows[row].given = .Some(given_of(l.given, full))
+        }
+        let from = out.rows[row].from.clone()
+        let fill = out.fills.find_index { x => x.agent == agent && x.from == from } ?? out.fills.len()
+        if fill == out.fills.len() { out.fills.push(Fill { agent, from, skills: 0, chars: 0 }) }
+        out.fills[fill].skills += 1
+        out.fills[fill].chars += size
+    }
+    let budget = Budget { agent, listed, needed: listed, at_least: false, setting: "" }
+    let full_list = false
+    for r in start..out.rows.len() {
+        let given = out.rows[r].given.clone() ?? Given.Absent
+        let skill: Option<u64> = match out.rows[r].entry {
+            .Some(entry) => f.entries[entry].skill,
+            .None => .None,
+        }
+        let description: u64 = match skill {
+            .Some(s) => chars(f.skills[s].description.trim()),
+            .None => 0,
+        }
+        if given is .Shortened { kept } {
+            if description > kept { budget.needed += description - kept } else { budget.at_least = true }
+        }
+        if given is .NameOnly {
+            if description > 0 { budget.needed += 2 + description } else { budget.at_least = true }
+        }
+        if out.rows[r].rule.clone() is .Some(rule) {
+            let changed = f.switch_changed[agent] > at || (skill is .Some(s) && f.skills[s].changed > at)
+            let why = differs_of(rule, given, changed)
+            if why is .Some(.ListFull) { full_list = true }
+            out.rows[r].differs = why
+        }
+        out.rows[r].given = .Some(given)
+    }
+    // A list with no description at all was not cut: the agent gives names only.
+    let described = out.rows.slice(start, out.rows.len()).any { r => r.given is .Some(.Described) || r.given is .Some(.Shortened { .. }) }
+    if !described {
+        for r in start..out.rows.len() {
+            if out.rows[r].differs is .Some(.ListFull) { out.rows[r].differs = .None }
+        }
+    }
+    if !full_list || !described { return }
+    if a.name == "Claude Code" && listed > 0 { budget.setting = claude_setting(f.budget, listed, budget.needed) }
+    out.budgets.push(budget)
 }
 
 pub fn work_out(f: facts.Facts, who: Vec<agents.Agent>) -> View {
-    let out = View { rows: [], duplicated: [], cost: [] }
+    let out = View { rows: [], duplicated: [], fills: [], budgets: [] }
     for agent in 0..who.len() {
-        let a = who[agent]
-        let first: Map<str, str> = Map.new()
-        let met: Vec<u64> = []
-        let cost: u64 = 0
-        for place in f.reads[agent] {
-            for entry in 0..f.entries.len() {
-                let e = f.entries[entry]
-                if e.place != place { continue }
-                if e.kind is .DeadLink {
-                    out.rows.push(Row { agent, entry, name: e.name.clone(), sees: .Broken { why: "it is a link to nothing" } })
-                    continue
-                }
-                let .Some(skill) = e.skill else { continue }
-                if met.contains(skill) { continue }
-                met.push(skill)
-                let s = f.skills[skill]
-                let name = if a.names_by_folder || s.name.is_empty() { e.name.clone() } else { s.name.clone() }
-                let how = sees(f, agent, a, s, name, first)
-                if !(how is .Broken { .. }) && !(how is .Hidden { .. }) { first.insert(name.clone(), s.folder.clone()) }
-                if how is .Auto { cost += name.len() + s.description.len() }
-                out.rows.push(Row { agent, entry, name, sees: how })
-            }
-        }
-        out.cost.push(cost)
+        let start = out.rows.len()
+        rows_on_disk(f, agent, who[agent], mut out.rows)
+        let told = f.told.find_index { t => t.agent == agent } ?? f.told.len()
+        if told < f.told.len() { beside(f, agent, who[agent], f.told[told], start, mut out) }
     }
     let names: Map<str, u64> = Map.new()
     let hashes: Vec<str> = []
     for s in f.skills {
-        if s.parked { continue }
         let name = facts.name_of(s)
         match names.lookup_str(name) {
             .Some(i) => {

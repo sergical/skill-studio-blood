@@ -1,0 +1,85 @@
+namespace uses
+
+fn rec(json: str) -> std.json.Value {
+    std.json.decode_value_bytes(json, 64) catch { _ => std.json.Value.Null }
+}
+
+fn word(k: Kind) -> str {
+    match k {
+        .Typed => "Typed",
+        .Called => "Called",
+        .Read => "Read",
+    }
+}
+
+fn hit(skill: str, session: str, kind: Kind) -> Hit {
+    Hit { skill: skill.clone(), session: session.clone(), at: 1798182364000000000, kind }
+}
+
+fn kinds(hits: Vec<Hit>) -> str {
+    std.text.join(hits.map { h => "${h.skill} ${word(h.kind)} ${h.session}" }, ", ")
+}
+
+test "printing a skill's file counts as reading it, naming the file does not" {
+    let places = agents.skill_places()
+    for read in [
+        "cat ~/.agents/skills/pdf/SKILL.md",
+        "cd /repo && head -40 .claude/skills/pdf/SKILL.md | grep name",
+        "sed -n '1,80p' \"/h/.codex/skills/pdf/SKILL.md\"",
+        "git status; bat /h/.agents/skills/pdf/SKILL.md",
+    ] {
+        assert printed(read, places) == ["pdf"]
+    }
+    for named in [
+        "ls -l ~/.agents/skills/pdf/SKILL.md",
+        "git diff -- .agents/skills/pdf/SKILL.md",
+        "rg -n description ~/.agents/skills/pdf/SKILL.md",
+        "wc -l ~/.agents/skills/pdf/SKILL.md && stat ~/.agents/skills/pdf/SKILL.md",
+        "find ~/.agents/skills -name SKILL.md",
+        "sed -i '' 's/a/b/' ~/.agents/skills/pdf/SKILL.md",
+        "cat notes.md > ~/.agents/skills/pdf/SKILL.md",
+        "cat ~/src/skill-studio/skills/pdf/SKILL.md",
+        "cat ~/.agents/skills/$$name/SKILL.md",
+    ] {
+        assert printed(named, places).is_empty()
+    }
+}
+
+test "each agent's log lines give typed, called and read uses" {
+    let places = agents.skill_places()
+    let hits: Vec<Hit> = []
+    let at = "\"timestamp\":\"2026-12-01T10:00:00.000Z\""
+    let claude = "\"sessionId\":\"c1\",\"cwd\":\"/repo\",${at}"
+    let _ = claude_line(rec("{\"type\":\"assistant\",${claude},\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"pdf\"}},{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"/h/.agents/skills/pdf/SKILL.md\"}},{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"ls /h/.agents/skills/docx/SKILL.md\"}}]}}"), places, mut hits)
+    let _ = claude_line(rec("{\"type\":\"user\",${claude},\"message\":{\"content\":\"<command-message>pdf</command-message>\\n<command-name>/pdf</command-name>\"}}"), places, mut hits)
+    // A line copied from the session this one continues is that session's use, not this one's.
+    let _ = claude_line(rec("{\"type\":\"assistant\",\"forkedFrom\":{\"sessionId\":\"c0\"},${claude},\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"docx\"}}]}}"), places, mut hits)
+    assert kinds(hits) == "pdf Called c1, pdf Read c1, pdf Typed c1"
+
+    let codex = Session { id: "x1", cwd: "/repo", skip_before: 0, at: 0 }
+    let _ = codex_line(rec("{${at},\"type\":\"event_msg\",\"payload\":{\"type\":\"item_completed\",\"item\":{\"type\":\"CommandExecution\",\"command\":[\"/bin/zsh\",\"-lc\",\"cat .agents/skills/pdf/SKILL.md\"]}}}"), codex, places, mut hits)
+    let _ = codex_line(rec("{${at},\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<skill>\\n<name>docx</name>\\n<path>/h/.agents/skills/docx/SKILL.md</path>\"}]}}"), codex, places, mut hits)
+    let pi = Session { id: "p1", cwd: "/repo", skip_before: 0, at: 0 }
+    let _ = pi_line(rec("{\"type\":\"message\",${at},\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"name\":\"read\",\"arguments\":{\"path\":\".pi/skills/pdf/SKILL.md\"}}]}}"), pi, places, mut hits)
+    let cursor = Session { id: "u1", cwd: "", skip_before: 0, at: 5 }
+    let _ = cursor_line(rec("{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"path\":\"/h/.cursor/skills/pdf/SKILL.md\"}}]}}"), cursor, places, mut hits)
+    assert kinds(hits) == "pdf Called c1, pdf Read c1, pdf Typed c1, pdf Read x1, docx Typed x1, pdf Read p1, pdf Read u1"
+}
+
+test "a skill's sessions are counted once each, over every agent" {
+    let index = empty("mac")
+    index.seen.push(Seen { agent: "Claude Code", path: "a", len: 1, modified: 1, undecoded: 0, hits: [
+        hit("pdf", "c1", .Called), hit("pdf", "c1", .Read), hit("pdf", "c2", .Typed), hit("compact", "c2", .Typed),
+    ] })
+    // A sub-agent's log names its parent's session, so the two logs make one session.
+    index.seen.push(Seen { agent: "Claude Code", path: "a/subagents/b", len: 1, modified: 1, undecoded: 0, hits: [hit("pdf", "c1", .Read)] })
+    index.seen.push(Seen { agent: "Codex", path: "c", len: 1, modified: 1, undecoded: 0, hits: [hit("pdf", "x1", .Read)] })
+    let got = tally([index], ["pdf"])
+    assert got.len() == 1
+    assert got[0].skill == "pdf"
+    assert got[0].typed == 1
+    assert got[0].called == 1
+    assert got[0].read == 2
+    assert got[0].sessions == 3
+    assert got[0].agents == ["Claude Code", "Codex"]
+}
