@@ -1,0 +1,617 @@
+"""Stops a writing command at every call that changes the disk, and checks what the next commands leave.
+
+Usage: cuts.py <program> <cut library> <folder for homes>. checks/cut.c is the library. It numbers every
+such call the program makes, and at one of them kills the run after the call, refuses the call, or, for
+a write, writes half the bytes and kills the run.
+
+Each case builds a home and names a command. The command runs once whole, to list its calls and to see
+whether it works. Then, for each call and each way of stopping, it runs in a fresh home and is stopped
+there. What must hold afterwards is one state, not one of several:
+
+- A turn is kept once its record has its ending. Whether it is, is read right after the stop, before any
+  other command runs. A run stopped before that must be taken back by the next
+  command: every file and folder outside the program's own is the very one it was before, with its bits
+  and its words, every agent stands to both skills as before, the list of changes is as before, and no
+  note of an unfinished setup is left. A run stopped after that must leave what the whole command leaves.
+- The command with a refused call may instead say that the change is still open. The command after it
+  must still reach the one state above.
+- Then the same command runs again, whole, and must do what it did in a home where nothing was stopped.
+  So a failed try leaves the history usable. For some cases the second try is refused too, at each call
+  it really makes after the first refusal, and both refusals must have happened.
+- Where a stopped run left something new on the disk, a second home gets the same stop, and then a person
+  adds an empty folder to each new folder and in the place of each folder that went away, or writes each
+  new file again with the same words. While setup is unfinished, they make a folder beside the folder of
+  changes, or give the new `.agents` folder other bits. The next command must leave all of that where it
+  is and, for what is inside the change's own new folders, say that the change is still open.
+- The same stop again, and then something that has nothing to do with the change: a person installs
+  another skill and writes the notes skill's file again with the same words. The next command must still
+  take the turn back and end it, and leave what the person did.
+- The same stop again, and then a person takes the owner's right to write from each new file. The next
+  command must leave those files and say that the change is still open.
+- The same stop again, the command that takes back stopped at each of its calls, and then a person leans
+  on what the stopped run brought: Claude Code gets each skill folder that is there by a link, in the home folder
+  or in a repository the next command runs from, there also beside a skill of Claude Code's own in the
+  home folder with the same name. The link must go on leading to the skill.
+- The links also come in three other shapes: a chain of two links, a path that passes through the skill
+  folder by `..` and ends at another skill, and an agent's whole skills folder linked to the folder above.
+- A link to each skill folder that is there is made just before each call of the command, with no stop,
+  and just before each call of the command that takes back after a kill: so also between a look and the
+  move that follows it. The links must lead to their skills when the command ends and after two more.
+- The command that takes the turn back is itself stopped at each of its calls, once by a kill and once
+  by a refused call: after the kill alone, and after each thing a person did above, read-only files included. So it is also stopped
+  in the middle of looking at what it took back. Stops after which it makes the very same calls are tried once.
+
+The state is checked right after the first command that follows a stop, which runs from another folder,
+and again after a second one. Two cases start in a home that has no `.agents` folder yet.
+
+A flush changes nothing a later look can see, so the later kinds of check are not run again for a stop
+at a flush: the stop at the call before it left the same disk.
+
+It fails when the library is not loaded, when a stop that was asked for did not happen, and when
+nothing was checked.
+"""
+import concurrent.futures, hashlib, os, re, shutil, stat, subprocess, sys, tempfile
+from pathlib import Path
+
+BIN, LIB, BASE = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
+OURS = "skill-studio-blood"
+OWN = (f".{OURS}.lock", f".{OURS}.setup", f".{OURS}.new")
+OPEN = (".making", ".undoing", ".redoing")
+SAID_OPEN = ("stays open", "left as it is", "Left as they are", "could not be fully reversed", "move it away to go on")
+QUICK = os.environ.get("CUTS_ONLY", "").split()
+failures = []
+checked = stops = 0
+kinds = {"added by hand": 0, "unrelated changes by hand": 0, "files closed to writing": 0, "kills of the command that takes back": 0, "refused calls of the command that takes back": 0, "stops of the command that takes back after a change by hand": 0, "links to what a stopped run brought": 0, "links made just before a call": 0, "second refused tries": 0}
+
+
+class Run:
+    def __init__(self, code, said, lines):
+        self.code, self.said = code, said
+        self.calls = [line for line in lines if line != "fired"]
+        self.fired = "fired" in lines
+
+
+def run(h, args, cwd=None, at=None, how="after", then=""):
+    log = BASE / f"{h.name}.calls"
+    log.unlink(missing_ok=True)
+    env = dict(HOME=str(h), PATH="/bin:/usr/bin", DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
+    if at:
+        env.update(CUT_AT=str(at), CUT_HOW=how, CUT_RUN=then)
+    r = subprocess.run([BIN, *args], cwd=cwd or h, env=env, capture_output=True, text=True)
+    lines = log.read_text().splitlines() if log.exists() else []
+    log.unlink(missing_ok=True)
+    return Run(r.returncode, r.stdout + r.stderr, lines)
+
+
+def changes(h):
+    root = h / ".agents" / OURS / "changes"
+    return sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+
+
+def kept(h):
+    """How many turns have their ending: one more than before means the stopped command's turn is kept."""
+    root = h / ".agents" / OURS / "changes"
+    return len(list(root.glob("*/turn.*.kept"))) if root.is_dir() else 0
+
+
+class State:
+    """What a person or an agent can see of a home. `ids` says which file or folder each path is."""
+
+    def __init__(self, h, stands=None):
+        self.shape, self.ids = [], {}
+        for root, dirs, files in os.walk(h):
+            dirs[:] = sorted(d for d in dirs if d != OURS and not (d in OWN and Path(root) == h))
+            for name in sorted(dirs + files):
+                p = Path(root) / name
+                # The program's own files in the home folder, and an `.agents` folder that holds its finished folder of changes and nothing else.
+                if p.parent == h and (name in OWN or (name == ".agents" and os.listdir(p) == [OURS] and (p / OURS / "changes").is_dir())):
+                    continue
+                st = p.lstat()
+                what = os.readlink(p) if p.is_symlink() else "folder" if p.is_dir() else hashlib.sha1(p.read_bytes()).hexdigest()
+                rel = str(p.relative_to(h))
+                self.shape.append(f"{rel} {stat.S_IMODE(st.st_mode):o} {what}".replace(str(h), "~"))
+                self.ids[rel] = st.st_ino
+        self.stands = stands or "\n".join(run(h, ["show", name]).said for name in ("notes", "pdf")).replace(str(h), "~")
+        # The changes that count, oldest first: each by what its folder's name says of it.
+        names = changes(h)
+        self.history = [n.partition(".")[2] for n in names if not n.endswith((".dropped", ".draft"))]
+        self.open = any(n.endswith(OPEN) for n in names)
+        self.left = [n for n in OWN[1:] if (h / n).exists()]
+
+    def same(self, other, ids):
+        return (self.shape, self.stands, self.history, self.left, self.open) == (other.shape, other.stands, other.history, [], False) and (not ids or self.ids == other.ids)
+
+
+def skill(p, name):
+    p.mkdir(parents=True)
+    (p / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n")
+    return p
+
+
+def home(h):
+    """pdf and notes, and rules that turn notes off for OpenCode once its settings file leads to them."""
+    pdf = skill(h / ".agents/skills/pdf", "pdf")
+    skill(h / ".agents/skills/notes", "notes")
+    (pdf / "rules").write_text('{"permission":{"skill":{"notes":"deny"}}}')
+    (h / ".config/opencode").mkdir(parents=True)
+    (h / "elsewhere").mkdir()
+    return pdf, h / ".config/opencode/opencode.json"
+
+
+def done(h, *commands):
+    for command in commands:
+        assert run(h, command.split()).code == 0, command
+
+
+# The settings lead through the folder a write makes or takes away, so the write changes how notes stands.
+def parent_set(h):
+    pdf, settings = home(h)
+    settings.symlink_to(f"{pdf}/agents/../rules")
+    return "set pdf ask --global"
+
+
+def parent_undo(h):
+    pdf, settings = home(h)
+    done(h, "set pdf ask --global")
+    settings.symlink_to(f"{pdf}/agents/../rules")
+    return "undo --global"
+
+
+def parent_redo(h):
+    pdf, settings = home(h)
+    done(h, "set pdf ask --global", "undo --global")
+    settings.symlink_to(f"{pdf}/agents/../rules")
+    return "redo --global"
+
+
+# The settings lead through the second copy of pdf, which is put aside or comes back.
+def copy_undo(h):
+    pdf, settings = home(h)
+    copy = skill(h / ".codex/skills/pdf", "pdf")
+    done(h, "away .codex/skills/pdf")
+    settings.symlink_to(f"{copy}/../../../.agents/skills/pdf/rules")
+    return "undo --global"
+
+
+def copy_away(h):
+    pdf, settings = home(h)
+    copy = skill(h / ".codex/skills/pdf", "pdf")
+    (copy / "in").mkdir()
+    settings.symlink_to(f"{copy}/in/../../../../.agents/skills/pdf/rules")
+    return "away .codex/skills/pdf"
+
+
+# The settings lead through the folder of changes, which the first writing command makes.
+def history(h):
+    pdf, settings = home(h)
+    settings.symlink_to(f"{h}/.agents/{OURS}/changes/../../skills/pdf/rules")
+    return "set pdf ask --global"
+
+
+# Nothing stands in the way: the command works, and a stopped one is taken back whole.
+def plain_set(h):
+    home(h)
+    return "set pdf ask --global"
+
+
+def plain_undo(h):
+    home(h)
+    done(h, "set pdf ask --global")
+    return "undo --global"
+
+
+def plain_redo(h):
+    home(h)
+    done(h, "set pdf ask --global", "undo --global")
+    return "redo --global"
+
+
+def plain_away(h):
+    home(h)
+    skill(h / ".codex/skills/pdf", "pdf")
+    return "away .codex/skills/pdf"
+
+
+# The folder the write puts its file in was there before, empty and closed to others: it stays, as closed.
+def private_folder(h):
+    pdf, settings = home(h)
+    (pdf / "agents").mkdir()
+    os.chmod(pdf / "agents", 0o700)
+    done(h, "set pdf ask --global")
+    settings.symlink_to(f"{pdf}/agents/../rules")
+    return "undo --global"
+
+
+# No `.agents` folder yet: only Claude Code has the two skills, and the first writing command makes the folder.
+def no_shared(h):
+    skill(h / ".claude/skills/pdf", "pdf")
+    skill(h / ".claude/skills/notes", "notes")
+    (h / "elsewhere").mkdir()
+    return "set pdf ask --global"
+
+
+# The same, and the settings lead through the `.agents` folder that the command would make.
+def no_shared_link(h):
+    no_shared(h)
+    (h / ".claude/skills/pdf/rules").write_text('{"permission":{"skill":{"notes":"deny"}}}')
+    (h / ".config/opencode").mkdir(parents=True)
+    (h / ".config/opencode/opencode.json").symlink_to(f"{h}/.agents/../.claude/skills/pdf/rules")
+    return "set pdf ask --global"
+
+
+CASES = [parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
+# Cases stopped twice before a whole run.
+TWICE = [plain_undo]
+NEXT = ["set", "missing", "ask", "--global"]
+
+
+def fresh(case):
+    h = Path(tempfile.mkdtemp(dir=BASE)).resolve()
+    return h, case(h).split()
+
+
+def check(ok, what, said=""):
+    global checked
+    checked += 1
+    if not ok:
+        failures.append(f"FAILED: {what}{': ' if said else ''}{said.strip()[:300]}")
+
+
+class Whole:
+    """What the case's command does in a home where nothing is stopped."""
+
+    def __init__(self, case):
+        h, cmd = fresh(case)
+        self.before = State(h)
+        r = run(h, cmd)
+        self.code, self.calls, self.after = r.code, r.calls, State(h)
+        shutil.rmtree(h)
+
+
+def named(whole, k):
+    number, call, *path = whole.calls[k - 1].split(" ", 2)
+    return f"{call} {'/'.join(path[0].split('/')[-2:]) if path else ''}".strip()
+
+
+def landed(whole, what, h, before, turn_kept):
+    """The one state that must hold after a stop and the command that followed. Whether the stopped turn is kept was settled at the stop, before any other command ran."""
+    now = State(h)
+    if turn_kept:
+        check(now.same(whole.after, False), f"{what}: the turn was kept, and the home is not as the whole command leaves it")
+    else:
+        check(now.same(before, True), f"{what}: the turn was not kept, and the home is not as it was before")
+
+
+def settled(case, whole, what, h, before, turn_kept, cmd):
+    """After a stop and the commands that followed: the one state that must hold, and the history still usable."""
+    landed(whole, what, h, before, turn_kept)
+    if not turn_kept:
+        again = run(h, cmd)
+        check(again.code == whole.code and State(h).same(whole.after, False), f"{what}: the same command, run again whole, does not do what it does in a fresh home", again.said)
+
+
+def trace(h, r):
+    """Which calls a run made, without what differs from home to home."""
+    return [re.sub(r"\d{8}T\d{6}-\d{3}", "ID", c.partition(" ")[2].replace(str(h), "~")) for c in r.calls]
+
+
+def stop(case, whole, k, how):
+    """One stop at call `k`, then two commands, the first from another folder."""
+    global stops
+    h, cmd = fresh(case)
+    before, was_kept = State(h, whole.before.stands), kept(h)
+    r = run(h, cmd, at=k, how=how)
+    turn_kept = kept(h) > was_kept
+    stops += 1
+    what = f"{case.__name__}, {how} call {k} ({named(whole, k)})"
+    check(r.fired and (how == "fail" or r.code == -9), f"{what}: the stop did not happen")
+    if how == "fail":
+        now = State(h)
+        told = r.code != 0 and any(s in r.said for s in SAID_OPEN) and (now.open or now.left)
+        check(r.code != 0 or turn_kept or whole.code != 0, f"{what}: the command said it worked, and its turn is not kept", r.said)
+        check(now.same(whole.after if turn_kept else before, not turn_kept) or told, f"{what}: the home is not as it must be, and the command did not say a change is open", r.said)
+    more = run(h, NEXT, cwd=h / "elsewhere")
+    landed(whole, f"{what}, right after the next command, run from another folder", h, before, turn_kept)
+    run(h, NEXT)
+    settled(case, whole, f"{what}, after the next two commands", h, before, turn_kept, cmd)
+    shutil.rmtree(h)
+    return trace(h, more)
+
+
+def stopped(h, what, j, jhow, count=True):
+    """The command that takes back, stopped at its call `j`. Nothing when `j` is 0."""
+    if j:
+        r = run(h, NEXT, at=j, how=jhow)
+        kinds["stops of the command that takes back after a change by hand"] += count
+        check(r.fired, f"{what}: the stop of the next command at its call {j} ({jhow}) did not happen")
+    return f", then the next command stopped at its call {j} ({jhow})" if j else ""
+
+
+def meddle(case, whole, k, how, j=0, jhow="after"):
+    """A kill after call `k`, then a person adds to what the run left: an empty folder in each new folder, each new file written again, or other bits on a new `.agents`."""
+    h, cmd = fresh(case)
+    before, was_kept = State(h, whole.before.stands), kept(h)
+    run(h, cmd, at=k)
+    now, mine = State(h, "-"), []
+    setup, made = (h / OWN[1]).exists(), h / ".agents" / OURS / "changes"
+    if kept(h) == was_kept:
+        for rel in [r for r in now.ids if now.ids[r] != before.ids.get(r)]:
+            p = h / rel
+            if how == "folder" and p.is_dir() and not p.is_symlink():
+                (p / "mine").mkdir()
+                mine.append(p / "mine")
+            if how == "file" and p.is_file() and not p.is_symlink():
+                words = p.read_bytes()
+                p.unlink()
+                p.write_bytes(words)
+                mine.append(p)
+        # An empty folder where a folder stood that the run moved away.
+        for rel in [r for r in before.ids if r not in now.ids and how == "folder"]:
+            if (h / rel).parent.is_dir() and not os.path.lexists(h / rel) and f"{rel} " in "\n".join(l for l in before.shape if l.endswith(" folder")) + " ":
+                (h / rel).mkdir()
+                mine.append(h / rel)
+        # While the folder of changes is half made: an empty folder beside it, and a file in it.
+        if how == "folder" and made.is_dir() and setup:
+            (made.parent / "mine").mkdir()
+            (made / ".DS_Store").write_bytes(b"")
+            mine += [made.parent / "mine", made / ".DS_Store"]
+        if how == "bits" and setup and ".agents" not in before.ids and (h / ".agents").is_dir():
+            os.chmod(h / ".agents", 0o700)
+            mine.append(h / ".agents")
+    ids = [p.lstat().st_ino for p in mine]
+    follows = []
+    if mine:
+        kinds["added by hand"] += 1
+        what = f"{case.__name__}, killed after call {k} ({named(whole, k)}), then a {how} changed by hand"
+        what += stopped(h, what, j, jhow)
+        r = run(h, NEXT)
+        follows = trace(h, r)
+        if mine[-1].name == ".DS_Store":
+            there = [p for p in h.rglob(".DS_Store") if p.lstat().st_ino == ids[-1]]
+            check(bool(there) and (h / OWN[1]).exists() and r.code != 0 and any(s in r.said for s in SAID_OPEN), f"{what}: the file must be kept, the note stay, and the command say so", r.said)
+            mine, ids = mine[:-1], ids[:-1]
+        elif how == "bits":
+            check((h / ".agents").is_dir() and stat.S_IMODE((h / ".agents").lstat().st_mode) == 0o700, f"{what}: the bits a person gave the new .agents folder are gone", r.said)
+        elif not setup and any(p.parent != h / ".agents" for p in mine):
+            check(State(h).open and any(s in r.said for s in SAID_OPEN), f"{what}: the change must stay open, and the command say so", r.said)
+        # What a person put in a folder outside the program's own stays there, also in an `.agents` folder that an unfinished setup made.
+        check(all(p.exists() and p.lstat().st_ino == i for p, i in zip(mine, ids)), f"{what}: what the person changed is not where they left it", r.said)
+    shutil.rmtree(h)
+    return follows
+
+
+def unrelated(case, whole, k, j=0, jhow="after"):
+    """A kill after call `k`, then a person installs another skill and writes the notes skill's file again. One command must end the turn."""
+    h, cmd = fresh(case)
+    before, was_kept = State(h, whole.before.stands), kept(h)
+    run(h, cmd, at=k)
+    turn_kept = kept(h) > was_kept
+    notes = next(p for p in (h / ".agents/skills/notes/SKILL.md", h / ".claude/skills/notes/SKILL.md") if p.exists())
+    words = notes.read_bytes()
+    notes.unlink()
+    notes.write_bytes(words)
+    extra = skill(h / ".agents/skills/extra", "extra")
+    ids = [extra.lstat().st_ino, notes.lstat().st_ino]
+    kinds["unrelated changes by hand"] += 1
+    what = f"{case.__name__}, killed after call {k} ({named(whole, k)}), then another skill installed and the notes file written again"
+    what += stopped(h, what, j, jhow)
+    r = run(h, NEXT, cwd=h / "elsewhere")
+    check([extra.lstat().st_ino, notes.lstat().st_ino] == ids, f"{what}: what the person did is not as they left it")
+    now, want = State(h), whole.after if turn_kept else before
+    # The home without the person's skill, and without the folders above it where the person made them.
+    theirs = [f"{rel} " for rel in (".agents", ".agents/skills") if rel not in want.ids] + [".agents/skills/extra"]
+    now.shape = [line for line in now.shape if not line.startswith(tuple(theirs))]
+    for rel in [r for r in now.ids if r not in want.ids or r == str(notes.relative_to(h))]:
+        now.ids.pop(rel)
+    before.ids.pop(str(notes.relative_to(h)), None)
+    # Where there was no `.agents` folder, it is the person's skill that made one, with whatever the settings make of that.
+    if ".agents" not in want.ids:
+        now.stands = want.stands
+    check(now.same(want, not turn_kept), f"{what}: one command did not leave the home as it must be, but for what the person did")
+    shutil.rmtree(h)
+    return trace(h, r)
+
+
+def closed(case, whole, k, j=0, jhow="after"):
+    """A kill after call `k`, then a person takes the right to write from each new file. They stay, and the change stays open."""
+    h, cmd = fresh(case)
+    before, was_kept = State(h, whole.before.stands), kept(h)
+    run(h, cmd, at=k)
+    now = State(h, "-")
+    # A copy that `away` put aside moves whole, with whatever bits its files have: it is not asked here.
+    mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith(".codex/")] if kept(h) == was_kept else []
+    for p in mine:
+        os.chmod(p, 0o444)
+    follows = []
+    if mine:
+        kinds["files closed to writing"] += 1
+        what = f"{case.__name__}, killed after call {k} ({named(whole, k)}), then each new file closed to writing"
+        what += stopped(h, what, j, jhow)
+        r = run(h, NEXT)
+        follows = trace(h, r)
+        check(all(p.exists() and p.lstat().st_ino == now.ids[str(p.relative_to(h))] for p in mine), f"{what}: a file closed to writing was taken away", r.said)
+        check(State(h).open and any(s in r.said for s in SAID_OPEN), f"{what}: the change must stay open, and the command say so", r.said)
+    shutil.rmtree(h)
+    return follows
+
+
+WHERE = ("the home folder", "a repository", "a repository, beside a skill of the home folder with the same name")
+SHAPES = ("by a chain of links", "by a path that passes through the folder and ends at another skill", "with the whole skills folder linked")
+
+
+def leaned(case, whole, k, where, j=0, jhow="after"):
+    """A kill after call `k`, the command that takes back stopped at its call `j`, and then a person leans on what the stopped run brought: Claude Code, in the home
+    folder or in a repository, gets each skill folder that is there by a link to it. The next command runs from there. The link must go on leading to the skill.
+    `where` may instead say the shape of the link: a chain of two links, a path that only passes through the folder, or an agent's whole skills folder linked to the folder above."""
+    h, cmd = fresh(case)
+    run(h, cmd, at=k)
+    what = f"{case.__name__}, killed after call {k} ({named(whole, k)})"
+    what += stopped(h, what, j, jhow, False) + f", then Claude Code given each skill folder by a link, in {where}"
+    now, base, links = State(h, "-"), h / "work" if where in WHERE[1:] else h, []
+    if base != h:
+        (base / ".git").mkdir(parents=True)
+    # Every skill folder that is there now, also one that a taking back brought again as the very folder it was.
+    folders = [h / r for r in now.ids if (h / r / "SKILL.md").is_file() and not (h / r).is_symlink()]
+    if where == SHAPES[2]:
+        # Each folder that holds skill folders becomes the whole skills folder of an agent that has none yet.
+        slots = [p for p in (h / ".claude/skills", h / ".codex/skills", h / ".pi/agent/skills") if not os.path.lexists(p)]
+        for above, slot in zip(sorted({f.parent for f in folders}), slots):
+            slot.parent.mkdir(parents=True, exist_ok=True)
+            slot.symlink_to(os.path.relpath(above, slot.parent))
+            links += [slot / f.name for f in folders if f.parent == above]
+        folders = []
+    for folder in folders:
+        link = base / ".claude/skills" / f"{folder.name}-{len(links)}"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        # A skill of Claude Code's own in the home folder under the same name: it may not stand in for the link.
+        if where == WHERE[2]:
+            skill(h / ".claude/skills" / link.name, re.search(r"^name: (.*)$", (folder / "SKILL.md").read_text(), re.M)[1])
+        to = str(folder)
+        if where == SHAPES[0]:
+            hop = h / "hops" / link.name
+            hop.parent.mkdir(exist_ok=True)
+            hop.symlink_to(os.path.relpath(folder, hop.parent))
+            to = os.path.relpath(hop, link.parent)
+        if where == SHAPES[1]:
+            to = f"{folder}/../{os.path.relpath(next((f for f in folders if f != folder), folder), folder.parent)}"
+        link.symlink_to(to)
+        links.append(link)
+    if links:
+        kinds["links to what a stopped run brought"] += 1
+        for n in (1, 2):
+            r = run(h, NEXT, cwd=base)
+            gone = [str(link).replace(str(h), "~") for link in links if not (link / "SKILL.md").is_file()]
+            check(not gone, f"{what}: after {n} more commands a link no longer leads to its skill: {gone}", r.said)
+    shutil.rmtree(h)
+
+
+def raced(case, whole, k, j=0):
+    """Just before call `k` of the command, Claude Code gets each skill folder that is there at that instant by a link. With `j`, the command is killed after call `k`
+    and the links are made just before call `j` of the command that takes back. The links must lead to their skills when that command ends, and after two more."""
+    h, cmd = fresh(case)
+    spots = [f"{h}/{above}/{name}" for above in (".agents/skills", ".codex/skills", ".claude/skills") for name in ("pdf", "notes")]
+    then = "; ".join(f"[ -f '{p}/SKILL.md' ] && [ ! -L '{p}' ] && mkdir -p '{h}/.claude/skills' && ln -s '{p}' '{h}/.claude/skills/race-{i}'" for i, p in enumerate(spots)) + "; true"
+    if j:
+        run(h, cmd, at=k)
+    r = run(h, NEXT if j else cmd, at=j or k, how="before", then=then)
+    links = sorted((h / ".claude/skills").glob("race-*"))
+    what = f"{case.__name__}, {f'killed after call {k}, then ' if j else ''}each skill folder linked just before call {j or k} of the {'next ' if j else ''}command"
+    check(r.fired, f"{what}: the call was not reached")
+    if links:
+        kinds["links made just before a call"] += 1
+        for n in (0, 1, 2):
+            if n:
+                r = run(h, NEXT)
+            gone = [os.readlink(link).replace(str(h), "~") for link in links if not (link / "SKILL.md").is_file()]
+            check(not gone, f"{what}: after {n} more commands a link no longer leads to its skill: {gone}", r.said)
+    shutil.rmtree(h)
+
+
+def deep(case, whole, k, j, how):
+    """A kill after call `k`, the next command stopped at its call `j`, then two commands."""
+    h, cmd = fresh(case)
+    before, was_kept = State(h, whole.before.stands), kept(h)
+    run(h, cmd, at=k)
+    turn_kept = kept(h) > was_kept
+    r = run(h, NEXT, at=j, how=how)
+    kinds["kills of the command that takes back" if how == "after" else "refused calls of the command that takes back"] += 1
+    what = f"{case.__name__}, killed after call {k}, the next command stopped at its call {j} ({how})"
+    check(r.fired, f"{what}: the stop did not happen")
+    run(h, NEXT, cwd=h / "elsewhere")
+    landed(whole, f"{what}, right after the command that follows", h, before, turn_kept)
+    run(h, NEXT)
+    settled(case, whole, what, h, before, turn_kept, cmd)
+    shutil.rmtree(h)
+
+
+def twice(case, whole, k, j=0):
+    """The command with call `k` refused, then again with call `j` refused, then two commands. With `j` 0 the second run is whole, and its calls are counted."""
+    h, cmd = fresh(case)
+    before, was_kept = State(h, whole.before.stands), kept(h)
+    first = run(h, cmd, at=k, how="fail")
+    calls = 0
+    if kept(h) == was_kept:
+        second = run(h, cmd, at=j, how="fail") if j else run(h, cmd)
+        calls = len(second.calls)
+        if j:
+            kinds["second refused tries"] += 1
+            what = f"{case.__name__}, call {k} refused, then call {j} refused"
+            check(first.fired and second.fired, f"{what}: one of the two refusals did not happen")
+            turn_kept = kept(h) > was_kept
+            run(h, NEXT)
+            settled(case, whole, what, h, before, turn_kept, cmd)
+    shutil.rmtree(h)
+    return calls
+
+
+jobs_all = []
+
+
+def go(pool, *job):
+    """Starts one check. Every one is waited for at the end, so a check that broke is a failure, not a silence."""
+    jobs_all.append(pool.submit(*job))
+    return jobs_all[-1]
+
+
+def got(job, none):
+    """What a check gave back, or `none` when it broke: that is counted as a failure at the end."""
+    return none if job.exception() else job.result()
+
+
+def main():
+    probe, cmd = fresh(plain_set)
+    r = run(probe, cmd, at=1)
+    shutil.rmtree(probe)
+    if not (r.fired and r.code == -9 and r.calls):
+        sys.exit("FAILED: the cut library is not loaded into the program: no call was counted and no stop happened")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=int(os.environ.get("CUTS_WORKERS", "6"))) as pool:
+        for case in [c for c in CASES if not QUICK or c.__name__ in QUICK]:
+            whole = Whole(case)
+            n, jobs, hands, seconds = len(whole.calls), [], [], []
+            for k in range(1, n + 1):
+                jobs.append((go(pool, stop, case, whole, k, "after"), k))
+                go(pool, stop, case, whole, k, "fail")
+                if whole.calls[k - 1].split()[1] == "write":
+                    go(pool, stop, case, whole, k, "tear")
+                if whole.calls[k - 1].split()[1] in ("flush", "fsync"):
+                    continue
+                for how in ("folder", "file", "bits"):
+                    hands.append((go(pool, meddle, case, whole, k, how), (meddle, case, whole, k, how)))
+                hands.append((go(pool, unrelated, case, whole, k), (unrelated, case, whole, k)))
+                hands.append((go(pool, closed, case, whole, k), (closed, case, whole, k)))
+                go(pool, raced, case, whole, k)
+                if case in TWICE:
+                    seconds.append((go(pool, twice, case, whole, k), k))
+            # The second try is refused at each call it really makes, after the first refusal.
+            for job, k in seconds:
+                for j in range(1, got(job, 0) + 1):
+                    go(pool, twice, case, whole, k, j)
+            # The command that takes back is stopped at each of its calls: after the kill alone, and after what a person did then. Stops after which it makes the very same calls are tried once.
+            tried = set()
+            for job, again in [(job, (deep, case, whole, k)) for job, k in jobs] + hands:
+                follows = (again[0], again[4:], tuple(got(job, [])))
+                if follows in tried:
+                    continue
+                tried.add(follows)
+                for j in range(1, len(follows[2]) + 1):
+                    go(pool, *again, j, "after")
+                    go(pool, *again, j, "fail")
+                # What the stopped run brought is leaned on at each point of the taking back, before the taking back's next exchange.
+                for where in WHERE + SHAPES if again[0] is deep else ():
+                    for j in range(len(follows[2]) + 1):
+                        go(pool, leaned, case, whole, again[3], where, j, "after")
+                        if where in WHERE:
+                            go(pool, leaned, case, whole, again[3], where, j, "fail")
+                # And a link is made just before each call of the taking back, after its look and before its move among them.
+                for j in range(1, len(follows[2]) + 1) if again[0] is deep else ():
+                    go(pool, raced, case, whole, again[3], j)
+    for job in jobs_all:
+        if job.exception():
+            failures.append(f"FAILED: a check broke: {job.exception()!r}")
+    for line in sorted(set(failures))[:60]:
+        print(line)
+    print(f"{checked} checks after {stops} stops in {len(CASES)} commands, with {', '.join(f'{n} {k}' for k, n in kinds.items())}: {len(failures)} failed")
+    sys.exit(1 if failures or not checked or not stops or not all(kinds.values()) else 0)
+
+
+main()

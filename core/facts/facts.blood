@@ -11,6 +11,10 @@ pub struct Place {
     project: bool
 }
 
+/// One path by which an agent reaches a place. Agents whose folders lead to one place each have their own.
+@derive(Eq, Show, std.Json)
+pub struct Way { agent: u64, place: u64, path: str }
+
 @derive(Eq, Show, Copy, std.Json)
 pub enum Kind { Folder, Link, DeadLink }
 
@@ -55,18 +59,15 @@ pub struct Switch {
     named: str
 }
 
-/// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the
-/// description as given (empty when it gave the name alone), the skill's file when the list names it, and
-/// the number of characters the whole entry takes in the list.
+/// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the description as given (empty when it gave
+/// the name alone), the skill's file when the list names it, and the number of characters the whole entry takes in the list.
 @derive(Eq, Show, std.Json)
 pub struct Listed { agent: u64, name: str, given: str, path: str, size: u64 }
 
 /// The number of characters in `s`. Agents count their lists in characters, not bytes.
 pub fn chars(s: str) -> u64 {
     let n: u64 = 0
-    for i in 0..s.len() {
-        if s.byte(i) & 0xC0 != 0x80 { n += 1 }
-    }
+    for i in 0..s.len() { if s.byte(i) & 0xC0 != 0x80 { n += 1 } }
     n
 }
 
@@ -101,6 +102,7 @@ pub struct Facts {
     places: Vec<Place>
     /// For each agent, the places it reads, most important first.
     reads: Vec<Vec<u64>>
+    ways: Vec<Way>
     entries: Vec<Entry>
     skills: Vec<Skill>
     switches: Vec<Switch>
@@ -139,7 +141,7 @@ fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
 /// Whether `agents/openai.yaml` in `folder` sets `policy.allow_implicit_invocation` to false.
 fn sidecar_ask_only(folder: str, mut s: Scratch) -> bool needs { disk.Read } {
     let side = std.bytes.Bytes.new()
-    disk.Read.read_into(std.path.join(folder, "agents/openai.yaml"), mut side) catch { _ => return false }
+    disk.Read.read_into(std.path.join(folder, "agents/openai.yaml"), mut side) catch { std.sys.IoError { .. } => return false }
     yaml.Doc.parse_bytes_view_into(side, mut s.yaml, mut s.doc) catch { yaml.Error { .. } => return false }
     let .Some(root) = s.doc.root_id() else { return false }
     let .Some(policy) = s.doc.get_with(side, root, "policy") else { return false }
@@ -148,7 +150,7 @@ fn sidecar_ask_only(folder: str, mut s: Scratch) -> bool needs { disk.Read } {
 
 /// When the file at `path` last changed, in nanoseconds, or zero when it is not there.
 fn changed(path: str) -> i64 needs { disk.Read } {
-    try { disk.Read.stat(path)?.modified.ns } catch { _ => 0 }
+    try { disk.Read.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 }
 }
 
 /// A header that is not valid YAML, read line by line as most agents do: `key: the rest of the line`. A
@@ -169,7 +171,7 @@ fn read_skill(folder: str, mut s: Scratch, mut out: Facts) -> Option<Skill> need
     s.data.clear()
     disk.Read.read_into(file, mut s.data) catch {
         e => {
-            if !(e.kind is .NotFound) { out.unread.push(Unread { path: file, why: "${e.kind}" }) }
+            if !(e.kind is .NotFound || e.kind is .NotDir) { out.unread.push(Unread { path: file, why: "${e.kind}" }) }
             return .None
         }
     }
@@ -190,6 +192,14 @@ fn read_skill(folder: str, mut s: Scratch, mut out: Facts) -> Option<Skill> need
     .Some(skill)
 }
 
+/// The name in the header of the skill in `folder`, read as every look reads it: `None` without a skill file, "?" for one that cannot be read.
+pub fn name_in(folder: str) -> Option<str> needs { disk.Read } {
+    let out = Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], entries: [], skills: [], switches: [], switch_changed: [], budget: "", told: [], listed: [], unread: [] }
+    let s = Scratch { data: std.bytes.Bytes.new(), yaml: yaml.ParseScratch.new(), doc: yaml.Doc.new() }
+    let found = read_skill(folder, mut s, mut out)
+    if out.unread.is_empty() { .Some(found?.name) } else { .Some("?") }
+}
+
 /// The index of the skill in real folder `folder`, reading it the first time it is seen.
 fn skill_at(folder: str, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts) -> Option<u64>
     needs { disk.Read } {
@@ -206,13 +216,13 @@ pub const DEEPEST: u64 = 6
 /// A folder no agent looks into for skills: a hidden one, or `node_modules`.
 pub fn skipped(name: str) -> bool { name.starts_with(".") || name == "node_modules" }
 
-/// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders
-/// deep at most. What a link leads to is looked into as a folder is.
-fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts)
+/// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders deep at most. What a link leads to is looked into as
+/// a folder is. `dir` is the path as an agent walks it, through whatever links, and `real` the folder behind it: an item keeps the path it was reached by.
+fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, mut seen: Map<str, u64>, mut s: Scratch, mut out: Facts)
     needs { disk.Read } {
-    let names = disk.Read.list(dir) catch {
+    let names = disk.Read.list(real) catch {
         e => {
-            if !(e.kind is .NotFound) { out.unread.push(Unread { path: dir.clone(), why: "${e.kind}" }) }
+            if !(e.kind is .NotFound || e.kind is .NotDir) { out.unread.push(Unread { path: dir.clone(), why: "${e.kind}" }) }
             return
         }
     }
@@ -222,31 +232,27 @@ fn read_dir(place: u64, dir: str, nested: agents.Nested, depth: u64, mut seen: M
         let path = std.path.join(dir, e.name)
         match e.kind {
             .Dir => {
-                let skill = skill_at(path, mut seen, mut s, mut out)
+                let skill = skill_at(std.path.join(real, e.name), mut seen, mut s, mut out)
                 if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path: path.clone(), kind: .Folder, skill, nested }) }
                 let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
-                if depth + 1 < DEEPEST { read_dir(place, path, below, depth + 1, mut seen, mut s, mut out) }
+                if depth + 1 < DEEPEST { read_dir(place, path, std.path.join(real, e.name), below, depth + 1, mut seen, mut s, mut out) }
             }
             .Symlink => {
                 // A link is dead when it cannot be followed, or when nothing is where it leads.
-                let real = disk.Read.resolve(path) ?? ""
-                let .Some(to) = (try { .Some(disk.Read.stat(real)?.kind) } catch { _ => .None }) else {
+                let real = disk.Read.resolve(std.path.join(real, e.name)) ?? ""
+                let .Some(to) = (try { .Some(disk.Read.stat(real)?.kind) } catch { std.sys.IoError { .. } => .None }) else {
                     if top { out.entries.push(Entry { place, name: e.name.clone(), path, kind: .DeadLink, skill: .None, nested }) }
                     continue
                 }
                 let skill = skill_at(real, mut seen, mut s, mut out)
-                if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path, kind: .Link, skill, nested }) }
+                if top || skill is .Some(_) { out.entries.push(Entry { place, name: e.name.clone(), path: path.clone(), kind: .Link, skill, nested }) }
                 let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
-                if depth + 1 < DEEPEST && to is .Dir { read_dir(place, real, below, depth + 1, mut seen, mut s, mut out) }
+                if depth + 1 < DEEPEST && to is .Dir { read_dir(place, path, real, below, depth + 1, mut seen, mut s, mut out) }
             }
             .File => {},
             .Other => {},
         }
     }
-}
-
-fn text_of(data: std.bytes.Bytes) -> str {
-    std.text.from_utf8_slice(data) ?? ""
 }
 
 pub fn folder_name(path: str) -> str {
@@ -262,7 +268,7 @@ fn read_file_text(file: str, mut s: Scratch, mut out: Facts) -> Option<str> need
             return .None
         }
     }
-    .Some(text_of(s.data.clone()))
+    .Some(std.text.from_utf8_slice(s.data) ?? "")
 }
 
 fn read_codex_switches(agent: u64, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
@@ -287,7 +293,7 @@ fn read_json(file: str, mut s: Scratch, mut out: Facts) -> Option<std.json.Value
         }
     }
     let settings = std.json.decode_value_bytes(s.data, 64) catch {
-        _ => {
+        std.json.Bad { .. } => {
             out.unread.push(Unread { path: file.clone(), why: "not JSON" })
             return .None
         }
@@ -416,7 +422,7 @@ pub fn codex_items(agent: u64, list: str) -> Vec<Listed> {
         if entry.is_empty() && !line.starts_with("- ") { continue }
         entry = if entry.is_empty() { line.clone() } else { "${entry}\n${line}" }
         if !entry.ends_with("SKILL.md)") { continue }
-        let file = try { entry.rfind(" (file: ")? } catch { _ => entry.len() }
+        let file = try { entry.rfind(" (file: ")? } catch { std.NotFound {} => entry.len() }
         if file == entry.len() || file < 2 {
             entry = ""
             continue
@@ -471,7 +477,7 @@ fn records(d: [u8], marker: str, most: u64) -> Vec<std.json.Value> {
         if found == d.len() { break }
         let (start, end) = disk.line_around(d, found)
         at = end
-        let rec = std.json.decode_value_bytes(d[start..end], 64) catch { _ => continue }
+        let rec = std.json.decode_value_bytes(d[start..end], 64) catch { std.json.Bad { .. } => continue }
         out.push(rec)
     }
     out
@@ -488,8 +494,7 @@ pub fn claude_slug(folder: str) -> str {
     out.to_str() ?? ""
 }
 
-/// Claude Code writes a `skill_listing` record at the start of a session, and a shorter one when skills
-/// are added later. The newest log of this folder gives the list.
+/// Claude Code writes a `skill_listing` record at the start of a session, and a shorter one when skills are added later. The newest log of this folder gives the list.
 fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { disk.Read } {
     let dir = std.path.join(home, ".claude/projects/${claude_slug(folder)}")
     let logs: Vec<str> = []
@@ -512,9 +517,9 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { 
         }
         if pick == logs.len() || (told is .Some(_) && times[pick] < best) { break }
         times[pick] = -1
-        let map = disk.Read.map(logs[pick]) catch { _ => continue }
+        let map = disk.Read.map(logs[pick]) catch { std.sys.IoError { .. } => continue }
         let recs = records(map.view_of(), "\"type\":\"skill_listing\"", std.u64.MAX)
-        std.ReadMap.close(move map) catch { _ => {} }
+        std.ReadMap.close(move map) ?? {}
         let mine: Vec<Listed> = []
         let start: Option<Told> = .None
         for rec in recs {
@@ -531,7 +536,7 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: Facts) needs { 
             mine.append_move(claude_items(agent, text(a, "content"), names))
         }
         let .Some(t) = start else { continue }
-        let at = try { std.time.parse_rfc3339(t.at)?.ns } catch { _ => 0 }
+        let at = try { std.time.parse_rfc3339(t.at)?.ns } catch { std.Malformed { .. } => 0 }
         if told is .None || at > best {
             best = at
             told = .Some(t)
@@ -582,9 +587,9 @@ fn read_codex_list(agent: u64, home: str, folder: str, mut out: Facts) needs { d
     logs.sort_by { a, b => std.text.cmp(std.path.file_name(b) ?? "", std.path.file_name(a) ?? "") }
     let here = "\"cwd\":\"${folder}\""
     for i in 0..std.num.min(logs.len(), 400) {
-        let map = disk.Read.map(logs[i]) catch { _ => continue }
+        let map = disk.Read.map(logs[i]) catch { std.sys.IoError { .. } => continue }
         let found = codex_list_in(agent, map.view_of(), here, logs[i], mut out)
-        std.ReadMap.close(move map) catch { _ => {} }
+        std.ReadMap.close(move map) ?? {}
         if found { return }
     }
 }
@@ -600,9 +605,9 @@ fn read_pi_list(agent: u64, home: str, folder: str, mut out: Facts) needs { disk
     }
     if newest.is_empty() { return }
     let log = std.path.join(dir, newest)
-    let map = disk.Read.map(log) catch { _ => return }
+    let map = disk.Read.map(log) catch { std.sys.IoError { .. } => return }
     let recs = records(map.view_of(), "<available_skills>", 1)
-    std.ReadMap.close(move map) catch { _ => {} }
+    std.ReadMap.close(move map) ?? {}
     for rec in recs {
         let .Some(message) = rec.get_view("message") else { continue }
         let .Some(sections) = message.get_view("sections") else { continue }
@@ -617,10 +622,10 @@ fn read_opencode_list(agent: u64, home: str, folder: str, mut out: Facts) needs 
     if changed(db) == 0 { return }
     let key = r#"'$."core/skill-guidance"'"#
     let sql = "select s.time_created as at, s.version as version, b.value as list from session_v2 s join instruction_state i on i.session_id = s.id join instruction_blob b on b.hash = json_extract(i.current_values, ${key}) where s.directory = '${std.text.replace(folder, "'", "''")}' order by s.time_created desc limit 1"
-    let answer = disk.Database.query(db, sql) catch { _ => return }
-    let rows = std.json.decode_value_bytes(answer, 8) catch { _ => return }
-    let row = rows.at(0) catch { _ => return }
-    let list = std.json.decode_value_bytes(text(row, "list"), 8) catch { _ => return }
+    let answer = disk.Database.query(db, sql) catch { std.sys.IoError { .. } => return }
+    let rows = std.json.decode_value_bytes(answer, 8) catch { std.json.Bad { .. } => return }
+    let row = rows.at(0) catch { std.NotFound {} => return }
+    let list = std.json.decode_value_bytes(text(row, "list"), 8) catch { std.json.Bad { .. } => return }
     let at = match row.get_view("at") {
         .Some(ms) => ms.as_i64() ?? 0,
         .None => 0,
@@ -638,7 +643,7 @@ fn real_folder(path: str) -> Option<str> needs { disk.Read } {
     try {
         let real = disk.Read.resolve(path)?
         if disk.Read.stat(real)?.kind is .Dir { .Some(real) } else { .None }
-    } catch { _ => .None }
+    } catch { std.sys.IoError { .. } => .None }
 }
 
 /// The index of the place at `path`, reading it the first time it is seen. Two paths with one real path
@@ -649,7 +654,7 @@ fn place_at(path: str, project: bool, mut seen: Map<str, u64>, mut s: Scratch, m
     let at = out.places.find_index { p => p.real == real } ?? out.places.len()
     if at == out.places.len() {
         out.places.push(Place { path: path.clone(), real: real.clone(), project })
-        read_dir(at, real, .No, 0, mut seen, mut s, mut out)
+        read_dir(at, path, real, .No, 0, mut seen, mut s, mut out)
     }
     .Some(at)
 }
@@ -666,7 +671,7 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> Facts needs { dis
     }
     let repo = above.find_index { dir => changed(std.path.join(dir, ".git")) != 0 } ?? above.len()
     let out = Facts {
-        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], entries: [], skills: [], switches: [],
+        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], switches: [],
         switch_changed: [], budget: "", told: [], listed: [], unread: [],
     }
     let s = Scratch { data: std.bytes.Bytes.new(), yaml: yaml.ParseScratch.new(), doc: yaml.Doc.new() }
@@ -678,7 +683,9 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> Facts needs { dis
     for a in 0..who.len() {
         let global: Vec<u64> = []
         for rel in who[a].reads {
-            if place_at(std.path.join(home, rel), false, mut seen, mut s, mut out) is .Some(at) && !global.contains(at) { global.push(at) }
+            let .Some(at) = place_at(std.path.join(home, rel), false, mut seen, mut s, mut out) else { continue }
+            out.ways.push(Way { agent: a, place: at, path: std.path.join(home, rel) })
+            if !global.contains(at) { global.push(at) }
         }
         let mine: Vec<u64> = []
         if !who[a].project_first { mine.append_cloned(global) }
@@ -688,7 +695,9 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> Facts needs { dis
             if folder == home { break }
             for rel in who[a].project_reads {
                 if level > 0 && !who[a].walks_up.contains(rel) { continue }
-                if place_at(std.path.join(above[level], rel), true, mut seen, mut s, mut out) is .Some(at) && !mine.contains(at) && !global.contains(at) { mine.push(at) }
+                let .Some(at) = place_at(std.path.join(above[level], rel), true, mut seen, mut s, mut out) else { continue }
+                out.ways.push(Way { agent: a, place: at, path: std.path.join(above[level], rel) })
+                if !mine.contains(at) && !global.contains(at) { mine.push(at) }
             }
         }
         if who[a].project_first { mine.append_cloned(global) }

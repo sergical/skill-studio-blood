@@ -14,8 +14,7 @@ pub enum Rule {
     Broken { why: str }
 }
 
-/// How the agent stands to the skill under `rule`, or `None` when it does not load the skill, so that no
-/// setting of this program can change how it stands.
+/// How the agent stands to the skill under `rule`, or `None` when it does not load the skill, so that no setting of this program can change how it stands.
 pub fn state(rule: Rule) -> Option<agents.Want> {
     match rule {
         .Offered => .Some(.Auto),
@@ -57,9 +56,8 @@ pub enum Why {
     RuleOutOfDate
 }
 
-/// What one agent makes of one skill, under the name that agent calls it. `rule` and `given` are kept
-/// apart: `rule` is `None` where no rule covers the skill (a plugin's, a built-in one), and `given` is
-/// `None` where the agent wrote no list for this folder.
+/// What one agent makes of one skill, under the name that agent calls it. `rule` and `given` are kept apart: `rule` is `None` where no rule
+/// covers the skill (a plugin's, a built-in one), and `given` is `None` where the agent wrote no list for this folder.
 @derive(Eq, Show, std.Json)
 pub struct Row {
     agent: u64
@@ -87,12 +85,6 @@ pub struct Budget { agent: u64, listed: u64, needed: u64, at_least: bool, settin
 @derive(Eq, Show, std.Json)
 pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, budgets: Vec<Budget> }
 
-fn broken(s: facts.Skill, a: agents.Agent) -> Option<str> {
-    if a.needs_valid_header && s.header is .NotYaml { return .Some("its header is not valid YAML") }
-    if a.needs_description && s.description.is_empty() { return .Some("its header has no description") }
-    .None
-}
-
 fn off_by(a: agents.Agent) -> str {
     if a.id is .Codex { return "[[skills.config]] in ${a.switch_file}" }
     if a.id is .OpenCode { return "permission.skill in ${a.switch_file}" }
@@ -102,7 +94,8 @@ fn off_by(a: agents.Agent) -> str {
 }
 
 fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, first: Map<str, str>) -> Rule {
-    if broken(s, a) is .Some(why) { return .Broken { why } }
+    if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
+    if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     // The last setting that fits the skill counts. `*` fits every skill.
     let last = ""
@@ -213,7 +206,7 @@ fn claude_setting(budget: str, listed: u64, needed: u64) -> str {
 /// Puts the agent's own list beside the rows from `start` on: what each skill was given, a row for each
 /// skill only the list knows, what fills the list, and where rule and list disagree.
 fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: u64, mut out: View) {
-    let at = try { std.time.parse_rfc3339(told.at)?.ns } catch { _ => 0 }
+    let at = try { std.time.parse_rfc3339(told.at)?.ns } catch { std.Malformed { .. } => 0 }
     let listed: u64 = 0
     for l in f.listed {
         if l.agent != agent { continue }
@@ -252,9 +245,7 @@ fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: 
             if description > kept { budget.needed += description - kept } else { budget.at_least = true }
             full_list = true
         }
-        if given is .NameOnly {
-            if description > 0 { budget.needed += 2 + description } else { budget.at_least = true }
-        }
+        if given is .NameOnly { if description > 0 { budget.needed += 2 + description } else { budget.at_least = true } }
         if out.rows[r].rule.clone() is .Some(rule) {
             let changed = f.switch_changed[agent] > at || (skill is .Some(s) && f.skills[s].changed > at)
             let why = differs_of(rule, given, changed)
@@ -266,9 +257,7 @@ fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: 
     // A list with no description at all was not cut: the agent gives names only.
     let described = out.rows.slice(start, out.rows.len()).any { r => r.given is .Some(.Described) || r.given is .Some(.Shortened { .. }) }
     if !described {
-        for r in start..out.rows.len() {
-            if out.rows[r].differs is .Some(.ListFull) { out.rows[r].differs = .None }
-        }
+        for r in start..out.rows.len() { if out.rows[r].differs is .Some(.ListFull) { out.rows[r].differs = .None } }
     }
     if !full_list || !described { return }
     if a.id is .Claude && listed > 0 { budget.setting = claude_setting(f.budget, listed, budget.needed) }

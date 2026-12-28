@@ -8,8 +8,10 @@ bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/ski
 home="$(cd "$(mktemp -d)" && pwd -P)"
 [ -n "${KEEP:-}" ] || trap 'chmod -R u+rwx "$home"; rm -rf "$home"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
 # Every command runs from a folder of the throwaway home, so the folder it is started in is never a real one.
-run() { ( cd "$home" && HOME="$home" "$bin" "$@" ); }
-run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" ); }
+# A setting an agent keeps by name is written only with --global. Every command here that writes gets it; the case "byname" leaves it out.
+g() { case "${1:-}" in set|apply|undo|redo) echo --global;; esac; }
+run() { ( cd "$home" && HOME="$home" "$bin" "$@" $(g "$@") ); }
+run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" $(g "$@") ); }
 fail() { echo "FAILED: $1"; exit 1; }
 
 # pdf lives in the shared folder, Claude Code reaches it through a link, and pi has its own different copy.
@@ -371,7 +373,7 @@ echo "ok: each agent's off setting, set auto taking them out, a setting through 
 # What a review found. Each case has a small home of its own inside the throwaway home.
 h=""
 new_home() { h="$home/case-$1"; mkdir -p "$h"; }
-r() { ( cd "$h" && HOME="$h" "$bin" "$@" ); }
+r() { ( cd "$h" && HOME="$h" "$bin" "$@" $(g "$@") ); }
 skill() { mkdir -p "$h/$1"; printf -- '---\nname: %s\ndescription: About %s.\n---\n' "$2" "$2" > "$h/$1/SKILL.md"; }
 
 # Two lines in the wants file that ask different things of one skill, under its folder's name and its
@@ -585,8 +587,8 @@ grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "the
 
 # away refuses a copy when an agent would be left without the skill, or without a skill inside it.
 new_home lastcopy; skill .pi/agent/skills/pdf pdf; skill .cursor/skills/team/pdf pdf; skill .codex/skills/outer outer; skill .codex/skills/outer/child child; skill .agents/skills/outer outer
-r away .pi/agent/skills/pdf | grep -q 'no copy is left for pi:pdf' || fail "away must refuse the only copy an agent can load"
-r away .codex/skills/outer | grep -q 'no copy is left for Codex:child' || fail "away must refuse a copy with a skill inside that has no other copy"
+r away .pi/agent/skills/pdf | grep -q 'pi would stand otherwise to pdf' || fail "away must refuse the only copy an agent can load"
+r away .codex/skills/outer | grep -q 'Codex would stand otherwise to child' || fail "away must refuse a copy with a skill inside that has no other copy"
 [ -d "$h/.pi/agent/skills/pdf" ] && [ -d "$h/.codex/skills/outer/child" ] || fail "a refused away must move nothing"
 r show pdf | grep -q '^pi: on its own' || fail "after a refused away, pi should still have pdf"
 
@@ -738,7 +740,7 @@ r redo >/dev/null && fail "redo into a list where an object stood must be refuse
 new_home lastredo; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
 r away .codex/skills/pdf >/dev/null || fail "away of a second copy should work"
 r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
-r redo | grep -q 'no copy is left for Codex:pdf' || fail "redo of away must refuse to take the last copy"
+r redo | grep -q 'Codex would stand otherwise to pdf' || fail "redo of away must refuse to take the last copy"
 [ -d "$h/.codex/skills/pdf" ] || fail "a refused redo must leave the last copy"
 r history | grep -q 'away .*(taken back, redo makes it again)' || fail "a refused redo stays there to redo"
 new_home redoskill; skill .agents/skills/pdf pdf
@@ -761,27 +763,33 @@ new_home stuck; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; id="$(ls "$(changes)")"; unfinish "$id" .making
 printf '[skills]\npdf = "off"\n' > "$h/.agents/wants.toml"; chmod 444 "$h/.agents/skills/pdf/SKILL.md"
 r undo > "$h/out.txt" || true
-grep -q 'could not be put back' "$h/out.txt" && grep -q 'skills/pdf/SKILL.md' "$h/out.txt" || fail "what could not be put back should be named"
+grep -q 'could not be fully reversed' "$h/out.txt" && grep -q 'skills/pdf/SKILL.md' "$h/out.txt" || fail "what could not be put back should be named"
 grep -q 'something else changed them' "$h/out.txt" && grep -q 'wants.toml' "$h/out.txt" || fail "what someone else changed should be named"
 [ -d "$(changes)/$id.making" ] || fail "a change that could not be put back stays unfinished"
 chmod 644 "$h/.agents/skills/pdf/SKILL.md"; r undo >/dev/null || true
 [ -d "$(changes)/$id.making" ] && ! grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "the next command takes back what it can, and the change stays open while a file is left"
 r set pdf ask | grep -q 'an earlier change did not finish' || fail "a change that is still open holds its files"
-printf '[skills]\n' > "$h/.agents/wants.toml"; r undo >/dev/null || true
-[ -d "$(changes)/$id.dropped" ] || fail "once the file is set right, the next command ends the change"
+printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"; r undo >/dev/null || true
+[ -d "$(changes)/$id.making" ] && grep -q 'pdf = "ask"' "$h/.agents/wants.toml" || fail "a file the person wrote again is theirs, even with the same words: it stays, and the change stays open"
+mv "$(changes)/$id.making" "$h/aside"; r set pdf ask >/dev/null || fail "moving the open change's folder out lets go of its files"
 
 # What an earlier build left: its records are named, not read, and the folder is closed. An unfinished one
 # stops every change until its folder is moved out, because the files it holds are not known.
 new_home oldbuild; skill .agents/skills/pdf pdf; c="$(changes)"
-mkdir -p "$c/20261201T000000-001" "$c/20261201T000000-002.open"
+mkdir -p "$c/20261201T000000-001" "$c/20261201T000000-002.open" "$c/20261201T000000-003.making"
 printf '{"asked":"set pdf ask","edits":[{"Lines":{"file":"%s","was":[],"now":[]}}]}' "$h/.agents/skills/pdf/SKILL.md" > "$c/20261201T000000-001/change.json"
 cp "$c/20261201T000000-001/change.json" "$c/20261201T000000-002.open/change.json"
+# The build before this one, as it wrote them: form 5, a spot with `inside`, and a turn that lists edits.
+f="$h/.agents/skills/pdf/SKILL.md"; cp "$f" "$h/was.md"; cp "$f" "$c/20261201T000000-003.making/0.0"
+printf '{"form":5,"asked":"set pdf ask","from":"%s","edits":[{"Keys":{"at":{"asked":"%s","real":"%s","inside":"%s"},"sets":[{"place":{"Header":{"key":"disable-model-invocation"}},"was":null,"now":"true"}]}}],"hopes":[]}' "$h" "$f" "$f" "$h/.agents/skills/pdf" > "$c/20261201T000000-003.making/change.json"
+printf '{"n":0,"turn":"Make","edits":[0]}' > "$c/20261201T000000-003.making/turn.0"
 chmod 755 "$c" "$c"/2*; chmod 644 "$c"/2*/change.json
 r history | grep -q '^20261201T000000-001  written by an earlier build' || fail "history should say which records it cannot read"
 r set pdf ask > "$h/out.txt" && fail "an unfinished change whose paths are not known must stop a new change"
 grep -q 'Unfinished changes this program cannot read' "$h/out.txt" && grep -q '002.open' "$h/out.txt" && grep -q 'Move its folder out of' "$h/out.txt" || fail "an unfinished change of an earlier build should be named, with the way out"
 [ "$(stat -f %Lp "$c")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001/change.json")" = 600 ] || fail "history an earlier build left open must be closed"
-mv "$c/20261201T000000-002.open" "$h/aside"
+grep -q '003.making' "$h/out.txt" && cmp -s "$f" "$h/was.md" || fail "an unfinished change of the build before this one is named and its file left as it is"
+mv "$c/20261201T000000-002.open" "$h/aside"; mv "$c/20261201T000000-003.making" "$h/aside5"
 r undo > "$h/out.txt" && fail "undo of a change this build cannot read must be refused"
 grep -q 'change 20261201T000000-001 cannot be used: written by an earlier build' "$h/out.txt" && ! grep -q 'Invalid' "$h/out.txt" || fail "undo should say why in words"
 r set pdf ask | grep -q 'now only when asked' || fail "with that folder moved out, a new change should work"
@@ -813,7 +821,7 @@ grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "an empty log from an ear
 echo "ok: what the third review found stays fixed: quoted tables and keys, text inside strings, rows with other contents, a repo's border for every file, redo and undo checked like the command, unfinished changes reported, an earlier build's history, wishes that cannot be met, previews, and names two agents share"
 
 # What the fourth review found. Python's tomllib and json and Ruby's YAML say what each written file holds.
-rin() { ( cd "$h/$1" && shift && HOME="$h" "$bin" "$@" ); }
+rin() { ( cd "$h/$1" && shift && HOME="$h" "$bin" "$@" $(g "$@") ); }
 json() { python3 -c 'import json,sys
 def once(pairs):
     assert len({k for k, _ in pairs}) == len(pairs), "a key is there twice"
@@ -866,7 +874,7 @@ new_home repohides; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; s
 r away .codex/skills/pdf >/dev/null || fail "away of a second copy should work"
 r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
 rin work redo > "$h/out.txt" && fail "redo from a repo must not take the last global copy"
-grep -q 'no copy is left for Codex:pdf' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "the last global copy must stay, and the answer say why"
+grep -q 'Codex would stand otherwise to pdf' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "the last global copy must stay, and the answer say why"
 new_home anywhere; skill work/.agents/skills/pdf pdf; mkdir -p "$h/work/.git"
 rin work set pdf ask >/dev/null || fail "set ask in a repo should work"
 r undo | grep -q 'Codex: on its own' || fail "undo from the home folder should say how the repo's skill stands"
@@ -898,7 +906,7 @@ r apply >/dev/null; id="$(ls "$(changes)")"; unfinish "$id" .making
 chmod 400 "$h/.agents/skills/pdf/SKILL.md"; chmod 000 "$h/.agents/wants.toml"
 r apply > "$h/out.txt" && fail "apply over a wants file it may not read must fail"
 chmod 644 "$h/.agents/skills/pdf/SKILL.md" "$h/.agents/wants.toml"
-grep -q 'could not be put back' "$h/out.txt" && grep -q 'skills/pdf/SKILL.md' "$h/out.txt" || fail "what an unfinished change left must be said though the command failed"
+grep -q 'could not be fully reversed' "$h/out.txt" && grep -q 'skills/pdf/SKILL.md' "$h/out.txt" || fail "what an unfinished change left must be said though the command failed"
 
 # History is closed to others at every start, also by a command that only reads, and a record cut short
 # is called damaged, not old.
@@ -939,22 +947,27 @@ r undo >/dev/null && fail "undo of a repo's away through a link to the global fo
 rm "$h/work/.codex/skills"; mkdir "$h/work/.codex/skills"
 r undo >/dev/null && [ -f "$h/work/.codex/skills/pdf/SKILL.md" ] || fail "undo should put the copy back once the folder is the repo's own again"
 
-# An undo that a stopped run left unfinished is finished, not sent back: the last copy stays.
+# An undo that a stopped run left unfinished is not sent back over a skill moved since: the last copy stays,
+# and the undo stays open.
 new_home lastundo; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
 r away .codex/skills/pdf >/dev/null; r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
 id="$(ls "$(c)")"; unfinish "$id" .undoing
 r set missing ask >/dev/null 2>&1 || true
 [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "settling an unfinished undo must not take the last copy"
-[ -d "$(c)/$id" ] || fail "an unfinished undo is finished"
+[ -d "$(c)/${id%.undone}.undoing" ] || fail "an unfinished undo stays open while the disk is not as it was before it"
 
 # A redo that stopped before its first edit made nothing: a wish written by hand since is not taken away.
 new_home crashredo; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; r undo >/dev/null; id="$(ls "$(c)")"
-sed 's/Make/Redo/; s/"n":0/"n":2/' "$(c)/$id/turn.0.kept" > "$(c)/$id/turn.2"; grep -q 'Redo' "$(c)/$id/turn.2" && grep -q '"n":2' "$(c)/$id/turn.2" || fail "a turn's record names the turn and its number"
+python3 -c 'import sys, re, hashlib
+flips, seen = re.search(r"\"flips\":(.*),\"seen\":(\[.*?\])", open(sys.argv[1]).read(), re.S).groups(); said = ("2 Turn.Redo %s %s []" % (seen, flips)).encode()
+open(sys.argv[2], "w").write("{\"n\":2,\"turn\":\"Redo\",\"flips\":%s,\"seen\":%s,\"sum\":{\"File\":{\"hash\":\"%s\"}},\"back\":[]}" % (flips, seen, hashlib.sha1(b"blob %d\0" % len(said) + said).hexdigest()))' "$(c)/$id/turn.0.kept" "$(c)/$id/turn.2"
 mv "$(c)/$id" "$(c)/${id%.undone}.redoing"; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
 r set missing ask >/dev/null 2>&1 || true
 toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "settling a redo that made nothing must leave a wish written by hand"
-[ -d "$(c)/$id" ] || fail "a redo that made nothing is still there to redo"
+[ -d "$(c)/${id%.undone}.redoing" ] || fail "a stopped redo stays open while the spot is not as its record says"
+rm "$h/.agents/wants.toml"; r set missing ask >/dev/null 2>&1 || true
+[ -d "$(c)/$id" ] || fail "a redo that made nothing is there to redo again once the spot is as it was"
 # And undo takes back what the redo made, not the wish the person wrote before it.
 new_home handundo; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; r undo >/dev/null; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
@@ -993,7 +1006,7 @@ printf '' > "$h/.agents/wants.toml"
 # open, and its files are not built on.
 new_home noturn; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; mv "$(c)/$id.making/turn.0" "$h/turn.was"
-for record in '' '[100]' '{"n":0,"turn":"Make","edits":[100]}'; do
+for record in '' '[100]' '{"n":0,"turn":"Make","flips":[{"edit":100}]}'; do
   [ -z "$record" ] || printf '%s' "$record" > "$(c)/$id.making/turn.0"
   code=0; r set pdf auto > "$h/out.txt" 2>&1 || code=$?
   [ "$code" = 1 ] || fail "a command after a change without a usable turn record must answer 1, not $code"
@@ -1081,7 +1094,8 @@ r undo >/dev/null; [ ! -e "$h/.codex/config.toml" ] || fail "undo takes the file
 r redo >/dev/null || fail "redo should work"
 [ "$(stat -f %Lp "$h/.codex/config.toml")$(stat -f %Lp "$h/.agents/wants.toml")" = 600600 ] || fail "redo must bring the files back with the bits they had"
 # A file somebody else made in between is not this turn's to take away.
-r undo >/dev/null; printf 'model = "x"\n' > "$h/.codex/config.toml"; r redo >/dev/null || fail "redo into a file made since should work"
+r undo >/dev/null; [ ! -e "$h/.codex" ] || fail "undo takes the folder away that the change made for its file"
+mkdir "$h/.codex"; printf 'model = "x"\n' > "$h/.codex/config.toml"; r redo >/dev/null || fail "redo into a file made since should work"
 printf '[[skills.config]]\npath = "%s"\nenabled = false\n' "$h/.agents/skills/pdf/SKILL.md" > "$h/.codex/config.toml"; r undo >/dev/null || fail "undo should work"
 [ -e "$h/.codex/config.toml" ] || fail "undo must not take away a file that was there before the redo"
 
@@ -1092,11 +1106,824 @@ r set pdf off --agent claude > "$h/out.txt" && fail "set over a wish with a fiel
 grep -q 'has a line this program cannot read' "$h/out.txt" && cmp -s "$h/.agents/wants.toml" "$h/was.toml" || fail "the answer must name the line, and the wants file stay byte for byte"
 echo "ok: what the sixth review found stays fixed: another skill in the folder, links that were there from the start, a settings link that moved, records gone or damaged, a change left half taken back, files kept private and in place, and a wish with a bad field"
 
+# What the seventh review found.
+asks() { grep -q 'disable-model-invocation' "$1"; }
+# What a change's folder saved beside its records.
+saved() { find "$1" -mindepth 1 -type f ! -name change.json ! -name 'turn.*' ! -name 'at.*'; }
+# The link an agent reaches the skill by leads to another folder now: undo writes neither skill. So does a
+# link to the whole folder the agent reads.
+new_home linkmoved; skill src/v1/pdf pdf; skill src/v2/pdf pdf; mkdir -p "$h/.claude/skills"; ln -s "$h/src/v1/pdf" "$h/.claude/skills/pdf"
+r set pdf ask >/dev/null || fail "set ask through a link to the skill's folder should work"
+rm "$h/.claude/skills/pdf"; ln -s "$h/src/v2/pdf" "$h/.claude/skills/pdf"
+r undo > "$h/out.txt" && fail "undo after the skill's link moved must be refused"
+grep -q '.claude/skills/pdf' "$h/out.txt" && asks "$h/src/v1/pdf/SKILL.md" && ! asks "$h/src/v2/pdf/SKILL.md" || fail "the refused undo must name the link and write neither skill"
+new_home placemoved; skill dot1/skills/pdf pdf; skill dot2/skills/pdf pdf; mkdir -p "$h/.claude"; ln -s "$h/dot1/skills" "$h/.claude/skills"
+r set pdf ask >/dev/null; rm "$h/.claude/skills"; ln -s "$h/dot2/skills" "$h/.claude/skills"
+r undo >/dev/null && fail "undo after the link to the agent's folder moved must be refused"
+asks "$h/dot1/skills/pdf/SKILL.md" && ! asks "$h/dot2/skills/pdf/SKILL.md" || fail "that undo must write neither skill"
+# Two agents read one folder through their own links. One link moves: undo writes neither skill.
+new_home shared; skill src/v1/pdf pdf; skill src/v2/pdf pdf; mkdir -p "$h/.claude" "$h/.codex"; ln -s "$h/src/v1" "$h/.claude/skills"; ln -s "$h/src/v1" "$h/.codex/skills"
+r set pdf ask >/dev/null || fail "set ask for a skill two agents reach by their own links should work"
+rm "$h/.codex/skills"; ln -s "$h/src/v2" "$h/.codex/skills"
+r undo >/dev/null && fail "undo after one of two agents' links moved must be refused"
+asks "$h/src/v1/pdf/SKILL.md" && ! asks "$h/src/v2/pdf/SKILL.md" || fail "that undo must write neither skill"
+# A link to the skill that is gone, not moved, is in nobody's way: undo works, also after a stopped set.
+for gone in link folder repo stopped; do
+  new_home "gone$gone"; skill .agents/skills/pdf pdf; mkdir -p "$h/.claude/skills" "$h/work/.git" "$h/work/.agents"
+  ln -s "$h/.agents/skills/pdf" "$h/.claude/skills/pdf"; ln -s "$h/.agents/skills" "$h/work/.agents/skills"
+  rin work set pdf ask >/dev/null || fail "set ask through links should work"
+  case "$gone" in link) rm "$h/.claude/skills/pdf";; folder) rm -rf "$h/.claude";; repo) rm -rf "$h/work";; stopped) unfinish "$(ls "$(c)")" .making; rm "$h/.claude/skills/pdf";; esac
+  if [ "$gone" = stopped ]; then r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(taken back)' || fail "a stopped set is taken back after a link to the skill was removed"
+  else r undo >/dev/null || fail "undo should work after a link to the skill was removed ($gone)"; fi
+  asks "$h/.agents/skills/pdf/SKILL.md" && fail "the setting should be taken back after a link was removed ($gone)"
+done
+# So is a link left dead because a link further along its chain was removed, and a path whose folder a
+# plain file replaced. A link in the chain that moved to another skill still stops undo.
+for chain in dead stopped file midfile midstopped moved; do
+  new_home "chain$chain"; skill .agents/skills/pdf pdf; skill v2/pdf pdf; mkdir -p "$h/.codex/skills" "$h/.claude/skills"
+  ln -s "$h/.agents/skills/pdf" "$h/.codex/skills/pdf"; ln -s "$h/.codex/skills/pdf" "$h/.claude/skills/pdf"
+  r set pdf ask >/dev/null || fail "set ask through a chain of links should work"
+  case "$chain" in dead) rm "$h/.codex/skills/pdf";; stopped) unfinish "$(ls "$(c)")" .making; rm "$h/.codex/skills/pdf";; file) rm -rf "$h/.claude/skills"; printf 'x\n' > "$h/.claude/skills";; midfile) rm -rf "$h/.codex/skills"; printf 'x\n' > "$h/.codex/skills";; midstopped) unfinish "$(ls "$(c)")" .making; rm -rf "$h/.codex/skills"; printf 'x\n' > "$h/.codex/skills";; moved) rm "$h/.codex/skills/pdf"; ln -s "$h/v2/pdf" "$h/.codex/skills/pdf";; esac
+  if [ "$chain" = stopped ] || [ "$chain" = midstopped ]; then r set missing ask >/dev/null 2>&1 || true; else r undo >/dev/null 2>&1 || true; fi
+  if [ "$chain" = moved ]; then asks "$h/.agents/skills/pdf/SKILL.md" && ! asks "$h/v2/pdf/SKILL.md" || fail "undo after a link in the chain moved to another skill must write neither"
+  else asks "$h/.agents/skills/pdf/SKILL.md" && fail "the setting should be taken back when a path to the skill has nothing at its end ($chain)"; fi
+done
+# An off setting named the skill by a path of its own, absolute or relative. Once that path leads to another
+# skill, or to nothing, where another skill may be put later, taking the setting out is not undone: a finished
+# undo is refused, and a stopped set and a stopped undo stay open. The other skill stays on.
+for agent in codex pi; do for spelled in whole relative; do for to in notes nothing; do for how in undo stoppedset stoppedundo; do
+  new_home "named$agent$spelled$to$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
+  if [ "$spelled" = whole ]; then path="$h/alias/pdf"; else path="alias/pdf"; fi
+  if [ "$agent" = codex ]; then file="$h/.codex/config.toml"; printf '[[skills.config]]\npath = "%s/SKILL.md"\nenabled = false\n' "$path" > "$file"; else file="$h/.pi/agent/settings.json"; printf '{"skills": ["-%s"]}' "$path" > "$file"; fi
+  r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
+  grep -q 'alias/pdf' "$file" && fail "set auto should take the setting out ($agent, $spelled)"
+  case "$how" in stoppedset) unfinish "$(ls "$(c)")" .making;;
+    # An undo stopped before it exchanged the settings file: the file and its saved copy are traded back.
+    stoppedundo) r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing; copy="$(saved "$(c)/${id%.undone}.undoing")"; mv "$file" "$h/t"; mv "$copy" "$file"; mv "$h/t" "$copy";; esac
+  rm "$h/alias/pdf"; if [ "$to" = notes ]; then ln -s "$h/store/notes" "$h/alias/pdf"; else ln -s "$h/nowhere" "$h/alias/pdf"; fi
+  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a setting's path no longer leads to the skill"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped turn stays open once a setting's path no longer leads to the skill"; fi
+  grep -q 'alias/pdf' "$file" && fail "a setting whose path no longer leads to the skill must not be put back ($agent, $spelled, $to, $how)"
+  rm "$h/alias/pdf"; ln -s "$h/store/notes" "$h/alias/pdf"; ln -s "$h/alias/pdf" "$h/.agents/skills/notes"
+  r show notes | grep -q '^Codex: on its own' && r show notes | grep -q '^pi: on its own' || fail "another skill at that path must be on ($agent, $spelled, $to, $how)"
+done; done; done; done
+# One agent reaches the skill through its global folder and through the repo's. The global link moves.
+new_home twofolders; skill src/v1/pdf pdf; skill src/v2/pdf pdf; mkdir -p "$h/work/.git" "$h/work/.codex/skills" "$h/.codex/skills"
+ln -s "$h/src/v1/pdf" "$h/.codex/skills/pdf"; ln -s "$h/src/v1/pdf" "$h/work/.codex/skills/pdf"
+rin work set pdf ask >/dev/null || fail "set ask for a skill one agent reaches through two folders should work"
+rm "$h/.codex/skills/pdf"; ln -s "$h/src/v2/pdf" "$h/.codex/skills/pdf"
+rin work undo >/dev/null && fail "undo after either of one agent's two links moved must be refused"
+asks "$h/src/v1/pdf/SKILL.md" && ! asks "$h/src/v2/pdf/SKILL.md" || fail "that undo must write neither skill"
+# A repo's path that leads to the global folder is not the repo's to move, however the path is spelled.
+for spelling in '~/./work/.codex/skills/pdf' 'HOME//work/.codex/skills/pdf' 'HOME/alias/work/.codex/skills/pdf' '.codex/skills/../skills/pdf' '~/Work/.codex/skills/pdf' 'HOME/repo/.codex/skills/pdf' 'HOME/shortcut/skills/pdf' 'HOME/straight/pdf' 'HOME/a12/pdf'; do
+  new_home spelled; rm -rf "$h"; mkdir -p "$h"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; mkdir -p "$h/work/.git" "$h/work/.codex"
+  ln -s "$h/.codex/skills" "$h/work/.codex/skills"; ln -s "$h" "$h/alias"; ln -s "$h/work" "$h/repo"; ln -s "$h/work/.codex" "$h/shortcut"; ln -s "$h/work/.codex/skills" "$h/straight"
+  to="$h/work/.codex/skills"; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do ln -s "$to" "$h/a$n"; to="$h/a$n"; done
+  [ "$spelling" != '~/Work/.codex/skills/pdf' ] || [ -e "$h/Work" ] || continue
+  rin work away "$(printf %s "$spelling" | sed "s|HOME|$h|")" > "$h/out.txt" && fail "away $spelling through the repo's link must be refused"
+  grep -q 'leads out of this repo' "$h/out.txt" && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "away $spelling must leave the global skill and say why"
+done
+# Also when the global name the repo's link leads to is itself a link back into the repo.
+new_home linkedback; skill .agents/skills/pdf pdf; skill work/vendor/pdf pdf; mkdir -p "$h/work/.git" "$h/work/.codex" "$h/.codex/skills"
+ln -s "$h/work/vendor/pdf" "$h/.codex/skills/pdf"; ln -s "$h/.codex/skills" "$h/work/.codex/skills"
+rin work away .codex/skills/pdf >/dev/null && fail "away of a global link through the repo's link must be refused, wherever that link points"
+[ -L "$h/.codex/skills/pdf" ] || fail "the global link must stay"
+new_home spelledown; skill work/.agents/skills/pdf pdf; skill work/.codex/skills/pdf pdf; mkdir -p "$h/work/.git"
+rin work away '~/./work/.codex/skills/pdf' >/dev/null && [ ! -e "$h/work/.codex/skills/pdf" ] || fail "the repo's own second copy goes aside under any spelling"
+# A skill's Codex file that is a link to the file of a skill nested inside it is not this skill's to write.
+new_home nestedpolicy; skill .agents/skills/pdf pdf; skill .agents/skills/pdf/child child; mkdir -p "$h/.agents/skills/pdf/agents" "$h/.agents/skills/pdf/child/agents"
+printf 'policy:\n  allow_implicit_invocation: true\n' > "$h/.agents/skills/pdf/child/agents/openai.yaml"; ln -s ../child/agents/openai.yaml "$h/.agents/skills/pdf/agents/openai.yaml"
+r set pdf ask >/dev/null && fail "set ask through a link to a nested skill's file must be refused"
+policy_is "$h/.agents/skills/pdf/child/agents/openai.yaml" true && ! asks "$h/.agents/skills/pdf/SKILL.md" || fail "the nested skill's file must stay, and nothing else change"
+printf '[skills]\npdf = "ask"\nchild = "auto"\n' > "$h/.agents/wants.toml"; r apply >/dev/null && fail "apply through that link must be refused"
+policy_is "$h/.agents/skills/pdf/child/agents/openai.yaml" true || fail "apply must not write one skill's wish into the other's file"
+# An undo stopped after it took the wish away, and the person wrote the wish again: settling leaves it.
+new_home rewritten; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; cp "$h/.agents/wants.toml" "$h/wish.toml"; r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing
+cp "$h/wish.toml" "$h/.agents/wants.toml"; r set missing ask >/dev/null 2>&1 || true
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" || fail "settling a stopped undo must leave a wish written again by hand"
+r history | grep -q '(not finished)' || fail "a stopped undo is not closed while a spot is not as its record says"
+# When the undo had found the wish gone and so exchanged nothing for it, the stopped undo is taken back
+# whole: the change is in effect again, with the wish.
+new_home undoquiet; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; cp "$h/.agents/wants.toml" "$h/wish.toml"; rm "$h/.agents/wants.toml"; r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing
+cp "$h/wish.toml" "$h/.agents/wants.toml"; r set missing ask >/dev/null 2>&1 || true
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" && r history | grep -q '(in effect)' || fail "a stopped undo that found the wish gone is taken back, and the wish written again stays"
+# The wants file was a link. After a stopped undo the person put the wish back as a plain file in its place.
+new_home wantslink; skill .agents/skills/pdf pdf; mkdir -p "$h/dot"; printf '[skills]\nnotes = "auto"\n' > "$h/dot/wants.toml"; ln -s "$h/dot/wants.toml" "$h/.agents/wants.toml"
+r set pdf ask >/dev/null || fail "set ask through a linked wants file should work"
+cp "$h/dot/wants.toml" "$h/wish.toml"; r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing
+rm "$h/.agents/wants.toml"; cp "$h/wish.toml" "$h/.agents/wants.toml"; r set missing ask >/dev/null 2>&1 || true
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" && r history | grep -q '(not finished)' || fail "an undo is not called done once the wants link was replaced by a file with the wish"
+new_home undonamed; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; cp "$h/.agents/wants.toml" "$h/wish.toml"; r undo >/dev/null; id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/${id%.undone}.undoing"
+cp "$h/wish.toml" "$h/.agents/wants.toml"; r set missing ask >/dev/null 2>&1 || true
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" && r history | grep -q '(not finished)' || fail "an undo whose folder was not yet named is not called done while the wish is back"
+# Records taken out of a change's folder do not make undo take a wish the person wrote.
+new_home cutrecords; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; cp "$h/.agents/wants.toml" "$h/wish.toml"; r undo >/dev/null; cp "$h/wish.toml" "$h/.agents/wants.toml"; r redo >/dev/null || fail "redo beside a wish written again should work"
+id="$(ls "$(c)")"; rm "$(c)/$id/turn.1.kept" "$(c)/$id/turn.2.kept"; r undo >/dev/null 2>&1 || true
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" || fail "undo with records gone must leave a wish written by hand"
+# The same with a wants file that was there before, and another line the person added: the first saved copy
+# is still as it was, but a saved file no record names shows that records are gone.
+new_home cutlater; skill .agents/skills/pdf pdf; printf '[skills]\n' > "$h/.agents/wants.toml"
+r set pdf ask >/dev/null; printf 'notes = "off"\n' >> "$h/.agents/wants.toml"; cp "$h/.agents/wants.toml" "$h/wish.toml"; r undo >/dev/null; cp "$h/wish.toml" "$h/.agents/wants.toml"; r redo >/dev/null
+id="$(ls "$(c)")"; rm "$(c)/$id/turn.1.kept" "$(c)/$id/turn.2.kept"; r undo > "$h/out.txt" && fail "undo with records gone must be refused"
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" && grep -q 'the records of its turns are missing or damaged' "$h/out.txt" || fail "undo with records gone must leave the wish and say why in words"
+# The same when neither later turn touched the wants file, so no saved file shows it: the count of records does.
+new_home cutquiet; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; cp "$h/.agents/wants.toml" "$h/wish.toml"; rm "$h/.agents/wants.toml"; r undo >/dev/null; cp "$h/wish.toml" "$h/.agents/wants.toml"; r redo >/dev/null
+id="$(ls "$(c)")"; rm "$(c)/$id/turn.1.kept" "$(c)/$id/turn.2.kept"; r undo >/dev/null && fail "undo with the last records gone must be refused"
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" || fail "that undo must leave the wish written by hand"
+# An undo refused for one file can be done once that file is put right.
+new_home retry; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; printf 'notes = "off"\n' >> "$h/.agents/wants.toml"; cp "$h/.agents/skills/pdf/SKILL.md" "$h/was.md"; sed -i '' 's/: true/: false/' "$h/.agents/skills/pdf/SKILL.md"
+r undo >/dev/null && fail "undo beside a header someone changed must be refused"
+cp "$h/was.md" "$h/.agents/skills/pdf/SKILL.md"; r undo >/dev/null || fail "undo should work once the header is as the change left it"
+toml "$h/.agents/wants.toml" 'd == {"skills": {"notes": "off"}}' || fail "that undo takes the wish out and leaves the other"
+# A saved copy that is the live file under a second name proves nothing: the stopped making stays open.
+new_home secondname; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; ln "$h/.agents/wants.toml" "$(c)/$id.making/0.0"; r set missing ask >/dev/null 2>&1 || true
+grep -q 'pdf = "ask"' "$h/.agents/wants.toml" && r history | grep -q '(not finished)' || fail "a making whose wish still stands is not called taken back"
+# A file nobody may read, put where a stopped away took a folder from, is not nothing: it is not moved.
+new_home occupied; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r away .codex/skills/pdf >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; printf 'mine\n' > "$h/.codex/skills/pdf"; chmod 000 "$h/.codex/skills/pdf"
+r set missing ask >/dev/null 2>&1 || true
+[ -f "$h/.codex/skills/pdf" ] && r history | grep -q '(not finished)' || fail "settling must not move a file it cannot read out of the way"
+new_home occupiedfolder; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r away .codex/skills/pdf >/dev/null; mkdir "$h/.codex/skills/pdf"; printf 'mine\n' > "$h/.codex/skills/pdf/secret"; chmod 000 "$h/.codex/skills/pdf/secret"
+r undo >/dev/null && fail "undo must be refused while a folder with a file it cannot read is in the way"
+[ -f "$h/.codex/skills/pdf/secret" ] || fail "that folder must stay where it is"
+new_home addedfile; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r away .codex/skills/pdf >/dev/null; r undo >/dev/null; printf 'mine\n' > "$h/.codex/skills/pdf/secret"; chmod 000 "$h/.codex/skills/pdf/secret"
+r redo >/dev/null && fail "redo of away must be refused once the folder holds a file it cannot read"
+[ -f "$h/.codex/skills/pdf/secret" ] || fail "that folder must stay too"
+# A saved copy that was replaced is not the change's: the stopped making is not closed as taken back.
+new_home wrongcopy; skill .agents/skills/pdf pdf
+r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; cp "$h/.agents/skills/pdf/SKILL.md" "$(c)/$id.making/1.0"
+r set missing ask >/dev/null 2>&1 || true
+[ -d "$(c)/$id.making" ] && asks "$h/.agents/skills/pdf/SKILL.md" && r history | grep -q '(not finished)' || fail "a making whose saved copy was replaced stays not finished"
+# A stopped making whose saved files are gone cannot be taken back: it is not closed, and not called taken back.
+new_home savedgone; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; mkdir "$h/aside"; saved "$(c)/$id.making" | while read -r f; do mv "$f" "$h/aside/"; done
+r set missing ask > "$h/out.txt" 2>&1 || true
+grep -q 'To let go of it, move its folder out of' "$h/out.txt" && asks "$h/.agents/skills/pdf/SKILL.md" && r history | grep -q '(not finished)' || fail "a making that cannot be taken back stays not finished, with the way out said"
+# It holds the folder above each of its files, and the files below a folder it moved.
+r away .codex/skills/pdf > "$h/out.txt" && fail "away of a folder must be refused while an unfinished change holds a file in it"
+grep -q 'an earlier change did not finish' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "the folder must stay, and the answer say why"
+new_home heldbelow; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r away .codex/skills/pdf >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; skill .codex/skills/pdf pdf; cp "$h/.codex/skills/pdf/SKILL.md" "$h/was.md"
+r set pdf ask > "$h/out.txt" && fail "a file must not be written while an unfinished change holds the folder above it"
+grep -q 'an earlier change did not finish' "$h/out.txt" && cmp -s "$h/.codex/skills/pdf/SKILL.md" "$h/was.md" || fail "the file below a held folder must stay"
+# A whole stopped making is taken back, and called so.
+new_home wholeback; skill .agents/skills/pdf pdf; cp "$h/.agents/skills/pdf/SKILL.md" "$h/was.md"
+r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; r set missing ask >/dev/null 2>&1 || true
+cmp -s "$h/.agents/skills/pdf/SKILL.md" "$h/was.md" && [ ! -e "$h/.agents/wants.toml" ] && r history | grep -q '(taken back)' || fail "a whole stopped making is taken back"
+# A file made private comes back private when the change is made again, also when its saved copy is gone,
+# damaged, or opened to others.
+for how in gone damaged opened; do
+  new_home "mode$how"; skill .agents/skills/pdf pdf
+  r set pdf off --agent codex >/dev/null; chmod 600 "$h/.codex/config.toml" "$h/.agents/wants.toml"; r undo >/dev/null; id="$(ls "$(c)")"
+  saved "$(c)/$id" | while read -r f; do case "$how" in gone) mv "$f" "$h/";; damaged) chmod 644 "$f"; printf '# x\n' >> "$f";; opened) chmod 644 "$f";; esac; done
+  r redo >/dev/null || fail "redo with the saved copy $how should work"
+  [ "$(stat -f %Lp "$h/.codex/config.toml")$(stat -f %Lp "$h/.agents/wants.toml")" = 600600 ] || fail "redo with the saved copy $how must make the files private again"
+done
+# A wants file the person made private stays private through undo and redo, with or without the saved copies.
+for how in kept gone; do
+  new_home "private$how"; skill .agents/skills/pdf pdf; printf '[skills]\nnotes = "auto"\n' > "$h/.agents/wants.toml"
+  r set pdf ask >/dev/null; chmod 600 "$h/.agents/wants.toml"; r undo >/dev/null || fail "undo of a file made private should work"
+  [ "$(stat -f %Lp "$h/.agents/wants.toml")" = 600 ] || fail "undo must not bring back a file open to others in place of a private one"
+  [ "$how" = kept ] || saved "$(c)/$(ls "$(c)")" | while read -r f; do rm "$f"; done
+  r redo >/dev/null && [ "$(stat -f %Lp "$h/.agents/wants.toml")" = 600 ] || fail "redo with the saved copies $how must keep the file private"
+done
+new_home privatemade; skill .agents/skills/pdf pdf
+( umask 077; r set pdf off --agent codex >/dev/null ); rm "$h/.codex/config.toml"; r undo >/dev/null; r redo >/dev/null
+[ "$(stat -f %Lp "$h/.codex/config.toml")" = 600 ] || fail "redo must make a file private again that was made private and then taken away"
+new_home privatelater; skill .agents/skills/pdf pdf; printf '[skills]\nnotes = "auto"\n' > "$h/.agents/wants.toml"
+r set pdf ask >/dev/null; r undo >/dev/null; chmod 600 "$h/.agents/wants.toml"
+r redo >/dev/null && [ "$(stat -f %Lp "$h/.agents/wants.toml")" = 600 ] || fail "redo must keep a file private that was made private after undo"
+echo "ok: what the seventh review found stays fixed: a skill's link that moved, a repo's border under every spelling, a link to a nested skill's file, a wish written again by hand, a change that cannot be taken back, paths above and below a held one, records and saved copies that were changed, and private files whose saved copy is gone"
+
+# What the review of 27 December found. A setting belongs to the skill it names: the real folder with a skill
+# file of the same name, looked at from the folder the change was made in. Nothing is written once that differs.
+setting() { if [ "$1" = codex ]; then file="$h/.codex/config.toml"; printf '[[skills.config]]\npath = "%s/SKILL.md"\nenabled = false\n' "$2" > "$file"; else file="$h/.pi/agent/settings.json"; printf '{"skills": ["-%s"]}' "$2" > "$file"; fi; }
+notes_on() { r show notes | grep -q '^Codex: on its own' && r show notes | grep -q '^pi: on its own'; }
+# A relative path in a setting is read from the folder the change was made in, not the one undo runs in.
+for agent in codex pi; do for how in undo redo stopped; do
+  new_home "otherfolder$agent$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/other/alias" "$h/.codex" "$h/.pi/agent"
+  ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"; ln -s "$h/.agents/skills/pdf" "$h/other/alias/pdf"; setting "$agent" alias/pdf
+  r set pdf auto >/dev/null || fail "set auto should take out an off setting with a relative path"
+  case "$how" in redo) r undo >/dev/null || fail "undo while the path leads to the skill should work";; stopped) unfinish "$(ls "$(c)")" .making;; esac
+  cp "$file" "$h/was"; rm "$h/alias/pdf"; ln -s "$h/store/notes" "$h/alias/pdf"; ln -s "$h/alias/pdf" "$h/.agents/skills/notes"
+  if [ "$how" = stopped ]; then rin other set missing ask >/dev/null 2>&1 || true; rin other history | grep -q '(not finished)' || fail "a stopped set stays open when recovery runs in another folder ($agent)"
+  else rin other "$how" >/dev/null && fail "$how from another folder must be refused once the path leads to another skill where the change was made ($agent)"; fi
+  cmp -s "$file" "$h/was" || fail "$how from another folder must not write the setting ($agent)"
+done; done
+# A skill whose header has no name is still the skill only while its file is there.
+for agent in codex pi; do for how in undo stopped; do
+  new_home "nofile$agent$how"; mkdir -p "$h/.agents/skills/pdf"; printf -- '---\ndescription: About PDF.\n---\n' > "$h/.agents/skills/pdf/SKILL.md"
+  r set pdf off --agent "$agent" >/dev/null || fail "set off for a skill without a name in its header should work"
+  if [ "$agent" = codex ]; then file="$h/.codex/config.toml"; else file="$h/.pi/agent/settings.json"; fi
+  r set pdf auto >/dev/null || fail "set auto for a skill without a name in its header should work"
+  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
+  cp "$file" "$h/was"; rm "$h/.agents/skills/pdf/SKILL.md"
+  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once the skill's file is gone ($agent)"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once the skill's file is gone ($agent)"; fi
+  cmp -s "$file" "$h/was" || fail "an off setting must not come back for a folder without a skill file ($agent, $how)"
+  skill .agents/skills/pdf notes; notes_on || fail "a skill installed in that folder later must be on ($agent, $how)"
+done; done
+# A link that away put aside goes back, and away again, only while it leads to the skill it led to.
+for agent in codex pi; do for how in undo redo stopped; do
+  new_home "awaylink$agent$how"; skill .agents/skills/pdf pdf; skill store/pdf pdf; skill store/notes notes; ln -s "$h/store/pdf" "$h/mid"
+  if [ "$agent" = codex ]; then place="$h/.codex/skills"; else place="$h/.pi/agent/skills"; fi
+  mkdir -p "$place"; ln -s "$h/mid" "$place/pdf"; setting "$agent" "$place/pdf"
+  r away "$place/pdf" >/dev/null || fail "away of a second copy behind two links should work ($agent)"
+  case "$how" in redo) r undo >/dev/null || fail "undo of away should work while the link leads to the skill";; stopped) unfinish "$(ls "$(c)")" .making;; esac
+  rm "$h/mid"; ln -s "$h/store/notes" "$h/mid"
+  if [ "$how" = stopped ]; then r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped away stays open once its link leads to another skill ($agent)"
+  else r "$how" >/dev/null && fail "$how of away must be refused once the link leads to another skill ($agent)"; fi
+  if [ "$how" = redo ]; then [ -L "$place/pdf" ] || fail "redo of away must leave the link ($agent)"; else [ -L "$place/pdf" ] && fail "a link that now leads to another skill must not be put back ($agent, $how)"; fi
+done; done
+# A dead link put aside stays aside once a skill stands where it pointed.
+new_home awaydead; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex/skills"; ln -s "$h/store/notes" "$h/.codex/skills/pdf"
+r away "$h/.codex/skills/pdf" >/dev/null || fail "away of a dead link should work"
+skill store/notes notes; r undo >/dev/null && fail "undo of away must be refused once a skill stands where the dead link pointed"
+[ -L "$h/.codex/skills/pdf" ] && fail "that dead link must stay aside"
+# A Codex row that names its skill twice is not one this program reads or writes.
+new_home tworownames; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.codex"
+printf '[[skills.config]]\npath = "%s/.agents/skills/pdf/SKILL.md"\nname = "notes"\nenabled = false\n' "$h" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was"
+for name in pdf notes; do for word in auto off; do
+  r set "$name" "$word" >/dev/null 2>&1 && fail "set $name $word must be refused while a Codex row names its skill by a path and by a name"
+  cmp -s "$h/.codex/config.toml" "$h/was" || fail "a Codex row with a path and a name must not be written (set $name $word)"
+done; done
+# A turn whose record is marked ended, but whose folder still has the turn's name, is closed only for the same skill.
+for agent in codex pi; do for spelled in whole relative; do for how in set undo; do
+  new_home "ended$agent$spelled$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
+  if [ "$spelled" = whole ]; then setting "$agent" "$h/alias/pdf"; else setting "$agent" alias/pdf; fi
+  r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
+  if [ "$how" = undo ]; then r undo >/dev/null || fail "undo should work"; id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/${id%.undone}.undoing"; else id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/$id.making"; fi
+  rm "$h/alias/pdf"; ln -s "$h/store/notes" "$h/alias/pdf"
+  r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a turn that ended on the disk but not by name stays open once its setting's path leads to another skill ($agent, $spelled, $how)"
+  rm "$h/alias/pdf"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
+  r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' && fail "that turn is closed once the path leads to the skill again ($agent, $spelled, $how)"
+done; done; done
+echo "ok: what the review of 27 December found stays fixed: undo, redo and recovery from another folder, a skill whose file is gone, a link put aside that leads elsewhere, a Codex row with two names, and a turn that ended on the disk but not by name"
+
+# What the second review of 27 December found. Who gets a setting is asked of the look at the disk, from the
+# folder the change was made in and from the one the command runs in, and the look reads every skill's name.
+# A relative path that leads to the skill where the change was made, and to another skill where undo runs.
+for agent in codex pi; do for how in undo redo stopped; do
+  new_home "otherleads$agent$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/other/alias" "$h/.codex" "$h/.pi/agent"
+  ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"; ln -s "$h/store/notes" "$h/other/alias/pdf"; setting "$agent" alias/pdf
+  r set pdf auto >/dev/null || fail "set auto should take out an off setting with a relative path"
+  case "$how" in redo) r undo >/dev/null || fail "undo where the path leads to the skill should work";; stopped) unfinish "$(ls "$(c)")" .making;; esac
+  cp "$file" "$h/was"
+  if [ "$how" = stopped ]; then rin other set missing ask >/dev/null 2>&1 || true; rin other history | grep -q '(not finished)' || fail "a stopped set stays open in a folder where its setting's path leads to another skill ($agent)"
+  else rin other "$how" >/dev/null && fail "$how must be refused in a folder where the setting's path leads to another skill ($agent)"; fi
+  cmp -s "$file" "$h/was" || fail "$how in a folder where the path leads to another skill must not write the setting ($agent)"
+done; done
+# A header the look reads a name in, closed by a marker with a comment, is read the same by undo.
+for agent in codex pi; do for how in undo stopped; do
+  new_home "header$agent$how"; mkdir -p "$h/.agents/skills/pdf"; printf -- '---\ndescription: About PDF.\n---\n' > "$h/.agents/skills/pdf/SKILL.md"
+  r set pdf off --agent "$agent" >/dev/null || fail "set off for a skill without a name in its header should work"
+  if [ "$agent" = codex ]; then file="$h/.codex/config.toml"; else file="$h/.pi/agent/settings.json"; fi
+  r set pdf auto >/dev/null || fail "set auto for a skill without a name in its header should work"
+  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
+  cp "$file" "$h/was"; printf -- '---\nname: notes\ndescription: About notes.\n--- # end\n' > "$h/.agents/skills/pdf/SKILL.md"
+  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once the look reads another name in the header ($agent)"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once the look reads another name in the header ($agent)"; fi
+  cmp -s "$file" "$h/was" || fail "an off setting must not come back for a skill of another name ($agent, $how)"
+  notes_on || fail "the skill of the new name must be on ($agent, $how)"
+done; done
+# A copy that holds a link goes back only while the link leads to a skill of the same name.
+for agent in codex pi; do
+  new_home "awayholdslink$agent"; skill .agents/skills/pdf pdf; skill store/pdf pdf; skill store/notes notes; ln -s "$h/store/pdf/SKILL.md" "$h/mid.md"
+  if [ "$agent" = codex ]; then place="$h/.codex/skills"; else place="$h/.pi/agent/skills"; fi
+  mkdir -p "$place/pdf"; ln -s "$h/mid.md" "$place/pdf/SKILL.md"
+  r away "$place/pdf" >/dev/null && [ ! -e "$place/pdf" ] || fail "away of a second copy whose skill file is a link should work ($agent)"
+  rm "$h/mid.md"; ln -s "$h/store/notes/SKILL.md" "$h/mid.md"
+  r undo > "$h/out.txt" && fail "undo of away must be refused once the link inside the copy leads to another skill ($agent)"
+  grep -q 'something else changed' "$h/out.txt" && [ ! -e "$place/pdf" ] || fail "that copy must stay aside, and undo must say why ($agent)"
+done
+# A setting that goes by a name is not put back, or taken out again, once the agent calls another skill by it.
+for how in undo redo stopped; do
+  new_home "inherits$how"; skill .agents/skills/pdf pdf
+  r set pdf off --agent opencode >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for OpenCode should work"
+  case "$how" in redo) r undo >/dev/null || fail "undo should work";; stopped) unfinish "$(ls "$(c)" | tail -1)" .making;; esac
+  skill .config/opencode/skills/pdf notes; cp "$h/.config/opencode/opencode.json" "$h/was"
+  if [ "$how" = stopped ]; then r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once another skill goes by the setting's name"
+  else r "$how" >/dev/null && fail "$how must be refused once another skill goes by the setting's name"; fi
+  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting that another skill would get"
+done
+# Two copies that shared the name when the setting was made still share it: undo works.
+new_home sharedname; skill .agents/skills/pdf pdf; skill .config/opencode/skills/pdf pdf
+r set pdf off --agent opencode >/dev/null && r undo >/dev/null || fail "undo should work while the same copies share the setting's name"
+# A Codex row that names its skill by nothing and by something is not read or written either.
+for row in 'name = ""\npath = "HOME/.agents/skills/pdf/SKILL.md"' 'path = ""\nname = "notes"' 'path = "HOME/.agents/skills/pdf/SKILL.md"\nname = ""'; do
+  new_home emptyname; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.codex"
+  printf "[[skills.config]]\n$(printf %s "$row" | sed "s|HOME|$h|")\nenabled = false\n" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was"
+  for name in pdf notes; do
+    r set "$name" auto >/dev/null 2>&1 && fail "set $name auto must be refused while a Codex row names its skill twice, once by nothing"
+    cmp -s "$h/.codex/config.toml" "$h/was" || fail "a Codex row with an empty name must not be written (set $name auto)"
+  done
+done
+# A change made in a repo is settled by a command run anywhere: the look is also from the repo. The names are
+# ones no folder above the case's home holds, because the look also reads the folders above a repo.
+for how in recovered undo; do
+  new_home "repoheir$how"; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"
+  rin work set scan off --agent opencode >/dev/null && rin work set scan auto >/dev/null || fail "set off and auto for OpenCode from a repo should work"
+  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
+  skill work/.opencode/skills/scan memo; cp "$h/.config/opencode/opencode.json" "$h/was"
+  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo from home must be refused once the repo has another skill by the setting's name"
+  else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a set stopped in a repo stays open, from home too, once the repo has another skill by the setting's name"; fi
+  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how from home must not write a setting a repo's skill would get"
+  rin work show memo | grep -q '^OpenCode: on its own' || fail "the repo's skill must be on ($how)"
+done
+# A copy that shared the name while it was hidden is remembered as the skill it was, not as its folder.
+for how in undo stopped; do
+  new_home "hiddenheir$how"; skill .agents/skills/pdf other; skill store/pdf pdf; mkdir -p "$h/.config/opencode/skills"; ln -s "$h/store/pdf" "$h/.config/opencode/skills/pdf"
+  r set pdf off --agent opencode >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for OpenCode should work beside a hidden copy"
+  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
+  skill .agents/skills/pdf notes; rm "$h/.config/opencode/skills/pdf"; cp "$h/.config/opencode/opencode.json" "$h/was"
+  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a hidden copy became another skill that gets the setting"
+  else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once a hidden copy became another skill that gets the setting"; fi
+  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting that the skill in a once hidden folder would get"
+  r show notes | grep -q '^OpenCode: on its own' || fail "the skill in the once hidden folder must be on ($how)"
+done
+# The rule behind all of these: a turn writes only when complete looks, with nothing unread, find that under the
+# skill's name the agent loads no skill it did not load when the change was made. A copy that was hidden then,
+# and is the same skill still, was never one of them.
+for how in undo stopped; do
+  new_home "hiddensame$how"; skill .agents/skills/pdf other; skill store/pdf pdf; mkdir -p "$h/.config/opencode/skills"; ln -s "$h/store/pdf" "$h/.config/opencode/skills/pdf"
+  r set pdf off --agent opencode >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for OpenCode should work beside a hidden copy"
+  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
+  rm "$h/.config/opencode/skills/pdf"; cp "$h/.config/opencode/opencode.json" "$h/was"
+  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a copy that was hidden is the one the agent loads by the setting's name"
+  else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once a copy that was hidden is the one loaded by the setting's name"; fi
+  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting that a once hidden skill would get"
+  r show other | grep -q '^OpenCode: on its own' || fail "the once hidden skill must be on ($how)"
+done
+# A folder of skills the look cannot read may hold a skill of any name: nothing is written past it.
+for how in undo redo stopped; do for bits in 111 000; do
+  new_home "unreadrepo$how$bits"; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"
+  rin work set scan off --agent opencode >/dev/null && rin work set scan auto >/dev/null || fail "set off and auto for OpenCode from a repo should work"
+  case "$how" in redo) rin work undo >/dev/null || fail "undo in the repo should work";; stopped) unfinish "$(ls "$(c)" | tail -1)" .making;; esac
+  skill work/.opencode/skills/scan memo; cp "$h/.config/opencode/opencode.json" "$h/was"; chmod "$bits" "$h/work/.opencode/skills"
+  if [ "$how" = stopped ]; then r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || { chmod 755 "$h/work/.opencode/skills"; fail "a stopped set stays open while a folder of skills cannot be read ($bits)"; }
+  else r "$how" > "$h/out.txt" && { chmod 755 "$h/work/.opencode/skills"; fail "$how must be refused while a folder of skills cannot be read ($bits)"; }; fi
+  chmod 755 "$h/work/.opencode/skills"
+  [ "$how" = stopped ] || grep -q 'cannot be read' "$h/out.txt" || fail "$how must say which folder cannot be read ($bits)"
+  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting while a folder of skills cannot be read ($bits)"
+done; done
+echo "ok: what the second review of 27 December found stays fixed: a relative path that leads elsewhere where undo runs, a header only the look read a name in, a copy that holds a link, a setting by name that another skill would get, also in a repo, in a folder that was hidden or behind a folder that cannot be read, and a Codex row with an empty name"
+
+# What the third review of 27 December found. One rule holds every write: it is made only when two whole looks at
+# the disk, as it is and as the write would leave it, from the home folder, the change's folder and this one,
+# with nothing unread, differ only in the skills the change was made for. The program takes those looks itself.
+snap() { cat "$h/.config/opencode/opencode.json" "$h/.codex/config.toml" "$h/.pi/agent/settings.json" 2>/dev/null || true; }
+# A folder above a repo's skills that cannot be read, or a link from them into one, may hide a skill of any name.
+for agent in opencode codex pi; do for how in undo redo stopped; do for kind in above linkinto; do
+  new_home "unreadabove$agent$how$kind"; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"
+  rin work set scan off --agent "$agent" >/dev/null && rin work set scan auto >/dev/null || fail "set off and auto from a repo should work ($agent)"
+  case "$how" in redo) rin work undo >/dev/null || fail "undo in the repo should work ($agent)";; stopped) unfinish "$(ls "$(c)" | tail -1)" .making;; esac
+  if [ "$kind" = above ]; then skill "work/.$agent/skills/scan" memo; lock="$h/work/.$agent"
+  else skill work/vault/in/scan memo; mkdir -p "$h/work/.$agent/skills"; ln -s "$h/work/vault/in/scan" "$h/work/.$agent/skills/scan"; lock="$h/work/vault"; fi
+  snap > "$h/was"; chmod 000 "$lock"
+  if [ "$how" = stopped ]; then r set missing ask > "$h/out.txt" 2>&1 || true; r history | grep -q '(not finished)' || { chmod 755 "$lock"; fail "a stopped set stays open while a folder above a skill cannot be read ($agent, $kind)"; }
+  else r "$how" > "$h/out.txt" && { chmod 755 "$lock"; fail "$how must be refused while a folder above a skill cannot be read ($agent, $kind)"; }; fi
+  chmod 755 "$lock"
+  grep -q 'cannot be read' "$h/out.txt" || fail "$how must say what cannot be read ($agent, $kind)"
+  grep -q 'something else changed' "$h/out.txt" && fail "a folder that cannot be read is not something that changed ($agent, $how, $kind)"
+  snap | cmp -s - "$h/was" || fail "$how must not write a setting while a folder above a skill cannot be read ($agent, $kind)"
+done; done; done
+# A repo's link to the global skill hides, from the repo, the other skill that gets a global setting at home.
+for how in undo redo stopped; do
+  new_home "repohides$how"; skill .agents/skills/scan scan; mkdir -p "$h/work/.git" "$h/work/.opencode/skills"
+  rin work set scan off --agent opencode >/dev/null && rin work set scan auto >/dev/null || fail "set off and auto for OpenCode from a repo should work"
+  case "$how" in redo) rin work undo >/dev/null || fail "undo in the repo should work";; stopped) unfinish "$(ls "$(c)" | tail -1)" .making;; esac
+  ln -s "$h/.agents/skills/scan" "$h/work/.opencode/skills/scan"; skill .config/opencode/skills/scan memo; snap > "$h/was"
+  if [ "$how" = stopped ]; then rin work set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once another skill gets its setting at home"
+  else rin work "$how" >/dev/null && fail "$how in the repo must be refused once another skill gets the setting at home"; fi
+  snap | cmp -s - "$h/was" || fail "$how must not write a global setting that another skill gets at home"
+  [ "$how" = redo ] || r show memo | grep -q '^OpenCode: on its own' || fail "the skill at home must be on ($how)"
+done
+# What settling an unfinished change put back is seen by the command that follows it.
+new_home lateview; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"
+r set scan off --agent opencode >/dev/null && r set scan auto >/dev/null || fail "set off and auto for OpenCode should work"
+skill work/.opencode/skills/scan scan; rin work away .opencode/skills/scan >/dev/null || fail "away of a repo's second copy should work"
+unfinish "$(ls "$(c)" | tail -1)" .making; snap > "$h/was"
+rin work undo >/dev/null && fail "undo must be refused when the copy an unfinished away gave back would get the setting"
+[ -d "$h/work/.opencode/skills/scan" ] && snap | cmp -s - "$h/was" || fail "the copy must be back, and no setting written for it"
+rin work show scan | grep -q '^OpenCode: on its own' || fail "the copy that came back must be on"
+# A file of Codex's that another skill reads through a link is not written for one of the two.
+for how in set undo redo; do
+  new_home "sharedfile$how"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; file="$h/.agents/skills/pdf/agents/openai.yaml"
+  mkdir -p "$h/.agents/skills/pdf/agents" "$h/.agents/skills/notes/agents"; printf 'policy:\n  allow_implicit_invocation: true\n' > "$file"
+  case "$how" in undo) r set pdf ask >/dev/null || fail "set ask should work";; redo) r set pdf ask >/dev/null && r undo >/dev/null || fail "set ask and undo should work";; esac
+  ln -s "$file" "$h/.agents/skills/notes/agents/openai.yaml"; cp "$file" "$h/was"; r show notes | grep '^Codex' > "$h/was.txt"
+  if [ "$how" = set ]; then r set pdf ask > "$h/out.txt" && fail "set ask must be refused while another skill reads the same file"
+  else r "$how" > "$h/out.txt" && fail "$how must be refused while another skill reads the same file"; fi
+  grep -q 'would stand otherwise to notes' "$h/out.txt" || fail "$how must name the other skill that reads the file"
+  cmp -s "$file" "$h/was" && r show notes | grep '^Codex' | cmp -s - "$h/was.txt" || fail "$how must leave the shared file and the other skill as they were"
+done
+# away, and a file of Codex's beside another skill, are held to the same rule: nothing is written past what cannot be read.
+new_home awayunread; skill .agents/skills/pdf pdf; ln -s nowhere "$h/.agents/skills/dead"; mkdir -p "$h/.codex/skills"; chmod 000 "$h/.codex/skills"
+r away .agents/skills/dead > "$h/out.txt" && { chmod 755 "$h/.codex/skills"; fail "away must be refused while a folder of skills cannot be read"; }
+chmod 755 "$h/.codex/skills"; grep -q 'cannot be read' "$h/out.txt" && [ -L "$h/.agents/skills/dead" ] || fail "away must say what cannot be read, and leave the link"
+new_home fileunread; skill .agents/skills/pdf pdf; r set pdf off --agent codex >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for Codex should work"
+skill .agents/skills/notes notes; mkdir -p "$h/.agents/skills/notes/agents"; file="$h/.agents/skills/notes/agents/openai.yaml"
+printf 'policy:\n  allow_implicit_invocation: false\n' > "$file"; chmod 000 "$file"; snap > "$h/was"
+r undo > "$h/out.txt" && { chmod 644 "$file"; fail "undo must be refused while a file of Codex's beside a skill cannot be read"; }
+chmod 644 "$file"; grep -q 'cannot be read' "$h/out.txt" && snap | cmp -s - "$h/was" || fail "undo must say what cannot be read, and write nothing"
+# What the fourth review of 27 December found.
+# A link that spells a folder's name in other letters leads to the same file where the disk takes both spellings.
+mkdir -p "$home/CaseProbe"
+if [ -d "$home/caseprobe" ]; then for how in set undo redo stopped; do
+  new_home "letters$how"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; file="$h/.agents/skills/pdf/agents/openai.yaml"
+  mkdir -p "$h/.agents/skills/pdf/agents" "$h/.agents/skills/notes/agents"; printf 'policy:\n  allow_implicit_invocation: true\n' > "$file"
+  case "$how" in undo) r set pdf ask >/dev/null || fail "set ask should work";; redo) r set pdf ask >/dev/null && r undo >/dev/null || fail "set ask and undo should work";;
+    stopped) r set pdf ask >/dev/null || fail "set ask should work"; unfinish "$(ls "$(c)" | tail -1)" .making;; esac
+  ln -s "$h/.agents/skills/PDF/agents/openai.yaml" "$h/.agents/skills/notes/agents/openai.yaml"; cp "$file" "$h/was"; r show notes | grep '^Codex' > "$h/was.txt"
+  case "$how" in set) r set pdf ask >/dev/null && fail "set ask must be refused while another skill reads the same file under other letters";;
+    stopped) r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open while another skill reads the same file under other letters";;
+    *) r "$how" >/dev/null && fail "$how must be refused while another skill reads the same file under other letters";; esac
+  cmp -s "$file" "$h/was" && r show notes | grep '^Codex' | cmp -s - "$h/was.txt" || fail "$how must leave the file and the other skill as they were, however the link spells the folder"
+done; fi
+# A setting that goes by name holds in every folder, also for a repo's skill no look reaches. It is written,
+# taken back and made again only with --global, and a preview says how far it goes.
+new_home byname; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"; skill work/.opencode/skills/scan memo; file="$h/.config/opencode/opencode.json"
+raw() { ( cd "$h" && HOME="$h" "$bin" "$@" ); }
+raw set scan off --agent opencode > "$h/out.txt" && fail "set off by name must be refused without --global"
+grep -q 'in every folder' "$h/out.txt" && grep -q -- '--global' "$h/out.txt" && [ ! -e "$file" ] || fail "the refusal must say how far the setting goes and how to agree, and write nothing"
+raw set scan off --agent opencode --preview | grep -q 'in every folder' || fail "a preview of set off by name must say how far it goes"
+raw set scan off --agent opencode --global | grep -q 'skill-studio undo --global' || fail "set off by name should work with --global, and say that undo needs it too"
+raw set scan auto --global >/dev/null || fail "set auto over a setting by name should work with --global"
+cp "$file" "$h/was"; raw undo > "$h/out.txt" && fail "undo of a setting by name must be refused without --global"
+grep -q 'in every folder' "$h/out.txt" && cmp -s "$file" "$h/was" || fail "the refused undo must say how far the setting goes, and write nothing"
+( cd "$h/work" && HOME="$h" "$bin" show memo ) | grep -q '^OpenCode: on its own' || fail "the repo's skill of that name must still be on"
+raw undo --preview | grep -q 'in every folder' || fail "a preview of undo must say how far the setting goes"
+raw undo --global >/dev/null || fail "undo of a setting by name should work with --global"
+raw set scan off --agent codex >/dev/null || fail "a setting by path needs no --global"
+# away leaves every other skill as it stands: a skill that reads its Codex file through a link into the copy keeps the copy there.
+new_home awayfile; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; skill .codex/skills/pdf pdf
+mkdir -p "$h/.codex/skills/pdf/agents" "$h/.agents/skills/notes/agents"; printf 'policy:\n  allow_implicit_invocation: false\n' > "$h/.codex/skills/pdf/agents/openai.yaml"
+ln -s "$h/.codex/skills/pdf/agents/openai.yaml" "$h/.agents/skills/notes/agents/openai.yaml"
+r show notes | grep -q '^Codex: only when asked' || fail "notes should be only when asked through the linked file"
+r away .codex/skills/pdf > "$h/out.txt" && fail "away must be refused when another skill would stand otherwise"
+grep -q 'skills/notes/agents/openai.yaml, which leads to what would be moved' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "away must name the other skill's file, and leave the copy"
+r show notes | grep -q '^Codex: only when asked' || fail "notes must stay only when asked"
+# Every copy stands for itself: of three copies Codex has under one name, the one that reads its Codex file through a link into the copy
+# that away would move keeps that copy there, also when another copy of the name stands as it would then.
+new_home awaysamename; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; for n in n1 n2 n3; do skill ".agents/skills/$n" notes; done
+mkdir -p "$h/.codex/skills/pdf/agents" "$h/.agents/skills/n1/agents" "$h/.agents/skills/n2/agents"
+printf 'policy:\n  allow_implicit_invocation: false\n' > "$h/.codex/skills/pdf/agents/openai.yaml"; cp "$h/.codex/skills/pdf/agents/openai.yaml" "$h/.agents/skills/n1/agents/openai.yaml"
+ln -s "$h/.codex/skills/pdf/agents/openai.yaml" "$h/.agents/skills/n2/agents/openai.yaml"
+r away .codex/skills/pdf > "$h/out.txt" && fail "away must be refused when one of several copies under a name would stand otherwise"
+grep -q 'n2' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "away must name the copy that would stand otherwise, and leave the folder"
+# A file an agent reads as its settings is held like a skill's own: a folder that an agent's global settings lead into is not put aside.
+new_home awaysettings; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; mkdir -p "$h/.config/opencode" "$h/work/.git"; skill work/.opencode/skills/scan memo
+printf '{"permission":{"skill":{"scan":"deny"}}}' > "$h/.codex/skills/pdf/opencode.json"; ln -s "$h/.codex/skills/pdf/opencode.json" "$h/.config/opencode/opencode.json"
+( cd "$h/work" && HOME="$h" "$bin" show memo ) | grep -q '^OpenCode: off' || fail "the repo's skill should be off by the linked settings"
+r away .codex/skills/pdf > "$h/out.txt" && fail "away must be refused when an agent's settings lead into the folder"
+grep -q 'opencode.json' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "away must name the settings file, and leave the folder"
+( cd "$h/work" && HOME="$h" "$bin" show memo ) | grep -q '^OpenCode: off' || fail "the repo's skill must stay off"
+
+# What the nineteenth review of 27 December found.
+# A path is followed as the disk follows it: `..` after a folder that would be gone leads nowhere, so settings read that way hold the folder.
+new_home awaydots; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.config/opencode"
+printf '{"permission":{"skill":{"notes":"deny"}}}' > "$h/.codex/skills/rules"; ln -s "$h/.codex/skills/pdf/../rules" "$h/.config/opencode/opencode.json"
+r show notes | grep -q '^OpenCode: off' || fail "notes should be off by the settings read through the folder"
+r away .codex/skills/pdf > "$h/out.txt" && fail "away must be refused when settings are read through the folder and back out of it"
+[ -d "$h/.codex/skills/pdf" ] && r show notes | grep -q '^OpenCode: off' || fail "the folder must stay and notes must stay off"
+# What comes back brings no skill that was not there: a dead link inside a copy put aside, that since leads to a new skill, keeps the copy aside.
+for how in undo stopped; do
+new_home "awaynew$how"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; ln -s "$h/store/notes" "$h/.codex/skills/pdf/extra"
+r away .codex/skills/pdf > /dev/null || fail "$how: away of a second copy that holds a dead link should work"
+skill store/notes surprise
+if [ "$how" = undo ]; then r undo > "$h/out.txt" && fail "undo must be refused when the copy would bring a new skill"
+else id="$(ls "$(c)")"; unfinish "$id" .making; r set missing ask > /dev/null 2>&1 || true; [ -d "$(c)/$id.making" ] || fail "the unfinished away must stay open"; fi
+! r show surprise 2>&1 | grep -q '^Codex: on its own' || fail "$how: Codex must not get the new skill"
+[ ! -d "$h/.codex/skills/pdf" ] || fail "$how: the copy must stay aside"
+done
+
+# What the twentieth review of 27 December found. The engine no longer works out what the disk would be: it makes the exchanges, looks, and exchanges back.
+deny() { printf '{"permission":{"skill":{"notes":"deny"}}}' > "$1"; }
+notes_on() { r show notes | grep -q '^OpenCode: on its own' || fail "$1: notes must stay on for OpenCode"; }
+# A folder the write makes for its file is part of the write: settings read through it and back out hold the write, and the folder goes back with the file.
+for how in set apply redo stopped; do
+  new_home "parent$how"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.config/opencode"; deny "$h/.agents/skills/pdf/rules"
+  case "$how" in redo) r set pdf ask >/dev/null; r undo >/dev/null;; stopped) r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making;; esac
+  ln -s "$h/.agents/skills/pdf/agents/../rules" "$h/.config/opencode/opencode.json"
+  case "$how" in
+    set) r set pdf ask > "$h/out.txt" && fail "set must be refused when the folder it makes turns another skill off";;
+    apply) printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"; r apply > "$h/out.txt" && fail "apply must be refused when the folder it makes turns another skill off";;
+    redo) r redo > "$h/out.txt" && fail "redo must be refused when the folder it makes turns another skill off";;
+    # A set that stopped after its exchanges is taken back to the look its record keeps, though that turns notes on again.
+    stopped) r set missing ask >/dev/null 2>&1 || true; [ -d "$(c)/$id.dropped" ] || fail "a stopped set is taken back to where its record says it began";;
+  esac
+  notes_on "parent$how"; [ ! -e "$h/.agents/skills/pdf/agents" ] || fail "parent$how: the folder made for the file must go back with it"
+  rm "$h/.config/opencode/opencode.json"
+done
+# A skill file inside the copy that is a link out of it: when it was dead and since leads to a skill, the copy stays aside.
+for how in undo stopped link; do
+  new_home "manifest$how"; skill .agents/skills/pdf pdf; copy="$h/.codex/skills/pdf"
+  if [ "$how" = link ]; then copy="$h/store/pdf"; mkdir -p "$h/.codex/skills"; ln -s "$copy" "$h/.codex/skills/pdf"; fi
+  skill "${copy#"$h/"}" pdf; mkdir -p "$copy/a/extra"; ln -s "$h/out/SKILL.md" "$copy/a/extra/SKILL.md"
+  r away .codex/skills/pdf >/dev/null || fail "manifest$how: away of a second copy that holds a dead link should work"
+  id="$(ls "$(c)")"; skill out surprise
+  if [ "$how" = stopped ]; then unfinish "$id" .making; r set missing ask >/dev/null 2>&1 || true; [ -d "$(c)/$id.making" ] || fail "the unfinished away must stay open"
+  else r undo > "$h/out.txt" && fail "manifest$how: undo must be refused when the copy would bring a new skill"; fi
+  ! r show surprise 2>&1 | grep -q '^Codex: on its own' || fail "manifest$how: Codex must not get the new skill"
+  [ ! -e "$h/.codex/skills/pdf" ] || fail "manifest$how: what was put aside must stay aside"
+done
+# A name is the name the disk takes it for: a path spelled with other spelled for the same name, where the disk takes both, is the same path.
+nfc="$(printf 'caf\303\251')"; nfd="$(printf 'cafe\314\201')"; mkdir "$home/$nfc"
+if [ -d "$home/$nfd" ]; then
+  for how in away undo stopped; do
+    new_home "spelled$how"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; skill ".codex/skills/$nfc" pdf; mkdir -p "$h/.config/opencode"; deny "$h/.codex/skills/rules"
+    [ "$how" = away ] || r away ".codex/skills/$nfc" >/dev/null || fail "spelled$how: away of a second copy should work"
+    ln -s "$h/.codex/skills/$nfd/../rules" "$h/.config/opencode/opencode.json"
+    case "$how" in
+      away) r away ".codex/skills/$nfc" > "$h/out.txt" && fail "away must be refused when settings are read through the folder under its other spelling"
+        r show notes | grep -q '^OpenCode: off' && [ -d "$h/.codex/skills/$nfc" ] || fail "spelledaway: the folder must stay and notes must stay off";;
+      undo) r undo > "$h/out.txt" && fail "undo must be refused when settings are read through the folder under its other spelling"; notes_on spelledundo;;
+      stopped) id="$(ls "$(c)")"; unfinish "$id" .making; r set missing ask >/dev/null 2>&1 || true; [ -d "$(c)/$id.making" ] || fail "the unfinished away must stay open"; notes_on spelledstopped;;
+    esac
+    rm "$h/.config/opencode/opencode.json"
+  done
+fi
+# A link that away put aside goes back only to the skill it led to, also when the agent has the other skill's name already.
+for agent in codex pi; do
+  new_home "awayother$agent"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; skill store/pdf pdf; skill store/notes notes; ln -s "$h/store/pdf" "$h/mid"
+  if [ "$agent" = codex ]; then place="$h/.codex/skills"; else place="$h/.pi/agent/skills"; fi
+  mkdir -p "$place"; ln -s "$h/mid" "$place/pdf"
+  r away "$place/pdf" >/dev/null || fail "away of a second copy behind two links should work ($agent)"
+  rm "$h/mid"; ln -s "$h/store/notes" "$h/mid"
+  r undo >/dev/null && fail "undo of away must be refused once the link leads to another skill the agent has by name ($agent)"
+  [ -L "$place/pdf" ] && fail "a link that now leads to another skill must stay aside ($agent)"
+  # The copy that was put aside comes back as it was, also when it is then the only one.
+  new_home "awaylast$agent"; skill .agents/skills/pdf pdf; skill "${place#"$home/case-awayother$agent/"}/pdf" pdf; place="$h/${place#"$home/case-awayother$agent/"}"
+  r away "$place/pdf" >/dev/null && [ ! -e "$place/pdf" ] || fail "away of a second copy should work ($agent)"
+  rm -r "$h/.agents/skills/pdf"; r undo >/dev/null && [ -f "$place/pdf/SKILL.md" ] || fail "undo of away must give back the copy, also when no other is left ($agent)"
+done
+echo "ok: what the third review of 27 December found stays fixed: a folder above a skill that cannot be read, a link into one, a repo that hides the skill a global setting reaches at home, a copy that settling an unfinished change gave back, a file two skills read, away past a folder that cannot be read, a file of Codex's that cannot be read, and what the answer says then; and what the fourth found: a link that spells a folder in other letters, a setting by name that needs --global, away that would change another skill, also one of several copies under a name, or an agent's settings, a put-aside link turned to a skill the agent already has, and the last copy coming back"
+
 # The program's own TOML reader, held against Python's tomllib on 184 short files: it reads none that tomllib
 # refuses, and finds the same keys under the same tables and rows.
 new_home tomlcases; mkdir -p "$h/.agents"
 python3 "$(dirname "$0")/toml_cases.py" "$h" "$bin" || fail "the TOML reader and tomllib disagree"
 echo "ok: the TOML reader reads no file that tomllib refuses, and finds every key under the same table or row"
+
+# What the twenty-first review of 27 December found. A turn that did not end is taken back, and is closed only when a look finds the disk as the turn's record
+# says it was before: else it stays open and is reported. The folders above a new file are exchanged with it, so no folder that was there is made, removed or changed.
+# Making the folder of changes is held to the same rule.
+new_home historylink; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.config/opencode"; deny "$h/.agents/skills/pdf/rules"
+ln -s "$h/.agents/skill-studio-blood/changes/../../skills/pdf/rules" "$h/.config/opencode/opencode.json"
+r set missing ask > "$h/out.txt" && fail "a command must be refused when the folder of changes it would make turns another skill off"
+grep -q 'the folder for changes, .* cannot be made' "$h/out.txt" && [ ! -e "$h/.agents/skill-studio-blood" ] || fail "the folder of changes must not be made, and the answer say why"
+notes_on "making the folder of changes"; rm "$h/.config/opencode/opencode.json"
+# A folder that was there before the write, empty and closed to others, stays there as closed: through set, undo, redo and an undo that is refused.
+new_home privatefolder; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.config/opencode" "$h/.agents/skills/pdf/agents"; chmod 700 "$h/.agents/skills/pdf/agents"
+closed() { [ "$(stat -f %Lp "$h/.agents/skills/pdf/agents")" = 700 ] || fail "$1 must leave a folder that was there before as closed as it was"; }
+r set pdf ask >/dev/null || fail "set ask into a folder closed to others should work"; closed set
+r undo >/dev/null || fail "undo out of a folder closed to others should work"; closed undo
+r redo >/dev/null || fail "redo into a folder closed to others should work"; closed redo
+chmod 500 "$h/.agents/skills/pdf/agents"
+r undo >/dev/null && fail "undo must be refused when the folder cannot be written"
+[ "$(stat -f %Lp "$h/.agents/skills/pdf/agents")" = 500 ] || fail "a refused undo must leave the folder's bits as they were"
+chmod 700 "$h/.agents/skills/pdf/agents"
+echo "ok: what the twenty-first review found stays fixed: the folder of changes is not made where that changes a skill, and a folder that was there keeps its bits"
+
+# What the twenty-second review of 28 December found. What is at a path is one notion for every check: a folder is each thing in it, down to the last, by which
+# file or folder it is, so an empty folder is something and a file written again is another. The look a record keeps holds nothing of the folder a command runs in.
+same_folder() { [ "$(stat -f '%i %Lp' "$1")" = "$2" ] || fail "$3"; }
+# A stopped set whose new folder got something by hand is not taken back over it: an empty folder, or its file written again with the same words.
+for how in folder file; do
+  new_home "handmade$how"; skill .agents/skills/pdf pdf
+  r set pdf ask >/dev/null; unfinish "$(ls "$(c)")" .making
+  case "$how" in folder) mkdir "$h/.agents/skills/pdf/agents/mine";; file) cp "$h/.agents/skills/pdf/agents/openai.yaml" "$h/x"; rm "$h/.agents/skills/pdf/agents/openai.yaml"; mv "$h/x" "$h/.agents/skills/pdf/agents/openai.yaml";; esac
+  was="$(ls -iR "$h/.agents/skills/pdf/agents")"; r set missing ask > "$h/out.txt" 2>&1 || true
+  [ "$(ls -iR "$h/.agents/skills/pdf/agents")" = "$was" ] || fail "settling must leave a $how a person put into the folder a stopped set made"
+  grep -q 'Left as they are' "$h/out.txt" && r history | grep -q '(not finished)' || fail "a stopped set stays open, and says so, once a $how was added by hand"
+done
+# An empty folder a person made where a change would put its own is not exchanged away: redo writes into it, and undo of away is refused.
+new_home handfolder; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+r set pdf ask >/dev/null; r undo >/dev/null; mkdir "$h/.agents/skills/pdf/agents"; chmod 700 "$h/.agents/skills/pdf/agents"; was="$(stat -f '%i %Lp' "$h/.agents/skills/pdf/agents")"
+r redo >/dev/null || fail "redo into an empty folder made by hand should work"
+same_folder "$h/.agents/skills/pdf/agents" "$was" "redo must keep the folder a person made, with its bits"
+[ -f "$h/.agents/skills/pdf/agents/openai.yaml" ] || fail "redo must write its file into the folder a person made"
+r undo >/dev/null || fail "undo out of that folder should work"; same_folder "$h/.agents/skills/pdf/agents" "$was" "undo must leave the folder a person made"
+r away .codex/skills/pdf >/dev/null; mkdir "$h/.codex/skills/pdf"; chmod 700 "$h/.codex/skills/pdf"; was="$(stat -f '%i %Lp' "$h/.codex/skills/pdf")"
+r undo >/dev/null && fail "undo of away must be refused where a person made an empty folder in the copy's place"
+same_folder "$h/.codex/skills/pdf" "$was" "a refused undo must leave the empty folder a person made"
+# A set stopped after its exchanges is taken back by a command run in another folder, and that command then works.
+new_home otherplace; skill .agents/skills/pdf pdf; mkdir "$h/sub"
+r set pdf ask >/dev/null; unfinish "$(ls "$(c)")" .making
+rin sub set pdf ask >/dev/null || fail "a command run in another folder must take a stopped set back and then work"
+r history | grep -q '(not finished)' && fail "a stopped set must not stay open because the next command runs in another folder"
+# A note of an unfinished setup names no path: one that does is not acted on, and a folder it names stays.
+new_home strangenote; skill .agents/skills/pdf pdf; mkdir "$h/precious"; printf '%s\n%s' "$h/precious" "$h/precious" > "$h/.skill-studio-blood.setup"
+r set pdf ask >/dev/null || fail "set beside a note this program did not write should work"
+[ -d "$h/precious" ] || fail "a folder named in a note must stay"
+# Every writing command stopped at every call that changes the disk, and the commands that follow: see cuts.py. It fails when no stop happens.
+cc -dynamiclib -o "$home/cut.dylib" "$(dirname "$0")/cut.c" || fail "the cut library must build: the stops at every call need a C compiler"
+mkdir "$home/cuts"; python3 "$(dirname "$0")/cuts.py" "$bin" "$home/cut.dylib" "$home/cuts" || fail "a command stopped at one of its calls did not end as it must"
+echo "ok: what the twenty-second review found stays fixed: a stop at any call is taken back to the very files and folders that were there, what a person adds meanwhile stays, failed tries leave the history usable, and the folder a command runs in changes nothing"
+
+# What the twenty-third review of 28 December found. What a person put into a folder is theirs, also into one a stopped setup made: no cleanup moves it. The owner's right to
+# write is asked of the file and of each folder that moves with it. A stopped turn is judged by what its taking back changes, not by what others changed since.
+# A home with no `.agents` folder: setup is killed right after it put the folder in place, and a person installs a skill there, or makes an empty folder.
+for how in skill folder; do
+  k=0; while [ ! -e "$h/.skill-studio-blood.setup" ] || [ ! -d "$h/.agents" ]; do
+    k=$((k + 1)); [ "$k" -lt 40 ] || fail "no kill of the first writing command left the new .agents folder with its note"
+    new_home "newagents$how$k"; skill .claude/skills/pdf pdf
+    { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_AT="$k" HOME="$h" "$bin" set pdf ask --global >/dev/null 2>&1 ); } 2>/dev/null || true
+  done
+  case "$how" in skill) skill .agents/skills/notes notes; mine="$h/.agents/skills/notes";; folder) mkdir "$h/.agents/mine"; mine="$h/.agents/mine";; esac
+  was="$(ls -diR "$mine")"; r set pdf ask >/dev/null || fail "set after a stopped setup should work beside a $how a person put into the new .agents folder"
+  [ "$(ls -diR "$mine" 2>/dev/null)" = "$was" ] || fail "a $how a person put into the .agents folder a stopped setup made must stay where it is"
+  [ ! -e "$h/.skill-studio-blood.setup" ] && [ ! -e "$h/.skill-studio-blood.new" ] || fail "the setup must be finished, with nothing left of the stopped one ($how)"
+  [ "$how" = folder ] || r show notes | grep -q '^Codex: on its own' || fail "the skill a person installed during a stopped setup must be on where they installed it"
+done
+# A file a change made in a folder it also made, closed to writing since: undo leaves it, as it would in a folder that was there before. The same for the folder.
+new_home closedfile; skill .agents/skills/pdf pdf; made="$h/.agents/skills/pdf/agents"
+r set pdf ask >/dev/null; chmod 444 "$made/openai.yaml"
+r undo > "$h/out.txt" && fail "undo must be refused when the file it would take away is closed to writing"
+[ -f "$made/openai.yaml" ] && grep -q 'could not be written' "$h/out.txt" || fail "a file closed to writing must stay, and undo must say so"
+chmod 644 "$made/openai.yaml"; chmod 555 "$made"; r undo >/dev/null && fail "undo must be refused when the folder it would take away is closed to writing"
+[ -f "$made/openai.yaml" ] || fail "a folder closed to writing must stay with its file"
+chmod 755 "$made"; r undo >/dev/null && [ ! -e "$made" ] || fail "undo should work once the file and folder are open to writing again"
+new_home closedstopped; skill .agents/skills/pdf pdf; made="$h/.agents/skills/pdf/agents"
+r set pdf ask >/dev/null; unfinish "$(ls "$(c)")" .making; chmod 444 "$made/openai.yaml"
+r set missing ask > "$h/out.txt" 2>&1 || true
+[ -f "$made/openai.yaml" ] && grep -q 'could not be fully reversed' "$h/out.txt" && r history | grep -q '(not finished)' || fail "a stopped set stays open, with its file, once the file is closed to writing"
+# A stopped set and something that has nothing to do with it: another skill installed, or another skill's file written again. The set is taken back and the next command works.
+for how in skill file; do
+  new_home "unrelated$how"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes
+  r set pdf ask >/dev/null; unfinish "$(ls "$(c)")" .making
+  case "$how" in skill) skill .agents/skills/other other;; file) cp "$h/.agents/skills/notes/SKILL.md" "$h/x"; rm "$h/.agents/skills/notes/SKILL.md"; mv "$h/x" "$h/.agents/skills/notes/SKILL.md";; esac
+  r set pdf auto >/dev/null || fail "a stopped set must be taken back, and the next command work, whatever happened to another skill ($how)"
+  r history | grep -q '(not finished)' && fail "a stopped set must not stay open because of another skill ($how)"
+  [ ! -e "$h/.agents/skills/pdf/agents" ] && r show notes | grep -q '^Codex: on its own' || fail "the stopped set must be gone and the other skill stand as it stood ($how)"
+done
+echo "ok: what the twenty-third review found stays fixed: what a person puts into a folder a stopped setup made stays there, a file or folder closed to writing is left, and a stopped change is taken back whatever happened to other skills"
+
+# What the twenty-fourth review of 28 December found. Taking a stopped change back never makes an exchange the stopped command had not made: what a command did not reach stays
+# as it is, whatever else happened since. Where taking back would cost another agent a skill, the exchanges go forth again in the same run and the change stays open.
+cut() { k="$1"; shift; { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_AT="$k" HOME="$h" "$bin" "$@" --global >/dev/null 2>&1 ); } 2>/dev/null || true; }
+# A set killed once its change is named as being made, before any live file is exchanged. Then another skill cannot be read, or the skill is closed to writing and another installed.
+kb=0; for how in unread closed; do
+  k="$kb"; while :; do
+    k=$((k + 1)); [ "$k" -lt 120 ] || fail "no kill of set left its change open with no live file changed"
+    new_home "before$how$k"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; cut "$k" set pdf ask
+    if ls "$(c)" 2>/dev/null | grep -q '\.making$' && [ ! -e "$h/.agents/skills/pdf/agents" ]; then break; fi
+  done
+  kb=$((k - 1)); file="$h/.agents/skills/pdf/SKILL.md"; was="$(ls -i "$file")"
+  case "$how" in unread) chmod 000 "$h/.agents/skills/notes/SKILL.md";; closed) chmod 444 "$file"; skill .agents/skills/other other;; esac
+  r set missing ask > "$h/out.txt" 2>&1 || true
+  [ ! -e "$h/.agents/skills/pdf/agents" ] && [ "$(ls -i "$file")" = "$was" ] || fail "a set stopped before its first exchange must leave the skill as it is ($how)"
+  [ "$how" = unread ] || { grep -q 'no skill is called' "$h/out.txt" && ! r history | grep -q '(not finished)'; } || fail "a set that changed nothing must close, and the next command run, beside a skill closed to writing and another installed"
+  chmod 644 "$h/.agents/skills/notes/SKILL.md" "$file"; r set pdf ask >/dev/null && [ -f "$h/.agents/skills/pdf/agents/openai.yaml" ] || fail "set should work once the stopped one is settled ($how)"
+done
+# An undo of away killed once the copy is back. Claude Code is then given the skill by a link to that copy: the copy stays, the link works, and the change stays open.
+k=0; while :; do
+  k=$((k + 1)); [ "$k" -lt 80 ] || fail "no kill of undo left the copy back and the undo unfinished"
+  new_home "awayundo$k"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; r away .codex/skills/pdf >/dev/null; cut "$k" undo
+  if [ -f "$h/.codex/skills/pdf/SKILL.md" ] && ls "$(c)" | grep -q '\.undoing$'; then break; fi
+done
+mkdir -p "$h/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/.claude/skills/pdf"
+r set missing ask > "$h/out.txt" 2>&1 || true
+[ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a link a person made to the copy an unfinished undo brought back must keep working"
+r history | grep -q '(not finished)' || fail "an undo that cannot be taken back without breaking a link must stay open"
+# A home with no `.agents` folder, setup killed once the folder is in place. A person makes a folder beside the folder of changes, and the next command is killed at each call.
+ks=0; j=0; while [ "$j" -lt 30 ]; do
+  j=$((j + 1)); k="$ks"; h="$home"; while [ ! -e "$h/.skill-studio-blood.setup" ] || [ ! -d "$h/.agents" ]; do
+    k=$((k + 1)); [ "$k" -lt 40 ] || fail "no kill of the first writing command left the new .agents folder with its note"
+    new_home "beside$j-$k"; skill .claude/skills/pdf pdf; cut "$k" set pdf ask
+  done
+  ks=$((k - 1)); mine="$h/.agents/skill-studio-blood/mine"; mkdir "$mine"; was="$(ls -di "$mine")"
+  cut "$j" set pdf ask; r set pdf ask >/dev/null 2>&1 || true
+  [ "$(ls -di "$mine" 2>/dev/null)" = "$was" ] || fail "a folder a person made beside the folder of changes must stay where it is (next command killed after call $j)"
+done
+# The same stop, and the person gives the new `.agents` folder other bits: it is theirs, and stays the folder it is.
+h="$home"; k="$ks"; while [ ! -e "$h/.skill-studio-blood.setup" ] || [ ! -d "$h/.agents" ]; do k=$((k + 1)); [ "$k" -lt 40 ] || fail "no stopped setup"; new_home "bits$k"; skill .claude/skills/pdf pdf; cut "$k" set pdf ask; done
+chmod 700 "$h/.agents"; was="$(ls -di "$h/.agents")"; r set pdf ask >/dev/null || fail "set should work after a stopped setup whose .agents folder a person made private"
+[ "$(ls -di "$h/.agents")" = "$was" ] && [ "$(stat -f %Lp "$h/.agents")" = 700 ] || fail "an .agents folder a person made private must stay the same folder with the same bits"
+echo "ok: what the twenty-fourth review found stays fixed: a stopped change is taken back only as far as it got, a link to a copy it brought back keeps working, and a folder a person made or changed during a stopped setup stays theirs"
+
+# What the twenty-fifth review of 28 December found. No look outlives the run that took it: a run that finds a taking back stopped half way puts the change as that run found
+# it and judges from a look of now. The list of what was found made is under the record's checksum. An agent seen from the folder the command runs in may not lose a skill either.
+# An undo of away killed once the copy is back, in a home $1, and the next command killed at its call $2.
+awayundo() { k=0; while :; do
+    k=$((k + 1)); [ "$k" -lt 80 ] || fail "no kill of undo left the copy back and the undo unfinished"
+    new_home "$1$k"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; skill .codex/skills/pdf pdf; r away .codex/skills/pdf >/dev/null; cut "$k" undo
+    if [ -f "$h/.codex/skills/pdf/SKILL.md" ] && ls "$(c)" | grep -q '\.undoing$'; then break; fi
+  done; [ "$2" = 0 ] || cut "$2" set missing ask; }
+# The command that takes the undo back is killed at each of its calls, and then Claude Code is given the copy by a link: the link keeps working, whatever was kept of the look before.
+j=0; while [ "$j" -lt 30 ]; do
+  j=$((j + 1)); awayundo "stale$j-" "$j"; [ -f "$h/.codex/skills/pdf/SKILL.md" ] || continue
+  mkdir -p "$h/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/.claude/skills/pdf"; r set missing ask >/dev/null 2>&1 || true
+  [ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a link made after the next command was killed at its call $j must keep working"
+done
+# A repository whose Claude Code skill is a link to the copy, and the next command runs from the repository.
+awayundo repo 0; mkdir -p "$h/work/.git" "$h/work/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/work/.claude/skills/pdf"
+( cd "$h/work" && HOME="$h" "$bin" set missing ask --global >/dev/null 2>&1 ) || true
+[ -f "$h/work/.claude/skills/pdf/SKILL.md" ] && r history | grep -q '(not finished)' || fail "a repository's link to the copy must keep working, and the undo stay open, when the next command runs from the repository"
+# The next command killed once it wrote what it found made into the record, and that list emptied in the record: the record is damaged, and the change is not closed.
+j=0; while :; do
+  j=$((j + 1)); [ "$j" -lt 40 ] || fail "no kill of the next command left its list in the record"
+  awayundo "sum$j-" 0; cut "$j" set missing ask; ls "$(c)" | grep -q '\.undoing$' || continue
+  rec="$(ls "$(c)"/*.undoing/turn.* | grep -Ev '\.(kept|back)$')"
+  if grep -q '"back":\[{' "$rec"; then break; fi
+done
+python3 -c 'import sys, re; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(re.sub(r"\"back\":\[.*\]\}$", "\"back\":[]}", s, flags=re.S))' "$rec"; grep -q '"back":\[\]}' "$rec" || fail "the record's list was not emptied"
+r set missing ask > "$h/out.txt" 2>&1 || true
+ls "$(c)" | grep -q '\.undoing$' && grep -q 'missing or damaged' "$h/out.txt" || fail "a record whose list of what was found made was changed must be called damaged, and its change stay open"
+# The link in the home folder and the next command run forty times: the change's folder does not grow, and once the link is gone the next command works.
+awayundo many 0; mkdir -p "$h/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/.claude/skills/pdf"
+i=0; while [ "$i" -lt 40 ]; do i=$((i + 1)); r set missing ask >/dev/null 2>&1 || true; [ "$i" != 2 ] || two="$(ls "$(c)"/*.undoing | wc -l)"; done
+[ "$(ls "$(c)"/*.undoing | wc -l)" = "$two" ] && [ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a change that cannot be taken back must not grow with every try"
+rm "$h/.claude/skills/pdf"; r set notes ask >/dev/null || fail "set should work once the link is gone"
+r history | grep -q '(not finished)' && fail "the undo must be taken back once the link is gone"
+echo "ok: what the twenty-fifth review found stays fixed: a link made while a change was being taken back keeps working, also one in the repository the command runs from, a changed record is called damaged, and a change that stays open does not grow"
+
+# What the twenty-sixth review of 28 December found. Nothing is moved that a path outside the change leads into: that is asked of a look before the first exchange of any
+# pass, by where each agent's skill entry really leads, not by its name. A change's folder holds one record for each turn and one spare, however often a run is stopped.
+# An away killed once the copy is put aside, and the next command killed at each call. Where the copy is back, Claude Code is given it by a link, and two more commands run.
+ka=0; while :; do
+  ka=$((ka + 1)); [ "$ka" -lt 80 ] || fail "no kill of away left the copy put aside and the change open"
+  new_home "aside$ka"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; cut "$ka" away .codex/skills/pdf
+  if [ ! -e "$h/.codex/skills/pdf" ] && ls "$(c)" 2>/dev/null | grep -q '\.making$'; then break; fi
+done
+j=0; tried=0; while [ "$j" -lt 30 ]; do
+  j=$((j + 1)); new_home "relink$j"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; cut "$ka" away .codex/skills/pdf; cut "$j" set missing ask
+  if [ -f "$h/.codex/skills/pdf/SKILL.md" ] && ls "$(c)" | grep -q '\.making$'; then
+    tried=$((tried + 1)); mkdir -p "$h/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/.claude/skills/pdf"
+    r set missing ask >/dev/null 2>&1 || true; r set missing ask > "$h/out.txt" 2>&1 || true
+    [ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a link to the copy a stopped taking back brought must keep working (next command killed at its call $j)"
+    ! ls "$(c)" | grep -q '\.making$' || grep -q 'which leads to what would be moved' "$h/out.txt" || fail "the command must name the link that keeps the change open (call $j)"
+  fi
+done
+[ "$tried" -gt 0 ] || fail "no kill of the next command left the copy back and the change open"
+# Claude Code has a pdf of its own in the home folder, and a repository's pdf is a link to the copy an unfinished undo brought back. The home one does not stand in for the link.
+new_home samename; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; skill .claude/skills/pdf pdf; r away .codex/skills/pdf >/dev/null
+k=0; while :; do
+  k=$((k + 1)); [ "$k" -lt 80 ] || fail "no kill of undo left the copy back and the undo unfinished"
+  new_home "samename$k"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; skill .claude/skills/pdf pdf; r away .codex/skills/pdf >/dev/null; cut "$k" undo
+  if [ -f "$h/.codex/skills/pdf/SKILL.md" ] && ls "$(c)" | grep -q '\.undoing$'; then break; fi
+done
+mkdir -p "$h/work/.git" "$h/work/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/work/.claude/skills/pdf"
+( cd "$h/work" && HOME="$h" "$bin" set missing ask --global >/dev/null 2>&1 ) || true
+[ -f "$h/work/.claude/skills/pdf/SKILL.md" ] && r history | grep -q '(not finished)' || fail "a repository's link to the copy must keep working beside a home skill of the same name, and the undo stay open"
+# The shared copy is moved away by hand, so taking the undo back would leave every agent without pdf, and each run puts the copy back and leaves the undo open. The next
+# command is killed at its call $j sixty times: at least twenty of the kills happen, and the change's folder holds no more than it did after two.
+cutlog() { : > "$home/cut.log"; k="$1"; shift; { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_LOG="$home/cut.log" CUT_AT="$k" CUT_HOW="${how:-after}" CUT_RUN="${then:-}" HOME="$h" "$bin" "$@" --global >/dev/null 2>&1 ); } 2>/dev/null || true; }
+for j in 3 5 7 9; do
+  awayundo "bound$j-" 0; mv "$h/.agents/skills/pdf" "$h/gone"
+  i=0; hit=0; while [ "$i" -lt 60 ]; do
+    i=$((i + 1)); cutlog "$j" set missing ask; ! grep -q '^fired$' "$home/cut.log" || hit=$((hit + 1)); [ "$i" != 2 ] || two="$(ls "$(c)"/*.undoing | wc -l)"
+  done
+  [ "$hit" -ge 20 ] || fail "only $hit of 60 kills of the next command at its call $j happened"
+  [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "the copy must be in its place while taking the undo back would leave no pdf (call $j)"
+  [ "$(ls "$(c)"/*.undoing | wc -l)" -le "$two" ] || fail "a change's folder must not grow when the next command is killed again and again at its call $j"
+done
+echo "ok: what the twenty-sixth review found stays fixed: nothing a link leads into is moved, whatever name the link has and wherever a taking back was stopped, and a change's folder keeps a fixed number of records"
+
+# What the twenty-seventh review of 28 December found. A path leans on a moved folder when following it, link by link, comes by the folder at all: where it ends does not
+# matter. That is asked before every pass, and again of a look after it for each path the pass left empty, so a link made in between is found and the pass taken back.
+# Claude Code reads pdf by a link to Codex's link, which leads outside: away of Codex's link is refused, and both links work.
+new_home chain; skill .agents/skills/pdf pdf; skill outside/pdf pdf; mkdir -p "$h/.codex/skills" "$h/.claude/skills"
+ln -s ../../outside/pdf "$h/.codex/skills/pdf"; ln -s ../../.codex/skills/pdf "$h/.claude/skills/pdf"
+r away .codex/skills/pdf > "$h/out.txt" 2>&1 && fail "away of a link that another link leads through must be refused"
+grep -q '^Nothing was changed' "$h/out.txt" && grep -q 'which leads to what would be moved' "$h/out.txt" || fail "the refusal must name the link that leads through what would be moved"
+r set missing ask >/dev/null 2>&1 || true; r set missing ask >/dev/null 2>&1 || true
+[ -L "$h/.codex/skills/pdf" ] && [ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a chain of links through a link that away was asked to move must keep working"
+# An away killed once the copy is put aside, the next command killed at each call. Where the copy is back, Claude Code gets a link that passes through the copy and ends at
+# another skill, or its whole skills folder becomes a link to Codex's. Three more commands: the copy stays, and Claude Code reads pdf.
+for shape in through folder; do
+  j=0; tried=0; while [ "$j" -lt 30 ]; do
+    j=$((j + 1)); new_home "$shape$j"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; cut "$ka" away .codex/skills/pdf; cut "$j" set missing ask
+    if [ -f "$h/.codex/skills/pdf/SKILL.md" ] && ls "$(c)" | grep -q '\.making$'; then
+      tried=$((tried + 1))
+      if [ "$shape" = through ]; then mkdir -p "$h/.claude/skills"; ln -s ../../.codex/skills/pdf/../../../.agents/skills/pdf "$h/.claude/skills/pdf"; else mkdir -p "$h/.claude"; ln -s ../.codex/skills "$h/.claude/skills"; fi
+      for n in 1 2 3; do r set missing ask >/dev/null 2>&1 || true; done
+      [ -f "$h/.codex/skills/pdf/SKILL.md" ] && [ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a path that passes through the copy a stopped taking back brought must keep working ($shape, next command killed at its call $j)"
+    fi
+  done
+  [ "$tried" -gt 0 ] || fail "no kill of the next command left the copy back and the change open ($shape)"
+done
+# Claude Code gets a link to Codex's copy just before away moves the copy: the call is reached, the link is made, and it works when away ends and after two more commands.
+new_home racetrace; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; cutlog 999 away .codex/skills/pdf
+at="$(grep 'rename .*\.making/0\.0$' "$home/cut.log" | head -1 | sed 's/ .*//')"; [ -n "$at" ] || fail "away of a copy must move it into the change's folder by one rename"
+new_home race; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
+how=before; then="mkdir -p '$h/.claude/skills' && ln -s ../../.codex/skills/pdf '$h/.claude/skills/pdf'"; cutlog "$at" away .codex/skills/pdf; how=after; then=
+grep -q '^fired$' "$home/cut.log" && [ -L "$h/.claude/skills/pdf" ] || fail "the link must be made just before away's call $at"
+for n in 0 1 2; do
+  [ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a link made just before the copy is moved must work once away has ended, and after $n more commands"
+  r set missing ask >/dev/null 2>&1 || true
+done
+# The home folder is named through a link, as a temporary folder on a Mac is: away of a copy works as it does under the folder's own name, and undo brings the copy back.
+new_home alias; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; ln -s "$h" "$home/alias"
+( cd "$home/alias" && HOME="$home/alias" "$bin" away .codex/skills/pdf >/dev/null ) && [ ! -e "$h/.codex/skills/pdf" ] || fail "away must work in a home folder that is named through a link"
+( cd "$home/alias" && HOME="$home/alias" "$bin" undo --global >/dev/null ) && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "undo must work in a home folder that is named through a link"
+echo "ok: what the twenty-seventh review found stays fixed: nothing is moved that a path passes through, by a chain of links, by .. or by a linked skills folder, and a link made just before a move is found after it"
 
 # Every settings file left in every home above, read by an outside parser: Python's tomllib and json, and
 # Ruby's YAML. The only ones they refuse are the three a case broke on purpose.

@@ -1,6 +1,5 @@
-/// Counts how often each skill was used, from the history each agent keeps on this Mac. One use is one
-/// session in which the skill was typed by the person, called by the agent, or read as a file. The raw bytes
-/// of a log are searched for the few markers that can mean a use, and only the lines that hold one are
+/// Counts how often each skill was used, from the history each agent keeps on this Mac. One use is one session in which the skill was typed by the person,
+/// called by the agent, or read as a file. The raw bytes of a log are searched for the few markers that can mean a use, and only the lines that hold one are
 /// decoded. What was found is kept in an index, one file per machine, which outlives the logs.
 namespace uses
 
@@ -11,8 +10,7 @@ pub enum Kind { Typed, Called, Read }
 @derive(Eq, Show, std.Json)
 pub struct Hit { skill: str, session: str, at: i64, kind: Kind }
 
-/// One log as it was when last read, with the uses found in it. A log with the same size and time is not
-/// read again, and a row with uses stays after the agent deletes its log.
+/// One log as it was when last read, with the uses found in it. A log with the same size and time is not read again, and a row with uses stays after the agent deletes its log.
 @derive(Eq, Show, std.Json)
 pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64 }
 
@@ -98,7 +96,7 @@ pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
             if facts.skipped(e.name) { continue }
             let to = disk.Read.resolve(std.path.join(path, e.name)) ?? ""
             if to.is_empty() || to == std.path.join(place, e.name) { continue }
-            let skill = try { let _ = disk.Read.stat("${to}/SKILL.md")?; true } catch { _ => false }
+            let skill = try { let _ = disk.Read.stat("${to}/SKILL.md")?; true } catch { std.sys.IoError { .. } => false }
             if a.nested is .Everywhere || (a.nested is .Grouped && !skill) { out.groups.push(to.clone()) }
             out.links.push(to)
         }
@@ -119,23 +117,19 @@ pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
     out
 }
 
-/// Whether a repo's root lies below `above`, at `cwd` or between the two. An agent that stops at the repo's
-/// root does not look in `above` then.
+/// Whether a repo's root lies below `above`, at `cwd` or between the two. An agent that stops at the repo's root does not look in `above` then.
 fn repo_between(above: str, cwd: str) -> bool needs { disk.Read } {
     let at = cwd.clone()
     while at.len() > above.len() {
-        let found = try { let _ = disk.Read.stat("${at}/.git")?; true } catch { _ => false }
+        let found = try { let _ = disk.Read.stat("${at}/.git")?; true } catch { std.sys.IoError { .. } => false }
         if found { return true }
         at = std.path.parent(at) ?? ""
     }
     false
 }
 
-/// Whether the agent finds the skill in `folder` from `root`, a folder it reads: directly below it, or
-/// deeper by its rule for nested skills. An agent that looks inside grouping folders stops at a skill, so
-/// a skill inside another skill, or inside a linked one, is not its to load. No agent looks deeper than
-/// the look does, or into the folders the look skips. `used` is how many folders deep `root` itself lies
-/// below a folder the agent reads: one for a folder reached through a link.
+/// Whether the agent finds the skill in `folder` from `root`, a folder it reads: directly below it, or deeper by its rule for nested skills. An agent that looks inside
+/// grouping folders stops at a skill, and none looks deeper than the look does. `used` is how deep `root` lies below a folder the agent reads: one for a linked folder.
 fn finds(root: str, folder: str, r: Roots, used: u64) -> bool needs { disk.Read } {
     if !folder.starts_with("${root}/") { return false }
     let below = folder[root.len() + 1..folder.len()].clone().split("/")
@@ -145,7 +139,7 @@ fn finds(root: str, folder: str, r: Roots, used: u64) -> bool needs { disk.Read 
     if at == root || r.nested is .Everywhere { return true }
     if r.nested is .No { return false }
     while at.len() > root.len() {
-        let skill = try { let _ = disk.Read.stat("${at}/SKILL.md")?; true } catch { _ => false }
+        let skill = try { let _ = disk.Read.stat("${at}/SKILL.md")?; true } catch { std.sys.IoError { .. } => false }
         if skill { return false }
         at = std.path.parent(at) ?? ""
     }
@@ -166,13 +160,10 @@ fn coded(path: str) -> str {
     out.to_str() ?? ""
 }
 
-/// The skill whose `SKILL.md` is at `path`, when the agent of a session started in `cwd` can load that
-/// file: it lies in one of the agent's global skill folders, in one of its project folders under `cwd` or
-/// under a folder above `cwd`, or in one of its plugins. A copy in a source repo
-/// (`src/x/skills/pdf/SKILL.md`), in another repo or in a folder only another agent reads is not one, and
-/// neither is a path with a shell variable or a pattern for a name.
+/// The skill whose `SKILL.md` is at `path`, when the agent of a session started in `cwd` can load that file: it lies in one of the agent's global skill folders, in a project
+/// folder at or above `cwd`, or in one of its plugins. A copy in a source repo, another repo or a folder only another agent reads is not one, nor is a path with a pattern.
 pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read } {
-    let given = std.text.strip_suffix(path, "/SKILL.md") catch { _ => return .None }
+    let given = std.text.strip_suffix(path, "/SKILL.md") catch { std.NotFound {} => return .None }
     let name = std.path.file_name(given) ?? ""
     if name.is_empty() || name == "." || name == ".." { return .None }
     for odd in [r"$", r"*", r"?", r"{", r"["] {
@@ -203,6 +194,7 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         let root = if i < r.global.len() { r.global[i] } else { r.groups[i - r.global.len()] }
         if finds(root, folder, r, if i < r.global.len() { 0 } else { 1 }) { return .Some(name) }
     }
+    let real = disk.Read.resolve(folder) ?? folder.clone()
     for i in 0..r.project.len() + r.shared.len() {
         let place = if i < r.project.len() { r.project[i] } else { r.shared[i - r.project.len()] }
         let at = folder.find("/${place}/") ?? folder.len()
@@ -218,12 +210,11 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         }
         // Another agent's folder. It loads the skill from there if one of its own folders is a link to
         // that folder, or holds a link to the skill. A project that is gone cannot be checked: it counts.
-        let _ = disk.Read.stat(above) catch { _ => return .Some(name) }
-        let real = disk.Read.resolve(folder) ?? folder.clone()
+        let _ = disk.Read.stat(above) catch { std.sys.IoError { .. } => return .Some(name) }
         for own in r.project {
             // Above the session's folder, only a folder it looks for there can lead to the skill.
             if !cwd.is_empty() && above != cwd && !r.up.contains(own) { continue }
-            let mine = disk.Read.resolve(std.path.join(above, own)) catch { _ => continue }
+            let mine = disk.Read.resolve(std.path.join(above, own)) catch { std.sys.IoError { .. } => continue }
             let linked = disk.Read.resolve(std.path.join(mine, name)) ?? ""
             if finds(mine, real, r, 0) || linked == real { return .Some(name) }
         }
@@ -294,7 +285,7 @@ fn text(v: std.json.Value, key: str) -> str {
 }
 
 fn time(rec: std.json.Value) -> Option<i64> {
-    try { .Some(std.time.parse_rfc3339(text(rec, "timestamp"))?.ns) } catch { _ => .None }
+    try { .Some(std.time.parse_rfc3339(text(rec, "timestamp"))?.ns) } catch { std.Malformed { .. } => .None }
 }
 
 /// A use counts once per session, skill and kind in one log, at the time of the last one.
@@ -320,14 +311,13 @@ fn add_printed_by(mut hits: Vec<Hit>, command: str, s: Session, at: i64, r: Root
 
 /// The text between `open` and `close` when `typed` starts with `open`.
 fn named(typed: str, open: str, close: str) -> str {
-    let rest = std.text.strip_prefix(typed, open) catch { _ => return "" }
+    let rest = std.text.strip_prefix(typed, open) catch { std.NotFound {} => return "" }
     let end = rest.find(close) ?? 0
     if rest[0..end].contains("\n") { "" } else { rest[0..end].clone() }
 }
 
-/// Claude Code: the model calls its `Skill` tool, opens a file with `Read` or runs a command with `Bash`, or
-/// the person types `/name`. A session continued from another starts with a copy of the other's lines, each
-/// marked `forkedFrom`. Those uses belong to the session they were copied from.
+/// Claude Code: the model calls its `Skill` tool, opens a file with `Read` or runs a command with `Bash`, or the person types `/name`. A session continued
+/// from another starts with a copy of the other's lines, each marked `forkedFrom`. Those uses belong to the session they were copied from.
 fn claude_line(rec: std.json.Value, r: Roots, mut hits: Vec<Hit>) -> bool needs { disk.Read } {
     if rec.get_view("forkedFrom") is .Some(_) { return true }
     let kind = text(rec, "type")
@@ -367,9 +357,8 @@ fn command_of(v: std.json.Value) -> str {
     v.as_str() ?? ""
 }
 
-/// Codex has no skill tool: it reads a skill with a shell command, recorded as a finished
-/// `CommandExecution` or, in older versions, as a `function_call`. A skill the person names arrives as a
-/// user message that starts with `<skill>`.
+/// Codex has no skill tool: it reads a skill with a shell command, recorded as a finished `CommandExecution` or, in older versions, as a
+/// `function_call`. A skill the person names arrives as a user message that starts with `<skill>`.
 fn codex_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) -> bool needs { disk.Read } {
     let .Some(payload) = rec.get_view("payload") else { return true }
     let ordinal = match rec.get_view("ordinal") {
@@ -384,7 +373,7 @@ fn codex_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) -> 
         if text(item, "type") != "CommandExecution" { return true }
         if item.get_view("command") is .Some(command) { add_printed_by(mut hits, command_of(command), s, at, r) }
     } else if what == "function_call" {
-        let args = std.json.decode_value_bytes(text(payload, "arguments"), 16) catch { _ => return true }
+        let args = std.json.decode_value_bytes(text(payload, "arguments"), 16) catch { std.json.Bad { .. } => return true }
         for key in ["cmd", "command"] {
             if args.get_view(key) is .Some(command) { add_printed_by(mut hits, command_of(command), s, at, r) }
         }
@@ -417,8 +406,7 @@ fn pi_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) -> boo
     true
 }
 
-/// Cursor writes neither a time nor a session on a line. The session is the log's folder, and the time is
-/// when the log last changed.
+/// Cursor writes neither a time nor a session on a line. The session is the log's folder, and the time is when the log last changed.
 fn cursor_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) -> bool needs { disk.Read } {
     if text(rec, "role") != "assistant" { return true }
     let .Some(message) = rec.get_view("message") else { return true }
@@ -512,19 +500,18 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
         }
         found = soonest(next, d.len())
     }
-    std.ReadMap.close(move map) catch { _ => {} }
+    std.ReadMap.close(move map) ?? {}
     out
 }
 
-/// Every `.jsonl` file under `dir`, however deep. The helper agents of a workflow keep their logs four
-/// folders below their session's. A link to a folder is not followed.
+/// Every `.jsonl` file under `dir`, however deep. The helper agents of a workflow keep their logs four folders below their session's. A link to a folder is not followed.
 fn logs_in(dir: str, a: agents.Agent, under: str, roots: Roots, mut out: Vec<Log>) needs { disk.Read } {
     for e in disk.Read.list(dir) ?? [] {
         let path = std.path.join(dir, e.name)
         if e.kind is .Dir {
             logs_in(path, a, under, roots, mut out)
         } else if e.kind is .File && e.name.ends_with(".jsonl") && path.contains(under) {
-            let st = disk.Read.stat(path) catch { _ => continue }
+            let st = disk.Read.stat(path) catch { std.sys.IoError { .. } => continue }
             out.push(Log { id: a.id, agent: a.name.clone(), path, len: st.len, modified: st.modified.ns, roots: roots.clone() })
         }
     }
@@ -535,7 +522,7 @@ fn logs_in(dir: str, a: agents.Agent, under: str, roots: Roots, mut out: Vec<Log
 fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { disk.Read, disk.Database } {
     let db = std.path.join(home, ".local/share/opencode/opencode.db")
     let st = disk.Read.stat(db) catch {
-        _ => {
+        std.sys.IoError { .. } => {
             // The uses counted while the database was here are kept, as for a log that is gone.
             let before = out.seen.len()
             for s in old.seen {
@@ -557,7 +544,7 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
     let since = if old.reader == READER { row.modified / 1000000 } else { 0 }
     let sql = "select ${session}, ${name} as tool, ${input} as arg ${from}, ${tools} and m.time_created > ${since} union all select ${session}, 'typed', ${typed} ${from} where m.type = 'skill' and m.time_created > ${since}"
     let answer = disk.Database.query(db, sql) catch {
-        _ => {
+        std.sys.IoError { .. } => {
             out.seen.push(row)
             out.unknown.push(Unknown { agent: "OpenCode", why: "sqlite3 could not read its database" })
             return
@@ -590,16 +577,14 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
     out.seen.push(row)
 }
 
-/// Brings `old` up to date: reads every log that is new or changed, keeps what is known about the others,
-/// and keeps the uses of logs that are gone.
+/// Brings `old` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone.
 pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let out = Index {
         reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [],
         unread: [], unknown: [],
     }
     let who = agents.all()
-    let roots: Vec<Roots> = []
-    for a in who { roots.push(roots_of(a, home)) }
+    let roots = who.map { a => roots_of(a, home) }
     let logs: Vec<Log> = []
     for i in 0..who.len() {
         // Where each agent keeps its history, and what a log's path must hold.
@@ -635,7 +620,7 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
         }
     }
     let scanned = std.tasks.par_map(todo) { log =>
-        try { scan(log)? } catch { _ => Scanned { hits: [], undecoded: 0, read: false } }
+        try { scan(log)? } catch { std.sys.IoError { .. } => Scanned { hits: [], undecoded: 0, read: false } }
     }
     for i in 0..todo.len() {
         if !scanned[i].read {
@@ -676,21 +661,15 @@ pub fn load(dir: str) -> Vec<Index> needs { disk.Read } {
     for e in disk.Read.list(dir) ?? [] {
         if !e.name.ends_with(".json") { continue }
         data.clear()
-        disk.Read.read_into(std.path.join(dir, e.name), mut data) catch { _ => continue }
-        let index = std.json.decode_bytes<Index>(data) catch { _ => continue }
+        disk.Read.read_into(std.path.join(dir, e.name), mut data) catch { std.sys.IoError { .. } => continue }
+        let index = std.json.decode_bytes<Index>(data) catch { std.json.Bad { .. } => continue }
         out.push(index)
     }
     out
 }
 
-/// Whether `name` is one of the skills in `known`, by itself or as `plugin:name`.
-fn is_skill(known: Vec<str>, name: str) -> bool {
-    known.any { k => k == name || name.ends_with(":${k}") }
-}
-
-/// Sessions per skill, over every index, most used first. A typed name counts only when it is in `known`:
-/// `/compact` is a command of the agent, not a skill. `alias` gives the one name a skill is counted under
-/// for each other name it is used by: the name of a link to it, of its folder, or what one agent calls it.
+/// Sessions per skill, over every index, most used first. A typed name counts only when it is in `known`: `/compact` is a command of the agent, not a skill.
+/// `alias` gives the one name a skill is counted under for each other name it is used by: the name of a link to it, of its folder, or what one agent calls it.
 /// A name is looked up as `agent<tab>name` first, because two agents may use one name for different skills.
 pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<Count> {
     let out: Vec<Count> = []
@@ -700,7 +679,8 @@ pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<
     for index in indexes {
         for s in index.seen {
             for h in s.hits {
-                if h.kind is .Typed && !is_skill(known, h.skill) { continue }
+                // A typed name counts when it is one of the known skills, by itself or as `plugin:name`.
+                if h.kind is .Typed && !(known.any { k => k == h.skill || h.skill.ends_with(":${k}") }) { continue }
                 let skill = alias.lookup_str("${s.agent}\t${h.skill}") ?? alias.lookup_str(h.skill) ?? h.skill.clone()
                 let row = rows.lookup_str(skill) ?? out.len()
                 if row == out.len() {

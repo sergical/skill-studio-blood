@@ -37,7 +37,12 @@ disable-model-invocation: true
 Use pdftotext.
 "
 
-fn here(path: str) -> Spot { Spot { asked: path.clone(), real: path.clone(), inside: "" } }
+layer NoDatabase: disk.Database { fn query(db: str, sql: str) -> str fails { std.sys.IoError } { fail std.sys.io(.NotFound, db) } }
+
+/// The hope a change here is made with: how one agent should stand to the skill pdf.
+fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), folder: SKILL, named: "pdf", want, vias: [], spelled: [] } }
+
+fn here(path: str) -> Spot { Spot { asked: path.clone(), real: path.clone() } }
 
 fn key(file: str, place: keys.Place, now: str) -> Edit {
     .Keys { at: here(file), sets: [Set { place: place.clone(), was: .None, now: .Some(now.clone()) }] }
@@ -48,43 +53,43 @@ fn wish(now: str) -> Edit { key(WANTS, .Toml { at: ["skills"], key: "pdf" }, now
 /// `set pdf off` as the program makes it: a key in Claude Code's settings, which hold other things, a row
 /// in a new settings file for Codex, and a line in a new wants file. No folder moves.
 fn pdf_off() -> Change {
-    new("set pdf off", "/h", [
+    new("set pdf off", "/h", "/h", [
         key(CLAUDE, .Json { at: ["skillOverrides"], key: "pdf" }, "\"off\""),
         key(CODEX, .Row { path: FILE }, "false"),
         wish("\"off\""),
-    ], [])
+    ], [hope("codex", .Off)])
 }
 
 /// `set pdf ask`: the key in the header, Codex's key in a new file in a new folder, and the wish.
 fn pdf_ask() -> Change {
-    new("set pdf ask", "/h", [
+    new("set pdf ask", "/h", "/h", [
         key(FILE, .Header { key: "disable-model-invocation" }, "true"),
         key(POLICY, .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false"),
         wish("\"ask\""),
-    ], [])
+    ], [hope("codex", .Ask)])
 }
 
 /// Makes `c` and keeps it, as a command does when its look afterwards finds what was asked.
-fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let out = begin(root, id, c)?
     if out.ok() { keep(root, id, .Make)? }
     out
 }
 
-fn turn(id: str, t: Turn) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+fn turn(id: str, t: Turn) -> Settled needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let out = go(ROOT, id, t)?
     if out.ok() { keep(ROOT, id, t)? }
     out
 }
 
-fn undo(_: str, id: str) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } { turn(id, .Undo)? }
+fn undo(_: str, id: str) -> Settled needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } { turn(id, .Undo)? }
 
-fn redo(_: str, id: str) -> Settled needs { disk.Read, disk.Change } fails { std.sys.IoError } { turn(id, .Redo)? }
+fn redo(_: str, id: str) -> Settled needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } { turn(id, .Redo)? }
 
-fn away() -> Change needs { disk.Read } { new("away", "/h", [swap_of(LINK, "", "0")], []) }
+fn away() -> Change needs { disk.Read } { new("away", "/h", "/h", [swap_of(LINK)], [hope("codex", .Auto)]) }
 
 fn text(path: str) -> str needs { std.sys.Fs } {
-    try { std.sys.Fs.read_text(path)? } catch { _ => "" }
+    std.sys.Fs.read_text(path) ?? ""
 }
 
 fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? true }
@@ -114,7 +119,7 @@ fn is_ask() -> bool needs { std.sys.Fs } {
     text(FILE) == BODY_ASK && text(POLICY) == "policy:\n  allow_implicit_invocation: false\n" && text(WANTS) == "[skills]\npdf = \"ask\"\n"
 }
 
-fn is_away() -> bool needs { std.sys.Fs } { !there(LINK) && link_at("${ROOT}/c1/0") }
+fn is_away() -> bool needs { std.sys.Fs } { !there(LINK) && link_at("${ROOT}/c1/0.0") }
 
 fn start() needs { std.sys.Fs } fails { std.sys.IoError } {
     library()?
@@ -124,7 +129,7 @@ fn start() needs { std.sys.Fs } fails { std.sys.IoError } {
 
 /// Whether the history says what the disk holds: a change that is `made` can be undone, and one that is
 /// not can be made again. Only a change that was never made before, `fresh`, may be gone from both.
-fn rests(made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Change } fails { std.sys.IoError } {
+fn rests(made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let now = names()
     if made { return now == ["c1"] && undo(ROOT, "c1")?.ok() && names() == ["c1.undone"] }
     if now == ["c1.undone"] { return redo(ROOT, "c1")?.ok() && names() == ["c1"] }
@@ -132,17 +137,17 @@ fn rests(made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Ch
 }
 
 /// After the next start cleaned up, the change is wholly made or wholly not, and the history agrees.
-fn whole(clean: bool, made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Change } fails { std.sys.IoError } {
+fn whole(clean: bool, made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     clean && made != is_before() && rests(made, fresh)?
 }
 
-layer TurnOff: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+layer TurnOff: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change } {
     fn setup() fails { std.sys.IoError } { start()? }
     fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "c1", pdf_off())? }
     fn verify() -> bool fails { std.sys.IoError } { whole(recover(ROOT)?.none(), is_off(), true)? && is_before() != is_off() && is_off() == (names() == ["c1"]) }
 }
 
-layer TurnBackOn: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+layer TurnBackOn: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change } {
     fn setup() fails { std.sys.IoError } {
         start()?
         let _ = apply(ROOT, "c1", pdf_off())?
@@ -151,7 +156,7 @@ layer TurnBackOn: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Cha
     fn verify() -> bool fails { std.sys.IoError } { whole(recover(ROOT)?.none(), is_off(), false)? && is_before() != is_off() && is_off() == (names() == ["c1"]) }
 }
 
-layer TurnOffAgain: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+layer TurnOffAgain: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change } {
     fn setup() fails { std.sys.IoError } {
         start()?
         let _ = apply(ROOT, "c1", pdf_off())?
@@ -161,39 +166,38 @@ layer TurnOffAgain: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.C
     fn verify() -> bool fails { std.sys.IoError } { whole(recover(ROOT)?.none(), is_off(), false)? && is_before() != is_off() && is_off() == (names() == ["c1"]) }
 }
 
-layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change } {
     fn setup() fails { std.sys.IoError } { start()? }
     fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "c1", pdf_ask())? }
     fn verify() -> bool fails { std.sys.IoError } { whole(recover(ROOT)?.none(), is_ask(), true)? && is_before() != is_ask() && is_ask() == (names() == ["c1"]) }
 }
 
-layer Away: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Change } {
+layer Away: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change } {
     fn setup() fails { std.sys.IoError } { start()? }
     fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "c1", away())? }
     fn verify() -> bool fails { std.sys.IoError } { whole(recover(ROOT)?.none(), is_away(), true)? && is_before() != is_away() && is_away() == (names() == ["c1"]) }
 }
 
 test "off, ask and away, each undone and made again, put back every byte and keep no other line of a file" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
         start()?
         for (c, made) in [(pdf_off(), 0u64), (pdf_ask(), 1u64), (away(), 2u64)] {
-            let n = c.edits.len()
-            assert apply(ROOT, "c1", c)?.flipped == n
+            assert apply(ROOT, "c1", c)?.ok()
             assert if made == 0 { is_off() } else if made == 1 { is_ask() } else { is_away() }
             // The record names the keys. What else a settings file holds is not copied into it.
             assert !text("${ROOT}/c1/change.json").contains("s3cret")
-            assert undo(ROOT, "c1")?.flipped == n
+            assert undo(ROOT, "c1")?.ok()
             assert is_before()
-            assert redo(ROOT, "c1")?.flipped == n
+            assert redo(ROOT, "c1")?.ok()
             assert !is_before()
-            assert undo(ROOT, "c1")?.flipped == n
+            assert undo(ROOT, "c1")?.ok()
             std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/old${made}.dropped")?
         }
     }
 }
 
 test "losing power at any step of turning a skill off in the agents' settings leaves it wholly on or off" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, TurnOff } {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, TurnOff } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
         assert sweep.baseline()
@@ -202,7 +206,7 @@ test "losing power at any step of turning a skill off in the agents' settings le
 }
 
 test "losing power at any step of making it again leaves it wholly on or off, and still there to redo" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, TurnOffAgain } {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, TurnOffAgain } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
         assert sweep.baseline()
@@ -211,7 +215,7 @@ test "losing power at any step of making it again leaves it wholly on or off, an
 }
 
 test "losing power at any step of undoing that leaves it wholly on or off" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, TurnBackOn } {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, TurnBackOn } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
         assert sweep.baseline()
@@ -220,7 +224,7 @@ test "losing power at any step of undoing that leaves it wholly on or off" {
 }
 
 test "losing power at any step of set ask leaves the header, Codex's file and the wish wholly before or after" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, SetAsk } {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, SetAsk } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
         assert sweep.baseline()
@@ -229,7 +233,7 @@ test "losing power at any step of set ask leaves the header, Codex's file and th
 }
 
 test "losing power at any step of putting a link aside leaves it wholly there or aside" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, disk.Change.Live, Away } {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Away } {
         let sweep = std.sim.sim_fs_cut_sweep()?
         dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
         assert sweep.baseline()
@@ -238,7 +242,7 @@ test "losing power at any step of putting a link aside leaves it wholly there or
 }
 
 test "a change is made and taken back by its keys, whatever else was written into the files since" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
         start()?
         // The skill's name also stands in another section of Grok Build's settings. That one is not the key.
         let grok = "/h/.grok/config.toml"
@@ -252,7 +256,7 @@ test "a change is made and taken back by its keys, whatever else was written int
         // Since then Codex got another model and a project, the row got a comment, and a wish was added.
         std.sys.write_text(CODEX, "model = \"y\"\n\n${std.text.replace(text(CODEX), "false", "false # quiet")}\n[projects.\"/x\"]\ntrust = true\n")?
         std.sys.write_text(WANTS, "${text(WANTS)}notes = \"ask\"\n")?
-        assert undo(ROOT, "c1")?.flipped == 4
+        assert undo(ROOT, "c1")?.ok()
         // The row has a comment now, so it stays and says true: Codex refuses a row without `enabled`.
         assert text(CODEX) == "model = \"y\"\n\n[[skills.config]]\npath = \"${FILE}\"\nenabled = true # quiet\n\n[projects.\"/x\"]\ntrust = true\n"
         assert text(WANTS) == "[skills]\nnotes = \"ask\"\n"
@@ -260,57 +264,55 @@ test "a change is made and taken back by its keys, whatever else was written int
         // The files it made were taken away and written anew by someone else. Redo sets its keys in them.
         std.sys.write_text(CLAUDE, "{\"model\":\"new\"}")?
         std.sys.write_text(WANTS, "[skills]\nlint = \"off\"\n")?
-        assert redo(ROOT, "c1")?.flipped == 4
+        assert redo(ROOT, "c1")?.ok()
         assert text(CLAUDE) == "{\"model\":\"new\",\n  \"skillOverrides\": { \"pdf\": \"off\" }}"
         assert text(WANTS) == "[skills]\nlint = \"off\"\npdf = \"off\"\n"
         assert text(CODEX).contains("model = \"y\"") && keys.get(text(CODEX), .Row { path: FILE }) == .Some("false")
         // Someone gives the very key another value. Undo names the file and touches nothing.
         std.sys.write_text(WANTS, "[skills]\nlint = \"off\"\npdf = \"ask\"\n")?
         let late = undo(ROOT, "c1")?
-        assert late.changed_since == [WANTS] && late.flipped == 0
+        assert late.changed_since == [WANTS]
         assert keys.get(text(CODEX), .Row { path: FILE }) == .Some("false") && names() == ["c1"]
-        // And had they set it between the look and the write, the write itself would stop and leave the file.
-        assert !flip("${ROOT}/c1", c, 2, 9, 0, .Before)? && text(WANTS).contains("pdf = \"ask\"")
     }
 }
 
 test "a change that fails on the way is taken back whole, says where, and leaves the last undo to redo" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
         start()?
         assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
-        // The second edit cannot be made: its spare place lies below a file.
+        // The second edit cannot be made: the first has written the file it was planned for.
         let c = pdf_ask()
-        c.edits = [c.edits[0].clone(), .Swap { at: here(LINK), spare: "change.json/x", was: disk.print(LINK), other: .Nothing }, c.edits[2].clone()]
+        c.edits = [c.edits[0].clone(), key(FILE, .Header { key: "license" }, "MIT"), c.edits[2].clone()]
+        c.hopes = [hope("codex", .Auto)]
         let failed = apply(ROOT, "c4", c)?
-        assert failed.failed.len() == 1 && failed.stuck.is_empty() && failed.flipped == 0
+        assert failed.changed_since == [FILE] && failed.stuck.is_empty()
         assert is_before()
         assert names() == ["c1.undone", "c4.dropped"] && to_redo(names()) == .Some("c1")
     }
 }
 
 test "a change stays open while its outcome is looked at, and is then kept or taken back for good" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
         start()?
         assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
         assert begin(ROOT, "c2", pdf_ask())?.ok()
         assert is_ask() && names() == ["c1.undone", "c2.making"]
-        // The look says no. Meanwhile someone added a wish beside this one, which stays.
-        std.sys.write_text(WANTS, "${text(WANTS)}notes = \"ask\"\n")?
-        assert revert(ROOT, "c2", .Make)?.none()
-        assert text(FILE) == BODY && !there(POLICY) && text(WANTS) == "[skills]\nnotes = \"ask\"\n"
-        assert names() == ["c1.undone", "c2.dropped"]
+        // The look says no: every exchange is taken back.
+        assert revert(ROOT, "c2", .Make)?.none() && is_before() && names() == ["c1.undone", "c2.dropped"]
         // A program that stops during the look leaves the change open. The next start takes it back.
         assert begin(ROOT, "c3", pdf_ask())?.ok()
         assert recover(ROOT)?.none() && text(FILE) == BODY && names() == ["c1.undone", "c2.dropped", "c3.dropped"]
-        // A key someone else set in between is theirs: it is left alone and named.
+        // A file someone else wrote in between is theirs: it is left as it is and named, and the rest goes back.
         assert begin(ROOT, "c4", pdf_ask())?.ok()
-        std.sys.write_text(WANTS, "[skills]\npdf = \"off\"\n")?
+        std.sys.write_text(WANTS, "[skills]\npdf = \"ask\"\nnotes = \"off\"\n")?
         assert revert(ROOT, "c4", .Make)?.changed_since == [WANTS]
-        assert text(WANTS) == "[skills]\npdf = \"off\"\n" && text(FILE) == BODY
-        // The change is not taken back yet: it stays open and holds its files until the key is set right.
-        assert names().contains("c4.making") && held(ROOT) == .Some(paths(pdf_ask()))
-        std.sys.write_text(WANTS, "[skills]\n")?
-        assert recover(ROOT)?.none() && names().contains("c4.dropped") && held(ROOT) == .Some([])
+        assert text(WANTS).contains("notes") && text(FILE) == BODY
+        // The change is not called taken back: it stays open and holds its files, also for the next start,
+        // until its folder is moved out.
+        assert recover(ROOT)?.changed_since == [WANTS] && names().contains("c4.making") && held(ROOT) == .Some(paths(pdf_ask()))
+        std.sys.Fs.rename("${ROOT}/c4.making", "/h/c4.aside")?
+        std.sys.Fs.remove(WANTS)?
+        assert held(ROOT) == .Some([])
         // Kept: only now is the earlier undo no longer offered for redo.
         assert to_redo(names()) == .Some("c1")
         assert begin(ROOT, "c6", pdf_off())?.ok()
@@ -322,10 +324,10 @@ test "a change stays open while its outcome is looked at, and is then kept or ta
         // A crash in the middle of a redo: the change is taken back and is still there to redo.
         assert undo(ROOT, "c6")?.ok() && go(ROOT, "c6", .Redo)?.ok() && is_off()
         assert recover(ROOT)?.none() && !is_off() && to_redo(names()) == .Some("c6")
-        // What a build before this one left unfinished is named, not read, and stops nothing.
+        // What a build before this one left unfinished is named, not read, and holds every path: its own are not known.
         std.sys.Fs.make_dir_all("${ROOT}/c0.open")?
         std.sys.write_text("${ROOT}/c0.open/change.json", "{\"asked\":\"set pdf ask\",\"edits\":[{\"Lines\":{\"file\":\"${FILE}\"}}]}")?
-        assert recover(ROOT)?.unread == ["${ROOT}/c0.open: ${Kept.Old.why()}"] && read(ROOT, "c0.open") is .Old && redo(ROOT, "c6")?.ok()
+        assert recover(ROOT)?.unread == ["${ROOT}/c0.open: ${Kept.Old.why()}"] && read(ROOT, "c0.open") is .Old && held(ROOT) is .None
         // A record cut short is damaged, which is said in other words than old.
         std.sys.Fs.make_dir_all("${ROOT}/c7.making")?
         std.sys.write_text("${ROOT}/c7.making/change.json", "{")?
@@ -334,27 +336,28 @@ test "a change stays open while its outcome is looked at, and is then kept or ta
 }
 
 test "a turn takes back only what it did itself, stays within the change's folder, and names a file it cannot read" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
         start()?
         assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
         // The person wrote the wish again by hand. Redo makes the other two edits, and when its outcome is
         // refused, or the program stops there, only those two are taken back.
         let wish = "[skills]\npdf = \"off\"\n"
         std.sys.write_text(WANTS, wish)?
-        assert go(ROOT, "c1", .Redo)?.flipped == 2 && is_off()
+        assert go(ROOT, "c1", .Redo)?.ok() && is_off()
         assert revert(ROOT, "c1", .Redo)?.none() && text(WANTS) == wish && text(CLAUDE) == CLAUDE_WAS && !there(CODEX)
-        assert go(ROOT, "c1", .Redo)?.flipped == 2 && recover(ROOT)?.none() && text(WANTS) == wish && names() == ["c1.undone"]
+        assert go(ROOT, "c1", .Redo)?.ok() && recover(ROOT)?.none() && text(WANTS) == wish && names() == ["c1.undone"]
         // A file that is no longer TOML is not one without the key: undo names it and changes nothing.
         assert redo(ROOT, "c1")?.ok()
         std.sys.write_text(CODEX, "bad syntax!\n")?
         let late = undo(ROOT, "c1")?
-        assert late.failed == [CODEX] && late.flipped == 0 && text(CLAUDE).contains("skillOverrides") && names() == ["c1"]
+        assert late.failed == [CODEX] && text(CLAUDE).contains("skillOverrides") && names() == ["c1"]
         // A repo's change: a link put where its file stood leads out of the repo, and is not followed.
         let policy = "/h/repo/skills/pdf/agents/openai.yaml"
         std.sys.Fs.make_dir_all("/h/repo/skills/pdf/agents")?
         std.sys.write_text(policy, "interface:\n  display_name: pdf\n")?
         std.sys.write_text("/h/global.yaml", "interface:\n  display_name: pdf\n")?
-        let c = new("set pdf ask", "/h/repo", [key(policy, .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false")], [])
+        std.sys.write_text(CODEX, "")?
+        let c = new("set pdf ask", "/h", "/h/repo", [key(policy, .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false")], [])
         assert apply(ROOT, "c2", c)?.ok() && undo(ROOT, "c2")?.ok()
         std.sys.Fs.remove(policy)?
         std.sys.Fs.symlink("/h/global.yaml", policy)?
@@ -363,17 +366,21 @@ test "a turn takes back only what it did itself, stays within the change's folde
 }
 
 test "settling an unfinished turn leaves what it did not make, puts no skill aside, follows no link, and reports a turn it cannot read" {
-    provide { std.sys.MemFs, disk.Read.Live, disk.Change.Live } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
         start()?
-        // A redo that stopped before its first edit made nothing: the wish written by hand since then stays.
+        // A redo that stopped before its first edit made nothing: the wish written by hand since then stays,
+        // and the change stays open until the spot is as the record says.
         assert apply(ROOT, "c1", pdf_off())?.ok() && undo(ROOT, "c1")?.ok()
-        std.sys.write_text("${ROOT}/c1.undone/turn.2", std.json.encode(Step { n: 2, turn: .Redo, edits: [0, 1, 2] }))?
-        std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/c1.redoing")?
+        // Its record and its spare are written, and the wish is not exchanged yet.
         let wish = "[skills]\npdf = \"off\"\n"
+        std.sys.write_text("${ROOT}/c1.undone/2.9", wish)?
+        std.sys.write_text("${ROOT}/c1.undone/turn.2", std.json.encode(step_of(2, .Redo, [Flip { edit: 2, spare: "2.9", live: mark(""), new: mark("${ROOT}/c1.undone/2.9"), top: "", bits: 0u16 }], rest(pdf_off(), [WANTS], look(pdf_off())), [])))?
+        std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/c1.redoing")?
         std.sys.write_text(WANTS, wish)?
-        assert recover(ROOT)?.none() && text(WANTS) == wish && names() == ["c1.undone"]
+        assert recover(ROOT)?.changed_since == [WANTS] && text(WANTS) == wish && names() == ["c1.redoing"]
         std.sys.Fs.remove(WANTS)?
-        // An undo that stopped is finished, not sent back: the link is not put aside again.
+        assert recover(ROOT)?.none() && names() == ["c1.undone"]
+        // An undo whose record has its ending, and whose folder has not yet its name, is kept: the link is not put aside again.
         std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/c1.dropped")?
         assert apply(ROOT, "c2", away())?.ok() && undo(ROOT, "c2")?.ok()
         std.sys.Fs.rename("${ROOT}/c2.undone", "${ROOT}/c2.undoing")?
@@ -389,7 +396,7 @@ test "settling an unfinished turn leaves what it did not make, puts no skill asi
         std.sys.Fs.rename("${ROOT}/c3.making/turn.0", "${ROOT}/c3.making/was")?
         let lost = recover(ROOT)?
         assert lost.unread == ["${ROOT}/c3.making: the records of its turns are missing or damaged"] && held(ROOT) == .Some(paths(pdf_ask())) && is_ask()
-        std.sys.write_text("${ROOT}/c3.making/turn.0", std.json.encode(Step { n: 0, turn: .Make, edits: [100] }))?
+        std.sys.write_text("${ROOT}/c3.making/turn.0", std.json.encode(step_of(0, .Make, [Flip { edit: 100, spare: "x", live: mark(""), new: mark(""), top: "", bits: 0u16 }], [], [])))?
         assert recover(ROOT)?.unread == lost.unread && is_ask() && names().contains("c3.making")
         // A change whose last kept record is gone is not where its records say: redo fails and touches nothing.
         std.sys.Fs.rename("${ROOT}/c2.undone/turn.1.kept", "${ROOT}/c2.undone/was")?

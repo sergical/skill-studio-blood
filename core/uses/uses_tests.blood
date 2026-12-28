@@ -1,7 +1,7 @@
 namespace uses
 
 fn rec(json: str) -> std.json.Value {
-    std.json.decode_value_bytes(json, 64) catch { _ => std.json.Value.Null }
+    std.json.decode_value_bytes(json, 64) catch { std.json.Bad { .. } => std.json.Value.Null }
 }
 
 fn word(k: Kind) -> str {

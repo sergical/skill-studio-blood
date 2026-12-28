@@ -1,9 +1,6 @@
-/// One key in a settings file, named by its place: the table, list or object it stands in. A file is read
-/// by its structure: JSON and YAML by the library's parsers, TOML by the reader here, which knows tables,
-/// quoted names, strings over several lines, lists and inline tables. A name is the same name however it is
-/// quoted or escaped. `set` writes the key and then reads the result again: it answers only when that
-/// reading finds the key once, with the new value, and every other key and list entry as before. A file
-/// that cannot be read that way is refused.
+/// One key in a settings file, named by its place: the table, list or object it stands in. A file is read by its structure: JSON and YAML by the library's
+/// parsers, TOML by the reader here. A name is the same name however it is quoted or escaped. `set` writes the key and reads the result again: it answers
+/// only when that reading finds the key once, with the new value, and every other key and list entry as before.
 namespace keys
 
 @derive(Eq, Show, std.Json)
@@ -45,9 +42,8 @@ enum Kind {
     Elem
 }
 
-/// One thing a file holds: the names that lead to it and its value as written. In TOML a row of a list of
-/// tables is one name of its own, `#0` for the first, so what a row holds is told from what the next
-/// holds. For TOML, `at..to` is where the item stands and `from` where its value starts.
+/// One thing a file holds: the names that lead to it and its value as written. In TOML a row of a list of tables is one name of its own, `#0` for the first,
+/// so what a row holds is told from what the next holds. For TOML, `at..to` is where the item stands and `from` where its value starts.
 struct Item { kind: Kind, path: Vec<str>, text: str, at: u64, from: u64, to: u64 }
 
 fn leaf(path: Vec<str>, text: str, elem: bool) -> Item {
@@ -70,7 +66,7 @@ fn joined(at: Vec<str>, key: str) -> Vec<str> {
 
 /// The string a JSON string stands for, with its escapes read by the library.
 fn unquoted(s: str) -> Option<str> {
-    match std.json.decode_value_bytes(s, 2) catch { _ => return .None } {
+    match std.json.decode_value_bytes(s, 2) catch { std.json.Bad { .. } => return .None } {
         .Str { value } => .Some(value),
         _ => .None,
     }
@@ -174,13 +170,6 @@ fn after(text: str, block: str) -> str {
     add_line(text, text.len(), "${if text.trim().is_empty() { "" } else { eol(text) }}${block}")
 }
 
-/// `text` without `from..to`, and without the line they stand on when nothing else stands on it.
-fn cut_line(text: str, from: u64, to: u64) -> str {
-    let start = line_start(text, from)
-    let end = line_end(text, to)
-    if text[start..from].trim().is_empty() && text[to..end].trim().is_empty() { splice(text, start, end, "") } else { splice(text, from, to, "") }
-}
-
 /// Past the blanks from `from` on, and with `lines` past line breaks and comments too.
 fn skip(text: str, from: u64, lines: bool) -> u64 {
     let i = from
@@ -269,14 +258,12 @@ fn scalar(v: str) -> bool {
 
 /// The name under which `defs` knows what stands at `path`.
 fn spot(path: Vec<str>) -> str {
-    let parts: Vec<str> = []
-    for p in path { parts.push(quoted(p)) }
+    let parts = path.map { p => quoted(p) }
     std.text.join(parts, ".")
 }
 
-/// Goes from table `base` along `names`, as a heading does or, with `dotted`, a key with dots. `defs` says
-/// what each name stands for so far: 1 a table with its own heading, 2 a table known only from a heading
-/// below it, 3 a table made by a key with dots, 4 a value, 10 + n a list of n rows. A heading passes through
+/// Goes from table `base` along `names`, as a heading does or, with `dotted`, a key with dots. `defs` says what each name stands for so far: 1 a table with its
+/// own heading, 2 a table known only from a heading below it, 3 a table made by a key with dots, 4 a value, 10 + n a list of n rows. A heading passes through
 /// any table and into the last row of a list, a key with dots only through tables such keys made.
 fn walk(mut defs: Map<str, u64>, base: Vec<str>, names: Vec<str>, dotted: bool) -> Option<Vec<str>> {
     let at = base.clone()
@@ -425,7 +412,7 @@ pub fn twice(v: std.json.Value) -> bool {
 fn json(text: str) -> Option<Vec<Item>> {
     let out: Vec<Item> = []
     if text.trim().is_empty() { return .Some(out) }
-    let v = std.json.decode_value_bytes(text, 64) catch { _ => return .None }
+    let v = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return .None }
     if !(v is .Object { .. }) || twice(v) { return .None }
     json_into(v, [], false, mut out)
     .Some(out)
@@ -456,15 +443,14 @@ fn yaml_into(doc: yaml.Doc, id: yaml.NodeId, path: Vec<str>, elem: bool, mut out
 fn yaml_file(text: str) -> Option<Vec<Item>> {
     let out: Vec<Item> = []
     if text.trim().is_empty() { return .Some(out) }
-    let doc = yaml.parse(text) catch { _ => return .None }
+    let doc = yaml.parse(text) catch { yaml.Error { .. } => return .None }
     let root = doc.root_id()?
     if doc.kind(root) is .Scalar || doc.kind(root) is .Seq { return .None }
     yaml_into(doc, root, [], false, mut out)
     .Some(out)
 }
 
-/// The lines of the YAML header of a Markdown file: the line after its opening `---` and the line of its
-/// closing one. `None` when the file has no header.
+/// The lines of the YAML header of a Markdown file: the line after its opening `---` and the line of its closing one. `None` when the file has no header.
 fn header(lines: Vec<str>) -> Option<(u64, u64)> {
     if lines.len() < 2 || lines[0].trim_end() != "---" { return .None }
     for i in 1..lines.len() {
@@ -583,9 +569,8 @@ fn got(items: Vec<Item>, p: Place) -> Option<str> {
     found
 }
 
-/// Everything the file holds that is not part of the place, in file order, each with the names that lead
-/// to it. Codex's rows are counted without the ones that are part of the place whole, so a row that goes
-/// does not rename the rows after it, and a table that comes under another row shows.
+/// Everything the file holds that is not part of the place, in file order, each with the names that lead to it. Codex's rows are counted without the ones
+/// that are part of the place whole, so a row that goes does not rename the rows after it, and a table that comes under another row shows.
 fn others(items: Vec<Item>, p: Place) -> Vec<str> {
     let on = marked(items, p)
     let out: Vec<str> = []
@@ -608,8 +593,7 @@ fn others(items: Vec<Item>, p: Place) -> Vec<str> {
 /// Whether the file can be read by its structure, as place `p` needs it.
 pub fn reads(text: str, p: Place) -> bool { read(text, p) is .Some(_) }
 
-/// What the file holds at place `p`, as written there, or `None` when the key is not there or the file
-/// cannot be read. A string in a list reads as the empty text.
+/// What the file holds at place `p`, as written there, or `None` when the key is not there or the file cannot be read. A string in a list reads as the empty text.
 pub fn get(text: str, p: Place) -> Option<str> { got(read(text, p)?, p) }
 
 /// Whether a file that holds `has` at place `p` says what `asked` asks. Codex refuses a row without
@@ -629,9 +613,8 @@ pub fn set(text: str, p: Place, to: Option<str>) -> Option<str> {
     .Some(next)
 }
 
-/// The keys of the TOML table `at` and of the tables inside it, each with the keys that lead to it from
-/// there and its value as written. `None` when the file cannot be read, or `at` is no table: a value, a
-/// list, or a list of rows.
+/// The keys of the TOML table `at` and of the tables inside it, each with the keys that lead to it from there and its value as written.
+/// `None` when the file cannot be read, or `at` is no table: a value, a list, or a list of rows.
 pub fn under(text: str, at: Vec<str>) -> Option<Vec<(Vec<str>, str)>> {
     let out: Vec<(Vec<str>, str)> = []
     for it in toml(text)? {
@@ -666,9 +649,8 @@ pub fn paths(text: str) -> Option<Vec<Vec<str>>> {
     .Some(out)
 }
 
-/// Codex's rows under `skills.config`, in file order, in either spelling: the file each names and whether
-/// it says `enabled`. Codex goes by the last row for a file. `None` when the file cannot be read, or
-/// `skills.config` holds anything but rows that name a file and say `enabled = true` or `false`.
+/// Codex's rows under `skills.config`, in file order, in either spelling: the file each names and whether it says `enabled`. Codex goes by the last row for a file.
+/// `None` when the file cannot be read, or `skills.config` holds anything but rows that name a file and say `enabled = true` or `false`.
 pub fn rows(text: str) -> Option<Vec<(str, bool)>> {
     let out: Vec<(str, bool)> = []
     let found = toml(text)?
@@ -681,7 +663,8 @@ pub fn rows(text: str) -> Option<Vec<(str, bool)>> {
         let enabled = ""
         for it in found {
             if !(it.kind is .Key) || it.path.len() != 4 || !starts(it.path, row.path) { continue }
-            if it.path[3] == "path" || it.path[3] == "name" { path = bare(it.text) }
+            // A row names its skill once, and not by nothing: by two names it could be read as one skill and written as another.
+            if it.path[3] == "path" || it.path[3] == "name" { if !path.is_empty() || bare(it.text).is_empty() { return .None }; path = bare(it.text) }
             if it.path[3] == "enabled" { enabled = it.text.clone() }
         }
         if path.is_empty() || (enabled != "true" && enabled != "false") { return .None }
@@ -698,8 +681,7 @@ fn place_of(items: Vec<Item>, path: Vec<str>) -> Option<u64> {
 fn toml_add(text: str, items: Vec<Item>, at: Vec<str>, line: str) -> str {
     let found = items.find_index { it => it.kind is .Head && it.path == at }
     let .Some(head) = found else {
-        let names: Vec<str> = []
-        for part in at { names.push(word(part)) }
+        let names = at.map { part => word(part) }
         return after(text, "[${std.text.join(names, ".")}]${eol(text)}${line}")
     }
     let last = head
@@ -714,7 +696,8 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
     match p {
         .Toml { at, key } => .Some(match (place_of(items, joined(at, key)), to) {
             (.Some(i), .Some(v)) => splice(text, items[i].from, items[i].to, v),
-            (.Some(i), .None) => cut_line(text, items[i].at, items[i].to),
+            // The item goes, and the line it stands on with it when nothing else stands on that line.
+            (.Some(i), .None) => if text[line_start(text, items[i].at)..items[i].at].trim().is_empty() && text[items[i].to..line_end(text, items[i].to)].trim().is_empty() { splice(text, line_start(text, items[i].at), line_end(text, items[i].to), "") } else { splice(text, items[i].at, items[i].to, "") },
             (.None, .Some(v)) => toml_add(text, items, at, "${word(key)} = ${v}"),
             (.None, .None) => text.clone(),
         }),
@@ -792,8 +775,7 @@ fn close_of(s: str, open: u64) -> u64 {
 /// Where a member of a JSON object is: its key, its value, and one past the value.
 struct Member { at: u64, value: u64, end: u64 }
 
-/// The member called `key` of the object whose inside is `from..to`. Members of objects nested in it are
-/// not looked at.
+/// The member called `key` of the object whose inside is `from..to`. Members of objects nested in it are not looked at.
 fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
     let i = from
     while i < to {
@@ -842,9 +824,8 @@ fn cut(content: str, at: u64, end: u64) -> str {
     "${content[0..before]}${content[end..content.len()]}"
 }
 
-/// The inside of the object at `keys` in a JSON file, or of the list there with `list`: one past its
-/// opening bracket, its closing bracket, and how many of `keys` were found on the way. `None` when a key
-/// on the way holds anything but an object, or the last one not what is asked for.
+/// The inside of the object at `keys` in a JSON file, or of the list there with `list`: one past its opening bracket, its closing bracket, and how many of
+/// `keys` were found on the way. `None` when a key on the way holds anything but an object, or the last one not what is asked for.
 fn inside(content: str, keys: Vec<str>, list: bool) -> Option<(u64, u64, u64)> {
     let from = skip_blank(content, 0) + 1
     let to = close_of(content, from - 1) - 1
@@ -858,8 +839,7 @@ fn inside(content: str, keys: Vec<str>, list: bool) -> Option<(u64, u64, u64)> {
     .Some((from, to, keys.len()))
 }
 
-/// A JSON file with `entry` as the last entry of the object or list at `keys`. Objects on the way that
-/// are missing are made. With `list`, the last of `keys` is a list.
+/// A JSON file with `entry` as the last entry of the object or list at `keys`. Objects on the way that are missing are made. With `list`, the last of `keys` is a list.
 fn add(content: str, keys: Vec<str>, entry: str, list: bool) -> Option<str> {
     let empty = content.trim().is_empty()
     let whole: (u64, u64, u64) = (0, 0, 0)
@@ -940,8 +920,7 @@ fn outside(line: str, what: u8) -> u64 {
     line.len()
 }
 
-/// `line` with `value` where its value stands, after the first colon outside quotes. The blanks around
-/// it and the comment after it stay as the person wrote them.
+/// `line` with `value` where its value stands, after the first colon outside quotes. The blanks around it and the comment after it stay as the person wrote them.
 fn revalued(line: str, value: str) -> str {
     let from = skip(line, std.num.min(outside(line, ':') + 1, line.len()), false)
     let to = from + line[from..outside(line, '#')].trim_end().len()

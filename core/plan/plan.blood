@@ -1,9 +1,8 @@
 /// Turns what a person asks for into the keys to set, each named by its place in a file.
 namespace plan
 
-/// The `SKILL.md` of every copy of skill `name`: the copies kept inside the current folder when `project`
-/// is set, the others otherwise. The name in a header comes first. Only when no header has the name is it
-/// taken as the name of a folder or link. A link in the repo to a skill outside it is a global skill.
+/// The `SKILL.md` of every copy of skill `name`: the copies kept inside the current folder when `project` is set, the others otherwise. The name in a header comes
+/// first. Only when no header has the name is it taken as the name of a folder or link. A link in the repo to a skill outside it is a global skill.
 pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     let by_header: Vec<str> = []
     let by_folder: Vec<str> = []
@@ -23,9 +22,8 @@ pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     if by_header.is_empty() { by_folder } else { by_header }
 }
 
-/// The skill a command or a wish about `typed` is for: the name in its header and every copy under that
-/// name. So a command and the wish it stores are about the same copies. `mixed` holds the header names
-/// when `typed` is the folder of skills with different names: then it is not known which one is meant.
+/// The skill a command or a wish about `typed` is for: the name in its header and every copy under that name, so a command and the wish it stores are about
+/// the same copies. `mixed` holds the header names when `typed` is the folder of skills with different names: then it is not known which one is meant.
 pub struct Aim { name: str, files: Vec<str>, mixed: Vec<str> }
 
 pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
@@ -33,18 +31,15 @@ pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
     let names: Vec<str> = []
     for file in first {
         let folder = std.path.parent(file) ?? ""
-        for s in f.skills {
-            if s.folder == folder && !names.contains(facts.name_of(s)) { names.push(facts.name_of(s)) }
-        }
+        for s in f.skills { if s.folder == folder && !names.contains(facts.name_of(s)) { names.push(facts.name_of(s)) } }
     }
     if names.len() > 1 { return Aim { name: typed.clone(), files: [], mixed: names } }
     if names.is_empty() { return Aim { name: typed.clone(), files: first, mixed: [] } }
     Aim { name: names[0].clone(), files: targets(f, names[0], project), mixed: [] }
 }
 
-/// What the person wants for one skill, as a line under `[skills]` in `~/.agents/wants.toml` says it:
-/// `pdf = "ask"`, `pdf = "off"`, `pdf = "auto"`, or `pdf = { all = "ask", codex = "off" }`. `all` is for
-/// every agent and `off_for` holds the keys of agents it is off for. A skill without a line is left as
+/// What the person wants for one skill, as a line under `[skills]` in `~/.agents/wants.toml` says it: `pdf = "ask"`, `pdf = "off"`, `pdf = "auto"`, or
+/// `pdf = { all = "ask", codex = "off" }`. `all` is for every agent and `off_for` holds the keys of agents it is off for. A skill without a line is left as
 /// its author made it. A value stands in quotes. `bad` marks a line that says none of this.
 @derive(Eq, Show)
 pub struct Wish { name: str, all: Option<agents.Want>, off_for: Vec<str>, bad: bool }
@@ -93,9 +88,8 @@ pub fn ask_key() -> keys.Place { .Header { key: "disable-model-invocation" } }
 /// The key in a skill's `agents/openai.yaml` that says the same to Codex, with `false`.
 pub fn codex_key() -> keys.Place { .Yaml { under: "policy", key: "allow_implicit_invocation" } }
 
-/// The keys of agent `a`'s settings file, which holds `text`, that turn one skill off, or take that out
-/// again. `name` is what the agent calls the skill and `file` its `SKILL.md`. `named` are the spellings
-/// under which the settings turn it off now, which may go through a link.
+/// The keys of agent `a`'s settings file, which holds `text`, that turn one skill off, or take that out again. `name` is what the agent calls the skill
+/// and `file` its `SKILL.md`. `named` are the spellings under which the settings turn it off now, which may go through a link.
 pub fn switch(a: agents.Agent, text: str, name: str, file: str, named: Vec<str>, off: bool) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = []
     let folder = std.path.parent(file) ?? file.clone()
@@ -103,14 +97,10 @@ pub fn switch(a: agents.Agent, text: str, name: str, file: str, named: Vec<str>,
     if a.id is .Codex {
         if off { return [(.Row { path: file.clone() }, .Some("false"))] }
         if !ways.contains(file) { ways.push(file.clone()) }
-        for way in ways {
-            if keys.get(text, .Row { path: way.clone() }) == .Some("false") { out.push((.Row { path: way.clone() }, .None)) }
-        }
+        for way in ways { if keys.get(text, .Row { path: way.clone() }) == .Some("false") { out.push((.Row { path: way.clone() }, .None)) } }
     } else if a.id is .Pi {
         if off { return [(.JsonItem { at: ["skills"], item: "-${folder}" }, .Some(""))] }
-        for way in [file.clone(), folder] {
-            if !ways.contains(way) { ways.push(way.clone()) }
-        }
+        for way in [file.clone(), folder] { if !ways.contains(way) { ways.push(way.clone()) } }
         for way in ways { out.push((.JsonItem { at: ["skills"], item: "-${way}" }, .None)) }
     } else if a.id is .Grok {
         if off { return [(.TomlItem { at: ["skills"], key: "disabled", item: name.clone() }, .Some(""))] }

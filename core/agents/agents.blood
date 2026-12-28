@@ -1,5 +1,4 @@
-/// What is known about each coding agent, one row per agent. Adding an agent means adding a row.
-/// Each row says which version it was checked with, when, and how.
+/// What is known about each coding agent, one row per agent. Adding an agent means adding a row. Each row says which version it was checked with, when, and how.
 namespace agents
 
 /// How a row was checked: asked (the agent itself answered), read (its documents or code), or a guess.
@@ -16,8 +15,7 @@ pub enum Nested {
     Everywhere
 }
 
-/// How an agent stands to a skill, as far as a person can set it: it picks the skill by itself, it uses
-/// it only when asked, or it does not have it at all.
+/// How an agent stands to a skill, as far as a person can set it: it picks the skill by itself, it uses it only when asked, or it does not have it at all.
 @derive(Eq, Show, Copy, std.Json)
 pub enum Want { Auto, Ask, Off }
 

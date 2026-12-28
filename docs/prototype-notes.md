@@ -2,12 +2,394 @@
 
 The prototype is the code under `core/` on the local branch `feat/blood-prototype`. These notes say what it covers,
 what it leaves out, what was measured, and what building it showed that the design should know. They describe the
-build of 25 December 2026, 03:30 Eastern time. The first eight sections say what was added on 26 December by 23:30,
-by 21:30, by 19:40, by 19:00, by 13:10 and by 12:30, and on 25 December by 23:10 and by 22:30.
+build of 25 December 2026, 03:30 Eastern time. The sections before "The answer" say what was added later, newest
+first.
 
 The design is in three pages by the architecture thread: `architecture.md`, `blood-fit.md` and
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
+
+## The tenth part, built on 26 December, 21:15 Eastern by this Mac's clock
+
+A seventh review said the ninth part was still not ready, with seven blockers, all in undo and in settling
+a change a stopped run left behind. This part does not patch them one by one: it replaces how a change is
+made, taken back and settled. Where this section disagrees with the sections below, this section is right.
+
+**The one rule**
+
+Everything a change does outside its own folder is one exchange of a file or folder with a spare inside
+that folder. A turn (make, undo, redo) first writes every spare, then writes one record, `turn.N`, that
+lists every exchange it will make with a mark of both sides, then gives the folder the turn's name, and
+only then exchanges. A mark is the content hash, the permission bits, the file's number on the disk and,
+for a file, its time: an exchange keeps all four, and a file that someone wrote again does not, even with
+the same bytes. A folder's mark is the mark of each thing in it by name, down to the last, without the
+bits inside, which are a person's to change: so an empty folder is something, a folder with one more
+empty folder in it is another folder, and so is one where a file was written again. This is the one
+notion of what is at a path. Every check that an exchange may be made, was made or was taken back
+uses it (`mark` in `core/change/change.blood`): making, undo, redo and settling alike. The record ends with a hash of the rest, so one that was cut short or edited is not used. So after any stop, each exchange is in one of three states that the disk
+shows: not made (the spare still holds what the turn prepared), made (the spare holds what the spot
+held), or neither. Nothing is inferred from which helper files happen to exist. The old marks (`E.N.go`),
+the search for "a saved file that fits" and the guess at which edits a turn "made itself" are gone.
+
+**What follows from it**
+
+- **A turn that did not end is taken back, and closed only on proof.** A turn ends when its record gets
+  its ending, which happens after the command has checked what it made. A record without an ending is
+  the lasting sign that the turn must not stand: nothing else has to be remembered, so a rollback that
+  a stop interrupted is a rollback still, also for an undo. The next command that writes takes the turn
+  back by the exchanges in its record that are found made, and by no other write: an exchange the
+  stopped command never reached is never made, so what the command did not touch stays as it is. The
+  command looks at the disk before the first exchange back and after the last. A difference between the two looks is taken for what the taking back did, and three things are asked
+  of it. Each thing the taking back brings must be in the look the record
+  kept from before the turn. Nothing it takes away may be in that look. And no agent may lose a skill
+  it had, whichever skill, so a link a person made since to a copy the turn brought keeps working.
+  When all three hold, the turn is closed. Else the same exchanges are made forth again in the same
+  run, the turn stays open as it was found, and the command says so. So that a stop in the middle of
+  this cannot pass for an end, the list of exchanges found made is written into the turn's own
+  record, under its checksum, before the first exchange back, and cleared when the turn is as it was
+  found again. No look is kept: a look is only good in the run that took it. A run that finds the
+  list there first makes those exchanges forth again, so the turn is as the stopped run found it,
+  and then judges from a look of now like any other run. So what a person did
+  between the two runs, such as linking an agent to a copy the turn brought, is in the look that
+  judges. The looks also see the folder the command runs in, and no agent seen from there may lose a
+  skill either. The record is written when a taking back begins and when the turn is as it was found
+  again, not by a run that only goes on with one. Each new record takes the place of the one before,
+  which stays under the one name `record` until the next is written, so a change's folder holds one
+  record for each turn and one spare, however often a run is stopped.
+- **Nothing is moved that a path outside the change comes by.** A path leans on a folder when
+  following it, link by link, comes by the folder at all: it may end there, pass through it to
+  somewhere else by a chain of links or by `..`, or be an agent's whole skills folder that is a link
+  to the folder above it. Where the path ends does not matter. Whether a path is the change's own is
+  decided by how it is spelled, not by where it leads, so another agent's link to the same folder is
+  never taken for the change's own. The look reads each folder where an agent reads skills and each
+  place it reads a skill at, as the agent spells it, also one that another of the same name hides.
+  This is asked twice of every pass: of a command's own exchanges, of a taking back, and of putting
+  a turn as a stopped run found it. Before the pass, of every path it would take from its place: if
+  something leans on one, no exchange is made, the turn stays as it is, open, and the command names
+  the path. After the pass, of a new look and every path the pass left empty: if something came to
+  lean on one in between, the pass is made back in the same run, and that is looked at again. So a
+  link made between the check and the move is found right after the move, in every pass, also the
+  one that makes a pass back. A link someone made to a copy a turn brought back keeps the copy where
+  it is, whatever the link is called, in the home folder or in the repository the command runs from.
+  Until the twenty-seventh review only where a link ends was asked before a pass, a path was the
+  change's own by where it leads, and a look after a pass was not asked this at all.
+  Until the twenty-sixth review this was
+  found only after the move, by comparing names, and a turn was put as a stopped run found it
+  without being asked at all. A command that is
+  refused after its own exchanges is taken back by this same code. Until the twenty-first review an
+  unfinished undo was finished instead, and a turn was closed once its exchanges sat on one side:
+  both let a stop in the middle of a rollback pass for a clean end. Until the twenty-third review
+  any difference from the record's look kept the turn open, so a skill installed after a stop
+  blocked the change for good. Until the twenty-fifth the look before a taking back was kept in the
+  record and trusted by the next run unless the comparison failed, so what a person did in between
+  was missed. Until the twenty-fourth the turn was made again in full to be looked
+  at, which could make exchanges the stopped command never made and leave them.
+- **A stopped turn is settled only where both sides of an exchange hold what the record says.** If an
+  editor or the person wrote the file between the stop and the next command, the change stays open, even
+  when the saved side alone looks settled. It closes once the spot is as the record says again. A turn
+  whose record has its ending and whose folder was not yet named is kept as it ended.
+- **A change is closed only when every exchange sits where the ending says.** If a saved file is gone, a
+  file was changed in between, or a record is missing, the change stays open, history calls it not
+  finished, and the answer names the paths and the way out: move its folder out of the changes folder.
+  It is never called taken back while one of its edits stands.
+- **An open change holds its paths, and what is above and below them.** The check is in the engine, where
+  a turn starts, so no command can skip it. The paths are each edit's path as named and as real, and the
+  path each agent reaches the skill by.
+- **A change remembers how each agent reached the skill.** Discovery now keeps the path as the agent walks
+  it, through a linked skill, a linked folder of skills or a linked grouping folder. Each hope records
+  that path. Undo, redo and settling refuse when it no longer leads to the same real folder, and name it.
+- **A file of a skill is written only at its own name in the skill's real folder.** `SKILL.md` and
+  `agents/openai.yaml` must be those files, with no link on the way, also not a link to a skill nested
+  inside the same folder. Two paths that lead to one file are no longer merged into one edit.
+- **A repo's border, and what an open change holds, are decided by what the names are on the disk.** Each
+  part of a path is asked for its file number, and where a part is a link, so is each part of where it
+  points, one link at a time, however long the chain. So `./`, `//`, `Work` for `work` on a disk that ignores case, a link to
+  the repo and a link to a folder inside it all give the same answer. The last name of the path is not
+  followed: `away` moves that name, so what counts is the folder the name is in. If any part of the path `away` is given is the repo, what
+  it moves must be inside the repo.
+- **Undo and redo still go by keys when the file changed.** If the disk holds exactly what the last
+  exchange left, the turn is that exchange the other way, so the very file comes back with its bytes,
+  time, bits and owner. Otherwise the keys are set in the file as it is now. Keys are taken out this way
+  only while the copy that exchange saved still holds what the record says. If it does not, the records
+  are not the whole story, and undo refuses and names the file.
+- **Permission bits are in the record.** Each exchange records the permission bits of the file it took
+  out. A file written anew gets those bits from the record, not from the saved copy, so a private file is
+  made private again also when the saved copy is gone, damaged or opened to others. A person may change
+  the bits of their own file: undo and redo still work, and keep the new bits.
+- **A file the person made private is never traded for one open to others.** When the bits of the live
+  file and of the saved one differ, the turn writes a new file with the live file's bits.
+- **The folder counts its records.** A file named `at.N` says how many turn records there are, and moves
+  on with each record. Fewer records than it says are a history cut short: undo and redo refuse and say
+  so. No write is planned from records whose end is gone. A record gets its name in one move, so one
+  cut short is never under that name. A try that failed before its turn began leaves its record without
+  an ending: the next try's record takes its number and its place, so any number of failed tries leave
+  the count at most one behind, which the reader allows, and the change stays usable.
+- **A saved file's name carries its turn's number.** So a turn that was refused after it saved a file
+  leaves nothing that a later try, or an older record, takes for its own.
+- **What cannot be read is not nothing, and neither is an empty folder.** Only what is not there counts as
+  nothing, and a folder's mark counts a file it cannot read. An empty folder a person made where a
+  change would put its own is never exchanged away: redo writes its file into that folder, and undo of
+  `away` is refused while such a folder stands in the copy's place. A file or folder the program may not read
+  is never moved out of the way, nor with a folder it was added to, and a saved copy
+  that is only a second name of the live file proves nothing.
+- **Each agent's own way to a skill is recorded.** Two agents whose folders lead to one real folder each
+  have their own path in the change, and one agent that reaches the skill through two folders, such as
+  its global one and a repo's, has both. A path with nothing at its end is in nobody's way: its link, its
+  folder or its whole repo is gone, a link further along its chain was removed, or a plain file stands
+  where a folder on the way was. Only a path that leads to something else, or cannot be looked at, stops
+  the change.
+- **A setting that names a skill by a path is judged by where that path leads.** Codex's rows and pi's
+  list name a skill by the path of its folder or file, absolute or relative. The change records each such
+  path its edits write or take out. Undo, redo and settling refuse unless every one still leads to the
+  skill, also when it leads to nothing: another skill may be put there later, and a setting put back
+  would turn that one off.
+- **A skill is its real folder with a skill file of the same name.** That is the one thing every check
+  asks for: the folder the change was made for, each path an agent reached it by, each path a setting
+  names it by, and each link that `away` put aside. A folder whose skill file is gone is no skill, also
+  when the header never had a name. A setting's relative path is read from the folder the change was
+  made in, wherever undo, redo or settling runs.
+- **Settling asks the same.** A turn whose record is marked ended, but whose folder still has the turn's
+  name, is closed only while every skill is still the one the change was made for.
+- **A Codex row names its skill once.** A row with both `path` and `name` could be read as one skill and
+  written as another, so a settings file with such a row is one the program does not read or write.
+- **One reader says what a skill is called.** The name in a skill's header is read by the same code
+  that every look at the disk uses, so undo cannot take a file for nameless that the look reads a name in.
+- **The rule every write holds, asked of the disk itself.** A turn, be it make, undo, redo or the
+  settling of an unfinished one, looks at the whole disk, makes its exchanges, and looks again. Both
+  looks read the real disk through the system: the program holds no model of what the disk would be.
+  They are taken from the home folder, from the folder the change was made in and from the folder the
+  command runs in. When the second look differs from the first in more than how agents stand to the
+  skills the change was made for, or any read failed for another reason than "nothing is there", the
+  exchanges are made back, a third look checks that the disk is as the first found it, and the
+  command says what stood against it. One function, `differs`, compares, and the looks are taken
+  where it is called: no caller can hand in an old or a partial one. Up to the twentieth review the
+  second look was worked out without writing, by code that followed paths as it thought the disk
+  would; three reviews in a row found paths it followed otherwise than the disk. That code is gone.
+- **The folders a write needs come and go with its file, in one move.** Where the folders above a new
+  file are not there, the spare is built as a folder tree inside the change's folder, and the highest
+  missing folder is exchanged, with the file in it (`Flip.top`). Taking it back is the same one move
+  the other way. So there is no step between "file back" and "folder gone" for a stop to fall into, no
+  folder is made or removed beside a person's files, and a folder that was there before, empty or
+  not, is never removed and never gets other permission bits. `prune`, which removed folders after the
+  fact, is gone, and `swap` makes no folder.
+- **Making the folder of changes is held to the same rule.** The first writing command makes the folders
+  aside, under `.skill-studio-blood.new` in the home folder, by the names they have from the home folder
+  down: `.agents`, `skill-studio-blood`, `changes`. It writes a note, `.skill-studio-blood.setup`, that
+  holds which folder on the disk is the highest new one, the bits it was made with, and no path, looks at the disk, puts that folder
+  in place with one move, and looks again. When the two looks differ, one move takes it back and the
+  command is refused. A run that finds the note looks for that very folder among the folder of changes
+  and the folders above it. A folder there that a person put something into since, or gave other
+  bits, is theirs: it stays where it is, with what they put, and so does each folder above it. A
+  folder counts as untouched only when it has the bits in the note and holds the next folder of the
+  chain and nothing else: one entry of another name is not taken for it. That is how an `.agents` folder a
+  stopped setup made stays once a skill was installed in it. The folders below, which hold nothing but
+  the next one, go back aside in one move. Then the folders made are removed, each by its own name and
+  only when it is empty, and the note last. So nothing a person made is moved or removed, also no empty
+  folder, and a note that names something else is not acted on. One case is left where a person's file
+  moves: a file put into the innermost folder, `changes`, which is the program's own, goes aside with
+  it. It is kept there, the note stays, and every writing command says to move
+  `.skill-studio-blood.new` away. The lock file is in the home folder too, `.skill-studio-blood.lock`,
+  so that nothing is made under `.agents` before the look.
+- **The owner's right to write is asked of everything an exchange moves.** A settings file that its
+  owner may not write is not exchanged. Where the exchange moves a folder the change made, with the
+  file in it, the same is asked of the file and of each folder from it up to the one that moves. So
+  undo and settling leave a file closed to writing where it is, whoever made its folder.
+- **A name is what the disk takes it for.** Since the looks read the real disk, a path spelled in
+  other capitals, or with a composed letter where the folder has the decomposed one, leads where the
+  disk says it leads, also through a folder that is being moved.
+- **Every copy stands for itself.** The two looks are compared row by row, and a row is one view, one
+  agent, one name and the real path the agent reads that copy at. Two copies under one name are two
+  rows, so one of them changing is never covered by another that stands the same way.
+- **Every file read is part of what is held.** Each look writes down every file it reads the words of,
+  a skill file, a skill's Codex file, an agent's settings, the wants file, with the path it was asked
+  by and the file found there (device and file number, or none). A path read in both looks must be the
+  same file in both, unless the change writes that very path. So a folder that any agent's settings, or
+  any other skill's files, are read out of through a link is not moved, and this needs no rule about
+  links or about which agent.
+- **What comes back leads where it led.** A folder or link that is put aside is recorded with every
+  skill at or below it, behind any links, as deep as a look reads: where each is and the name in its
+  file. It goes back only while that list is the same, asked before the exchange where it lies and
+  after it where it stands. So a dead link inside a copy, to a folder or to a skill file, that since
+  leads to a skill keeps the copy aside, also for a link put aside whose target got such a link. What
+  an agent reads below a moved path must also be a skill that lies there, or the one a moved link was
+  recorded to lead to.
+- **A turn's record keeps the look before it, as a list of short hashes**, one for each thing that is
+  not the change's own: how an agent stands to another skill, which file a settings path leads to, what
+  could not be read, and, for every skill, the change's own too, that an agent has it at all. That list
+  is what settling compares against: see the first point above. How agents stand to other skills is
+  held as seen from the home folder and from the folder the change was made in, which every run sees
+  alike, so the command that settles may run anywhere. Of what is seen only from the folder a command
+  runs in, the list holds that an agent has each skill, and the two looks of one run are compared on
+  that: a skill an agent there gains is not judged, one it loses keeps the turn open. With about 180 skills a record is about 50 KB.
+- **What was asked for is checked with the same look.** When the second look does not show each agent
+  standing to the skill as the command asked, the exchanges are made back.
+- **`away` is held to the same rule, for what it moves.** A change made for no skill is for what agents
+  read at or below the path it moves. Under such a name an agent may get another copy, stand otherwise
+  to it, and get the name back: it may not lose the name. Every other copy must stand as it stood, so
+  a copy that another skill reads its Codex file from, through a link, is not put aside. What is put
+  aside is recorded with whom it led to: a link to the skill behind it, a folder to the name in its skill
+  file. It goes back, or away again, only while it still leads there. An unchanged copy goes back also
+  when it is then the only one.
+- **A setting by name is written only with `--global`.** Claude Code, OpenCode and Grok Build keep off
+  by the skill's name, and hold it for a skill of that name in every folder. The looks are from three
+  folders and cannot reach every repo. So `set`, `apply`, `undo` and `redo` refuse to write, take out or
+  put back such a setting until the command says `--global`, and the refusal and `--preview` say how far
+  it goes. A flag was chosen over a question at the terminal because agents and scripts run this program,
+  and over refusing outright because off for these three agents has no other form. A setting by path,
+  Codex's and pi's, and `ask` in the skill's own files need no flag.
+- **What a look at loaded skills cannot show is still asked apart.** A setting written for a folder that
+  holds no skill, or another one that no agent loads yet, changes no agent's list today. So `strangers`
+  still asks that the change's folder, each path an agent reached it by and each path a setting names it
+  by lead to the skill the change was made for.
+- **A look that could not read something is not complete.** A folder of skills, a skill file or a settings
+  file that cannot be read may hold a skill of any name. Nothing is written past it, and undo and redo
+  name what could not be read. A plain file where a folder was expected is nothing, not something unread.
+- **Only loaded skills count.** A copy another copy hides, and one whose header an agent refuses, gets
+  no setting. So a copy that was hidden when the change was made is not one of its skills, and a second
+  copy installed later, which stays hidden, does not stop undo.
+- **A relative path must lead to the skill from both folders:** the one the change was made in and the
+  one the command runs in, because that is where the settings are read from.
+- **A copy that holds a link may be put aside.** It goes back only while its skill file still reads the
+  name it had: once a link inside it leads to a skill of another name, undo is refused.
+- **A Codex row names its skill once, and not by nothing.** An empty `path` or `name` makes the file one
+  the program does not read or write, as two names do.
+- **A look that fails is not nothing.** Only "nothing is there" counts as nothing. A path that cannot be
+  read is never taken for settled, and an exchange counts as made only while its path still leads to
+  the recorded file. When either stops leading there, the change is no longer written.
+
+**Known limits**
+
+These are the rare cases left as they are at the commit that closed the review rounds. Each is also in the longer list below.
+
+- A link made after a command's last look at the disk is not seen by that command. The move is over by then, so the link leads to a folder that is already gone.
+- A link made just before a move leads nowhere for an instant, until the same run makes the move back. A stop in that instant leaves the change open, and the next command brings the folder back.
+- When a link appears, while a command runs, to a copy that an undo just brought back, and the undo then fails for another reason, the copy stays and the change stays open until the link is removed.
+- A path that reaches a moved folder under a spelling the file system folds, such as other capitals or composed letters, is found by where it really leads, not by following it link by link.
+- The fault harness makes its homes under a folder's own name. A home folder named through a link is checked by one flow case, not by the harness.
+- The core is at its limit: 5,000 of 5,000 lines without tests. Anything added must first remove as much.
+
+**Limits kept on purpose**
+
+- A change that cannot be settled stays open until its folder is moved out. Writing the file again with
+  the same words does not close it: that file is the person's. The ninth part closed such a change once
+  its keys were on one side.
+- Undo and redo of a setting with a relative path work only from a folder where that path leads to the
+  skill. From any other folder they are refused.
+- With `--global`, a setting by name can turn a skill of that name on or off in a repo no command was
+  run in. Settling an unfinished change asks for no flag: it takes back a command that had it.
+- A link loop in a folder of skills stops every write, also the `away` that would remove it.
+- Where a second copy goes aside and a setting that named it by path no longer applies, the agent then
+  has the other copy under the same name, on its own. That is allowed: the name is the one `away` moves.
+- A copy that holds a link out to another skill an agent loads through it cannot be put aside, also
+  when the agent has a second copy of that other skill. It is refused, not mended.
+- A skill in a repo that none of the three views sees is not looked at, so a link from there into a
+  folder that `away` moves is not seen.
+- The slowest power-cut sweep in the unit tests takes about 11 s, where it took 23 s with the code that
+  followed paths, under a limit of 30 s.
+- A setting that a shared file carries for several agents, the key in a skill's header, is one change
+  for all of them: the rule matches skills, not agents.
+- A plain file put where the last link to a skill stood blocks undo. It is refused, not mended.
+- Between the exchanges and the second look, about a tenth of a second, the disk holds what the turn
+  wrote, also when the look then finds against it and it is exchanged back. An agent that starts in
+  that instant reads it: the program does not promise that no agent ever sees a change it then refuses. A power cut in that instant leaves the turn open, and the next command that
+  writes takes it back.
+- An unfinished turn that cannot be settled without changing something else is tried again by each
+  command that writes: exchanged, looked at and exchanged back.
+- An undo that a stop interrupted is taken back, not finished: the change is in effect again, and the
+  person runs `undo` once more.
+- When one of the program's own calls to the disk is refused while it takes a turn back, the turn stays
+  open and the answer begins "The change failed", and says "The change failed and could not be fully
+  reversed. These paths remain changed", with the paths. A command that fails at any other call says
+  that it failed part of the way and that the next writing command takes back what it left.
+- Once a turn that was stopped cannot be taken back, because a person changed one of its own files
+  or folders since the stop, or closed one to writing, it stays open until that is undone or its folder
+  is moved out of the folder of changes. What happened to other skills since does not keep it open.
+- A stopped turn is taken back before it is judged. Where the judgement fails, the exchanges are made
+  forth again in the same run. Between the two, for an instant, an agent can see the turn taken back.
+  A stop in that instant leaves the turn open with its record saying how far it got.
+- **History of earlier builds cannot be taken back or made again by this build.** The record's form is
+  9, and a record's checksum now also covers the exchanges found made while it is taken back
+  (`back`). Records in another form, or with another checksum, are named in `history` and kept on the disk, not
+  read. Finish or undo open changes with the build that made them before changing builds.
+- A link made after the last look of a run is not seen by that run. Between the look after a move
+  and the end of the command there is no further write of the move, so such a link is made to a
+  folder that is already gone, and is the person's to see.
+- Between a move and the look after it, for an instant, a link made just before the move leads
+  nowhere. The same run makes the move back. A stop in that instant leaves the change open, and
+  the next command makes the move back, since it takes an unfinished turn back.
+- A path that reaches a moved folder under a spelling the file system folds, such as other capitals
+  or composed letters, is found by where it really leads, not by following it link by link.
+- A record whose checksum does not fit is called damaged, and its change stays as it is until a person
+  moves its folder away. The checksum finds damage. It is no protection against someone who writes a
+  record on purpose and computes the checksum too.
+- The fault harness refuses calls and kills the process. It counts each flush and can stop there, but
+  does not pass flushes to the disk. It says nothing about what a real power loss leaves on a real disk.
+- A home that had no `.agents` folder has one after the first writing command, with the folder of
+  changes in it, also when that command was stopped or refused later on.
+- A copy put aside goes back only into a folder that is still there. If the folder it came from was
+  removed, undo is refused until the folder is made again.
+- Two small files of the program now lie in the home folder itself: the lock, and for an instant the note
+  and the folder `.skill-studio-blood.new`.
+- A path spelled otherwise than the folder is named, in capitals or in composed letters, is not taken
+  by `away`. It says so and changes nothing.
+- Each write costs two looks from up to three folders. In a copy of this Mac's skill folders, about 200
+  skills, `set` took about 0.3 s, `undo` and `redo` about 0.2 s. The first writing command in a home
+  also makes the folder of changes between two more looks: there `set` took about 0.4 s.
+- While anything a look reads cannot be read, a skills folder, a skill file or any agent's settings
+  file, no command writes a setting, and undo and redo are refused, also for an unrelated skill.
+- A turn that ended on the disk, but whose folder was not yet named, stays open while a path of its
+  skill leads elsewhere. It closes at the next command once the path leads to the skill again.
+- Undo of taking out an off setting is refused whole when that setting's path no longer leads to the
+  skill, also for the other files of the change.
+- A copy of a home made by a tool that gives files new numbers or times, such as a restore from backup,
+  leaves every change there one that undo refuses. The files stay as they are.
+- If another program writes a file in the instant between the turn's look and its exchange, the exchange
+  is made back and the turn fails. When the exchange moved a folder away, the change stays open.
+- A command refused because an open change holds its path leaves a record that history calls taken back.
+- The record's form is 9: each turn's record keeps the look before it as a list of hashes, and each exchange the highest folder it brings (`top`) and the file's bits, and, while a turn is being taken back, the exchanges found made (`back`), under the checksum. Records of earlier builds are named and kept, not read.
+- The limits of the ninth part still hold, except where this section says otherwise.
+
+**Checked**
+
+| Check | Result |
+|---|---|
+| `blood check core/app/app.blood` | ok |
+| `blood build app.main -o out/skill-studio --release` | ok |
+| `BLOOD_NO_VERDICT_CACHE=1 blood test` on each `core/*/*_tests.blood` | 31 of 31: keys 6, change 12, plan 3, facts 4, uses 4, view 2. The five power-cut sweeps pass on the new engine |
+| `bash checks/flow.sh` | 24 of 24 lines in 17 min 11 s, the harness below included, which is most of that time, with the twenty-seventh review's three findings and a home folder named through a link in the last part, the twenty-sixth review's three findings in the part before, the twenty-fifth review's four findings in the part before, the twenty-fourth review's five findings in the part before, the twenty-third review's three findings in the part before, the twenty-second review's five cases in the part before, among them `checks/cuts.py`, which stops eleven commands at every call that changes the disk (see the row below), the twenty-first review's four cases in the part before, the sixteenth review's four cases, the seventeenth's two, the eighteenth's two, the nineteenth's two and the twentieth's three, with variants, in the last part, a fifteenth part for the fifteenth review's cases, a twelfth part for the seventh review's cases, a thirteenth for the eleventh review's five and a fourteenth for the twelfth review's five |
+| Lines in `core/`, all `.blood` files but tests | 5,000 of the 5,000 allowed. Five rounds before this one, 19 short two-line comments and 13 one-statement blocks were put on one line. Since then no lines were joined. The round before made room with one way to pick a command instead of five branches, one value for a run's settings, and a shorter test of what `away` moves. This round made room by removing the check after the write (`checked`), one of two functions that asked whether a file is there (`found`), and half of the text that says why nothing changed (`unheld`). The nineteenth review's round removed the second way the first look followed paths (three branches that asked the system) and a helper used once (`real_of`). The twentieth review's round removed the whole model of the disk after a write: `lead`, `listed`, `part`, `key_of`, `sight_of`, the layer `After` and `harms`, about 90 lines. In their place came a layer that only writes down what is read, the comparison `differs`, the hash `rest`, the list `skills_in` and `prune`. The twenty-first review's round removed `prune`, the making of folders inside `swap`, the branch that finished an unfinished undo with its loop over keys found gone, a second function that read a file's text (`read_text_opt`, now `change.text_at` for both), a second copy of the git hash, the wrapper `hex`, and a folder made twice. The twenty-second review's round removed the rule that an empty folder counts as nothing, the cleanup of history setup by a list of paths, the branches of settling that told apart which side was not as before (`astray`, `other`), a helper that wrote a new file (`write_new`), and seven loops that built a list one push at a time. The twenty-third review's round removed the second way a change was taken back (`back`, used after a refusal; a refused change now goes through `end`, as a stopped one does) and the removal of any empty folder under the staging folder (`empty_out`). The twenty-fourth review's round removed the making again of a stopped turn, a count of exchanges that only tests read (`flipped`), a loop counter and a list filled only to be appended. The twenty-fifth review's round removed the look kept in the record (`was`) with the branch that judged by it, and the count of reads that every run takes alike (`steady`). The twenty-sixth review's round removed the clearing of the record before each new try and two helpers used once (`text_of`, `is_skill`). The twenty-seventh review's round removed the walk that decided whether a path is the change's own by where it leads, and four helpers used once (`broken`, `agent_named`, `same_wish`, `cut_line`). No lines were joined |
+| `blood lint core` | 0 warnings, down from 53: each catch arm that took any failure now names the failure it expects, three copies inside loops are gone, and a failed close of a file opened to read falls back with `??`. 8 notes of advice are left as they are: four functions with two or three true-or-false parameters, two types that could be marked as copied, one loop by index and one local name that hides a parameter |
+| A twenty-seventh review's three blockers and one test that did not test | All three reproduced on the build before and hold now, by a script outside the repo, as flow cases (they fail on the build before) and in `checks/cuts.py`. 1. Codex's PDF skill a link to a folder outside, Claude Code's a link to Codex's link, `away .codex/skills/pdf`, two more commands: before, away removed Codex's link, failed, and Claude Code's link stayed broken, with relative and with absolute links; now away is refused before anything is moved, names Claude Code's link, and both links work. 2. `away .codex/skills/pdf` killed with the copy put aside (calls 47 to 49), the next command killed with the copy back (calls 11 to 19), then Claude Code's PDF skill linked through the copy by `..` to another skill, or Claude Code's whole skills folder linked to Codex's, then three commands: before, the copy was gone and Claude Code could not read PDF in 27 of 45 pairs, for both shapes; now in none of 45. 3. Claude Code's PDF skill linked to Codex's copy just before the call that moves the copy, by `cut.c`'s new way to run a command before a call: before, away ended with 0 and the link stayed broken at each of calls 33 to 47; now at none of 47, the move is made back and away says why. The flow test that asked for kills at calls 3, 5, 7 and 9 of a command that made two calls is replaced: the shared copy is moved away by hand, so each run takes the undo back, finds every agent without PDF and puts the copy back, the next command is killed 60 times at each of those calls, and the test fails unless at least 20 of the 60 kills are seen to happen. One fault of this round's own was found by an older sweep and fixed: with a home folder named through a link, as a temporary folder on a Mac is, a plain `away` was refused. It is a flow case now. `cut.c` has a fourth way to stop, `before`, which runs a command just before a call and goes on |
+| A twenty-sixth review's two blockers and one more finding | All three reproduced on the build before and hold now, by a script outside the repo, as flow cases (the first fails on the build before) and, for the first two, in `checks/cuts.py`. 1. `away .codex/skills/pdf` killed with the copy put aside (calls 47 to 49), the next command killed with the copy back, Claude Code's PDF skill linked to the copy, two more commands: before, the link was broken after every one of the pairs tried from recovery call 12 on; now in none of 45. 2. A PDF skill of Claude Code's own in the home folder, `undo` of `away` killed with the copy back, a repository's Claude Code PDF linked to the copy, the next command run from the repository: before, the repository's link broke after undo calls 17 to 19; now it works and the undo stays open. 3. The home link, the next command killed 250 times at the same call, for each of its first 15 calls: before, 254 entries and `File name too long`, and commands stayed blocked after the link was removed; now the folder does not grow and the commands work. Four older refusals of `away` and `set` now come before anything is moved and name the path that leads there, where they came after the move and its reversal |
+| A twenty-fifth review's three blockers and one more finding | All four reproduced on the build before and hold now, by a script outside the repo, as flow cases (the first fails on the build before) and, for the first two, in `checks/cuts.py`. Each starts from `away .codex/skills/pdf` and an `undo` killed once the copy is back. 1. The next command killed once it saved its look, Claude Code's PDF skill linked to the copy, the command again: before, the link was broken and the change closed in 9 of 9 pairs of undo calls 16 to 18 and recovery calls 7 to 9; now in none of 120 tries over every call of both. 2. A repository whose Claude Code skill is a link to the copy, the next command run from the repository: before, the link broke and the change closed after undo calls 16 to 18; now the link works and the change stays open. 3. The home link, the next command killed once the copy is moved away, `back` emptied in the record with the checksum left: before, the change closed with the link broken; now the record is called damaged and the change stays open. The field `was` is gone. 4. The next command run 130 times with the link in place: before, try 126 failed with `File name too long`, 254 files lay in the change's folder, and an unrelated `set` failed after the link was removed; now 4 files, no failure, and the `set` works |
+| A twenty-fourth review's three blockers and two more findings | All five reproduced on the build before and hold now, by a script outside the repo, as flow cases (the first of them fails on the build before) and in `checks/cuts.py`. 1. `set pdf ask --global` killed before its first exchange (after calls 61 to 63), Notes made unreadable, then another command: before, the command changed PDF to ask and left the change open, and for `away` killed after calls 43 to 45 it removed the untouched copy; now the files stay as they are after each of the 63 and 45 kill points that left them untouched. 2. `away`, then `undo` killed once the copy is back (after calls 16 to 18), then Claude Code's PDF skill linked to that copy: before, the next command removed the copy, broke the link and closed the change; now the copy stays, the link works and the change stays open. 3. A home with no `.agents`, setup killed after call 15, an empty folder made beside the folder of changes, the next command killed at each call: before, the folder was moved into `.skill-studio-blood.new` after calls 14 to 16; now after none of 87. 4. The same stop, `.agents` made private by hand: before, another folder with bits 755 took its place; now the same folder with bits 700. 5. The stop of 1, PDF made read-only and another skill installed: before, the command made the other pending edits, reported failure and left the change open; now it changes nothing and the change is closed |
+| A twenty-third review's two blockers and one more finding | All three reproduced on the build before and hold now, by a script outside the repo, as flow cases (16 checks fail on the build before, none now) and in `checks/cuts.py`. 1. A home with only Claude Code's PDF skill; `set pdf ask --global` killed right after setup put `.agents` in place; a Notes skill installed in it: before, the next command moved Notes into `.skill-studio-blood.new`, and an empty folder made by hand was removed; now both stay where they are and the command works. 2. `set pdf ask`, the new `agents/openai.yaml` made read-only, `undo`: before, undo removed the file, also when it settled a killed set; now undo is refused and names the file, the stopped set stays open, and the same holds for the folder made read-only. 3. `set pdf ask` killed, then another skill installed or the notes file written again, then `set pdf auto`: before, refused after 12 of 70 kill points, every time; now after none of 78 |
+| A twenty-second review's five blockers | All five reproduced on the build before and hold now, by a script outside the repo and as flow cases. 1. `set pdf ask` killed right after its new `agents` folder is in place, then an empty folder made inside it by hand, or its file written again with the same bytes: before, the next command moved both into dropped history; now they stay, the change stays open and the command says they were left as they are. 2. Set, undo, a private folder `agents` made by hand, redo: before, redo put its own folder there with bits 755; now the same folder stays with bits 700. 3. History setup killed when the changes folder appears, with a `.DS_Store` put in it: before, the note was removed and Notes stayed off; now Notes is on, the file is kept in `~/.skill-studio-blood.new`, the note stays, and the command names the folder to move away. A note that names an unrelated empty folder no longer removes it. 4. Two refused tries of undo in a row: before, 16 of 121 pairs of refused calls left undo saying its records were damaged; now 0 of 121. 5. A stopped `set pdf ask` taken back by a command run in a subfolder: before, refused after 12 of its 63 calls; now after none of 70 |
+| A twenty-first review's four blockers | All four reproduced on the build before and hold now, by the reviewer's scripts with their kill points and as flow cases. 1. A set that is refused because the folder it makes turns Notes off, killed in the middle of its rollback: on the build before, the next command closed the change with Notes left off; now the folder and file go back in one move, and a kill before or after it ends with Notes on and the change dropped. 2. An undo that is refused because the copy it brings back turns Notes off, killed before its rollback: before, the next command finished the undo and Notes stayed off; now it takes the undo back, Notes is on and the change is in effect. 3. Settings linked through the folder of changes before it exists: before, the first command made the folder and Notes went off; now the command is refused, the folder is not there and Notes stays on. 4. An empty `pdf/agents` folder with bits 700: before, undo and redo left it with 755; now it keeps 700 through set, undo, redo and a refused undo |
+| `checks/cuts.py`, run by `checks/flow.sh` with `checks/cut.c` | `cut.c` numbers every call that changes the disk: making and opening a file to write, each write, each flush, truncation, making a folder, moves and exchanges, removals, links, copies and permission changes. A flush is counted and can be the stop, but is not passed on to the disk, which is what makes the run short. Thirteen commands, two of them in a home that has no `.agents` folder, are each stopped at every one of their calls, 1,429 stops in all, by a kill after the call, by a kill in the middle of a write, and by refusing the call. Every stop must be seen to fire, and the run fails when the library is not loaded, when no check ran, or when one kind of check never ran. One state is right after a stop, and which one is read off the record right after the stop, before any other command runs: if the stopped command had kept its record, the home is as the whole command leaves it; if not, the home is as before, file for file by content, permission bits and identity, history and the setup note included. That is checked right after the first command that follows, which runs from another folder, and again after a second; then the same command run whole must end as in a fresh home. After a kill, eight more things are tried. A person adds to what the run left (an empty folder in a new folder, an empty folder where a moved one stood, a new file written again with the same bytes, a file in the half-made history folder, an empty folder beside the half-made folder of changes, other bits on a new `.agents` folder): 1,661 times, and it must stay as the person left it, with the change open and said where it is inside the change's own new folders. A person installs another skill and writes the notes skill's file again: 7,852 times, and one command must still take the turn back and close it. A person closes each new file to writing: 916 times, and the files must stay, with the change open and said. The command that takes back is itself killed at each of its calls, 3,829 times, and has each of its calls refused, 3,829 times, in all thirteen commands. It is stopped the same two ways after each thing a person did above, files closed to writing included, at each call it really makes then, so also between its look before and its look after: 9,998 times, counted among the two numbers before. It is also stopped at each of its calls before a person leans on what the stopped run brought: Claude Code gets each skill folder that is there by a link, also one a taking back brought again as the very folder it was, in the home folder, in a repository the next command runs from, and there also beside a skill of Claude Code's own in the home folder under the same name. In the home folder the link also comes in three more shapes: by a chain of two links, by a path that passes through the folder and ends at another skill, and as an agent's whole skills folder linked to the folder above. The link must go on leading to the skill after one and after two more commands: 35,820 times. A link is also made just before each call of a command, and just before each call of the command that follows a kill, to each skill folder that is there at that instant, and must lead to its skill when the command ends and after two more: 4,133 times. Stops after which that command makes the very same calls are tried once. Two tries in a row are refused, the second at each call the second try really makes, and both refusals must be seen to happen: 344 times. A check that breaks counts as a failure. 191,886 checks, 0 failed, in about fourteen minutes. The build before this round fails 378 of the same 191,886, all of them links that stop leading to the skill, 24 of them links made just before a call |
+| A twentieth review's three blockers | All three reproduced on the build before and hold now, by the reviewer's script and as flow cases. 1. OpenCode's settings linked through `pdf/agents/../rules` while `pdf` has no `agents` folder: `set pdf ask` made the folder and Notes went off; now `set`, `apply` and `redo` are refused, Notes stays on and the folder is gone again. A set that stopped after its exchanges is taken back to the look its record keeps. The same for a folder made for Grok Build's and pi's settings. 2. A real folder inside the put-aside copy whose `SKILL.md` is a dead link that since leads to a skill, Surprise: undo and the settling of an unfinished `away` brought Surprise to Codex; now undo is refused, the unfinished change stays open and the copy stays aside, also two folders deep, for a redo, and for a link put aside whose target holds such a file. 3. A copy in `café` with a composed `é` and settings linked through `café/../rules` with a decomposed one: undo and settling turned Notes off; now both are refused and Notes stays on, and `away` and `set` through the other spelling are refused the same way |
+| A nineteenth review's two blockers | 1. OpenCode's settings linked as `~/.codex/skills/pdf/../rules`, turning Notes off: on the build before, `away` of that PDF copy went through and Notes came on, because the second look took `..` off the path without asking whether `pdf` would still be there; now `away` is refused and Notes stays off. Refused the same way: a Codex file linked like that, a relative link, `..` several folders deep, `..` after a link inside the copy, and an undo that would bring such settings back. 2. A dead link inside the put-aside copy that since leads to a new skill, Surprise: on the build before, undo and the settling of an unfinished `away` brought the copy back and Codex loaded Surprise; now undo is refused, the unfinished change stays open, and the copy stays aside. Refused the same way: a new skill under the name `pdf`, a redo after the skill appeared, and settings inside the copy that an agent's settings link leads to. Still working: `away`, undo and redo of a copy with a skill nested inside it, of a copy with a link that stays dead, and with settings linked through `..` outside the copy |
+| An eighteenth review's two blockers | 1. Three Notes copies that Codex reads, two only when asked and one on its own, one of the two reading its Codex file through a link into a second PDF copy: on the build before, `away` of that PDF copy went through and Notes had one only-when-asked copy left; now `away` is refused, names that Notes copy and its file, and the folder stays. 2. OpenCode's global settings linked into the second PDF copy, turning off a repo's skill by name: on the build before, `away` went through without a word and the repo's skill came on; now `away` is refused, names the settings file, and the skill stays off. Close variants are refused the same way: the other skill's `agents` folder as a link, OpenCode's settings folder as a link, Claude Code's `settings.json` as a link, another skill's `SKILL.md` as a link, and a relative link in other letters. Still working: `away`, undo and redo of a plain second copy, of a copy whose own Codex file is a link out, and `set`, undo and redo where all three agents' settings are links to a dotfiles folder (the links stay links). After a setting by name, the answer now says `skill-studio undo --global` |
+| A seventeenth review's two blockers | 1. `away` of a second Codex copy whose `agents/openai.yaml` another skill reads through a link: on the build before, Notes went from only when asked to on its own; now `away` is refused, names Notes, and the copy stays. 2. A setting by name written from home that reaches a repo's skill of that name: on the build before it was written and said afterwards; now `set`, `apply`, `undo` and `redo` write nothing without `--global`, and the refusal and `--preview` say how far it goes. The two long conditions the review named are split: `sits` names its two parts, and `harms` reads a record with named fields |
+| A sixteenth review's four blockers | 1. A link that spells a folder in other letters (`PDF` for `pdf`): `set`, undo, redo and settling changed Notes on the build before, all four are refused now, also for a file not yet made and for other letters higher up the path. 2. A global setting by name and a repo's skill of that name: not prevented, and now said by `set`, `undo` and `redo`. 3. A put-aside link turned to another copy of a skill the agent already has: undo put it back on the build before, refused now. 4. Undo of `away` when the other copy is gone: refused on the build before, gives the copy back now |
+| A fifteenth review's findings | All reproduced on the build before and hold now. A folder above a repo's skills that cannot be read, and a link from them into one: 18 of 18 writes were let through (OpenCode, Codex, pi, with undo, redo and a stopped set), now 18 of 18 are refused and name what cannot be read. A repo whose link hid the skill that a global OpenCode setting reaches at home: undo, redo and settling are refused and the skill at home stays as it was. An unfinished `away` settled just before undo: undo is refused and the copy that came back stays on. Two skills reading one `agents/openai.yaml` through a link: `set`, undo and redo are refused. `away` past a folder that cannot be read, and undo beside a `openai.yaml` that cannot be read: refused. The answer for a permissions problem no longer says that something else changed |
+| What the rule let go | The record of whom a put-aside link led to (`led`, `leads`), the refusal to put aside a copy that holds a link (`disk.links_in`), the after-the-fact check that no agent lost a copy (`loads`, `loaded`), the separate stop on an unread look before undo and redo, and, from the round before, every look a caller passed in (`calls`, `Called`, `Run.seen`, `froms`) and the fields `called` and `twins` |
+| A fourteenth review's two variants | Both reproduced on the build before and hold now, with undo, redo and a stopped set: a hidden copy of another name that became the loaded one once the link was removed, and a repo's skills folder made unreadable with bits 111 and 000. No setting is written and the other skill stays on |
+| A thirteenth review's two blockers | Both reproduced on the build before and hold now, with a finished undo and a stopped set: a change made in a repo and settled by a command run from home, where the repo then held another skill by the setting's name, and a copy hidden when the setting was made whose folder later held another skill. No setting is written and the other skill stays on |
+| A twelfth review's five findings | All five reproduced on the build before and hold now, for Codex and pi where both apply, with a finished undo, a redo and a stopped set: a relative path that leads to another skill in the folder undo runs in, a header only the look read a name in, a put-aside copy whose skill file is a link, an OpenCode setting by name that a newly installed skill would get, and a Codex row with an empty `name` or `path` beside the other field |
+| An eleventh review's five blockers | All five reproduced on the build before, for Codex and pi where both apply, and all five hold now: undo, redo and settling from another folder, a nameless skill whose file was removed, a link put aside whose middle link was turned to another skill, a Codex row with a path and another name, and a turn marked ended whose folder was not yet named. Close variants hold too: a put-aside link whose skill was renamed, a dead link where a skill appeared, a redo marked ended, and a row with the name first |
+| The seven blockers and 29 close variants, as a script outside the repo | 36 of 36 hold. 19 of them fail on the ninth part's build |
+| A tenth review's two blockers | Both hold, for Codex and pi apart, with a finished undo, a stopped set and an undo stopped before its exchange: a relative settings path whose link was turned to another skill, and an absolute one turned to a missing place where another skill was then installed. No setting is put back and the other skill stays on. Redo is refused too |
+| A ninth review's two blockers | Both hold: a chain whose middle skills folder a plain file replaced no longer blocks undo or a stopped set, and an off setting whose own path was turned to another skill is not put back |
+| An eighth review's blocker | Holds: a link left dead because a link further along its chain was removed no longer blocks undo, nor does a first folder replaced by a plain file. A link in the chain moved to another skill, and an unreadable folder on the way, are still refused |
+| Two blockers of a seventh review | Both hold: undo after a link to the skill was removed (link, agent folder, repo, and after a stopped set), and an undo no longer closed once a linked wants file was replaced by a plain file with the wish. A link moved to another folder is still refused |
+| Two cases a sixth review found before it stopped | Both hold: an undo closed after the wish was put back, in three shapes, and a moved link missed when one agent reaches the skill through two folders, in 20 of 20 combinations tried. No review has finished on this build |
+| The cases a fifth review wrote | All hold: a chain of nine and more links to the repo's linked folder, and a file written by someone else between a stop and the next command. No review has looked at the build after these two changes |
+| The cases a fourth review wrote | All hold: a global link that points back into the repo, a link straight to the repo's linked folder, and an unreadable file added to a folder before redo |
+| The cases a third review wrote | All hold: a link to a folder inside the repo, the last records gone when no saved file shows it, a folder with an unreadable file in the way, a file made private under a strict umask, and an undo tried again after it was refused |
+| The cases a second review of this part wrote, as its scripts outside the repo | All hold: a link to the repo's root, records gone beside a wants file that was there before, a private file through undo and redo, a saved copy that is a second name, and an unreadable file in the way |
+| The nine cases a first review of this part wrote, as its script outside the repo | 9 of 9 hold. The review wrote them against the first state of this part, where all but the one for a nested skill's link failed |
+| Lines in `core/` without tests, package files included | 5,000 |
 
 ## The ninth part, built on 26 December, 23:30 Eastern
 
