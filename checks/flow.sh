@@ -1926,10 +1926,13 @@ new_home alias; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; ln -s
 echo "ok: what the twenty-seventh review found stays fixed: nothing is moved that a path passes through, by a chain of links, by .. or by a linked skills folder, and a link made just before a move is found after it"
 
 # Three things a review of normal use found. An author's "only when asked" in the header, Codex set to ask and then back to auto by the person: apply leaves Codex on its own.
-new_home keepauto; mkdir -p "$h/.codex/skills/team/notes"
-printf -- '---\nname: notes\ndescription: About notes.\ndisable-model-invocation: true\n---\n' > "$h/.codex/skills/team/notes/SKILL.md"
-r set notes ask >/dev/null; r set notes auto >/dev/null
-r apply | grep -q '^Everything already matches' && r show notes | grep -q '^Codex: on its own' || fail "apply must leave Codex on its own after set auto, though the header asks"
+# The same from each state before: set to ask, set to off, and never set.
+for was in ask off none; do
+  new_home "keepauto$was"; mkdir -p "$h/.codex/skills/team/notes"
+  printf -- '---\nname: notes\ndescription: About notes.\ndisable-model-invocation: true\n---\n' > "$h/.codex/skills/team/notes/SKILL.md"
+  [ "$was" = none ] || r set notes "$was" >/dev/null; r set notes auto >/dev/null
+  r apply | grep -q '^Everything already matches' && r show notes | grep -q '^Codex: on its own' || fail "apply must leave Codex on its own after set auto, though the header asks (before: $was)"
+done
 # A skill of pi's with a name and no description, which no agent can load: set says so and stores no wish.
 new_home noload; mkdir -p "$h/.pi/agent/skills/notes"; printf -- '---\nname: notes\n---\n' > "$h/.pi/agent/skills/notes/SKILL.md"
 r set notes ask > "$h/out.txt" 2>&1 && fail "set must not report success for a skill no agent can load"

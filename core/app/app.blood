@@ -538,7 +538,7 @@ fn fulfil(a: Answer, file: str, targets: Vec<Option<agents.Want>>, switches: boo
             let at = current(mut files, side)?
             if t is .Ask {
                 want(mut files, side, plan.codex_key(), .Some("false"))?
-            } else if keys.get(files[at].old.clone() ?? "", plan.codex_key()) == .Some("false") {
+            } else if keys.get(files[at].old.clone() ?? "", plan.codex_key()) == .Some("false") || (!ask && !auto && (a.facts.skills.any { s => s.folder == folder && s.ask_only })) {
                 want(mut files, side, plan.codex_key(), .Some("true"))?
             }
         }
