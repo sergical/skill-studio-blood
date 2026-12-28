@@ -1925,6 +1925,25 @@ new_home alias; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; ln -s
 ( cd "$home/alias" && HOME="$home/alias" "$bin" undo --global >/dev/null ) && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "undo must work in a home folder that is named through a link"
 echo "ok: what the twenty-seventh review found stays fixed: nothing is moved that a path passes through, by a chain of links, by .. or by a linked skills folder, and a link made just before a move is found after it"
 
+# Three things a review of normal use found. An author's "only when asked" in the header, Codex set to ask and then back to auto by the person: apply leaves Codex on its own.
+new_home keepauto; mkdir -p "$h/.codex/skills/team/notes"
+printf -- '---\nname: notes\ndescription: About notes.\ndisable-model-invocation: true\n---\n' > "$h/.codex/skills/team/notes/SKILL.md"
+r set notes ask >/dev/null; r set notes auto >/dev/null
+r apply | grep -q '^Everything already matches' && r show notes | grep -q '^Codex: on its own' || fail "apply must leave Codex on its own after set auto, though the header asks"
+# A skill of pi's with a name and no description, which no agent can load: set says so and stores no wish.
+new_home noload; mkdir -p "$h/.pi/agent/skills/notes"; printf -- '---\nname: notes\n---\n' > "$h/.pi/agent/skills/notes/SKILL.md"
+r set notes ask > "$h/out.txt" 2>&1 && fail "set must not report success for a skill no agent can load"
+grep -q '^No agent can load notes from here: it is broken: its header has no description. Nothing was changed.' "$h/out.txt" && [ ! -e "$h/.agents/wants.toml" ] || fail "set must say that no agent can load the skill, and store no wish"
+# A skill of pi's set to ask, then its file closed to reading: look, show and set name the file that could not be read.
+new_home noread; skill .pi/agent/skills/notes notes; r set notes ask >/dev/null; chmod 000 "$h/.pi/agent/skills/notes/SKILL.md"
+r | grep -q 'but not among the skills that could be read: notes' || fail "look must not call a skill whose file cannot be read missing from this Mac"
+for cmd in "show notes" "set notes auto"; do
+  r $cmd > "$h/out.txt" 2>&1 && fail "$cmd must fail while the skill's file cannot be read"
+  grep -q 'Could not read .*/.pi/agent/skills/notes/SKILL.md: Permission denied' "$h/out.txt" || fail "$cmd must name the file that could not be read"
+done
+chmod 644 "$h/.pi/agent/skills/notes/SKILL.md"; r set notes auto | grep -q 'back on its own' || fail "set must work again once the file can be read"
+echo "ok: what the review of normal use found stays fixed: apply keeps an auto the person set, set says when no agent can load a skill, and a file that cannot be read is named, not called missing"
+
 # Every settings file left in every home above, read by an outside parser: Python's tomllib and json, and
 # Ruby's YAML. The only ones they refuse are the three a case broke on purpose.
 broken="$(python3 -c 'import sys, os, json, tomllib, subprocess
