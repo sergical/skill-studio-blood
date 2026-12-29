@@ -95,7 +95,6 @@ What `remove` leaves as it is, because it is rare:
 - An empty skills folder stays when the last skill in it goes.
 - A skill in a folder that pi's settings name goes only by its path. By its name it stays, and the answer says that pi still has it.
 - A skill that another program writes into the home folder, such as chezmoi: `remove` takes it, and that program may write it again.
-- A run that was stopped is taken back by a later command in a repo whose skills folder is itself a link to the home folder's: the change stays open there, and a command from any other folder takes it back.
 
 What `redo` leaves as it is:
 
