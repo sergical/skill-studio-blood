@@ -12,6 +12,11 @@ priv fn meant_by(a: Look, aim: plan.Aim, own: bool, global: bool, wishes: Vec<wa
     Meant { wish, others, ..m }
 }
 
+/// Why `set` is not about the copy of `m` in `folder` when it runs here, though it is about others of that name, or empty when it is. A choice for one repo alone opens this, and the top of `refusal`.
+fn elsewhere(a: Look, m: Meant, folder: str) -> str {
+    if !m.own && !plan.targets(a.facts, m.name, true).is_empty() { "This folder has a skill of its own called ${m.name}, and here set is about that one. For this one, run it from your home folder." } else if !m.folders.contains(folder) { "It lies in a folder above this repo. Change it from there." } else { "" }
+}
+
 /// The wish for `m` once agent `i`, or every agent for `None`, is asked to stand as `to`.
 fn next_wish(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> wants.Wish {
     let next = m.wish.clone()
@@ -135,11 +140,13 @@ fn with_can(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs 
     let all: Vec<u64> = []
     for i in 0..a.agents.len() { all.push(i) }
     for x in 0..skills.len() {
-        let k = a.facts.skills.find_index { s => s.folder == skills[x].path } ?? 0
+        // A plugin's skill is in no folder of `a`, and `set` takes the plugin as a whole.
+        let .Some(k) = a.at.lookup_str(skills[x].path) else { continue }
         let (name, own) = (facts.name_of(a.facts.skills[k]), facts.in_repo(a.facts, k))
         let m = meant_by(a, plan.Aim { name: name.clone(), files: plan.targets(a.facts, name, own), mixed: [] }, own, false, choices.wishes)
         // Why nothing can be chosen, whichever agent it is for.
-        let shut = if !own && !plan.targets(a.facts, name, true).is_empty() { "This folder has a skill of its own called ${name}, and here set is about that one. For this one, run it from your home folder." } else if !own && !choices.no.is_empty() { "~/${WANTS} ${choices.no}" } else if !m.folders.contains(skills[x].path) { "It lies in a folder above this repo. Change it from there." } else { "" }
+        let shut = elsewhere(a, m, skills[x].path)
+        if shut.is_empty() && !own && !choices.no.is_empty() { shut = "~/${WANTS} ${choices.no}" }
         for row in 0..a.agents.len() + 1 {
             let i: Option<u64> = if row < a.agents.len() { .Some(row) } else { .None }
             let loads = if i is .Some(j) { skills[x].each[j].loads } else { skills[x].each.any { e => e.loads } }

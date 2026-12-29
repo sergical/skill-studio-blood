@@ -307,11 +307,14 @@ pub fn within(folder: str, path: str) -> bool { folder == path || folder.starts_
 /// Whether `k` of source `s` is the skill in `folder`, or without a folder the one called `name`: a plugin's skill is also called `plugin:skill`.
 pub fn is_skill(s: Source, k: Skill, folder: str, name: str) -> bool {
     if !folder.is_empty() { return (k.folders ?? []).any({ p => within(folder, p) }) }
-    k.name == name || (s.installer.has_plugins() && name == "${cut(s.name, "@").0}:${k.name}")
+    k.name == name || (s.installer.has_plugins() && name == "${s.short()}:${k.name}")
 }
 
+/// The name of a source without the marketplace of a plugin: `tools` of `tools@shop`.
+pub fn Source.short(s: Source) -> str { cut(s.name, "@").0 }
+
 /// Whether plugin `s` has a command that a person calls `name`, with the plugin's name before it or without.
-pub fn is_command(s: Source, c: Command, name: str) -> bool { c.name == name || name == "${cut(s.name, "@").0}:${c.name}" }
+pub fn is_command(s: Source, c: Command, name: str) -> bool { c.name == name || name == "${s.short()}:${c.name}" }
 
 /// Whether the skill or the command that a person calls `name` is one of plugin `s`.
 pub fn Source.brings(s: Source, name: str) -> bool { s.installer.has_plugins() && ((s.skills ?? []).any({ k => is_skill(s, k, "", name) }) || s.commands().any({ c => is_command(s, c, name) })) }

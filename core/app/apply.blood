@@ -36,8 +36,8 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let absent = if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }
     // A wish that could not be met is not a success, though the others are applied.
     let left: Vec<answer.Left> = []
-    for u in unmet.idle { left.push(answer.Left { id: .None, agent: .Some(u.agent.clone()), why: "~/${WANTS} asks for ${u.what}, which does not load the skill, so nothing was done there." }) }
-    for u in unmet.never { left.push(answer.Left { id: .None, agent: if u.agent.is_empty() { .None } else { .Some(u.agent.clone()) }, why: "Not done: ${std.text.strip_suffix(u.what, ".") ?? u.what}." }) }
+    for u in unmet.idle { left.push(answer.Left { id: u.id.clone(), agent: .Some(u.agent.clone()), why: "~/${WANTS} asks for ${u.what}, which does not load the skill, so nothing was done there." }) }
+    for u in unmet.never { left.push(answer.Left { id: u.id.clone(), agent: if u.agent.is_empty() { .None } else { .Some(u.agent.clone()) }, why: "Not done: ${std.text.strip_suffix(u.what, ".") ?? u.what}." }) }
     for l in left { absent.push(" ${l.why}") }
     if !left.is_empty() && hopes.is_empty() && pending(files) == 0 { return answer.refused(.Failed, "Nothing was changed, because no choice in ~/${WANTS} can be followed here.${absent}") }
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
