@@ -40,7 +40,7 @@ final class LibraryTests {
         #expect(shown.count { $0.name == "pdf" && $0.all.state == .automatic } == 1)
     }
 
-    @Test func `the program's words stand at the switch when it did nothing, or only a part`() async throws {
+    @Test func `the program's words stand at the switch when it did nothing or only a part, and undo takes that part back`() async throws {
         await library.look()
         let codex = try place("release-notes", "codex")
         library.press(.off, at: codex)
@@ -54,6 +54,19 @@ final class LibraryTests {
         #expect(state(try place("translate", "codex")) == .automatic)
         #expect(library.complaints[all]?.said == "translate is off for every agent but Codex, which still has it as before.")
         #expect(library.complaints[all]?.left.map(\.agent) == ["codex"])
+
+        library.undo()
+        try await settle()
+        #expect(state(try place("translate", "claude")) == .automatic)
+        #expect(library.complaints[all] == nil)
+        #expect(library.skills == (try await program.list()).content.skills)
+
+        // What it did not do concerns every agent.
+        let slides = try place("slides", nil)
+        library.press(.off, at: slides)
+        try await settle()
+        #expect(state(try place("slides", "claude")) == .off)
+        #expect(library.complaints[slides]?.left.map(\.agent) == [nil])
     }
 
     /// `exit` is a whole answer that says Done, from a program that then crashed.
@@ -67,7 +80,7 @@ final class LibraryTests {
         await library.look()
         #expect(library.trouble == trouble)
         #expect(library.skills.count == 438)
-        #expect(library.unsure.count == 438)
+        #expect(library.knowsNothing)
 
         try steer("fault", "")
         // The old list says Automatic. The program may have Off by now.
@@ -76,11 +89,10 @@ final class LibraryTests {
         #expect(state(codex) == .automatic)
         await library.look()
         #expect(library.trouble == nil)
-        #expect(library.unsure.isEmpty)
-        #expect(state(codex) == .automatic)
+        #expect(shown(codex) == .told(.automatic))
     }
 
-    @Test func `a look asked for during another one shows what changed meanwhile`() async throws {
+    @Test func `a look asked for during another one shows what changed meanwhile, and a folder that cannot be read keeps its skills`() async throws {
         await library.look()
         let before = try #require(library.skills.first)
         try steer("delay", "300")
@@ -93,9 +105,17 @@ final class LibraryTests {
         // The page asks for the text again when the mark is another one.
         #expect(library.skills.first?.mark != before.mark)
         #expect(try await library.text(of: before.id) == "Edited")
+
+        let rows = library.skills.map(\.id)
+        let terraform = try place("terraform-plan", nil)
+        try steer("unread", "/Users/me/src/shop")
+        await library.look()
+        #expect(library.skills.map(\.id) == rows)
+        #expect(shown(terraform) == .unknown)
+        #expect(shown(try place("api-docs", nil)) == .told(.automatic))
     }
 
-    @Test func `a program ends with the question: a page at once, a change by itself`() async throws {
+    @Test func `a page's program ends with the page, and a change is followed until its program ends`() async throws {
         await library.look()
         let codex = try place("pdf", "codex")
         // A program it left behind still holds its output.
@@ -117,6 +137,23 @@ final class LibraryTests {
         try await settle()
         #expect(state(codex) == .off)
         #expect(library.complaints.isEmpty)
+
+        // It does not stop when asked. Others go on, and what it did in the end is shown.
+        try FileManager.default.removeItem(at: folder.appending(path: "pid"))
+        try steer("fault", "late")
+        try steer("delay", "6000")
+        library.press(.ask, at: codex)
+        _ = try await pid()
+        try steer("fault", "")
+        try steer("delay", "")
+        let docx = try place("docx", "codex")
+        library.press(.ask, at: docx)
+        try await settle()
+        #expect(state(docx) == .ask)
+        await library.look()
+        #expect(shown(codex) == .working)
+        for _ in 0..<1000 where shown(codex) == .working { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(shown(codex) == .told(.ask))
     }
 
     private func steer(_ name: String, _ words: String) throws {
@@ -142,7 +179,14 @@ final class LibraryTests {
         library.skill(place.skill)?.each.first { $0.agent == place.agent }?.state
     }
 
-    /// Waits until every press is answered.
+    /// What the window shows, which may be that nobody knows.
+    private func shown(_ place: Library.Place) -> Library.Shown? {
+        guard let skill = library.skill(place.skill) else { return nil }
+        let one = skill.each.first { $0.agent == place.agent }
+        return library.shown(one ?? skill.all, of: skill.id)
+    }
+
+    /// Waits until every press is answered, or no longer holds up the others.
     private func settle() async throws {
         for _ in 0..<1000 where library.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     }

@@ -15,19 +15,24 @@ nonisolated struct Program: Sendable {
         return Program(file: named.map { URL(filePath: $0) } ?? Bundle.main.bundleURL.appending(path: "Contents/Helpers/skill-studio"))
     }
 
-    func list() async throws(Trouble) -> SkillList {
-        try await ask(["list"], .reads).content
+    func list() async throws(Trouble) -> Reply<SkillList> {
+        try await ask(["list"], .reads)
     }
 
     func text(of skill: Skill.ID) async throws(Trouble) -> String {
-        let reply: Reply<SkillList> = try await ask(["show", skill], .reads)
-        guard let text = reply.content.skills.first(where: { $0.id == skill })?.text else { throw .unreadable }
-        return text
+        let reply: Reply<Page> = try await ask(["show", skill], .reads)
+        guard let page = reply.content.skills.first(where: { $0.id == skill }) else { throw .unreadable }
+        return page.text
     }
 
-    /// Answers also when only a part was done.
+    /// Answers when the program has ended, however long that takes, and also when only a part was done.
     func set(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?) async throws(Trouble) -> Reply<Change> {
         try await ask(["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? []), .writes)
+    }
+
+    /// Takes one change back. Answers as `set` does.
+    func undo(_ change: String) async throws(Trouble) -> Reply<Change> {
+        try await ask(["undo", change], .writes)
     }
 
     /// What a command does with the disk, and so how it may be ended.
@@ -58,11 +63,11 @@ nonisolated struct Program: Sendable {
 
     private typealias Ran = (output: [UInt8], number: Int32)
 
-    /// Runs the program to its end. When patience runs out or the task is cancelled, it is stopped as `work` says.
+    /// Runs the program and follows it to its end. When patience runs out or the task is cancelled, it is stopped as
+    /// `work` says.
     private func run(_ arguments: [String], _ work: Work) async throws(Trouble) -> Ran {
-        let (ends, end) = AsyncStream<Result<Ran, Trouble>>.makeStream()
         let running = Running()
-        let task = Task { end.yield(await start(arguments, work, running)) }
+        let task = Task { await start(arguments, work, running) }
         let stop: @Sendable () -> Void = {
             switch work {
             case .reads: task.cancel()
@@ -73,15 +78,9 @@ nonisolated struct Program: Sendable {
         let watch = Task {
             try await Task.sleep(for: patience)
             stop()
-            // It may still answer now. If it does not stop either, it is left to itself, so that the next question can go.
-            try await Task.sleep(for: patience)
-            end.yield(.failure(.silent))
         }
         defer { watch.cancel() }
-        if let first = await ends.first(where: { _ in true }) { return try first.get() }
-        // Nobody waits for the answer any more.
-        stop()
-        throw .silent
+        return try await withTaskCancellationHandler { await task.value } onCancel: { stop() }.get()
     }
 
     private func start(_ arguments: [String], _ work: Work, _ running: Running) async -> Result<Ran, Trouble> {

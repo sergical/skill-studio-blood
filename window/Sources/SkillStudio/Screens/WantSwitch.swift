@@ -5,8 +5,8 @@ import SwiftUI
 struct WantSwitch: NSViewRepresentable {
     let label: String
     let stand: any Stand
-    /// Whether `stand.state` still holds. If not, no part is taken.
-    let isSure: Bool
+    /// The part that is taken, if any.
+    let taken: Want?
     let press: (Want) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -43,8 +43,7 @@ struct WantSwitch: NSViewRepresentable {
         }
 
         func showState(on control: NSSegmentedControl) {
-            let state = view.flatMap { $0.isSure ? $0.stand.state : nil }
-            control.selectedSegment = state.flatMap(Want.choices.firstIndex) ?? -1
+            control.selectedSegment = view?.taken.flatMap(Want.choices.firstIndex) ?? -1
         }
     }
 }

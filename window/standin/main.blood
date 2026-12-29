@@ -3,13 +3,16 @@
 ///   list --json                          every agent and every skill
 ///   show ID --json                       one skill, with its SKILL.md without the header
 ///   set ID auto|ask|off [--agent A] --json
+///   undo CHANGE --json                   takes back the newest change, which is a change too
 ///
 /// It keeps its files in $STANDIN, or in /tmp/skill-studio-standin. These steer it while a window is open:
 ///   text    what `show` prints for every skill, to try other Markdown
 ///   count   how many skills there are (438)
 ///   delay   how long each answer waits after the work is done, in milliseconds. SIGTERM ends the wait
-///   fault   what goes wrong: crash, hang, bad (half an answer), exit (a whole answer, then exit 101), or
-///           child (a program it started keeps its stdout open)
+///   unread  a folder that cannot be read, such as /Users/me/src/shop. Its skills are not in the list
+///   fault   what goes wrong: crash, hang, bad (half an answer), exit (a whole answer, then exit 101), part (only a
+///           part of the list), child (a program it started keeps its stdout open), or
+///           late (does its work after the delay, and does not stop for SIGTERM)
 /// With a delay it also writes its process number into `pid`.
 namespace standin
 
@@ -26,12 +29,14 @@ namespace standin
     all: Together, each: Vec<Stand>, @std.Json(omit_empty) text: str
 }
 @derive(std.Json) pub struct Unread { path: str, why: str }
-@derive(std.Json) pub struct Left { id: str, agent: str, why: str }
+@derive(std.Json) pub struct Left { id: str, agent: Option<str>, why: str }
 
 @derive(std.Json) pub struct List { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread> }
 @derive(std.Json) pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, left: Vec<Left> }
 
 @derive(std.Json) struct Kept { id: str, agent: str, state: State }
+/// The newest change: its ID, the skill it changed, and all that was kept before it.
+@derive(std.Json) struct Past { id: str, skill: str, was: Vec<Kept> }
 /// A skill before anybody asked about it. `repo` is empty for a skill of the whole Mac.
 struct Source { name: str, about: str, repo: str }
 
@@ -83,7 +88,9 @@ fn sources(count: u64) -> Vec<Source> {
     for v in verbs {
         for t in things { all.push(Source { name: "${v}-${t}", about: "Helps to ${v} ${t}, and says what it left alone.", repo: "" }) }
     }
-    all.slice(0, std.num.min(count, all.len()))
+    let some = all.slice(0, std.num.min(count, all.len()))
+    some.sort_by_key({ s => "${s.name.lower()} ${folder(s)}" })
+    some
 }
 
 fn text_of(name: str, about: str) -> str {
@@ -159,6 +166,10 @@ fn stands(s: Source, kept: Vec<Kept>) -> Vec<Stand> {
         if s.name == "color-palette" { state = .Ask }
         if s.name == "incident-notes" { state = .AgentOnly }
         for k in kept { if k.id == id && k.agent == a.id { state = k.state } }
+        if s.name == "sql-helper" && a.id == "grok" {
+            out.push(Stand { agent: a.id.clone(), loads: true, state: .Some(.Off), why: .Some("Your company turned it off for Grok Build."), can: [] })
+            continue
+        }
         // Off for Cursor alone does not exist (step 1 of the plan). Off for all agents does.
         let alone = a.id == "cursor"
         out.push(Stand {
@@ -222,18 +233,45 @@ fn set(s: Source, state: State, agent: str, body: str) -> (u8, str) needs { std.
         if !agent.is_empty() && a.id != agent { continue }
         if !agent.is_empty() { who = a.name.clone() }
         if s.name == "translate" && agent.is_empty() && a.id == "codex" {
-            left.push(Left { id: before.id.clone(), agent: a.id.clone(), why: "~/.codex/config.toml was changed by another program at the same moment." })
+            left.push(Left { id: before.id.clone(), agent: .Some(a.id.clone()), why: "~/.codex/config.toml was changed by another program at the same moment." })
             continue
         }
         now = now.filter { k => k.id != before.id || k.agent != a.id }
         now.push(Kept { id: before.id.clone(), agent: a.id.clone(), state })
     }
-    let made = try { std.sys.Fs.write_atomic(std.path.join(root(), "kept.json"), std.bytes.of_str(std.json.encode(now)))?; true } catch { _ => false }
-    if !made { return refuse("set", .Failed, "Nothing was changed, because the choices could not be saved.") }
+    if s.name == "slides" && agent.is_empty() {
+        left.push(Left { id: before.id.clone(), agent: .None, why: "Its SKILL.md is locked, so an agent that is installed later will still see it as before." })
+    }
+    let made = keep(now, before.id)
+    let .Some(change) = made else { return refuse("set", .Failed, "Nothing was changed, because the choices could not be saved.") }
     let whole = left.is_empty()
-    let said = if whole { "${s.name} is ${word(state)} for ${who}." } else { "${s.name} is ${word(state)} for every agent but Codex, which still has it as before." }
+    let said = if whole { "${s.name} is ${word(state)} for ${who}." } else if s.name == "slides" { "slides is ${word(state)} for every agent you have, but SKILL.md itself could not be changed." } else { "${s.name} is ${word(state)} for every agent but Codex, which still has it as before." }
     let data = Changed { agents: agents(), skills: [skill(s, now, body)], gone: [], left }
-    answer("set", if whole { .Done } else { .Partial }, said, .Some(data), .Some("20261229-1"))
+    answer("set", if whole { .Done } else { .Partial }, said, .Some(data), .Some(change))
+}
+
+/// Saves the choices, and what they were, so that they can be taken back. Gives the ID of the change.
+fn keep(now: Vec<Kept>, skill: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let before = past()
+    let number = if before is .Some(p) { (try { std.num.parse_u64(p.id[9..])? } catch { _ => 0 }) + 1 } else { 1 }
+    let change = Past { id: "20261229-${number}", skill: skill.clone(), was: kept() }
+    try {
+        std.sys.Fs.write_atomic(std.path.join(root(), "kept.json"), std.bytes.of_str(std.json.encode(now)))?
+        std.sys.Fs.write_atomic(std.path.join(root(), "past.json"), std.bytes.of_str(std.json.encode(change)))?
+        .Some(change.id.clone())
+    } catch { _ => .None }
+}
+
+fn past() -> Option<Past> needs { std.sys.Env, std.sys.Fs } {
+    try { .Some(std.json.decode<Past>(note("past.json"))?) } catch { _ => .None }
+}
+
+fn undo(change: str, all: Vec<Source>, other: str) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
+    let .Some(p) = past() else { return refuse("undo", .Failed, "Nothing was changed. There is nothing to take back.") }
+    if p.id != change { return refuse("undo", .Failed, "Nothing was changed. Only the newest change can be taken back.") }
+    let .Some(made) = keep(p.was, p.skill) else { return refuse("undo", .Failed, "Nothing was changed, because the choices could not be saved.") }
+    let changed = [skill(s, p.was, body_of(s, other)) for s in all if id_of(s) == p.skill]
+    answer("undo", .Done, "It is as it was before.", .Some(Changed { agents: agents(), skills: changed, gone: [], left: [] }), .Some(made))
 }
 
 fn run(args: Vec<str>) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
@@ -241,9 +279,14 @@ fn run(args: Vec<str>) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
     let other = note("text")
     if args == ["list", "--json"] {
         let k = kept()
-        let unread: Vec<Unread> = [Unread { path: "/Users/me/.agents/skills/old", why: "macOS does not let me read this folder." }]
-        return answer("list", .Done, "${all.len()} skills.", .Some(List { agents: agents(), skills: [skill(s, k, body_of(s, other)) for s in all], unread }), .None)
+        let hidden = note("unread")
+        let unread: Vec<Unread> = if hidden.is_empty() { [] } else { [Unread { path: hidden.clone(), why: "macOS does not let me read this folder." }] }
+        let skills = [skill(s, k, body_of(s, other)) for s in all].filter { s => hidden.is_empty() || !s.path.starts_with("${hidden}/") }
+        let part = note("fault") == "part"
+        let said = if part { "Only the skills on this Mac are here. The list of installed plugins could not be read." } else { "${skills.len()} skills." }
+        return answer("list", if part { .Partial } else { .Done }, said, .Some(List { agents: agents(), skills, unread }), .None)
     }
+    if args.len() == 3 && args[0] == "undo" { return undo(args[1], all, other) }
     if args.len() < 3 { return refuse(if args.is_empty() { "" } else { args[0] }, .WrongUse, "Use list, show ID or set ID auto|ask|off, with --json.") }
     for s in all {
         if id_of(s) != args[1] { continue }
@@ -264,6 +307,10 @@ fn leave_child() needs { std.sys.Process } {
     let _ = std.sys.Process.run_status(command) catch { _ => return }
 }
 
+fn note_pid() needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    std.sys.Fs.write_atomic(std.path.join(root(), "pid"), std.bytes.of_str("${std.sys.Process.pid()}")) catch { _ => {} }
+}
+
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Signals } {
     std.sys.Fs.make_dir_all(root()) catch { _ => return 1 }
     let fault = note("fault")
@@ -274,9 +321,13 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     if fault == "hang" { std.sys.Clock.sleep(std.time.seconds(3600)) }
     let wait = try { std.num.parse_u64(note("delay"))? } catch { _ => 0 }
     let stop = std.sys.Signals.open([.Term]) catch { _ => return 1 }
+    if fault == "late" {
+        note_pid()
+        std.sys.Clock.sleep(std.time.millis(wait.to_i64()))
+    }
     let (code, text) = run(std.os.args())
-    if wait > 0 {
-        std.sys.Fs.write_atomic(std.path.join(root(), "pid"), std.bytes.of_str("${std.sys.Process.pid()}")) catch { _ => {} }
+    if wait > 0 && fault != "late" {
+        note_pid()
         let _ = std.sys.Signals.wait(stop, .Some(wait * 1000000u64)) catch { _ => .None }
     }
     // Cut in the middle, as when the program is stopped while it writes.

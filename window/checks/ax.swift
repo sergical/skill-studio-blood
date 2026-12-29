@@ -4,6 +4,7 @@
 //   ax PID copy FROM TO             selects the text from one phrase to another, presses Cmd+C, prints what
 //                                   the clipboard got, and puts the old clipboard back
 //   ax PID keys                     arrows, Cmd+F, Escape, Cmd+1/2/3, and what each did
+//   ax PID undo                     Cmd+Z after a press on Codex, and Cmd+Z while words are typed into the filter
 //   ax PID scroll                   how long the list takes to answer while it is scrolled
 import AppKit
 import ApplicationServices
@@ -127,6 +128,23 @@ case "keys":
     key(53); say("Escape again")
     key(125); say("down")
     back()
+case "undo":
+    front()
+    func filter() -> String { text(find(window) { text($0, kAXRoleAttribute) == "AXTextField" }!, kAXValueAttribute) }
+    AXUIElementPerformAction(kids(group("Codex")).first { name($0) == "Off" }!, kAXPressAction as CFString)
+    usleep(300_000)
+    print("Off pressed       ", line(group("Codex")))
+    key(3, .maskCommand)
+    for k: CGKeyCode in [35, 2, 3] { key(k) }
+    print("typed             ", filter().debugDescription)
+    key(6, .maskCommand); usleep(300_000)
+    print("Cmd+Z in the field", filter().debugDescription, line(group("Codex")))
+    key(6, [.maskCommand, .maskShift]); usleep(300_000)
+    print("Shift+Cmd+Z       ", filter().debugDescription)
+    key(53); key(53)
+    key(6, .maskCommand); usleep(300_000)
+    print("Cmd+Z in the list ", line(group("Codex")))
+    back()
 case "scroll":
     let list = find(window) { text($0, kAXRoleAttribute) == "AXOutline" && kids($0).count > 100 || text($0, kAXRoleAttribute) == "AXTable" }!
     let area = get(list, kAXParentAttribute) as! AXUIElement
@@ -141,5 +159,5 @@ case "scroll":
     }
     times.sort()
     print("half under \(times[150]) ms, 99 of 100 under \(times[297]) ms, slowest \(times[300]) ms")
-default: print("tree, press, copy or scroll")
+default: print("tree, press, copy, keys, undo or scroll")
 }

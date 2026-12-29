@@ -12,7 +12,7 @@ struct SkillListColumn: View {
         let shown = browser.shown
         ScrollViewReader { scroll in
             List(shown, selection: $browser.chosen) { skill in
-                SkillRow(skill: skill, isSure: !library.unsure.contains(skill.id)).listRowSeparator(.hidden)
+                SkillRow(skill: skill, shown: library.shown(skill.all, of: skill.id)).listRowSeparator(.hidden)
             }
             .scrollContentBackground(.hidden)
             .accessibilityLabel("Skills")
@@ -31,8 +31,12 @@ struct SkillListColumn: View {
                     .onKeyPress(.upArrow) { step(-1) }
                     .onKeyPress(.escape) { leaveFilter() }
                     .onSubmit { focus = .list }
-                if let trouble = library.trouble, let read = library.read {
-                    TroubleBar(trouble: trouble, read: read, library: library)
+                if let read = library.read {
+                    if let trouble = library.trouble {
+                        TroubleBar(words: "\(trouble.words) This is the list from \(read.formatted(date: .omitted, time: .shortened)).", library: library)
+                    } else if let remark = library.remark {
+                        TroubleBar(words: remark, library: library)
+                    }
                 }
                 if !library.unread.isEmpty { UnreadBar(unread: library.unread) }
             }
@@ -43,6 +47,7 @@ struct SkillListColumn: View {
         }
         .navigationTitle(title)
         .navigationSubtitle(library.read == nil ? "" : shown.count == library.skills.count ? "\(shown.count) skills" : "\(shown.count) of \(library.skills.count) skills")
+        .focusedSceneValue(\.isTyping, focus == .filter)
         .onChange(of: browser.filterCalls) { focus = .filter }
         .onChange(of: library.read == nil, initial: true) { focus = .list }
     }
@@ -66,6 +71,8 @@ struct SkillListColumn: View {
             }
         } else if !browser.filter.isEmpty {
             ContentUnavailableView.search(text: browser.filter)
+        } else if case .want = browser.shelf, library.knowsNothing {
+            ContentUnavailableView("Not known at the moment", systemImage: "questionmark")
         } else if library.read != nil {
             ContentUnavailableView("No skills here", systemImage: "square.stack.3d.up")
         }
@@ -85,7 +92,7 @@ struct SkillListColumn: View {
 
 private struct SkillRow: View {
     let skill: Skill
-    let isSure: Bool
+    let shown: Library.Shown
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -102,13 +109,14 @@ private struct SkillRow: View {
     }
 
     private var mark: (short: String, full: String)? {
-        if !isSure { return nil }
-        return switch skill.all.state {
-        case .automatic: nil
-        case .ask: ("Ask", "only when I ask")
-        case .off: ("Off", "off")
-        case .agentOnly: ("Agent", "only the agent may start it")
-        case nil: ("Mixed", "differs by agent")
+        switch shown {
+        case .told(.automatic): nil
+        case .told(.ask): ("Ask", "only when I ask")
+        case .told(.off): ("Off", "off")
+        case .told(.agentOnly): ("Agent", "only the agent may start it")
+        case .told(nil): ("Mixed", "differs by agent")
+        case .working: ("Working", "still working")
+        case .unknown: ("Not known", "not known")
         }
     }
 }
@@ -135,16 +143,15 @@ private struct FilterField: View {
     }
 }
 
-/// Says that the list is an old one, and why.
+/// Says why the list is an old one, or not a whole one.
 private struct TroubleBar: View {
-    let trouble: Trouble
-    let read: Date
+    let words: String
     let library: Library
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
-            Text("\(trouble.words) This is the list from \(read, format: .dateTime.hour().minute()).")
+            Text(words)
                 .font(.callout)
                 // Not `fixedSize`: measured at no width it asks for more height than the window has, and all of it slides up.
                 .lineLimit(5)
@@ -158,7 +165,7 @@ private struct TroubleBar: View {
     }
 }
 
-/// Names the folders whose skills are missing from the list.
+/// Names the folders whose skills are missing from the list, or shown as last seen.
 private struct UnreadBar: View {
     let unread: [SkillList.Unread]
 

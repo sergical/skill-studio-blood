@@ -15,6 +15,7 @@ struct SkillStudioApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            UndoCommands(browser: browser)
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }
                     .keyboardShortcut("f")
@@ -31,6 +32,30 @@ struct SkillStudioApp: App {
                         .disabled(!browser.canPress(want))
                 }
             }
+        }
+    }
+}
+
+extension FocusedValues {
+    /// Whether the keyboard is in a text field.
+    @Entry var isTyping: Bool?
+}
+
+/// Undo takes back the newest change to a skill. While the person types, it is the field's own, as everywhere.
+private struct UndoCommands: Commands {
+    let browser: Browser
+    @FocusedValue(\.isTyping) private var isTyping
+
+    var body: some Commands {
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") {
+                if isTyping == true { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } else { browser.undo() }
+            }
+            .keyboardShortcut("z")
+            .disabled(isTyping != true && !browser.library.canUndo)
+            Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(isTyping != true)
         }
     }
 }

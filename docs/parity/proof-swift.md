@@ -3,18 +3,20 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 1,366 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 1,537 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20). All skills shown are made up.
 
 ![Light](../../window/shots/light.png)
 ![Dark](../../window/shots/dark.png)
+![A part was done, with Undo](../../window/shots/undo.png)
 ![After a broken answer](../../window/shots/broken.png)
+![A change that does not end](../../window/shots/working.png)
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 438 made-up skills
-window/run.sh test                # 5 tests, 6 s (they wait for a program that hangs), no window
+window/run.sh test                # 5 tests, 9 s (they wait for programs that hang or do not stop), no window
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -28,15 +30,21 @@ window/run.sh test                # 5 tests, 6 s (they wait for a program that h
 | VoiceOver | Read with [ax.swift](../../window/checks/ax.swift): 7 switches, each a radio group with the agent's name; its parts are radio buttons with value 1 or 0; a closed part says so. A press on Off moved Codex to Off and "All agents" to none. Rows read "docx, off, Creates and edits Word files." The headings of SKILL.md are in its rotor, forwards and back. VoiceOver itself was not listened to |
 | Keyboard | Arrows, Cmd+F, Escape (clears, then goes back to the list), Cmd+1, 2, 3: each pressed in the open window and read back |
 | Quick presses | Five presses in 0.7 s on a program that takes 0.5 s: the switch showed the first answer, then the last wish, and skipped the three between. The program had the same. Also a test |
-| Refusal, or only a part done | The program's own sentence stands in red under the switch, and a line for each agent in `left`. Also a test |
+| Refusal, or only a part done | The program's own sentence stands in red under the switch, and a line for each entry in `left`; one without an agent reads "All agents". Also a test |
 | Broken answer to `set` and to the next `list` | Rows stay, no switch shows a state, a bar says from when the list is. A press on Automatic was sent though the old list said Automatic, and the program had it. Tested with a crash, a hang, half an answer, and `Done` with exit 101 |
-| Stopping the program | A page's program ends when the page is left. A `set` gets SIGTERM after 10 s, is never killed, and its late answer still counts. A program it left behind does not hold the window up. Also a test; besides, 1,000 `list` in a row lost nothing |
+| Undo | The button under a `Partial` and Cmd+Z both ran `undo ID`, and the program had the old state. With "pdf" typed into the filter, Cmd+Z emptied the field and left the skill alone. Undo is a change too, so a second one brings the change back. Also a test |
+| A change that does not end | A program that ignored SIGTERM for 27 s: after 20 s the skill read "Still working" and showed no state, a press on another switch went through, and at the end the switch showed Off. Also a test |
+| A folder that can no longer be read | Its skills stay at their place, "Not known", and count for no state. Also a test |
+| A list that is only a part | The program's sentence stands where a failed refresh stands |
+| Filter Off, then a broken refresh | 2 skills became none, with "Not known at the moment" in the list |
+| A row without a choice | "Your company turned it off for Grok Build. Off" |
+| Stopping the program | A page's program ends when the page is left. A `set` gets SIGTERM after 10 s, is never killed, and is followed until it ends. A program it left behind does not hold the window up. Also a test; besides, 1,000 `list` in a row lost nothing |
 | SKILL.md edited, then Look Again | The new text came, because its `mark` was another one |
 | Cmd+1, 2, 3 | Cmd+2 was closed for a skill whose `can` has no `ask` |
 | Theme while open | Changed inside the open app from dark to light and all of it followed. The Mac's own setting was not touched |
-| Scrolling 438 skills | 333 pictures at 60 a second; in 6 of 8 runs none was late, in two runs one was (56 and 48 ms) |
-| Filter, each key | Window busy for 27 to 38 ms (half of them), 85 ms at most |
-| Arrow key with its page | 13 to 16 ms, 28 ms at most. It was 59 ms until the page was reused instead of made anew |
+| Scrolling 438 skills | 333 pictures at 60 a second; in the last 3 runs none was late, in 2 of the 8 before one was (56 and 48 ms) |
+| Filter, each key | Window busy for 23 to 38 ms (half of them), 85 ms at most |
+| Arrow key with its page | 11 to 16 ms, 28 ms at most. It was 59 ms until the page was reused instead of made anew |
 | Start to first window | 0.33 to 0.69 s in 5 starts; the list came 15 to 150 ms later |
 | Memory, size | 58 MB idle, 171 MB at the highest while starting. The app is 2.3 MB with the Blood program; Apple's package made the Swift part 0.96 MB instead of 0.45 |
 | Ask the program for 438 skills and read them | 13 to 15 ms, once 80 ms |
@@ -44,16 +52,7 @@ window/run.sh test                # 5 tests, 6 s (they wait for a program that h
 Found by looking and fixed: the warning bar pushed the whole window up by 179 points; SKILL.md did not show; code had no
 plate; list rows had the role "unknown"; page and list were flat grey where the present app is white or near black.
 
-## What json.md does not say yet
-
-The window reads all of it but `next` and `path`. Open points, each with what the window or the stand-in does now:
-
-1. **`set` to a state that is not in `can`:** `Failed` or `WrongUse`? The stand-in says `Failed`, with `why` in `said`.
-2. **A broken answer to `show`:** json.md wants a new look after every broken answer. The window does that for `set`, and
-   after a broken `list` when the person asks. For `show`, which writes nothing, it only says so on the page.
-3. **`left` when the undone part belongs to no agent**, such as a file of the skill: may `agent` be null? The window needs a string.
-4. **`mark` after `set`:** if turning a skill off writes into the header of SKILL.md, is that "the text"? The window only asks once more.
-5. **Order of `skills`:** the window shows them as they come, and puts a skill that `undo` brings back at the end until the next look.
+The window reads all of [json.md](../json.md) but `next`. What it asked there is settled there.
 
 ## Three decisions
 
@@ -87,8 +86,7 @@ removed) and its two line numbers. The window draws them in the same text view, 
 
 ## What should change in the plan
 
-1. Steps 3, 6 and 9 settle the five open points above.
-2. Step 27 starts from `window/`, not from nothing. Left: the real program in place of the stand-in, `list --json` compared with
+1. Step 27 starts from `window/`, not from nothing. Left: the real program in place of the stand-in, `list --json` compared with
    the names in the window, and one start on macOS 15.
-3. Step 9 gives `show --diff` as JSON lines, and step 37 only draws them.
-4. Section 5 speaks of `explore/swift`; it is `window/`.
+2. Step 9 gives `show --diff` as JSON lines, and step 37 only draws them.
+3. Section 5 speaks of `explore/swift`; it is `window/`.

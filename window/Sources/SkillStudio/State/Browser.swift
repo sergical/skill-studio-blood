@@ -30,8 +30,10 @@ final class Browser {
         }
     }
 
-    func count(on shelf: Shelf) -> Int {
-        library.skills.count { holds(shelf, $0) }
+    /// Nothing for a state while no state is known.
+    func count(on shelf: Shelf) -> Int? {
+        if case .want = shelf, library.knowsNothing { return nil }
+        return library.skills.count { holds(shelf, $0) }
     }
 
     func start() async {
@@ -60,10 +62,17 @@ final class Browser {
         if let chosen, canPress(want) { library.press(want, at: Library.Place(skill: chosen)) }
     }
 
+    /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.
+    func undo() {
+        guard library.canUndo, let place = library.newest?.place else { return }
+        chosen = place.skill
+        library.undo()
+    }
+
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
         switch shelf {
         case .all: true
-        case .want(let want): skill.each.contains { $0.state == want }
+        case .want(let want): skill.each.contains { library.shown($0, of: skill.id).want == want }
         case .agent(let agent): skill.each.contains { $0.agent == agent && $0.loads }
         }
     }

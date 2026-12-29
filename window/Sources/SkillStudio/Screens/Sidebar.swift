@@ -9,7 +9,7 @@ struct Sidebar: View {
             row("Skills", .all) { Image(systemName: "square.stack.3d.up") }
             Section("How agents may use it") {
                 // The last one only when there is such a skill: hardly anybody has one.
-                ForEach(Want.choices + (browser.count(on: .want(.agentOnly)) > 0 ? [.agentOnly] : []), id: \.self) { want in
+                ForEach(Want.choices + (browser.count(on: .want(.agentOnly)) ?? 0 > 0 ? [.agentOnly] : []), id: \.self) { want in
                     row(want.title, .want(want)) { Image(systemName: want.symbol) }
                 }
             }
@@ -23,8 +23,7 @@ struct Sidebar: View {
     }
 
     private func row(_ title: String, _ shelf: Browser.Shelf, @ViewBuilder icon: () -> some View) -> some View {
-        // How many skills have a state is not known while the states are not.
-        let count = if case .want = shelf, !browser.library.unsure.isEmpty { nil as Int? } else { browser.count(on: shelf) }
+        let count = browser.count(on: shelf)
         return Label {
             HStack {
                 Text(title)

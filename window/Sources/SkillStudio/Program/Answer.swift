@@ -41,7 +41,7 @@ nonisolated struct Answer<Content: Decodable & Sendable>: Decodable, Sendable {
         command = try fields.decode(String.self, forKey: .command)
         end = try fields.decode(End.self, forKey: .end)
         said = try fields.decode(String.self, forKey: .said)
-        undo = try fields.decode(String?.self, forKey: .undo)
+        undo = try fields.decodeIfPresent(String.self, forKey: .undo)
         if end == .done || end == .partial { content = try fields.decode(Content.self, forKey: .data) }
     }
 }
@@ -110,22 +110,24 @@ nonisolated struct Skill: Decodable, Identifiable, Hashable, Sendable {
     var name: String
     var about: String
     var folder: String
+    /// `folder` in full.
+    var path: String
     /// The repo the skill belongs to, or nothing for a skill of the whole Mac.
     var repo: String?
-    /// Changes whenever the text of SKILL.md does.
+    /// Changes whenever SKILL.md does.
     var mark: String
     var all: Together
     var each: [One]
-    /// SKILL.md without its header. Only `show` gives it.
-    var text: String?
 }
 
-/// What `list` and `show` answer.
+/// What `list` answers.
 nonisolated struct SkillList: Decodable, Sendable {
     /// Something that may hold skills and could not be read.
     struct Unread: Decodable, Hashable, Sendable {
         var path: String
         var why: String
+
+        func holds(_ skill: Skill) -> Bool { skill.path == path || skill.path.hasPrefix(path + "/") }
     }
 
     var agents: [Agent]
@@ -133,16 +135,29 @@ nonisolated struct SkillList: Decodable, Sendable {
     var unread: [Unread]
 }
 
-/// What `set` changed, and what it did not.
+/// What `show` answers: one skill, of which the window takes the text.
+nonisolated struct Page: Decodable, Sendable {
+    struct Body: Decodable, Sendable {
+        var id: Skill.ID
+        /// SKILL.md without its header.
+        var text: String
+    }
+
+    var skills: [Body]
+}
+
+/// What `set` and `undo` changed, and what they did not.
 nonisolated struct Change: Decodable, Sendable {
     struct Left: Decodable, Hashable, Sendable {
         var id: Skill.ID
-        var agent: Agent.ID
+        /// Nothing when it concerns all of them.
+        var agent: Agent.ID?
         var why: String
     }
 
     /// Every changed skill, whole, as it is now.
     var skills: [Skill]
     var gone: [Skill.ID]
-    var left: [Left]
+    /// What a `Partial` did not do.
+    var left: [Left]?
 }

@@ -67,11 +67,15 @@ private struct SwitchRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if let logo { AgentLogo(agent: logo).foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true) }
-                Text(name).accessibilityHidden(!stand.can.isEmpty)
+                Text(name).fixedSize().accessibilityHidden(!stand.can.isEmpty)
                 Spacer(minLength: 8)
                 if isSlow { ProgressView().controlSize(.small).accessibilityLabel("Waiting for \(name)") }
                 if let words { Text(words).font(.callout).foregroundStyle(.secondary).fontWeight(.regular) }
-                if !stand.can.isEmpty { WantSwitch(label: name, stand: stand, isSure: isSure) { library.press($0, at: place) } }
+                if !stand.can.isEmpty {
+                    WantSwitch(label: name, stand: stand, taken: shown.want) { library.press($0, at: place) }
+                } else if let state = shown.want {
+                    Text(state.title)
+                }
             }
             .frame(minHeight: 24)
             if let complaint = library.complaints[place] {
@@ -83,6 +87,10 @@ private struct SwitchRow: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .onAppear { AccessibilityNotification.Announcement(words).post() }
+                // Only while it is this change that `undo` takes back.
+                if let undo = complaint.undo, undo == library.newest?.id {
+                    Button("Undo") { library.undo() }.controlSize(.small).disabled(!library.canUndo).fontWeight(.regular)
+                }
             }
         }
         .padding(.vertical, 5)
@@ -93,17 +101,22 @@ private struct SwitchRow: View {
         }
     }
 
-    private var isSure: Bool { !library.unsure.contains(place.skill) }
+    private var shown: Library.Shown { library.shown(stand, of: place.skill) }
 
-    /// What the switch cannot show by itself.
+    /// What the switch cannot show by itself. Without a switch that is always the reason.
     private var words: String? {
-        if !isSure { return "Not known at the moment" }
-        guard let state = stand.state else { return stand.why }
-        return state == .agentOnly ? "Only the agent may start it" : nil
+        switch shown {
+        case .working: "Still working"
+        case .unknown: "Not known at the moment"
+        case .told(nil): stand.why
+        case .told where stand.can.isEmpty: stand.why
+        case .told(.agentOnly): "Only the agent may start it"
+        case .told: nil
+        }
     }
 
     private func line(_ left: Change.Left) -> String {
-        let agent = library.agents.first { $0.id == left.agent }?.name ?? left.agent
+        let agent = left.agent.map { id in library.agents.first { $0.id == id }?.name ?? id } ?? "All agents"
         return "\(agent): \(left.why)"
     }
 }
