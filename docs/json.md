@@ -91,9 +91,44 @@ What each command adds:
 |---|---|
 | `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
 | `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them |
-| `show` | One skill, with `text`: SKILL.md without its header |
+| `show` | One skill, with `text`: SKILL.md without its header, and where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources) |
+| `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
+| `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
 | `away`, `redo` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
 | `uses` | As below. Its `unread` has the same shape and holds the history that could not be read, so a count may be too low |
 | `uses`, `history`, `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
+
+## Sources
+
+Who put a skill here, and which others came with it, as the installers wrote it down. A reader joins it with `list` by `path` and `folders`.
+
+```json
+{
+  "sources": [{
+    "installer": "dotagents", "name": "owner/repo", "address": "https://github.com/owner/repo", "repo": null,
+    "records": ["/Users/me/.agents/agents.toml", "/Users/me/.agents/agents.lock"], "whole": true, "folder": null,
+    "at": { "pin": "main", "commit": "3f2c9e1…", "version": null },
+    "skills": [{ "name": "pdf", "inside": "skills/pdf", "at": { "pin": "main", "commit": "3f2c9e1…", "version": null }, "folders": ["/Users/me/.agents/skills/pdf"] }]
+  }],
+  "by_hand": [{ "name": "notes", "folder": "/Users/me/.agents/skills/notes" }],
+  "not_known": [],
+  "unread": []
+}
+```
+
+- **One entry of `sources`** is one source in the records of one installer, for the Mac or for one repo. A repo that is spelled in two ways is one source. A
+  skill that two records name stands in both.
+- **`installer`** is `dotagents`, `npx-skills` or `claude-plugin`. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
+- **`name`** is the source as the record spells it, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
+  when the record gives none. Neither holds a login.
+- **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for.
+- **`whole`** says that the source is taken as a whole: a skill that is new in it comes along with the next install.
+- **`at`**: `pin` is what the record asks for, a commit, branch or tag, and null when it asks for the newest. `commit` is what is installed, and `version` a number
+  that a plugin or an npm package has. For a source each is null when its skills differ.
+- **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
+- **`folders`** are the real folders where the skill lies. It is empty when there is none: the record names a skill that is not there. It is null when
+  a folder that could hold it cannot be read. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
+- **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged or closed.
+- **`unread`** has the shape it has above, and also holds each damaged or closed record. For a record, `agents` is empty: every agent sees the skills as before.
