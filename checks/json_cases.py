@@ -698,6 +698,9 @@ def add_and_new():
     was = all_of(home); no = [ask(home, "add", "src/pdf", *more) for more in (["--preview"], [])]; same = all_of(home) == was
     (source / "examples/one/SKILL.md").unlink(); done = ask(home, "add", "src/pdf")
     case("a skill inside the added one is asked about too: a name that is taken is refused, and a new one is fine", [a["end"] for a in no] == ["Failed"] * 2 and all("called notes" in a["said"] and "examples/one" in a["said"] for a in no) and same and done["end"] == "Done", [no, done])
+    # The person has linked to the added skill since. When this fails: `change.foreseen`.
+    (home / "mine").mkdir(); (home / "mine/pdf").symlink_to(home / ".agents/skills/pdf"); (home / ".codex/skills").mkdir(parents=True, exist_ok=True); (home / ".codex/skills/pdf").symlink_to(home / "mine/pdf"); was = all_of(home); no = [ask(home, "undo", *more) for more in (["--preview"], [])]
+    case("a link of the person's to the added skill stands in the way of undo, and its preview says so in the same words", [a["end"] for a in no] == ["Failed"] * 2 and no[0]["said"] == no[1]["said"] and ".codex/skills/pdf" in no[0]["said"] and all_of(home) == was, no)
     # Claude Code's folder is a link to the shared one, which is not there yet. When this fails: `change.owns`.
     for to in ("../.agents/skills", "{home}/.agents/skills"):
         home = new_home(()); link = home / ".claude/skills"; link.unlink(missing_ok=True); link.symlink_to(to.format(home=home)); subprocess.run(["rm", "-rf", str(home / ".agents")], check=True)

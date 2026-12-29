@@ -22,7 +22,7 @@ fn put_away(r: Run, id: str, given: str) -> answer.Answer<answer.Changed>
         let name = if x.skill is .Some(s) { facts.name_of(a.facts.skills[s]) } else { x.name.clone() }
         if !c.about.contains(name) { c.about.push(name) }
     }
-    let no = if r.preview { change.foreseen(r.who, r.root, c)? } else { change.begin(r.who, r.root, id, c)? }
+    let no = if r.preview { change.foreseen(r.who, r.root, "", c)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no)) }
     if r.preview { return answer.done("away ${given} would move ${answer.short(r.home, path)} into ~/${CHANGES}. Nothing was changed.", changed(a, a, [])) }
     change.keep(r.root, id, .Make)?

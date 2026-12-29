@@ -1109,11 +1109,11 @@ pub fn held(all: Vec<Entry>, name: str, c: Change) -> Vec<str> needs { disk.Read
     out
 }
 
-/// What of the new change `c` stands in the way of making it, for a preview: what `go` finds by its look before the first exchange. A preview settles nothing, so only a change that did not finish and that the next command
+/// What stands in the way of a turn of change `c`, which is new or kept in the folder `name`, for a preview: what `go` finds by its look before the first exchange. A preview settles nothing, so only a change that did not finish and that the next command
 /// cannot settle holds something from it. Nothing leans on a place that is empty yet.
-pub fn foreseen(who: Vec<agents.Agent>, root: str, c: Change) -> Settled needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+pub fn foreseen(who: Vec<agents.Agent>, root: str, name: str, c: Change) -> Settled needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let stuck = open_entries(root)?.filter { x => x.kept is .Is { c: open } && (standing(root, x.name, open) ?? [("", .None)]).any { s => s.1 is .None } }
-    Settled { held: held(stuck, "", c), against: leans(c, c.edits.filter { e => !(e is .Put { was: .Nothing, .. }) }.map { e => spot_of(e).real }, look(who, c)), ..CLEAN }
+    Settled { held: held(stuck, name, c), against: leans(c, c.edits.filter { e => !(e is .Put { .. }) || !nothing(spot_of(e).real) }.map { e => spot_of(e).real }, look(who, c)), ..CLEAN }
 }
 
 /// Whether the turn that made the change in the folder `name`, which was taken back at once, had begun: before that nothing was written.
