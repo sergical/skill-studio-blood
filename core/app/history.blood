@@ -59,7 +59,8 @@ fn stands(root: str, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>,
     if x.ending == ".undone" { return if redo == .Some(id.clone()) { (.TakenBack, "", [make_again()]) } else { (.TakenBack, "It cannot be made again, because a change was made or taken back since.", []) } }
     if x.ending == ".dropped" { return (.TakenBack, "It did not finish, and all it had made was taken back.", []) }
     if x.ending == ".let-go" { return (.LetGo, "It did not finish, and was let go of: what it had made then was kept.", []) }
-    let go: Vec<answer.Next> = if open { [let_it_go(id, "Let it go, and keep what is on the disk")] } else { [] }
+    let go: Vec<answer.Next> = if open && redo == .Some(id.clone()) { [make_again()] } else { [] }
+    if open { go.push(let_it_go(id, "Let it go, and keep what is on the disk")) }
     let state: Stands = if open { .Unfinished } else { .InEffect }
     let .Is { c } = x.kept else { return (state, "It cannot be taken back: ${x.kept.why()}.", go) }
     let done = change.check(root, x.name, c, .Undo, all, mut looks) catch { std.sys.IoError { kind, path } => return (state, "It cannot be taken back: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}.", go) }
@@ -69,7 +70,8 @@ fn stands(root: str, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>,
     if !open { return (state, "", next) }
     next.append_move(go)
     let theirs = (change.standing(root, x.name, c) ?? []).filter { s => s.1 is .None }.map { s => s.0.clone() }
-    (state, if theirs.is_empty() { "The command that made it was stopped, and the next one that changes something takes it back." } else { "The command that made it was stopped, and something else changed these since, so it is not taken back by itself:\n${listed(theirs).trim_end()}" }, next)
+    let (did, will) = if change.turning(x.name) is .Some(.Undo) { ("took it back", "puts it in effect again") } else { ("made it", "takes it back") }
+    (state, if theirs.is_empty() { "The command that ${did} was stopped, and the next one that changes something ${will}." } else { "The command that ${did} was stopped, and something else changed these since, so the next one does not settle it by itself:\n${listed(theirs).trim_end()}" }, next)
 }
 
 /// The changes this program made, newest first: of the skill `name`, or of every one when it is empty, and at most `most` of them.

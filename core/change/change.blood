@@ -680,6 +680,8 @@ fn close(root: str, id: str, t: Turn, kept: bool) needs { disk.Read, disk.Change
 pub struct Entry { name: str, ending: str, kept: Kept }
 /// Whether the change did not finish.
 pub fn Entry.open(x: Entry) -> bool { is_open(x.ending) }
+/// The ending once the turn it stopped in is taken back, which the next command that writes does first. `to_undo` and `to_redo` go by this one, so they pick the same change before that and after it.
+fn Entry.settled(x: Entry) -> str { if turning(x.ending) is .Some(t) { t.back() } else { x.ending.clone() } }
 
 /// Whether `id` is made of what `id_at` makes one of: digits, `T` and `-`.
 fn is_id(id: str) -> bool {
@@ -690,7 +692,7 @@ fn is_id(id: str) -> bool {
 /// The names of the folders of changes under `root`, oldest change first: an ID, and an ending this program gives. What else lies there is not this program's.
 fn folders(root: str) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
     let endings: Vec<str> = ["", ".draft", ".undone", ".dropped", ".let-go"]
-    let out = (disk.items(root)?).map { e => e.name.clone() }.filter { n => is_id(id_in(n)) && (is_open(n) || endings.contains(n[id_in(n).len()..n.len()])) }
+    let out = (disk.items(root)?).filter { e => e.kind is .Dir }.map { e => e.name.clone() }.filter { n => is_id(id_in(n)) && (is_open(n) || endings.contains(n[id_in(n).len()..n.len()])) }
     out.sort()
     out
 }
@@ -743,7 +745,7 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
     let .Some(p) = past(from, c)? else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
     let on = turning(name)
     if on is .Some(_) && p.last is .None { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
-    if on is .Some(.Make | .Redo) && p.ending.is_empty() && p.last is .Some(s) { p.kept.push(s.clone()) }
+    if on is .Some(was) && was != t && p.ending.is_empty() && p.last is .Some(s) { p.kept.push(s.clone()) }
     let made = !p.kept.is_empty() && !(p.kept[p.kept.len() - 1].turn is .Undo)
     if (t is .Make) != p.kept.is_empty() || (t is .Undo) != made { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
     // A record without an ending here is of a try that never began, since the folder never got the turn's name: this turn's record takes its number.
@@ -761,9 +763,10 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
         let next = try { planned(from, c, i, newest(p, i), t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
         if next is .Some(f) { flips.push(f) }
     }
+    // Under a later change nothing is taken back, also when the disk holds what was there before this one: then the later change put it there, and its own undo would bring back what this one wrote.
     let over = if t is .Undo { later(all, id_in(name), asked) } else { [] }
+    if !over.is_empty() { out = Settled { later: over, ..clean } }
     out.back = t is .Undo && out.ok() && flips.is_empty()
-    if !over.is_empty() && !out.back { out = Settled { later: over, ..clean } }
     Ready { n, flips, out }
 }
 
@@ -918,10 +921,10 @@ pub fn revert(root: str, id: str, t: Turn) -> Left needs { disk.Read, disk.Datab
     end(root, id, load(root, id, t.during())?, t)? ?? { fail std.sys.io(.Invalid, turn_file(at(root, id, t.during()), 0)) }
 }
 
-/// The change of `all` that `undo` takes back: the newest one in effect.
+/// The change of `all` that `undo` takes back: the newest one in effect. See `Entry.settled`.
 pub fn to_undo(all: Vec<Entry>) -> Option<str> {
     let best: Option<str> = .None
-    for x in all { if x.ending.is_empty() { best = .Some(id_in(x.name)) } }
+    for x in all { if x.settled().is_empty() { best = .Some(id_in(x.name)) } }
     best
 }
 
@@ -929,10 +932,13 @@ pub fn to_undo(all: Vec<Entry>) -> Option<str> {
 /// and after a new command there is nothing to redo.
 pub fn to_redo(root: str, all: Vec<Entry>) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
     let (best, last): (Option<str>, str) = (.None, "")
-    for x in all { if !(x.ending == ".draft" || x.ending == ".making" || x.ending == ".dropped") { last = id_in(x.name) } }
+    for x in all { if !(x.settled() == ".draft" || x.settled() == ".dropped") { last = id_in(x.name) } }
     for x in all {
-        if x.ending != ".undone" { continue }
-        if x.kept is .Is { c } && past(std.path.join(root, x.name), c)? is .Some(p) && p.last is .Some(s) && std.text.cmp(s.when, last) is .Greater { best = .Some(id_in(x.name)); last = s.when.clone() }
+        if x.settled() != ".undone" { continue }
+        // The last turn that was kept is the undo, whatever came of a redo since.
+        let .Is { c } = x.kept else { continue }
+        let kept = (past(std.path.join(root, x.name), c)? ?? { continue }).kept
+        if !kept.is_empty() && std.text.cmp(kept[kept.len() - 1].when, last) is .Greater { best = .Some(id_in(x.name)); last = kept[kept.len() - 1].when.clone() }
     }
     best
 }
@@ -996,10 +1002,10 @@ pub fn standing(root: str, name: str, c: Change) -> Option<Vec<(str, Option<Side
     .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if sits(dir, c, f, true) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
 }
 
-/// Ends the unfinished turn of change `id` in the folder `name` as it is, for `go` to take the change back by what it finds: `recover` moves only what is exactly as the turn left it, and a settings file that its agent
-/// wrote since never is again. Ask `check` first.
-pub fn give_up(root: str, name: str, id: str) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    if turning(name) is .Some(t) { close(root, id, t, !(t is .Undo))? }
+/// Ends the unfinished turn of change `id` in the folder `name` as it is, for `go` to go on by what it finds: `recover` moves only what is exactly as the turn left it, and a settings file that its agent
+/// wrote since never is again. The change is then where turn `next` starts from. Ask `check` first.
+pub fn give_up(root: str, name: str, id: str, next: Turn) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    if turning(name) is .Some(t) { close(root, id, t, t != next)? }
 }
 
 /// Lets go of the unfinished change in the folder `name`: its folder gets a name that no turn has, with all it keeps, and nothing else is written.

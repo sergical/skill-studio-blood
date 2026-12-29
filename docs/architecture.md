@@ -587,7 +587,9 @@ More rules:
 - When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
   was nothing to take back, and ends the change, so the next `undo` is about the one before it.
 - `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where
-  it began, in whatever order the changes were made, and after a new command there is nothing to redo.
+  it began, in whatever order the changes were made, and after a new command there is nothing to redo. Which change `undo` and `redo` are
+  about is asked in one place, `to_undo` and `to_redo`, by the history, a preview and the command. A change that stopped in the middle of
+  a turn counts there as what it is once that turn is taken back.
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.

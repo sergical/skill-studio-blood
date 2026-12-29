@@ -23,7 +23,7 @@ fn unusable(id: str, why: str) -> answer.Answer<answer.Changed> { answer.refused
 fn no_change(id: str) -> answer.Answer<answer.Changed> { answer.Answer { next: [answer.Next { say: "See every change", args: ["history"] }], ..answer.refused(.Failed, "Nothing was changed. There is no change ${id}.") } }
 
 /// `undo` and `redo`: sends change `picked` back, or forth again, at the moment `when`, and checks what came of it from the folder its command ran in. One that is taken back already has nothing left to
-/// take back, and one that did not finish and that `recover` left open is taken back by its keys. Redo is taken back when it leaves one of the change's skills against what the wants file asks now.
+/// take back, and one that did not finish and that `recover` left open is taken back, or made again, by its keys. Redo is taken back when it leaves one of the change's skills against what the wants file asks now.
 fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let undo = t is .Undo
@@ -47,7 +47,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let sure = change.check(r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
     if r.preview { return answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
-    change.give_up(r.root, x.name, id)?
+    change.give_up(r.root, x.name, id, t)?
     let done = change.go(r.root, id, t, when)?
     if !done.ok() { return in_the_way(done, r.home) }
     let now = look(r.home, c.from)
