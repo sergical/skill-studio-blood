@@ -8,7 +8,7 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 
 ## The answer
 
-- Counting is the strongest part of the Blood version: five of six agents are read, and the counts outlive the logs.
+- Counting is the strongest part of the Blood version: all six agents are read, and the counts outlive the logs.
 - Tried on a small temporary home, it **missed six kinds of real use and counted one that was not a use**. See
   [Wrong today](#wrong-today). Fix these before any screen is built on the numbers.
 - **One thing cannot wait: a recorded use has no project folder.** Claude Code deletes a log after 30 days, so each
@@ -24,7 +24,7 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 | What | Decision | Blood today | Size |
 |---|---|---|---|
 | See how often each skill was used, by whom, and how it started (`usage`, `library`; MCP `usage`, `skill_usage`, `library`) | Keep, as `uses` | Done, except the cases in [Wrong today](#wrong-today) | S |
-| Same for Grok Build | Keep | Missing. It says "not read yet". No Grok log is on this Mac, so it needs made-up logs in the Rust tests' shape | M |
+| Same for Grok Build | Keep | Done, by what the real Grok Build writes. `checks/uses/grok.py` asks it | - |
 | Choose a period (`--days`, `--since`, `--until`) and "top N" | Keep. Show the last 30 days first, all known time on request | Done, without "top N": the list has the most used first | - |
 | See uses of one agent or one project | Keep, as `uses --agent X` and `uses --here` | Done. All worktrees of a repo are one project | - |
 | Read the counts as JSON | Keep, as `uses --json` | Done, see [json.md](../json.md#uses) | - |
@@ -121,11 +121,21 @@ Rare cases that are left as they are, known since 29 December 2026:
 - **A typed skill whose folder and header have different names.** Its uses go by the header's name where the skill can be loaded from the folder you ask in, and by the typed name elsewhere.
 - **History that another Mac could not read.** That Mac's own answer says so, but an answer here that adds up both does not.
 - **One line that cannot be decoded.** It makes the agent's skills "not known" also for days before that line, because the line may belong to any day of its log. Once the agent has deleted that log, its days count as known.
+- **Grok Build's background service.** By its documents it can keep sessions in `~/.grok/daemon/run` for a person with an account. It could not be tried without one. When that folder holds something, `uses` says
+  that these sessions are not read, and no period of Grok Build counts as whole.
+- **Grok Build's `Skill` tool.** Its code has one, and a call of it counts as called. In the runs without an account no version offered it to the model, which read the file instead.
+- **A log of Grok Build without `eventId`.** Neither version tried writes one. `uses` then says that not every log could be read.
+- **A chat history of Grok Build that is closed.** The reads and calls of that session are not counted either until it can be read. The answer names the file.
+- **A prompt of Grok Build that the person took back.** Its number goes to the next prompt, and what that one loaded counts for both.
+- **A second profile, or a moved folder, that was not read before.** Days before its own oldest log become not known for that agent, also those that an older count called whole.
+- **A copy of a Claude Code session made in the moment before a built-in command wrote its answer.** The copy has `/name` without the line that says it was a command, and it can count as a typed skill of that name.
+- **An OpenCode database put back from a backup at the same path.** Only rows that changed since the last count are asked for, so its older sessions are not counted until a new version reads all again.
+- **An agent's try to read a `SKILL.md` that is not there.** It counts as a read, for every agent.
 - **A log deleted within 30 days of its last change**, by hand or by an agent set to clean up sooner. If it was not counted before, the record still calls those days known.
 
-Not tried, but seen in the code: Codex logs packed as `.jsonl.zst` (Blood has Zstandard in `std.compress`), agents' folders
-moved by a variable such as `CODEX_HOME`, a second OpenCode database (`opencode-next.db`), and tools that newer
-OpenCode builds keep in a table of their own (`session_part`). None of these holds data on this Mac.
+Not tried, but seen in the code: Codex logs packed as `.jsonl.zst` (Blood has Zstandard in `std.compress`), a second OpenCode
+database (`opencode-next.db`), and tools that newer OpenCode builds keep in a table of their own (`session_part`). None of these
+holds data on this Mac. An agent's folder moved by a variable such as `CODEX_HOME` is read, and so is the usual one: see `checks/uses/moved_cases.py`.
 
 ## Behaviour worth keeping
 
@@ -147,11 +157,11 @@ Paths are in the Rust repo. `core` is `crates/skill-studio-core/src`, `host` is 
 9. Not every line of a Codex fork has a number. Without one, count lines. `host/skill_uses.rs:210`
 10. Claude Code keeps logs of a workflow's helpers two folders deeper, and old helper logs as `agent-*.jsonl` beside the parent's. `host/skill_uses.rs:500`, `:362`. (Rust counts a helper as its own session, Blood with its parent. Keep Blood's.)
 
-**Grok Build, when it is added**
+**Grok Build**, corrected on 29 December 2026 by what versions 0.1.220 and 1.0.122 write
 
-11. A session exists only once `summary.json` is there. A fork copies lines with new times, so skip all up to `forked_at`. `host/skill_uses.rs:966`, `core/skill_uses/grok.rs:239`
-12. One tool call is on several lines with one `toolCallId`: count it once, also over two runs. `core/skill_uses/grok.rs:263`
-13. Skip `hostTurn: true` (an echo) and any method starting `_x.ai/`. The skill's name can be in the title, `Skill: pdf`. `core/skill_uses/grok.rs:53`, `:106`
+11. A session exists only once `summary.json` is there. A fork copies lines with new times. Rust skips all up to `forked_at`, which is in whole seconds and also drops the fork's own lines of that second. Blood goes by the `eventId`, which keeps the first session's id. `host/skill_uses.rs:966`, `core/skill_uses/grok.rs:239`
+12. One tool call is on several lines with one `toolCallId`: count it once, also over two runs. Blood reads only the line with the `variant`, of which there is one. `core/skill_uses/grok.rs:263`
+13. Skip `hostTurn: true` (an echo) and any method starting `_x.ai/`. In Rust's samples the skill's name can be in the title, `Skill: pdf`; no real log had that. A prompt can name several skills: `/pdf x /notes y`. Which of them it loaded, its line in `chat_history.jsonl` says. `core/skill_uses/grok.rs:53`, `:106`
 
 **OpenCode's database**
 
@@ -197,4 +207,4 @@ Paths are in the Rust repo. `core` is `crates/skill-studio-core/src`, `host` is 
 1. Store the project folder with each use, and fix the eight cases above. The index then has to be read again once.
 2. Period, agent, project and JSON for `uses`, and "not known" where no reader left history.
 3. The advice, with the `set` command that carries it out.
-4. Grok Build. Then the app's calendar and session list, from the same JSON.
+4. The app's calendar and session list, from the same JSON.

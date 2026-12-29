@@ -240,7 +240,7 @@ fn count_uses(home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses
 fn uses_text(home: str, q: Question, p: Period, u: answer.Uses, matter: Vec<u64>, lost: Vec<facts.Unread>) -> str {
     let when = if u.from is .Some(first) {
         "${if p.since is .None && p.until is .None { "in the last ${p.days} days, " } else { "" }}${first} to ${u.to}"
-    } else { "in all known time${if p.until is .Some(_) { " up to ${u.to}" } else { "" }}" }
+    } else { "in all known time${if p.until is .Some(_) { " up to ${u.to}" } else { "" }}${if u.uses.is_empty() { "" } else { ", the first on ${u.uses[u.uses.len() - 1].at[0..10]}" }}" }
     let who = if q.only is .Some(i) { ", by ${u.agents[i].name}" } else { "" }
     let place = if q.here { ", in ${answer.short(home, q.root)} and ${if q.repo.is_empty() { "below" } else { "its worktrees" }}" } else { "" }
     let out = "Uses${if q.name.is_empty() { "" } else { " of ${q.name}" }} ${when}${who}${place}. Counted ${day(u.counted)}. One use is one session in which the skill was typed, called or read as a file.\n"
