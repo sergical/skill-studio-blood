@@ -430,6 +430,8 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 
 When the kept file cannot be used, undo says why and changes nothing.
 
+A JSON object that the change had to make, such as `skillOverrides`, stays there, empty, when the file was written since. No agent reads anything into it.
+
 ### Two edits
 
 ```blood
