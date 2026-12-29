@@ -63,6 +63,6 @@ What each command adds:
 | Command | `data` |
 |---|---|
 | `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
-| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, and `gone`: IDs that no longer exist |
+| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }` |
 | `show` | One skill, with `text`: SKILL.md without its header |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
