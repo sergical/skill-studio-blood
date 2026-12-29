@@ -364,11 +364,13 @@ it cannot save an older result over a newer one. Showing the counts does not wai
 
 OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-only.
 
-**Agents whose folder moved.** Three kinds of places are read for each agent: where it writes now, as `scan.here` says, its usual folder, and every place that held sessions in an earlier count. The
-record keeps these (`places`), so sessions from before a move count, and so does a moved folder when the app is started without the terminal's variable. A session that lies in two places counts
+**Agents whose folder moved.** The record keeps every way in which an agent was set up when it was counted (`places`): where its sessions
+are, and which folders of skills it reads. Each count adds how the agent is now, as `scan.here` says, and how it is without any variable. All of them are read, so sessions from before a move count, and so does a moved folder when the app is started without the terminal's variable. A session that lies in two places counts
 once, because a log goes by its session's name and not by its path. Places are compared folder by folder: two profiles of Codex can share their sessions by a link and have an archive each.
 
 - A session can have used a skill of any of the agent's folders, moved or not, wherever its log lies. So each agent has one set of skill folders, over all its places.
+- A log can name a folder of skills that no count knew yet. So when `places` gets a new entry, every log is read again, once. The app, which has no variables, and the terminal then go back and
+  forth without that.
 - An agent cleans up only the place it writes to now. So it is known only from the day from which each of its places is.
 - An older count says nothing of a place that it did not read. When one is found, the days before its own logs are not known any more, for the whole agent.
 

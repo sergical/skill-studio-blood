@@ -135,9 +135,6 @@ fn Agent.moved(a: Agent, from: str, to: str) -> Agent {
     Agent { reads: a.reads.map { p => swapped(p, from, to) }, switch_file: swapped(a.switch_file, from, to), settings: a.settings.map { p => swapped(p, from, to) }, logs: swapped(a.logs, from, to), ..a.clone() }
 }
 
-/// The row `a` as it was when this agent kept its sessions at `logs`: its own folder was the one that holds them.
-pub fn Agent.writing_to(a: Agent, logs: str) -> Agent { Agent { logs: logs.clone(), ..a.moved(std.path.parent(a.logs) ?? "", std.path.parent(logs) ?? "") } }
-
 /// The rows `who` with whole paths: what is relative is in the folder `home`. A whole path stays.
 fn at(home: str, who: Vec<Agent>) -> Vec<Agent> {
     who.map { a => Agent { reads: a.reads.map { p => std.path.join(home, p) }, settings: a.settings.map { p => std.path.join(home, p) }, switch_file: if a.switch_file.is_empty() { "" } else { std.path.join(home, a.switch_file) }, logs: if a.logs.is_empty() { "" } else { std.path.join(home, a.logs) }, ..a.clone() } }

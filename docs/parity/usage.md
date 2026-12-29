@@ -125,6 +125,7 @@ Rare cases that are left as they are, known since 29 December 2026:
   that these sessions are not read, and no period of Grok Build counts as whole.
 - **Grok Build's `Skill` tool.** Its code has one, and a call of it counts as called. In the runs without an account no version offered it to the model, which read the file instead.
 - **A log of Grok Build without `eventId`.** Neither version tried writes one. `uses` then says that not every log could be read.
+- **A chat history of Grok Build that is closed.** The reads and calls of that session are not counted either until it can be read. The answer names the file.
 - **A prompt of Grok Build that the person took back.** Its number goes to the next prompt, and what that one loaded counts for both.
 - **A second profile, or a moved folder, that was not read before.** Days before its own oldest log become not known for that agent, also those that an older count called whole.
 - **A copy of a Claude Code session made in the moment before a built-in command wrote its answer.** The copy has `/name` without the line that says it was a command, and it can count as a typed skill of that name.

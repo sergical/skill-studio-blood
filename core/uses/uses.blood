@@ -27,9 +27,10 @@ pub struct Unknown { agent: str, why: str }
 @derive(Eq, Show, std.Json)
 pub struct Known { agent: str, since: i64, until: i64 }
 
-/// Where an agent kept its sessions when this machine counted: a folder, or OpenCode's database. It is read again each time, also when no variable names it any more.
+/// How an agent was set up when this machine counted: where it kept its sessions, a folder or OpenCode's database, and the folders of skills it read. All of them go on to count, also
+/// when no variable names them any more. `counted` says that a count found sessions there and could read all of the agent's history.
 @derive(Eq, Show, std.Json)
-pub struct Place { agent: str, logs: str }
+pub struct Place { agent: str, logs: str, reads: Vec<str>, counted: bool }
 
 /// Everything one machine knows about uses. `since` is the time of the first use found, in nanoseconds, or 0 when none was.
 @derive(Eq, Show, std.Json)
@@ -117,7 +118,8 @@ pub struct Roots {
     whole: bool = true
 }
 
-/// Where one agent can load skills from. `rows` is that agent as each of its places has it: a session can have used a skill of any of them, wherever its log lies now.
+/// Where one agent can load skills from. `rows` is that agent in every way it was set up: a session can have used a skill of any of them, wherever its log lies now. `who` is every
+/// agent in all its ways.
 pub fn roots_of(rows: Vec<agents.Agent>, who: Vec<agents.Agent>, home: str) -> Roots needs { disk.Read } {
     let a = rows[0].clone()
     let out = Roots { home: home.clone(), global: [], links: [], groups: [], project: a.project_reads.clone(), up: a.walks_up.clone(), to_top: a.to_top, nested: a.nested, shared: [], plugins: [], code: "" }
@@ -542,16 +544,9 @@ fn add_typed_in_grok(mut hits: Vec<Hit>, typed: Vec<Typed>, dir: str, r: Roots) 
     }
 }
 
-/// A place where an agent keeps its sessions, or kept them before its folder moved. `who` is the agent's number, `logs` the place as its row names it, and `dirs` what is read there.
+/// A place where an agent keeps its sessions, or kept them before its folder moved. `who` is the agent's number, `logs` the place as the record names it, and `dirs` what is read there.
 /// `before` says that an earlier count read all of it too. `first` is the time from which it can hold all sessions, or 0 when it holds none.
 struct Site { who: u64, logs: str, dirs: Vec<str>, before: bool, first: i64 }
-
-/// Agent `i` as each of its places has it: where it writes now, the usual one, and those of earlier counts.
-fn rows_of(i: u64, who: Vec<agents.Agent>, usual: Vec<agents.Agent>, old: Index) -> Vec<agents.Agent> {
-    let rows: Vec<agents.Agent> = [who[i].clone(), usual[i].clone()]
-    for p in old.places { if p.agent == who[i].name { rows.push(usual[i].writing_to(p.logs)) } }
-    rows
-}
 
 /// What is read for the place `logs` of agent `id`: folders, or the database of OpenCode.
 fn dirs_of(id: agents.Id, logs: str, home: str) -> Vec<str> {
@@ -567,28 +562,33 @@ fn dirs_of(id: agents.Id, logs: str, home: str) -> Vec<str> {
 /// Where Grok Build's background service keeps sessions of its own, in Grok Build's folder.
 const SERVICE: str = "daemon/run"
 
-/// Every place to read, for the agents `rows`. What two places share, by a link or because they are one, is read once.
-fn sites(rows: Vec<Vec<agents.Agent>>, home: str, old: Index) -> Vec<Site> needs { disk.Read } {
+/// The number of the agent that `p` is a place of.
+fn number_of(p: Place, who: Vec<agents.Agent>) -> u64 { who.find_index { a => a.name == p.agent } ?? 0 }
+
+/// The agents `who` as places that no count has read.
+fn places_of(who: Vec<agents.Agent>) -> Vec<Place> { who.map { a => Place { agent: a.name.clone(), logs: a.logs.clone(), reads: a.reads.clone(), counted: false } } }
+
+/// Every place to read, of `all`. What two of one agent share, by a link or because they are one, is read once. The first ones go first, so a log keeps its path however an agent is set up
+/// now. `counted` are those that an earlier count read.
+fn sites(all: Vec<Place>, counted: Vec<Place>, who: Vec<agents.Agent>, home: str) -> Vec<Site> needs { disk.Read } {
+    let read: Vec<(u64, str)> = []
+    for p in counted {
+        let i = number_of(p, who)
+        for dir in dirs_of(who[i].id, p.logs, home) { read.push((i, disk.Read.resolve(dir) ?? dir.clone())) }
+    }
     let out: Vec<Site> = []
-    for i in 0..rows.len() {
-        let id = rows[i][0].id
-        // The first count that kept its places comes after some that read only the usual ones.
-        let read: Vec<str> = []
-        for j in 1..rows[i].len() {
-            if j > 1 || old.places.is_empty() { for dir in dirs_of(id, rows[i][j].logs, home) { read.push(disk.Read.resolve(dir) ?? dir.clone()) } }
+    let taken: Vec<(u64, str)> = []
+    for p in all {
+        let i = number_of(p, who)
+        let at = Site { who: i, logs: p.logs.clone(), dirs: [], before: true, first: 0 }
+        for dir in dirs_of(who[i].id, p.logs, home) {
+            let real = (i, disk.Read.resolve(dir) ?? dir.clone())
+            if taken.contains(real) { continue }
+            at.before = at.before && read.contains(real)
+            at.dirs.push(dir.clone())
+            taken.push(real)
         }
-        let taken: Vec<str> = []
-        for row in rows[i] {
-            let at = Site { who: i, logs: row.logs.clone(), dirs: [], before: true, first: 0 }
-            for dir in dirs_of(id, row.logs, home) {
-                let real = disk.Read.resolve(dir) ?? dir.clone()
-                if taken.contains(real) { continue }
-                at.before = at.before && read.contains(real)
-                at.dirs.push(dir.clone())
-                taken.push(real)
-            }
-            if !at.dirs.is_empty() { out.push(at) }
-        }
+        if !at.dirs.is_empty() { out.push(at) }
     }
     out
 }
@@ -1014,16 +1014,20 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     let out = Index {
         reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(),
     }
-    if old.reader != READER {
-        // Without a time, each log and the whole database is read again.
+    let who = scan.here(home)
+    // How each agent is set up now, and how it is without any variable: the app has none, and the terminal can have some.
+    let usual = places_of(agents.here(home, Map.new()))
+    for set_up in [places_of(who), usual.clone()] {
+        for p in set_up { if !out.places.any({ o => o.agent == p.agent && o.logs == p.logs && o.reads == p.reads }) { out.places.push(p.clone()) } }
+    }
+    if old.reader != READER || out.places.len() > old.places.len() {
+        // Without a time, each log and the whole database is read again: by a new reader, or once for a new folder of skills, which a log that was read before can name.
         for i in 0..old.seen.len() { old.seen[i].modified = 0 }
     }
-    let who = scan.here(home)
-    let usual = agents.here(home, Map.new())
-    let rows: Vec<Vec<agents.Agent>> = []
-    for i in 0..who.len() { rows.push(rows_of(i, who, usual, old)) }
-    let roots = rows.map { all => roots_of(all, who, home) }
-    let places = sites(rows, home, old)
+    let rows = out.places.map { p => agents.Agent { logs: p.logs.clone(), reads: p.reads.clone(), ..who[number_of(p, who)].clone() } }
+    let roots = who.map { a => roots_of(rows.filter { row => row.id == a.id }, rows, home) }
+    // The reader before this one kept no places. It read the usual ones.
+    let places = sites(out.places, if old.places.is_empty() { usual } else { old.places.filter { p => p.counted } }, who, home)
     let logs: Vec<Log> = []
     let parents: Map<str, str> = Map.new()
     for j in 0..places.len() {
@@ -1116,14 +1120,12 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     // for that long. OpenCode deletes nothing. An agent cleans up only the place it writes to now, so an old log in another says nothing of this one.
     for log in logs { if log.len > 0 && (places[log.site].first == 0 || log.modified < places[log.site].first) { places[log.site].first = log.modified } }
     places.retain { at => at.first > 0 }
-    for at in mut places {
-        at.first = std.num.min(at.first, now.ns - KEPT)
-        if !out.places.any({ p => p.agent == who[at.who].name && p.logs == at.logs }) { out.places.push(Place { agent: who[at.who].name.clone(), logs: at.logs.clone() }) }
-    }
+    for at in mut places { at.first = std.num.min(at.first, now.ns - KEPT) }
     for i in 0..who.len() {
         let mine = places.filter { at => at.who == i }
         // While some of its history is closed, a use may be missed, so this count covers nothing.
         let closed = out.unknown.any({ u => u.agent == who[i].name }) || (!mine.is_empty() && !roots[i].whole) || lost.any { u => u.agents.contains(i) }
+        for p in mut out.places { if !closed && p.agent == who[i].name && mine.any({ at => at.logs == p.logs }) { p.counted = true } }
         // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now. It says nothing of a place it did not read: that one is
         // known only by its own logs, and so are the agent's days before them.
         let (from, unread): (i64, i64) = (0, 0)

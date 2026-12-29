@@ -166,15 +166,31 @@ case("codex: a day known by an old count is not known any more once a second pro
 home = new_home("opencode-apart")
 settings = home + "/settings"; skill(settings + "/skills", "mine")
 def database(own, session):
-    os.makedirs(own)
+    os.makedirs(own, exist_ok=True)
     db = sqlite3.connect(own + "/opencode.db", isolation_level=None)
-    db.executescript("""create table session_v2 (id text, parent_id text, directory text, time_created integer); create table session_message (id text, session_id text, type text, time_created integer, time_updated integer, data text);""")
+    db.executescript("""create table if not exists session_v2 (id text, parent_id text, directory text, time_created integer); create table if not exists session_message (id text, session_id text, type text, time_created integer, time_updated integer, data text);""")
     db.execute("insert into session_v2 values (?, null, ?, ?)", [session, home + "/shop", int(now * 1000)])
     db.execute("insert into session_message values (?, ?, 'assistant', ?, ?, ?)", ["m" + session, session, *[int(now * 1000)] * 2, json.dumps({"content": [{"type": "tool", "name": "read", "state": {"status": "completed", "input": {"filePath": settings + "/skills/mine/SKILL.md"}}}]}, separators=(",", ":"))])
     db.close()
 database(home + "/.local/share/opencode", "o1"); database(home + "/data/opencode", "o2")
 got = ask(home, OPENCODE_CONFIG_DIR=settings, XDG_DATA_HOME=home + "/data")
 case("opencode: settings and data moved apart, a session in each database", counts(got) == [("mine", 2, 0, 0, 2)], counts(got))
+
+# The app is started without the shell's variables, and the terminal has them. When this fails: `places` in `uses.refresh`.
+database(home + "/data/opencode", "o3")
+window = counts(ask(home))
+# Ten minutes later: rows of the last minute are asked for each time.
+record = glob.glob(f"{home}/.agents/skill-studio-blood/uses/*.json")[0]
+saved = json.load(open(record))
+for s in saved["seen"]: s["modified"] += 600 * 10**9
+json.dump(saved, open(record, "w"))
+terminal = counts(ask(home, OPENCODE_CONFIG_DIR=settings, XDG_DATA_HOME=home + "/data"))
+case("opencode: a new session counts in the app and in the terminal, in turn", window == terminal == [("mine", 3, 0, 0, 3)], [window, terminal])
+home = new_home("known-later")
+mine = home + "/second/skills/mine/SKILL.md"; skill(home + "/second/skills", "mine")
+codex(home + "/.codex", "archived_sessions", "old", home + "/shop", 1, mine); codex(home + "/second", "sessions", "new", home + "/shop", 1, mine)
+window, terminal = counts(ask(home)), counts(ask(home, CODEX_HOME=home + "/second"))
+case("codex: a log that was counted before its profile was known is read again", window == [] and terminal == [("mine", 2, 0, 0, 2)], [window, terminal])
 
 # What Grok Build loaded for a prompt stands in its chat history. When this fails: `uses.add_typed_in_grok`.
 home = new_home("grok-off")
