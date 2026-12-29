@@ -72,6 +72,8 @@ fn plugin_skills(name: str, dir: str, inside: Option<str>, at: At, entry: std.js
     let rels: Vec<str> = []
     for rel in below {
         rels.push(rel.clone())
+        // Claude Code looks no deeper in a folder that is a skill itself: what lies there is an example of it.
+        if rel != "." && there(std.path.join(std.path.join(dir, rel), "SKILL.md")) { continue }
         let found: Vec<std.sys.DirEntry> = disk.items(std.path.join(dir, rel)) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Content, []) is .Some(u) { lose(mut lost, u) }; [] } }
         for e in found { rels.push(std.path.normalize(std.path.join(rel, e.name))) }
     }

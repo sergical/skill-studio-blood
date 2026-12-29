@@ -171,7 +171,7 @@ def whose_it_is():
 
 
 def what_a_plugin_has():
-    """The rule of Claude Code 2.1.358, as docs/architecture.md has it. Each plugin has the skills normal in `skills`, pick in `extras` and mine in `own`."""
+    """The rule of Claude Code 2.1.358, as docs/architecture.md has it. Each plugin has the skills normal in `skills`, pick in `extras` and mine in `own`. In pick lies an example with a SKILL.md of its own, which is no skill of the plugin."""
     home = new_home(); root = home / ".claude/plugins"; installs = {}; whole = {"inside": None, "but": []}
     pick, own = ["./extras/pick"], {"skills": ["./own/mine"]}
     rows = {  # the plugin's place in the marketplace, `strict`, `skills` in the marketplace's list, plugin.json, and then the skills and `takes`
@@ -179,7 +179,7 @@ def what_a_plugin_has():
         "loose": ("./plugins/loose", False, pick, None, ["normal", "pick"], whole), "all": ("./plugins/all", True, pick, own, ["mine", "normal", "pick"], whole), "clash": ("./plugins/clash", False, pick, {}, None, None)}
     for name, (place, strict, listed, manifest, _, _) in rows.items():
         folder = root / "cache/shop" / name / "1"
-        for each in ("skills/normal", "extras/pick", "own/mine"): skill(folder / each)
+        for each in ("skills/normal", "extras/pick", "own/mine", "extras/pick/example"): skill(folder / each)
         if manifest is not None: write(folder / ".claude-plugin/plugin.json", json.dumps({"name": name, **manifest}))
         installs[f"{name}@shop"] = [{"scope": "user", "installPath": str(folder), "version": "1", "entryDeclarations": {"strict": strict, "relativeSource": place, **({"skills": listed} if listed else {})}}]
     write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": installs}))
@@ -201,9 +201,14 @@ def what_may_not_be_shown():
     # When these fail: `no_login` or `public` in the package `sources`, or a text that repeats a word without it.
     home = new_home(); key = "https://secret:secret@git.example.org/team/kit.git?token=secret#secret"
     write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {key: {}}})); write(home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {key: 1}}))
-    said = [run(home, *args, *more) for args in (["sources"], ["show", key], ["show", "secret@git.example.org:team/kit.git"], ["set", key, "off"], [key], ["show", "pdf", key]) for more in ([], ["--json"])]
+    said = [run(home, *args, *more) for args in (["sources"], ["show", key], ["show", "secret@git.example.org:team/kit.git"], ["show", "secret@git.example.org:kit.git"], ["set", key, "off"], [key], ["show", "pdf", key]) for more in ([], ["--json"])]
     texts = [r.stdout + r.stderr for r in said]
     case("no login or token leaves in what a person typed or in the key of a damaged row", all("secret" not in t for t in texts) and all("git.example.org" in t for t in texts), [t for t in texts if "secret" in t or "git.example.org" not in t])
+    # What lies behind the pin of an address, and what only looks like it in the name of a folder.
+    home = new_home(); rows = [("brush", "https://github.com/acme/kit@v1?access_token=secret#secret"), ("saw", "git:file:///srv/kit#red"), ("box", "git:file:///srv/kit#blue"), ("nail", "@acme/tools@first")]
+    write(home / ".agents/agents.toml", "version = 1\n" + "".join(f'[[skills]]\nname = "{name}"\nsource = "{source}"\n' for name, source in rows)); a = ask(home, "sources"); dot = by(a, "dotagents")
+    case("a pin has no token, and two folders with # in their names are two sources", "secret" not in json.dumps(a) + run(home, "show", "brush").stdout and [s["at"]["pin"] for s in dot.values() if "brush" in lies(s)] == ["v1"] and len(dot) == 4, a)
+    case("a source is found as dotagents spells it", [list(by(ask(home, "show", word), "dotagents")) for word in ("@acme/tools@first", "acme/tools")] == [["acme/tools@first"]] * 2)
 
 
 def what_cannot_be_read():

@@ -56,13 +56,14 @@ fn there(path: str) -> bool needs { disk.Read } {
 }
 
 /// `address` without a user, a password, a query or a fragment, any of which may hold a token. The user `git` of ssh is everybody's and stays. A word that is no address
-/// stays as it is.
+/// stays as it is, and so does a `file://` one: it has none of these, and `#` may be in a folder's name.
 fn no_login(address: str) -> str {
     let word = std.text.strip_prefix(address, "git:") ?? address.clone()
     let (scheme, full) = cut(word, "://")
+    if scheme == "file" { return address.clone() }
     if full.is_empty() {
         // git also takes user@host:owner/repo.
-        if !word.contains("/") || !cut(cut(word, "/").0, "@").1.contains(":") { return address.clone() }
+        if !cut(cut(word, "/").0, "@").1.contains(":") { return address.clone() }
         scheme = ""
         full = word.clone()
     }
@@ -88,7 +89,8 @@ fn pinned(source: str) -> (str, str) {
     for host in ["https://github.com/", "http://github.com/", "git@github.com:", "https://gitlab.com/", "http://gitlab.com/", "git@gitlab.com:"] { if source.starts_with(host) { from = host.len() } }
     if from == 0 { return (source.clone(), "") }
     let (before, pin) = cut(source[from..source.len()], "@")
-    ("${source[0..from]}${before}", pin)
+    // What a person left of an address behind the pin may hold a token.
+    ("${source[0..from]}${before}", cut(cut(pin, "?").0, "#").0)
 }
 
 /// One spelling for the many of one source: `owner/repo`, its address with https or ssh, with `.git` or without. Letter case counts, except on GitHub. A plugin's
@@ -108,7 +110,7 @@ pub fn key_of(source: str) -> str {
 
 /// Whether a person who types `word` means source `s`: by its name or address in any spelling, or a plugin by its name without the marketplace.
 pub fn Source.is_called(s: Source, word: str) -> bool {
-    let key = key_of(word)
+    let key = key_of(no_at(word))
     key == key_of(s.name) || (s.address is .Some(a) && key == key_of(a)) || (s.installer is .ClaudePlugin && s.name.starts_with("${word}@"))
 }
 
