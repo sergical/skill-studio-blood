@@ -1,0 +1,7 @@
+/// The keys this program reads in a TOML file, for checking it against another parser.
+namespace app
+
+fn paths(file: str) -> answer.Answer<Vec<Vec<str>>> needs { disk.Read } fails { std.sys.IoError } {
+    let .Some(found) = keys.paths(change.text_at(file)? ?? "") else { return answer.refused(.Failed, "${file} is not TOML this program can read.") }
+    answer.done(std.json.encode(found), found)
+}

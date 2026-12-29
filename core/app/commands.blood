@@ -1,0 +1,146 @@
+/// The one table of commands. Reading the words a person typed, the help, and what is said about wrong words all come from it.
+namespace app
+
+/// One command. Of its `words`, one in capitals stands for what a person fills in, `auto|ask|off` for a choice, and one in brackets may be left out.
+/// `writes` says that it changes something about skills: such a command takes the lock, and ends between two edits when it is asked to stop.
+/// `for_checks` marks one that only the checks of this program use: the help for all commands leaves it out.
+@derive(std.Json)
+struct Command { name: str, words: Vec<str>, options: Vec<str>, writes: bool, about: str, more: str, for_checks: bool }
+
+/// Something that may be added to a command. `takes` is the word that has to follow it, or empty.
+struct Extra { name: str, takes: str, about: str }
+
+fn extras() -> Vec<Extra> {
+    [
+        Extra { name: "--agent", takes: "AGENT", about: "for one agent alone: ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}" }
+        Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
+        Extra { name: "--json", takes: "", about: "answer as one JSON document, for programs" }
+        Extra { name: "--help", takes: "", about: "what a command does and takes" }
+    ]
+}
+
+fn commands() -> Vec<Command> {
+    let read = Command { name: "look", words: [], options: [], writes: false, about: "what each agent sees from this folder, and what needs you. The same without a word", more: "", for_checks: false }
+    let write = Command { options: ["--preview"], writes: true, ..read.clone() }
+    [
+        read.clone()
+        Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, and its uses", ..read.clone() }
+        Command { name: "uses", about: "count how often each skill was typed, called or read, by every agent", ..read.clone() }
+        Command {
+            name: "set", words: ["NAME", "auto|ask|off"], options: ["--agent", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
+            more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo: edits the repo's copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, also after a reinstall", ..write.clone()
+        }
+        Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
+        Command { name: "away", words: ["PATH"], about: "put one dead link or one second copy aside", ..write.clone() }
+        Command { name: "undo", words: ["[ID]"], about: "take back the newest change", more: "With an ID it takes back that change, and only when it is the newest.", ..write.clone() }
+        Command { name: "redo", about: "make the change again that was taken back last", ..write.clone() }
+        Command { name: "history", about: "every change made, and whether it is in effect", ..read.clone() }
+        Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
+        Command { name: "version", about: "which version this is", ..read.clone() }
+        Command { name: "hashes", about: "the hash git gives each skill folder", for_checks: true, ..read.clone() }
+        Command { name: "paths", words: ["FILE"], about: "the keys this program reads in a TOML file, for checking it against another parser", for_checks: true, ..read.clone() }
+    ]
+}
+
+/// How command `c` is written, with all it takes.
+fn usage(c: Command) -> str {
+    let out = "skill-studio ${c.name}"
+    for w in c.words { out.push(" ${w}") }
+    for e in extras() { if c.options.contains(e.name) { out.push(" [${e.name}${if e.takes.is_empty() { "" } else { " ${e.takes}" }}]") } }
+    out
+}
+
+/// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
+struct Asked { command: str, words: Vec<str>, agent: str, preview: bool, json: bool, writes: bool, wrong: str }
+
+/// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
+/// those names, wherever they stand.
+fn read_words(given: Vec<str>) -> Asked {
+    let out = Asked { command: "look", words: [], agent: "", preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let (words, added): (Vec<str>, Vec<str>) = ([], [])
+    let known = extras()
+    let asks = ""
+    let i: u64 = 0
+    while i < given.len() {
+        let word = given[i].clone()
+        i += 1
+        if word == "--json" { continue }
+        if word == "--help" || word == "--version" { asks = word[2..].clone(); continue }
+        if !word.starts_with("-") { words.push(word); continue }
+        let at = known.find_index { e => e.name == word } ?? known.len()
+        if at == known.len() {
+            if out.wrong.is_empty() { out.wrong = "There is no option ${word}." }
+            continue
+        }
+        added.push(word.clone())
+        out.preview = out.preview || word == "--preview"
+        if known[at].takes.is_empty() { continue }
+        if i == given.len() || given[i].starts_with("-") {
+            out.wrong = "${word} needs ${known[at].takes}."
+            continue
+        }
+        out.agent = agent_key(given[i])
+        if out.agent.is_empty() { out.wrong = "There is no agent ${given[i]}. ${known[at].takes} is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }
+        i += 1
+    }
+    if !words.is_empty() { out.command = words[0].clone(); out.words = words.slice(1, words.len()) }
+    if !asks.is_empty() {
+        out.words = if asks == "help" { words.slice(0, std.num.min(words.len(), 1)) } else { [] }
+        out.command = asks
+        added.clear()
+    }
+    if !out.wrong.is_empty() { return out }
+    let all = commands()
+    let name = if out.command == "help" && !out.words.is_empty() { out.words[0].clone() } else { out.command.clone() }
+    if !(all.any { c => c.name == name }) { out.wrong = "There is no command ${name}."; return out }
+    let at = all.find_index { c => c.name == out.command } ?? all.len()
+    let c = all[at]
+    for name in added { if !c.options.contains(name) { out.wrong = "${c.name} does not take ${name}." } }
+    for k in 0..c.words.len() {
+        let want = c.words[k]
+        if k >= out.words.len() { if !want.starts_with("[") && out.wrong.is_empty() { out.wrong = "${c.name} needs ${want}." } } else if want.contains("|") && !want.split("|").contains(out.words[k]) { out.wrong = "${out.words[k]} is not one of ${want}." }
+    }
+    out.writes = c.writes
+    if out.words.len() > c.words.len() { out.wrong = "${c.name} does not take the word ${out.words[c.words.len()]}." }
+    out
+}
+
+/// The short name of the agent a person calls `word`, or "" when there is none.
+fn agent_key(word: str) -> str {
+    let key = if word == "claude-code" { "claude" } else if word == "grok-build" { "grok" } else { word.clone() }
+    if agents.all().any({ a => a.key == key }) { key } else { "" }
+}
+
+/// The answer to words that are wrong.
+fn wrong_use(a: Asked) -> answer.Answer<bool> {
+    let all = commands()
+    let at = all.find_index { c => c.name == a.command } ?? all.len()
+    let out: answer.Answer<bool> = answer.refused(.WrongUse, if at == all.len() { a.wrong } else { "${a.wrong} Usage: ${usage(all[at])}" })
+    out.next.push(answer.Next { say: "Help", args: if at == all.len() { ["--help"] } else { [all[at].name.clone(), "--help"] } })
+    out
+}
+
+/// The help for the command called `name`, or for every one when it is empty.
+fn help(name: str) -> answer.Answer<Vec<Command>> {
+    let whole = name.is_empty()
+    let shown = commands().filter { c => if whole { !c.for_checks } else { c.name == name } }
+    let width: u64 = 0
+    for c in shown { width = std.num.max(width, usage(c).len()) }
+    let out = if whole { "Usage:\n" } else { "" }
+    for c in shown { out.push(if whole { "  ${padded(usage(c), width)}  ${c.about}\n" } else { "${usage(c)}\n${c.about}.\n${if c.more.is_empty() { "" } else { "${c.more}\n" }}" }) }
+    out.push(if whole { "Every command also takes:\n" } else { "It takes:\n" })
+    for e in extras() {
+        // An option of some commands only stands beside those.
+        let own = commands().any { c => c.options.contains(e.name) }
+        if own && (whole || !shown[0].options.contains(e.name)) { continue }
+        out.push("  ${padded("${e.name} ${e.takes}", 15)}  ${e.about}\n")
+    }
+    answer.done(out, shown)
+}
+
+/// `text` with spaces after it, up to `width` characters.
+fn padded(text: str, width: u64) -> str {
+    let out = text.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}

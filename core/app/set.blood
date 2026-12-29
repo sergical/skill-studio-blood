@@ -1,0 +1,120 @@
+/// How agents are to stand to one skill.
+namespace app
+
+/// The wish for the skill of `aim` as the wants file has it, and the other names it is written under: a
+/// line under the name of its folder or of a link to it is the same wish, when it leads to the same copies.
+fn wish_of(a: Look, aim: plan.Aim, wishes: Vec<plan.Wish>, mut others: Vec<str>) -> plan.Wish {
+    let out = plan.Wish { name: aim.name.clone(), all: .None, only: [], bad: false }
+    let folders = aim.files.map { file => std.path.parent(file) ?? "" }
+    let reached = a.facts.entries.filter { e => e.skill is .Some(k) && folders.contains(a.facts.skills[k].folder) }.map { e => e.name.clone() }
+    for pass in 0..2 {
+        for w in wishes {
+            let own = w.name == aim.name
+            if own != (pass == 0) || w.bad || (!own && !reached.contains(w.name)) { continue }
+            if !own {
+                let files = plan.aim(a.facts, w.name, false).files
+                if files.len() != aim.files.len() || !(files.all { file => aim.files.contains(file) }) { continue }
+                others.push(w.name.clone())
+            }
+            if out.all is .None { out.all = w.all }
+            for own in w.only { if !(out.only.any { x => x.0 == own.0 }) { out.only.push(own.clone()) } }
+        }
+    }
+    out
+}
+
+/// `set NAME auto`, `ask` or `off`, for every agent or for one. A skill of the current folder is edited there and no wish is stored, because git remembers a
+/// repo's skills. A global skill also gets a line in the wants file. Off goes by name, in each agent's own settings, and in the header for an agent without them.
+fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let a = look(r.home, r.folder)
+    let who = a.agents
+    let i = who.find_index { a => a.key == key } ?? who.len()
+    let one = i < who.len()
+    let repo = plan.aim(a.facts, typed, true)
+    let global = plan.aim(a.facts, typed, false)
+    if !global.mixed.is_empty() { return answer.refused(.Failed, "${typed} is the folder of more than one skill: ${std.text.join(global.mixed, ", ")}. Say which one by the name in its header.\n") }
+    let own = !repo.files.is_empty()
+    if own && (to is .Off || one) {
+        let home = if global.files.is_empty() { "" } else { " Run from your home folder, the same command is about every skill called ${typed}, this one too." }
+        let no = answer.refused<answer.Changed>(.Failed, "${typed} is a skill of this folder. Off, and a choice for one agent, are kept in your own settings by name, so they would hold in every folder and not only here.${home}")
+        no.next.push(answer.Next { say: "For this folder alone", args: ["set", typed.clone(), "ask"] })
+        return no
+    }
+    let aim = if own { repo } else { global }
+    if aim.files.is_empty() { return answer.refused(.Failed, missing(a, r.home, typed)) }
+    let name = aim.name
+    let folders = aim.files.map { file => std.path.parent(file) ?? "" }
+    let by: Vec<u64> = []
+    for j in 0..who.len() { if !one || i == j { by.push(j) } }
+    if !(folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }) {
+        let why = ""
+        for j in by { if why.is_empty() && row_of(a, j, folders[0]) is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, r.home)}" } }
+        return answer.refused(.Failed, if one { "${who[i].name} does not load ${name} from here${why}. So there is nothing to change for it.\n" } else { "No agent can load ${name} from here${why}. Nothing was changed.\n" })
+    }
+    if one {
+        for folder in folders {
+            let header = header_after(a, folder, .None)
+            if state_of(a, i, folder) is .Some(_) && !plan.can_alone(who[i], to, header) { return answer.refused(.Failed, "Nothing was changed. ${cannot(a, i, name, folder, to, header)}\n") }
+        }
+    }
+    let files: Vec<File> = []
+    let hopes: Vec<change.Hope> = []
+    let each: Vec<Option<agents.Want>> = []
+    if own {
+        for _ in who { each.push(.Some(to)) }
+    } else {
+        // A line of the wants file that cannot be read is not written over: what it meant would be lost.
+        let wishes = load_wishes(r.home)?
+        let bad = plan.unread(wishes, who)
+        if !bad.is_empty() { return answer.refused(.Failed, "${wants_line(Unmet { names: [], missing: [], clash: [], bad, idle: [], never: [] })} Nothing was changed.\n") }
+        let others: Vec<str> = []
+        let next = wish_of(a, aim, wishes, mut others)
+        if one {
+            next.only.retain { x => x.0 != who[i].key }
+            if next.all != .Some(to) { next.only.push((who[i].key.clone(), to)) }
+        } else {
+            next.all = .Some(to)
+            // Off for one agent stays when the others are to wait until asked.
+            next.only.retain { x => to is .Ask && x.1 is .Off && x.0 != "cursor" }
+        }
+        for j in 0..who.len() { each.push(if !one { plan.target(next, who[j].key) } else if i == j { .Some(to) } else { .None }) }
+        let wants = std.path.join(r.home, WANTS)
+        want(mut files, wants, .Toml { at: ["skills"], key: name.clone() }, plan.wish_text(next))?
+        for other in others { want(mut files, wants, .Toml { at: ["skills"], key: other.clone() }, .None)? }
+    }
+    if fulfil(a, Goal { files: aim.files.clone(), head: if one { .None } else { .Some(to) }, each, switches: !own }, mut files, mut hopes)? is .Some(no) { return answer.refused(.Failed, "Nothing was changed. ${no.what}.") }
+    let whom = if one { "for ${who[i].name}" } else { "for every agent" }
+    let place = if own { " in this folder's copy, ${answer.short(r.home, aim.files[0])}" } else { "" }
+    let asked = "set ${name} ${plan.word_of(to)}${if one { " --agent ${who[i].key}" } else { "" }}"
+    let named = if by.any({ j => who[j].key != "cursor" }) { " That goes by name: a skill called ${name} is off in every folder, and stays off when it is installed again." } else { "" }
+    let header = if !one && by.any({ j => who[j].key == "cursor" }) { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
+    let made = commit(r, id, a, asked, files, hopes)?
+    let (now, said, made): (Look, str, Option<str>) = match made {
+        .Refused { why } => return answer.refused(.Failed, why),
+        .Shown { would } => return answer.done(would, changed(a, a, folders)),
+        .Same => (a.clone(), "Nothing to change: ${name} already stands as asked${place}.", .None),
+        .Open { now } => {
+            change.keep(r.root, id, .Make)?
+            let done = match to {
+                .Auto => "${name} is back on its own ${whom}${place}.",
+                .Ask => if one { "${name} is now only when asked ${whom}." } else { "${name} is now only when asked${place} (disable-model-invocation in SKILL.md, and allow_implicit_invocation in agents/openai.yaml where Codex reads it). No folder moved." },
+                .Off => "${name} is off ${whom}.${named}${header} No folder or link moved.",
+            }
+            (now, done, .Some(id.clone()))
+        }
+    }
+    if own { said.push(" No wish was stored in ~/${WANTS}: git remembers a repo's skills.${if global.files.is_empty() { "" } else { " The global skill of the same name was left alone: run this from your home folder to change it." }}") }
+    // An agent that stays as it was, though every agent was asked for, is named.
+    let data = changed(a, now, folders)
+    for j in by {
+        if !(folders.any({ folder => state_of(now, j, folder) is .Some(has) && has != to })) { continue }
+        let why = if own { "your own settings turn off every skill of that name. To take that out: skill-studio set ${name} auto, from your home folder" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${name} ${plan.word_of(to)} --agent ${who[j].key}" }
+        data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "It stays off for ${who[j].name}: ${why}." })
+    }
+    for l in data.left { said.push(" ${l.why}") }
+    answer.Answer {
+        end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${standing(now, folders)}"
+        next: if made is .Some(_) { [take_back(id)] } else { [] }, undo: made, data: .Some(data)
+    }
+}

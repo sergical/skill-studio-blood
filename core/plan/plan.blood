@@ -20,9 +20,8 @@ pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
     let out: Vec<str> = []
     for e in f.entries {
         let .Some(skill) = e.skill else { continue }
-        let inside = f.folder != f.home && f.skills[skill].folder.starts_with("${f.root}/")
         // A copy in a folder above the repo, which only some agents read, is neither the repo's nor global.
-        if f.places[e.place].project != project || (project && !inside) || facts.name_of(f.skills[skill]) != name { continue }
+        if f.places[e.place].project != project || (project && !facts.in_repo(f, skill)) || facts.name_of(f.skills[skill]) != name { continue }
         let file = std.path.join(f.skills[skill].folder, "SKILL.md")
         if !out.contains(file) { out.push(file) }
     }

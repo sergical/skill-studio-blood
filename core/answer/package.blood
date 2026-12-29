@@ -1,0 +1,10 @@
+Package {
+    name: "answer"
+    caps: [.Fs, .Process]
+    deps: [
+        Dep { name: "disk", caps: [.Fs, .Process] }
+        Dep { name: "agents" }
+        Dep { name: "facts", caps: [.Fs, .Process] }
+        Dep { name: "view", caps: [.Fs, .Process] }
+    ]
+}

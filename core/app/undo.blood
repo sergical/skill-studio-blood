@@ -1,0 +1,51 @@
+/// The newest change taken back, or made again.
+namespace app
+
+/// What the wants file asks now that the disk `a` does not have.
+fn unmet(r: Run, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoError } {
+    let files: Vec<File> = []
+    let hopes: Vec<change.Hope> = []
+    wanted(a, load_wishes(r.home)?, mut files, mut hopes)?
+}
+
+fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["redo"] } }
+
+/// `undo` and `redo`: sends change `picked` back, the newest in effect, or forth again, the one undone last, and checks what came of it from the folder its command ran in.
+/// With `named`, only when that is the one, and one that is not in effect any more has nothing left to take back. Redo is taken back when it leaves one of the change's skills against what the wants file asks now.
+fn again(r: Run, picked: Option<str>, t: change.Turn, named: str) -> answer.Answer<answer.Changed>
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let undo = t is .Undo
+    for state in [".undone", ".dropped"] {
+        let .Is { c } = change.read(r.root, "${named}${state}") else { continue }
+        let now = look(r.home, c.from)
+        let out = answer.done("Taken back already: ${c.asked} (change ${named}).", changed(now, now, folders_of(c.hopes)))
+        if change.to_redo(names_in(r.root)) == .Some(named.clone()) { out.next.push(make_again()) }
+        return out
+    }
+    let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
+    if !named.is_empty() && named != id { return answer.refused(.Failed, "Nothing was changed. Only the newest change in effect can be taken back, and that is ${id}, not ${named}.") }
+    let kept = change.read(r.root, "${id}${if undo { "" } else { ".undone" }}")
+    let .Is { c } = kept else { return answer.refused(.Failed, "Nothing was changed, because change ${id} cannot be used: ${kept.why()}. It is kept as it is in ~/${CHANGES}.") }
+    let before = look(r.home, c.from)
+    if r.preview { return answer.done("${if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
+    let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
+    if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }
+    let done = change.go(r.root, id, t) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return answer.refused(.Failed, "Nothing was changed, because change ${id} cannot be used: the records of its turns are missing or damaged. It is kept as it is in ~/${CHANGES}.") } else { fail std.sys.io(kind, path) } }
+    if !done.ok() { return answer.refused(.Failed, trouble(done)) }
+    let now = look(r.home, c.from)
+    let folders = folders_of(c.hopes)
+    if !undo {
+        let against = unmet(r, now)?.names.filter { name => plan.aim(now.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
+        if !against.is_empty() {
+            let back = change.revert(r.root, id, t)?
+            let no = answer.refused<answer.Changed>(.Failed, "${head(back)}, because ~/${WANTS} now asks something else for ${std.text.join(against, ", ")}.\n${left_over(back)}")
+            no.next.push(answer.Next { say: "Make the disk match it", args: ["apply"] })
+            return no
+        }
+    }
+    change.keep(r.root, id, t)?
+    let out = answer.done("${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id}).\n${standing(now, folders)}", changed(before, now, holding(c.hopes, change.paths(c))))
+    // An undone change is no change that `undo` could take back: `redo` makes it again.
+    if undo { out.next.push(make_again()) } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
+    out
+}

@@ -1,0 +1,67 @@
+/// The disk brought back to what the wants file asks.
+namespace app
+
+/// Carries an author's "only when I ask" to Codex, which does not read the header key. A skill the wants file has a line for is left to that line, and
+/// one whose Codex file already says either way is left as it says: `set auto` writes it. Returns how many skills it asked that for.
+fn carry(a: Look, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> u64
+    needs { disk.Read } fails { std.sys.IoError } {
+    let codex = a.agents.find_index { x => x.asks_by_sidecar } ?? a.agents.len()
+    let wished: Vec<str> = []
+    for w in wishes { wished.append_cloned(plan.aim(a.facts, w.name, false).files) }
+    let carried: u64 = 0
+    for s in a.facts.skills {
+        let file = std.path.join(s.folder, "SKILL.md")
+        if wished.contains(file) || !s.ask_only || keys.get(change.text_at(std.path.join(s.folder, "agents/openai.yaml"))? ?? "", plan.codex_key()) is .Some(_) || !plan.targets(a.facts, facts.name_of(s), false).contains(file) { continue }
+        if codex == a.agents.len() || state_of(a, codex, s.folder) != .Some(.Auto) { continue }
+        let each: Vec<Option<agents.Want>> = []
+        for i in 0..a.agents.len() { each.push(if i == codex { .Some(.Ask) } else { .None }) }
+        if fulfil(a, Goal { files: [file], head: .None, each, switches: true }, mut files, mut hopes)? is .None { carried += 1 }
+    }
+    carried
+}
+
+/// Makes the disk match the wants file, and carries an author's "only when I ask" to Codex. A second
+/// run finds nothing to do: a run after which that is not so is taken back.
+fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let wishes = load_wishes(r.home)?
+    let files: Vec<File> = []
+    let hopes: Vec<change.Hope> = []
+    let a = look(r.home, r.folder)
+    let unmet = wanted(a, wishes, mut files, mut hopes)?
+    if !wants_line(unmet).is_empty() { return answer.refused(.Failed, "${wants_line(unmet)} Nothing was changed.") }
+    let carried = carry(a, wishes, mut files, mut hopes)?
+    let absent = if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }
+    // A wish that could not be met is not a success, though the others are applied.
+    let left: Vec<answer.Left> = []
+    for u in unmet.idle { left.push(answer.Left { id: .None, agent: .Some(u.agent.clone()), why: "~/${WANTS} asks for ${u.what}, which does not load the skill, so nothing was done there." }) }
+    for u in unmet.never { left.push(answer.Left { id: .None, agent: .Some(u.agent.clone()), why: "Not done: ${u.what}." }) }
+    for l in left { absent.push(" ${l.why}") }
+    if !left.is_empty() && hopes.is_empty() && pending(files) == 0 { return answer.refused(.Failed, "Nothing was changed, because no choice in ~/${WANTS} can be followed here.${absent}") }
+    let end: answer.End = if left.is_empty() { .Done } else { .Partial }
+    let now = match commit(r, id, a, "apply", files, hopes)? {
+        .Refused { why } => return answer.refused(.Failed, why),
+        .Shown { would } => return answer.done("${would}${absent}", changed(a, a, [])),
+        .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
+        .Open { now } => now,
+    }
+    let again = look(r.home, r.folder)
+    let more: Vec<File> = []
+    let hoped = hopes.clone()
+    let _ = wanted(again, wishes, mut more, mut hoped)?
+    let _ = carry(again, wishes, mut more, mut hoped)?
+    if pending(more) > 0 {
+        let back = change.revert(r.root, id, .Make)?
+        let out = "${head(back)}, because apply would not come to rest: a second run would change these again.\n"
+        for file in more {
+            if file.open > 0 { out.push("  ${answer.short(r.home, file.live)}\n") }
+        }
+        return answer.refused(.Failed, "${out}${left_over(back)}")
+    }
+    change.keep(r.root, id, .Make)?
+    let written = files.filter { f => f.open > 0 }.map { f => f.asked.clone() }
+    let told = if carried == 0 { "" } else { " Told Codex about ${carried} skills whose author made them only when asked." }
+    let data = answer.Changed { left, ..changed(a, now, holding(hopes, written)) }
+    let said = "Applied ~/${WANTS}.${told}${absent}\n${standing(now, data.skills.map { s => s.path.clone() })}"
+    answer.Answer { end, said, next: [take_back(id)], undo: .Some(id.clone()), data: .Some(data) }
+}

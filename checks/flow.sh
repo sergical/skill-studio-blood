@@ -8,8 +8,9 @@ bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/ski
 home="$(cd "$(mktemp -d)" && pwd -P)"
 [ -n "${KEEP:-}" ] || trap 'chmod -R u+rwx "$home"; rm -rf "$home"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
 # Every command runs from a folder of the throwaway home, so the folder it is started in is never a real one.
-run() { ( cd "$home" && HOME="$home" "$bin" "$@" ); }
-run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" ); }
+# A refusal goes to stderr. These helpers give both, as a person sees them in a terminal; json_cases.py checks which is which.
+run() { ( cd "$home" && HOME="$home" "$bin" "$@" 2>&1 ); }
+run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" 2>&1 ); }
 fail() { echo "FAILED: $1"; exit 1; }
 
 # pdf lives in the shared folder, Claude Code reaches it through a link, and pi has its own different copy.
@@ -142,7 +143,7 @@ run_in "$work" show vercel:deploy | grep -q '^Claude Code: known from its list a
 run_in "$work" show init | grep -q '^Claude Code: known from its list alone (built in); given by name only' || fail "a built-in skill should have a row from the list alone"
 run_in "$work" show imagegen | grep -q '^Codex: known from its list alone (built in)' || fail "Codex's built-in skill should have a row from its list alone"
 run_in "$work" show pdf | grep -q '^Claude Code: on its own; given with the first 8 characters of its description: the list was full' || fail "show should keep the rule and what was given apart"
-run_in "$work" look --json | python3 -c 'import json,sys; v=json.load(sys.stdin)["view"]; assert any(r["rule"] is None and r["given"] is not None for r in v["rows"]); assert v["budgets"]' || fail "look --json should hold list-only rows and the budget"
+run_in "$work" look --json | python3 -c 'import json,sys; v=json.load(sys.stdin)["data"]["view"]; assert any(r["rule"] is None and r["given"] is not None for r in v["rows"]); assert v["budgets"]' || fail "look --json should hold list-only rows and the budget"
 
 # A repo's skills: seen only from the repo, each agent with its own order, and Codex keeps both of one name.
 [ "$(run_in "$work" show pdf | grep -c '^Codex: on its own')" = 2 ] || fail "Codex should offer both skills called pdf"
@@ -370,7 +371,7 @@ echo "ok: each agent's off setting, set auto taking them out, a setting through 
 # What a review found. Each case has a small home of its own inside the throwaway home.
 h=""
 new_home() { h="$home/case-$1"; mkdir -p "$h"; }
-r() { ( cd "$h" && HOME="$h" "$bin" "$@" ); }
+r() { ( cd "$h" && HOME="$h" "$bin" "$@" 2>&1 ); }
 skill() { mkdir -p "$h/$1"; printf -- '---\nname: %s\ndescription: About %s.\n---\n' "$2" "$2" > "$h/$1/SKILL.md"; }
 
 # Two lines in the wants file that ask different things of one skill, under its folder's name and its
@@ -579,7 +580,7 @@ grep -q 'disable-model-invocation' "$h/.claude/skills/manual/SKILL.md" && fail "
 # A repo's skill whose header is a link out of the repo is not changed from the repo.
 new_home outside; skill .agents/skills/pdf pdf; mkdir -p "$h/work/.git" "$h/work/.claude/skills/pdf"
 ln -s "$h/.agents/skills/pdf/SKILL.md" "$h/work/.claude/skills/pdf/SKILL.md"
-( cd "$h/work" && HOME="$h" "$bin" set pdf ask ) | grep -q 'outside this repo' || fail "a header that links out of the repo should be refused"
+( cd "$h/work" && HOME="$h" "$bin" set pdf ask 2>&1 ) | grep -q 'outside this repo' || fail "a header that links out of the repo should be refused"
 grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "the global skill must not change from inside a repo"
 
 # away refuses a copy when an agent would be left without the skill, or without a skill inside it.
@@ -721,7 +722,7 @@ grep -q '^  allow_implicit_invocation: false$' "$h/.agents/skills/pdf/agents/ope
 new_home boundary; skill .agents/skills/pdf pdf; skill work/.agents/skills/pdf pdf; mkdir -p "$h/.agents/skills/pdf/agents" "$h/work/.git"
 printf 'policy:\n  allow_implicit_invocation: true\n' > "$h/.agents/skills/pdf/agents/openai.yaml"
 ln -s "$h/.agents/skills/pdf/agents" "$h/work/.agents/skills/pdf/agents"
-( cd "$h/work" && HOME="$h" "$bin" set pdf ask ) | grep -q 'outside this repo' || fail "a Codex file that links out of the repo should be refused"
+( cd "$h/work" && HOME="$h" "$bin" set pdf ask 2>&1 ) | grep -q 'outside this repo' || fail "a Codex file that links out of the repo should be refused"
 grep -q 'true' "$h/.agents/skills/pdf/agents/openai.yaml" || fail "the global skill's Codex file must not change from inside a repo"
 grep -q 'disable-model-invocation' "$h/work/.agents/skills/pdf/SKILL.md" && fail "a refused command must change nothing"
 
@@ -793,7 +794,7 @@ r set pdf ask | grep -q 'now only when asked' || fail "with that folder moved ou
 new_home idle; mkdir -p "$h/.agents/skills/bare"; printf -- '---\nname: bare\n---\n' > "$h/.agents/skills/bare/SKILL.md"
 printf '[skills]\nbare = { codex = "off" }\n' > "$h/.agents/wants.toml"
 r apply > "$h/out.txt" && fail "apply should not report success for a wish it cannot meet"
-grep -q 'for an agent that does not load the skill, .*bare for Codex' "$h/out.txt" || fail "apply should name the wish it cannot meet"
+grep -q 'bare for Codex, which does not load the skill' "$h/out.txt" || fail "apply should name the wish it cannot meet"
 
 # A preview shows the key, not the line. Off for Cursor twice says how Cursor stands.
 new_home preview; skill .claude/skills/pdf pdf; skill .cursor/skills/note note
@@ -814,7 +815,7 @@ grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "an empty log from an ear
 echo "ok: what the third review found stays fixed: quoted tables and keys, text inside strings, rows with other contents, a repo's border for every file, redo and undo checked like the command, unfinished changes reported, an earlier build's history, wishes that cannot be met, previews, and names two agents share"
 
 # What the fourth review found. Python's tomllib and json and Ruby's YAML say what each written file holds.
-rin() { ( cd "$h/$1" && shift && HOME="$h" "$bin" "$@" ); }
+rin() { ( cd "$h/$1" && shift && HOME="$h" "$bin" "$@" 2>&1 ); }
 json() { python3 -c 'import json,sys
 def once(pairs):
     assert len({k for k, _ in pairs}) == len(pairs), "a key is there twice"
@@ -1087,7 +1088,7 @@ r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; printf '[sk
 r undo >/dev/null 2>&1 || true
 r history | grep -q '(not finished)' && [ -d "$(c)/$id.making" ] || fail "a change with a file left is not finished, and not called taken back"
 ln -s "$h" "$home/alias-halfback"
-( cd "$home/alias-halfback" && HOME="$home/alias-halfback" "$bin" set pdf auto ) | grep -q 'an earlier change did not finish' || fail "an open change holds its files also when the home folder is reached through a link"
+( cd "$home/alias-halfback" && HOME="$home/alias-halfback" "$bin" set pdf auto 2>&1 ) | grep -q 'an earlier change did not finish' || fail "an open change holds its files also when the home folder is reached through a link"
 
 # A file the change made, made private since, comes back private when the change is made again.
 new_home keepmode; skill .agents/skills/pdf pdf
@@ -1692,7 +1693,7 @@ kb=0; for how in unread closed; do
   case "$how" in unread) chmod 000 "$h/.agents/skills/notes/SKILL.md";; closed) chmod 444 "$file"; skill .agents/skills/other other;; esac
   r set missing ask > "$h/out.txt" 2>&1 || true
   [ ! -e "$h/.agents/skills/pdf/agents" ] && [ "$(ls -i "$file")" = "$was" ] || fail "a set stopped before its first exchange must leave the skill as it is ($how)"
-  [ "$how" = unread ] || { grep -q 'no skill is called' "$h/out.txt" && ! r history | grep -q '(not finished)'; } || fail "a set that changed nothing must close, and the next command run, beside a skill closed to writing and another installed"
+  [ "$how" = unread ] || { grep -q 'There is no skill called' "$h/out.txt" && ! r history | grep -q '(not finished)'; } || fail "a set that changed nothing must close, and the next command run, beside a skill closed to writing and another installed"
   chmod 644 "$h/.agents/skills/notes/SKILL.md" "$file"; r set pdf ask >/dev/null && [ -f "$h/.agents/skills/pdf/agents/openai.yaml" ] || fail "set should work once the stopped one is settled ($how)"
 done
 # An undo of away killed once the copy is back. Claude Code is then given the skill by a link to that copy: the copy stays, the link works, and the change stays open.

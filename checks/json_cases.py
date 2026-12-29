@@ -1,0 +1,166 @@
+"""Asks the built program for its answers as JSON and holds each one against docs/json.md.
+
+Usage: json_cases.py PROGRAM [HOME]. It works in temporary homes. HOME is a copy of a real home, never the real one: every command runs there too, and `set` is undone.
+Beside each check stands what to change in the program when it fails.
+"""
+import concurrent.futures, fcntl, hashlib, json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+
+PROGRAM = os.path.abspath(sys.argv[1])
+EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
+WRITES = {"set", "apply", "away", "undo", "redo"}
+wrong = []
+
+
+def case(what, ok, seen=""):
+    print("ok    " if ok else "WRONG ", what)
+    if not ok: wrong.append(what); print("       ", str(seen)[:600])
+
+
+def run(home, *args, path="/usr/bin:/bin"):
+    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path}, capture_output=True, text=True, timeout=120)
+
+
+def broken(command, ran):
+    """What is wrong with the frame of an answer, or nothing. When this fails: package `answer`, or the command that says one thing and exits with another."""
+    try: a = json.loads(ran.stdout)
+    except ValueError as x: return f"not one JSON document: {x}: {ran.stdout[:200]}"
+    if list(a) != ["form", "command", "end", "said", "next", "undo", "data"]: return f"fields {list(a)}"
+    if (a["form"], a["command"], EXIT[a["end"]]) != (1, command, ran.returncode): return f"{a['form']} {a['command']} {a['end']} with exit {ran.returncode}"
+    if ran.stderr or not a["said"].strip(): return f"said {a['said']!r}, stderr {ran.stderr!r}"
+    # An answer that holds something may be without `data` only when its command changes skills. One that holds nothing has neither `data` nor `undo`.
+    holds = a["end"] in ("Done", "Partial")
+    if (holds and a["data"] is None and command not in WRITES) or (not holds and (a["data"], a["undo"]) != (None, None)): return f"{a['end']} with data {str(a['data'])[:80]}"
+    if any(set(n) != {"say", "args"} for n in a["next"]): return f"next {a['next']}"
+    if a["undo"] is not None and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"] or a["undo"] == "": return f"undo {a['undo']} and next {a['next']}"
+    if command in WRITES and a["data"]:
+        d = a["data"]
+        if list(d) != ["agents", "skills", "gone", "left"]: return f"data has {list(d)}"
+        for s in d["skills"]:
+            if [e["agent"] for e in s["each"]] != [g["id"] for g in d["agents"]] or any(e["loads"] != (e["state"] is not None) for e in s["each"]): return f"rows of {s['each']}"
+        if (a["end"] == "Partial") != bool(d["left"]): return f"{a['end']} with left {d['left']}"
+    return ""
+
+
+def ask(home, *args, **more):
+    ran = run(home, *args, "--json", **more)
+    why = broken("help" if "--help" in args else args[0], ran)
+    if why: case(f"{' '.join(args[:3])}: the frame", False, why)
+    return json.loads(ran.stdout) if not why else {"end": "", "undo": "", "data": {"skills": [], "left": []}, "said": why, "next": []}
+
+
+def new_home():
+    home = Path(tempfile.mkdtemp(dir=BASE)).resolve()
+    for name in ("pdf", "notes"):
+        folder = home / ".agents/skills" / name; folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n")
+    for agent in (".claude", ".codex"): (home / agent).mkdir()
+    (home / ".claude/skills").symlink_to("../.agents/skills")
+    return home
+
+
+def files(home):
+    """The skills and settings of a home, without what the program keeps for itself."""
+    found = {}
+    for path in sorted(home.rglob("*")):
+        name = str(path.relative_to(home))
+        if path.is_file() and "skill-studio-blood" not in name and not name.startswith("slow"): found[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def every_command(home, skill, file):
+    looks = [["look"], ["show", skill], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"]]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda args: ask(home, *args), looks))
+    ask(home, "uses")
+    was = files(home) if home.parent == Path(BASE) else None
+    done = ask(home, "set", skill, "off")
+    back = ask(home, "undo", done["undo"] or "none")
+    again, last = ask(home, "redo"), ask(home, "undo")
+    ends = [a["end"] for a in (done, back, again, last)]
+    # When this fails: the ID in `undo`, or `undo ID`.
+    case("set, undo ID, redo and undo each say Done, and all is as before", ends == ["Done"] * 4 and (was is None or files(home) == was), [ends, done["said"][:200], back["said"][:200]])
+
+
+with tempfile.TemporaryDirectory() as BASE:
+    home = new_home()
+    (home / "case.toml").write_text('a = 1\n')
+    every_command(home, "pdf", home / "case.toml")
+    ask(home, "apply")
+
+    # When these fail: what `set` puts into its answer.
+    done = ask(home, "set", "pdf", "ask")
+    row = done["data"]["skills"][0] if done["data"]["skills"] else {}
+    case("set answers with the skill as it is now, and with the change to undo", bool(done["undo"]) and row.get("name") == "pdf" and row["all"]["state"] == "ask" and row["mark"] and row["repo"] is None, done)
+    same = ask(home, "set", "pdf", "ask")
+    case("a set of what holds already is Done and makes no change", (same["end"], same["undo"]) == ("Done", None), same)
+    ask(home, "set", "pdf", "off", "--agent", "codex")
+    part = ask(home, "set", "pdf", "ask")
+    case("a set for all agents that leaves one as it was is Partial and names it", part["end"] == "Partial" and [l["agent"] for l in part["data"]["left"]] == ["codex"], part)
+
+    # When these fail: `answer.print`, or the reading of the words. As text, what is no success goes to stderr alone.
+    before = files(home)
+    for args, number in ((["set", "pdf", "off", "--frob"], 2), (["pdff"], 2), (["set", "pdf", "of"], 2), (["set", "no-such-skill", "off"], 1), (["set", "pdf", "off", "--agent", "cursor"], 1), (["show", "no-such-skill"], 1), (["undo", "20200101T000000-000"], 1), (["redo"], 1)):
+        asked, text = run(home, *args, "--json"), run(home, *args)
+        case(f"{' '.join(args)} exits with {number}, and only the answer is on stdout", asked.returncode == text.returncode == number and not broken(args[0], asked) and not text.stdout and bool(text.stderr), [asked, text])
+    case("a refused command changes no file", files(home) == before)
+
+    # A run that was killed right before its change got its last name. When this fails: `write` in the package `app`.
+    made = ask(home, "set", "pdf", "auto")["undo"]; root = home / ".agents/skill-studio-blood/changes"
+    (root / made).rename(root / f"{made}.making")
+    first, second = ask(home, "set", "pdf", "ask"), ask(home, "set", "pdf", "auto")
+    case("a run that settles an earlier change first answers without data, and the next one with it", (first["end"], first["data"]) == ("Done", None) and bool(second["data"]), [first, second])
+
+    # When this fails: the wait for the lock.
+    with open(home / ".skill-studio-blood.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        start = time.time(); busy = ask(home, "set", "pdf", "off"); waited = time.time() - start
+        # When this fails: the wait for the lock looks for a stop.
+        began = time.time()
+        waiting = subprocess.Popen([PROGRAM, "set", "pdf", "off", "--json"], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, text=True)
+        time.sleep(0.5); waiting.terminate(); stopped = json.loads(waiting.communicate()[0]); took = time.time() - began
+    case("a second run waits 2 s and is Busy", busy["end"] == "Busy" and 1.9 < waited < 4, [waited, busy])
+
+    case("a run that is stopped while it waits says so at once", stopped["end"] == "Failed" and waiting.returncode == 1 and took < 1.5, [took, stopped])
+
+    # A person develops a skill in a repo and installs it for the whole Mac by a link; the repo has a skill of its own beside it, whose SKILL.md is a link. When these fail: `mark`, or `facts.in_repo`.
+    home = new_home(); repo = home / "work"
+    for folder in (repo / "skills/dev", repo / ".agents/skills/own"): folder.mkdir(parents=True)
+    (repo / ".git").mkdir()
+    (repo / "skills/dev/SKILL.md").write_text("---\nname: dev\ndescription: About dev.\n---\nUse dev.\n")
+    (repo / "own.md").write_text("---\nname: own\ndescription: About own.\n---\nUse own.\n")
+    (repo / ".agents/skills/own/SKILL.md").symlink_to("../../../own.md")
+    (home / ".agents/skills/dev").symlink_to(repo / "skills/dev")
+    shown = {}
+    for name in ("dev", "own"):
+        ran = subprocess.run([PROGRAM, "show", name, "--json"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+        shown[name] = json.loads(ran.stdout)["data"]["skills"][0]
+    blob = lambda path: hashlib.sha1(b"blob %d\0" % len(path.read_bytes()) + path.read_bytes()).hexdigest()
+    case("a skill reached by a link has the mark of the text that is shown", shown["dev"]["mark"] == blob(repo / "skills/dev/SKILL.md") and shown["own"]["mark"] == blob(repo / "own.md"), shown)
+    case("a skill linked into the home folder is global in its repo too, and the repo's own is not", (shown["dev"]["repo"], shown["own"]["repo"]) == (None, str(repo)), shown)
+
+    # A person presses Ctrl-C, or the window sends SIGTERM, while `set` looks at the disk before its first edit: the stand-in for sqlite3 sends it. When this fails: `change.go`, or the watch in `main`. A stop between two edits is a test of the package `change`.
+    for signal in ("TERM", "INT"):
+        home = new_home()
+        (home / ".local/share/opencode").mkdir(parents=True); (home / ".local/share/opencode/opencode.db").write_text("")
+        (home / "slow").mkdir(); (home / "slow/sqlite3").write_text(f'#!/bin/sh\n[ -e "$HOME/slow/sent" ] || {{ touch "$HOME/slow/sent"; kill -{signal} $PPID; }}\necho "[]"\n')
+        (home / "slow/sqlite3").chmod(0o755)
+        before = files(home)
+        stopped = ask(home, "set", "pdf", "off", path=f"{home}/slow:/usr/bin:/bin")
+        case(f"a set that gets SIG{signal} before its edits still answers, and nothing is changed", (home / "slow/sent").exists() and stopped["end"] == "Failed" and "stop" in stopped["said"] and files(home) == before, stopped)
+
+    # When this fails: `answer.tame`.
+    home = new_home()
+    (home / ".agents/skills/pdf/SKILL.md").write_text('---\nname: "pdf\\e[31m\\u009b"\ndescription: "Red \\e]0;x\\a"\n---\nBody \x1b[2J\n')
+    shown = [run(home, *args) for args in (["look"], ["show", "pdf"], ["set", "pdf", "ask"], ["history"])] + [run(home, "show", "pdf", "--json")]
+    raw = {c for r in shown for c in r.stdout + r.stderr if (ord(c) < 32 and c not in "\n\t") or 127 <= ord(c) < 160}
+    case("codes that steer a terminal never come out raw, and JSON still has them", not raw and "\x1b[2J" in json.loads(shown[-1].stdout)["data"]["skills"][0]["text"], [raw, shown[-1].stdout[:300]])
+
+    if len(sys.argv) > 2:
+        home = Path(sys.argv[2]).resolve()
+        assert home != Path.home().resolve(), "give a copy of the home, not the home itself"
+        first = sorted(p.parent.name for p in home.glob(".agents/skills/*/SKILL.md"))[0]
+        print("in the copy of a home:")
+        every_command(home, first, home / ".codex/config.toml")
+
+print(f"{len(wrong)} wrong")
+sys.exit(1 if wrong else 0)
