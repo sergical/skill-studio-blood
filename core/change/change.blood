@@ -504,12 +504,18 @@ fn newest(p: Past, i: u64) -> Option<(Flip, bool)> {
 fn free(dir: str, name: str) -> str needs { disk.Read } { if id_of(std.path.join(dir, name)) is .Some(_) { free(dir, "${name}x") } else { name.clone() } }
 
 /// A settings file that changed since the change was made, with this change's keys as they were before it, and nothing else touched. A list that is, to the byte, as the change
-/// left it gets back what it held, as written and in its order. Of a list that is not, only this change's entries are taken back, and that counts only when it `settles`. `None` when neither can be.
+/// left it gets back what it held, as written and in its order. Of a list that is not, or whose comment would go with it, only this change's entries are taken back, and that counts only when it `settles`. `None` when neither can be.
 fn taken_back(c: Change, file: str, before: str, text: str, sets: Vec<Set>, lists: Vec<List>, mut looks: Map<str, facts.Facts>) -> Option<str> needs { disk.Read, disk.Database } {
-    let whole = lists.filter { l => (keys.list(text, l.place) ?? []) == l.now }
-    let out = with_sets(text, sets.filter { s => !(whole.any { l => keys.one_list(l.place, s.place) }) }, .Before)?
-    for l in whole { out = keys.relist(out, l.place, l.was)? }
-    if whole.len() == lists.len() || settles(c, file, before, text, out, sets, mut looks) { .Some(out) } else { .None }
+    let (out, rest): (str, Vec<Set>) = (text.clone(), sets.clone())
+    for l in lists {
+        if (keys.list(text, l.place) ?? []) != l.now { continue }
+        // Where a person's comment would go with the list, it stays, and only the entries go.
+        let .Some(next) = keys.relist(out, l.place, l.was) else { continue }
+        out = next
+        rest.retain { s => !keys.one_list(l.place, s.place) }
+    }
+    out = with_sets(out, rest, .Before)?
+    if !(rest.any { s => lists.any { l => keys.one_list(l.place, s.place) } }) || settles(c, file, before, text, out, sets, mut looks) { .Some(out) } else { .None }
 }
 
 /// Whether agent settings `next` say of each skill the keys `sets` are about what `before` said, and of every other skill what `now` says: read as every look reads them. `looks` keeps the look at the disk from each
@@ -544,7 +550,7 @@ fn by_hand(sets: Vec<Set>, lists: Vec<List>) -> str {
     let gone: Vec<str> = []
     for l in lists { for x in l.was { if !l.now.contains(x) { gone.push(x.clone()) } } }
     let added = (sets.filter { s => s.was is .None }).map { s => keys.name(s.place) }
-    "the list this is in was changed since, and taking back only these entries would leave a skill otherwise than it was. Put this back by hand.${if added.is_empty() { "" } else { " Take out ${std.text.join(added, ", ")}." }}${if gone.is_empty() { "" } else { " It held:\n${std.text.join(gone, "\n")}" }}"
+    "the list this is in was changed since, and taking back only these entries would leave a skill otherwise than it was, or take a comment with them. Put this back by hand.${if added.is_empty() { "" } else { " Take out ${std.text.join(added, ", ")}." }}${if gone.is_empty() { "" } else { " It held:\n${std.text.join(gone, "\n")}" }}"
 }
 
 /// What someone else wrote at the keys `sets` since, and what has to stand there for the way to `side`.

@@ -422,14 +422,20 @@ pub fn parsed(text: str, loose: bool) -> Option<std.json.Value> {
     if twice(v) { .None } else { .Some(v) }
 }
 
+/// One past the end of the comment in JSON that starts at `i`, or `i` when none does.
+fn comment_end(text: str, i: u64) -> u64 {
+    if text.byte(i) != '/' || i + 1 >= text.len() || !among("/*", text.byte(i + 1)) { return i }
+    if text.byte(i + 1) == '/' { find_at(text, "\n", i) } else { std.num.min(find_at(text, "*/", i + 2) + 2, text.len()) }
+}
+
 /// JSON `text` with blanks in the place of each comment and of each comma after a last entry, so that every other byte stays where it is.
 fn bland(text: str) -> str {
     let gaps: Vec<(u64, u64)> = []
     let (i, comma): (u64, Option<u64>) = (0, .None)
     while i < text.len() {
         let b = text.byte(i)
-        if b == '/' && i + 1 < text.len() && among("/*", text.byte(i + 1)) {
-            let end = if text.byte(i + 1) == '/' { find_at(text, "\n", i) } else { std.num.min(find_at(text, "*/", i + 2) + 2, text.len()) }
+        let end = comment_end(text, i)
+        if end > i {
             gaps.push((i, end))
             i = end
             continue
@@ -719,14 +725,34 @@ pub fn meets(p: Place, has: Option<str>, asked: Option<str>) -> bool {
     has == asked || (row_by(p) is .Some(_) && asked is .None && has == .Some("true"))
 }
 
+/// Every comment of a file that place `p` is in, in file order. A file of strict JSON has none.
+fn comments(text: str, p: Place) -> Vec<str> {
+    if p is .Json { .. } || p is .JsonItem { .. } { return [] }
+    if !(p is .Rule { .. }) { return text.split("\n").map { line => line[outside(line, '#')..line.len()].trim_end().clone() }.filter { c => !c.is_empty() } }
+    let (out, i): (Vec<str>, u64) = ([], 0)
+    while i < text.len() {
+        let end = comment_end(text, i)
+        if end > i { out.push(text[i..end].trim_end().clone()) }
+        i = if end > i { end } else if text.byte(i) == '"' { json_string_end(text, i) } else { i + 1 }
+    }
+    out
+}
+
+/// THE RULE for what a person wrote around a key, or a list, of this program: every comment of `old` is still in `new`. Where taking something out would take a comment with it, in it, before its value or behind it, it is not
+/// taken out, and `set` and `relist` answer `None`.
+fn keeps(old: str, new: str, p: Place) -> bool {
+    let left = comments(new, p)
+    comments(old, p).all { c => { let at = left.find_index { x => x == c }; if at is .Some(i) { left[i] = ""; true } else { false } } }
+}
+
 /// The file with `to` at place `p`, or without the key for `None`. `None` when the file cannot be read, when
-/// the key cannot be set there, or when the result, read again, holds anything else than asked.
+/// the key cannot be set there, or when the result, read again, holds anything else than asked, or lost a comment: see `keeps`.
 pub fn set(text: str, p: Place, to: Option<str>) -> Option<str> {
     let old = read(text, p)?
     if meets(p, got(old, p), to) { return .Some(text.clone()) }
     let next = write(text, old, p, to)?
     let now = read(next, p)?
-    if !meets(p, got(now, p), to) || others(old, p) != others(now, p) { return .None }
+    if !meets(p, got(now, p), to) || others(old, p) != others(now, p) || !keeps(text, next, p) { return .None }
     .Some(next)
 }
 
@@ -888,7 +914,7 @@ fn outside_of(items: Vec<Item>, at: Vec<str>) -> Vec<str> {
 }
 
 /// The file with the list that place `p` is an entry of written as `to` has it, see `list`. `None` when the file cannot be read, when it spells Codex's rows another
-/// way, or when the result, read again, holds another list or anything else changed.
+/// way, or when the result, read again, holds another list, anything else changed or a comment is lost: see `keeps`.
 pub fn relist(text: str, p: Place, to: Vec<str>) -> Option<str> {
     let (items, at, has, (above, key)) = (read(text, p)?, pieces(text, p)?, list(text, p)?, list_at(p)?)
     let of_json = p is .Rule { .. } || p is .JsonItem { .. }
@@ -928,7 +954,7 @@ pub fn relist(text: str, p: Place, to: Vec<str>) -> Option<str> {
         out = cut(out, m.at, m.end)
     }
     let whole = joined(above, key)
-    if list(out, p)? != to || outside_of(read(out, p)?, whole) != outside_of(items, whole) { return .None }
+    if list(out, p)? != to || outside_of(read(out, p)?, whole) != outside_of(items, whole) || !keeps(text, out, p) { return .None }
     .Some(out)
 }
 
@@ -1066,8 +1092,11 @@ fn noted(line: str) -> bool { outside(line, '#') < line.len() || outside(line, '
 fn cut(content: str, at: u64, end: u64) -> str {
     let before = at
     while before > 0 && blank(content.byte(before - 1)) { before -= 1 }
+    // The comma may come after a comment, in JSON or TOML.
     let next = skip_blank(content, end)
+    while next < content.len() && comment_end(content, next) > next { next = skip_blank(content, comment_end(content, next)) }
     let comma = next < content.len() && content.byte(next) == ','
+    if comma && noted(content[end..next]) { return "${content[0..at]}${content[skip(content, end, false)..next]}${content[next + 1..content.len()]}" }
     let rest = skip(content, if comma { next + 1 } else { end }, false)
     if noted(content[line_start(content, before)..before]) || (content[line_start(content, at)..at].trim().is_empty() && noted(content[rest..line_end(content, rest)])) {
         let head = if !comma && before > 0 && content.byte(before - 1) == ',' { "${content[0..before - 1]}${content[before..at]}" } else { content[0..at].clone() }
@@ -1160,20 +1189,12 @@ pub fn as_written(text: str, p: Place) -> bool {
     inside(text, at, false) is .Some((from, to, _)) && member(text, key, from, to) is .Some(m) && tight(text[m.at..m.end]) == tight("${quoted(key)}: ${says}")
 }
 
-/// `text` without the rule at `from..end`, or `None` when a person wrote a comment inside it, which would go with it.
-fn cut_rule(text: str, from: u64, end: u64) -> Option<str> {
-    let i = from
-    // Outside quotes only a comment has a slash.
-    while i < end { if text.byte(i) == '/' { return .None }; i = if text.byte(i) == '"' { json_string_end(text, i) } else { i + 1 } }
-    .Some(cut(text, from, end))
-}
-
 /// A JSON file whose list at `at` has the answer `to` for `key`, or without its rule for `None`. The rule there gets another answer in its place when it `decides`. Where a later one
 /// does, it stays as it is, and a new one comes last.
 fn listed_rule(text: str, at: Vec<str>, key: str, to: Option<str>, decides: bool) -> Option<str> {
     let own: Option<(u64, u64)> = if decides { rule_at(text, at, key) } else { .None }
     if own is .Some((from, end)) {
-        let .Some(says) = to else { return cut_rule(text, from, end) }
+        let .Some(says) = to else { return .Some(cut(text, from, end)) }
         let m = member(text, "effect", from + 1, end - 1)?
         return .Some(splice(text, m.value, m.end, says))
     }
@@ -1189,7 +1210,7 @@ fn json_set(text: str, at: Vec<str>, key: str, to: Option<str>, last: bool) -> O
     if own is .Some(m) && (text.byte(m.value) == '{' || text.byte(m.value) == '[') { return .None }
     let .Some(value) = to else {
         return match own {
-            .Some(m) => cut_rule(text, m.at, m.end),
+            .Some(m) => .Some(cut(text, m.at, m.end)),
             .None => .Some(text.clone()),
         }
     }
@@ -1284,7 +1305,8 @@ fn yaml_set(text: str, under: str, key: str, to: Option<str>) -> Option<str> {
     let end = at + 1
     let indent: u64 = 0
     for i in at + 1..lines.len() {
-        if lines[i].trim().is_empty() { continue }
+        // A comment belongs to the mapping however far in it stands.
+        if lines[i].trim().is_empty() || lines[i].trim_start().starts_with("#") { continue }
         let own = lines[i].len() - lines[i].trim_start().len()
         if own == 0 { break }
         if indent == 0 { indent = own }

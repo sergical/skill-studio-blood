@@ -486,6 +486,9 @@ file than the one the change wrote, as when a person moved their settings and th
 began one. A row of Codex's that has a comment in it stays and says `enabled = true`. A rule of OpenCode's with a comment inside
 is left alone, and undo says what to take out by hand.
 
+One rule holds this for every format, `keeps` in the package `keys`: a text without one of the comments the old one had is not written. An object or list
+that this program made goes only as a whole and only without a comment, also between its key and its value. Else it stays, and only the entries go.
+
 A JSON object that the change had to make, such as `skillOverrides`, stays there, empty, when the file was written since. No agent reads anything into it.
 
 ### Two edits
