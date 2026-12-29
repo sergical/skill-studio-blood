@@ -329,7 +329,8 @@ HOME_, OWN = "HOME/.agents/skills/ztest", "HOME/.pi/agent/skills/ztest"
 PATHS = {
     "whole": ("", [f"-{HOME_}"], "off"), "file": ("", [f"-{HOME_}/SKILL.md"], "off"), "home": ("", ["-~/.agents/skills/ztest"], "off"), "relative": ("", ["-./skills/ztest"], "off"), "on again": ("", ["!ztest", "+skills/ztest"], "auto"),
     "slash": ("", ["-skills/ztest/"], "auto"), "whole slash": ("", [f"-{HOME_}/"], "auto"), "up": ("", ["-../../.agents/skills/ztest"], "auto"), "two slashes": ("", ["-~/.agents//skills/ztest"], None), "url": ("", [f"-file://{HOME_}"], None),
-    "more": ("", ["HOME/.agents/skills", "-skills/ztest"], None),
+    "more": ("", ["HOME/.agents/skills", "-skills/ztest"], None), "more link": ("more link", ["HOME/more", "!ztest", "+HOME/more/ztest/SKILL.md"], None), "more copy": ("more copy", ["~/more"], None),
+    "more own": ("more copy", ["../../more/ztest", "!ztest"], None), "more other": ("more other", ["HOME/more", f"-{HOME_}"], "off"), "more other on": ("more other", ["HOME/more"], "auto"),
     "link whole": ("link", [f"-{HOME_}"], "auto"), "link home": ("link", ["-~/.agents/skills/ztest/SKILL.md"], "auto"), "link relative": ("link", ["-skills/ztest"], "off"), "link own": ("link", [f"-{OWN}"], "off"), "link name": ("other name", ["!ztest"], "auto"),
     "folder whole": ("folder", [f"-{HOME_}"], "auto"), "folder relative": ("folder", ["-skills/ztest"], "off"),
     "copy own": ("copy", [f"-{OWN}"], "auto"), "copy shared": ("copy", [f"-{HOME_}"], "auto"), "copy relative": ("copy", ["-skills/ztest"], "off"),
@@ -345,6 +346,9 @@ def by_path(name, kind):
     if way == "other name": (own / "zother").symlink_to("../../../.agents/skills/ztest")
     if way == "folder": own.rmdir(); own.symlink_to("../../.agents/skills")
     if way == "copy": skill(own / "ztest", "ztest")
+    if way == "more link": (h / "more").mkdir(); (h / "more/ztest").symlink_to("../.agents/skills/ztest")
+    if way == "more copy": skill(h / "more/ztest", "ztest")
+    if way == "more other": skill(h / "more/zmore", "zmore")
     if way == "repo": (h / "w/.agents/skills").mkdir(parents=True); shutil.move(h / ".agents/skills/ztest", h / "w/.agents/skills/ztest")
     put(config(h, name), {"skills": [x.replace("HOME", str(h)) for x in listed], "defaultProjectTrust": "always"})
     agent = AGENTS[name]; out = agent.ask(h, tag, "hello")
@@ -355,6 +359,12 @@ def by_path(name, kind):
     if "Zebra helper zkeep" not in told or menu is None or menu != offers: wrong.append(f"the model gets it: {offers}, the menu has it: {menu}")
     if state is None:
         if set(ours) != {None} or not all("not known" in e["why"].lower() for e in each): wrong.append(f"our program should not know, and says {ours}")
+        # Off is never claimed for pi: asked for pi alone it is refused, and asked for every agent pi's list stays and pi is named as left.
+        list_, (code, said) = config(h, name).read_bytes(), program(h, "set", "ztest", "off", "--agent", name)
+        if not code or not re.search("not known|does not know", said): wrong.append(f"set off for pi alone must be refused: {code} {said}")
+        code, said = program(h, "set", "ztest", "off")
+        if way.startswith("more") and (code != 4 or "Not done for pi" not in said or "pi: off" in said): wrong.append(f"set off must do the others and name pi: {code} {said}")
+        if config(h, name).read_bytes() != list_: wrong.append("pi's list was changed")
     elif offers != ("auto" in ours) or (state not in ours) or (state == "off" and set(ours) != {"off"}): wrong.append(f"it is {ours} by our program, not {state}, and pi {'offers' if offers else 'does not offer'} it")
     return tag, wrong, {}
 

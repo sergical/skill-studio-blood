@@ -215,6 +215,12 @@ fn state_of(a: Look, i: u64, folder: str) -> Option<agents.Want> {
     view.state(row_of(a, i, folder)?.rule?)
 }
 
+/// Why it is not known how agent `i` stands to a copy of the skill in one of `folders`, or `None` when it is known. Nothing is written for such an agent, and it is named.
+fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
+    for folder in folders { if row_of(a, i, folder) is .Some(row) && row.rule is .Some(.Unknown { why }) { return .Some("how ${a.agents[i].name} stands to ${name_at(a, folder)} is not known: ${why}") } }
+    .None
+}
+
 /// Whether agent `i`'s own settings turn the skill in `folder` off, not its header.
 fn off_there(a: Look, i: u64, folder: str) -> bool {
     let now = plan.known(a.facts, a.agents[i], i, [folder.clone()]).now
@@ -276,7 +282,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
     let settings: Vec<(str, keys.Place, Option<str>)> = []
     for i in 0..a.agents.len() {
         let .Some(t) = goal.each[i] else { continue }
-        if !goal.switches || (loads[i] && !meets[i]) || !plan.concerns(a.facts, a.agents[i], i, folders) { continue }
+        if !goal.switches || (loads[i] && !meets[i]) || unknown(a, i, folders) is .Some(_) || !plan.concerns(a.facts, a.agents[i], i, folders) { continue }
         let path = a.agents[i].switch_file.clone()
         let at = current(mut files, path)?
         let text = files[at].old.clone() ?? ""
@@ -377,7 +383,10 @@ fn wanted(a: Look, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Vec<
             let t = plan.target(wishes[x], a.agents[i].key)
             let alone = (wishes[x].only.any { w => w.0 == a.agents[i].key }) && t != wishes[x].all
             let loads = aims[x].files.map { file => std.path.parent(file) ?? "" }.filter { folder => state_of(a, i, folder) is .Some(_) }
-            if loads.is_empty() && (wishes[x].only.any { own => own.0 == a.agents[i].key }) {
+            if t is .Some(_) && unknown(a, i, aims[x].files.map { file => std.path.parent(file) ?? "" }) is .Some(why) {
+                out.never.push(Unable { agent: a.agents[i].key.clone(), what: why })
+                t = .None
+            } else if loads.is_empty() && (wishes[x].only.any { own => own.0 == a.agents[i].key }) {
                 out.idle.push(Unable { agent: a.agents[i].key.clone(), what: "${wishes[x].name} for ${a.agents[i].name}" })
                 t = .None
             }
