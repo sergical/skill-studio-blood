@@ -52,12 +52,13 @@ fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
     for u in fresh.unknown { out.push("Unknown for ${u.agent}: ${u.why}.\n") }
     // A log that ends before it says whose it is can be read, and still tells nothing.
     for path in fresh.unread { if !(lost.any { u => u.path == path || u.by == path }) { lost.push(facts.Unread { path: path.clone(), by: "", why: "It does not say which session it is of", privacy: false, of: .History, agents: [] }) } }
-    lost.append_move(hiding(a.facts.unread))
+    // The record of another Mac that cannot be read belongs to no agent, and its uses are missing above.
+    lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })
     if !lost.is_empty() { out.push("This is not the whole answer: a skill may have been used more often.\n") }
     for u in lost { out.push("${closed(u, home)}\n") }
     if undecoded > 0 { out.push("Could not decode ${undecoded} lines that may record a use\n") }
     let whole = lost.is_empty() && undecoded == 0 && !fresh.seen.is_empty()
-    out.push(if whole { "Seen by an agent from here, with no use in the history kept on this Mac\n" } else if fresh.seen.is_empty() { "Seen by an agent from here. No agent left a history on this Mac, so whether they were used is not known\n" } else { "Seen by an agent from here with no use found, but not everything could be read\n" })
+    out.push(if whole { "Seen by an agent from here, with no use in the history kept on this Mac\n" } else if fresh.seen.is_empty() && (lost.any { u => u.of is .History }) { "Seen by an agent from here. No history could be counted, so whether they were used is not known\n" } else if fresh.seen.is_empty() { "Seen by an agent from here. No agent left a history on this Mac, so whether they were used is not known\n" } else { "Seen by an agent from here with no use found, but not everything could be read\n" })
     let (said, unused): (Vec<str>, Vec<str>) = ([], [])
     for r in a.view.rows {
         if r.entry is .None || (r.entry is .Some(e) && a.facts.entries[e].skill is .None) || r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || said.contains(r.name) { continue }

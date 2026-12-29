@@ -255,7 +255,7 @@ pub fn Left.none(l: Left) -> bool { l.changed_since.is_empty() && l.stuck.is_emp
 
 /// The agents, by their number, that change `c` may make stand otherwise to a skill: what cannot be read stops it only when it hides something from one of them. An agent's
 /// settings are read by that agent alone, the file beside a `SKILL.md` by Codex, and the wants file by none. All may read a `SKILL.md`, and lean on what is moved.
-pub fn touched(c: Change) -> Vec<u64> {
+fn touched(c: Change) -> Vec<u64> {
     let (who, out): (Vec<agents.Agent>, Vec<u64>) = (agents.all(), [])
     for i in 0..who.len() {
         let hit = c.edits.any { e => match e {
@@ -266,6 +266,19 @@ pub fn touched(c: Change) -> Vec<u64> {
             }
         } }
         if hit { out.push(i) }
+    }
+    out
+}
+
+/// Whether `u`, which could not be read, may decide what comes of change `c`.
+pub fn bars(c: Change, u: facts.Unread) -> bool { u.bars(touched(c), c.hopes.map { h => h.folder.clone() }) }
+
+/// The files change `c` writes keys in that are there and cannot be read: none of them is taken for one without those keys.
+pub fn shut(c: Change) -> Vec<facts.Unread> needs { disk.Read } {
+    let (out, first): (Vec<facts.Unread>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
+    for e in c.edits {
+        let .Keys { at, .. } = e else { continue }
+        disk.Read.read_start(at.asked, 1, mut first) catch { std.sys.IoError { kind, .. } => if scan.unread(at.asked, kind, .Settings, []) is .Some(u) { out.push(u) } }
     }
     out
 }
@@ -302,7 +315,7 @@ fn look(c: Change) -> Seen needs { disk.Read, disk.Database } { provide { disk.R
 fn look_once(c: Change) -> Seen needs { disk.Read, disk.Database } {
     let seen = std.sync.Shared.new_mutex(Seen { rows: [], reads: [], missed: [] })
     let views: Vec<str> = [c.home.clone(), c.from.clone(), disk.Read.resolve(".") ?? c.from.clone()]
-    let (rows, whom): (Vec<Stand>, Vec<u64>) = ([], touched(c))
+    let rows: Vec<Stand> = []
     let home = disk.Read.resolve(c.home) ?? c.home.clone()
     // The real place of each folder that holds skills, followed once: every agent has a row for each skill in it.
     let above: Map<str, str> = Map.new()
@@ -314,7 +327,7 @@ fn look_once(c: Change) -> Seen needs { disk.Read, disk.Database } {
         for e in f.entries { seen.with_mutex { s => s.reads.push((e.path.clone(), disk.Read.resolve(e.path) ?? "", "@${which(e.path)}")) } }
         for u in f.unread {
             let line = "${u.path} cannot be read: ${u.why}"
-            if u.bars(whom) { seen.with_mutex { s => if !s.missed.contains(line) { s.missed.push(line.clone()) } } }
+            if bars(c, u) { seen.with_mutex { s => if !s.missed.contains(line) { s.missed.push(line.clone()) } } }
         }
         for r in view.work_out(f, agents.all()).rows {
             let .Some(rule) = r.rule else { continue }
@@ -753,6 +766,8 @@ fn end(root: str, id: str, c: Change, t: Turn) -> Option<Left> needs { disk.Read
     let .Some(p) = past(dir, c)? else { return .None }
     let s = p.last?
     if s.turn != t { return .None }
+    let closed = shut(c)
+    if !closed.is_empty() { return .Some(Left { changed_since: [], stuck: [], unread: [], against: closed.map { u => "${u.path} cannot be read: ${u.why}" } }) }
     let (on, reals) = (p.ending.is_empty(), reals_of(c, s.flips))
     let left = Left { changed_since: strangers(c, true), stuck: [], unread: [], against: [] }
     // A run that was stopped while it took the turn back: the turn is put as that run found it, and judged from a look of now. No look outlives its run.

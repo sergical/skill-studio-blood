@@ -51,7 +51,7 @@ fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<
     // the name typed is only a folder's.
     let guessed = aim.name != typed
     let here = "${a.facts.root}/"
-    if barred(a.facts.unread.filter({ u => u.bars(by) || (u.of is .Skills && (guessed || (r.folder != r.home && (u.path.starts_with(here) || u.by.starts_with(here))))) }), r.home) is .Some(no) { return no }
+    if barred(a.facts.unread.filter({ u => u.bars(by, folders) || (u.of is .Skills && (guessed || (r.folder != r.home && (u.path.starts_with(here) || u.by.starts_with(here))))) }), r.home) is .Some(no) { return no }
     if !(folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }) {
         let why = ""
         for j in by { if why.is_empty() && row_of(a, j, folders[0]) is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, r.home)}" } }

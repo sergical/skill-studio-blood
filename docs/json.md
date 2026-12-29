@@ -81,7 +81,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`unread`** holds what could not be read and may hide a skill or a state. **The answer is complete exactly when it is empty.** A reader does not
   count a skill that lies there as gone. `path` is the real place: a folder that holds skills, a skill's folder, or a file in one such as its SKILL.md. So an entry is about a
   skill when one of the two paths is the other or lies below it. `agents` are those that may see
-  more, or stand otherwise, than the answer says: for any other agent it is complete. `privacy` is true when macOS keeps the program out: only that can be allowed in System Settings >
+  more, or stand otherwise, than the answer says, for example because a copy in its own closed folder wins: for any other agent it is complete. `privacy` is true when macOS keeps the program out: only that can be allowed in System Settings >
   Privacy & Security, and `next` says so. File permissions never are.
 - **A dead link**, whose target is gone, is no skill and not in `unread`. A link whose target cannot be read is in `unread`, and never called dead.
 
