@@ -234,8 +234,8 @@ After round 6 the Blood version can replace the Rust command for looking and swi
 own versions, sharing, crash reports, and adding, updating and fixing by mouse are missing.
 
 **On shipping.** Releases have to come from [sergical/skill-studio](https://github.com/sergical/skill-studio), because 0.5.6
-reads its update list (`latest.json`) there and the signing secrets are there. That repo is public, and step 33 is the first
-to put this code there, so the agent on that step asks you before it pushes. Step 34 also needs one last small release of
+reads its update list (`latest.json`) there and the signing secrets are there. This code
+has its own public repo until then, so the agent that first puts it there asks you before it pushes. Step 34 also needs one last small release of
 the Rust app, which checks for macOS 15 and then reads a new list. Every later release carries that old list unchanged.
 The homepage, docs, README and setup prompt describe parking and the MCP server. They must change with the first release, and no step here does it.
 
