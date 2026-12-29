@@ -24,6 +24,11 @@ The version is `VERSION` in [app.blood](../core/app/app.blood) and nowhere else.
 - **Each release carries the old app's files on** (`latest.json` and two disk images), until step 34 makes a new app. The old app
   and the website look for them in the newest release.
 
+## When a release fails halfway
+
+Re-run only the job that failed. Once the release is public, running all jobs again stops at once, because it would replace files
+people already have. Do not resume an older release after a newer one: it would become the newest again.
+
 ## Before the first release
 
 1. **Version 0.6.0** in `VERSION`. It must be above 0.5.6, which is on npm now: npm does not make a lower one the newest.

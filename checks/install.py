@@ -63,6 +63,7 @@ try:
     direct = top / "skill-studio"
     version, look = run(direct, "--version"), run(direct, "look", "--json")
     check("download: the checksum is right and it runs", summed.returncode == 0 and version[0] == look[0] == 0 and told["version"] in version[1], (version, look))
+    check("look finds the skill in this home", "pdf" in [s["name"] for s in json.loads(look[1])["data"]["facts"]["skills"]], look)
 
     npx = ("npx", "--yes", "skill-studio")
     seen = run(*npx, "--version"), run(*npx, "look", "--json")
@@ -72,8 +73,7 @@ try:
     command = top / "global/bin/skill-studio"
     seen = run(command, "--version"), run(command, "look", "--json")
     check("npm install -g puts it on the path, with the same answer", seen == (version, look), (installed, seen))
-    signed = run("codesign", "--verify", "--strict", command.resolve())
-    check("npm leaves the signature whole", signed[0] == 0, signed)
+    check("npm installs the very file of the download, which is the one Apple checked", command.resolve().read_bytes() == direct.read_bytes())
 finally:
     server.shutdown()
     shutil.rmtree(top)

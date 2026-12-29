@@ -10,9 +10,9 @@ on:
 permissions:
   contents: read
 
-# One run for each tag, and never stopped halfway.
+# One release at a time, whatever its tag, and never stopped halfway.
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release
   cancel-in-progress: false
 
 env:
@@ -25,6 +25,20 @@ jobs:
     permissions:
       contents: write
     steps:
+      # This job replaces files of the release, so it runs only while nobody can have them. A question that fails stops it too.
+      - name: This version is not public yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          draft=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')
+          if [ "$draft" = false ]; then
+            echo "::error::The release $TAG is public already. Re-run only the job that failed, or make a new version."; exit 1
+          fi
+          versions=$(npm view skill-studio versions --json)
+          if [ "$(jq --arg v "${TAG#v}" 'index($v) != null' <<< "$versions")" != false ]; then
+            echo "::error::npm has skill-studio ${TAG#v} already. Make a new version."; exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -171,6 +185,12 @@ jobs:
           name: ship
           path: files
       - run: npm install -g "npm@^11.5.1" # the first that can publish without a token
-      - run: |
+      # npm may have taken the package in a run that never heard so. If this question fails, npm still refuses a second publish.
+      - name: Publish to npm
+        run: |
+          ours="sha512-$(openssl dgst -sha512 -binary files/skill-studio-*.tgz | openssl base64 -A)"
+          theirs=$(npm view "skill-studio@${TAG#v}" dist.integrity) || theirs=
+          if [ "$theirs" = "$ours" ]; then echo "npm has this very package already."; exit; fi
+          if [ -n "$theirs" ]; then echo "::error::npm has another package as skill-studio ${TAG#v}. Make a new version."; exit 1; fi
           tag=latest; case $TAG in *-*) tag=next ;; esac
           npm publish ./files/skill-studio-*.tgz --access public --provenance --tag "$tag"
