@@ -824,7 +824,7 @@ fn place(mut hits: Vec<Hit>) needs { disk.Read } {
     let repos: Map<str, str> = Map.new()
     for i in 0..hits.len() {
         let folder = hits[i].folder.clone()
-        if !repos.contains_str(folder) { repos.insert(folder.clone(), repo_of(folder)) }
+        if !repos.contains_str(folder) { repos.insert(folder.clone(), disk.repo_of(folder)) }
         hits[i].repo = repos.lookup_str(folder) ?? ""
     }
 }
@@ -1147,23 +1147,6 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
         if since > 0 && !closed { out.known.push(Known { agent: who[i].name.clone(), since, until: now.ns }) }
     }
     out
-}
-
-/// The main folder of the repo that `folder` is in, or empty when it is in none. A worktree has a file `.git` that names its own folder in the main one's: `<main>/.git/worktrees/<name>`.
-pub fn repo_of(folder: str) -> str needs { disk.Read } {
-    let at = folder.clone()
-    while at.len() > 1 {
-        let git = std.path.join(at, ".git")
-        let kind = try { disk.Read.stat(git)?.kind } catch { std.sys.IoError { .. } => { at = std.path.parent(at) ?? ""; continue } }
-        if kind is .Dir { return at }
-        let data = std.bytes.Bytes.new()
-        disk.Read.read_into(git, mut data) catch { std.sys.IoError { .. } => return at }
-        let named = std.path.normalize(std.path.join(at, (std.text.strip_prefix(data.to_str() ?? "", "gitdir:") ?? "").trim()))
-        let all = std.path.parent(named) ?? ""
-        let main = std.path.parent(all) ?? ""
-        return if (std.path.file_name(all) ?? "") == "worktrees" { std.text.strip_suffix(main, "/.git") ?? main.clone() } else { at }
-    }
-    ""
 }
 
 /// Every machine's index in `dir`. `lost` gets those that could not be read.
