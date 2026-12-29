@@ -60,11 +60,13 @@ def new_home(names=("pdf", "notes")):
 
 
 def files(home, tight=False):
-    """The skills and settings of a home, without what the program keeps for itself. `tight` leaves the blanks of JSON out: an entry that comes after another one is written on a line of its own, and stays there."""
+    """The skills and settings of a home, without what the program keeps for itself. `tight` reads JSON for what it says, in its order: an entry that comes after another one is written on a line of its own and stays there,
+    and an object that a change made stays, empty, when somebody wrote the file before the undo."""
+    def said(v): return {k: said(x) for k, x in v.items() if said(x) != {}} if isinstance(v, dict) else v
     found = {}
     for path in sorted(home.rglob("*")):
         name = str(path.relative_to(home))
-        if path.is_file() and "skill-studio-blood" not in name and not name.startswith("slow"): found[name] = hashlib.sha256(b"".join(path.read_bytes().split()) if tight and name.endswith(".json") else path.read_bytes()).hexdigest()
+        if path.is_file() and "skill-studio-blood" not in name and not name.startswith("slow"): found[name] = hashlib.sha256(json.dumps(said(json.loads(path.read_text()))).encode() if tight and name.endswith(".json") else path.read_bytes()).hexdigest()
     return found
 
 
@@ -205,7 +207,7 @@ def past(home, *args):
 
 def any_one_change():
     # Three changes, each about another skill and many of them in the same settings file, and a person's or an agent's own edit in between. The one in the middle is taken back, and the home must hold what
-    # one holds where that command never ran, byte for byte. When these fail: `change.planned` and `change.taken_back`, then `change.later`.
+    # one holds where that command never ran: every byte, but for the blanks and empty objects of JSON. When these fail: `change.planned` and `change.taken_back`, then `change.later`.
     seed = random.randrange(10**6); pick = random.Random(seed); lost = []
     choices = ["off", "ask", "off --agent claude", "off --agent codex", "off --agent pi", "off --agent grok", "off --agent opencode"]
     def one(sets, by_hand):

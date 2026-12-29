@@ -967,9 +967,9 @@ pub fn let_go(root: str, name: str) needs { disk.Read, disk.Change } fails { std
     disk.Change.swap(std.path.join(root, name), to) catch { std.sys.IoError { kind, path } => if id_of(to) is .None { fail std.sys.io(kind, path) } }
 }
 
-/// The turn of the change in the folder `name` that is kept and all as it made it, and whose folder has not got its name: the command was stopped right there, and `recover` only ends it.
+/// The turn of the change in the folder `name` that is kept and all as it made it, of the skills it was made for, and whose folder has not got its name: the command was stopped right there, and `recover` only ends it.
 pub fn all_but_named(root: str, name: str, c: Change) -> Option<Turn> needs { disk.Read } {
     let t = turning(name)?
-    let whole = came(root, id_in(name), t).made is .All && (standing(root, name, c)?).all { s => s.1 == .Some(t.side()) }
+    let whole = came(root, id_in(name), t).made is .All && strangers(c, true).is_empty() && (standing(root, name, c)?).all { s => s.1 == .Some(t.side()) }
     if whole { .Some(t) } else { .None }
 }
