@@ -465,7 +465,7 @@ fn leans_since(c: Change, reals: Vec<str>, s: Seen, seen: Vec<str>) -> Vec<str> 
     let out = leans(c, reals, s)
     for (path, real, file) in s.reads {
         let words = "${path}, which leads to what would be moved"
-        if only_moves(c) && !real.is_empty() && (reals.any { r => within(r, real) && !within(r, path) }) && !seen.contains(short("${path}\t${file}")) && !out.contains(words) { out.push(words) }
+        if only_moves(c) && !real.is_empty() && !owns(c, reals, path, real) && (reals.any { r => within(r, real) && !within(r, path) }) && !seen.contains(short("${path}\t${file}")) && !out.contains(words) { out.push(words) }
     }
     out
 }
