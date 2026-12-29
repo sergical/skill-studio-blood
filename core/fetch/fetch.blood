@@ -135,9 +135,9 @@ pub fn Repo.look(r: Repo, follows: Vec<Follow>, hashes: Vec<str>) -> (Vec<Result
     if !all.contains(head) && lost.any({ w => w.starts_with("+") && is_hex(asked(w)) }) { lost.append_move(r.get([head.clone()])?) }
     let out: Vec<Result<Newest, Unknown>> = []
     for i in 0..pins.len() {
-        let want = if lost.contains(wants[i]) && wants[i].starts_with("+") && is_hex(pins[i]) { head.clone() } else { wants[i].clone() }
-        if lost.contains(want) { out.push(.Err(Unknown { why: if want == head { "It is empty." } else { "It has no commit, branch or tag ${pins[i]}." } })); continue }
-        let at = if want.starts_with("+") { want.split(":")[1].clone() } else { want }
+        if lost.contains(wants[i]) && wants[i].starts_with("+") && is_hex(pins[i]) { wants[i] = head.clone() }
+        if lost.contains(wants[i]) { out.push(.Err(Unknown { why: if wants[i] == head { "It is empty." } else { "It has no commit, branch or tag ${pins[i]}." } })); continue }
+        let at = if wants[i].starts_with("+") { wants[i].split(":")[1].clone() } else { wants[i].clone() }
         out.push(.Ok(Newest { commit: r.told(["rev-parse", "--verify", "${at}^{commit}"])?.trim().clone(), tag: tags[i].clone() }))
     }
     (out, lost.filter { w => hashes.contains(w) })
