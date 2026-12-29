@@ -31,6 +31,45 @@ pub layer Read.Live: Read needs { std.sys.Fs } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))? }
 }
 
+/// What one look at the disk found: where paths lead, and what is in folders.
+pub struct Found { ways: Map<str, str>, lists: Map<str, Vec<std.sys.DirEntry>> }
+pub fn found() -> std.sync.Shared<std.sync.Mutex<Found>> { std.sync.Shared.new_mutex(Found { ways: Map.new(), lists: Map.new() }) }
+
+/// The disk for one look at it, which lists each folder and follows the way to it once: two hundred skills lie in one folder, and several agents read that one.
+/// Use it for one look only, since it does not see what changes meanwhile.
+pub layer Read.Look(move seen: std.sync.Shared<std.sync.Mutex<Found>>): Read needs { Read } {
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } {
+        let before: Option<Vec<std.sys.DirEntry>> = seen.with_mutex { k => if k.lists.lookup_str(dir) is .Some(l) { .Some(l.clone()) } else { .None } }
+        if before is .Some(l) { return l }
+        let l = Read.list(dir)?
+        seen.with_mutex { k => k.lists.insert(dir.clone(), l.clone()) }
+        l
+    }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { Read.stat(path)? }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { Read.read_into(path, mut into)? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { Read.read_link(path)? }
+    fn resolve(path: str) -> str fails { std.sys.IoError } { follow(seen, path, 0)? }
+    fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { Read.map(path)? }
+}
+
+fn follow(seen: view std.sync.Shared<std.sync.Mutex<Found>>, path: str, hops: u64) -> str needs { Read } fails { std.sys.IoError } {
+    let above = std.path.parent(path) ?? ""
+    // The system itself follows what is spelled in an odd way, and says when links go round.
+    if !path.starts_with("/") || path.contains("//") || path.contains("/.") && (path.split("/").any { p => p == "." || p == ".." }) || above.len() <= 1 || hops >= 16 { return Read.resolve(path)? }
+    let before: Option<str> = seen.with_mutex { k => if k.ways.lookup_str(path) is .Some(r) { .Some(r.clone()) } else { .None } }
+    if before is .Some(real) { return real }
+    let up = follow(seen, above, hops) catch { std.sys.IoError { kind, .. } => fail std.sys.io(kind, path) }
+    let at = std.path.join(up, std.path.file_name(path) ?? "")
+    let kind = (Read.stat(at) catch { std.sys.IoError { kind, .. } => fail std.sys.io(kind, path) }).kind
+    let real = if kind is .Symlink {
+        let to = Read.read_link(at) catch { std.sys.IoError { kind, .. } => fail std.sys.io(kind, path) }
+        while to.starts_with("../") && up.len() > 1 { to = to[3..to.len()].clone(); up = std.path.parent(up) ?? "/" }
+        follow(seen, if to.starts_with("/") { to } else { std.path.join(up, to) }, hops + 1) catch { std.sys.IoError { kind, .. } => fail std.sys.io(kind, path) }
+    } else { at }
+    seen.with_mutex { k => k.ways.insert(path.clone(), real.clone()) }
+    real
+}
+
 /// Asks a SQLite database a question. It is opened read-only, so nothing here can change an agent's history.
 pub shareable service Database {
     /// What the system's `sqlite3` prints for `sql`, as JSON.
@@ -66,6 +105,9 @@ pub service Change {
     /// The file gets the permission bits of `like` when that is a file, so a private file stays private,
     /// and a file its owner may not write is refused. Where no such file is, it gets the bits `mode`.
     fn keep(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError };
+    /// As `keep`, for a file nothing counts on yet: the disk is told to write it before whatever is flushed next, and it is there for good once the next `keep` in the
+    /// same folder is. One wait for the disk then does for many files.
+    fn stage(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError };
     /// Makes the folder at `path` for its owner alone, when it is not there yet.
     fn private_folder(path: str) fails { std.sys.IoError };
     /// Takes away the folder `path` and each folder above it up to `stage`, each only when it is empty, and then the file `note`. All are this program's own, by their names.
@@ -91,6 +133,23 @@ fn make_folders(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     flush_folder(folder_of(dir))?
 }
 
+/// Writes the new file of `keep`, or with `later` that of `stage`.
+fn write_new(path: str, bytes: [u8], like: str, mode: u32, later: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fresh = !there(folder_of(path))
+    make_folders(folder_of(path))?
+    // A copy of `like` carries its exact permission bits, which a new file under the umask may not get.
+    let copied = !like.is_empty() && there(like)
+    if copied { let _ = std.sys.Fs.copy_file_with(like, path, std.sys.CopyOptions { overwrite: .FailIfExists })? }
+    // A file its owner may not write is not written by this program either. The error names that file.
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), if copied { .Truncate } else { .CreateNew }, mode) catch {
+        std.sys.IoError { kind, .. } => fail std.sys.io(kind, if copied { like } else { path })
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+    std.sys.Fs.sync(fd, if later { .Ordered } else { .Stable })?
+    if !later || fresh { flush_folder(folder_of(path))? }
+}
+
 pub layer Change.Live: Change needs { std.sys.Fs } {
     fn swap(a: str, b: str) fails { std.sys.IoError } {
         if there(a) && there(b) {
@@ -101,30 +160,18 @@ pub layer Change.Live: Change needs { std.sys.Fs } {
             std.sys.Fs.rename(b, a)?
         }
         flush_folder(folder_of(a))?
-        flush_folder(folder_of(b))?
+        if folder_of(a) != folder_of(b) { flush_folder(folder_of(b))? }
     }
-    fn keep(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } {
-        make_folders(folder_of(path))?
-        // A copy of `like` carries its exact permission bits, which a new file under the umask may not get.
-        let copied = !like.is_empty() && there(like)
-        if copied { let _ = std.sys.Fs.copy_file_with(like, path, std.sys.CopyOptions { overwrite: .FailIfExists })? }
-        // A file its owner may not write is not written by this program either. The error names that file.
-        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), if copied { .Truncate } else { .CreateNew }, mode) catch {
-            std.sys.IoError { kind, .. } => fail std.sys.io(kind, if copied { like } else { path })
-        }
-        defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, bytes)?
-        std.sys.Fs.sync(fd, .Stable)?
-        flush_folder(folder_of(path))?
-    }
+    fn keep(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } { write_new(path, bytes, like, mode, false)? }
+    fn stage(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } { write_new(path, bytes, like, mode, true)? }
     fn unmake(path: str, stage: str, note: str) fails { std.sys.IoError } {
-        let at = path.clone()
+        let (at, gone) = (path.clone(), there(note))
         while at.len() >= stage.len() {
-            if (try { std.sys.Fs.stat(at)?.kind is .Dir } catch { std.sys.IoError { .. } => false }) { std.sys.Fs.remove(at)? }
+            if (try { std.sys.Fs.stat(at)?.kind is .Dir } catch { std.sys.IoError { .. } => false }) { std.sys.Fs.remove(at)?; gone = true }
             at = folder_of(at)
         }
         if there(note) { std.sys.Fs.remove(note)? }
-        flush_folder(folder_of(note))?
+        if gone { flush_folder(folder_of(note))? }
     }
     fn private_folder(path: str) fails { std.sys.IoError } {
         if there(path) { return }
