@@ -317,21 +317,41 @@ Live means this Mac shows it. Of the 89 skills set to `ask` here, none is in the
 
 ### Off goes by name
 
-**The rule.** The names an agent gets are the skill's header name plus the folder name of each copy that this agent
-could load. `off` for all agents writes the setting of every by-name agent that is on this Mac, also one that does not
-have the skill today. `auto` and `undo` act on the same set, and `auto` also takes out what older rows left.
+**The rule.** An agent gets exactly the names by which its own settings know the copies it could load, and no other
+name. The code has them in one table, `Facts.names`: writing, reading and undo all use it.
 
-So a skill stays off when it is installed again, updated, or comes from a repo. The rule is in one place in the code:
-`known` and `concerns` in `core/plan/plan.blood`.
+| Agent | The name its settings go by |
+|---|---|
+| Claude Code, OpenCode, pi | The name of the copy's folder |
+| Codex | The name in the header |
+| Grok Build | The name in the header. When it has several copies with that name, only the first one it reads has it, and each other one goes by its folder's name. Links to one folder are one copy |
+
+`off` for all agents writes the setting of every by-name agent that is on this Mac. One that does not have the skill
+today gets the name it would use for the copies that are there. So a skill stays off when it is installed again under
+the same name, is updated, or comes from a repo. Under another folder name it is on again for the agents that go by the
+folder; `apply` then says that the choice is not met, and writes the new name. The code is `known` in
+`core/plan/plan.blood`.
 
 - The by-name agents are Claude Code, Codex, OpenCode, pi and Grok Build. Cursor has no such setting: it gets two lines
   in the header of the skill itself, so a reinstall takes them away and `apply` puts them back.
 - An agent is on this Mac when its settings folder exists. One without it still gets its setting when it would load a
   copy that is there.
-- One name is left out: a folder name that the agent's setting does not need, when the agent knows another skill by it.
-  Else turning off `pdf` in a folder called `paper` would also turn off a skill that is really called `paper`.
-- Undo puts an entry back where it stood, because Codex goes by the last row and OpenCode by the last rule. When that
-  place is gone, undo changes nothing and says what to put back by hand.
+- Two skills that one agent knows by the same name cannot be told apart in its settings. Then `set` changes nothing and
+  names both. When the agent has only the other one of the two, `ask` and `auto` leave its setting alone, and `off`
+  is refused.
+- `show`, `set` and the wants file find a skill by the same function, `named`, so a name means one skill everywhere.
+- `auto` is a choice like the others: it is kept in the wants file, so `apply` keeps it after a reinstall, whatever the
+  author's header says. `undo` takes that line back.
+
+**Undo of a setting** goes by what happened to the file since:
+
+| The settings file | What undo does |
+|---|---|
+| Is as the change left it | Exchanges it with the kept file, so every old byte is back |
+| Changed, but the list the entry is in did not | Puts back the whole list as it was, in the old order. Order counts: Codex goes by the last row, OpenCode by the last rule |
+| Changed, and that list too | Takes back only this change's entries, and reads the new text as every look does. It is written only when this skill is as it was before the change and no other skill differs from now. Else nothing changes, and undo says what to put back by hand |
+
+When the kept file cannot be used, undo says why and changes nothing.
 
 ### Two edits
 
@@ -359,9 +379,8 @@ pub enum Edit {
 | `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
 | `away ~/.cursor/skills/pdf` | Swap that path with nothing |
 
-A key edit changes one line and leaves every other byte alone. It is undone by setting the key back, so an undo
-also works after the file was replaced by a newer version, and it never drops what an agent wrote into its own
-settings since. A header the program cannot edit safely is refused, with the line to add by hand.
+A key edit changes one line and leaves every other byte alone. An undo
+also works after an agent wrote into its own settings since, and never drops that: see the table above. A header the program cannot edit safely is refused, with the line to add by hand.
 
 `disk.Write` offers two functions: `swap`, and `keep`, which writes a new file and refuses a name that is taken. A
 key edit uses both. It keeps the new text in the change's folder, with the permission bits of the old file. Then it
