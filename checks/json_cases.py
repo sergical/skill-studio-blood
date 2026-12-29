@@ -3,7 +3,7 @@
 Usage: json_cases.py PROGRAM [HOME]. It works in temporary homes. HOME is a copy of a real home, never the real one: every command runs there too, and `set` is undone.
 Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, contextlib, fcntl, hashlib, json, os, subprocess, sys, tempfile, time
+import concurrent.futures, contextlib, fcntl, hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -143,6 +143,38 @@ def what_cannot_be_read():
         said = ask(home, "show", "notes")["said"]
         case("a closed SKILL.md is named, the other skill stays, and no set goes past it", "notes is there, but it cannot be read" in said and "~/.agents/skills/notes/SKILL.md" in said and stands(home, "pdf") == was and refused(home, file, "set", "pdf", "off"), said)
     case("once it is open again, set works", ask(home, "set", "pdf", "off")["end"] == "Done")
+
+    # The choices file is closed after a change that wrote it: taking back only the rest would leave a choice that the next `apply` makes true again.
+    # When these fail: `change.shut`, or `again` and `change.end`, which ask it.
+    home = new_home(); wants = home / ".agents/wants.toml"; root = home / ".agents/skill-studio-blood/changes"; wants.write_text('[skills]\nnotes = "auto"\n')
+    made = ask(home, "set", "pdf", "off", "--agent", "pi")["undo"]; was = files(home)
+    with closed(wants): no = refused(home, wants, "undo")
+    case("undo is refused while the choices file it has to change is closed", no and files(home) == was)
+    ask(home, "undo"); back = files(home)
+    with closed(wants): no = refused(home, wants, "redo")
+    case("and so is redo", no and files(home) == back)
+    # As a run leaves it that was killed after its last edit.
+    made = ask(home, "set", "pdf", "off", "--agent", "pi")["undo"]; was = files(home); (root / made).rename(root / f"{made}.making")
+    last = max((root / f"{made}.making").glob("turn.*.kept"), key=lambda f: int(f.name.split(".")[1])); last.rename(last.with_suffix(""))
+    with closed(wants): said = ask(home, "set", "notes", "off", "--agent", "codex")["said"]
+    case("an unfinished change is not settled past a closed file of its own, and stays open", "~/.agents/wants.toml cannot be read".replace("~", str(home)) in said and (root / f"{made}.making").exists() and files(home) == was, said)
+    ask(home, "undo")
+    case("once the file is open the next command settles it", not (root / f"{made}.making").exists() and files(home) == back, sorted(p.name for p in root.iterdir()))
+
+    # The file beside one skill is closed. When this fails: `Unread.bars`, or the folders its caller gives.
+    home = new_home(); side = home / ".agents/skills/notes/agents/openai.yaml"; side.parent.mkdir(); side.write_text("policy:\n  allow_implicit_invocation: true\n")
+    with closed(side):
+        ends = [ask(home, *args)["end"] for args in (["set", "pdf", "off"], ["undo"], ["redo"], ["set", "pdf", "ask"], ["undo"], ["apply"])]
+        case("a closed agents/openai.yaml stops what is about its own skill, and nothing about another", ends == ["Done"] * 6 and refused(home, side, "set", "notes", "off"), ends)
+
+    # Claude Code's own list names a skill of a plugin, which lies in no folder of skills. When these fail: `show`, or `missing` in the package `app`.
+    home = new_home(); logs = home / ".claude/projects" / re.sub("[^A-Za-z0-9]", "-", str(home)); logs.mkdir(parents=True); (home / ".codex/skills").mkdir()
+    LISTED = {"type": "attachment", "timestamp": "2026-12-01T10:00:00.000Z", "cwd": str(home), "version": "2.1.354", "attachment": {"type": "skill_listing", "isInitial": True, "names": ["sample:alpha"], "content": "- sample:alpha: About alpha."}}
+    (logs / "s1.jsonl").write_text(json.dumps(LISTED, separators=(",", ":")) + "\n")
+    with closed(home / ".codex/skills"): shown = ask(home, "show", "sample:alpha")
+    case("a plugin's skill is shown from the list while another folder is closed", shown["end"] == "Done" and "Claude Code: known from its list alone" in shown["said"] and "~/.codex/skills" in shown["said"], shown)
+    with closed(home / ".claude/projects"): said = ask(home, "show", "sample:alpha")["said"]
+    case("with that history closed show names it, and does not say that there is no such skill", "There is no" not in said and "Could not read ~/.claude/projects" in said, said)
 
     # Claude Code keeps skills of its own in `synced`, and one SKILL.md is longer than 2 MB. When these fail: `facts.vendors`, or `scan.read_skill`.
     # Where ~/.claude/skills is a link to the shared folder, the other agents load what is in `synced`, as Codex's own list shows.
