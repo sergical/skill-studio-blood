@@ -362,6 +362,13 @@ def one_agent_and_many_skills():
         more.write_text(json.dumps({"permission": {"skill": {"pdf": rule}}})); row = ask(home, "show", "pdf", more=env)["data"]["skills"][0]
         for whom, stand in (["--agent", "opencode"], next(e for e in row["each"] if e["agent"] == "opencode")), ([], row["all"]): seen.append((stand["can"], [to for to in ("auto", "ask", "off") if ask(home, "set", "pdf", to, *whom, "--preview", more=env)["end"] == "Done"], "more.json" in (stand["why"] or "")))
     case("a rule in a file OpenCode reads later leaves only what it says, and set does all that is offered", seen == [(["auto", "ask"], ["auto", "ask"], True)] * 2 + [(["off"], ["off"], True)] * 2, seen)
+    # A repo's own settings decide for a session in it: checks/agents/repos.py asks the agents. When this fails: `scan.settings_files`, `plan.stays_by`, or for redo `unwelcome` in the package `app`.
+    home = new_home(); repo = home / "r"; (repo / "a").mkdir(parents=True); (repo / ".git").mkdir(); (repo / "opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}')
+    def there(*args): return json.loads(program(repo / "a", home, *args).stdout)
+    row = there("show", "pdf")["data"]["skills"][0]; was = files(home); no = [there("set", "pdf", "off", *more) for more in ([], ["--preview"], ["--agent", "opencode"])]; kept = files(home) == was
+    ask(home, "set", "pdf", "off"); ask(home, "undo"); again = [there("redo", "--preview"), there("redo")]; offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]
+    done = ask(home, "redo")["end"]; no += again + [there("apply")]
+    case("where a repo's own settings keep a skill on, off is not offered below its top, and set, redo and apply name the file; in the home folder all is as asked", kept and "off" not in row["all"]["can"] and all(a["end"] == "Failed" and "~/r/opencode.json" in a["said"] for a in no) and (offered, done) == ([], "Done"), [row["all"], no, offered, done])
     home = new_home(); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n'); skill_at(home, ".agents/skills/sample-one", "sample-one")
     # The agent's own choice counts first: it is off for pi by that choice, whatever the pattern says. When this fails: `goal_of`.
     ask(home, "set", "sample-one", "off", "--agent", "pi"); can = ask(home, "show", "sample-one")["data"]["skills"][0]["all"]["can"]; done = ask(home, "set", "sample-one", "ask"); now = stands(home, "sample-one")[0][1]
