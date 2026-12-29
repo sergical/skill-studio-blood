@@ -493,14 +493,26 @@ fn past(dir: str, c: Change) -> Option<Past> needs { disk.Read } fails { std.sys
     .Some(out)
 }
 
-/// The newest kept exchange of edit `i`, and whether the turn that made it put the edit in effect.
-fn newest(p: Past, i: u64) -> Option<(Flip, bool)> {
-    let k = p.kept.len()
-    while k > 0 {
-        k -= 1
-        if (p.kept[k].flips.find { f => f.edit == i }) is .Some(f) { return .Some((f.clone(), !(p.kept[k].turn is .Undo))) }
+/// Whether exchange `f`, the newest one with its spare, was made and not taken back: then the spare no longer holds what was made for the spot, whatever became of the spot.
+fn went(dir: str, f: Flip) -> bool needs { disk.Read } { mark(std.path.join(dir, f.spare)) != f.new }
+
+/// The newest exchange of edit `i` that was made, and whether its turn put the edit in effect. A turn that was stopped may have left one it never made.
+fn newest(dir: str, p: Past, i: u64) -> Option<(Flip, bool)> needs { disk.Read } {
+    for k in 0..p.kept.len() {
+        let s = p.kept[p.kept.len() - 1 - k].clone()
+        if (s.flips.find { f => f.edit == i }) is .Some(f) && went(dir, f) { return .Some((f.clone(), !(s.turn is .Undo))) }
     }
     .None
+}
+
+/// Whether a turn of this change put edit `i` in effect and none took it back since. What an undo found taken back already, and someone put there again, is not this change's.
+fn ours(dir: str, p: Past, i: u64) -> bool needs { disk.Read } {
+    for k in 0..p.kept.len() {
+        let s = p.kept[p.kept.len() - 1 - k].clone()
+        let f = s.flips.find { f => f.edit == i }
+        if if f is .Some(f) { went(dir, f) } else { s.turn is .Undo } { return !(s.turn is .Undo) }
+    }
+    false
 }
 
 /// `name`, with its turn's number, or the first longer one that nothing in `dir` has.
@@ -571,7 +583,7 @@ pub fn value(v: Option<str>) -> str { match v { .None => "not set", .Some(x) => 
 /// Whether `path` leads to nothing. One that cannot be followed may lead to something.
 fn gone(path: str) -> bool needs { disk.Read } { try { let _ = disk.Read.resolve(path)?; false } catch { std.sys.IoError { kind, .. } => kind is .NotFound || kind is .NotDir } }
 
-/// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. `was` is the edit's newest kept exchange. While the disk
+/// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. `was` is the edit's newest exchange, see `newest`. While the disk
 /// holds what that left, it is that one the other way, or its old bytes written anew: the only way a folder or link moves. Keys of a file that changed since are set in the file as it is now.
 fn planned(dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n: u64, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
     needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
@@ -582,8 +594,6 @@ fn planned(dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n
     let bits = 0o644u32
     let whole = own(e)
     if was is .Some((f, after)) {
-        // An exchange of a turn that did not finish, and that was never made or was taken back.
-        if after != (side is .After) && sits(dir, c, f, false) { return .None }
         if whole && sits(dir, c, f, true) && (live.mode == f.live.mode || live.mode == 0 || f.live.mode == 0) && (f.top.is_empty() || live.mode != 0 || mark("${std.path.join(dir, f.spare)}${at.real[f.top.len()..at.real.len()]}").mode == f.bits) { turned = .Some(Flip { edit: i, spare: f.spare.clone(), live: mark(at_of(c, f)), new: f.live.clone(), top: f.top.clone(), bits: if live.mode != 0 { live.mode } else { f.bits } }) }
         if live.is is .Nothing && f.bits != 0 { bits = f.bits.to_u32() & 0o777u32 }
     }
@@ -734,22 +744,28 @@ fn later(all: Vec<Entry>, id: str, edits: Vec<Edit>) -> Vec<(str, str)> needs { 
     out
 }
 
-/// The exchanges turn `t` of a change would make as its record number `n`, and what stands in the way of them. Then there is nothing to make.
-struct Ready { n: u64, flips: Vec<Flip>, out: Settled }
+/// The exchanges turn `t` of a change would make as its record number `n`, and what stands in the way of them. Then there is nothing to make. When the turn goes on from where it was
+/// stopped, `held` are the exchanges it had made and `seen` what its record saw: the record that is written in the place of that one keeps both.
+struct Ready { n: u64, held: Vec<Flip>, seen: Vec<str>, flips: Vec<Flip>, out: Settled }
 
-/// Works out turn `t` of change `c`, kept in the folder `name`. Undo takes back the edits the last kept turn made, and no other. Fails unless the records fit the folder's name. Every edit must be
-/// on one of its two sides, every skill the one the change was made for, and no unfinished change may hold a path of this one, or one above or below it. A turn that did not finish counts here as one that did
-/// when it is to be taken back. When the same turn is asked for again, what it left made is on its side already.
+/// Works out turn `t` of change `c`, kept in the folder `name`. Undo takes back every edit that is in effect by a turn of this change, whichever turn, and no other: see `ours`. Fails unless the records fit the
+/// folder's name. Every edit must be on one of its two sides, every skill the one the change was made for, and no unfinished change may hold a path of this one, or one above or below it. A turn that did not
+/// finish counts here as one that did when the other turn is asked for, and is gone on with when the same is.
 fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: Map<str, facts.Facts>) -> Ready needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let from = std.path.join(root, name)
     let .Some(p) = past(from, c)? else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
     let on = turning(name)
     if on is .Some(_) && p.last is .None { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
-    if on is .Some(was) && was != t && p.ending.is_empty() && p.last is .Some(s) { p.kept.push(s.clone()) }
+    let stopped: Option<Step> = if on is .Some(_) && p.ending.is_empty() { p.last } else { .None }
+    let resumed = stopped is .Some(s) && s.turn == t
+    if stopped is .Some(s) && !resumed { p.kept.push(s.clone()) }
     let made = !p.kept.is_empty() && !(p.kept[p.kept.len() - 1].turn is .Undo)
     if (t is .Make) != p.kept.is_empty() || (t is .Undo) != made { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
-    // A record without an ending here is of a try that never began, since the folder never got the turn's name: this turn's record takes its number.
-    let n = if on is .None && p.ending.is_empty() && p.count > 0 { p.count - 1 } else { p.count }
+    // A record without an ending is of a try that never began, where the folder never got the turn's name, or of the turn that is gone on with: this turn's record takes its number.
+    let n = if (on is .None || resumed) && p.ending.is_empty() && p.count > 0 { p.count - 1 } else { p.count }
+    let mine: Vec<bool> = []
+    for i in 0..c.edits.len() { mine.push(ours(from, p, i)) }
+    if resumed && stopped is .Some(s) { p.kept.push(s.clone()) }
     let clean = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: [], back: false }
     let out = Settled { changed_since: strangers(c, t is .Undo), ..clean.clone() }
     out.held = held(all.filter { x => x.name != name }, c)
@@ -757,17 +773,18 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
     let clear = out.ok()
     let asked: Vec<Edit> = []
     for i in 0..c.edits.len() {
-        if t is .Undo && !(p.kept[p.kept.len() - 1].flips.any { f => f.edit == i }) { continue }
+        if t is .Undo && !mine[i] { continue }
         asked.push(c.edits[i].clone())
         if !clear || !out.failed.is_empty() { continue }
-        let next = try { planned(from, c, i, newest(p, i), t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
+        let next = try { planned(from, c, i, newest(from, p, i), t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
         if next is .Some(f) { flips.push(f) }
     }
     // Under a later change nothing is taken back, also when the disk holds what was there before this one: then the later change put it there, and its own undo would bring back what this one wrote.
     let over = if t is .Undo { later(all, id_in(name), asked) } else { [] }
     if !over.is_empty() { out = Settled { later: over, ..clean } }
-    out.back = t is .Undo && out.ok() && flips.is_empty()
-    Ready { n, flips, out }
+    let (held, seen): (Vec<Flip>, Vec<str>) = if resumed && stopped is .Some(s) { (s.flips.filter { f => went(from, f) && !(flips.any { x => x.edit == f.edit }) }, s.seen.clone()) } else { ([], []) }
+    out.back = t is .Undo && out.ok() && flips.is_empty() && held.is_empty()
+    Ready { n, held, seen, flips, out }
 }
 
 /// The disk as it is, for working out a turn that is not made.
@@ -787,12 +804,13 @@ pub fn check(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut look
 /// The ID of the change whose folder is called `name`.
 pub fn id_in(name: str) -> str { name[0..name.find(".") ?? name.len()].clone() }
 
-/// Sends change `id` on turn `t`, at the moment `when`: see `ready`. Nothing is touched while something stands in the way.
+/// Sends change `id` on turn `t`, at the moment `when`, or goes on with that turn where it was stopped: see `ready`. Nothing is touched while something stands in the way.
 pub fn go(root: str, id: str, t: Turn, when: str) -> Settled needs { disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
-    let c = load(root, id, t.from())?
-    let from = at(root, id, t.from())
+    let ending = if id_of(at(root, id, t.during())) is .Some(_) { t.during() } else { t.from() }
+    let c = load(root, id, ending)?
+    let from = at(root, id, ending)
     let looks: Map<str, facts.Facts> = Map.new()
-    let r = ready(root, "${id}${t.from()}", c, t, if t is .Undo { entries(root)? } else { open_entries(root)? }, mut looks)?
+    let r = ready(root, "${id}${ending}", c, t, if t is .Undo { entries(root)? } else { open_entries(root)? }, mut looks)?
     let (n, flips, out) = (r.n, r.flips.clone(), r.out.clone())
     let reals = reals_of(c, flips)
     let was = if out.ok() && !flips.is_empty() { look(c) } else { Seen { rows: [], reads: [], missed: [] } }
@@ -801,9 +819,12 @@ pub fn go(root: str, id: str, t: Turn, when: str) -> Settled needs { disk.Read, 
         if t is .Make { disk.Change.swap(from, at(root, id, t.back()))? }
         return out
     }
-    note(from, n, t, when, flips, rest(c, reals, was), [])?
+    let (all, seen) = (r.held.clone(), rest(c, reals, was))
+    all.append_cloned(flips)
+    seen.append_cloned(r.seen)
+    note(from, n, t, when, all, seen, [])?
     let dir = at(root, id, t.during())
-    disk.Change.swap(from, dir)?
+    if from != dir { disk.Change.swap(from, dir)? }
     for k in 0..flips.len() {
         let f = flips[k]
         out.stopped = out.stopped || (out.ok() && Stop.asked())
@@ -1002,10 +1023,10 @@ pub fn standing(root: str, name: str, c: Change) -> Option<Vec<(str, Option<Side
     .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if sits(dir, c, f, true) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
 }
 
-/// Ends the unfinished turn of change `id` in the folder `name` as it is, for `go` to go on by what it finds: `recover` moves only what is exactly as the turn left it, and a settings file that its agent
-/// wrote since never is again. The change is then where turn `next` starts from. Ask `check` first.
+/// Ends the unfinished turn of change `id` in the folder `name` as it is, for the other turn, `next`, to start from: `recover` moves only what is exactly as the turn left it, and a settings file that its agent
+/// wrote since never is again. When `next` is that same turn, `go` goes on with it. Ask `check` first.
 pub fn give_up(root: str, name: str, id: str, next: Turn) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    if turning(name) is .Some(t) { close(root, id, t, t != next)? }
+    if turning(name) is .Some(t) && (t != next || turning(entry(root, name).ending) is .None) { close(root, id, t, t != next)? }
 }
 
 /// Lets go of the unfinished change in the folder `name`: its folder gets a name that no turn has, with all it keeps, and nothing else is written.
