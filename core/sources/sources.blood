@@ -12,10 +12,10 @@ pub enum Installer { Dotagents, NpxSkills, ClaudePlugin }
 pub struct At { pin: Option<str>, commit: Option<str>, version: Option<str> }
 
 /// One skill that a record names. `inside` is its folder in the source, `.` for the top one. `folders` are the real folders where it lies: none when the record names a
-/// skill that is not there, and `None` when a folder that could hold it cannot be read. `installed` is false when the record only asks for it, and `None` when the record that
+/// skill that is not there, and `None` when a folder that could hold it cannot be read. `tree` is the hash git gave its folder in the source at the install, which only a record without a commit is asked for. `installed` is false when the record only asks for it, and `None` when the record that
 /// would tell cannot be read.
 @derive(Eq, Show, std.Json)
-pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>> }
+pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>>, @std.Json(omit_empty) tree: Option<str> }
 
 /// What comes along with the next install though no record names it: each skill that is new below `inside`, or in the whole source, except those named in `but`.
 @derive(Eq, Show, std.Json)
@@ -37,7 +37,7 @@ pub struct Origins { sources: Vec<Source>, by_hand: Vec<Found>, not_known: Vec<F
 
 /// One line of a record: a skill of the source `from`, or with `skill` empty the source itself, which may have no skill here. `installed` is false for a skill that is only
 /// asked for, whatever lies under its name, and `None` when the record that would tell cannot be read.
-struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool> }
+struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool>, tree: Option<str> }
 
 /// The folder that every installer puts skills in, below the home folder or a repo.
 const SHARED: str = ".agents/skills"
@@ -185,7 +185,7 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
         if mine[at].takes is .None { mine[at].takes = row.takes.clone() }
         if row.skill.is_empty() { continue }
         let lies: Option<Vec<str>> = match row.installed { .Some(true) => folders(f, r.places, row.skill, r.installer), .Some(false) => .Some([]), .None => .None }
-        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed: row.installed, folders: lies })
+        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed: row.installed, folders: lies, tree: row.tree.clone() })
     }
     for i in 0..mine.len() {
         if !has[i].is_empty() { mine[i].at = common(has[i].map { s => s.at.clone() }) }

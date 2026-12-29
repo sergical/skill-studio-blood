@@ -32,7 +32,10 @@ fn npx_rows(file: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Rea
         let address: Option<str> = if kind == "local" { .Some(std.path.normalize(std.path.join(std.path.parent(file) ?? "/", source))) } else if !url.is_empty() { .Some(url) } else if kind == "github" || kind == "gitlab" { .Some("https://${kind}.com/${source}") } else if source.contains("://") { .Some(source.clone()) } else { .None }
         let path = facts.text(v, "skillPath")
         let inside = if path == "SKILL.md" { "." } else { std.text.strip_suffix(path, "/SKILL.md") ?? path }
-        out.push(Row { from: source, address, skill: names[i].clone(), inside: some(inside), at: At { pin: some(facts.text(v, "ref")), commit: some(facts.text(v, "commit")), version: some(facts.text(v, "version")) }, takes: .None, installed: .Some(true) })
+        // Older versions wrote no commit, but for a skill from GitHub the hash of its folder there.
+        let hash = facts.text(v, "skillFolderHash")
+        let tree: Option<str> = if hash.len() == 40 && facts.text(v, "commit").is_empty() { .Some(hash) } else { .None }
+        out.push(Row { from: source, address, skill: names[i].clone(), inside: some(inside), at: At { pin: some(facts.text(v, "ref")), commit: some(facts.text(v, "commit")), version: some(facts.text(v, "version")) }, takes: .None, installed: .Some(true), tree })
     }
     out
 }
