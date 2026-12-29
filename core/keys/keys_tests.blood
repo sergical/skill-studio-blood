@@ -191,6 +191,13 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
             (toml.clone(), .NameRow { name: name.clone() }, "false"),
             (yaml.clone(), .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false"),
             (md.clone(), .Header { key: "disable-model-invocation" }, "true"),
+            ("---\r\nname: pdf\r\n# Mine.\r\nuser-invocable: false # too\r\n---\r\nUse it.\r\n", .Before { key: "user-invocable" }, "not set"),
+            (md.clone(), .Meta { under: "metadata", key: "opencode/autoinvoke" }, "false"),
+            (toml.clone(), .Toml { at: [], key: "form" }, "1"),
+            (toml.clone(), .Choice { skill: name.clone(), who: "codex" }, "\"off\""),
+            (toml.clone(), .Choice { skill: "notes", who: "codex" }, "\"off\""),
+            ("[skills]\npdf = { codex = \"off\", future = {} } # mine\n", .Choice { skill: "pdf", who: "all" }, "\"ask\""),
+            ("[skills]\npdf = { from = \"o/r\" } # mine\n", .Toml { at: ["skills", "pdf"], key: name.clone() }, "\"off\""),
         ]
         let (text, place, value) = cases[std.rand.splitmix_word(seed, 1) % cases.len()].clone()
         assert get(text, place) is .None
@@ -201,8 +208,8 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
         assert get(back, place) is .None
         // A list put back as it was written leaves the file as it was too.
         if list(text, place) is .Some(was) { assert relist(with, place, was) == .Some(text.clone()) }
-        // An object made on the way for the key stays behind, empty. Everything else is as it was.
-        assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() }
+        // An object made on the way for the key stays behind, empty, and so does a heading. Everything else is as it was.
+        assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() } || (place is .Meta { .. } && std.text.replace(back, "metadata:\n", "") == text)
     }
 }
 
@@ -221,6 +228,10 @@ test "a comment a person wrote anywhere around a setting stays when the setting 
         ("[skills]\nnotes = \"ask\"\n", .Toml { at: ["skills"], key: "pdf" }, "\"off\"", "pdf = \"off\""),
         ("interface:\n  short: PDF\n", policy, "false", "allow_implicit_invocation: false"),
         ("---\nname: pdf\n---\nText\n", .Header { key: "disable-model-invocation" }, "true", "disable-model-invocation: true"),
+        ("---\nname: pdf\nuser-invocable: false\n---\nText\n", .Before { key: "user-invocable" }, "not set", "# Before Skill Studio, user-invocable was not set"),
+        ("[skills]\nnotes = \"ask\"\n", .Choice { skill: "pdf", who: "codex" }, "\"off\"", "pdf = { codex = \"off\" }"),
+        ("[skills]\npdf = \"ask\"\n", .Choice { skill: "pdf", who: "codex" }, "\"off\"", "codex = \"off\""),
+        ("[skills]\npdf = { codex = \"off\" }\n", .Choice { skill: "pdf", who: "all" }, "\"ask\"", "all = \"ask\""),
     ]
     let tried: u64 = 0
     for (text, place, value, own) in cases {

@@ -35,7 +35,7 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
     // What the records alone know of that name: a plugin's skill, or one without a folder. The other copies stand beside it.
     let named = from.of_skill("", name).sources
     if out.is_empty() && named.is_empty() { return show_source(a, from, home, name) }
-    if folders.is_empty() && blocked && named.is_empty() { return missing(a, home, name) }
+    if folders.is_empty() && blocked && named.is_empty() { return missing(a, home, [name.clone()]) }
     let lost = hiding(a.facts.unread)
     lost.append_cloned(from.unread)
     if !lost.is_empty() { out.push("This may not be the whole answer.\n") }
@@ -65,7 +65,7 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
         for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => folders.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
         if !here.sources.contains(s) { here.sources.push(s.clone()) }
     }
-    let copies = answer.skills(a.facts, a.view, a.agents, folders)
+    let copies = with_can(a, answer.skills(a.facts, a.view, a.agents, folders))
     for i in 0..copies.len() {
         let start = std.bytes.Bytes.new()
         disk.Read.read_start(std.path.join(copies[i].path, "SKILL.md"), facts.LONGEST, mut start)?

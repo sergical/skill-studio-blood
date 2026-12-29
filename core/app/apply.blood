@@ -1,13 +1,13 @@
 /// The disk brought back to what the wants file asks.
 namespace app
 
-/// Carries an author's "only when I ask" to Codex, which does not read the header key. A skill the wants file has a line for is left to that line, and
+/// Carries an author's "only when I ask" to Codex, which does not read the header key. A skill for which the wants file asks something of Codex is left to that, and
 /// one whose Codex file already says either way is left as it says: `set auto` writes it. Returns how many skills it asked that for.
-fn carry(a: Look, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> u64
+fn carry(a: Look, wishes: Vec<wants.Wish>, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> u64
     needs { disk.Read } fails { std.sys.IoError } {
     let codex = a.agents.find_index { x => x.asks_by_sidecar } ?? a.agents.len()
     let wished: Vec<str> = []
-    for w in wishes { wished.append_cloned(plan.aim(a.facts, w.name, false).files) }
+    for w in wishes { if wants.target(w, "codex") is .Some(_) { wished.append_cloned(plan.aim(a.facts, w.name, false).files) } }
     let carried: u64 = 0
     for s in a.facts.skills {
         let file = std.path.join(s.folder, "SKILL.md")
@@ -24,24 +24,24 @@ fn carry(a: Look, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Vec<c
 /// run finds nothing to do: a run after which that is not so is taken back.
 fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
-    let wishes = load_wishes(r.home)?
+    let choices = load_wishes(r.home)?
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
     let a = look(r.home, r.folder)
     // The wants file is about every agent.
     if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
-    let unmet = wanted(a, wishes, mut files, mut hopes)?
+    let unmet = wanted(a, choices, mut files, mut hopes)?
     if !wants_line(unmet).is_empty() { return answer.refused(.Failed, "${wants_line(unmet)} Nothing was changed.") }
-    let carried = carry(a, wishes, mut files, mut hopes)?
+    let carried = carry(a, choices.wishes, mut files, mut hopes)?
     let absent = if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }
     // A wish that could not be met is not a success, though the others are applied.
     let left: Vec<answer.Left> = []
     for u in unmet.idle { left.push(answer.Left { id: .None, agent: .Some(u.agent.clone()), why: "~/${WANTS} asks for ${u.what}, which does not load the skill, so nothing was done there." }) }
-    for u in unmet.never { left.push(answer.Left { id: .None, agent: .Some(u.agent.clone()), why: "Not done: ${u.what}." }) }
+    for u in unmet.never { left.push(answer.Left { id: .None, agent: if u.agent.is_empty() { .None } else { .Some(u.agent.clone()) }, why: "Not done: ${std.text.strip_suffix(u.what, ".") ?? u.what}." }) }
     for l in left { absent.push(" ${l.why}") }
     if !left.is_empty() && hopes.is_empty() && pending(files) == 0 { return answer.refused(.Failed, "Nothing was changed, because no choice in ~/${WANTS} can be followed here.${absent}") }
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
-    let now = match commit(r, id, a, "apply", files, hopes)? {
+    let now = match commit(r, id, a, "apply", "all", [], files, hopes)? {
         .Refused { why } => return answer.refused(.Failed, why),
         .Shown { would } => return answer.done("${would}${absent}", changed(a, a, [])),
         .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
@@ -50,8 +50,8 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let again = look(r.home, r.folder)
     let more: Vec<File> = []
     let hoped = hopes.clone()
-    let _ = wanted(again, wishes, mut more, mut hoped)?
-    let _ = carry(again, wishes, mut more, mut hoped)?
+    let _ = wanted(again, choices, mut more, mut hoped)?
+    let _ = carry(again, choices.wishes, mut more, mut hoped)?
     if pending(more) > 0 {
         let back = change.revert(r.root, id, .Make)?
         let out = "${head(back)}, because apply would not come to rest: a second run would change these again.\n"
