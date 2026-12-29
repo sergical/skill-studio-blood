@@ -139,11 +139,11 @@ shared folder it is not: Codex's own list shows that it loads what lies there.
 
 | Installer | Its records | Where it puts a skill |
 |---|---|---|
-| dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them |
+| dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them. Only what `agents.lock` has is its own: a folder that `agents.toml` alone names is by hand |
 | `npx skills` | `~/.agents/.skill-lock.json`, or `skills/.skill-lock.json` in `$XDG_STATE_HOME`; in a repo `skills-lock.json` | The shared folder, agents' own folders, or both. The record does not say which, so every folder with the skill's name counts, as it does for the tool itself |
-| Claude Code | `~/.claude/plugins/installed_plugins.json`, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder |
+| Claude Code | `~/.claude/plugins/installed_plugins.json`, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. An entry with `strict: false` and a list of skills gives the plugin those alone |
 
-A record that is damaged or closed is named. A skill that lies where its installer puts skills, and that no other record names, is then "not known" and not "by hand".
+A record that is damaged, closed or of a newer version than this program knows is named. A skill that lies where its installer puts skills, and that no other record names, is then "not known" and not "by hand".
 
 A look does not hash files, count tokens or look for other projects. Hashing is needed only to say whether two
 copies with the same name are the same, so only those copies are hashed.

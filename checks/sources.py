@@ -4,7 +4,7 @@ Usage: sources.py PROGRAM [--tools]. It works in temporary homes. The records in
 2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours. That needs
 `npx`, the network for the two npm packages, and `claude`. The two parts can run at the same time. Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, json, os, subprocess, sys, tempfile
+import concurrent.futures, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -53,7 +53,7 @@ ref = "v1"
 
 [[skills]]
 name = "late"
-source = "git:https://git.example.org/team/late.git"
+source = "git:https://me:secret@git.example.org/team/late.git"
 
 [[skills]]
 name = "mine"
@@ -81,7 +81,7 @@ resolved_commit = "{B}"
 """
 def npx_lock(home): return json.dumps({"dismissed": {}, "skills": {
     "pdf": {"commit": A, "installedAt": "2026-12-29T10:15:30.130Z", "skillFolderHash": "8ff7", "skillPath": "skills/pdf/SKILL.md", "source": "acme/papers", "sourceType": "github", "sourceUrl": "https://github.com/acme/papers.git", "updatedAt": "2026-12-29T10:15:30.130Z"},
-    "Tax Forms": {"commit": A, "ref": "main", "skillPath": "SKILL.md", "source": "https://me:secret@git.example.org/tax.git", "sourceType": "git", "sourceUrl": "https://me:secret@git.example.org/tax.git"},
+    "Tax Forms": {"commit": A, "ref": "main", "skillPath": "SKILL.md", "source": "https://me:secret@git.example.org/tax.git?token=secret", "sourceType": "git", "sourceUrl": "https://me:secret@git.example.org/tax.git?token=secret"},
     "local": {"source": str(home / "src/local"), "sourceType": "local", "sourceUrl": str(home / "src/local")}}, "version": 3})
 REPO_LOCK = json.dumps({"skills": {"deploy": {"commit": B, "computedHash": "5994", "skillPath": "skills/deploy/SKILL.md", "source": "acme/ops", "sourceType": "github"},
     "fromnpm": {"computedHash": "ce73", "skillPath": "skills/fromnpm/SKILL.md", "source": "@acme/kitpkg", "sourceType": "node_modules", "version": "1.2.3"},
@@ -111,24 +111,23 @@ def what_the_records_say():
     a = ask(home, "sources"); dot, npx, plug = by(a, "dotagents"), by(a, "npx-skills"), by(a, "claude-plugin")
     # When this fails: `gather` or `key_of` in the package `sources`.
     kit = dot["acme/kit"]; hammer, saw = kit["skills"]
-    case("a source spelled in two ways is one, taken as a whole, and each skill has its own pin and commit", len(dot) == 3 and kit["whole"] and kit["at"] == {"pin": None, "commit": None, "version": None} and (hammer["at"]["pin"], hammer["at"]["commit"], saw["at"]["pin"], saw["at"]["commit"]) == ("main", A, "v1", B) and hammer["inside"] == "skills/hammer" and kit["address"] == "https://github.com/acme/kit.git" and kit["records"] == [str(home / ".agents/agents.toml"), str(home / ".agents/agents.lock")], a)
+    case("a source spelled in two ways is one, taken as a whole but for one skill, and each skill has its own pin and commit", len(dot) == 3 and kit["takes"] == {"inside": None, "but": ["saw"]} and kit["at"] == {"pin": None, "commit": None, "version": None} and (hammer["at"]["pin"], hammer["at"]["commit"], saw["at"]["pin"], saw["at"]["commit"]) == ("main", A, "v1", B) and hammer["inside"] == "skills/hammer" and kit["address"] == "https://github.com/acme/kit.git" and kit["records"] == [str(home / ".agents/agents.toml"), str(home / ".agents/agents.lock")], a)
     # When this fails: `dotagents_rows`.
     late, mine = dot["git:https://git.example.org/team/late.git"], dot["path:own/mine"]
     case("a skill that agents.toml asks for and no folder holds is named, and a source on this Mac has its folder", lies(late) == {"late": []} and lies(mine) == {"mine": [str(shared / "mine")]} and mine["address"] == str(home / ".agents/own/mine"), dot)
     # When this fails: `npx_rows`, `npx_folder` or `folders`.
     case("npx skills: a skill in Claude Code's folder alone, one under another folder name, and one without a folder", lies(npx["acme/papers"]) == {"pdf": [str(home / ".claude/skills/pdf")]} and lies(npx["https://git.example.org/tax.git"]) == {"Tax Forms": [str(shared / "tax-forms")]} and npx["https://git.example.org/tax.git"]["skills"][0]["inside"] == "." and lies(npx[str(home / "src/local")]) == {"local": []}, npx)
-    case("a login in an address is never shown", "secret" not in json.dumps(a) + run(home, "sources").stdout)
+    case("a login or a token in an address is never shown", "secret" not in json.dumps(a) + run(home, "sources").stdout + run(home, "show", "late").stdout)
     # When this fails: claude_plugins.blood.
-    far = by(a, "claude-plugin", repo)["far@shop"]; tools = plug["tools@shop"]
+    b = ask(home, "sources", at=repo / "packages/web"); far = by(b, "claude-plugin", repo)["far@shop"]; tools = plug["tools@shop"]
     case("a plugin has its version, its marketplace's address and its skills; one whose files are gone says so", (tools["at"]["version"], tools["address"], tools["folder"]) == ("1.4.0", "https://github.com/acme/shop", str(plugin)) and [(k["name"], k["inside"]) for k in tools["skills"]] == [("drill", "plugins/tools/skills/drill"), ("file", "plugins/tools/more/file")] and (far["address"], far["at"]["pin"], far["at"]["commit"], far["folder"], far["skills"]) == ("https://github.com/acme/far.git", "v2", B, None, []), [tools, far])
     case("only what no record names is by hand", names(a["by_hand"]) == ["notes"] and a["not_known"] == a["unread"] == [], a)
     # From a folder below the repo's root. When this fails: the walk over `dirs` in `sources.read`.
-    b = ask(home, "sources", at=repo / "packages/web")
     case("in a repo its own records are there too, beside those of the Mac", lies(by(b, "npx-skills", repo)["acme/ops"]) == {"deploy": [str(repo / ".agents/skills/deploy")]} and [by(b, "npx-skills", repo)[f"@acme/{p}pkg"]["at"]["version"] for p in ("kit", "other")] == ["1.2.3", "2.0.0"] and list(by(b, "dotagents", repo)) == ["acme/kit"] and len(by(b, "dotagents")) == 3 and names(b["by_hand"]) == ["lint", "notes"], b)
     # When these fail: `show` or `show_source` in the package `app`.
     s = ask(home, "show", "hammer"); text = run(home, "show", "hammer").stdout
     case("show SKILL says who installed it, from where, and what came with it", list(by(s, "dotagents")) == ["acme/kit"] and s["skills"][0]["name"] == "hammer" and "by dotagents from acme/kit, held at main, installed 3f2c9e1" in text and "with 1 other: saw" in text, text)
-    case("show says it of a skill made by hand, of a plugin's, and of one that has no folder", "made by hand" in run(home, "show", "notes").stdout and "tools@shop, version 1.4.0" in run(home, "show", "tools:drill").stdout and "late has no folder here" in run(home, "show", "late").stdout, run(home, "show", "late"))
+    case("show says it of a skill made by hand, of a plugin's, and of one that has no folder", "made by hand" in run(home, "show", "notes").stdout and "tools@shop, version 1.4.0" in run(home, "show", "tools:drill").stdout and "names late, but it is in no folder" in run(home, "show", "late").stdout, run(home, "show", "late"))
     spelled = [ask(home, "show", word) for word in ("acme/kit", "git@github.com:Acme/kit.git", "https://github.com/acme/kit")]
     case("show SOURCE gives one source in any spelling, and a plugin without its marketplace", all(list(by(x, "dotagents")) == ["acme/kit"] and x["skills"] == [] for x in spelled) and list(by(ask(home, "show", "tools"), "claude-plugin")) == ["tools@shop"], spelled)
     # When this fails: `XDG_STATE_HOME` in `run` of the package `app`.
@@ -136,9 +135,40 @@ def what_the_records_say():
     case("the record of npx skills is found where XDG_STATE_HOME puts it", len(by(ask(home, "sources", more={"XDG_STATE_HOME": str(home / "state")}), "npx-skills")) == 3)
 
 
+def whose_it_is():
+    """What looks as if it came from a source and did not, and what a source gives only in part."""
+    home = new_home(); shared = home / ".agents/skills"; repo, root = home / "shop", home / ".claude/plugins"; (repo / ".git").mkdir(parents=True)
+    for name in ("plane", "bare", "box/inner"): skill(shared / name)
+    write(home / ".agents/agents.toml", 'version = 1\n[[skills]]\nname = "*"\nsource = "acme/tools@release/v1"\npath = "skills"\nexclude = ["file"]\n[[skills]]\nname = "bare"\nsource = "acme/kit"\n')
+    write(home / ".agents/agents.lock", f'version = 1\n[skills.box]\nsource = "acme/kit"\nresolved_path = "box"\n[skills.plane]\nsource = "acme/tools@release/v1"\nresolved_url = "https://github.com/acme/tools.git"\nresolved_path = "skills/plane"\nresolved_ref = "release/v1"\nresolved_commit = "{A}"\n')
+    drawing, building, catalog = root / "cache/workshop/drawing/1", root / "cache/workshop/building/1", root / "marketplaces/workshop/.claude-plugin/marketplace.json"
+    for folder in (drawing / "skills/ink", drawing / "skills/nail", building / "skills/brick"): skill(folder)
+    part = {"strict": False, "skills": ["./skills/ink"]}
+    write(catalog, json.dumps({"name": "workshop", "plugins": [{"name": "drawing", "source": {"source": "url", "url": "https://me:secret@git.example.org/drawing.git?token=secret", "ref": "v2", "sha": A}, **part}, {"name": "building", "source": "./building"}]}))
+    write(root / "known_marketplaces.json", json.dumps({"workshop": {"source": {"source": "github", "repo": "acme/workshop"}, "installLocation": str(catalog.parent.parent)}}))
+    for_repo = [{"scope": scope, "projectPath": str(at), "installPath": str(building), "version": "1"} for scope, at in (("project", home / "other"), ("project", repo), ("local", repo))]
+    write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"drawing@workshop": [{"scope": "user", "installPath": str(drawing), "version": "1", "entryDeclarations": part}], "building@workshop": for_repo}}))
+    a, text, b = ask(home, "sources"), run(home, "sources").stdout, ask(home, "sources", at=repo)
+    dot, plug = by(a, "dotagents"), by(a, "claude-plugin")
+    # When this fails: `installed` in `dotagents_rows`, or `folders`.
+    case("a folder is only its installer's when agents.lock has the skill and the folder is one", lies(dot["acme/kit"]) == {"bare": [], "box": []} and names(a["by_hand"]) == ["bare", "inner"], a)
+    # When this fails: `pinned`, or `takes` in `dotagents_rows`.
+    tools = dot["acme/tools@release/v1"]
+    case("a branch with a slash is the pin, and a source taken in part says which part", (tools["address"], tools["at"]["pin"], tools["takes"]) == ("https://github.com/acme/tools.git", "release/v1", {"inside": "skills", "but": ["file"]}) and dot["acme/kit"]["takes"] is None and "with all in its folder skills but not file, held at release/v1" in text, [tools, text])
+    # When this fails: `plugin_skills`, `offer_of` or `no_login`.
+    ink = plug["drawing@workshop"]
+    case("a plugin has only the skills its marketplace gives it, is held at a commit, and shows no token", names(ink["skills"]) == ["ink"] and (ink["address"], ink["at"]["pin"]) == ("https://git.example.org/drawing.git", A) and "secret" not in json.dumps([a, b]) + text, ink)
+    # When this fails: `dirs` in `plugins`.
+    case("a plugin installed for a repo is named there, once, and nowhere else", list(plug) == ["drawing@workshop"] and [(s["name"], s["repo"]) for s in b["sources"] if s["installer"] == "claude-plugin"] == [("drawing@workshop", None), ("building@workshop", str(repo))], [plug, b["sources"]])
+    # When this fails: `key_of`.
+    case("a plugin's full name is that plugin alone", [[s["name"] for s in ask(home, "show", f"{word}@workshop", at=repo)["sources"]] for word in ("drawing", "building")] == [["drawing@workshop"], ["building@workshop"]])
+    catalog.write_text("{"); a = ask(home, "sources"); ink = by(a, "claude-plugin")["drawing@workshop"]
+    case("with the marketplace's list damaged the plugin's address is not known", ink["address"] is ink["at"]["pin"] is None and names(ink["skills"]) == ["ink"] and [u["path"] for u in a["unread"]] == [str(catalog)], a)
+
+
 def what_cannot_be_read():
     # When these fail: `text_of` and `damaged`, or `open` in `sources.read`.
-    for file, damage, unsure in ((".agents/agents.lock", '[skills.hammer\n', ["hammer", "notes"]), (".agents/agents.toml", "<<<<<<< ours\n", ["notes"]), (".agents/.skill-lock.json", '{"version":3,"skills":{', ["notes", "pdf", "tax-forms"]), (".agents/.skill-lock.json", None, ["notes", "pdf", "tax-forms"]), (".claude/plugins/installed_plugins.json", "[]", [])):
+    for file, damage, unsure in ((".agents/agents.lock", '[skills.hammer\n', ["hammer", "mine", "notes", "saw"]), (".agents/agents.toml", "<<<<<<< ours\n", ["notes"]), (".agents/.skill-lock.json", '{"version":3,"skills":{', ["notes", "pdf", "tax-forms"]), (".agents/.skill-lock.json", None, ["notes", "pdf", "tax-forms"]), (".claude/plugins/installed_plugins.json", "[]", [])):
         home = a_mac()[0]; path = home / file
         if damage is None: path.chmod(0)
         else: path.write_text(damage)
@@ -167,19 +197,25 @@ def the_real_installers():
         for name in has: skill(src / pack / "skills" / name)
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qm", "one"], ["tag", "v1"]): tool("git", *args, at=src / pack)
     papers, kit = src / "papers", f"git:file://{src}/kit"
-    market = src / "market"; skill(market / "plugins/tools/skills/drill"); write(market / "plugins/tools/.claude-plugin/plugin.json", '{"name":"tools","version":"1.4.0"}')
-    write(market / ".claude-plugin/marketplace.json", '{"name":"shop","owner":{"name":"Shop"},"plugins":[{"name":"tools","source":"./plugins/tools"}]}')
+    market = src / "market"; other = home / "other"; other.mkdir()
+    for folder in ("plugins/tools/skills/drill", "skills/ink", "skills/nail"): skill(market / folder)
+    write(market / "plugins/tools/.claude-plugin/plugin.json", '{"name":"tools","version":"1.4.0"}')
+    write(market / ".claude-plugin/marketplace.json", '{"name":"shop","owner":{"name":"Shop"},"plugins":[{"name":"tools","source":"./plugins/tools"},{"name":"drawing","version":"2.0.0","source":"./","strict":false,"skills":["./skills/ink"]}]}')
     # Each installer writes its own files, so they run side by side. `npx skills` keeps no record of a skill for the whole Mac from a file:// address, so that one is a path.
     def with_npx():
         skills("add", str(papers), "-g", "-y", "-s", "pdf", "-a", "claude-code"); skills("add", str(papers), "-g", "-y", "-s", "tax", "-a", "claude-code", "-a", "codex")
         skills("add", f"file://{papers}", "-y", "-s", "pdf", "-a", "codex", at=repo); skills("add", str(papers), "-y", "-s", "forms", "--rename", "papers", "-a", "claude-code", at=repo)
     def with_dotagents(): dota("init"); dota("remove", "dotagents", "-y"); dota("add", kit, "--all"); dota("--project", "init", at=repo); dota("--project", "add", kit, "saw", "--ref", "v1", at=repo)
-    def with_claude(): tool("claude", "plugin", "marketplace", "add", str(market)); tool("claude", "plugin", "install", "tools@shop")
+    def with_claude(): tool("claude", "plugin", "marketplace", "add", str(market)); tool("claude", "plugin", "install", "tools@shop"); tool("claude", "plugin", "install", "tools@shop", "--scope", "project", at=other); tool("claude", "plugin", "install", "drawing@shop")
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         for done in [pool.submit(f) for f in (with_npx, with_dotagents, with_claude)]: done.result()
-        skill(home / ".agents/skills/notes")
+        # Made by hand under a name that agents.toml asks for, and a skill that is new in a marketplace on this Mac.
+        skill(home / ".agents/skills/notes"); skill(market / "plugins/tools/skills/fresh")
+        with open(home / ".agents/agents.toml", "a") as f: f.write(f'\n[[skills]]\nname = "notes"\nsource = "{kit}"\n')
         lists = [pool.submit(skills, "list", "-g", "--json"), pool.submit(skills, "list", "-p", "--json", at=repo), pool.submit(dota, "list", "--json"), pool.submit(dota, "--project", "list", "--json", at=repo), pool.submit(tool, "claude", "plugin", "list", "--json")]
+        details = {name: pool.submit(tool, "claude", "plugin", "details", name) for name in ("tools@shop", "drawing@shop")}
         npx_mac, npx_repo, dota_mac, dota_repo, plugged = [json.loads(done.result()) for done in lists]
+        has = {name: re.search(r"Skills \(\d+\) +(.*)", done.result())[1].strip().split(", ") for name, done in details.items()}
     for at, npx_list, dota_list in ((home, npx_mac, dota_mac), (repo, npx_repo, dota_repo)):
         a = ask(home, "sources", at=at); mine = None if at == home else repo; where = "the Mac" if at == home else "a repo"
         ours = {(k["name"], f) for s in by(a, "npx-skills", mine).values() for k in s["skills"] for f in k["folders"] or [None]}; theirs = {(k["name"], k["path"]) for k in npx_list if k["status"] != "untracked"}
@@ -187,14 +223,16 @@ def the_real_installers():
         ours = {(k["name"], s["name"], bool(k["folders"])) for s in by(a, "dotagents", mine).values() for k in s["skills"]}
         case(f"dotagents lists the same skills, from the same sources ({where})", bool(ours) and ours == {(k["name"], k["source"], k["status"] == "ok") for k in dota_list["skills"]}, [ours, dota_list])
     case("the pin and the commit of dotagents", [(k["at"]["pin"], len(k["at"]["commit"] or "")) for k in by(a, "dotagents", repo)[kit]["skills"]] == [("v1", 40)], by(a, "dotagents", repo))
-    listed = {p["id"]: p for p in plugged if not p["id"].endswith("@builtin")}; ours = by(a, "claude-plugin")
-    case("claude lists the same plugins, with the same version and folder", {(i, s["at"]["version"], s["folder"]) for i, s in ours.items()} == {(i, p["version"], p["installPath"]) for i, p in listed.items()} and names(ours["tools@shop"]["skills"]) == ["drill"], [ours, listed])
+    listed = {(p["id"], p.get("projectPath")): p for p in plugged if not p["id"].endswith("@builtin")}
+    ours = {(s["name"], s["repo"]): s for at in (home, other) for s in ask(home, "sources", at=at)["sources"] if s["installer"] == "claude-plugin"}
+    case("claude lists the same plugins, with the same version and folder", {(i, s["at"]["version"], s["folder"]) for i, s in ours.items()} == {(i, p["version"], p.get("readFromFolder", p["installPath"])) for i, p in listed.items()} and len(ours) == 3, [ours, listed])
+    case("claude gives each plugin the same skills", {i: names(s["skills"]) for (i, repo), s in ours.items() if not repo} == has == {"tools@shop": ["drill", "fresh"], "drawing@shop": ["ink"]}, [ours, has])
     case("what no installer put here is by hand", names(ask(home, "sources")["by_hand"]) == ["notes"], ask(home, "sources")["by_hand"])
 
 
 with tempfile.TemporaryDirectory() as BASE:
     if "--tools" in sys.argv: the_real_installers()
-    else: what_the_records_say(); what_cannot_be_read()
+    else: what_the_records_say(); whose_it_is(); what_cannot_be_read()
 
 print(f"{len(wrong)} wrong")
 sys.exit(1 if wrong else 0)

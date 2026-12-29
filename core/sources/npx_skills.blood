@@ -21,17 +21,18 @@ fn npx_folder(name: str) -> str {
 /// What the record at `file` names.
 fn npx_rows(file: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Read } {
     let .Some(text) = text_of(file, mut lost) else { return [] }
-    let whole = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => { lost.push(damaged(file, "It is not JSON")); return [] } }
-    let .Some(.Object { keys: names, values }) = whole.get_view("skills") else { lost.push(damaged(file, "It has no list of skills")); return [] }
+    let whole = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => { lose(mut lost, damaged(file, "It is not JSON")); return [] } }
+    if newer(file, version_in(whole), if file.ends_with("/.skill-lock.json") { 3 } else { 2 }, mut lost) { return [] }
+    let .Some(.Object { keys: names, values }) = whole.get_view("skills") else { lose(mut lost, damaged(file, "It has no list of skills")); return [] }
     let out: Vec<Row> = []
     for i in 0..names.len() {
         let v = values[i]
         let (source, kind, url) = (facts.text(v, "source"), facts.text(v, "sourceType"), facts.text(v, "sourceUrl"))
-        if source.is_empty() { lost.push(damaged(file, "It does not say where ${names[i]} is from")); continue }
+        if source.is_empty() { lose(mut lost, damaged(file, "It does not say where ${names[i]} is from")); continue }
         let address: Option<str> = if kind == "local" { .Some(std.path.normalize(std.path.join(std.path.parent(file) ?? "/", source))) } else if !url.is_empty() { .Some(url) } else if kind == "github" || kind == "gitlab" { .Some("https://${kind}.com/${source}") } else if source.contains("://") { .Some(source.clone()) } else { .None }
         let path = facts.text(v, "skillPath")
         let inside = if path == "SKILL.md" { "." } else { std.text.strip_suffix(path, "/SKILL.md") ?? path }
-        out.push(Row { from: source, address, skill: names[i].clone(), inside: some(inside), at: At { pin: some(facts.text(v, "ref")), commit: some(facts.text(v, "commit")), version: some(facts.text(v, "version")) }, whole: false })
+        out.push(Row { from: source, address, skill: names[i].clone(), inside: some(inside), at: At { pin: some(facts.text(v, "ref")), commit: some(facts.text(v, "commit")), version: some(facts.text(v, "version")) }, takes: .None, installed: .Some(true) })
     }
     out
 }

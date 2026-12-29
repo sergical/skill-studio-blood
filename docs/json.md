@@ -108,7 +108,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 {
   "sources": [{
     "installer": "dotagents", "name": "owner/repo", "address": "https://github.com/owner/repo", "repo": null,
-    "records": ["/Users/me/.agents/agents.toml", "/Users/me/.agents/agents.lock"], "whole": true, "folder": null,
+    "records": ["/Users/me/.agents/agents.toml", "/Users/me/.agents/agents.lock"], "takes": { "inside": null, "but": ["old-pdf"] }, "folder": null,
     "at": { "pin": "main", "commit": "3f2c9e1…", "version": null },
     "skills": [{ "name": "pdf", "inside": "skills/pdf", "at": { "pin": "main", "commit": "3f2c9e1…", "version": null }, "folders": ["/Users/me/.agents/skills/pdf"] }]
   }],
@@ -122,13 +122,16 @@ Who put a skill here, and which others came with it, as the installers wrote it 
   skill that two records name stands in both.
 - **`installer`** is `dotagents`, `npx-skills` or `claude-plugin`. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
 - **`name`** is the source as the record spells it, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
-  when the record gives none. Neither holds a login.
-- **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for.
-- **`whole`** says that the source is taken as a whole: a skill that is new in it comes along with the next install.
+  when the record gives none, or when the list of a plugin's marketplace cannot be read. Neither holds a login, nor what stands behind a `?` in an address.
+- **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for; one
+  that was installed for another repo is not in the answer.
+- **`takes`** says which skills come along with the next install when they are new in the source: all below the folder `inside`, or in the whole source when that is null,
+  except those named in `but`. It is null when the record asks for its skills by name.
 - **`at`**: `pin` is what the record asks for, a commit, branch or tag, and null when it asks for the newest. `commit` is what is installed, and `version` a number
   that a plugin or an npm package has. For a source each is null when its skills differ.
 - **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
-- **`folders`** are the real folders where the skill lies. It is empty when there is none: the record names a skill that is not there. It is null when
-  a folder that could hold it cannot be read. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
-- **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged or closed.
-- **`unread`** has the shape it has above, and also holds each damaged or closed record. For a record, `agents` is empty: every agent sees the skills as before.
+- **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
+  installs for agents Skill Studio does not know. It is also empty for a skill that `agents.toml` asks for and `agents.lock` does not have; a folder of that name is then
+  `by_hand`. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
+- **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged, closed or newer than Skill Studio knows.
+- **`unread`** has the shape it has above, and also holds each such record. For a record, `agents` is empty: every agent sees the skills as before.
