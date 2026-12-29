@@ -136,6 +136,7 @@ differs: `data` and `undo` may be null, and `next` holds arguments.
 - A step touches only its own packages, its own files in `app` and `answer`, and its own file in `checks/`. These lines are
   shared: its row in the table of commands, a new package's line in `core/app/package.blood` and `core/answer/package.blood`, its line in the window's
   sidebar and, for a new package of Blood's, `package.lock`. Who merges second adds them again.
+- A program we start (`git`, `curl`, an installer) stays in our process group. The window ends that whole group when a change hangs.
 - Checks run in a temporary home with an empty environment. An inherited `CODEX_HOME` would lead a test to real settings.
 - Blood's own advice, from [proof-services.md](proof-services.md#good-practice-and-where-core-breaks-it): step 3 splits
   files and names results; step 4 handles read errors, gives `keys` its `caps` line and fixes the compiler version.
