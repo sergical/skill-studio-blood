@@ -233,6 +233,17 @@ pub fn close(root: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.Io
     if open { let _ = std.sys.Process.run(cmd) catch { _ => fail std.sys.io(.Denied, root) } }
 }
 
+/// Makes a new empty folder in `base`, the system's folder for temporary files, for its owner alone. Nothing of the person's is put there, and `drop_scratch` deletes it.
+pub fn scratch(base: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (pid, n) = std.sys.Fs.temp_seed("")
+    let path = std.path.join(base, "skill-studio-${pid}-${n}")
+    std.sys.Fs.create_dir_mode(path, 0o700u32)?
+    path
+}
+
+/// Deletes the folder `path` that `scratch` made, and says whether it is gone. One that stays, also after a run that was killed, is emptied by the system.
+pub fn drop_scratch(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.remove_tree(path)?; true } catch { std.sys.IoError { .. } => false } }
+
 /// The hash git gives `bytes` as a thing of `kind`: a file is a blob, a folder's listing a tree.
 fn git_hash(kind: str, bytes: [u8]) -> [u8; 20] {
     let h = std.crypto.Sha1.new()

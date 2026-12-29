@@ -1,0 +1,49 @@
+/// The only code that starts other people's programs. A program started here is never asked for a password, gets no input, and has a time limit. It stays in this
+/// program's process group, so whoever ends that ends it too.
+namespace tools
+
+/// A program of the person's own. The step that needs another one adds it here.
+@derive(Eq, Show, Copy)
+pub enum Tool { Git }
+
+/// What a program did: the number it exited with, 255 when a signal ended it, and what it printed.
+@derive(Eq, Show)
+pub struct Ran { code: u8, out: str, err: str }
+
+pub shareable service Tools {
+    /// Runs `tool` in `folder` for at most `seconds`. Fails as `.NotFound` when it is not on this Mac, and as `.TimedOut` when it was ended for taking longer. Any exit
+    /// number is an answer.
+    fn run(tool: Tool, args: Vec<str>, folder: str, seconds: u64) -> Ran fails { std.sys.IoError };
+}
+
+/// What keeps git, and the ssh it starts, from asking anything: an empty or failing program to ask with, and no question in the terminal. Nothing else of the person's setup changes, so
+/// their logins work. A file that was not asked for is not fetched one by one, and messages are in English, because `fetch` reads them.
+/// An address comes from a record that somebody else may have written. For a kind git does not know it would start any program called `git-remote-` and that kind, so only these are allowed.
+const QUIET: [str; 9] = [
+    "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=/usr/bin/false", "SSH_ASKPASS_REQUIRE=force", "GCM_INTERACTIVE=never", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
+    "GIT_ALLOW_PROTOCOL=https:http:ssh:git",
+]
+
+/// The programs as they are found in `dirs`, the value of `PATH`.
+pub layer Tools.Live(dirs: str): Tools needs { std.sys.Process, std.sys.Fs } {
+    fn run(tool: Tool, args: Vec<str>, folder: str, seconds: u64) -> Ran fails { std.sys.IoError } {
+        let name = match tool { .Git => "git" }
+        let at = dirs.split(":").find_index { d => d.starts_with("/") && (std.sys.Fs.exists(std.path.join(d, name)) ?? false) } ?? { fail std.sys.io(.NotFound, name) }
+        let path = std.path.join(dirs.split(":")[at], name)
+        // Without Apple's tools, their `git` opens a window that offers to install them.
+        if path == "/usr/bin/git" && ended("xcode-select", ["-p"], "", 10)?.code != 0 { fail std.sys.io(.NotFound, name) }
+        let all: Vec<str> = [q.clone() for q in QUIET]
+        all.push(path)
+        all.append_cloned(args)
+        ended("/usr/bin/env", all, folder, seconds)?
+    }
+}
+
+fn ended(program: str, args: Vec<str>, folder: str, seconds: u64) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd.cwd = folder.clone()
+    std.sys.timeout(mut cmd, seconds * 1_000_000_000)
+    let out = std.sys.Process.run_status(cmd)?
+    Ran { code: if out.status is .Code { code } { code } else { 255 }, out: out.stdout, err: out.stderr }
+}

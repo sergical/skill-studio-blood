@@ -90,6 +90,23 @@ What `sources` leaves as it is, because it is rare:
 - An entry of a marketplace's top folder that names several folders with skills in them: `takes` shows the first one.
 - Two repos on one server that differ only in the user of the ssh address: they are one source.
 
+What `outdated` leaves as it is:
+
+- A repo's `skills-lock.json` written by `npx skills` before it kept the commit (1.13 does): a skill whose files are the newest ones is `same`, any other is not known.
+- A skill served by a website (`well-known`) and one from an npm package: not known, since git cannot ask for them.
+- A source pinned to a commit of a side branch: it "moved on" when the default branch stands elsewhere, whichever of the two is newer.
+- A `file:` address in a record with a password in it: shown as it stands, since such an address has none.
+- Text in quotes that starts with a digit, such as `"2FA"`, and that the older Skill Studio wrote without them: called an edit, which loses nothing.
+- An installer's skill folder that is only different in which files may run, or behind a link the source has: no edit.
+- A login that opens a window of its own, such as a key that waits for a touch: git waits for it until its time is over.
+- A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac, which `claude plugin marketplace update` renews (step 24).
+- A saved login that a server rejects: git forgets it, as with any git command of the person's own.
+- A file that the source's git attributes give Windows line ends when it is checked out: it counts as edited.
+- Files that are those of the newest version while the source has lost the installed one: they count as not edited, since an update would lose nothing.
+- A run that is interrupted: its temporary folder is left for the system to delete.
+- `newer` counts skills, not their copies.
+- An ssh address whose user name is itself a token: the name is shown, as any user name of ssh is. One with a `%` in it is dropped, since a password may stand behind it.
+
 ### Plugins and served skills
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
