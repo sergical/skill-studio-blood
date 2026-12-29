@@ -159,14 +159,25 @@ fn from(base: str, path: str) -> str { if path.starts_with("/") { path.clone() }
 
 /// Whom what edit `e` moves leads to: a link, wherever it is now, to the skill behind it as read from its own place, and to every skill below it, a folder at `at` to every skill in it: see `skills_in`.
 fn leads(e: Edit, at: str) -> str needs { disk.Read } {
-    match e { .Swap { at: spot, was: .Link { target }, .. } => "${who(from(std.path.parent(spot.real) ?? "/", target))}\n${skills_in(from(std.path.parent(spot.real) ?? "/", target), "", facts.DEEPEST)}", .Swap { .. } => skills_in(at, "", facts.DEEPEST), .Put { .. } | .Keys { .. } => "" }
+    match e { .Swap { at: spot, was: .Link { target }, .. } => { let to = from(std.path.parent(spot.real) ?? "/", target); "${who(to)}\n${skills_in(to, to, to, "", facts.DEEPEST)}" }, .Swap { at: spot, .. } => skills_in(spot.real, spot.real, at, "", facts.DEEPEST), .Put { .. } | .Keys { .. } => "" }
 }
 
-/// Every skill at or below `at`, behind any links, `deep` folders down: where it is and the name in its skill file, as every look reads it, and "?" for a folder that cannot be read.
-fn skills_in(at: str, rel: str, deep: u64) -> str needs { disk.Read } {
-    let names = (if deep == 0 { [] } else { disk.items(at) catch { std.sys.IoError { .. } => return "${rel}=?\n" } }).map { e => e.name.clone() }
+/// Every skill at or below `dir`, behind any links, `deep` folders down: where it is and the name in its skill file, as every look reads it, and "?" for a folder that cannot be read. The folder `place` is at `at` now.
+fn skills_in(dir: str, place: str, at: str, rel: str, deep: u64) -> str needs { disk.Read } {
+    let here = led_to(dir, place, at, 0)
+    let names = (if deep == 0 { [] } else { disk.items(here) catch { std.sys.IoError { .. } => return "${rel}=?\n" } }).map { e => e.name.clone() }
     names.sort_by { a, b => std.bytes.cmp(a, b) }
-    "${if scan.name_in(at) is .Some(n) { "${rel}=${n}\n" } else { "" }}${std.text.join(names.map { n => skills_in(std.path.join(at, n), "${rel}/${n}", deep - 1) }, "")}"
+    "${if scan.name_at(led_to(std.path.join(dir, "SKILL.md"), place, at, 0)) is .Some(n) { "${rel}=${n}\n" } else { "" }}${std.text.join(names.map { n => skills_in(std.path.join(dir, n), place, at, "${rel}/${n}", deep - 1) }, "")}"
+}
+/// Where what `path` leads to can be read while the folder `place` is at `at`: a link in that folder leads where it led from its own place.
+fn led_to(path: str, place: str, at: str, hops: u64) -> str needs { disk.Read } {
+    if !within(path, place) { return path.clone() }
+    let here = "${at}${path[place.len()..path.len()]}"
+    let to = disk.Read.read_link(here) ?? ""
+    if to.is_empty() || hops >= 16 { return here }
+    let next = if to.starts_with("/") { "/" } else { std.path.parent(path) ?? "/" }
+    for part in to.split("/") { if part == ".." { next = std.path.parent(next) ?? "/" } else if part != "." && !part.is_empty() { next = std.path.join(next, part) } }
+    led_to(next, place, at, hops + 1)
 }
 
 fn spot_of(e: Edit) -> Spot { match e { .Swap { at, .. } | .Put { at, .. } | .Keys { at, .. } => at.clone() } }
@@ -194,25 +205,27 @@ fn strangers(c: Change, back: bool) -> Vec<str> needs { disk.Read } {
     out
 }
 
-/// The edit that moves what `asked` leads to into the change's folder.
-pub fn swap_of(asked: str) -> Edit needs { disk.Read } {
-    let e = Edit.Swap { at: Spot { asked: asked.clone(), real: disk.firm(asked) }, was: mark(disk.firm(asked)).is, led: "" }
-    .Swap { at: spot_of(e), was: mark(disk.firm(asked)).is, led: leads(e, disk.firm(asked)) }
+/// Each place that following `path` comes by, link by link: its own first, and where it ends last.
+pub fn chain(path: str) -> Vec<str> needs { disk.Read } {
+    let out: Vec<str> = [disk.firm(path)]
+    loop {
+        let at = out[out.len() - 1].clone()
+        let to = disk.Read.read_link(at) ?? ""
+        let next = if to.is_empty() { at } else { disk.firm(from(std.path.parent(at) ?? "/", to)) }
+        if out.contains(next) { return out }
+        out.push(next)
+    }
 }
 
 /// The edits that move what each of `all` leads to into the change's folder. A link to something that goes with it leads nowhere while that is gone, and by its own words to the same again after, so whom it led to is not asked.
 pub fn swaps_of(all: Vec<str>) -> Vec<Edit> needs { disk.Read } {
     let spots = all.map { path => disk.firm(path) }
-    let out: Vec<Edit> = []
-    for path in all {
-        let e = swap_of(path)
-        if e is .Swap { at, was: .Link { target }, .. } {
-            let to = disk.firm(from(std.path.parent(at.real) ?? "/", target))
-            if spots.any({ s => within(to, s) }) { e = .Swap { at: at.clone(), was: .Link { target: target.clone() }, led: "" } }
-        }
-        out.push(e)
+    all.map { path =>
+        let way = chain(path)
+        let at = Spot { asked: path.clone(), real: way[0].clone() }
+        let e = Edit.Swap { at, was: mark(way[0]).is, led: "" }
+        if way.len() > 1 && (way[1..way.len()].any { to => spots.any { s => within(to, s) } }) { e } else { .Swap { at: spot_of(e), was: mark(way[0]).is, led: leads(e, way[0]) } }
     }
-    out
 }
 /// Whether edit `e` moves a link that must lead to whom it led.
 fn asks_led(e: Edit) -> bool { !(e is .Swap { was: .Link { .. }, led, .. } && led.is_empty()) }
@@ -660,7 +673,7 @@ fn elsewhere(who: Vec<agents.Agent>, home: str, file: str, sets: Vec<Set>) -> Op
     }
     let could = agents.could_move(id, home, file)
     if could.is_empty() { return .None }
-    .Some("${std.text.join(could.map { x => "${x.0} was set to ${x.1}" }, " or ")} when this was changed, and ${a.name} kept its settings there. In this run it does not. Run this again with ${could[0].0}=${could[0].1}")
+    .Some("${std.text.join(could.map { x => "${x.0} was set to ${x.1}" }, " or ")} when this was changed, and ${a.name} kept its settings there. In this run it does not. Run this again with ${could[0].0}=${disk.typed(could[0].1)}")
 }
 
 /// What a person has to do where `taken_back` could not: the entries that stood in the lists before, or the keys to take out.

@@ -77,7 +77,8 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         defer { let _ = disk.drop_scratch(room) }
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
-    if name == "history" { return answer.print(history(who, home, if asked.words.is_empty() { "" } else { asked.words[0] }, asked.limit)?, name, json) }
+    let r = Run { who: who.clone(), home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
+    if name == "history" { return answer.print(history(r, if asked.words.is_empty() { "" } else { asked.words[0] }, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
     if name == "uses" {
@@ -85,7 +86,6 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
         return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(who, home, folder, asked)? }?, name, json)
     }
-    let r = Run { who, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
     if name == "new" {
         let text = given_text()?
         if unwritten(asked.words[0], text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }

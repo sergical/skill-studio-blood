@@ -3,7 +3,7 @@
 Usage: json_cases.py PROGRAM [HOME]. It works in temporary homes. HOME is a copy of a real home, never the real one: every command runs there too, and `set` is undone.
 Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, contextlib, fcntl, hashlib, itertools, json, os, random, re, subprocess, sys, tempfile, time, tomllib
+import concurrent.futures, contextlib, fcntl, hashlib, itertools, json, os, random, re, shlex, subprocess, sys, tempfile, time, tomllib
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -637,7 +637,7 @@ def removing():
     home = new_home(); own, at = home / ".claude/skills", home / ".agents/skills/pdf"; own.unlink(); own.mkdir(); (own / "pdf").symlink_to("../../.agents/skills/pdf")
     (at / "scripts").mkdir(); script = at / "scripts/run.sh"; script.write_text("true\n"); script.chmod(0o750); (at / "run").symlink_to("scripts/run.sh"); (at / "key").write_text("x"); (at / "key").chmod(0o600)
     ask(home, "set", "pdf", "off", "--agent", "codex"); was = all_of(home); would = ask(home, "remove", "pdf", "--preview"); same = all_of(home) == was; done = ask(home, "remove", "pdf"); left = all_of(home)
-    case("a preview of remove writes nothing, and says what the command then says", same and (would["end"], done["end"]) == ("Done", "Done") and would["said"].split("\n")[1:-1] == done["said"].split("\n")[1:] and "no agent" in done["said"], [would, done])
+    case("a preview of remove writes nothing, and says what the command then says", same and (would["end"], done["end"]) == ("Done", "Done") and would["said"].split("\n")[1:] == done["said"].split("\n")[1:] and "no agent" in done["said"], [would, done])
     case("remove takes the folder and the link, and what was chosen for the skill stays", not at.exists() and not (own / "pdf").is_symlink() and ask(home, "show", "pdf")["end"] == "Failed" and all(left[file] == was[file] for file in (".agents/wants.toml", ".codex/config.toml")), left)
     ends = [past(home)[0]["skills"], ask(home, "undo")["end"], all_of(home) == was, ask(home, "redo")["end"], all_of(home) == left, ask(home, "undo")["end"], all_of(home) == was]
     case("undo brings back every byte, bit, time and link, and redo takes them again", ends == [["pdf"], "Done", True, "Done", True, "Done", True], ends)
@@ -659,6 +659,53 @@ def removing():
     home = new_home(("pdf",)); repo = home / "shop"; (repo / ".git").mkdir(parents=True); (repo / ".claude/skills").mkdir(parents=True); (repo / ".claude/skills/pdf").symlink_to(home / ".agents/skills/pdf"); (home / ".grok").mkdir()
     no = json.loads(program(repo, home, "remove", "pdf").stdout); ends = [json.loads(program(repo, home, *args).stdout)["end"] for args in (no["next"][0]["args"], ("undo",), ("redo",), ("remove", "pdf"))]
     case("a repo's link to the skill is named first, and can be taken away and brought back", (no["end"], ends) == ("Failed", ["Done"] * 4), [no, ends])
+
+
+def removing_from_a_repo():
+    def of(at, *args): return json.loads(program(at, home, *args).stdout)
+    # `--here` never reaches outside the repo. When these fail: `remove` or `by_path` in the package `app`.
+    home = new_home(("pdf",)); repo = home / "my shop"; low = repo / "web"; (repo / ".git").mkdir(parents=True); low.mkdir(); skill_at(home, "my shop/.agents/skills/pdf", "pdf")
+    (home / ".claude/plugins").mkdir(); (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(home / "gone"), "version": "1"}]}}))
+    def lock(at, source, *names): at.write_text(json.dumps({"version": 1 if at.name == "skills-lock.json" else 3, "skills": {n: {"source": source, "sourceType": "github", "sourceUrl": f"https://github.com/{source}.git", "skillFolderHash": "x"} for n in names}}))
+    skill_at(home, ".agents/skills/tax-forms", "Tax Forms"); lock(home / ".agents/.skill-lock.json", "acme/kit", "Tax Forms"); was = all_of(home)
+    no = [of(repo, "remove", word, "--here") for word in ("tools@shop", "~/.agents/skills/pdf", "acme/kit", "Tax Forms")]
+    case("with --here nothing outside the repo is taken, and the command for it is offered", [a["end"] for a in no] == ["Failed"] * 4 and [a["next"][0]["args"] for a in no] == [["remove", "tools@shop", "--scope", "user"], ["remove", "~/.agents/skills/pdf"], ["remove", "acme/kit"], ["remove", "Tax Forms"]] and all_of(home) == was, no)
+    # A name, a folder or a source with a space in it is one word of the command. When this fails: `its_remove`, or `typed` in the package `answer`.
+    text = run(home, "remove", "Tax Forms").stderr; skill_at(home, "my shop/.agents/skills/my-tax", "My Tax"); lock(repo / "skills-lock.json", "acme/kit", "My Tax"); mine = of(repo, "remove", "My Tax", "--here")["said"]
+    words = [shlex.split(line) for said in (text, mine) for line in said.split("\n") if line.startswith("  cd ")]; words = [w[w.index("remove") + 1] for w in words] + [words[-1][1]]
+    case("names and folders with a space are quoted in the command to copy", words == ["Tax Forms", "My Tax", str(repo)], [text, mine])
+    # A copy at the top of the repo and one below, which is another version. When these fail: `by_name`.
+    skill_at(home, "my shop/web/.agents/skills/pdf", "pdf", "Below."); two = of(low, "remove", "pdf", "--here"); one = of(low, *two["next"][0]["args"]); rest = of(low, "remove", "pdf", "--here"); back = [of(low, "undo")["end"] for _ in range(2)]
+    case("--here from a folder below the top is about what agents find from there", (two["end"], len(two["next"]), one["end"], rest["end"], back) == ("Failed", 2, "Done", "Done", ["Done"] * 2) and "Codex" in rest["said"] and "~/.agents/skills/pdf" in rest["said"], [two, one, rest])
+    # pi's settings name the repo's own `skills/`, where its originals are. When this fails: `may_go`.
+    home = new_home(()); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/skills/pdf", "pdf"); (repo / ".claude/skills").mkdir(parents=True); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [str(repo / "skills")]}))
+    alone = of(repo, "remove", "pdf", "--here"); link = repo / ".claude/skills/pdf"; link.symlink_to("../../skills/pdf"); part = of(repo, "remove", "pdf", "--here"); left = [(l["agent"], (repo / "skills/pdf/SKILL.md").exists()) for l in part["data"]["left"]]
+    of(repo, "undo"); again = [of(repo, "redo", *more) for more in (["--preview"], [])]
+    case("a folder that pi's settings name keeps its originals, only the link goes, and redo says the same", (alone["end"], part["end"], left, link.is_symlink()) == ("Failed", "Partial", [("pi", True)], False) and all((a["end"], a["data"]["left"], a["said"].split("\n")[1:]) == ("Partial", part["data"]["left"], part["said"].split("\n")[1:]) for a in again), [alone, part, again])
+
+
+def removing_what_leads_elsewhere():
+    # Claude Code's link leads over one of the person's own. When this fails: the walk along `change.chain` in `removal`.
+    home = new_home(("pdf",)); own = home / ".claude/skills"; own.unlink(); own.mkdir(); (home / "mid").symlink_to(".agents/skills/pdf"); (own / "pdf").symlink_to("../../mid"); was = all_of(home)
+    no = [ask(home, "remove", "pdf", *more) for more in (["--preview"], [])]; case("a link outside the agents' folders that would lead to nothing is named, and nothing moves", [a["end"] for a in no] == ["Failed"] * 2 and "~/mid" in no[1]["said"] and all_of(home) == was, no)
+    # Two versions, which differ only in what a look does not show, and one that a link leads to. When these fail: `versions` in `removal`.
+    ends = []
+    for how in ("bits", "empty folder", "closed file", "link"):
+        home = new_home(("pdf",)); copy = home / ".codex/skills/pdf"; skill_at(home, "store/pdf" if how == "link" else ".codex/skills/pdf", "pdf", "Use pdf."); at = home / ".agents/skills/pdf"; (copy.parent).mkdir(parents=True, exist_ok=True)
+        if how == "link": copy.symlink_to("../../store/pdf"); (home / "store/pdf/more.md").write_text("x")
+        else: (copy / "SKILL.md").write_bytes((at / "SKILL.md").read_bytes()); same = ask(home, "remove", "pdf", "--preview")["end"]
+        if how == "bits": (copy / "SKILL.md").chmod(0o600)
+        if how == "empty folder": (copy / "extra").mkdir()
+        if how == "closed file": (copy / "key").write_text("a"); (at / "key").write_text("b"); (copy / "key").chmod(0)
+        no = ask(home, "remove", "pdf"); ends.append((how, same, no["end"], len(no["next"]), copy.exists() and at.exists(), how != "closed file" or "~/.codex/skills/pdf" in no["said"].split("can be read")[0]))
+    case("versions that differ in bits, an empty folder, a closed file, or behind a link are a person's to choose from", all(e[1:] == ("Done", "Failed", 2, True, True) for e in ends), ends)
+    # The skill's file is a link out of its folder. When this fails: `led_to` in the package `change`.
+    home = new_home(("pdf",)); file = home / ".agents/skills/pdf/SKILL.md"; (home / "src").mkdir(); file.rename(home / "src/pdf.md"); file.symlink_to("../../../src/pdf.md"); was = all_of(home); ends = [ask(home, *args)["end"] for args in (("remove", "pdf", "--preview"), ("remove", "pdf"), ("undo",), ("redo",), ("undo",))]
+    case("a skill whose file is a relative link out of it goes and comes back", ends == ["Done"] * 5 and all_of(home) == was, ends)
+    # An installer has the skill in its record since. When this fails: `same_removal`.
+    ask(home, "remove", "pdf"); ask(home, "undo"); (home / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"pdf": {"source": "acme/kit", "sourceType": "github", "sourceUrl": "https://github.com/acme/kit.git", "skillFolderHash": "x"}}}))
+    no = [ask(home, *args) for args in (("remove", "pdf"), ("redo", "--preview"), ("redo",))]; why = past(home)[0]
+    case("redo of a remove asks who installed the skill now, as remove does", [a["end"] for a in no] == ["Failed"] * 3 and len({a["said"] for a in no}) == 1 and "npx" in no[0]["said"] and all_of(home) == {**was, ".agents/.skill-lock.json": all_of(home)[".agents/.skill-lock.json"]} and why["next"] == [] and "npx" in why["why"], [no, why])
 
 
 def add_and_new():
@@ -763,6 +810,8 @@ def add_and_new():
 with tempfile.TemporaryDirectory() as BASE:
     add_and_new()
     removing()
+    removing_from_a_repo()
+    removing_what_leads_elsewhere()
     what_cannot_be_read()
     one_agent_and_many_skills()
     any_one_change()

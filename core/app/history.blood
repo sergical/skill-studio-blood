@@ -48,30 +48,31 @@ const LOST: str = "the records of its turns are missing or damaged"
 const SINCE: str = "It cannot be made again, because a change was made or taken back since."
 
 /// Why turn `t` of the change of folder `x` would be refused, by the checks that `undo` and `redo` make themselves. Empty when it would not.
-fn refusal_of(who: Vec<agents.Agent>, root: str, x: change.Entry, t: change.Turn, all: Vec<change.Entry>, mut looks: Map<str, facts.Facts>) -> str needs { disk.Read, disk.Database } {
+fn refusal_of(r: Run, x: change.Entry, t: change.Turn, all: Vec<change.Entry>, mut looks: Map<str, facts.Facts>) -> str needs { disk.Read, disk.Database } {
     let no = if t is .Undo { "It cannot be taken back" } else { "It cannot be made again" }
     let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
     let (done, vain): (change.Settled, str) = try {
-        let done = change.check(who, root, x.name, c, t, all, mut looks)?
-        (done, if t is .Redo && done.ok() { unwelcome(who, look(who, c.home, c.from), change.from_kept(root, x.name, c)?)?.0 } else { "" })
+        let done = change.check(r.who, r.root, x.name, c, t, all, mut looks)?
+        (done, if t is .Redo && done.ok() && unwelcome(r, look(r.who, c.home, c.from), change.from_kept(r.root, x.name, c)?)? is .Err(no) { no.said } else { "" })
     } catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}." }
-    if !vain.is_empty() { return "${no} now, because ${vain}." }
+    // Every refusal begins with the same words.
+    if !vain.is_empty() { return "${no} now${std.text.strip_prefix(vain, "Nothing was changed") ?? ". ${vain}"}".trim_end().clone() }
     std.text.join(reasons(done).map { why => "${no} now, because ${why.trim_end()}" }, "\n")
 }
 
 /// Whether `redo` would make change `id` again now, as the history has it.
-fn redoes(who: Vec<agents.Agent>, root: str, id: str) -> bool needs { disk.Read, disk.Database } fails { std.sys.IoError } {
-    let all = change.entries(root)?
-    if change.to_redo(root, all)? != .Some(id.clone()) { return false }
+fn redoes(r: Run, id: str) -> bool needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let all = change.entries(r.root)?
+    if change.to_redo(r.root, all)? != .Some(id.clone()) { return false }
     let looks: Map<str, facts.Facts> = Map.new()
-    all.find({ x => change.id_in(x.name) == id }) is .Some(x) && refusal_of(who, root, x, .Redo, all, mut looks).is_empty()
+    all.find({ x => change.id_in(x.name) == id }) is .Some(x) && refusal_of(r, x, .Redo, all, mut looks).is_empty()
 }
 
 /// How the change of folder `x` stands, why nothing or not all can be done about it, and what can be. `redo` is the change `redo` makes again.
-fn stands(who: Vec<agents.Agent>, root: str, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>, mut looks: Map<str, facts.Facts>) -> (Stands, str, Vec<answer.Next>) needs { disk.Read, disk.Database } {
+fn stands(r: Run, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>, mut looks: Map<str, facts.Facts>) -> (Stands, str, Vec<answer.Next>) needs { disk.Read, disk.Database } {
     let id = change.id_in(x.name)
     let open = x.open()
-    let never = if redo == .Some(id.clone()) { refusal_of(who, root, x, .Redo, all, mut looks) } else { SINCE }
+    let never = if redo == .Some(id.clone()) { refusal_of(r, x, .Redo, all, mut looks) } else { SINCE }
     let again: Vec<answer.Next> = if never.is_empty() { [make_again()] } else { [] }
     if x.ending == ".undone" { return (.TakenBack, never, again) }
     if x.ending == ".dropped" { return (.TakenBack, "It did not finish, and all it had made was taken back.", []) }
@@ -79,21 +80,21 @@ fn stands(who: Vec<agents.Agent>, root: str, x: change.Entry, all: Vec<change.En
     let go: Vec<answer.Next> = if open { again } else { [] }
     if open { go.push(let_it_go(id, "Let it go, and keep what is on the disk")) }
     let state: Stands = if open { .Unfinished } else { .InEffect }
-    let no = refusal_of(who, root, x, .Undo, all, mut looks)
+    let no = refusal_of(r, x, .Undo, all, mut looks)
     let .Is { c } = x.kept else { return (state, no, go) }
     if !no.is_empty() { return (state, no, go) }
     let next: Vec<answer.Next> = [take_back(id)]
     if !open { return (state, "", next) }
     next.append_move(go)
-    let theirs = (change.standing(root, x.name, c) ?? []).filter { s => s.1 is .None }.map { s => s.0.clone() }
+    let theirs = (change.standing(r.root, x.name, c) ?? []).filter { s => s.1 is .None }.map { s => s.0.clone() }
     let (did, will) = if change.turning(x.name) is .Some(.Undo) { ("took it back", "puts it in effect again") } else { ("made it", "takes it back") }
     (state, if theirs.is_empty() { "The command that ${did} was stopped, and the next one that changes something ${will}." } else { "The command that ${did} was stopped, and something else changed these since, so the next one does not settle it by itself:\n${listed(theirs).trim_end()}" }, next)
 }
 
 /// The changes this program made, newest first: of the skill `name`, or of every one when it is empty, and at most `most` of them.
-fn history(who: Vec<agents.Agent>, home: str, name: str, most: Option<u64>) -> answer.Answer<Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } { provide { disk.Read.Look(disk.found()) } { history_once(who, home, name, most)? } }
-fn history_once(who: Vec<agents.Agent>, home: str, name: str, most: Option<u64>) -> answer.Answer<Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
-    let root = std.path.join(home, CHANGES)
+fn history(r: Run, name: str, most: Option<u64>) -> answer.Answer<Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } { provide { disk.Read.Look(disk.found()) } { history_once(r, name, most)? } }
+fn history_once(r: Run, name: str, most: Option<u64>) -> answer.Answer<Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
+    let (who, home, root) = (r.who.clone(), r.home.clone(), r.root.clone())
     let all = change.entries(root)?
     let redo = change.to_redo(root, all)?
     let looks: Map<str, facts.Facts> = Map.new()
@@ -104,7 +105,7 @@ fn history_once(who: Vec<agents.Agent>, home: str, name: str, most: Option<u64>)
         if x.ending == ".draft" || (x.ending == ".dropped" && !change.began(root, x.name)) { continue }
         if most is .Some(n) && out.len() >= n { break }
         if !name.is_empty() && x.kept is .Is { c } && !is_about(c, name) { continue }
-        let (state, why, next) = stands(who, root, x, all, redo, mut looks)
+        let (state, why, next) = stands(r, x, all, redo, mut looks)
         let id = change.id_in(x.name)
         let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), c.about.clone(), agents_for(who, c)) } else { (.None, [], []) }
         let row = Past { id, at: made_at(id), asked, skills: about, agents: whom, state, why: if why.is_empty() { .None } else { .Some(std.text.replace(why, "${home}/", "~/")) }, next }
@@ -124,6 +125,6 @@ fn line_of(c: Past, kept: change.Kept) -> str {
     let whom = agents.all().filter { a => c.agents.contains(a.key) }.map { a => a.name.clone() }
     if !c.skills.is_empty() { out.push("    ${std.text.join(c.skills, ", ")}${if whom.is_empty() { "" } else { " for ${std.text.join(whom, ", ")}" }}\n") }
     if c.why is .Some(why) && (c.state is .InEffect | .Unfinished || (why != SINCE && c.state is .TakenBack)) { for l in why.split("\n") { out.push("    ${l}\n") } }
-    if c.state is .Unfinished { for n in c.next { out.push("    ${n.say}: skill-studio ${std.text.join(n.args, " ")}\n") } }
+    if c.state is .Unfinished { for n in c.next { out.push("    ${n.say}${n.command()}\n") } }
     out
 }
