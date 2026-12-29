@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
-WRITES = {"set", "add", "new", "apply", "away", "undo", "redo", "update", "remove"}
+WRITES = {"set", "add", "new", "apply", "undo", "redo", "update", "remove"}
 wrong = []
 
 
@@ -129,7 +129,7 @@ def what_cannot_be_read():
         said = [ask(home, "show", "team")["said"], ask(home, "show", "elsewhere")["said"]]
         case("show never says that there is no such skill", "team is there, but it cannot be read" in said[0] and all("There is no" not in x and "~/Documents/team" in x for x in said), said)
         # When these fail: `Unread.bars`, `change.touched`, or the command that does not ask `barred`.
-        case("what depends on a closed folder is refused, and names it", all([refused(home, home / ".codex/skills", "set", "pdf", "off"), refused(home, home / ".codex/skills", "set", "pdf", "off", "--agent", "codex"), refused(home, team, "set", "pdf", "off", "--agent", "claude"), refused(home, team, "apply"), refused(home, team, "away", str(own / "team"))]) and (own / "team").is_symlink(), ask(home, "set", "pdf", "off")["said"])
+        case("what depends on a closed folder is refused, and names it", all([refused(home, home / ".codex/skills", "set", "pdf", "off"), refused(home, home / ".codex/skills", "set", "pdf", "off", "--agent", "codex"), refused(home, team, "set", "pdf", "off", "--agent", "claude"), refused(home, team, "apply"), refused(home, team, "remove", str(own / "team"))]) and (own / "team").is_symlink(), ask(home, "set", "pdf", "off")["said"])
         ends = [ask(home, *args)["end"] for args in (["set", "pdf", "off", "--agent", "pi"], ["undo"])]
         case("pi, which looks in neither folder, can still be set, and that undone", ends == ["Done", "Done"], ends)
     case("and all bytes are as before", files(home) == before)
@@ -577,8 +577,8 @@ def what_undo_goes_by():
     one_name("made in the repo whose skill the global one is a link to", [("home", "set pdf ask"), ("repo", "set pdf auto"), ("repo", "set pdf ask")], 1, False)
     one_name("made for a repo's own skill, which an off by name would hide too", [("home", "set pdf off"), ("home", "set pdf auto --agent opencode"), ("repo", "set pdf ask"), ("repo", "set pdf auto")], 2, True)
     home = new_home(("pdf",)); copy = home / ".codex/skills/another"; copy.mkdir(parents=True); (copy / "SKILL.md").write_text((home / ".agents/skills/pdf/SKILL.md").read_text())
-    first = ask(home, "away", ".codex/skills/another")["undo"]; last = ask(home, "set", "pdf", "ask")["undo"]; no = ask(home, "undo", first)
-    case("a second copy put aside does not come back under a later choice for a skill of its name", no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["undo", last]] and not copy.exists() and past(home)[1]["skills"] == ["pdf"], no)
+    first = ask(home, "remove", "./.codex/skills/another")["undo"]; last = ask(home, "set", "pdf", "ask")["undo"]; no = ask(home, "undo", first)
+    case("a second copy that was removed does not come back under a later choice for a skill of its name", no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["undo", last]] and not copy.exists() and past(home)[1]["skills"] == ["pdf"], no)
     # What `redo` would make was chosen otherwise by hand since. When this fails: `refusal_of` in the package `app`.
     home = new_home(("pdf",)); ask(home, "set", "pdf", "ask"); ask(home, "undo"); offered = past(home)[0]; (home / ".agents/wants.toml").write_text('[skills]\npdf = "off"\n'); row = past(home)[0]
     case("history offers redo while it works, and says why once it would not", [n["args"] for n in offered["next"]] == [["redo"]] and (row["state"], row["next"]) == ("taken-back", []) and "wants.toml" in row["why"] and "wants.toml" in run(home, "history").stdout, [offered, row])
@@ -606,7 +606,7 @@ def what_did_not_finish():
     case("or let go of: no file changes, all it kept is there, and the skill can be set again", gone["end"] == "Done" and "~/.claude/settings.json" in gone["said"] and after == was and (kept / ".agents/skill-studio-blood/changes" / f"{id}.let-go/change.json").exists() and past(kept)[0]["state"] == "let-go" and ask(kept, "set", "pdf", "auto")["end"] == "Done", gone)
     # The preview says what the command says, for a change of settings and for a move. Which files it names may differ: the command first puts back what it can of the other change. When this fails: `change.foreseen`.
     home, _, _, _ = stuck(); lost = []; (home / ".codex/skills/pdf").mkdir(parents=True); (home / ".codex/skills/pdf/SKILL.md").write_text((home / ".agents/skills/pdf/SKILL.md").read_text())
-    for args in (["set", "pdf", "ask"], ["away", ".codex/skills/pdf"], ["set", "notes", "ask"]):
+    for args in (["set", "pdf", "ask"], ["remove", "~/.codex/skills/pdf"], ["set", "notes", "ask"]):
         would, does = ask(home, *args, "--preview"), ask(home, *args)
         if would["end"] != does["end"] or (does["end"] == "Failed" and (would["said"].split("\n")[0] not in does["said"] or would["next"] != does["next"])) or (does["end"] == "Failed") != ("pdf" in args[1]): lost.append([args, would, does])
     case("a preview is refused just when the command is, in the same words", not lost, lost)
@@ -627,9 +627,41 @@ def what_did_not_finish():
     case("a damaged record is named, and stops only its own undo", [(row["asked"], row["state"], "damaged" in row["why"], len(row["next"])) for row in rows] == [(None, "unfinished", True, 1), (None, "in-effect", True, 0)] and ends == ["Failed", "Done", "Done", "Done"], [rows, ends])
 
 
+def all_of(folder):
+    """Everything of a folder but what the program keeps for itself: each thing with its bits, what it holds and when it was written."""
+    return {str(p.relative_to(folder)): (oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.is_file() and (p.read_bytes(), p.stat().st_mtime_ns)) for p in folder.rglob("*") if "skill-studio-blood" not in str(p)}
+
+
+def removing():
+    # A skill with a script, a link and a private file, and Claude Code's link to it. When these fail: `take_away` in the package `app`, then `change.differs` or `change.planned`.
+    home = new_home(); own, at = home / ".claude/skills", home / ".agents/skills/pdf"; own.unlink(); own.mkdir(); (own / "pdf").symlink_to("../../.agents/skills/pdf")
+    (at / "scripts").mkdir(); script = at / "scripts/run.sh"; script.write_text("true\n"); script.chmod(0o750); (at / "run").symlink_to("scripts/run.sh"); (at / "key").write_text("x"); (at / "key").chmod(0o600)
+    ask(home, "set", "pdf", "off", "--agent", "codex"); was = all_of(home); would = ask(home, "remove", "pdf", "--preview"); same = all_of(home) == was; done = ask(home, "remove", "pdf"); left = all_of(home)
+    case("a preview of remove writes nothing, and says what the command then says", same and (would["end"], done["end"]) == ("Done", "Done") and would["said"].split("\n")[1:-1] == done["said"].split("\n")[1:] and "no agent" in done["said"], [would, done])
+    case("remove takes the folder and the link, and what was chosen for the skill stays", not at.exists() and not (own / "pdf").is_symlink() and ask(home, "show", "pdf")["end"] == "Failed" and all(left[file] == was[file] for file in (".agents/wants.toml", ".codex/config.toml")), left)
+    ends = [past(home)[0]["skills"], ask(home, "undo")["end"], all_of(home) == was, ask(home, "redo")["end"], all_of(home) == left, ask(home, "undo")["end"], all_of(home) == was]
+    case("undo brings back every byte, bit, time and link, and redo takes them again", ends == [["pdf"], "Done", True, "Done", True, "Done", True], ends)
+    ask(home, "redo"); skill_at(home, ".agents/skills/pdf", "pdf", "Mine."); mine = all_of(home); no = [ask(home, "undo", *more) for more in (["--preview"], [])]
+    case("a skill that a person put in its place since is not written over by undo", [a["end"] for a in no] == ["Failed"] * 2 and no[0]["said"] == no[1]["said"] and "~/.agents/skills/pdf" in no[0]["said"] and all_of(home) == mine, no)
+    # Codex has another version of its own. When these fail: `take_away`, where it asks for the hashes, or `remove_one`.
+    home = new_home(("pdf",)); skill_at(home, ".codex/skills/pdf", "pdf", "Old."); was = all_of(home); no = ask(home, "remove", "pdf"); same = all_of(home) == was; one = ask(home, *next(n["args"] for n in no["next"] if ".codex" in n["args"][1])); last = ask(home, "remove", "~/.agents/skills/pdf"); rest = ask(home, "remove", "pdf")
+    case("copies that differ are each named with the command for one, and the last goes by the skill's name", (no["end"], len(no["next"]), same, one["end"], last["end"], last["next"][0]["args"], rest["end"]) == ("Failed", 2, True, "Done", "Failed", ["remove", "pdf"], "Done") and not (home / ".agents/skills/pdf").exists(), [no, one, last, rest])
+    # A repo that writes the skill in its own `skills/`, and one of the same name in the home folder. When these fail: `items_of` or `agents_own` in the package `app`.
+    home = new_home(("pdf", "notes")); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/skills/pdf", "pdf", "Original."); (repo / ".claude/skills").mkdir(parents=True); (repo / ".claude/skills/pdf").symlink_to("../../skills/pdf"); original = all_of(repo / "skills")
+    here = json.loads(program(repo, home, "remove", "pdf", "--here").stdout); first = (here["end"], (repo / ".claude/skills/pdf").is_symlink(), (home / ".agents/skills/pdf").exists(), all_of(repo / "skills") == original); program(repo, home, "undo"); was = all_of(repo)
+    out = json.loads(program(repo, home, "remove", "pdf").stdout); case("in a repo, --here takes the repo's link alone and without it the home folder's skill goes; the original in skills/ stays both times", first == ("Done", False, True, True) and out["end"] == "Done" and all_of(repo) == was and not (home / ".agents/skills/pdf").exists() and ["remove", "pdf", "--here"] in [n["args"] for n in out["next"]], [here, first, out])
+    # One skill is a link into a checkout of settings, and the shared folder of another Mac is such a link itself.
+    home = new_home(("notes",)); skill_at(home, "dots/pdf", "pdf"); (home / ".agents/skills/pdf").symlink_to("../../dots/pdf"); kept = all_of(home / "dots"); done = ask(home, "remove", "pdf")
+    case("of a skill that is a link into a checkout only the link goes", done["end"] == "Done" and "~/dots/pdf" in done["said"] and all_of(home / "dots") == kept and not (home / ".agents/skills/pdf").is_symlink(), done)
+    home = new_home(()); (home / ".claude/skills").unlink(); (home / "dots").mkdir(); (home / ".agents").mkdir(exist_ok=True); (home / ".agents/skills").symlink_to("../dots"); skill_at(home, "dots/pdf", "pdf"); skill_at(home, ".codex/skills/pdf", "pdf"); kept = all_of(home / "dots"); part = ask(home, "remove", "pdf"); no = ask(home, "remove", "pdf")
+    case("where the whole folder is a checkout its skill stays, and the answer names it", (part["end"], no["end"]) == ("Partial", "Failed") and all("~/.agents/skills/pdf" in a["said"] for a in (part, no)) and all_of(home / "dots") == kept and not (home / ".codex/skills/pdf").exists(), [part, no])
+    # A repo's link to the skill in the home folder, of a name that Grok Build leaves out in another agent's folder. When this fails: `Seen.named` in the package `change`.
+    home = new_home(("pdf",)); repo = home / "shop"; (repo / ".git").mkdir(parents=True); (repo / ".claude/skills").mkdir(parents=True); (repo / ".claude/skills/pdf").symlink_to(home / ".agents/skills/pdf"); (home / ".grok").mkdir()
+    no = json.loads(program(repo, home, "remove", "pdf").stdout); ends = [json.loads(program(repo, home, *args).stdout)["end"] for args in (no["next"][0]["args"], ("undo",), ("redo",), ("remove", "pdf"))]
+    case("a repo's link to the skill is named first, and can be taken away and brought back", (no["end"], ends) == ("Failed", ["Done"] * 4), [no, ends])
+
+
 def add_and_new():
-    # Everything of a folder but what the program keeps for itself: each thing with its bits, what it holds and when it was written.
-    def all_of(folder): return {str(p.relative_to(folder)): (oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.is_file() and (p.read_bytes(), p.stat().st_mtime_ns)) for p in folder.rglob("*") if "skill-studio-blood" not in str(p)}
     def loads(a, *whom): return {e["agent"]: e["state"] for s in a["data"]["skills"] if s["name"] == "pdf" for e in s["each"] if e["loads"] and e["agent"] in whom}
     home = new_home(("notes",)); own, at, source = home / ".claude/skills", home / ".agents/skills/pdf", home / "src/pdf-main"
     own.unlink(); (source / "scripts").mkdir(parents=True); (source / "empty").mkdir(); (source / ".git").mkdir(); (source / ".git/config").write_text("x"); (source / ".DS_Store").write_text("x")
@@ -730,6 +762,7 @@ def add_and_new():
 
 with tempfile.TemporaryDirectory() as BASE:
     add_and_new()
+    removing()
     what_cannot_be_read()
     one_agent_and_many_skills()
     any_one_change()

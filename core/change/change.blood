@@ -404,7 +404,7 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
 /// Whether the file read at `path`, really at `real`, is one the change writes: the path as it is spelled lies at or below a path of an edit or, for a change of keys, its real path below one of `reals`. A path that comes there by a link is not the change's own, but for one that goes
 /// through a link to the whole folder above, as an agent's skills folder may be: that leads to whatever is in it. Where the change puts something in place, a link straight to it is its own too, and where it made that folder, the link to it was dead before and is again after.
 fn owns(c: Change, reals: Vec<str>, path: str, real: str) -> bool needs { disk.Read } {
-    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (reals.any { r => within(real, r) && ((!only_moves(c) && !puts(c)) || within(disk.firm(path), r) || (c.edits.any { e => e is .Put { at, .. } && at.real.starts_with("${real}/") })) })
+    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (reals.any { r => (only_moves(c) && within(disk.firm(path), r)) || (within(real, r) && ((!only_moves(c) && !puts(c)) || within(disk.firm(path), r) || (c.edits.any { e => e is .Put { at, .. } && at.real.starts_with("${real}/") }))) })
 }
 /// Whether `c` only puts things aside, as `remove` does. What it puts in place is its own, also when no agent was to have it.
 fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
