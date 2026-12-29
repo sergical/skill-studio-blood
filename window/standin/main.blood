@@ -1,0 +1,220 @@
+/// Prints made-up skills in the frame of the plan, section 3, and remembers what `set` changed.
+///
+///   list --json                          every agent and every skill
+///   show ID --json                       one skill's SKILL.md, without its header
+///   set ID auto|ask|off [--agent A] --json
+///
+/// It keeps its files in $STANDIN, or in /tmp/skill-studio-standin. Three of them steer it while a window is open:
+///   count   how many skills there are (438)
+///   delay   how long each answer waits, in milliseconds
+///   fault   crash, hang or bad: what happens instead of an answer
+namespace standin
+
+@derive(std.Json, Copy, Eq) pub enum End { Done, Failed, WrongUse, Busy, Partial }
+@derive(std.Json) pub struct Answer<T> { form: u64, command: str, end: End, said: str, next: Vec<str>, undo: Option<str>, data: T }
+
+@derive(std.Json, Copy, Eq) pub enum Want { Auto, Ask, Off }
+@derive(std.Json) pub struct Agent { id: str, name: str }
+/// How one agent, or all of them, stands to a skill. `state` is empty when the agents differ, or when the agent does
+/// not load the skill; `why` then says so. `can` is what `set` would accept.
+@derive(std.Json) pub struct Stand { agent: str, state: Option<Want>, why: str, can: Vec<Want> }
+@derive(std.Json) pub struct Skill { id: str, name: str, about: str, folder: str, repo: Option<str>, all: Stand, agents: Vec<Stand> }
+
+@derive(std.Json) pub struct List { agents: Vec<Agent>, skills: Vec<Skill> }
+@derive(std.Json) pub struct Page { id: str, text: str }
+@derive(std.Json) pub struct Changed { skills: Vec<Skill> }
+@derive(std.Json) pub struct Nothing {}
+
+@derive(std.Json) struct Kept { key: str, want: Want }
+
+fn agents() -> Vec<Agent> {
+    [
+        Agent { id: "claude", name: "Claude Code" }
+        Agent { id: "codex", name: "Codex" }
+        Agent { id: "opencode", name: "OpenCode" }
+        Agent { id: "pi", name: "pi" }
+        Agent { id: "cursor", name: "Cursor" }
+        Agent { id: "grok", name: "Grok Build" }
+    ]
+}
+
+/// The skills that stand at the top of the list, as name and description.
+fn written() -> Vec<(str, str)> {
+    [
+        ("accessibility-check", "Finds missing labels, weak contrast and lost keyboard focus on a page.")
+        ("api-docs", "Writes reference pages from the types and comments in the code.")
+        ("bug-report", "Turns a loose complaint into steps, expected result and actual result.")
+        ("changelog", "Collects merged work into release notes that people can read.")
+        ("code-review", "Reads a change and lists what would break, worst first.")
+        ("color-palette", "Builds matching colours for light and dark.")
+        ("commit-message", "Writes a commit message from the staged change.")
+        ("csv-cleaner", "Fixes headers, dates and empty rows in a spreadsheet.")
+        ("database-migration", "Plans a change to a table with a way back.")
+        ("docx", "Creates and edits Word files.")
+        ("email-draft", "Drafts a short email in your voice.")
+        ("flaky-tests", "Finds tests that fail at random and says why.")
+        ("image-resize", "Makes every size an app icon needs.")
+        ("incident-notes", "Keeps a timeline while something is down.")
+        ("meeting-notes", "Turns a transcript into decisions and next steps.")
+        ("pdf", "Reads, fills, joins and splits PDF files.")
+        ("release-notes", "Writes the notes for a version from its commits and closed issues, grouped by what people will notice first.")
+        ("seo-audit", "Checks titles, descriptions and broken links of a site.")
+        ("slides", "Makes a slide deck from an outline.")
+        ("sql-helper", "Explains a slow query and suggests an index.")
+        ("terraform-plan", "Reads a plan and names what will be destroyed.")
+        ("translate", "Translates interface texts and keeps the placeholders.")
+        ("video-captions", "Writes captions with the right timing.")
+        ("weekly-summary", "Sums up a week of work for the team.")
+    ]
+}
+
+fn names(count: u64) -> Vec<(str, str)> {
+    let all = written()
+    let verbs: Vec<str> = ["audit", "build", "check", "clean", "compare", "convert", "count", "draft", "explain", "export", "find", "fix", "format", "group", "import", "merge", "plan", "rename", "review", "sort", "split", "test", "update"]
+    let things: Vec<str> = ["addresses", "budgets", "calendars", "charts", "contracts", "forms", "fonts", "icons", "invoices", "keys", "links", "logs", "maps", "photos", "prices", "queries", "surveys", "tickets"]
+    for v in verbs {
+        for t in things { all.push(("${v}-${t}", "Helps to ${v} ${t}, and says what it left alone.")) }
+    }
+    all.slice(0, std.num.min(count, all.len()))
+}
+
+fn text_of(name: str, about: str) -> str {
+    """
+    # ${name}
+
+    ${about} Use it when somebody asks for it **by name**, or when the work clearly needs it. The full rules are in the [skill format](https://agentskills.io/specification), and `README.md` holds those of the project.
+
+    ## Steps
+
+    1. Read the **whole** request first.
+    2. Look at `README.md` for the rules of the project:
+       - names and folders
+       - what must *not* change
+    3. Make the smallest change that does the job, then say what you left out and why it can wait until somebody asks for it again.
+
+    ## Choosing a way
+
+    | Input | What to do | Time |
+    |---|---|---:|
+    | One file | Work on it directly | 1 min |
+    | A folder | List it first, then **ask** | 5 min |
+    | A link | Open [the page](https://example.com/page) and read it | 2 min |
+
+    ```sh
+    git diff --stat
+    git log -5 --oneline
+    ```
+
+    > Never delete the original. Keep it beside the result.
+
+    ### When it goes wrong
+
+    Say what failed, show the message, and stop.
+    """
+}
+
+fn root() -> str needs { std.sys.Env } { std.sys.Env.var("STANDIN") ?? "/tmp/skill-studio-standin" }
+
+fn note(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    try { std.sys.Fs.read_text(std.path.join(root(), name))?.trim().clone() } catch { _ => "" }
+}
+
+fn kept() -> Vec<Kept> needs { std.sys.Env, std.sys.Fs } {
+    try { std.json.decode<Vec<Kept>>(note("kept.json"))? } catch { _ => [] }
+}
+
+fn stands(name: str, kept: Vec<Kept>) -> Vec<Stand> {
+    let out: Vec<Stand> = []
+    for a in agents() {
+        let state: Want = .Auto
+        if name == "code-review" && a.id == "codex" { state = .Ask }
+        if name == "docx" { state = .Off }
+        if name == "color-palette" { state = .Ask }
+        for k in kept { if k.key == "${name} ${a.id}" { state = k.want } }
+        if name == "seo-audit" && a.id == "pi" {
+            out.push(Stand { agent: a.id.clone(), state: .None, why: "pi does not load it: its header has no description", can: [] })
+            continue
+        }
+        // Off for Cursor alone does not exist (step 1 of the plan). Off for all agents does.
+        let can: Vec<Want> = if a.id == "cursor" { [.Auto, .Ask] } else { [.Auto, .Ask, .Off] }
+        let why = if a.id == "cursor" { "Cursor can only be off together with all other agents" } else { "" }
+        out.push(Stand { agent: a.id.clone(), state: .Some(state), why, can })
+    }
+    out
+}
+
+fn skill(name: str, about: str, kept: Vec<Kept>) -> Skill {
+    let each = stands(name, kept)
+    let first: Option<Want> = .None
+    let same = true
+    for s in each {
+        let .Some(w) = s.state else { continue }
+        if first is .Some(f) { if f != w { same = false } } else { first = .Some(w) }
+    }
+    let repo: Option<str> = if name == "terraform-plan" { .Some("~/src/shop") } else { .None }
+    let base = if repo is .Some(r) { "${r}/.agents" } else { "~/.agents" }
+    Skill {
+        id: name.clone(), name: name.clone(), about: about.clone(), folder: "${base}/skills/${name}", repo
+        all: Stand { agent: "", state: if same { first } else { .None }, why: if same { "" } else { "The agents differ" }, can: [.Auto, .Ask, .Off] }
+        agents: each
+    }
+}
+
+fn answer<T: std.Json>(command: str, end: End, said: str, move data: T) -> str {
+    let undo: Option<str> = if command == "set" && end is .Done { .Some("skill-studio undo") } else { .None }
+    std.json.encode(Answer { form: 1, command: command.clone(), end, said: said.clone(), next: [], undo, data: move data })
+}
+
+fn word(w: Want) -> str {
+    match w { .Auto => "automatic", .Ask => "only when you ask", .Off => "off" }
+}
+
+fn set(name: str, about: str, want: Want, agent: str) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
+    if name == "release-notes" && (agent == "codex" || agent.is_empty()) {
+        return (1, answer("set", .Failed, "Nothing was changed. ~/.codex/config.toml also names the folder of release-notes, and that row would still decide. Take it out first.", Nothing {}))
+    }
+    let now = kept()
+    let who = ""
+    for a in agents() {
+        if !agent.is_empty() && a.id != agent { continue }
+        who = if agent.is_empty() { "every agent" } else { a.name.clone() }
+        now = now.filter { k => k.key != "${name} ${a.id}" }
+        now.push(Kept { key: "${name} ${a.id}", want })
+    }
+    let made = try { std.sys.Fs.write_atomic(std.path.join(root(), "kept.json"), std.bytes.of_str(std.json.encode(now)))?; true } catch { _ => false }
+    if !made { return (1, answer("set", .Failed, "Nothing was changed, because the choices could not be saved.", Nothing {})) }
+    (0, answer("set", .Done, "${name} is ${word(want)} for ${who}.", Changed { skills: [skill(name, about, now)] }))
+}
+
+fn run(args: Vec<str>) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
+    let all = names(try { std.num.parse_u64(note("count"))? } catch { _ => 438 })
+    if args == ["list", "--json"] {
+        let k = kept()
+        return (0, answer("list", .Done, "${all.len()} skills", List { agents: agents(), skills: [skill(n, a, k) for (n, a) in all] }))
+    }
+    if args.len() < 3 { return (2, answer("", .WrongUse, "Use list, show ID or set ID auto|ask|off, with --json.", Nothing {})) }
+    for (n, a) in all {
+        if n != args[1] { continue }
+        if args[0] == "show" { return (0, answer("show", .Done, n, Page { id: n.clone(), text: text_of(n, a) })) }
+        let want: Want = if args[2] == "off" { .Off } else if args[2] == "ask" { .Ask } else { .Auto }
+        return set(n, a, want, if args.len() == 6 { args[4].clone() } else { "" })
+    }
+    (1, answer(args[0], .Failed, "No skill is called ${args[1]}.", Nothing {}))
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    std.sys.Fs.make_dir_all(root()) catch { _ => return 1 }
+    let wait = try { std.num.parse_u64(note("delay"))? } catch { _ => 0 }
+    if wait > 0 { std.sys.Clock.sleep(std.time.millis(wait.to_i64())) }
+    let fault = note("fault")
+    if fault == "crash" {
+        let none: Vec<u64> = []
+        std.sys.Stdio.eprintln("${none[wait]}")
+    }
+    if fault == "hang" { std.sys.Clock.sleep(std.time.seconds(3600)) }
+    let (code, text) = run(std.os.args())
+    // Cut in the middle, as when the program is stopped while it writes.
+    let shown = if fault == "bad" { text[0..text.floor_char_boundary(text.len() / 2)] } else { text[0..] }
+    std.sys.Stdio.write_out(shown) catch { _ => return 1 }
+    code
+}

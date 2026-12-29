@@ -1,0 +1,61 @@
+import SwiftUI
+
+struct Sidebar: View {
+    @Bindable var browser: Browser
+
+    var body: some View {
+        // A list lets the choice go to nothing; a shelf is always chosen here.
+        List(selection: Binding { browser.shelf } set: { if let shelf = $0 { browser.shelf = shelf } }) {
+            row("Skills", .all) { Image(systemName: "square.stack.3d.up") }
+            Section("How agents may use it") {
+                ForEach(Want.allCases, id: \.self) { want in
+                    row(want.title, .want(want)) { Image(systemName: want.symbol) }
+                }
+            }
+            Section("Agents") {
+                ForEach(browser.library.agents) { agent in
+                    row(agent.name, .agent(agent.id)) { AgentLogo(agent: agent.id) }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private func row(_ title: String, _ shelf: Browser.Shelf, @ViewBuilder icon: () -> some View) -> some View {
+        let count = browser.count(on: shelf)
+        return Label {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(count, format: .number).font(.callout).monospacedDigit().foregroundStyle(.tertiary)
+            }
+        } icon: {
+            icon().foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .tag(shelf)
+    }
+}
+
+extension Want {
+    var symbol: String {
+        switch self {
+        case .automatic: "sparkles"
+        case .ask: "hand.raised"
+        case .off: "moon"
+        }
+    }
+}
+
+/// The agent's own mark, or a terminal for an agent this window has no picture of.
+struct AgentLogo: View {
+    let agent: Agent.ID
+
+    var body: some View {
+        if NSImage(named: agent) != nil {
+            Image(agent, bundle: .main).resizable().scaledToFit().frame(width: 14, height: 14)
+        } else {
+            Image(systemName: "apple.terminal")
+        }
+    }
+}
