@@ -30,6 +30,8 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, named: str) -> answer.Answ
     let lost = before.facts.unread.filter { u => change.bars(c, u) }
     for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
     if barred(lost, r.home) is .Some(no) { return no }
+    let choices = load_wishes(r.home)?
+    if choices.later && change.paths(c).contains(std.path.join(r.home, WANTS)) { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     if r.preview { return answer.done("${if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
     let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
     if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }

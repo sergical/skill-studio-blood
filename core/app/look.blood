@@ -94,7 +94,7 @@ fn uses_line(a: Look) -> str {
 }
 
 /// The skills that one agent offers on its own while another holds them back.
-fn disagree(a: Look, wishes: Vec<plan.Wish>) -> str {
+fn disagree(a: Look, wishes: Vec<wants.Wish>) -> str {
     let names: Vec<str> = []
     let first = ""
     for r in a.view.rows {
@@ -113,7 +113,7 @@ fn disagree(a: Look, wishes: Vec<plan.Wish>) -> str {
                 .None => r.name,
             }
             let key = a.agents[o.agent].key
-            if held.is_empty() || (wishes.any { w => w.name == known && plan.target(w, key) is .Some(_) && plan.target(w, key) != w.all }) { continue }
+            if held.is_empty() || (wishes.any { w => w.name == known && wants.target(w, key) is .Some(_) && wants.target(w, key) != w.all }) { continue }
             if names.is_empty() { first = "${r.name} is on its own for ${a.agents[r.agent].name} and ${held} for ${a.agents[o.agent].name}." }
             names.push(r.name.clone())
             break
@@ -162,7 +162,7 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
         }
     }
     if broken > 5 { needs.push("  and ${broken - 5} more broken. See them with --json.\n") }
-    let none: Vec<plan.Wish> = []
+    let none = wants.read("")
     let w = try { load_wishes(home)? } catch {
         e => {
             needs.push("  Could not read ~/${WANTS}, so what you chose is not compared: ${e.kind}\n")
@@ -170,7 +170,7 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
         }
     }
     needs.push(unmet_line(a, w))
-    needs.push(disagree(a, w))
+    needs.push(disagree(a, w.wishes))
     for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
     for u in a.facts.unread { if !u.hides() { needs.push("  ${closed(u, home)}\n") } }
     for s in a.facts.skills { if s.cut { needs.push("  ${long(s, home)}\n") } }
@@ -193,10 +193,10 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
 }
 
 /// The lines for what the wants file asks that the disk does not have.
-fn unmet_line(a: Look, wishes: Vec<plan.Wish>) -> str needs { disk.Read } {
+fn unmet_line(a: Look, choices: wants.Choices) -> str needs { disk.Read } {
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
-    let unmet = wanted(a, wishes, mut files, mut hopes) catch { e => return "  Could not compare the disk with ~/${WANTS}: ${e.kind}: ${e.path}\n" }
+    let unmet = wanted(a, choices, mut files, mut hopes) catch { e => return "  Could not compare the disk with ~/${WANTS}: ${e.kind}: ${e.path}\n" }
     let out = ""
     if !wants_line(unmet).is_empty() { out.push("  ${wants_line(unmet)}\n") }
     if !unmet.names.is_empty() { out.push("  Not what you wanted: ${some(unmet.names)}. ~/${WANTS} asks for more than the disk has. Run: skill-studio apply\n") }

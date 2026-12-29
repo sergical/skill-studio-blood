@@ -1,0 +1,43 @@
+namespace wants
+
+/// `text` once it wishes `w`, or `<unfit>` when a key cannot be set there.
+fn with(text: str, w: Wish) -> str {
+    let out = text.clone()
+    for (place, to) in edits(text, w) { out = keys.set(out, place, to) ?? "<unfit>" }
+    out
+}
+
+test "a wish reads back as it was written, in a file of each shape, and all else in the file stays" {
+    let words = ["auto", "ask", "off"]
+    // A new file, one of before the form had a number, a table with an installer's keys, a table with a heading and comments, and one with a key nobody knows yet.
+    let shapes: Vec<(str, Vec<str>)> = [
+        ("", ["form = 1\n"]),
+        ("[sync]\nremote = \"x\"\n[skills]\nnotes = \"ask\" # mine\n", ["remote = \"x\"", "notes = \"ask\" # mine"]),
+        ("form = 1\n[skills]\n\"lint rules\" = { all = \"ask\", from = \"owner/repo\", at = \"3f2c9e1\" }\n", ["from = \"owner/repo\", at = \"3f2c9e1\""]),
+        ("form = 1\n[skills.\"lint rules\"] # why\ncodex = \"off\" # too long\nfrom = \"owner/repo\"\n[repos.\"~/src/shop\"]\ndeploy = \"off\"\n", ["# why\n", "from = \"owner/repo\"\n", "[repos.\"~/src/shop\"]\ndeploy = \"off\"\n"]),
+        ("[skills]\n\"lint rules\" = { tags = [\"a\", \"b\"], deep = { x = 1 }, zed = \"off\" }\n[options]\nhidden_agents = [\"grok\"]\n", ["tags = [\"a\", \"b\"], deep = { x = 1 }, zed = \"off\"", "[options]\nhidden_agents = [\"grok\"]\n"]),
+    ]
+    for seed in 0..200 {
+        let pick = std.rand.splitmix_word(seed, 0) % 64
+        let w = Wish { all: if pick % 4 == 3 { .None } else { want_of(words[pick % 4]) }, ..wish("lint rules") }
+        for (key, at) in [("codex", pick / 4 % 4), ("pi", pick / 16)] { if at < 3 && want_of(words[at]) is .Some(own) { w.only.push((key.clone(), own)) } }
+        for (text, stays) in shapes {
+            let was = read(text)
+            assert was.no.is_empty()
+            let old = was.wishes.find { x => x.name == w.name } ?? wish("lint rules")
+            let now = with(text, Wish { more: old.more, strange: old.strange.clone(), ..w.clone() })
+            for part in stays { assert now.contains(part) }
+            let back = read(now).wishes.find { x => x.name == w.name } ?? wish("lint rules")
+            assert (back.all, back.only, back.more, back.strange) == (w.all, w.only.clone(), old.more, old.strange.clone())
+        }
+    }
+}
+
+test "a line that says something else is named, and a file of a later form is left alone" {
+    let odd = read("[skills]\npdf = \"later\"\n'lint' = { all = \"ask\", codex = \"on\" }\nn = 3\nok = { codex = \"off\" } # mine\n[skills.deep]\nall = \"ask\"\n")
+    assert odd.no.contains("for: pdf, lint, n.")
+    assert odd.wishes[3] == Wish { only: [("codex", .Off)], ..wish("ok") } && odd.wishes[4] == Wish { all: .Some(.Ask), ..wish("deep") }
+    // A value without quotes is not TOML.
+    assert read("[skills]\npdf = off\n").no.contains("not TOML")
+    assert read("form = 2\n[skills]\npdf = { mode = 3 }\n").no.contains("Update Skill Studio")
+}

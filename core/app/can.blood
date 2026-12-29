@@ -1,0 +1,123 @@
+/// What `set` accepts, and why not: `set` refuses by it, `apply` says by it what no agent can follow, and `can` in an answer is made from it.
+namespace app
+
+/// A skill that `set` is about: its name in the header, and the copies under it. `own` says that they are the current repo's, and `global` that others of that name are not.
+struct Meant { name: str, files: Vec<str>, folders: Vec<str>, own: bool, global: bool }
+
+priv fn meant_by(aim: plan.Aim, own: bool, global: bool) -> Meant {
+    Meant { name: aim.name.clone(), files: aim.files.clone(), folders: aim.files.map { file => std.path.parent(file) ?? "" }, own, global }
+}
+
+/// Why something cannot be, in a whole sentence, and what can be done instead.
+struct No { why: str, next: Vec<answer.Next> }
+
+/// `no` as one text, for an answer that is about more than this.
+fn No.whole(no: No) -> str { "${no.why}${std.text.join(no.next.map { n => " ${n.say}${if n.args.is_empty() { "" } else { ": skill-studio ${std.text.join(n.args, " ")}" }}" }, ".")}" }
+
+fn set_all(say: str, name: str, to: agents.Want) -> answer.Next { answer.Next { say: say.clone(), args: ["set", name.clone(), wants.word_of(to)] } }
+
+/// What of all that could not be read stops a `set` for the agents `by`. A closed folder of this repo may hold a skill of the name asked for, which goes before a global one, and any
+/// closed place may when the name is only `guessed` from a folder's.
+fn stops(a: Look, by: Vec<u64>, guessed: bool) -> Vec<facts.Unread> {
+    let here = "${a.facts.root}/"
+    a.facts.unread.filter { u => u.bars(by) || (u.of is .Skills && (guessed || (a.facts.folder != a.facts.home && (u.path.starts_with(here) || u.by.starts_with(here))))) }
+}
+
+/// Why agent `i` alone cannot stand as `to` to the skill `name` in `folder`: what it goes by, and who else goes by that.
+fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
+    let agent = a.agents[i]
+    if to is .Off {
+        return No { why: "${agent.name} has no setting that turns one skill off. Only two lines in the skill's own header hide it there, and Claude Code and Grok Build obey them too, so ${name} cannot be off for ${agent.name} alone.", next: [set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)] }
+    }
+    if to is .Ask && agent.alone.contains(.Ask) {
+        return No { why: "The author of ${name} keeps a person from starting it in ${agent.name}, by user-invocable: false in its SKILL.md. Only when you ask would leave nobody able to start it there.", next: [set_all("For every agent, which takes that line out", name, .Ask)] }
+    }
+    let others: Vec<str> = []
+    for j in 0..a.agents.len() { if j != i && !a.agents[j].asks_by_sidecar && state_of(a, j, folder) is .Some(has) && has != to && !off_there(a, j, folder) { others.push(a.agents[j].name.clone()) } }
+    let whom = if others.is_empty() { "No other agent would change with it." } else { "${spoken(others)} ${if others.len() == 1 { "goes" } else { "go" }} by the same header and would change too." }
+    No { why: "${agent.name} has no setting of its own that makes a skill start ${if to is .Ask { "only when you ask" } else { "by itself" }}. It goes by the header of ${name}. ${whom}", next: [set_all("For every agent", name, to)] }
+}
+
+/// Why `set` does not make agent `i`, or every agent for `None`, stand as `to` to the skill `m`, or `None` when it does. What could not be read is not asked here, see `stops`. A file
+/// that turns out not to be written in a way this program can change shows only once `set` tries.
+fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> needs { disk.Read } fails { std.sys.IoError } {
+    if m.own && (to is .Off || i is .Some(_)) {
+        let no = No { why: "${m.name} is a skill of this folder. Off, and a choice for one agent, are kept in your own settings by name, so they would hold in every folder and not only here.", next: [set_all("For this folder alone", m.name, .Ask)] }
+        if m.global { no.next.push(answer.Next { say: "Run from your home folder, the same command is about every skill called ${m.name}, this one too.", args: [] }) }
+        return .Some(no)
+    }
+    let by: Vec<u64> = []
+    for j in 0..a.agents.len() { if i == .None || i == .Some(j) { by.push(j) } }
+    if !(m.folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }) {
+        let why = ""
+        for j in by { if why.is_empty() && row_of(a, j, m.folders[0]) is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, a.facts.home)}" } }
+        return .Some(No { why: if i is .Some(j) { "${a.agents[j].name} does not load ${m.name} from here${why}. So there is nothing to change for it." } else { "No agent can load ${m.name} from here${why}." }, next: [] })
+    }
+    if i is .Some(j) {
+        for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !plan.can_alone(a.agents[j], to, skill_after(a, folder, .None)) { return .Some(cannot(a, j, m.name, folder, to)) } }
+    }
+    let goal = Goal { files: m.files.clone(), head: if i is .None { .Some(to) } else { .None }, each: a.agents.map { _ => Option<agents.Want>.None }, switches: !m.own }
+    for j in by { goal.each[j] = .Some(to) }
+    for x in aims_of(a, goal) {
+        let s = skill_after(a, x.folder, .None)
+        let writes = (x.write && x.after != s) || (a.agents.find_index({ g => g.id is .OpenCode }) is .Some(j) && x.each[j] is .Some(t) && plan.opencode_says(x.after, t) is .Some(_))
+        if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely.${NO_HEADER}", next: [] }) }
+    }
+    // Two skills of one name in an agent's settings are rare. Whether that stands in the way depends on what is written there, so the whole plan is made and thrown away.
+    for j in by {
+        if !(plan.known(a.facts, a.agents[j], j, m.folders).names.any { name => plan.twin(a.facts, a.agents[j], j, m.name, name) is .Some(_) }) { continue }
+        let (files, hopes): (Vec<File>, Vec<change.Hope>) = ([], [])
+        return if fulfil(a, goal, mut files, mut hopes)? is .Some(no) { .Some(No { why: "${no.what}.", next: [] }) } else { .None }
+    }
+    .None
+}
+
+const NO_HEADER: str = " A SKILL.md without a header is not edited. To make it only when asked, start it with three lines: ---, disable-model-invocation: true, ---."
+
+/// The refusal of a `set` because of `nos`. What can be done for several skills in the same way is one command.
+fn declined(nos: Vec<No>) -> answer.Answer<answer.Changed> {
+    let out = answer.refused<answer.Changed>(.Failed, "Nothing was changed. ${std.text.join(nos.map { no => no.why.clone() }, "\n")}")
+    for no in nos {
+        for n in no.next {
+            // `set NAME auto` and the same for another skill are `set NAME NAME auto`.
+            let at = out.next.find_index { x => x.say == n.say && !n.args.is_empty() && x.args[x.args.len() - 1] == n.args[2] }
+            let .Some(k) = at else { out.next.push(n.clone()); continue }
+            let last = out.next[k].args.len() - 1
+            out.next[k].args[last] = n.args[1].clone()
+            out.next[k].args.push(n.args[2].clone())
+        }
+    }
+    out
+}
+
+/// `skills`, as `answer.skills` gives them for look `a`, with what `set` accepts for each row, and why not the rest.
+fn with_can(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read } {
+    let file = try { load_wishes(a.facts.home)?.no } catch { std.sys.IoError { kind, .. } => "cannot be read: ${kind}." }
+    let all: Vec<u64> = []
+    for i in 0..a.agents.len() { all.push(i) }
+    for x in 0..skills.len() {
+        let k = a.facts.skills.find_index { s => s.folder == skills[x].path } ?? 0
+        let (name, own) = (facts.name_of(a.facts.skills[k]), facts.in_repo(a.facts, k))
+        let m = meant_by(plan.Aim { name, files: plan.targets(a.facts, name, own), mixed: [] }, own, false)
+        // Why nothing can be chosen, whichever agent it is for.
+        let shut = if !own && !file.is_empty() { "~/${WANTS} ${file}" } else if !m.folders.contains(skills[x].path) { "It lies in a folder above this repo. Change it from there." } else { "" }
+        for row in 0..a.agents.len() + 1 {
+            let i: Option<u64> = if row < a.agents.len() { .Some(row) } else { .None }
+            let loads = if i is .Some(j) { skills[x].each[j].loads } else { skills[x].each.any { e => e.loads } }
+            let can: Vec<answer.State> = []
+            let was = if i is .Some(j) { skills[x].each[j].why.clone() } else { skills[x].all.why.clone() }
+            let whys: Vec<str> = if was is .Some(why) { [why] } else { [] }
+            let lost = if loads { stops(a, if i is .Some(j) { [j] } else { all }, false) } else { [] }
+            if !loads {
+            } else if !shut.is_empty() { whys.push(shut.clone()) } else if !lost.is_empty() { whys.push("It depends on ${answer.short(a.facts.home, lost[0].path)}, which cannot be read.") } else {
+                for to in [agents.Want.Auto, .Ask, .Off] {
+                    let no = refusal(a, m, i, to) catch { std.sys.IoError { kind, path } => Option<No>.Some(No { why: "${answer.short(a.facts.home, path)}: ${kind}.", next: [] }) }
+                    if no is .Some(n) { if !whys.contains(n.why) { whys.push(n.why.clone()) } } else { can.push(answer.state_of(to)) }
+                }
+            }
+            let why: Option<str> = if whys.is_empty() { .None } else { .Some(std.text.join(whys, " ")) }
+            if i is .Some(j) { skills[x].each[j].can = can; skills[x].each[j].why = why } else { skills[x].all.can = can; skills[x].all.why = why }
+        }
+    }
+    skills
+}

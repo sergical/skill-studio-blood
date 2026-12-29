@@ -473,7 +473,7 @@ grep -q 'trust_level = "trusted"' "$h/.codex/config.toml" || fail "undo must kee
 # The change is checked against the disk afterwards. A skill without a header cannot be made only when asked,
 # and settings the program cannot edit stay as they are: both are said, and nothing is changed.
 new_home truth; mkdir -p "$h/.claude/skills/raw"; echo 'Just text.' > "$h/.claude/skills/raw/SKILL.md"; skill .claude/skills/pdf pdf
-r set raw ask | grep -q '^Nothing was changed, because .*raw/SKILL.md is not written in a way this program can change safely' || fail "set ask on a skill without a header should say it did not work"
+r set raw ask | grep -q '^Nothing was changed. .*raw/SKILL.md is not written in a way this program can change safely' || fail "set ask on a skill without a header should say it did not work"
 [ ! -e "$h/.agents/wants.toml" ] || fail "a change that did not work must leave no wish"
 printf '{"skillOverrides": null}\n' > "$h/.claude/settings.json"
 r set pdf off --agent claude >/dev/null && fail "set off should say no when the settings cannot be edited"
@@ -630,8 +630,8 @@ sed -i '' '$d' "$h/.agents/skills/pdf/SKILL.md"; cat "$h/tail" >> "$h/.agents/sk
 printf '[skills]\npdf = "later"\n' > "$h/.agents/wants.toml"
 r | grep -q 'has a line this program cannot read, for: pdf' || fail "look should name a line of the wants file it cannot read"
 r apply | grep -q 'cannot read, for: pdf.* Nothing was changed' || fail "apply should refuse a wants file with a line it cannot read"
-# A file that is not TOML is refused whole: a table that does not close, and a word without quotes. So is
-# a line for an agent nobody knows.
+# A file that is not TOML is refused whole: a table that does not close, and a word without quotes. A
+# choice for an agent nobody knows is named, since a later version of this program may know it.
 for text in 'pdf = {' 'pdf = off'; do
     printf '[skills]\n%s\n' "$text" > "$h/.agents/wants.toml"
     r | grep -q 'is not TOML this program can read' || fail "look should say that the wants file is not TOML: $text"
@@ -639,7 +639,7 @@ for text in 'pdf = {' 'pdf = off'; do
     grep -q 'is not TOML this program can read.* Nothing was changed' "$h/out.txt" || fail "apply should say why it refused: $text"
 done
 printf '[skills]\npdf = { codxe = "off" }\n' > "$h/.agents/wants.toml"
-r apply | grep -q 'cannot read, for: pdf.* Nothing was changed' || fail "apply should refuse a wish for an agent it does not know"
+r apply | grep -q '^Nothing was changed.* pdf has a choice for codxe, which is no agent' || fail "apply should name a wish for an agent it does not know"
 [ ! -e "$h/.claude/settings.json" ] && [ ! -e "$h/.codex/config.toml" ] || fail "a refused apply must change nothing"
 printf '[skills]\npdf = "auto"\n' > "$h/.agents/wants.toml"
 r apply | grep -q '^Applied' || fail "apply should honour an explicit auto"
@@ -965,18 +965,18 @@ r set pdf ask >/dev/null; r undo >/dev/null; id="$(ls "$(c)")"
 python3 -c 'import sys, re, hashlib
 flips, seen = re.search(r"\"flips\":(.*),\"seen\":(\[.*?\])", open(sys.argv[1]).read(), re.S).groups(); said = ("2 Turn.Redo %s %s []" % (seen, flips)).encode()
 open(sys.argv[2], "w").write("{\"n\":2,\"turn\":\"Redo\",\"flips\":%s,\"seen\":%s,\"sum\":{\"File\":{\"hash\":\"%s\"}},\"back\":[]}" % (flips, seen, hashlib.sha1(b"blob %d\0" % len(said) + said).hexdigest()))' "$(c)/$id/turn.0.kept" "$(c)/$id/turn.2"
-mv "$(c)/$id" "$(c)/${id%.undone}.redoing"; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+mv "$(c)/$id" "$(c)/${id%.undone}.redoing"; printf 'form = 1\n[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
 r set missing ask >/dev/null 2>&1 || true
-toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "settling a redo that made nothing must leave a wish written by hand"
+toml "$h/.agents/wants.toml" 'd == {"form": 1, "skills": {"pdf": "ask"}}' || fail "settling a redo that made nothing must leave a wish written by hand"
 [ -d "$(c)/${id%.undone}.redoing" ] || fail "a stopped redo stays open while the spot is not as its record says"
 rm "$h/.agents/wants.toml"; r set missing ask >/dev/null 2>&1 || true
 [ -d "$(c)/$id" ] || fail "a redo that made nothing is there to redo again once the spot is as it was"
 # And undo takes back what the redo made, not the wish the person wrote before it.
 new_home handundo; skill .agents/skills/pdf pdf
-r set pdf ask >/dev/null; r undo >/dev/null; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
+r set pdf ask >/dev/null; r undo >/dev/null; printf 'form = 1\n[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
 r redo >/dev/null || fail "redo beside a wish written by hand should work"
 r undo >/dev/null || fail "undo after that redo should work"
-toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "undo must leave the wish the person wrote by hand"
+toml "$h/.agents/wants.toml" 'd == {"form": 1, "skills": {"pdf": "ask"}}' || fail "undo must leave the wish the person wrote by hand"
 grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "undo must take back what the redo made"
 
 # A link to another skill's file in the same repo is not this change's file: undo and a later start leave it.
@@ -1074,16 +1074,16 @@ cmp -s "$h/dot/a.toml" "$h/dot/b.toml" && toml "$h/dot/a.toml" 'd["skills"]["con
 # A kept turn whose record is gone or damaged: undo does not fall back on an older record, so the wish
 # written by hand before the redo stays.
 new_home lostredo; skill .agents/skills/pdf pdf
-r set pdf ask >/dev/null; r undo >/dev/null; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"; r redo >/dev/null || fail "redo beside a wish written by hand should work"
+r set pdf ask >/dev/null; r undo >/dev/null; printf 'form = 1\n[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"; r redo >/dev/null || fail "redo beside a wish written by hand should work"
 id="$(ls "$(c)")"; cp "$(c)/$id/turn.2.kept" "$h/turn.was"; printf 'x' > "$h/x"
 for how in gone damaged; do
   [ "$how" = gone ] && mv "$(c)/$id/turn.2.kept" "$h/aside" || { rm -f "$(c)/$id/turn.2.kept"; cp "$h/x" "$(c)/$id/turn.2.kept"; }
   r undo >/dev/null && fail "undo of a change whose last record is $how must be refused"
-  toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "a refused undo must change nothing"
+  toml "$h/.agents/wants.toml" 'd == {"form": 1, "skills": {"pdf": "ask"}}' && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "a refused undo must change nothing"
   [ "$how" = gone ] && mv "$h/aside" "$(c)/$id/turn.2.kept" || :
 done
 rm -f "$(c)/$id/turn.2.kept"; cp "$h/turn.was" "$(c)/$id/turn.2.kept"; r undo >/dev/null || fail "with its record back, undo should work"
-toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "undo must leave the wish written by hand"
+toml "$h/.agents/wants.toml" 'd == {"form": 1, "skills": {"pdf": "ask"}}' || fail "undo must leave the wish written by hand"
 # A change that could not be taken back whole is not called taken back, and holds its files under every
 # spelling of their path.
 new_home halfback; skill .agents/skills/pdf pdf
@@ -1883,7 +1883,7 @@ r set notes auto >/dev/null; cp "$h/was" "$h/.agents/skills/notes/SKILL.md"; r a
 # A skill of pi's with a name and no description, which no agent can load: set says so and stores no wish.
 new_home noload; mkdir -p "$h/.pi/agent/skills/notes"; printf -- '---\nname: notes\n---\n' > "$h/.pi/agent/skills/notes/SKILL.md"
 r set notes ask > "$h/out.txt" 2>&1 && fail "set must not report success for a skill no agent can load"
-grep -q '^No agent can load notes from here: it is broken: its header has no description. Nothing was changed.' "$h/out.txt" && [ ! -e "$h/.agents/wants.toml" ] || fail "set must say that no agent can load the skill, and store no wish"
+grep -q '^Nothing was changed. No agent can load notes from here: it is broken: its header has no description.' "$h/out.txt" && [ ! -e "$h/.agents/wants.toml" ] || fail "set must say that no agent can load the skill, and store no wish"
 # A skill of pi's set to ask, then its file closed to reading: look, show and set name the file that could not be read.
 new_home noread; skill .pi/agent/skills/notes notes; r set notes ask >/dev/null; chmod 000 "$h/.pi/agent/skills/notes/SKILL.md"
 r | grep -q 'but not among the skills that could be read: notes' || fail "look must not call a skill whose file cannot be read missing from this Mac"

@@ -11,6 +11,7 @@ Package {
         Dep { name: "scan", caps: [.Fs, .Process] }
         Dep { name: "view" }
         Dep { name: "plan" }
+        Dep { name: "wants" }
         Dep { name: "change", caps: [.Fs, .Process] }
         Dep { name: "uses", caps: [.Fs, .Process, .Scheduler] }
         Dep { name: "sources", caps: [.Fs, .Process] }

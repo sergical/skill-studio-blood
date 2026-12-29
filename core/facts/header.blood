@@ -55,9 +55,17 @@ pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     skill.description = text_at(y.doc, head, root, "description")
     skill.ask_only = text_at(y.doc, head, root, "disable-model-invocation") == "true"
     skill.not_by_hand = text_at(y.doc, head, root, "user-invocable") == "false"
-    if y.doc.get_with(head, root, "metadata") is .Some(meta) { skill.opencode_auto = text_at(y.doc, head, meta, "opencode/autoinvoke") }
+    if y.doc.get_with(head, root, "metadata") is .Some(meta) {
+        // OpenCode goes by the header's own key when this one says neither yes nor no.
+        let says = std.text.lower(text_at(y.doc, head, meta, "opencode/autoinvoke"))
+        let (yes, no): (Vec<str>, Vec<str>) = (["true", "yes", "on", "1"], ["false", "no", "off", "0"])
+        skill.opencode_auto = if yes.contains(says) { "true" } else if no.contains(says) { "false" } else { "" }
+    }
     skill
 }
+
+/// How the header of skill `s` alone makes agent `a` stand to it. An agent that obeys both lines does not have a skill that neither the model nor the person can start. Codex does not read it.
+pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want { if a.asks_by_sidecar || !s.ask_only { .Auto } else if s.not_by_hand && a.obeys_hand { .Off } else { .Ask } }
 
 /// The file beside a `SKILL.md` that only Codex reads.
 pub const SIDECAR: str = "agents/openai.yaml"

@@ -37,6 +37,12 @@ compared with what the agent offers, before a change, after it, and after `undo`
   below    the same, with Grok Build started two folders below the top of a repo that has a skill of its own
   synced   the skill lies only where Claude Code keeps skills of its own, `~/.claude/skills/synced`; Claude Code does not offer it
   author   the skill's author wrote `user-invocable: false`, for the two that obey it here, and `set ask`
+
+Five are about a choice for one agent, looked at in all five at once, before it, after it and after `undo`. A choice that an agent can only
+have by the header that others read is refused, and changes no byte:
+  one-claude, one-codex, one-opencode   only when asked for this agent alone: each other one still picks the skill by itself
+  one-auto   only when asked for every agent, then by itself again for Codex and for OpenCode alone; refused for Claude Code, pi and Grok Build
+  one-many   the other skill and this one off for Codex, in one command and one `undo`
 """
 import base64, concurrent.futures, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
@@ -404,9 +410,56 @@ def case(name, kind):
     return tag, wrong, seen
 
 
+def one(kind):
+    """A choice for one agent, as all five agents take it."""
+    tag = f"one-{kind}"
+    h = new_home(tag)
+    put(h / CONFIG["claude"], '{\n  "model": "claude-haiku-5-5"\n}\n'); put(h / CONFIG["codex"], "# mine\n"); put(h / CONFIG["pi"], "{}\n"); put(h / CONFIG["opencode"], "{}\n"); put(h / CONFIG["grok"], "")
+    for name in ("opencode", "grok"): AGENTS[name].ready(h, f"{tag}.{name}")
+    wrong, seen = [], {}
+
+    def expect(phase, want, also={}):
+        """`want` is the state of the skill in the agents, and `also` where another one holds."""
+        with concurrent.futures.ThreadPoolExecutor(5) as pool: got = dict(zip(AGENTS, pool.map(lambda name: look(name, h, f"{tag}.{name}", phase, "ztest"), AGENTS)))
+        ours = {e["agent"]: e["state"] for e in json.loads(program(h, "show", "ztest", "--json")[1])["data"]["skills"][0]["each"]}
+        for name in AGENTS:
+            state = also.get(name, want)
+            seen[f"{phase} {name}"] = got[name]
+            if (got[name]["listed"], got[name]["by hand"]) != (state == "auto", state != "off"): wrong.append(f"{phase}: {name} should be {state}, and is {got[name]}")
+            if ours[name] != state: wrong.append(f"{phase}: {name} is {ours[name]} by our program, not {state}")
+
+    def do(*command, refused=False):
+        was = settings(h), skills(h)
+        code, said = program(h, *command)
+        if bool(code) != refused: wrong.append(f"{' '.join(command)}: {said}")
+        if refused and ((settings(h), skills(h)) != was or f"set ztest {command[2]}" not in said): wrong.append(f"{' '.join(command)} was refused, and changed something or did not say how to do it for every agent: {said}")
+
+    expect("before", "auto")
+    was = settings(h), skills(h)
+    if kind == "auto":
+        do("set", "ztest", "ask")
+        for name in ("codex", "opencode"): do("set", "ztest", "auto", "--agent", name)
+        for name in ("claude", "pi", "grok"): do("set", "ztest", "auto", "--agent", name, refused=True)
+        expect("after", "ask", {"codex": "auto", "opencode": "auto"})
+        for _ in range(3): do("undo")
+    elif kind == "many":
+        do("set", "zkeep", "ztest", "off", "--agent", "codex")
+        expect("after", "auto", {"codex": "off"})
+        if seen["after codex"]["other skills listed"]: wrong.append("after: codex still lists the other skill")
+        do("undo")
+    else:
+        for name in ("pi", "grok"): do("set", "ztest", "ask", "--agent", name, refused=True)
+        do("set", "ztest", "ask", "--agent", kind)
+        expect("after", "auto", {kind: "ask"})
+        do("undo")
+    if (settings(h), skills(h)) != was: wrong.append("after undo something is not as it was")
+    expect("back", "auto")
+    return tag, wrong, seen
+
+
 try:
-    jobs = [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom]
-    jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or f"{job[1]}-{job[2]}" in sys.argv[5:]]
+    jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom]
+    jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (job[0] is one) + list(job[1:])) in sys.argv[5:]]
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         for tag, wrong, seen in pool.map(lambda job: job[0](*job[1:]), jobs):

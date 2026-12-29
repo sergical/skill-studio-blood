@@ -21,6 +21,9 @@ def run(home, *args, path="/usr/bin:/bin"):
     return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path}, capture_output=True, text=True, timeout=120)
 
 
+def program(at, home, *args): return subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=120)
+
+
 def broken(command, ran):
     """What is wrong with the frame of an answer, or nothing. When this fails: package `answer`, or the command that says one thing and exits with another."""
     try: a = json.loads(ran.stdout)
@@ -202,8 +205,66 @@ def what_cannot_be_read():
     case("what macOS guards is told apart from file permissions, and only it sends a person to System Settings", [(u["path"], u["privacy"]) for u in show["data"]["unread"]] == [(str(team), True)] and put["end"] == "Failed" and advice == [True, True], [show, put])
 
 
+def skill_at(home, folder, name, more=""):
+    path = home / folder / "SKILL.md"; path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\nname: {name}\ndescription: About {name}.\n{more}---\nUse {name}.\n")
+    return path
+
+
+def one_agent_and_many_skills():
+    # `can` says for each row exactly what `set` accepts. When this fails: `refusal` in the package `app`, by which both go.
+    home = new_home()
+    skill_at(home, ".agents/skills/asked", "asked", "disable-model-invocation: true\n")
+    skill_at(home, ".agents/skills/hand", "hand", "user-invocable: false\n")
+    skill_at(home, ".agents/skills/shut", "shut", "disable-model-invocation: true\nuser-invocable: false\n")
+    skill_at(home, ".agents/skills/meta", "meta", "disable-model-invocation: true\nmetadata:\n  opencode/autoinvoke: true\n")
+    skill_at(home, ".pi/agent/skills/pionly", "pionly")
+    skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Two: colons.\n---\n")
+    (home / ".agents/skills/bare").mkdir(); (home / ".agents/skills/bare/SKILL.md").write_text("Just text.\n")
+    # pi knows both of these by the name of their folders.
+    skill_at(home, ".agents/skills/twin", "twin"); skill_at(home, ".pi/agent/skills/twin", "sister")
+    repo = home / "work"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/own", "own")
+    ask(home, "set", "notes", "ask", "--agent", "claude"); ask(home, "set", "notes", "off", "--agent", "opencode")
+    was, rows = files(home), []
+    for name in ("pdf", "notes", "asked", "hand", "shut", "meta", "pionly", "odd", "bare", "twin", "sister", "own"):
+        at = repo if name == "own" else home
+        shown = json.loads(program(at, home, "show", name).stdout)["data"]["skills"][0]
+        rows += [(at, name, None, shown["all"])] + [(at, name, row["agent"], row) for row in shown["each"]]
+    def accepts(row, to):
+        at, name, agent, stand = row
+        ran = program(at, home, "set", name, to, *(["--agent", agent] if agent else []), "--preview")
+        return [] if (to in stand["can"]) == (ran.returncode == 0) else [f"{name} {to} for {agent or 'all'}: can is {stand['can']}, and set says {json.loads(ran.stdout)['said'][:200]}"]
+    with concurrent.futures.ThreadPoolExecutor(6) as pool: off = [x for found in pool.map(lambda job: accepts(*job), [(row, to) for row in rows for to in ("auto", "ask", "off")]) for x in found]
+    mute = [(name, agent) for _, name, agent, stand in rows if len(stand["can"]) < 3 and not stand["why"]]
+    case(f"can is what set accepts, in {len(rows) * 3} rows and choices, and why is there where one is missing", not off and not mute and files(home) == was, [off, mute])
+    no = ask(home, "set", "pdf", "ask", "--agent", "pi")
+    case("ask for an agent that only has the shared header is refused, names who else would change, and gives the command for all", no["end"] == "Failed" and "Claude Code, OpenCode, Cursor and Grok Build go by the same header" in no["said"] and [n["args"] for n in no["next"]] == [["set", "pdf", "ask"]] and files(home) == was, no)
+
+    # When this fails: `set` in the package `app`, which looks at every name before it plans.
+    no = ask(home, "set", "pdf", "nope", "asked", "nada", "off")
+    case("one wrong name among several changes no byte, and each wrong one is named", no["end"] == "Failed" and "nope" in no["said"] and "nada" in no["said"] and "pdf" not in no["said"] and files(home) == was, no)
+    done = ask(home, "set", "pdf", "asked", "hand", "off"); back = ask(home, "undo", done["undo"] or "none")
+    case("three skills are one change, all of them in the answer, and one undo brings back every byte", done["end"] == back["end"] == "Done" and {s["name"] for s in done["data"]["skills"]} >= {"pdf", "asked", "hand"} and files(home) == was, [done["said"], back["said"]])
+
+    # An installer writes the skills as their authors made them. When this fails: `wanted` in the package `app`, or the package `wants`.
+    home = new_home(); wants = home / ".agents/wants.toml"
+    wants.write_text('# mine\n[skills]\nnotes = "ask" # quiet\npdf = { from = "owner/repo", at = "3f2c9e1" }\n\n[repos."~/src/shop"]\ndeploy = "off"\n')
+    made = {name: (home / f".agents/skills/{name}/SKILL.md").read_text() for name in ("pdf", "notes")}
+    for args in (("pdf", "ask", "--agent", "claude"), ("pdf", "ask", "--agent", "opencode"), ("pdf", "ask", "--agent", "codex")): ask(home, "set", *args)
+    ask(home, "apply"); text, stood = wants.read_text(), {name: stands(home, name) for name in made}
+    for name, what in made.items():
+        subprocess.run(["rm", "-r", str(home / f".agents/skills/{name}")], check=True); skill_at(home, f".agents/skills/{name}", name).write_text(what)
+    (home / ".claude/settings.json").unlink()
+    fresh = {name: stands(home, name) for name in made}; ends = [ask(home, "apply")["end"], ask(home, "apply")["undo"]]
+    case("apply puts back a choice for one agent, and a file of before the form had a number keeps its comments and other keys", ends == ["Done", None] and fresh != stood == {name: stands(home, name) for name in made} and wants.read_text() == text and text.startswith('# mine\n[skills]\nnotes = "ask" # quiet\npdf = { from = "owner/repo", at = "3f2c9e1", claude = "ask"') and text.endswith('[repos."~/src/shop"]\ndeploy = "off"\n'), [ends, text])
+    ask(home, "set", "pdf", "off"); wants.write_text("form = 2\n" + wants.read_text()); was = files(home)
+    said = [ask(home, *args) for args in (("set", "pdf", "auto"), ("apply",), ("undo",))]
+    case("a choices file of a later form is left alone, and the answer says to update", all(a["end"] == "Failed" and "Update Skill Studio" in a["said"] for a in said) and files(home) == was and ask(home, "show", "pdf")["data"]["skills"][0]["all"]["can"] == [], said)
+
+
 with tempfile.TemporaryDirectory() as BASE:
     what_cannot_be_read()
+    one_agent_and_many_skills()
     home = new_home()
     (home / "case.toml").write_text('a = 1\n')
     every_command(home, "pdf", home / "case.toml")

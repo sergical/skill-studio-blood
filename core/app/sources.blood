@@ -95,7 +95,7 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
 fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> {
     let found = from.sources.filter { s => s.is_called(name) }
     if found.is_empty() {
-        if from.unread.is_empty() { return missing(a, home, name) }
+        if from.unread.is_empty() { return missing(a, home, [name.clone()]) }
         // It may stand in a record that cannot be read, as much as in anything else that cannot.
         let lost = a.facts.unread.clone()
         lost.append_cloned(from.unread)

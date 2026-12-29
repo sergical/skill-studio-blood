@@ -1,0 +1,95 @@
+/// The choices file `~/.agents/wants.toml`: what it says, and the keys that make it say something else. Its form is in docs/architecture.md, "What you want".
+namespace wants
+
+/// The form this program writes. A file that names none has this one.
+const FORM: str = "1"
+
+/// What the person wants for one skill, as its line under `[skills]` says it: one word for every agent, or a table where `all` is for every agent and an agent's short
+/// name for that one. A skill without a line is left as its author made it.
+@derive(Eq, Show)
+pub struct Wish {
+    name: str
+    all: Option<agents.Want>
+    /// The agents with a choice of their own, by their short names.
+    only: Vec<(str, agents.Want)>
+    /// Its table holds keys that are no choice, or none this program knows. They stay.
+    more: bool
+    /// Those of them that are given a choice as an agent is, so that this program cannot follow it.
+    strange: Vec<str>
+}
+
+pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: [], more: false, strange: [] } }
+
+/// What the file asks for. `no` says why nothing may be done by it and nothing written into it, as words to put after its name, and is empty otherwise.
+/// `later` says that it is because a later version of this program wrote the file.
+pub struct Choices { wishes: Vec<Wish>, no: str, later: bool }
+
+pub fn want_of(word: str) -> Option<agents.Want> {
+    if word == "auto" { .Some(.Auto) } else if word == "ask" { .Some(.Ask) } else if word == "off" { .Some(.Off) } else { .None }
+}
+
+pub fn word_of(want: agents.Want) -> str { match want { .Auto => "auto", .Ask => "ask", .Off => "off" } }
+
+pub fn read(text: str) -> Choices {
+    let out = Choices { wishes: [], no: "", later: false }
+    if keys.get(text, .Toml { at: [], key: "form" }) is .Some(form) && form != FORM {
+        out.no = "is written in form ${form}, and this version of Skill Studio knows form ${FORM}. Update Skill Studio."
+        out.later = true
+        return out
+    }
+    let .Some(found) = keys.under(text, ["skills"]) else {
+        out.no = "is not TOML this program can read. A value stands in quotes, as in pdf = \"ask\", and no skill has two lines."
+        return out
+    }
+    let known = agents.all().map { a => a.key.clone() }
+    let bad: Vec<str> = []
+    for (path, value) in found {
+        let at = out.wishes.find_index { w => w.name == path[0] } ?? out.wishes.len()
+        if at == out.wishes.len() { out.wishes.push(wish(path[0])) }
+        let want: Option<agents.Want> = if path.len() < 3 && (value.starts_with("\"") || value.starts_with("'")) { want_of(keys.bare(value)) } else { .None }
+        let who = if path.len() == 1 { "all" } else { path[1].clone() }
+        if who != "all" && !known.contains(who) {
+            out.wishes[at].more = true
+            if want is .Some(_) { out.wishes[at].strange.push(who) }
+        } else if want is .None {
+            if !bad.contains(path[0]) { bad.push(path[0].clone()) }
+        } else if who == "all" {
+            out.wishes[at].all = want
+        } else if want is .Some(own) {
+            out.wishes[at].only.push((who, own))
+        }
+    }
+    if !bad.is_empty() { out.no = "has a line this program cannot read, for: ${std.text.join(bad, ", ")}. Write \"auto\", \"ask\", \"off\" or { all = \"ask\", codex = \"off\" }, where codex is an agent's short name." }
+    out
+}
+
+/// How `w` wants agent `key` to stand to the skill, or `None` when it says nothing for that agent.
+pub fn target(w: Wish, key: str) -> Option<agents.Want> {
+    for (who, own) in w.only { if who == key { return .Some(own) } }
+    w.all
+}
+
+/// What the line that says `w` holds, or `None` when it wishes nothing.
+fn line_of(w: Wish) -> Option<str> {
+    if w.only.is_empty() { return if w.all is .Some(all) { .Some(keys.quoted(word_of(all))) } else { .None } }
+    let parts: Vec<str> = []
+    if w.all is .Some(all) { parts.push("all = \"${word_of(all)}\"") }
+    for (key, own) in w.only { parts.push("${key} = \"${word_of(own)}\"") }
+    .Some("{ ${std.text.join(parts, ", ")} }")
+}
+
+/// The keys that make the file, which holds `text`, wish `w`. A table that holds more than choices, or has a heading of its own, keeps the rest: only the choices in it are written.
+pub fn edits(text: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
+    let line: keys.Place = .Toml { at: ["skills"], key: w.name.clone() }
+    let out: Vec<(keys.Place, Option<str>)> = []
+    if text.trim().is_empty() { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
+    if !w.more && keys.get(text, line) != .Some("") { out.push((line, line_of(w))); return out }
+    let whom: Vec<str> = ["all"]
+    whom.append_move(agents.all().map { a => a.key.clone() })
+    for who in whom {
+        let to: Option<agents.Want> = if who == "all" { w.all } else if w.only.find({ x => x.0 == who }) is .Some(own) { .Some(own.1) } else { .None }
+        let value: Option<str> = if to is .Some(t) { .Some(keys.quoted(word_of(t))) } else { .None }
+        out.push((.Toml { at: ["skills", w.name.clone()], key: who.clone() }, value))
+    }
+    out
+}

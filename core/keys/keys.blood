@@ -7,6 +7,8 @@ namespace keys
 pub enum Place {
     /// A top-level key of the YAML header of a Markdown file.
     Header { key: str }
+    /// A key of the mapping `under` in that header.
+    Meta { under: str, key: str }
     /// A key of the top-level mapping `under` of a YAML file.
     Yaml { under: str, key: str }
     /// A member of the JSON object at `at`.
@@ -549,7 +551,7 @@ fn header(lines: Vec<str>) -> Option<(u64, u64)> {
 /// What the file holds, read as place `p` asks. For a rule, one answer for every rule is the rule for `*`.
 fn read(text: str, p: Place) -> Option<Vec<Item>> {
     let found: Option<Vec<Item>> = match p {
-        .Header { .. } => {
+        .Header { .. } | .Meta { .. } => {
             let lines = text.split("\n")
             let (from, to) = header(lines)?
             yaml_file("${std.text.join(lines.slice(from, to), "\n")}\n")
@@ -595,6 +597,7 @@ fn read(text: str, p: Place) -> Option<Vec<Item>> {
 fn way(p: Place) -> Vec<str> {
     match p {
         .Header { key } => [key.clone()],
+        .Meta { under, key } => [under.clone(), key.clone()],
         .Yaml { under, key } => [under.clone(), key.clone()],
         .Json { at, key } => joined(at, key),
         .Rule { at, key } => joined(at, key),
@@ -730,13 +733,13 @@ pub fn set(text: str, p: Place, to: Option<str>) -> Option<str> {
 }
 
 /// The keys of the TOML table `at` and of the tables inside it, each with the keys that lead to it from there and its value as written.
-/// `None` when the file cannot be read, or `at` is no table: a value, a list, or a list of rows.
+/// `None` when the file cannot be read, or `at` or what it holds by one name is no table: a value, a list, or a list of rows. A list further in is one value.
 pub fn under(text: str, at: Vec<str>) -> Option<Vec<(Vec<str>, str)>> {
     let out: Vec<(Vec<str>, str)> = []
     for it in toml(text)? {
         if !starts(it.path, at) { continue }
         let braces = it.kind is .Box && it.text.starts_with("{")
-        if it.kind is .Rows || it.kind is .Elem || (it.path.len() == at.len() && !(it.kind is .Head) && !braces) { return .None }
+        if (it.kind is .Rows && it.path.len() < at.len() + 3) || (it.path.len() == at.len() && !(it.kind is .Head) && !braces) { return .None }
         if (it.kind is .Key || it.kind is .Box) && !braces && it.path.len() > at.len() { out.push((it.path.slice(at.len(), it.path.len()), it.text.clone())) }
     }
     .Some(out)
@@ -797,6 +800,13 @@ fn place_of(items: Vec<Item>, path: Vec<str>) -> Option<u64> {
 
 /// A TOML file with `line` as the last line of table `at`, which is made when it is not there.
 fn toml_add(text: str, items: Vec<Item>, at: Vec<str>, line: str) -> str {
+    // A key that belongs to no table stands before the first one.
+    if at.is_empty() { return add_line(text, 0, line) }
+    // A table in braces keeps to its line.
+    if items.find({ it => it.kind is .Box && it.path == at && it.text.starts_with("{") }) is .Some(box) {
+        let held = text[box.from..box.to - 1].trim_end()
+        return splice(text, box.from + held.len(), box.to - 1, "${if held.len() == 1 { "" } else { "," }} ${line} ")
+    }
     let found = items.find_index { it => it.kind is .Head && it.path == at }
     let .Some(head) = found else {
         let names = at.map { part => word(part) }
@@ -938,8 +948,8 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
     match p {
         .Toml { at, key } => .Some(match (place_of(items, joined(at, key)), to) {
             (.Some(i), .Some(v)) => splice(text, items[i].from, items[i].to, v),
-            // The item goes, and the line it stands on with it when nothing else stands on that line.
-            (.Some(i), .None) => if text[line_start(text, items[i].at)..items[i].at].trim().is_empty() && text[items[i].to..line_end(text, items[i].to)].trim().is_empty() { splice(text, line_start(text, items[i].at), line_end(text, items[i].to), "") } else { splice(text, items[i].at, items[i].to, "") },
+            // The item goes, in a table in braces with its comma, and elsewhere with the line it stands on when nothing else stands there.
+            (.Some(i), .None) => if items.any({ it => it.kind is .Box && it.path == at }) { cut(text, items[i].at, items[i].to) } else if text[line_start(text, items[i].at)..items[i].at].trim().is_empty() && text[items[i].to..line_end(text, items[i].to)].trim().is_empty() { splice(text, line_start(text, items[i].at), line_end(text, items[i].to), "") } else { splice(text, items[i].at, items[i].to, "") },
             (.None, .Some(v)) => toml_add(text, items, at, "${word(key)} = ${v}"),
             (.None, .None) => text.clone(),
         }),
@@ -1290,6 +1300,12 @@ fn write(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> 
             let lines = text.split("\n")
             let (from, end) = header(lines)?
             .Some(yaml_key(lines, from, end, 0, key, to, if lines[0].ends_with("\r") { "\r" } else { "" }))
+        }
+        .Meta { under, key } => {
+            let lines = text.split("\n")
+            let (from, end) = header(lines)?
+            let next = yaml_set("${std.text.join(lines.slice(from, end), "\n")}\n", under, key, to)?
+            .Some(spliced(lines, from, end, [std.text.strip_suffix(next, "\n") ?? next]))
         }
         .Yaml { under, key } => yaml_set(text, under, key, to),
         .Json { at, key } => json_set(text, at, key, to, false),
