@@ -159,14 +159,15 @@ A source that is a plugin says in `plugin` how it stands for a session that star
 ```
 
 - **`state`** is `auto` when the plugin is on and `off` when it is not. Its agent loads all of a plugin or nothing of it, so there is no `ask`. It is null when it is not known, and `why` says why.
-- **`can`** is what `set tools@shop` accepts. It is empty for a plugin of Codex, for one that the Mac's administrator decides, and when the state is not known.
-- **`by`** is the file that decides it, and null when none says a word of it: then it is off.
+- **`can`** is what `set tools@shop` accepts. It is empty for a plugin of Codex, for one that the Mac's administrator decides, and when the state is not known. `auto` is missing when Skill Studio cannot turn it on from this folder, and `why` says why.
+- **`by`** is the file that decides it, for Codex also a repo's `.codex/config.toml`, and null when none that counts says a word of it: then it is off. When the state is not known, `by` is the file that could not be read.
 - **`commands`** are those that Claude Code lists among its skills, as `tools:abc`, with `:` for each folder: `sub:deep`. It is null when they are not known, and always for Codex. `file` is null when the command's text stands in the plugin's own list. The skills of
   a plugin are in `skills` of the source, as for any other one.
 - **`set`, `undo`, `redo`, `update` and `remove`** name each plugin they changed in `plugins` of their `data`: `{ "before": …, "after": … }`, each a whole entry of [Sources](#sources). `after` is null for one that is taken away.
   In the [history](#history) a plugin stands in `skills` by its full name, `tools@shop`.
 - **`update` and `remove` have no undo.** `undo` is null, `said` says so, and so does the answer to `--preview`, which a program shows before it asks the person. As text they also say it on stderr before they start. `Failed` means that the record
-  of the plugin is as it was. `Partial` means that Claude Code's program reported a failure and the record is another one all the same.
+  of the plugin and its key in Claude Code's settings are as they were. `Partial` means that Claude Code's program did not finish and one of the two is otherwise all the same: `said` names what is and what is not, and `next` holds the command that goes on.
+- **`set` takes a plugin alone.** With more than one name, of which one is a plugin or belongs to one, it ends as `Failed` and changes nothing. `next` holds the command for each plugin.
 - When a plugin is installed more than once here, the two need `--scope user`, `project` or `local`. Without it they end as `Failed`, and `next` holds the command for each.
 
 ## Newer versions
@@ -252,7 +253,7 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 - **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
-- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, and `why` then says why.
+- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin would not stand as the change asks because another settings file decides it now, and `why` then says why.
 - Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.

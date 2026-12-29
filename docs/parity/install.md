@@ -112,6 +112,7 @@ What the commands for plugins leave as they are:
 - A plugin that a settings file turns on and that no session here has loaded yet: Claude Code has no record of it, so it is not in the answer.
 - A person's choice for a plugin is not in the wants file: after a plugin is removed and installed again it is on, as `claude plugin install` has it.
 - `managed-settings.d` and settings that a company's server gives Claude Code: not read. `set` then writes a key that does not decide.
+- Settings of Codex for the whole Mac, `/etc/codex`: not read. Codex's documentation has them, and they were not tried.
 - A plugin with a command and a skill of one name: both are named.
 - Codex keeping two versions of one plugin: it is left out, since the files do not say which one it loads.
 - While `update` runs, which may take minutes, every other command that writes ends as `Busy`.

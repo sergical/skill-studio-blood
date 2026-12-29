@@ -206,14 +206,18 @@ def how_a_plugin_stands():
     def key(value): return json.dumps({"enabledPlugins": {"tools@shop": value}})
     user, shared, local = home / ".claude/settings.json", repo / ".claude/settings.json", repo / ".claude/settings.local.json"
     rows = [({}, home, "off", None), ({user: key(True)}, repo, "auto", user), ({user: key(["1.x"])}, home, "off", user), ({user: key(True), shared: key(False)}, repo, "off", shared), ({user: key(True), shared: key(False)}, repo / "web", "auto", user),
-        ({shared: key(True), local: key(False)}, repo, "off", local), ({user: key(True), local: key(False)}, repo / "web", "off", local), ({user: key(True), local: key(False)}, side, "off", local), ({user: key(True), shared: "{"}, repo, None, shared), ({shared: "{", local: key(True)}, repo, "auto", local)]
+        ({shared: key(True), local: key(False)}, repo, "off", local), ({user: key(True), local: key(False)}, repo / "web", "off", local), ({user: key(True), local: key(False)}, side, "off", local), ({user: key(True), shared: "{"}, repo, None, shared), ({shared: "{", local: key(True)}, repo, "auto", local),
+        ({user: key(True), shared: key([])}, repo, "off", shared), ({user: key(True), shared: key("false")}, repo, "auto", user)]
     seen = []
     for files, at, *_ in rows:
         for file, text in files.items(): write(file, text)
         p = by(ask(home, "sources", at=at), "claude-plugin")["tools@shop"]["plugin"]; seen.append((p["state"], p["by"] and Path(p["by"])))
         for file in files: file.unlink()
-    # When this fails: `settings_files` or `stands_by`.
+    # When this fails: `settings_at`, `settings_in` or `stands_by`.
     case("the last settings file that names a plugin decides, and without one it is off", seen == [tuple(row[2:]) for row in rows], seen)
+    # When this fails: `Settings.ignored`, or `overruled` in the package `app`.
+    write(user, key("false")); no = run(home, "set", "tools@shop", "auto")
+    case("a value that makes Claude Code ignore the whole map is named, and not mended by a set", no.returncode == 1 and "~/.claude/settings.json" in no.stderr and "ignores every plugin" in no.stderr and user.read_text() == key("false"), no); user.unlink()
     # When this fails: `plugin_commands`. Each has the folder `commands` with a file, a file in a folder, a command that is a folder, and what is none.
     for file in ("abc.md", "sub/deep.md", "whole/SKILL.md", "whole/more.md", "two words.md", "notes.txt"): write(plugin / "commands" / file, "Say it.\n")
     write(plugin / "extra/one.md", "One.\n"); normal = ["abc", "sub:deep", "whole"]; layouts = [({}, {}, normal), ({"commands": "./extra"}, {}, ["one"]), ({"commands": {"named": {"source": "./extra/one.md"}}}, {}, ["named"]), ({}, {"commands": ["./extra/one.md"]}, ["abc", "one", "sub:deep", "whole"])]; seen = []
@@ -221,6 +225,8 @@ def how_a_plugin_stands():
         write(plugin / ".claude-plugin/plugin.json", json.dumps({"name": "tools", **own})); write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(plugin), "version": "1", "entryDeclarations": entry}]}}))
         seen.append(names(by(ask(home, "sources"), "claude-plugin")["tools@shop"]["plugin"]["commands"]))
     case("a plugin has the commands that Claude Code gives it in each layout", seen == [row[2] for row in layouts] and "a command: " in run(home, "show", "tools:one").stdout, seen)
+    # When this fails: `entries` in the package `app`.
+    one, whole = (run(home, "outdated", word) for word in ("tools:one", "tools@shop")); case("outdated answers for a plugin's command as for the plugin", (one.returncode, one.stdout) == (0, whole.stdout) and "tools@shop" in one.stdout, [one, whole])
     record = root / "installed_plugins.json"; kept = record.read_text(); record.write_text("{"); lost = [run(home, *args) for args in (["set", "tools@shop", "off"], ["update", "tools@shop"])]; record.write_text(kept)
     # When this fails: `no_plugin` in the package `app`.
     case("while Claude Code's record is damaged nothing says that there is no such plugin", all(r.returncode == 1 and "installed_plugins.json" in r.stderr and "There is no" not in r.stderr for r in lost), lost)
@@ -228,8 +234,20 @@ def how_a_plugin_stands():
     cache = home / ".codex/plugins/cache/yard"
     for name in ("bench", "vice", "loose", "cloud"): write(cache / name / "2.0/.codex-plugin/plugin.json", json.dumps({"name": name, "version": "2.0"})); skill(cache / name / "2.0/skills/plane")
     write(cache / "cloud/.codex-remote-plugin-install.json", "{}"); write(home / ".codex/config.toml", '[plugins."bench@yard"]\nenabled = true\n\n[plugins."vice@yard"]\nenabled = false\n')
-    codex = by(ask(home, "sources"), "codex-plugin"); no = [run(home, *args) for args in (["set", "bench@yard", "off"], ["update", "bench@yard"], ["remove", "bench@yard"], ["outdated", "bench@yard"])]
+    codex = by(ask(home, "sources"), "codex-plugin"); no = [run(home, *args) for args in (["set", "bench@yard", "off"], ["update", "bench@yard"], ["remove", "bench@yard"], ["outdated", "bench@yard"], ["outdated", "bench:plane"])]
     case("Codex's plugins stand as its files say, and the answer to every command for one is what to do in Codex", {n: s["plugin"]["state"] for n, s in codex.items()} == {"bench@yard": "auto", "vice@yard": "off", "loose@yard": "off", "cloud@yard": None} and names(codex["bench@yard"]["skills"]) == ["plane"] and all(r.returncode == 1 and "/plugins in Codex" in r.stderr and "codex plugin remove bench@yard" in r.stderr for r in no), [codex, no])
+    # When this fails: `codex_layers` or `codex_stands`.
+    config, top, below = home / ".codex/config.toml", repo / ".codex/config.toml", repo / "web/.codex/config.toml"
+    def bench(on): return '[plugins."bench@yard"]\n' + ("" if on is None else f"enabled = {json.dumps(on)}\n")
+    def trust(folder): return f'\n[projects."{folder}"]\ntrust_level = "trusted"\n'
+    rows = [({config: bench(True), top: bench(False)}, repo, "auto", config), ({config: bench(True) + trust(repo), top: bench(False)}, repo / "web", "off", top), ({config: bench(True) + trust(repo), top: bench(False), below: bench(True)}, repo / "web", "auto", below), ({config: bench(True) + trust(repo / "web"), top: bench(False)}, repo / "web", "auto", config),
+        ({config: bench(True) + trust(repo), side / ".codex/config.toml": bench(False)}, side, "off", side / ".codex/config.toml"), ({config: bench(None)}, repo, "auto", config), ({config: bench(False) + trust(repo), top: bench(None)}, repo, "off", config), ({config: bench(True) + trust(repo), top: "x = ["}, repo, None, top)]
+    seen = []
+    for files, at, *_ in rows:
+        for file, text in files.items(): write(file, text)
+        p = by(ask(home, "sources", at=at), "codex-plugin")["bench@yard"]["plugin"]; seen.append((p["state"], p["by"] and Path(p["by"])))
+        for file in files: file.unlink()
+    case("in a repo that Codex trusts, the deepest settings file that says it decides", seen == [tuple(row[2:]) for row in rows], seen)
 
 
 def what_may_not_be_shown():

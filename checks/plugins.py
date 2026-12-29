@@ -86,8 +86,16 @@ back = ask("undo"); [t] = back["data"]["plugins"]
 case("undo brings it back, and the settings byte for byte", session() == ALL and SETTINGS.read_text() == before and t["after"]["plugin"]["state"] == "auto", back)
 no = [ask("set", word, "off") for word in ("tools", "tools:drill", "abc")]
 case("a plugin's short name, skill or command changes nothing, and the answer has the command for the plugin", all(a["end"] == "Failed" and a["next"][0]["args"] == ["set", "tools@shop", "off"] for a in no) and SETTINGS.read_text() == before, no)
+write(HOME / ".claude/skills/notes/SKILL.md", "---\nname: notes\ndescription: Notes.\n---\nNotes.\n"); mix = ask("set", "tools@shop", "notes", "off")
+case("a plugin together with a skill changes nothing, and the answer has the command for the plugin", mix["end"] == "Failed" and [n["args"] for n in mix["next"]] == [["set", "tools@shop", "off"]] and SETTINGS.read_text() == before and len(ask("history")["data"]["changes"]) == 1, mix)
 
-# When these fail: `update_plugin`, `install_of` or `after`.
+# When this fails: `overruled`, which `commit`, `again` and `refusal_of` ask.
+TEAM = BASE / "team"; TEAM.mkdir(); must("git", "init", "-q", TEAM); ask("set", "tools@shop", "off", at=TEAM); ask("undo", at=TEAM); write(TEAM / ".claude/settings.json", '{"enabledPlugins":{"tools@shop":true}}')
+past = ask("history", at=TEAM)["data"]["changes"][0]; no = [ask("redo", *more, at=TEAM) for more in (["--preview"], [])]
+case("redo is refused, and not offered, once a teammate's shared setting keeps the plugin on in the folder of the change", all(a["end"] == "Failed" and str(TEAM / ".claude/settings.json") in a["said"] for a in no) and past["next"] == [] and SETTINGS.read_text() == before and session(TEAM) == ALL, (no, past))
+
+# From here on Codex has a plugin of the same name, which only Codex can change. When these fail: `update_plugin`, `install_of` or `after`.
+write(HOME / ".codex/plugins/cache/shop/tools/1.0.0/.codex-plugin/plugin.json", '{"name":"tools","version":"1.0.0"}'); write(HOME / ".codex/config.toml", '[plugins."tools@shop"]\nenabled = true\n')
 must("claude", "plugin", "install", "tools@shop", "--scope", "project", at=REPO); release("1.1.0", "drill", "saw")
 which = ask("update", "tools@shop", at=REPO)
 case("with two installs update asks which one", which["end"] == "Failed" and [n["args"][-1] for n in which["next"]] == ["user", "project"], which)
@@ -101,6 +109,10 @@ case("it says up to date only when the marketplace could be asked", "is up to da
 # When this fails: `claude_plugin` must pass nothing that agrees, and `its_words` shows the command.
 must("claude", "plugin", "install", "made@shop", "-y"); release("1.2.0", "drill", made="2"); ran = RAN.read_text(); wants = ask("update", "made@shop")
 case("a command that the marketplace changed is shown and not run", wants["end"] == "Failed" and f"{BASE / 'make.sh'} 2" in wants["said"] and RAN.read_text() == ran, (wants, ran, RAN.read_text()))
+
+# When this fails: `after`, `switches` or `not_done`. Claude Code takes the plugin out of its settings first, and cannot write its record here. The remove after it goes on from there.
+RECORDS = HOME / ".claude/plugins"; RECORDS.chmod(0o555); half = ask("remove", "tools@shop"); RECORDS.chmod(0o755)
+case("a remove that stops halfway is Partial, and says what is otherwise, what is left and how to go on", half["end"] == "Partial" and all(t in half["said"] for t in ("~/.claude/settings.json said true of it", "installed_plugins.json still names it")) and half["next"][0]["args"] == ["remove", "tools@shop", "--scope", "user"] and [t["after"]["plugin"]["state"] for t in half["data"]["plugins"]] == ["off"] and "tools@shop" not in SETTINGS.read_text(), half)
 
 # When these fail: `remove_plugin`.
 write(HOME / ".claude/plugins/data/tools-shop/kept", "mine"); gone = start(PROGRAM, "remove", "tools@shop"); left = installs(REPO)

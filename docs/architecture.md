@@ -200,9 +200,11 @@ Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 
 3. `.claude/settings.local.json` in the folder itself, and then the one at the top of the repo. For a worktree that is the top of the main checkout.
 4. The administrator's `managed-settings.json` in `/Library/Application Support/ClaudeCode`. This one is from Claude Code's documentation and was not tried.
 
-Only `true` is on. Any other value is off, `null` counts as not there, and a plugin that no file names is off. All of this but the last file was asked of Claude Code 2.1.358 itself.
+`true` is on. `false` and a list of versions are off, also an empty list, and a plugin that no file names is off. When any value in `enabledPlugins` is something else, such as the text `"false"`, `null` or an object, Claude Code ignores every plugin
+in that file, and the files before it decide. This program then says so and writes no plugin's key there, because a write that mends the value could turn on its neighbours. All of this but the last file was asked of Claude Code 2.1.358 itself.
 
-**Codex's plugins** (0.180.0) are on with `enabled = true` in their table and off without a table. One that the person's account installed has a file `.codex-remote-plugin-install.json` beside its version, and only Codex knows whether it is on. Codex has no
+**Codex's plugins** (0.180.0) are on or off by the last `enabled` in their table, on when the table has none, and off without a table. The files are the person's own `config.toml`, and then `.codex/config.toml` in each folder from the top of the repo
+down to the one the session starts in. Codex reads such a file only with `trust_level = "trusted"` in the person's own: for that folder, or else for the top of the repo, or else for the main checkout of a worktree. All of this was asked of `codex plugin list`. One that the person's account installed has a file `.codex-remote-plugin-install.json` beside its version, and only Codex knows whether it is on. Codex has no
 command that turns a plugin on or off, so this program names what to do: `/plugins` inside Codex, `codex plugin marketplace upgrade` and `codex plugin remove`. The plugins of the other agents are not read.
 
 ### Changing a plugin
@@ -210,9 +212,10 @@ command that turns a plugin on or off, so this program names what to do: `/plugi
 A plugin is meant by its full name, `tools@shop`, which no skill has. Its short name, or a skill or command of it, changes nothing, and the answer has the command for the whole plugin.
 
 - **On or off** is an edit like any other, of the file that decides it now, as `claude plugin` does it too. When no file has the key, it is the one of the plugin's scope. In a repo that may be the file all who work in it share, and the answer says so.
-  No wish is stored for it, so `apply` does not put it back.
+  No wish is stored for it, so `apply` does not put it back. One `set` takes one plugin and no skill with it: each has an undo of its own.
+- **`set`, `redo` and the offer of `redo`** ask the same before anything is written: with the key in its file, would the plugin stand as asked in the folder of the change? When another file has the last word, that one is named and nothing is changed.
 - **`update` and `remove`** run `claude plugin`, in the folder and for the scope of that one install: elsewhere it takes another one. `update` first asks the marketplace again. If that fails, nothing is called up to date. What came of it is
-  read from Claude Code's record and not from what the program said. `remove` keeps the plugin's data, `~/.claude/plugins/data/tools-shop`.
+  read from Claude Code's record and its settings, both before and after, and not from what the program said: it writes the settings first and may stop before the record. `remove` keeps the plugin's data, `~/.claude/plugins/data/tools-shop`.
 - A marketplace may want to run a command on this Mac to make a plugin. `claude plugin` runs it again by itself while it is the one the person agreed to. A new or changed one it refuses, and this program never agrees: the answer shows it and what to type in a terminal,
   where Claude Code asks.
 

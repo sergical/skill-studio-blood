@@ -52,6 +52,10 @@ fn refusal_of(root: str, x: change.Entry, t: change.Turn, all: Vec<change.Entry>
     let no = if t is .Undo { "It cannot be taken back" } else { "It cannot be made again" }
     let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
     let done = change.check(root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}." }
+    if done.ok() && t is .Redo && turns_plugin(c) {
+        let why = overruled(c)
+        return if why.is_empty() { "" } else { "${no} now, because ${why}." }
+    }
     std.text.join(reasons(done).map { why => "${no} now, because ${why.trim_end()}" }, "\n")
 }
 
