@@ -166,10 +166,18 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 5 | `1c77c55` | [e2e.py](../../checks/agents/e2e.py): 51 cases with five real agents and no miss, among them moved folders, each form of OpenCode's settings and what `pi config` writes |
 | 17 | `63b0003` | [outdated.py](../../checks/outdated.py): 31 of 31; with `--real` 647 answers about 23 real addresses equal git's own, and of 159 installed skills none is called edited |
 | 14 | `cf12607` | [moved_cases.py](../../checks/uses/moved_cases.py): 33 of 33, five agents in their usual and in a moved folder; [grok.py](../../checks/uses/grok.py): the real Grok Build 1.0.122, 6 of 6, a use and a use in a fork are 2 |
+| 8 | `83c0644` | `cuts.py`: 169,778 checks after 1,538 stops, none failed, among them stops of `undo` and `redo` followed by an edit of the person's; every order of undoing three choices of one skill equals a fresh home with what is left |
 
 After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 14: 0 wrong, 26 of 26 lines, 51 cases with 0 misses, 5 of 5, and the checks of steps 13, 14, 16 and 17.
 
 **One change of its own, once steps 5 and 8 are both in:** the variables that move an agent's folder get a small service of their own. Step 5 put them in `disk.Database`, because `change` was being rewritten at the same time, and `scan.read` puts the moved paths in the place of those it is given. Then the app works out `scan.here(home)` once and `scan.read` takes the agents as given; `change` uses the same ones in `touched`, `look_once` and `settles`, and compares a file with all of an agent's `settings`, not only its `switch_file`. Check: with `CODEX_HOME` moved, turn a skill off, change the list by hand, undo: every other skill stays as it was.
+
+**Then, on top of that:** the extra folders of skills that pi's own settings name (`skills` with a path that has no sign) become folders pi reads, as its usual one is. Until then a skill with an entry in such a folder is "not known" for pi, and a skill that is only there is not found. Check: with such a folder, `look` and `uses` know every skill the real pi lists, and `set x off --agent pi` is off in the real pi.
+
+**For step 7, measured while the Rust app got the same** ([PR #1154](https://github.com/sergical/skill-studio/pull/1154), `opencode_config.rs`, checked against OpenCode 2.6.7 in 102 cases):
+- OpenCode's own agents (`build`, `plan`, `general`, `explore`, and any the person adds) can each have rules about skills: under `agent`, `mode` or `agents` in a settings file, or in the header of a Markdown file in `agent/`, `agents/`, `mode/` or `modes/`. An agent's own rule goes before the general one, also one in the user's file. A skill is off for OpenCode only when none of them loads it; otherwise say which one does. `explore` has no skills until a rule gives it some. We do not read these yet, not for a global skill either.
+- OpenCode takes settings from every folder above the project, up to `/`.
+- Claude Code takes `.claude/settings.local.json` from the top of the git repo for every folder below it, and that one goes before the project's own two files. It does not take `settings.json` from there. pi reads only the folder it runs in.
 
 | # | Round | What you can do when it is done | Touches | After | The one check that proves it | Lines |
 |---|---|---|---|---|---|---|

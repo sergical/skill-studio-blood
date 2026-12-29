@@ -119,6 +119,10 @@ pub fn Unread.hides(u: Unread) -> bool { u.of is .Skills | .Settings | .Sidecar 
 /// hide a skill or a setting from one of those agents, and by nothing else.
 pub fn Unread.bars(u: Unread, whom: Vec<u64>) -> bool { u.hides() && u.agents.any { i => whom.contains(i) } }
 
+/// A skill that agent `agent` also reaches in `by`, a folder of more skills its settings name, as spelled there: the skill's real folder and its name.
+@derive(Eq, Show, std.Json)
+pub struct More { agent: u64, by: str, folder: str, name: str }
+
 @derive(Eq, Show, std.Json)
 pub struct Facts {
     home: str
@@ -135,6 +139,7 @@ pub struct Facts {
     /// For each agent, the name its settings know each of the `entries` by, `called`. For an item it does not load, the name it would use.
     names: Vec<Vec<str>>
     switches: Vec<Switch>
+    more: Vec<More>
     /// For each agent, when its settings file last changed, in nanoseconds. Zero when it has none.
     switch_changed: Vec<i64>
     /// For each agent, whether the folder of its settings is there: then the agent is on this Mac.

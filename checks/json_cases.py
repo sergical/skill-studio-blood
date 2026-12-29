@@ -335,13 +335,14 @@ def one_agent_and_many_skills():
     skill_at(home, ".agents/skills/sample-one", "sample-one"); (home / ".pi/agent").mkdir(parents=True, exist_ok=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
     row = next(e for e in ask(home, "show", "sample-one")["data"]["skills"][0]["each"] if e["agent"] == "pi"); no = ask(home, "set", "sample-one", "auto", "--agent", "pi")
     case("a pattern that keeps a skill off leaves only off, and both answers name it", (row["can"], no["end"]) == (["off"], "Failed") and "sample-*" in row["why"] and "sample-*" in no["said"], [row, no])
-    # A list of pi's that this program does not match: how pi stands is not known, and both say so. When this fails: `with_can` and `refusal`.
-    unlike = []; (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": ["~/more", "-skills/pdf"]})); was = files(home); row = ask(home, "show", "pdf")["data"]["skills"][0]
+    # An extra folder of skills in pi's list has pdf too: how pi stands to it is not known. For pi alone nothing can be chosen, and for every agent all can, done for the others. When this fails: `with_can`, `refusal`, or `unknown`.
+    skill_at(home, "more/pdf", "pdf"); unlike = []; (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": ["~/more", "-skills/pdf"]})); was = files(home); row = ask(home, "show", "pdf")["data"]["skills"][0]
     for agent, stand in [(None, row["all"])] + [(e["agent"], e) for e in row["each"]]:
         for to in ("auto", "ask", "off"):
             if (to in stand["can"]) != (ask(home, "set", "pdf", to, *(["--agent", agent] if agent else []), "--preview")["end"] == "Done"): unlike.append([agent, to, stand])
     pi = next(e for e in row["each"] if e["agent"] == "pi")
-    case("where it is not known how pi stands, can and set say the same, for pi and for every agent", not unlike and (pi["state"], pi["can"]) == (None, []) and "not known" in pi["why"].lower() and files(home) == was, [unlike, pi])
+    no = ask(home, "set", "pdf", "off", "--agent", "pi"); same = files(home) == was; done = ask(home, "set", "notes", "pdf", "off"); left = [x["why"] for x in done["data"]["left"]]; listed = json.loads((home / ".pi/agent/settings.json").read_text())["skills"]; ask(home, "undo", done["undo"] or "none")
+    case("where it is not known how pi stands, can and set say the same: nothing for pi alone, and partly done for every agent", not unlike and (pi["state"], pi["can"], row["all"]["can"]) == (None, [], ["auto", "ask", "off"]) and "more" in pi["why"] and (no["end"], same) == ("Failed", True) and "not known" in no["said"] and (done["end"], len(left)) == ("Partial", 1) and "pdf" in left[0] and "!notes" in listed and "!pdf" not in listed and files(home) == was, [unlike, pi, no["said"], done["said"], listed])
     (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
     # The agent's own choice counts first: it is off for pi by that choice, whatever the pattern says. When this fails: `goal_of`.
     ask(home, "set", "sample-one", "off", "--agent", "pi"); can = ask(home, "show", "sample-one")["data"]["skills"][0]["all"]["can"]; done = ask(home, "set", "sample-one", "ask"); now = stands(home, "sample-one")[0][1]
@@ -449,6 +450,17 @@ def any_one_change():
     case("history shows an apply with the skill it wrote, and not with the others", past(home)[0]["skills"] == ["notes"] and id not in [row["id"] for row in past(home, "pdf")], past(home))
     settings.write_text(without); row = past(home)[0]; none = ask(home, "undo", id)
     case("a change that somebody else put back is shown as that, and undo says there was nothing to take back", (row["state"], row["next"]) == ("taken-back", []) and "Something else" in row["why"] and none["said"].startswith("There was nothing to take back") and settings.read_text() == without, [row, none])
+
+    # `apply` puts two of three choices back, and the third is changed later. When this fails: the hopes that `commit` in the package `app` records.
+    home = new_home(("pdf", "notes", "lint")); settings = home / ".claude/settings.json"; [ask(home, "set", name, "off", "--agent", "claude") for name in ("pdf", "notes", "lint")]
+    settings.write_text('{"skillOverrides": {"lint": "off"}}'); id = ask(home, "apply")["undo"]; ask(home, "set", "lint", "auto", "--agent", "claude"); ask(home, "undo", id)
+    offered = ask(home, "redo", "--preview"); again = ask(home, "redo")
+    case("redo makes an apply again though another choice, which it wrote nothing for, was changed since", (offered["end"], again["end"], json.loads(settings.read_text())["skillOverrides"]) == ("Done", "Done", {"pdf": "off", "notes": "off"}), [offered["said"], again["said"], settings.read_text()])
+
+    # An extra folder of skills in pi's settings leads to pdf too. When this fails: `scan.read_more`, `view.rule_of`, or `unknown` in the package `app`. Real pi is asked in checks/agents/e2e.py.
+    home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); ask(home, "set", "pdf", "off", "--agent", "pi"); ask(home, "set", "notes", "off", "--agent", "pi")
+    (home / "more").mkdir(); (home / "more/pdf").symlink_to("../.agents/skills/pdf"); pi.write_text(json.dumps({"skills": ["~/more"]})); done = ask(home, "apply"); states = {name: [e["state"] for e in ask(home, "show", name)["data"]["skills"][0]["each"] if e["agent"] == "pi"] for name in ("pdf", "notes")}
+    case("apply leaves pi alone where its extra folder has the skill, names it, and does the other", (done["end"], [left["agent"] for left in done["data"]["left"]], json.loads(pi.read_text())["skills"], states) == ("Partial", ["pi"], ["~/more", "!notes"], {"pdf": [None], "notes": ["off"]}), [done, pi.read_text(), states])
 
     # pi's own switch names a skill by its path. When this fails: as above.
     home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); [ask(home, "set", name, "auto") for name in ("pdf", "notes")]; rows = []

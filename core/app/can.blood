@@ -84,7 +84,10 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
     }
     let by: Vec<u64> = []
     for j in 0..a.agents.len() { if i == .None || i == .Some(j) { by.push(j) } }
-    if !(m.folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }) {
+    let reached = m.folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }
+    // For every agent, one of which this is not known is left out and named. Alone it is refused.
+    if i is .Some(_) || !reached { for j in by { if unknown(a, j, m.folders) is .Some(why) { return .Some(No { why: "${m.name} was not changed for ${a.agents[j].name}, because ${why}.", next: [] }) } } }
+    if !reached {
         let why = ""
         for j in by { if why.is_empty() && row_of(a, j, m.folders[0]) is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, a.facts.home)}" } }
         return .Some(No { why: if i is .Some(j) { "${a.agents[j].name} does not load ${m.name} from here${why}. So there is nothing to change for it." } else { "No agent can load ${m.name} from here${why}." }, next: [] })
@@ -146,7 +149,8 @@ fn with_can(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs 
             let was = if i is .Some(j) { skills[x].each[j].why.clone() } else { skills[x].all.why.clone() }
             let whys: Vec<str> = if was is .Some(why) { [why] } else { [] }
             let lost = if loads { stops(a, if i is .Some(j) { [j] } else { all }, false) } else { [] }
-            if !loads {
+            // Why it is not known stands in the row already.
+            if !loads || (i is .Some(j) && !whys.is_empty() && unknown(a, j, m.folders) is .Some(_)) {
             } else if !shut.is_empty() { whys.push(shut.clone()) } else if !lost.is_empty() { whys.push("It depends on ${answer.short(a.facts.home, lost[0].path)}, which cannot be read.") } else {
                 for to in [agents.Want.Auto, .Ask, .Off] {
                     let no = refusal(a, m, i, to) catch { std.sys.IoError { kind, path } => Option<No>.Some(No { why: "${answer.short(a.facts.home, path)}: ${kind}.", next: [] }) }

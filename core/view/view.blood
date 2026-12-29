@@ -102,6 +102,7 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
     let known = f.names[agent][at].clone()
     if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
     if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
+    if f.more.find({ m => m.agent == agent && (m.folder == s.folder || m.name == name) }) is .Some(m) { return .Unknown { why: "its settings name ${std.text.replace(m.by, "${f.home}/", "~/")}, a folder of more skills with this one or one of its name in it, and this program does not work out yet which of them ${a.name} takes" } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     if f.unread.find({ u => u.of is .Settings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${std.text.replace(if u.by.is_empty() { u.path } else { u.by }, "${f.home}/", "~/")}, cannot be read: ${u.why}" } }
     if facts.decides(f, f.switches.filter { w => w.agent == agent }, a, agent, at) is .Some(w) {

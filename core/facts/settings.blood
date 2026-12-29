@@ -33,7 +33,7 @@ fn strings(settings: std.json.Value, key: str) -> Vec<str> {
 fn said(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
 /// What agent `a`'s settings `text` say about skills in a way this program does not follow. For pi that is the first entry of its `skills` list with a pattern for whole paths,
-/// with brackets, `**` or a second `!`, a path pi first makes another one of, or, beside a path that is left out, a folder of more skills: by that folder pi may reach the same skill on another path. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere.
+/// with brackets, `**` or a second `!`, or a path pi first makes another one of. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere.
 pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
     if a.id is .OpenCode {
         let settings = keys.parsed(text, true)?
@@ -41,13 +41,17 @@ pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
         return about.find { key => settings.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }
     }
     if !(a.id is .Pi) { return .None }
-    let listed = strings(keys.parsed(text, false)?, "skills")
-    let paths = listed.any { x => x.starts_with("-") }
-    listed.find { x =>
+    strings(keys.parsed(text, false)?, "skills").find { x =>
         if x.starts_with("!") { return x.starts_with("!!") || x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**") }
         if x.starts_with("+") || x.starts_with("-") { return x[1..x.len()].starts_with("file://") || (x.contains("~/") && (x.contains("//") || x.contains("/./") || x.contains("/../"))) }
-        paths
+        x.trim().starts_with("file://")
     }
+}
+
+/// The folders of more skills that pi's settings `text` name, as spelled there: the entries of its `skills` list without a sign or a pattern.
+pub fn more_folders(text: str) -> Vec<str> {
+    let .Some(settings) = keys.parsed(text, false) else { return [] }
+    strings(settings, "skills").filter { x => !(x.starts_with("!") || x.starts_with("+") || x.starts_with("-") || x.contains("*") || x.contains("?") || x.trim().starts_with("file://")) }
 }
 
 /// Every setting about a skill in `text`, which agent `a`'s settings file `file` holds or would hold, in the order in which the agent goes by them: the last one that

@@ -81,7 +81,8 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   settings cannot be read, or hold a pattern this program does not match: a reader then shows `why`, and no state.
 - **`can`** is exactly what `set` accepts for that row: under `all` for every agent, in `each` with `--agent`. A button, a menu and a shortcut use it alike. It is always a list, and
   empty where nothing can be chosen: the agent does not load the skill, something it depends on cannot be read, the choices file cannot be followed, a repo's own copy
-  goes before this global one here, or, for one agent, the skill is a repo's own (until step 7).
+  goes before this global one here, or, for one agent, the skill is a repo's own (until step 7) or it is not known how the agent stands to it.
+  Under `all` such an agent takes no choice away: `set` does the others, ends `Partial`, and names it in `left`.
   Whether a file can be written shows only when `set` tries: one that is read-only, or in a form this program does not edit, is still `Failed`.
 - **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.

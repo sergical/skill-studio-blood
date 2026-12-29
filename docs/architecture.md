@@ -606,6 +606,11 @@ Every writing command follows one recipe:
 More rules:
 
 - One command is one change, however many skills it names. Undo takes back the whole command.
+- Undo takes back each edit that is in effect by a turn of this change, whichever turn made it. What an undo found taken back already, and somebody
+  put there again, is not this change's.
+- An `undo` or `redo` that was stopped, and that the clean-up cannot take back because an agent wrote its settings since, is gone on with when the same
+  command comes again: in the same record, which keeps the exchanges the stopped run had made and gets the new ones. So a stop in between loses none.
+- A change records what it hopes for only of the skills it writes for. `apply` looks at every choice there is, and one that stood already does not stop its `redo` later.
 - `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
   later change in effect wrote the same key of the same file and that still holds, or moved a folder that this one is, holds or lies in, and it names
   that change. What a person wrote there since is never written over either. It is refused also when the disk holds what was there before

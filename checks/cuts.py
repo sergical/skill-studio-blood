@@ -45,6 +45,8 @@ there. What must hold afterwards is one state, not one of several:
 
 - A change that cannot be settled, because an agent wrote its settings after the kill, is taken back by its ID, and is let go of. Each of the two is
   stopped at each of its calls, and the history must then still show a way out that works.
+- `undo` and `redo` of a skill turned off for every agent are stopped at each of their calls, and then a person gives Claude Code another model, in the
+  settings file the change writes. The same command, asked for again, and the opposite one, each must leave the disk as the whole commands do.
 
 The state is checked right after the first command that follows a stop, which runs from another folder,
 and again after a second one. Two cases start in a home that has no `.agents` folder yet.
@@ -66,7 +68,7 @@ SAID_OPEN = ("stays open", "left as it is", "Left as they are", "could not be fu
 QUICK = os.environ.get("CUTS_ONLY", "").split()
 failures = []
 checked = stops = 0
-kinds = {"added by hand": 0, "unrelated changes by hand": 0, "files closed to writing": 0, "kills of the command that takes back": 0, "refused calls of the command that takes back": 0, "stops of the command that takes back after a change by hand": 0, "links to what a stopped run brought": 0, "links made just before a call": 0, "second refused tries": 0, "stops on the way out of a stuck change": 0}
+kinds = {"added by hand": 0, "unrelated changes by hand": 0, "files closed to writing": 0, "kills of the command that takes back": 0, "refused calls of the command that takes back": 0, "stops of the command that takes back after a change by hand": 0, "links to what a stopped run brought": 0, "links made just before a call": 0, "second refused tries": 0, "stops on the way out of a stuck change": 0, "stops with the settings changed by hand": 0}
 
 
 class Run:
@@ -640,6 +642,59 @@ def way_out(way, k, how):
     return len(r.calls)
 
 
+def turned_off(redo):
+    """pdf turned off for every agent, beside a model in Claude Code's settings, and with `redo` taken back: gives the home, the change's ID, and the two commands that take it back and make it again, the one to stop first."""
+    h = Path(tempfile.mkdtemp(dir=BASE)).resolve()
+    home(h)
+    skill(h / ".claude/skills/own", "own")
+    (h / ".claude/settings.json").write_text('{\n  "model": "x"\n}\n')
+    done(h, "set pdf off")
+    id = changes(h)[-1].partition(".")[0]
+    undo, again = ["undo", id], ["redo"]
+    if redo:
+        done(h, " ".join(undo))
+    return h, id, *((again, undo) if redo else (undo, again))
+
+
+def other_model(h):
+    """The person's own edit, in a file the change writes and not of a key it writes."""
+    file = h / ".claude/settings.json"
+    file.write_text(file.read_text().replace('"x"', '"y"'))
+
+
+def on_disk(h):
+    """Every file outside the program's own, how the agents stand, and Claude Code's settings by what they say: an object left empty says nothing."""
+    now, settings = State(h), json.loads((h / ".claude/settings.json").read_text())
+    return [line for line in now.shape if not line.startswith(".claude/settings.json ")] + [f"{k}: {v}" for k, v in settings.items() if v != {}] + [now.stands]
+
+
+def gone_on(redo, k=0, how="after", other_first=False, want=()):
+    """`undo` or `redo` stopped at its call `k`, then the other model, then the same command again, the opposite one, and the same: the disk after each is `want`. With `other_first` the opposite one comes
+    first. With `k` 0 the command runs whole: gives its calls and the disk after each."""
+    global stops
+    h, id, cmd, other = turned_off(redo)
+    was_kept = kept(h)
+    r = run(h, cmd, at=k, how=how)
+    turn_kept = kept(h) > was_kept
+    other_model(h)
+    what = f"{cmd[0]} of a skill turned off, {how} call {k}, then another model written by hand"
+    if k:
+        stops += 1
+        kinds["stops with the settings changed by hand"] += 1
+        check(r.fired, f"{what}: the stop did not happen")
+    seen, steps = [], [other, cmd, other] if other_first else [cmd, other, cmd]
+    for n, step in enumerate(steps):
+        # What is there already is not asked for again: only `undo` with an ID takes that.
+        if not (n == 0 and step == cmd and turn_kept):
+            got = run(h, step)
+            check(got.code == 0, f"{what}: {', then '.join(s[0] for s in steps[:n + 1])} must work", got.said)
+        seen.append(on_disk(h))
+        if k:
+            check(seen[n] == want[step == other], f"{what}: after {', then '.join(s[0] for s in steps[:n + 1])} the disk must be as the whole commands leave it", str(set(seen[n]) ^ set(want[step == other])))
+    shutil.rmtree(h)
+    return r.calls, seen
+
+
 jobs_all = []
 
 
@@ -705,6 +760,14 @@ def main():
             for k in range(1, way_out(way, 0, "after") + 1):
                 go(pool, way_out, way, k, "after")
                 go(pool, way_out, way, k, "fail")
+        for redo in (False, True) if not QUICK or "gone_on" in QUICK else ():
+            calls, want = gone_on(redo)
+            for k in range(1, len(calls) + 1):
+                for how in ("after", "fail"):
+                    go(pool, gone_on, redo, k, how, False, want)
+                    # A stopped redo may be taken back at once, by the change's ID. `redo` names none, and a stopped undo is not there to redo.
+                    if redo:
+                        go(pool, gone_on, redo, k, how, True, want)
     for job in jobs_all:
         if job.exception():
             failures.append(f"FAILED: a check broke: {job.exception()!r}")
