@@ -147,11 +147,11 @@ fn reasons(done: change.Settled) -> Vec<str> {
     out
 }
 
-fn trouble(done: change.Settled) -> str {
+fn trouble(done: change.Settled, home: str) -> str {
     let head = if done.stuck.is_empty() { "Nothing was changed" } else { "The change failed" }
     let out = std.text.join(reasons(done).map { why => "${head}, because ${why}" }, "")
     if !done.stuck.is_empty() { out.push("${STUCK}${listed(done.stuck)}") }
-    out
+    std.text.replace(out, "${home}/", "~/")
 }
 
 fn head(back: change.Left) -> str { if back.none() { "Nothing was changed" } else { "The change failed" } }
@@ -617,10 +617,10 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
     if r.preview {
-        let no = change.foreseen(r.who, r.root, "", c)?
-        if !no.ok() { return .Refused { why: trouble(no) } }
+        let no = change.foreseen(r.who, r.root, "", c, .Make)?
+        if !no.ok() { return .Refused { why: trouble(no, r.home) } }
         return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" }
     }
     let done = change.begin(r.who, r.root, id, c)?
-    if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
+    if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done, r.home) } }
 }

@@ -43,7 +43,7 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
     let now = match commit(r, id, a, "apply", "all", [], files, hopes)? {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would } => return answer.done("${would}${absent}", changed(a, a, [])),
+        .Shown { would } => return answer.Answer { end, said: "${would}${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
         .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
         .Open { now } => now,
     }

@@ -27,7 +27,7 @@ fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["red
 
 /// The refusal of undo or redo for what `done` says stands in the way.
 fn in_the_way(done: change.Settled, home: str) -> answer.Answer<answer.Changed> {
-    let out = answer.refused<answer.Changed>(.Failed, std.text.replace(trouble(done), "${home}/", "~/"))
+    let out = answer.refused<answer.Changed>(.Failed, trouble(done, home))
     if done.later is .Some((id, asked)) { out.next.push(answer.Next { say: "Take back ${asked} first", args: ["undo", id.clone()] }) }
     out
 }
@@ -64,7 +64,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, before, change.from_kept(r.root, x.name, c)?)? }
     if !why.is_empty() { return answer.Answer { next, ..answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(why, "${r.home}/", "~/")}.") } }
     if r.preview {
-        let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c)? }
+        let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }
         let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, []))
         return if !undo && change.puts(c) { with_reach(r, before, c, out)? } else { out }

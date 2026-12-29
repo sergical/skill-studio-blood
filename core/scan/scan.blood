@@ -285,7 +285,7 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
             read_switches(a, who[a], file, mut out)
         }
         out.switch_changed.push(last)
-        out.here.push(!who[a].switch_file.is_empty() && changed(std.path.parent(who[a].switch_file) ?? "") != 0)
+        out.here.push(changed(std.path.parent(if who[a].switch_file.is_empty() { who[a].reads[0].clone() } else { who[a].switch_file.clone() }) ?? "") != 0)
         if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .Codex { read_codex_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .OpenCode { read_opencode_list(a, who[a].logs, folder, mut out) }

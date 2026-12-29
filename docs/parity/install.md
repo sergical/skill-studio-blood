@@ -90,6 +90,11 @@ What `sources` leaves as it is, because it is rare:
 - An entry of a marketplace's top folder that names several folders with skills in them: `takes` shows the first one.
 - Two repos on one server that differ only in the user of the ssh address: they are one source.
 
+What `add`, `away` and `redo` leave as they are:
+
+- `away --preview` of an agent's only copy of a skill says it would be done. `away` itself then looks, puts the copy back and says which agent would lose the skill. No file is lost.
+- `redo --preview` run in a repo with a folder that cannot be read is refused, though `redo` would find that everything is made again already.
+
 What `outdated` leaves as it is:
 
 - A repo's `skills-lock.json` written by `npx skills` before it kept the commit (1.13 does): a skill whose files are the newest ones is `same`, any other is not known.

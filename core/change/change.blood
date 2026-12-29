@@ -255,16 +255,19 @@ fn sits(dir: str, c: Change, f: Flip, made: bool) -> bool needs { disk.Read } {
 /// Whether flip `f` is not in effect. Of what is put in place the spare tells it alone: while that holds what it held, nothing was moved, whatever someone put at the spot since.
 fn unmade(dir: str, c: Change, f: Flip) -> bool needs { disk.Read } { sits(dir, c, f, false) || (c.edits[f.edit] is .Put { .. } && !went(dir, c, f)) }
 
+/// Whether what is at `path` is closed to its owner's writes. Permission bits that are all zero are those of a disk that keeps none, or of nothing there.
+fn closed(path: str) -> bool needs { disk.Read } { mark(path).mode & 0o777 != 0 && mark(path).mode & 0o200 == 0 }
+
 /// Brings flip `f` to made, or to unmade. With `may`, both sides must hold what the record says, and one that
 /// sits wholly on the other side, at a spot still the change's own, is exchanged. False on neither side.
 fn step(dir: str, c: Change, f: Flip, made: bool, may: bool) -> bool needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     if if made { sits(dir, c, f, true) } else { unmade(dir, c, f) } { return true }
     let (e, live) = (c.edits[f.edit].clone(), at_of(c, f))
     if !may || !sits(dir, c, f, !made) { return false }
-    // The file and each folder that moves with it must be open to its owner's writes. Permission bits that are all zero are those of a disk that keeps none.
+    // The file and each folder that moves with it must be open to its owner's writes.
     let p = spot_of(e).real
     while e is .Keys { .. } && p.len() >= live.len() {
-        if mark(p).mode & 0o777 != 0 && mark(p).mode & 0o200 == 0 { fail std.sys.io(.Denied, p) }
+        if closed(p) { fail std.sys.io(.Denied, p) }
         p = std.path.parent(p) ?? ""
     }
     disk.Change.swap(live, std.path.join(dir, f.spare))?
@@ -1109,11 +1112,16 @@ pub fn held(all: Vec<Entry>, name: str, c: Change) -> Vec<str> needs { disk.Read
     out
 }
 
-/// What stands in the way of a turn of change `c`, which is new or kept in the folder `name`, for a preview: what `go` finds by its look before the first exchange. A preview settles nothing, so only a change that did not finish and that the next command
+/// What stands in the way of turn `t` of change `c`, which is new or kept in the folder `name`, for a preview: what `go` finds by its look before the first exchange, and a settings file closed to writing. A preview settles nothing, so only a change that did not finish and that the next command
 /// cannot settle holds something from it. Nothing leans on a place that is empty yet.
-pub fn foreseen(who: Vec<agents.Agent>, root: str, name: str, c: Change) -> Settled needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+pub fn foreseen(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn) -> Settled needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let stuck = open_entries(root)?.filter { x => x.kept is .Is { c: open } && (standing(root, x.name, open) ?? [("", .None)]).any { s => s.1 is .None } }
-    Settled { held: held(stuck, name, c), against: leans(c, c.edits.filter { e => !(e is .Put { .. }) || !nothing(spot_of(e).real) }.map { e => spot_of(e).real }, look(who, c)), ..CLEAN }
+    let failed: Vec<str> = []
+    for e in c.edits {
+        let at = spot_of(e).real
+        if e is .Keys { sets, .. } && closed(at) && !holds(text_at(at)? ?? "", sets, t.side()) { failed.push(at) }
+    }
+    Settled { failed, held: held(stuck, name, c), against: leans(c, c.edits.filter { e => !(e is .Put { .. }) || !nothing(spot_of(e).real) }.map { e => spot_of(e).real }, look(who, c)), ..CLEAN }
 }
 
 /// Whether the turn that made the change in the folder `name`, which was taken back at once, had begun: before that nothing was written.
