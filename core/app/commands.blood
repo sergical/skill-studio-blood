@@ -3,8 +3,9 @@ namespace app
 
 /// One command. Of its `words`, one in capitals stands for what a person fills in, `auto|ask|off` for a choice, and one in brackets may be left out.
 /// `writes` says that it changes something about skills: such a command takes the lock, and ends between two edits when it is asked to stop.
+/// `for_checks` marks one that only the checks of this program use: the help for all commands leaves it out.
 @derive(std.Json)
-struct Command { name: str, words: Vec<str>, options: Vec<str>, writes: bool, about: str, more: str }
+struct Command { name: str, words: Vec<str>, options: Vec<str>, writes: bool, about: str, more: str, for_checks: bool }
 
 /// Something that may be added to a command. `takes` is the word that has to follow it, or empty.
 struct Extra { name: str, takes: str, about: str }
@@ -19,7 +20,7 @@ fn extras() -> Vec<Extra> {
 }
 
 fn commands() -> Vec<Command> {
-    let read = Command { name: "look", words: [], options: [], writes: false, about: "what each agent sees from this folder, and what needs you. The same without a word", more: "" }
+    let read = Command { name: "look", words: [], options: [], writes: false, about: "what each agent sees from this folder, and what needs you. The same without a word", more: "", for_checks: false }
     let write = Command { options: ["--preview"], writes: true, ..read.clone() }
     [
         read.clone()
@@ -36,8 +37,8 @@ fn commands() -> Vec<Command> {
         Command { name: "history", about: "every change made, and whether it is in effect", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
-        Command { name: "hashes", about: "the hash git gives each skill folder", ..read.clone() }
-        Command { name: "paths", words: ["FILE"], about: "the keys this program reads in a TOML file, for checking it against another parser", ..read.clone() }
+        Command { name: "hashes", about: "the hash git gives each skill folder", for_checks: true, ..read.clone() }
+        Command { name: "paths", words: ["FILE"], about: "the keys this program reads in a TOML file, for checking it against another parser", for_checks: true, ..read.clone() }
     ]
 }
 
@@ -122,7 +123,7 @@ fn wrong_use(a: Asked) -> answer.Answer<bool> {
 /// The help for the command called `name`, or for every one when it is empty.
 fn help(name: str) -> answer.Answer<Vec<Command>> {
     let whole = name.is_empty()
-    let shown = commands().filter { c => whole || c.name == name }
+    let shown = commands().filter { c => if whole { !c.for_checks } else { c.name == name } }
     let width: u64 = 0
     for c in shown { width = std.num.max(width, usage(c).len()) }
     let out = if whole { "Usage:\n" } else { "" }
