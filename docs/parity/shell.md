@@ -77,9 +77,10 @@ use, and this repo has no git remote to release from.
 |---|---|---|---|
 | Download a signed, Apple-checked DMG | keep | missing; the built file has only a local signature | M |
 | The app finds a new version, downloads it, and restarts on a click | keep; Swift can use Sparkle, a common Mac updater | missing | M |
-| `npx skill-studio` and `npm install -g skill-studio` | keep: same names, new program inside | missing | M |
-| Plain download of the command | merge: the same file is attached to the release | missing | S |
-| Run on Intel Macs and macOS 13 and 14 | drop: Blood has no Intel Mac build ([#179](https://github.com/anomalyco/blood/issues/179)), and today's file needs macOS 15 | missing | S |
+| `npx skill-studio` and `npm install -g skill-studio` | keep: same names, new program inside | built, not published: [ship](../../ship/README.md) | M |
+| Plain download of the command | merge: the same file is attached to the release | built, not published: [ship](../../ship/README.md) | S |
+| Run on Intel Macs | keep: one file holds both kinds | done, run under Rosetta only, not yet on a real Intel Mac | S |
+| Run on macOS 13 and 14 | drop: Blood's program needs macOS 15 | the npm starter says so | S |
 
 ### What the command prints, and work for us
 
@@ -93,7 +94,7 @@ use, and this repo has no git remote to release from.
 | Errors on stderr, results on stdout | keep | missing: errors go to stdout | S |
 | Colour only in a terminal, off with `NO_COLOR` | keep | missing: no colour at all | S |
 | `watch`, `health`, `report-problem`, `--time` | drop: they were for us, not for users | missing | S |
-| Release on a `v*` tag: build, sign, Apple check, draft, verify, publish, npm | keep; only one processor type to build | missing | L |
+| Release on a `v*` tag: build, sign, Apple check, draft, verify, publish, npm | keep; both kinds of Mac in one build | written, not active: [release.yml](../../ship/release.yml) | L |
 | Crash details with readable names | merge into choice 2 | missing | M |
 | Run against a test home (`--home`, `SKILL_STUDIO_FIXTURE`) | merge: set `HOME` | done | S |
 

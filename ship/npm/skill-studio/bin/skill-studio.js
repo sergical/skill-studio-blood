@@ -50,8 +50,9 @@ if (process.platform !== "darwin" || parseInt(os.release()) < 24) {
     start(program);
   } else {
     console.error(
-      `skill-studio: could not install ${part}@${version}. If this version is only a few minutes old, start again in a few minutes.\n` +
-        "Or download the program: https://github.com/sergical/skill-studio/releases/latest",
+      `skill-studio: could not install ${part}@${version}. A version that is only a few minutes old may not be there yet.\n` +
+        "Start again in a few minutes, install skill-studio again the way you did, or download it from\n" +
+        "https://github.com/sergical/skill-studio/releases/latest",
     );
     process.exitCode = 69;
   }
