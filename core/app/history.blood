@@ -35,9 +35,12 @@ fn skills_of(edits: Vec<change.Edit>) -> Vec<str> {
 /// Whether a person who says `name` may mean a skill of change `c`: by the name in its header, or by that of its folder.
 fn is_about(c: change.Change, name: str) -> bool { c.about.contains(name) || c.hopes.any { h => (std.path.file_name(h.folder) ?? "") == name } }
 
+/// Whether change `c` turned a plugin on or off, which is a key of Claude Code's, in its own settings or in a repo's.
+fn turns_plugin(c: change.Change) -> bool { c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place == sources.switch_of(s.skill) } } }
+
 /// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(c: change.Change) -> Vec<str> {
-    agents.all().filter { a => (c.hopes.any { h => h.agent == a.key }) || (!a.switch_file.is_empty() && (c.edits.any { e => e is .Keys { at, .. } && at.asked == std.path.join(c.home, a.switch_file) })) }.map { a => a.key.clone() }
+    agents.all().filter { a => (a.id is .Claude && turns_plugin(c)) || (c.hopes.any { h => h.agent == a.key }) || (!a.switch_file.is_empty() && (c.edits.any { e => e is .Keys { at, .. } && at.asked == std.path.join(c.home, a.switch_file) })) }.map { a => a.key.clone() }
 }
 
 const LOST: str = "the records of its turns are missing or damaged"
@@ -49,7 +52,19 @@ fn refusal_of(root: str, x: change.Entry, t: change.Turn, all: Vec<change.Entry>
     let no = if t is .Undo { "It cannot be taken back" } else { "It cannot be made again" }
     let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
     let done = change.check(root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}." }
+    if done.ok() && t is .Redo && turns_plugin(c) {
+        let why = overruled(look(c.home, c.from), c)
+        return if why.is_empty() { "" } else { "${no} now, because ${why}." }
+    }
     std.text.join(reasons(done).map { why => "${no} now, because ${why.trim_end()}" }, "\n")
+}
+
+/// Whether `redo` would make change `id` again now, as the history has it.
+fn redoes(root: str, id: str) -> bool needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let all = change.entries(root)?
+    if change.to_redo(root, all)? != .Some(id.clone()) { return false }
+    let looks: Map<str, facts.Facts> = Map.new()
+    all.find({ x => change.id_in(x.name) == id }) is .Some(x) && refusal_of(root, x, .Redo, all, mut looks).is_empty()
 }
 
 /// How the change of folder `x` stands, why nothing or not all can be done about it, and what can be. `redo` is the change `redo` makes again.

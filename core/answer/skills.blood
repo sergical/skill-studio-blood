@@ -56,9 +56,13 @@ pub fn allow(all: Vec<facts.Unread>) -> Vec<Next> {
     [Next { say: "macOS guards some of this for your privacy. To allow it, switch on the app you start this program from, such as Terminal, in System Settings > Privacy & Security > Files & Folders, or Full Disk Access.", args: [] }]
 }
 
-/// What a command that writes answers: every skill it changed, whole, as it is now.
+/// A plugin that a command changed: as it was, `None` when it was not installed, and as it is now, `None` when it is taken out.
 @derive(Eq, Show, std.Json)
-pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Option<Vec<str>>, left: Vec<Left> }
+pub struct Turned { before: Option<sources.Source>, after: Option<sources.Source> }
+
+/// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin.
+@derive(Eq, Show, std.Json)
+pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Option<Vec<str>>, plugins: Vec<Turned>, left: Vec<Left> }
 
 pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { id: a.key.clone(), name: a.name.clone() } } }
 

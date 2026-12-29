@@ -310,3 +310,20 @@ pub fn print(path: str) -> Print needs { Read } fails { std.sys.IoError } {
         .Other => .Nothing,
     }
 }
+
+/// The main folder of the repo that `folder` is in, or empty when it is in none. A worktree has a file `.git` that names its own folder in the main one's: `<main>/.git/worktrees/<name>`.
+pub fn repo_of(folder: str) -> str needs { Read } {
+    let at = folder.clone()
+    while at.len() > 1 {
+        let git = std.path.join(at, ".git")
+        let kind = try { Read.stat(git)?.kind } catch { std.sys.IoError { .. } => { at = std.path.parent(at) ?? ""; continue } }
+        if kind is .Dir { return at }
+        let data = std.bytes.Bytes.new()
+        Read.read_into(git, mut data) catch { std.sys.IoError { .. } => return at }
+        let named = std.path.normalize(std.path.join(at, (std.text.strip_prefix(data.to_str() ?? "", "gitdir:") ?? "").trim()))
+        let all = std.path.parent(named) ?? ""
+        let main = std.path.parent(all) ?? ""
+        return if (std.path.file_name(all) ?? "") == "worktrees" { std.text.strip_suffix(main, "/.git") ?? main.clone() } else { at }
+    }
+    ""
+}

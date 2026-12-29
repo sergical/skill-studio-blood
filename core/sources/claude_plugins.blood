@@ -95,10 +95,123 @@ fn plugin_skills(name: str, dir: str, inside: Option<str>, at: At, entry: std.js
     (out, takes)
 }
 
-/// Adds every plugin that Claude Code, whose folder of plugins is `root`, has installed for the Mac or for one of the folders `dirs`, each install as a source of its own. The
+/// Adds the commands in the folder `at`, each called by `above` and its path from there with `:` between. A folder with a SKILL.md is one command, and what else lies in it is none. Claude Code lists
+/// no file with a space in its name.
+fn add_commands(at: str, above: str, mut out: Vec<Command>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    let found: Vec<std.sys.DirEntry> = disk.items(at) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Content, []) is .Some(u) { lose(mut lost, u) }; [] } }
+    for e in found {
+        let (path, name) = (std.path.join(at, e.name), "${above}${e.name}")
+        if e.kind is .Dir {
+            let skill = std.path.join(path, "SKILL.md")
+            if there(skill) { out.push(Command { name, file: .Some(skill) }) } else { add_commands(path, "${name}:", mut out, mut lost) }
+        } else if std.text.lower(e.name).ends_with(".md") && !e.name.contains(" ") { out.push(Command { name: std.text.strip_suffix(name, ".md") ?? name, file: .Some(path) }) }
+    }
+}
+
+/// Adds the commands that `v`, the `commands` of a marketplace's entry or of a plugin's own file, names in the plugin's folder `dir`: a file or a folder, a list of them, or an object with the name of each.
+fn add_named(v: std.json.Value, dir: str, mut out: Vec<Command>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    if v.as_str() is .Some(rel) {
+        let path = std.path.normalize(std.path.join(dir, rel))
+        if (try { disk.Read.stat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false }) { add_commands(path, "", mut out, mut lost) } else if there(path) { out.push(Command { name: std.text.strip_suffix(std.path.file_name(path) ?? "", ".md") ?? "", file: .Some(path) }) }
+    }
+    if v is .List { items } { for i in 0..items.len() { add_named(items[i], dir, mut out, mut lost) } }
+    if v is .Object { keys, values } { for i in 0..keys.len() { out.push(Command { name: keys[i].clone(), file: if some(facts.text(values[i], "source")) is .Some(rel) { .Some(std.path.normalize(std.path.join(dir, rel))) } else { .None } }) } }
+}
+
+/// The commands of the plugin in `dir`. Its `own` file names them instead of the folder `commands`, and the marketplace's `entry` names more.
+fn plugin_commands(dir: str, entry: std.json.Value, own: std.json.Value, mut lost: Vec<facts.Unread>) -> Vec<Command> needs { disk.Read } {
+    let all: Vec<Command> = []
+    if own.get_view("commands") is .Some(v) { add_named(v, dir, mut all, mut lost) } else { add_commands(std.path.join(dir, "commands"), "", mut all, mut lost) }
+    if entry.get_view("commands") is .Some(v) { add_named(v, dir, mut all, mut lost) }
+    let out: Vec<Command> = []
+    for c in all { if !(out.any { o => o.name == c.name }) { out.push(c.clone()) } }
+    out.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    out
+}
+
+/// The settings that an administrator gives Claude Code, which go before all others.
+const MANAGED: str = "/Library/Application Support/ClaudeCode/managed-settings.json"
+
+/// What a settings file of Claude Code says of plugins: each by its name, with the value it has. `why` is why the file cannot be read, and empty when it can. `ignored` says that Claude Code takes none of
+/// the values, because one of them is neither true, false nor a list of texts.
+pub struct Settings { path: str, why: str, values: Vec<(str, std.json.Value)>, ignored: bool }
+
+/// The settings file at `path`. One that is not there says nothing.
+pub fn settings_at(path: str) -> Settings needs { disk.Read } {
+    let out = Settings { path: path.clone(), why: "", values: [], ignored: false }
+    let lost: Vec<facts.Unread> = []
+    let text = text_of(path, mut lost) ?? ""
+    if !lost.is_empty() { out.why = lost[0].why.clone(); return out }
+    if text.trim().is_empty() { return out }
+    let .Some(whole) = keys.parsed(text, false) else { out.why = "It is not JSON this program can read"; return out }
+    match whole.get_view("enabledPlugins") {
+        .None => {},
+        .Some(.Object { keys: names, values }) => { for i in 0..names.len() {
+            let fits = values[i].as_bool() is .Some(_) || values[i] is .List { .. }
+            if values[i] is .List { items } { for j in 0..items.len() { fits = fits && items[j].as_str() is .Some(_) } }
+            out.ignored = out.ignored || !fits
+            out.values.push((names[i].clone(), values[i].clone()))
+        } },
+        .Some(_) => { out.ignored = true },
+    }
+    out
+}
+
+/// The value that the file has for the plugin `name`, as JSON.
+pub fn Settings.says(s: Settings, name: str) -> Option<str> { if s.values.find({ v => v.0 == name }) is .Some(v) { .Some(std.json.encode(v.1)) } else { .None } }
+
+/// The settings files that may say whether a plugin is on in a session that starts in `folder`, the one that has the last word first. `user` is the person's own. Claude Code reads the shared file of
+/// that folder alone and not of one above it, and the local one of the repo's main folder also in its worktrees.
+pub fn settings_in(folder: str, user: str) -> Vec<Settings> needs { disk.Read } {
+    let paths: Vec<str> = [MANAGED]
+    let top = disk.repo_of(folder)
+    if !top.is_empty() { paths.push(std.path.join(top, LOCAL)) }
+    for rel in [LOCAL, SHARED_SETTINGS] { paths.push(std.path.join(folder, rel)) }
+    paths.push(user.clone())
+    let out: Vec<Settings> = []
+    for path in paths { if !(out.any { s => s.path == path }) { out.push(settings_at(path)) } }
+    out
+}
+
+/// The settings files below a folder that its repo shares, and that are one person's own.
+pub const SHARED_SETTINGS: str = ".claude/settings.json"
+pub const LOCAL: str = ".claude/settings.local.json"
+
+/// Where Claude Code's settings say whether the plugin `name` is on.
+pub fn switch_of(name: str) -> keys.Place { .Json { at: ["enabledPlugins"], key: name.clone() } }
+
+/// Why the values of plugins in the file at `path` do not count.
+pub fn ignored(path: str) -> str { "Claude Code ignores every plugin in ${path}, because a value in its enabledPlugins is neither true, false nor a list of texts" }
+
+/// How the plugin `name` stands by `files`, the one with the last word first. Only `true` is on, and a plugin of which no file says anything is off: `claude plugin install` writes the word.
+pub fn stands_by(name: str, files: Vec<Settings>) -> Plugin {
+    let out = Plugin { state: .Some(.Off), can: [.Auto, .Off], by: .None, why: .None, commands: .None }
+    for s in files {
+        if !s.why.is_empty() { return Plugin { state: .None, can: [], by: .Some(s.path.clone()), why: .Some("${s.path} may decide it and cannot be read: ${s.why}"), commands: .None } }
+        if s.ignored { if out.why is .None { out.why = .Some(ignored(s.path)) }; continue }
+        let .Some(says) = s.says(name) else { continue }
+        out.state = .Some(if says == "true" { .Auto } else { .Off })
+        out.by = .Some(s.path.clone())
+        if says.starts_with("[") { out.can = [.Off]; out.why = .Some("It has a list there, which Skill Studio does not write over") }
+        if s.path == MANAGED { out.can = []; out.why = .Some("The settings of this Mac's administrator decide it") }
+        return out
+    }
+    if out.why is .None { out.why = .Some("No settings file turns it on") }
+    out
+}
+
+/// The settings file in which plugin `s` is turned on when none says a word of it: that of its install.
+pub fn Source.own_switch(s: Source, user: str) -> str {
+    let .Some(repo) = s.repo else { return user.clone() }
+    std.path.join(repo, if s.scope == .Some("local") { LOCAL } else { SHARED_SETTINGS })
+}
+
+/// Adds every plugin that Claude Code, whose own settings are the file `user`, has installed for the Mac or for a folder that counts for `f`, each install as a source of its own. The
 /// folders where a skill may be a plugin's, though that cannot be read, are added to `unsure`.
-fn plugins(root: str, dirs: Vec<str>, mut out: Vec<Source>, mut lost: Vec<facts.Unread>, mut unsure: Vec<str>) needs { disk.Read } {
+fn claude_plugins(f: facts.Facts, user: str, mut out: Vec<Source>, mut lost: Vec<facts.Unread>, mut unsure: Vec<str>) needs { disk.Read } {
+    let (root, dirs) = (std.path.join(std.path.parent(user) ?? "/", "plugins"), dirs_of(f))
     let file = std.path.join(root, PLUGINS)
+    let settings = settings_in(f.folder, user)
     let markets = json_at(std.path.join(root, "known_marketplaces.json"), mut lost) ?? .Null
     let whole = json_at(file, mut lost) ?? .Null
     let (names, values) = match if newer(file, version_in(whole), 2, mut lost) { std.json.Value.Null } else { whole.get("plugins") ?? .Null } {
@@ -132,14 +245,22 @@ fn plugins(root: str, dirs: Vec<str>, mut out: Vec<Source>, mut lost: Vec<facts.
             // What is read live is what is there now, not what was installed.
             let version = if live { some(facts.text(own ?? .Null, "version")) ?? facts.text(entry, "version") } else { facts.text(v, "version") }
             let at = At { pin: offer.pin.clone(), commit: if live { .None } else { some(facts.text(v, "gitCommitSha")) }, version: if version == "unknown" { .None } else { some(version) } }
-            let source = Source { installer: .ClaudePlugin, name: names[i].clone(), address: offer.address.clone(), repo, scope: some(facts.text(v, "scope")), records: [file.clone()], takes: .None, folder: if kept { .Some(dir.clone()) } else { .None }, at: at.clone(), skills: .None }
+            let stands = stands_by(names[i], settings)
+            let source = Source { installer: .ClaudePlugin, name: names[i].clone(), address: offer.address.clone(), repo, scope: some(facts.text(v, "scope")), records: [file.clone()], takes: .None, folder: if kept { .Some(dir.clone()) } else { .None }, at: at.clone(), plugin: .None, skills: .None }
             if clash || (kept && own is .None && there(manifest)) {
                 unsure.push(dir)
             } else {
+                stands.commands = .Some(if kept { plugin_commands(dir, entry, own ?? .Null, mut lost) } else { [] })
                 let (skills, takes): (Vec<Skill>, Option<Takes>) = if kept { plugin_skills(name, dir, offer.inside, at, entry, own ?? .Null, mut lost) } else { ([], .Some(Takes { inside: .None, but: [] })) }
                 source.skills = .Some(skills)
                 source.takes = takes
             }
+            // When no file has the key, it is written into that of the install. It does not count in another folder, and nor does one that Claude Code ignores.
+            let own = source.own_switch(user)
+            if stands.by is .None && stands.state is .Some(_) {
+                if settings.find({ x => x.path == own }) is .Some(x) { if x.ignored { stands.can = [.Off]; stands.why = .Some(ignored(own)) } } else { stands.can = [.Off]; stands.why = .Some("It is installed for ${source.repo ?? ""} alone, and is turned on from there") }
+            }
+            source.plugin = .Some(stands)
             out.push(source)
         }
     }

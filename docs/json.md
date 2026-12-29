@@ -42,7 +42,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   not on this Mac, since it may be meant for another one.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
   a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
-  `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
+  `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo` when the [history](#history) offers it too.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
 - **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `apply` or `away` is `Failed` where the command would be for that reason. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
@@ -98,13 +98,13 @@ What each command adds:
 | Command | `data` |
 |---|---|
 | `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
-| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know |
+| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, `plugins`: see [Plugins](#plugins), and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know |
 | `show` | One skill, with `text`: SKILL.md without its header, and where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources) |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
-| `away`, `redo` | The same as `undo` |
+| `away`, `redo`, `update`, `remove` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
 | `uses` | See [Uses](#uses) |
 | `history` | See [History](#history) |
@@ -130,12 +130,13 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 
 - **One entry of `sources`** is one source in the records of one installer, for the Mac or for one repo. A repo that is spelled in two ways is one source. A
   skill that two records name stands in both.
-- **`installer`** is `dotagents`, `npx-skills` or `claude-plugin`. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
+- **`installer`** is `dotagents`, `npx-skills`, `claude-plugin` or `codex-plugin`. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
 - **`name`** is the source as the record spells it, without an `@` in front of a short name, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
   when the record gives none, or when the list of a plugin's marketplace cannot be read. Nothing in the answer holds a password, a query or a fragment of an address, or a user other than the one ssh needs, as in `reader@host:repo.git`. A user with a `%` in it is dropped too.
 - **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for; one
   that was installed for another repo is not in the answer. **`scope`** is then `project`, for all who work in the repo, or `local`, for one person; a plugin installed in both
   is two entries, each with its own version and folder. For the whole Mac it is `user`, and for the other installers null.
+- **`plugin`** is null for a source that is no plugin, see [Plugins](#plugins).
 - **`skills`** is null when it is not known which skills a plugin has, because Claude Code itself does not load it as it stands. `unread` then has the reason, by the path of its `plugin.json`.
 - **`takes`** says which skills come along with the next install when they are new in the source: all below the folder `inside`, or in the whole source when that is null,
   except those named in `but`. It is null when the record asks for its skills by name, and when `skills` is null.
@@ -148,6 +149,26 @@ Who put a skill here, and which others came with it, as the installers wrote it 
   `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
 - **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged, closed or newer than Skill Studio knows.
 - **`unread`** has the shape it has above, and also holds each such record. For a record, `agents` is empty: every agent sees the skills as before.
+
+## Plugins
+
+A source that is a plugin says in `plugin` how it stands for a session that starts in the folder the command was run in:
+
+```json
+{ "state": "off", "can": ["auto", "off"], "by": "/Users/me/.claude/settings.json", "why": null, "commands": [{ "name": "abc", "file": "/Users/me/.claude/plugins/cache/shop/tools/1.4.0/commands/abc.md" }] }
+```
+
+- **`state`** is `auto` when the plugin is on and `off` when it is not. Its agent loads all of a plugin or nothing of it, so there is no `ask`. It is null when it is not known, and `why` says why.
+- **`can`** is what `set tools@shop` accepts. It is empty for a plugin of Codex, for one that the Mac's administrator decides, and when the state is not known. `auto` is missing when Skill Studio cannot turn it on from this folder, and `why` says why.
+- **`by`** is the file that decides it, for Codex also a repo's `.codex/config.toml`, and null when none that counts says a word of it: then it is off. When the state is not known, `by` is the file that could not be read.
+- **`commands`** are those that Claude Code lists among its skills, as `tools:abc`, with `:` for each folder: `sub:deep`. It is null when they are not known, and always for Codex. `file` is null when the command's text stands in the plugin's own list. The skills of
+  a plugin are in `skills` of the source, as for any other one.
+- **`set`, `undo`, `redo`, `update` and `remove`** name each plugin they changed in `plugins` of their `data`: `{ "before": …, "after": … }`, each a whole entry of [Sources](#sources). `after` is null for one that is taken away.
+  In the [history](#history) a plugin stands in `skills` by its full name, `tools@shop`.
+- **`update` and `remove` have no undo.** `undo` is null, `said` says so, and so does the answer to `--preview`, which a program shows before it asks the person. As text they also say it on stderr before they start. `Failed` means that the record
+  of the plugin and its key in Claude Code's settings are as they were. `Partial` means that Claude Code's program did not finish and one of the two is otherwise all the same: `said` names what is and what is not, and `next` holds the command that goes on.
+- **`set` takes a plugin alone.** With more than one name, of which one is a plugin or belongs to one, it ends as `Failed` and changes nothing. `next` holds the command for each plugin.
+- When a plugin is installed more than once here, the two need `--scope user`, `project` or `local`. Without it they end as `Failed`, and `next` holds the command for each.
 
 ## Newer versions
 
@@ -178,8 +199,8 @@ name it asks only for that skill or that source.
 - **`why`** says why something is null, as a sentence: no network, no git, no login that may read the source, no answer in time, a file here that cannot be read. It is that source's alone, and the command still ends as `Done`.
 - **`newer`** counts the skills on this Mac with a newer version, a folder that two records name once. **`moved`** counts the sources that moved, an address that several entries have once. **`unread`** is that of [Sources](#sources).
 - **Which addresses are asked:** those with `https`, `http`, `ssh` and `git`. A path and a `file:` address are a folder on this Mac, and nothing is fetched from them. One of another kind is not known.
-- **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. This tells what the source has, not whether
-  Claude Code would update the plugin: that goes by the plugin's version and needs `claude`.
+- **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. When that is the installed one, `moved` is null and `why` says that the list may be old: `update` asks for it
+  again. This tells what the source has, not whether Claude Code would update the plugin: that goes by the plugin's version and needs `claude`. Codex's plugins are in none of the entries, because Codex does not write down their commit.
 
 ## Uses
 
@@ -232,7 +253,7 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 - **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
-- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, and `why` then says why.
+- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin is not installed any more or another settings file decides it now, and `why` then says why.
 - Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
