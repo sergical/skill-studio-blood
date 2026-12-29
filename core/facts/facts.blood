@@ -175,7 +175,8 @@ pub fn in_repo(f: Facts, k: u64) -> bool { f.folder != f.home && f.skills[k].fol
 pub fn reaches(a: agents.Agent, e: Entry) -> bool { looks(a, e.nested) }
 pub fn looks(a: agents.Agent, nested: agents.Nested) -> bool { nested is .No || a.nested is .Everywhere || (a.nested is .Grouped && nested is .Grouped) }
 
-/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name`. OpenCode and pi take a pattern, where `*` is any text and `?` one letter.
+/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name`. OpenCode and pi take a pattern, where `*` is any text and `?` one letter,
+/// and pi holds it against the file `SKILL.md` too.
 pub fn fits(w: Switch, a: agents.Agent, s: Skill, name: str) -> bool {
     match w.means {
         .Name { pattern } => by_pattern(a, pattern, name),
@@ -183,7 +184,7 @@ pub fn fits(w: Switch, a: agents.Agent, s: Skill, name: str) -> bool {
     }
 }
 
-fn by_pattern(a: agents.Agent, pattern: str, name: str) -> bool { pattern == name || ((a.id is .OpenCode || a.id is .Pi) && keys.globs(pattern, name)) }
+fn by_pattern(a: agents.Agent, pattern: str, name: str) -> bool { pattern == name || ((a.id is .OpenCode || a.id is .Pi) && keys.globs(pattern, name)) || (a.id is .Pi && keys.globs(pattern, "SKILL.md")) }
 
 /// The setting among `ws` that decides about skill `s` for agent `a`, whose settings know it as `name`: the last one that fits.
 pub fn decides(ws: Vec<Switch>, a: agents.Agent, s: Skill, name: str) -> Option<Switch> {

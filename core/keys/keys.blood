@@ -858,9 +858,11 @@ fn pieces(text: str, p: Place) -> Option<Vec<(u64, u64)>> {
 /// Empty when there is no such list, and `None` when the file cannot be read or `p` is no entry of a list.
 pub fn list(text: str, p: Place) -> Option<Vec<str>> { .Some(pieces(text, p)?.map { at => text[at.0..at.1].clone() }) }
 
-/// `s` without the blanks outside quotes: another program may lay the same list out in another way.
+/// `s` without the blanks outside quotes: another program may lay the same list out in another way. Where a comment ends with its line, a line break is no blank, so such a
+/// text stays as it is.
 fn tight(s: str) -> str {
     let (out, quote, i): (str, u8, u64) = ("", 0, 0)
+    if s.contains("//") { out.push(s); return out }
     while i < s.len() {
         let b = s.byte(i)
         let n: u64 = if b == '\\' && quote == '"' && i + 1 < s.len() { 2 } else { 1 }
@@ -1150,12 +1152,15 @@ pub fn as_written(text: str, p: Place) -> bool {
     inside(text, at, false) is .Some((from, to, _)) && member(text, key, from, to) is .Some(m) && tight(text[m.at..m.end]) == tight("${quoted(key)}: ${says}")
 }
 
+/// `text` without the rule at `from..end`, or `None` when a person wrote a comment inside it, which would go with it.
+fn cut_rule(text: str, from: u64, end: u64) -> Option<str> { if bland(text)[from..end] == text[from..end] { .Some(cut(text, from, end)) } else { .None } }
+
 /// A JSON file whose list at `at` has the answer `to` for `key`, or without its rule for `None`. The rule there gets another answer in its place when it `decides`. Where a later one
 /// does, it stays as it is, and a new one comes last.
 fn listed_rule(text: str, at: Vec<str>, key: str, to: Option<str>, decides: bool) -> Option<str> {
     let own: Option<(u64, u64)> = if decides { rule_at(text, at, key) } else { .None }
     if own is .Some((from, end)) {
-        let .Some(says) = to else { return .Some(cut(text, from, end)) }
+        let .Some(says) = to else { return cut_rule(text, from, end) }
         let m = member(text, "effect", from + 1, end - 1)?
         return .Some(splice(text, m.value, m.end, says))
     }
@@ -1170,10 +1175,10 @@ fn json_set(text: str, at: Vec<str>, key: str, to: Option<str>, last: bool) -> O
     // A key that holds an object or a list is not this program's to replace.
     if own is .Some(m) && (text.byte(m.value) == '{' || text.byte(m.value) == '[') { return .None }
     let .Some(value) = to else {
-        return .Some(match own {
-            .Some(m) => cut(text, m.at, m.end),
-            .None => text.clone(),
-        })
+        return match own {
+            .Some(m) => cut_rule(text, m.at, m.end),
+            .None => .Some(text.clone()),
+        }
     }
     if own is .Some(m) {
         if !last { return .Some("${text[0..m.value]}${value}${text[m.end..text.len()]}") }
@@ -1285,7 +1290,8 @@ fn write(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> 
         .Json { at, key } => json_set(text, at, key, to, false),
         .Rule { at, key } => {
             let decides = got(items, p) is .Some(_)
-            if lists_rules(text, at) { listed_rule(text, at, key, to, decides) } else { json_set(wide(text, at), at, key, to, !decides) }
+            if lists_rules(text, at) { return listed_rule(text, at, key, to, decides) }
+            json_set(wide(text, at), at, key, to, !decides)
         }
         .JsonItem { at, item } => match (list_find(text, at, item), to) {
             (.Some((from, end)), .None) => .Some(cut(text, from, end)),

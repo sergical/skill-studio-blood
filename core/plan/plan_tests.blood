@@ -115,3 +115,22 @@ test "OpenCode's settings in each form are read as OpenCode reads them, and a sk
     let list = "{ \"permissions\": [{ \"action\": \"bash\", \"resource\": \"*\", \"effect\": \"ask\" }] }"
     assert turned("OpenCode", turned("OpenCode", list, true), false) == list
 }
+
+test "a rule goes only when no comment goes with it, and a list with a line comment is the same one only as it is written" {
+    let place: keys.Place = .Rule { at: ["permissions"], key: "pdf" }
+    let rule = "{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }"
+    assert keys.set("{ \"permissions\": [${rule}] }", place, .None) == .Some("{ \"permissions\": [] }")
+    assert keys.set("{ \"permissions\": [${std.text.replace(rule, "\"effect\"", "/* mine */ \"effect\"")}] }", place, .None) == .None
+    // Moving a rule up to the comment turns it off.
+    assert !keys.same_list(["[ // later\n ${rule} ]"], ["[ // later ${rule} ]"])
+    assert keys.same_list(["[ ${rule} ]"], ["[\n${rule}\n]"])
+}
+
+test "settings this program does not follow are named, and only where they are about skills" {
+    let all = agents.all()
+    assert facts.unmatched(all[2], "{ \"permissions\": [{ \"action\": \"skill\", \"resource\": \"{env:X}\", \"effect\": \"allow\" }] }") == .Some("permissions")
+    assert facts.unmatched(all[2], "{ \"provider\": { \"key\": \"{env:X}\" }, \"permission\": { \"skill\": \"deny\" } }") == .None
+    // pi holds a pattern against the file's own name too.
+    let pi = all[3].clone()
+    assert facts.said_of(facts.switches_in(pi, "", "{ \"skills\": [\"!*.md\"] }") ?? [], pi, "pdf") == "off"
+}
