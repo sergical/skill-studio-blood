@@ -60,14 +60,17 @@ def new_home(names=("pdf", "notes")):
 
 
 def files(home, tight=False):
-    """The skills and settings of a home, without what the program keeps for itself. `tight` reads JSON for what it says, in its order: an entry that comes after another one is written on a line of its own and stays there,
-    and an object that a change made stays, empty, when somebody wrote the file before the undo."""
-    def said(v): return {k: said(x) for k, x in v.items() if said(x) != {}} if isinstance(v, dict) else v
+    """The skills and settings of a home, without what the program keeps for itself. `tight` passes over two things an undo leaves in JSON: the blanks after a comma or inside a bracket, since an entry that comes after
+    another one gets a line of its own and keeps it, and an empty object or list that a change made, also when it is all a file holds. How a person spaced an entry counts."""
+    def bare(text):
+        text = re.sub(r"(?<=[\[{,])\s+|\s+(?=[\]}])", "", text)
+        while (less := re.sub(r',(?=[\]}])', "", re.sub(r'"[^"]*":\s*(\{\}|\[\]),?', "", text))) != text: text = less
+        return text.strip()
     found = {}
     for path in sorted(home.rglob("*")):
         name = str(path.relative_to(home))
-        if path.is_file() and "skill-studio-blood" not in name and not name.startswith("slow"): found[name] = hashlib.sha256(json.dumps(said(json.loads(path.read_text()))).encode() if tight and name.endswith(".json") else path.read_bytes()).hexdigest()
-    return found
+        if path.is_file() and "skill-studio-blood" not in name and not name.startswith("slow"): found[name] = hashlib.sha256(bare(path.read_text()).encode() if tight and name.endswith(".json") else path.read_bytes()).hexdigest()
+    return {name: is_now for name, is_now in found.items() if not tight or is_now != hashlib.sha256(b"{}").hexdigest()}
 
 
 def every_command(home, skill, file):
@@ -231,7 +234,9 @@ def any_one_change():
                     done = ask(home, "set", *words.split())
                     if home == homes[0]: made.append(done["undo"])
                 if n == by_hand:
-                    for file in (".claude/settings.json", ".codex/config.toml"): (home / file).write_text((home / file).read_text().replace('"x"', '"another"'))
+                    # Another model, and the entries lined up in another way.
+                    for file, was, now in ((".claude/settings.json", '": "', '":   "'), (".codex/config.toml", "enabled = ", "enabled   = "), (".config/opencode/opencode.json", '": "', '":   "')):
+                        if (home / file).exists(): (home / file).write_text((home / file).read_text().replace('"x"', '"another"').replace(was, now))
         all_three = files(homes[0]); back = ask(homes[0], "undo", made[1]); without = files(homes[0], True)
         states = [row["state"] for row in past(homes[0])]
         again = ask(homes[0], "redo")
@@ -254,6 +259,39 @@ def any_one_change():
     case("once that one is taken back, it can be, and a second time is a success", [ask(home, "undo", id)["end"] for id in (last, first, first)] == ["Done"] * 3)
     settings = home / ".claude/settings.json"; settings.write_text(settings.read_text().replace('"off"', '"name-only"')); was = files(home); no = ask(home, "undo", other)
     case("a setting a person wrote since stays, and undo says what it is and was", no["end"] == "Failed" and '"name-only"' in no["said"] and '"off"' in no["said"] and files(home) == was, no)
+
+    # A person lined up the entry of another skill. When this fails: `change.taken_back`, which may write a list anew only when it is as the change left it.
+    lost = []
+    for agent, file, was, now in (("codex", ".codex/config.toml", 'name = "pdf"', 'name    = "pdf"'), ("pi", ".pi/agent/settings.json", '"!pdf",', '"!pdf"   ,'), ("opencode", ".config/opencode/opencode.json", '"pdf": ', '"pdf":    ')):
+        home = new_home(("pdf", "notes", "lint")); (home / file).parent.mkdir(parents=True, exist_ok=True); last = [ask(home, "set", name, "off", "--agent", agent)["undo"] for name in ("pdf", "notes", "lint")][2]
+        text = (home / file).read_text(); (home / file).write_text(text.replace(was, now)); back = ask(home, "undo", last); left = (home / file).read_text()
+        if was not in text or back["end"] != "Done" or now not in left or "notes" not in left or "lint" in left: lost.append([agent, back["said"], left])
+    case("the spacing a person gave another skill's entry stays through undo, in Codex, pi and OpenCode", not lost, lost)
+
+    # A person's comment on a line that goes. When this fails: `yaml_key` and `cut` in the package `keys`.
+    home = new_home(("pdf", "notes", "lint")); ids = [ask(home, "set", name, "ask")["undo"] for name in ("pdf", "notes", "lint")]
+    both = [home / ".agents/skills/notes" / file for file in ("SKILL.md", "agents/openai.yaml")]
+    for file in both: file.write_text(re.sub("(invocation: (true|false))", r"\1 # mine", file.read_text()))
+    ask(home, "undo", ids[1]); first = [file.read_text() for file in both]; ask(home, "redo"); ask(home, "set", "notes", "auto")
+    case("a comment beside a key stays when undo, or set auto, takes the key out", first == ["---\nname: notes\ndescription: About notes.\n# mine\n---\nUse notes.\n", "policy:\n  # mine\n"] and "# mine" in both[0].read_text(), [first, both[0].read_text()])
+
+    # Settings kept elsewhere behind a link, and moved. When this fails: `change.planned`, where a file is gone.
+    home = new_home(); settings = home / ".claude/settings.json"; old, new = home / "dots/a.json", home / "dots/b.json"; old.parent.mkdir(); old.write_text("{}\n"); settings.symlink_to(old)
+    id = ask(home, "set", "pdf", "off", "--agent", "claude")["undo"]; old.rename(new); settings.unlink(); settings.symlink_to(new); was = files(home); no = ask(home, "undo", id)
+    case("undo of a setting whose file was moved says where it is now, and changes nothing", no["end"] == "Failed" and "dots/b.json" in no["said"] and files(home) == was and not past(home)[0]["next"], no)
+
+    # A command that stores every choice, but writes only one. When these fail: `about` in the package `app`, or `back` in `change.ready`.
+    home = new_home(); settings = home / ".claude/settings.json"; [ask(home, "set", name, "off", "--agent", "claude") for name in ("pdf", "notes")]
+    without = json.dumps({"skillOverrides": {"pdf": "off"}}); settings.write_text(without); id = ask(home, "apply")["undo"]
+    case("history shows an apply with the skill it wrote, and not with the others", past(home)[0]["skills"] == ["notes"] and id not in [row["id"] for row in past(home, "pdf")], past(home))
+    settings.write_text(without); row = past(home)[0]; none = ask(home, "undo", id)
+    case("a change that somebody else put back is shown as that, and undo says there was nothing to take back", (row["state"], row["next"]) == ("taken-back", []) and "Something else" in row["why"] and none["said"].startswith("There was nothing to take back") and settings.read_text() == without, [row, none])
+
+    # A run killed after its undo was recorded as done, and before its folder got its name, with a file of the Mac's own beside it. When this fails: `change.entry`, `change.end` or `change.folders`.
+    home = new_home(); ids = [ask(home, "set", name, "off", "--agent", "claude")["undo"] for name in ("pdf", "notes")]; root = home / ".agents/skill-studio-blood/changes"
+    for id in ids: ask(home, "undo", id)
+    (root / f"{ids[1]}.undone").rename(root / f"{ids[1]}.undoing"); (root / "notes.txt").write_text("mine"); (home / ".claude/settings.json").write_text('{"model": "y"}'); rows = past(home); again = ask(home, "redo")
+    case("a command killed at its very end counts as done, and history offers the redo that redo makes", [(row["id"], bool(row["next"])) for row in rows] == [(ids[1], True), (ids[0], False)] and again["undo"] == ids[1], [rows, again])
 
 
 def what_did_not_finish():
@@ -305,10 +343,10 @@ with tempfile.TemporaryDirectory() as BASE:
         case(f"{' '.join(args)} exits with {number}, and only the answer is on stdout", asked.returncode == text.returncode == number and not broken(args[0], asked) and not text.stdout and bool(text.stderr), [asked, text])
     case("a refused command changes no file", files(home) == before)
 
-    # A run that was killed right before its change got its last name. When this fails: `write` in the package `app`.
+    # A run that was killed before its change was recorded as made. When this fails: `write` in the package `app`.
     made = ask(home, "set", "pdf", "auto")["undo"]; root = home / ".agents/skill-studio-blood/changes"
-    (root / made).rename(root / f"{made}.making")
-    first, second = ask(home, "set", "pdf", "ask"), ask(home, "set", "pdf", "auto")
+    (root / made / "turn.0.kept").rename(root / made / "turn.0"); (root / made).rename(root / f"{made}.making")
+    first, second = ask(home, "set", "pdf", "auto"), ask(home, "set", "pdf", "ask")
     case("a run that settles an earlier change first answers without data, and the next one with it", (first["end"], first["data"]) == ("Done", None) and bool(second["data"]), [first, second])
 
     # When this fails: the wait for the lock.

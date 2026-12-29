@@ -750,7 +750,7 @@ r set pdf ask >/dev/null; chmod 400 "$h/.agents/wants.toml"
 r undo >/dev/null && fail "undo must not take away a file its owner may not write"
 grep -q 'pdf = "ask"' "$h/.agents/wants.toml" && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "a refused undo must leave everything"
 chmod 644 "$h/.agents/wants.toml"; mkdir "$h/dot"; mv "$h/.agents/wants.toml" "$h/dot/wants.toml"; ln -s "$h/dot/wants.toml" "$h/.agents/wants.toml"
-r undo | grep -q 'something else changed these since' || fail "undo must name a link that took the file's place"
+r undo | grep -q 'wants.toml: it leads to ~/dot/wants.toml now' || fail "undo must name a link that took the file's place"
 [ -L "$h/.agents/wants.toml" ] && grep -q 'pdf = "ask"' "$h/dot/wants.toml" && grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "undo must not write the file behind a link that took the file's place"
 
 # A change that a stopped run left unfinished: what cannot be put back, and what someone else changed, is said.
@@ -1205,7 +1205,7 @@ cmp -s "$h/.agents/wants.toml" "$h/wish.toml" && r history | grep -q '(not finis
 new_home undonamed; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; cp "$h/.agents/wants.toml" "$h/wish.toml"; r undo >/dev/null; id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/${id%.undone}.undoing"
 cp "$h/wish.toml" "$h/.agents/wants.toml"; r set missing ask >/dev/null 2>&1 || true
-cmp -s "$h/.agents/wants.toml" "$h/wish.toml" && r history | grep -q '(not finished)' || fail "an undo whose folder was not yet named is not called done while the wish is back"
+cmp -s "$h/.agents/wants.toml" "$h/wish.toml" && r history | grep -q '(taken back' || fail "an undo that ended before its folder was named is done, and a wish the person wrote since stays"
 # Records taken out of a change's folder do not make undo take a wish the person wrote.
 new_home cutrecords; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; cp "$h/.agents/wants.toml" "$h/wish.toml"; r undo >/dev/null; cp "$h/wish.toml" "$h/.agents/wants.toml"; r redo >/dev/null || fail "redo beside a wish written again should work"
@@ -1323,16 +1323,18 @@ new_home awaydead; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex/skills"; ln
 r away "$h/.codex/skills/pdf" >/dev/null || fail "away of a dead link should work"
 skill store/notes notes; r undo >/dev/null && fail "undo of away must be refused once a skill stands where the dead link pointed"
 [ -L "$h/.codex/skills/pdf" ] && fail "that dead link must stay aside"
-# A turn whose record is marked ended, but whose folder still has the turn's name, is closed only for the same skill.
+# A turn whose record is marked ended is over, though its folder still has the turn's name. Once the setting's path leads to another skill, the next turn is refused and the setting stays.
 for agent in codex pi; do for spelled in whole relative; do for how in set undo; do
   new_home "ended$agent$spelled$how"; a="$h/alias"; [ "$agent$spelled" != pirelative ] || a="$h/.pi/agent/alias"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$a" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
   if [ "$spelled" = whole ]; then setting "$agent" "$a/pdf"; else setting "$agent" alias/pdf; fi
   r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
   if [ "$how" = undo ]; then r undo >/dev/null || fail "undo should work"; id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/${id%.undone}.undoing"; else id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/$id.making"; fi
   rm "$a/pdf"; ln -s "$h/store/notes" "$a/pdf"
-  r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a turn that ended on the disk but not by name stays open once its setting's path leads to another skill ($agent, $spelled, $how)"
-  rm "$a/pdf"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
-  r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' && fail "that turn is closed once the path leads to the skill again ($agent, $spelled, $how)"
+  cp "$file" "$h/was"; if [ "$how" = set ]; then next=undo; else next=redo; fi
+  r "$next" >/dev/null && fail "$next must be refused once the setting's path leads to another skill ($agent, $spelled)"
+  r history | grep -q '(not finished)' && fail "a turn that ended on the disk but not by name is over ($agent, $spelled, $how)"
+  cmp -s "$file" "$h/was" || fail "a refused $next must leave the setting ($agent, $spelled)"
+  rm "$a/pdf"; ln -s "$h/.agents/skills/pdf" "$a/pdf"; r "$next" >/dev/null || fail "$next must work once the path leads to the skill again ($agent, $spelled)"
 done; done; done
 echo "ok: what the review of 27 December found stays fixed: undo, redo and recovery from another folder, a link put aside that leads elsewhere, and a turn that ended on the disk but not by name"
 
