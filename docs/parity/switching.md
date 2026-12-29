@@ -161,6 +161,9 @@ Left out of step 5, since nobody was seen to have them:
 - `[skills] paths` of Grok Build, OpenCode's rules for one of its own agents, its settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
 - A variable that holds a relative path.
 - Cursor also picks up `.cursor/skills` in folders below the one it is started in.
+- pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
+
+Left to step 7, since that reads a repo's settings: a repo's own settings that win over the user's, such as `permission.skill.x = "allow"` in its `opencode.json`.
 
 ## Behaviour worth keeping
 

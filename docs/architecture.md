@@ -152,7 +152,12 @@ is started in. The window gets none from a shell's settings, so it has to ask fo
 
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
 `permissions`. The last rule that fits a skill counts, and `*` and `?` in a rule stand for any text and any letter. A rule is written into the last of its own two files that
-is there, and into the list where the file has one. Comments stay.
+is there, and into the list where the file has one. A rule a person wrote stays where it is: when it decides, only its answer changes, and when a later one does, ours comes
+last. `auto` takes a rule out only when it is written as this program writes one. In the object a name stands only once, so there a rule that a later one overrules moves to the end.
+Comments stay.
+
+**pi's `skills` list** leaves skills out by patterns, which pi also holds against whole paths. This program matches names with `*` and `?`. For a pattern with `/`, `[`, `{`, `(` or `**`
+pi's state is not known: `show` names the entry and the file, and a write for pi is refused.
 
 **The installers' records** are read by `sources` and `show` alone, into tables of their own, see [json.md](json.md#sources).
 
