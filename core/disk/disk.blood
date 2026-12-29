@@ -31,16 +31,19 @@ pub layer Read.Live: Read needs { std.sys.Fs } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))? }
 }
 
-/// Asks a SQLite database a question. It is opened read-only, so nothing here can change an agent's history.
+/// Asks a SQLite database a question. It is opened read-only, so nothing here can change an agent's history. While the two files its writer keeps beside it are there, the
+/// newest rows are only in them. Without them SQLite would have to make them, which it may not, so the database is opened as one that nobody changes.
 pub shareable service Database {
     /// What the system's `sqlite3` prints for `sql`, as JSON.
     fn query(db: str, sql: str) -> str fails { std.sys.IoError };
 }
 
-pub layer Database.Live: Database needs { std.sys.Process } {
+pub layer Database.Live: Database needs { std.sys.Fs, std.sys.Process } {
     fn query(db: str, sql: str) -> str fails { std.sys.IoError } {
         let cmd = std.sys.command("sqlite3")
-        for a in ["-readonly", "-json", db.clone(), sql.clone()] { std.sys.arg(mut cmd, a) }
+        let sure = std.text.replace(std.text.replace(std.text.replace(db, "%", "%25"), "?", "%3f"), "#", "%23")
+        let file = if there("${db}-wal") && there("${db}-shm") { db.clone() } else { "file:${sure}?immutable=1" }
+        for a in ["-readonly", "-json", file, sql.clone()] { std.sys.arg(mut cmd, a) }
         std.sys.timeout(mut cmd, 60 * 1000000000)
         let out = std.sys.Process.run(cmd) catch {
             std.sys.Nonzero { .. } => fail std.sys.io(.Invalid, db),

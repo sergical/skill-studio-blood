@@ -1,0 +1,303 @@
+/// Reads a shell command as a shell does, as far as it takes to know which files it prints.
+namespace uses
+
+fn is_word_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' }
+
+/// A command and its arguments. In a word a backslash stands before each quoted byte that would mean something without its quotes, and a variable is written
+/// with its braces. `unseen`: what it prints goes to a file. `end` is the byte that ended it.
+struct Command { words: Vec<str>, unseen: bool, end: u8 }
+
+/// Where the letters, digits and `_` that start at `at` end.
+fn name_end(text: str, at: u64) -> u64 {
+    let i = at
+    while i < text.len() && is_word_byte(text.byte(i)) { i += 1 }
+    i
+}
+
+/// Where the line after the one that holds only `word` starts, looked for from `at`, or `at` when there is no such line.
+fn after_line(text: str, word: str, at: u64) -> u64 {
+    let start = at
+    while start < text.len() {
+        let end = text.find_from("\n", start) ?? text.len()
+        if text[start..end].trim() == word { return std.num.min(end + 1, text.len()) }
+        start = end + 1
+    }
+    at
+}
+
+fn put(mut word: std.bytes.Bytes, b: u8) {
+    if b == '\\' || b == '$' || b == '~' || b == '{' || b == '}' || b == ',' { word.push_byte('\\') }
+    word.push_byte(b)
+}
+
+/// Splits `text` into simple commands. A command ends at a line break, `;`, `&`, `|` or a bracket outside quotes. Comments, the text of a `<<EOF` and the files that
+/// output goes to are left out.
+fn commands(text: str) -> Vec<Command> {
+    let out: Vec<Command> = []
+    let words: Vec<str> = []
+    let word = std.bytes.Bytes.new()
+    let within = false
+    let unseen = false
+    let quote: u8 = 0
+    // What the next word is after a redirection: `<` a file to read, `>` a file that gets the output, `h` the end of a text put in, `-` nothing that matters here.
+    let target: u8 = 0
+    let endings: Vec<str> = []
+    let i: u64 = 0
+    while i <= text.len() {
+        let b: u8 = if i < text.len() { text.byte(i) } else { '\n' }
+        let next: u8 = if i + 1 < text.len() { text.byte(i + 1) } else { 0 }
+        if i == text.len() { quote = 0 }
+        if b == '$' && quote != 39 {
+            let from = if next == '{' { i + 2 } else { i + 1 }
+            let end = if next == '{' { text.find_from("}", from) ?? from } else { name_end(text, from) }
+            if end > from { word.push_str("$${${text[from..end]}}") } else { put(mut word, b) }
+            within = true
+            i = if end == from { i + 1 } else if next == '{' { end + 1 } else { end }
+            continue
+        }
+        if b == '\\' && quote != 39 && i + 1 < text.len() {
+            // Before a line break it joins the two lines. Between double quotes it is a backslash before most bytes.
+            if next != '\n' {
+                if quote != 0 && next != '"' && next != '\\' && next != '$' && next != '`' { put(mut word, b) }
+                put(mut word, next)
+                within = true
+            }
+            i += 2
+            continue
+        }
+        if (b == '"' || b == 39) && (quote == 0 || quote == b) {
+            quote = if quote == 0 { b } else { 0 }
+            within = true
+            i += 1
+            continue
+        }
+        if quote != 0 {
+            put(mut word, b)
+            i += 1
+            continue
+        }
+        if b == '#' && !within {
+            i = text.find_from("\n", i) ?? text.len()
+            continue
+        }
+        let ends = b == '\n' || b == ';' || b == '|' || b == '(' || b == ')' || b == '`' || (b == '&' && next != '>')
+        let sends = b == '<' || b == '>' || (b == '&' && next == '>')
+        if !ends && !sends && b != ' ' && b != '\t' && b != '\r' {
+            word.push_byte(b)
+            within = true
+            i += 1
+            continue
+        }
+        let done = if within { word.to_str() ?? "" } else { "" }
+        // The number right before `>` says which stream is sent: 2 is the errors.
+        let stream = if sends && within && (done == "0" || done == "1" || done == "2") { done.clone() } else { "" }
+        if within && stream.is_empty() {
+            if target == 'h' { endings.push(done) } else if target == '>' { unseen = true } else if target != '-' { words.push(done) }
+            target = 0
+        }
+        word.clear()
+        within = false
+        i += 1
+        if sends {
+            let op = if b == '&' { '>' } else { b }
+            target = if op == '<' { '<' } else if stream == "2" { '-' } else { '>' }
+            if b == '&' { i += 1 }
+            let more = if i < text.len() { text.byte(i) } else { 0 }
+            if op == '<' && more == '<' {
+                i += 1
+                let third = if i < text.len() { text.byte(i) } else { 0 }
+                target = if third == '<' { '-' } else { 'h' }
+                if third == '<' || third == '-' { i += 1 }
+            } else if more == '&' {
+                // `>&2` is another stream, not a file.
+                target = '-'
+                i += 1
+            } else if more == '>' || more == '|' { i += 1 }
+        }
+        if ends {
+            if !words.is_empty() || b == '(' || b == ')' { out.push(Command { words, unseen, end: b }) }
+            words = []
+            unseen = false
+            target = 0
+        }
+        if b == '\n' {
+            for e in endings { i = after_line(text, e, i) }
+            endings.clear()
+        }
+    }
+    out
+}
+
+/// The alternatives of the braces opened at `at` in `word`, such as `pdf` and `docx` of `{pdf,docx}`, and where the text after them starts. None when it is no such list.
+fn alternatives(word: str, at: u64) -> (Vec<str>, u64) {
+    let out: Vec<str> = []
+    let depth: u64 = 0
+    let from = at + 1
+    let i = at
+    while i < word.len() {
+        let b = word.byte(i)
+        if b == '\\' { i += 1 }
+        if b == '{' { depth += 1 }
+        if b == '}' { depth -= 1 }
+        if (b == ',' && depth == 1) || depth == 0 {
+            out.push(word[from..i].clone())
+            from = i + 1
+        }
+        if depth == 0 { return (if out.len() > 1 { out } else { [] }, i + 1) }
+        i += 1
+    }
+    ([], at + 1)
+}
+
+/// What the shell makes of `word`: each value of its variables, each alternative in its braces, and the home folder for `~`. A variable that is not known stays as it is.
+fn expanded(word: str, vars: Map<str, Vec<str>>) -> Vec<str> {
+    let out: Vec<str> = [""]
+    let i: u64 = 0
+    while i < word.len() {
+        let b = word.byte(i)
+        let parts: Vec<str> = []
+        let next = i + 1
+        if b == '\\' && next < word.len() {
+            parts.push(word[next..next + 1].clone())
+            next += 1
+        } else if b == '$' && next < word.len() && word.byte(next) == '{' {
+            next = (word.find_from("}", i) ?? word.len() - 1) + 1
+            parts = vars.get_cloned(word[i + 2..next - 1].clone()) ?? [word[i..next].clone()]
+        } else if b == '~' && i == 0 && (next == word.len() || word.byte(next) == '/') {
+            parts = vars.get_cloned("HOME") ?? []
+        } else if b == '{' {
+            let (lists, end) = alternatives(word, i)
+            for l in lists { parts.append_move(expanded(l, vars)) }
+            if parts.is_empty() { parts.push("{") } else { next = end }
+        } else {
+            while next < word.len() && word.byte(next) != '\\' && word.byte(next) != '$' && word.byte(next) != '{' { next += 1 }
+            parts.push(word[i..next].clone())
+        }
+        // No command prints this many skills: it is something else.
+        if out.len() * parts.len() > 1000 { return [] }
+        let longer: Vec<str> = []
+        for o in out {
+            for p in parts { longer.push("${o}${p}") }
+        }
+        out = longer
+        i = next
+    }
+    out
+}
+
+/// The skills whose `SKILL.md` a shell command prints, for a session started in `cwd`. The command itself runs in `at`. `cat`, `head`, `tail`, `nl`, `less`, `more`, `bat`
+/// and `sed -n` print a file. `ls`, `git diff`, `rg`, `find`, `stat` and `wc` only name it.
+pub fn printed(command: str, cwd: str, at: str, r: Roots) -> Vec<str> needs { disk.Read } {
+    let out: Vec<str> = []
+    if !command.contains("SKILL.md") { return out }
+    let here = at.clone()
+    // The folders to go back to when a `(` closes, the variable of each loop that is open, and what each variable can hold.
+    let outer: Vec<str> = []
+    let loops: Vec<str> = []
+    let vars: Map<str, Vec<str>> = Map.new()
+    vars.insert("HOME", [r.home.clone()])
+    let before: Vec<str> = ["do", "then", "else", "elif", "if", "while", "until", "{", "!", "time"]
+    let printers: Vec<str> = ["cat", "head", "tail", "nl", "less", "more", "bat"]
+    let quiets: Vec<str> = ["-n", "-nE", "-En", "-nr", "-rn", "--quiet", "--silent"]
+    for c in commands(command) {
+        let first: u64 = 0
+        while first < c.words.len() {
+            let w = c.words[first]
+            let name = name_end(w, 0)
+            if w == "while" || w == "until" { loops.push("") }
+            if name > 0 && name < w.len() && w.byte(name) == '=' {
+                vars.insert(w[0..name].clone(), expanded(w[name + 1..w.len()].clone(), vars))
+            } else if !before.contains(w) { break }
+            first += 1
+        }
+        let words: Vec<str> = []
+        for i in first..c.words.len() { words.append_move(expanded(c.words[i], vars)) }
+        let tool = if words.is_empty() { "" } else { std.path.file_name(words[0]) ?? words[0].clone() }
+        if tool == "for" {
+            if words.len() > 3 { vars.insert(words[1].clone(), words.slice(3, words.len())) }
+            loops.push(if words.len() > 3 { words[1].clone() } else { "" })
+        } else if tool == "done" {
+            // After a loop its variable holds the last value.
+            let name = loops.pop() ?? ""
+            let values = vars.get_cloned(name) ?? []
+            if values.len() > 1 { vars.insert(name, [values[values.len() - 1].clone()]) }
+        } else if tool == "cd" && words.len() > 1 {
+            here = std.path.normalize(std.path.join(here, words[1]))
+        } else if (tool == "bash" || tool == "sh" || tool == "zsh") && words.len() > 2 && words[1].starts_with("-") && words[1].ends_with("c") {
+            for name in printed(words[2], cwd, here, r) {
+                if !out.contains(name) { out.push(name.clone()) }
+            }
+        } else if !c.unseen && (printers.contains(tool) || (tool == "sed" && words.any { w => quiets.contains(w) } && !(words.any { w => w.starts_with("-i") || w.starts_with("--in-place") }))) {
+            for i in 1..words.len() {
+                if skill_at(std.path.join(here, words[i]), cwd, r) is .Some(name) && !out.contains(name) { out.push(name) }
+            }
+        }
+        if c.end == '(' { outer.push(here.clone()) }
+        if c.end == ')' { here = outer.pop() ?? here }
+    }
+    out
+}
+
+/// A string in a script: the name it is given to or stored under, such as `cmd` or `text`, and which pair of brackets it stands in.
+struct Literal { by: str, text: str, inside: u64 }
+
+/// The name right before `at`, over a `:` or `(` and quotes: `cmd` of `{cmd: "`.
+fn name_before(script: str, at: u64) -> str {
+    let end = at
+    while end > 0 && (script.byte(end - 1) == ' ' || script.byte(end - 1) == ':' || script.byte(end - 1) == '(' || script.byte(end - 1) == '"' || script.byte(end - 1) == '\n') { end -= 1 }
+    let start = end
+    while start > 0 && is_word_byte(script.byte(start - 1)) { start -= 1 }
+    script[start..end].clone()
+}
+
+/// Every string in a small JavaScript program, such as the ones Codex writes to run commands. Text in comments is left out.
+fn literals(script: str) -> Vec<Literal> {
+    let out: Vec<Literal> = []
+    let open: Vec<u64> = []
+    let i: u64 = 0
+    while i < script.len() {
+        let b = script.byte(i)
+        if b == '/' && i + 1 < script.len() && (script.byte(i + 1) == '/' || script.byte(i + 1) == '*') {
+            let close = if script.byte(i + 1) == '/' { "\n" } else { "*/" }
+            i = (script.find_from(close, i + 2) ?? script.len()) + close.len()
+            continue
+        }
+        if b == '{' || b == '(' || b == '[' { open.push(i) }
+        if b == '}' || b == ')' || b == ']' { let _ = open.pop() ?? 0 }
+        if b != '"' && b != 39 && b != '`' {
+            i += 1
+            continue
+        }
+        let word = std.bytes.Bytes.new()
+        let at = i + 1
+        while at < script.len() && script.byte(at) != b && (b == '`' || script.byte(at) != '\n') {
+            let c = script.byte(at)
+            if c == '\\' && at + 1 < script.len() {
+                at += 1
+                c = script.byte(at)
+                if c == 'n' { c = '\n' } else if c == 't' { c = '\t' }
+            }
+            word.push_byte(c)
+            at += 1
+        }
+        // A quote that does not close on its line was no quote.
+        if at < script.len() && script.byte(at) == b {
+            out.push(Literal { by: name_before(script, i), text: word.to_str() ?? "", inside: if open.is_empty() { 0 } else { open[open.len() - 1] + 1 } })
+            i = at
+        }
+        i += 1
+    }
+    out
+}
+
+/// The commands a script runs, each with the folder it names for it. A text the script only prints, or a patch it applies, is no command.
+fn script_commands(script: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let all = literals(script)
+    for l in all {
+        if !l.text.contains("SKILL.md") || l.by == "text" || l.by == "log" || l.by == "notify" || l.by == "workdir" || l.text.starts_with("*** ") { continue }
+        let place = all.find_index { o => o.by == "workdir" && o.inside == l.inside } ?? all.len()
+        out.push((l.text.clone(), if place < all.len() { all[place].text.clone() } else { "" }))
+    }
+    out
+}

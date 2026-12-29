@@ -174,20 +174,20 @@ db="$home/.local/share/opencode"
 mkdir -p "$db"
 sqlite3 "$db/opencode.db" "
 create table session_v2 (id text, parent_id text, directory text, version text, time_created integer);
-create table session_message (session_id text, type text, data text, time_created integer);
+create table session_message (id text, session_id text, type text, data text, time_created integer, time_updated integer);
 create table instruction_state (session_id text, current_values text);
 create table instruction_blob (hash text, value text);
 insert into session_v2 values ('o1', '', '$work', '2.6.6', 4070908800000);
-insert into session_message values ('o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', 4070908800000);
+insert into session_message values ('m1', 'o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', 4070908800000, 4070908800000);
 insert into instruction_state values ('o1', '{\"core/skill-guidance\":\"h1\"}');
 insert into instruction_blob values ('h1', '[{\"id\":\"fresh\",\"name\":\"fresh\",\"description\":\"Made after pi last ran here.\"}]');"
 run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode calling a skill should be counted from its database"
 run_in "$work" look | grep -A1 '^  OpenCode:' | grep -q 'Its list of 2099-01-01 00:00, version 2.6.6: 1 skills in 38 characters' || fail "OpenCode's list should be read from its database"
-# OpenCode deletes old sessions from its database. A newer version of this program reads every log again
-# with its new reader: the uses of the sessions that are gone stay counted.
+# OpenCode deletes old sessions from its database. Another version of this program reads every log and row
+# again: the uses of the sessions that are gone stay counted.
 sqlite3 "$db/opencode.db" "delete from session_message; delete from session_v2;"
 index="$(ls "$home/.agents/skill-studio-blood/uses/"*.json)"
-python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["reader"]=1; json.dump(d,open(p,"w"))' "$index"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["reader"]+=1; json.dump(d,open(p,"w"))' "$index"
 run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "uses of OpenCode sessions that left its database should stay counted after a change to the reader"
 rm "$db/opencode.db"
 run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode's uses should stay counted after its database is gone"
@@ -675,9 +675,9 @@ grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "the date given is that o
 r show pdf | grep -q '^Used in 2 sessions' || fail "show should give the uses under the skill's own name"
 r show pdf | grep -q '^OpenCode: ' || fail "show should list an agent that calls the skill by its folder"
 index="$(ls "$h"/.agents/skill-studio-blood/uses/*.json)"
-python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["reader"] -= 1; json.dump(d, open(p,"w"))' "$index"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["reader"] += 1; json.dump(d, open(p,"w"))' "$index"
 chmod 000 "$h/.claude/projects/-w/n1.jsonl"
-r uses | grep -q '^ *2 *0 *0 *2  pdf ' || fail "a newer reader should keep what an older one counted in a log it cannot read"
+r uses | grep -q '^ *2 *0 *0 *2  pdf ' || fail "another version should keep what was counted in a log it cannot read"
 chmod 600 "$h/.claude/projects/-w/n1.jsonl"; rm "$h/.claude/projects/-w/n1.jsonl"
 r uses | grep -q '^ *2 *0 *0 *2  pdf ' || fail "that record should stay after the log is gone"
 cp "$index" "$h/index.was"; chmod 000 "$index"

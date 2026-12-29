@@ -101,6 +101,21 @@ controls counted. All are in `core/uses/uses.blood`.
 | `/name` ran as a command of Claude Code, not as the skill of the same name | Counted as typed | Taken back, because a later line says it was a local command | 27 such lines, any name | S |
 | A log whose last line is still being written | Says "not every log could be read" | Waits for the end of the line | Any session that is open | S |
 
+### What happens to saved uses
+
+A saved use stays, also when its log is deleted, moved, cut or written again. A later version may read logs in a new way.
+It then reads every log and OpenCode's whole database again and adds what is new. It takes nothing away. If a version has to correct
+a count that was too high, it brings a step for that. An index from a trial before the first release counts as not there, and is
+counted afresh from the logs. When OpenCode's database is there but cannot be reached, its saved uses stay and `uses` says why.
+
+### Still not counted right
+
+Two rare cases that are left as they are, known since 29 December 2026:
+
+- **A command of Claude Code whose result line is later cut from its log.** `/name` is taken back when a later line says that it ran as a command of Claude Code. If the log is
+  counted for the first time after that line was cut, `/name` counts as a typed skill of the same name.
+- **Cursor reads a skill by a relative path in a project that is gone, and no record of Cursor names its folder.** The read is not counted, because the path has nothing to start from.
+
 Not tried, but seen in the code: Codex logs packed as `.jsonl.zst` (Blood has Zstandard in `std.compress`), agents' folders
 moved by a variable such as `CODEX_HOME`, a second OpenCode database (`opencode-next.db`), and tools that newer
 OpenCode builds keep in a table of their own (`session_part`). None of these holds data on this Mac.
