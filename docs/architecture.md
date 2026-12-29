@@ -611,20 +611,18 @@ More rules:
 - An `undo` or `redo` that was stopped, and that the clean-up cannot take back because an agent wrote its settings since, is gone on with when the same
   command comes again: in the same record, which keeps the exchanges the stopped run had made and gets the new ones. So a stop in between loses none.
 - A change records what it hopes for only of the skills it writes for. `apply` looks at every choice there is, and one that stood already does not stop its `redo` later.
-- `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
-  later change in effect wrote the same key of the same file and that still holds, or moved a folder that this one is, holds or lies in, and it names
-  that change. What a person wrote there since is never written over either. It is refused also when the disk holds what was there before
-  this change, since the later one put it there: `ask`, `auto`, `ask`, and then an undo of the second. So of the changes to one setting only
-  the newest in effect is ever taken back, and whatever the order, the stored choice and every agent are what the changes in effect add up to.
-- A choice for every agent decides how each agent stands to that skill, whatever choice of its own one had before. So under one in effect
-  no older change to that skill is taken back, also when the newer one had nothing of that agent to write: `off --agent claude`,
-  `auto --agent claude`, `auto`, and then an undo of the second. The record says whom a choice was for, since its keys do not.
-- A newer choice for one agent does not stop the undo of an older one for all, unless the two wrote the same key or the older one wrote about that
-  skill in this agent's own settings: `off`, `ask`, `auto --agent opencode`, and an undo of the second would turn it off there again. And an agent whose own
-  choice it took out goes by the choice for every agent from then on, so under such a change that one is not taken back either.
-- A command that finds everything as asked makes no change, so there is none to name: an undo of an older one is then judged by the changes that were made.
+- `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay.
+- **One rule says when a later change stands in the way.** A `set` records what was asked: every skill that was named, also one that stood right already, by its name and by the
+  repo whose own it is, and whom it was for, one agent or all. `apply` counts as for all, for the skills it wrote for. An undo is refused while a later change in effect is about one of the same
+  skills and for the same agent, or one of the two is for all, and it names the newest such change. Choices for two different agents, or two different skills, do not stand in each other's way.
+  `redo` goes by the same rule, a change that did not finish holds others by it, and a preview and the history ask it too. It asks for no file, folder or setting, since those may be others by then.
+  `away` is no choice: there, what one of the two moves must not be, hold or lie in what the other wrote.
+- So whatever the order, the newest choice still in effect wins, for every agent and in the choices file. The rule refuses more than it has to: `ask` for all under a later `off --agent claude`
+  could go, but "take the later one back first" is easy to follow, and `set` is always there.
+- What a person wrote since where the change wrote is never written over either.
+- A command that finds everything as asked makes no change, so there is none to name: an undo of an older one is judged by the changes that were made.
 - Each key a change writes is kept with the name of the skill it is for. The history of a skill goes by that.
-- When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
+- When something else has put back all that a change made, the change is still in effect in the history, and the rule above goes by it. `undo` then writes no agent's file, says there
   was nothing to take back, and ends the change, so the next `undo` is about the one before it.
 - `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where
   it began, in whatever order the changes were made, and after a new command there is nothing to redo. Which change `undo` and `redo` are
@@ -633,7 +631,7 @@ More rules:
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
-- An unfinished change that cannot be taken back holds only what it wrote: its keys in a settings file, or its folders.
+- An unfinished change that cannot be taken back holds only what is about the same, by the rule above.
   Everything else keeps working, and each command that writes names the two ways out:
   - `undo ID` takes it back with less proof than the clean-up asks for: key by key, in the files as they are now.
   - `undo ID --let-go` closes it. This renames the change's folder and does nothing else: no saved byte goes, no file of

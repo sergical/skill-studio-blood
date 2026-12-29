@@ -40,11 +40,11 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   `Done` with no `undo`: it made no change. `set` takes several names, as in `["set", "pdf", "notes", "off"]`, and makes one change of them with one `undo`. When one of
   them is wrong or cannot stand so it is `Failed`, `said` names each such one with its reason, all at once, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
-- `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. When a later change or a person's own edit
-  wrote the same setting since, or a later choice decides what it was about, it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already, or that something else has put back, it is
+- `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
+  one of the same skills and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
-- **A change that did not finish** and cannot be settled holds only the settings and folders it wrote: what writes elsewhere goes on. While there is one, `next` of every
+- **A change that did not finish** and cannot be settled holds only what is about the same skill and agent, or the folders it moved: everything else goes on. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
   `undo`, and `said` names what stays and how.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
@@ -229,7 +229,7 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 }
 ```
 
-- **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records and the files each time: `taken-back` also when something else put back all that the change made, and `why` says so.
+- **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
 - **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished.
@@ -237,5 +237,5 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
-- **`skills`** are those the change wrote something for, also for an `apply`, which looks at every choice. The change keeps that itself, key by key.
+- **`skills`** are all that a `set` named, also one that stood right already, and those an `apply` wrote something for. The change keeps that itself.
 - **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.

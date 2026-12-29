@@ -13,7 +13,7 @@ fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["red
 /// The refusal of undo or redo for what `done` says stands in the way.
 fn in_the_way(done: change.Settled, home: str) -> answer.Answer<answer.Changed> {
     let out = answer.refused<answer.Changed>(.Failed, std.text.replace(trouble(done), "${home}/", "~/"))
-    if !done.later.is_empty() { out.next.push(answer.Next { say: "Take back ${done.later[0].1} first", args: ["undo", done.later[0].0.clone()] }) }
+    if done.later is .Some((id, asked)) { out.next.push(answer.Next { say: "Take back ${asked} first", args: ["undo", id.clone()] }) }
     out
 }
 

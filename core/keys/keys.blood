@@ -656,11 +656,6 @@ pub fn about(p: Place) -> str {
     }
 }
 
-/// Whether place `p`, which was made to hold `now`, says something only by what `on` holds: an agent whose own choice was taken out goes by the one for all.
-pub fn leans(p: Place, now: Option<str>, on: Place) -> bool {
-    match (p, on) { (.Choice { skill, .. }, .Choice { skill: other, who }) => now is .None && who == "all" && skill == other, _ => false }
-}
-
 /// The place in words, as a preview shows it.
 pub fn name(p: Place) -> str {
     let item = match p {

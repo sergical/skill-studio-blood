@@ -50,10 +50,13 @@ fn key(file: str, place: keys.Place, now: str) -> Edit {
 
 fn wish(now: str) -> Edit { key(WANTS, .Toml { at: ["skills"], key: "pdf" }, now) }
 
+/// `set SKILL TO` for every agent.
+fn choice(skill: str, to: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change { Change { who: "all", about: [Named { skill: skill.clone(), repo: "" }], ..new("set ${skill} ${to}", "/h", "/h", edits, hopes) } }
+
 /// `set pdf off` as the program makes it: a key in Claude Code's settings, which hold other things, a row
 /// in a new settings file for Codex, and a line in a new wants file. No folder moves.
 fn pdf_off() -> Change {
-    new("set pdf off", "/h", "/h", [
+    choice("pdf", "off", [
         key(CLAUDE, .Json { at: ["skillOverrides"], key: "pdf" }, "\"off\""),
         key(CODEX, .Row { path: FILE }, "false"),
         wish("\"off\""),
@@ -62,7 +65,7 @@ fn pdf_off() -> Change {
 
 /// `set pdf ask`: the key in the header, Codex's key in a new file in a new folder, and the wish.
 fn pdf_ask() -> Change {
-    new("set pdf ask", "/h", "/h", [
+    choice("pdf", "ask", [
         key(FILE, .Header { key: "disable-model-invocation" }, "true"),
         key(POLICY, .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false"),
         wish("\"ask\""),
@@ -85,7 +88,7 @@ fn moment() -> str needs { std.sys.Fs } {
 
 /// What redo would make again, and what of `set pdf ask` an unfinished change holds.
 fn next_redo() -> Option<str> needs { disk.Read } fails { std.sys.IoError } { to_redo(ROOT, entries(ROOT)?)? }
-fn held_now() -> Vec<str> needs { disk.Read, disk.Database } fails { std.sys.IoError } { held(entries(ROOT)?, "9", pdf_ask()) }
+fn held_now() -> Vec<str> needs { disk.Read } fails { std.sys.IoError } { held(entries(ROOT)?, "", pdf_ask()) }
 
 fn turn(id: str, t: Turn) -> Settled needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
     let out = go(ROOT, id, t, moment())?
@@ -446,7 +449,7 @@ test "undo takes back the newest change in effect" {
 fn three() needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
     start()?
     for (id, name) in [("1", "pdf"), ("2", "notes"), ("3", "lint")] {
-        let _ = apply(ROOT, id, new("set ${name} off", "/h", "/h", [key(CLAUDE, .Json { at: ["skillOverrides"], key: name.clone() }, "\"off\""), key(WANTS, .Toml { at: ["skills"], key: name.clone() }, "\"off\"")], [hope("codex", .Auto)]))?
+        let _ = apply(ROOT, id, choice(name, "off", [key(CLAUDE, .Json { at: ["skillOverrides"], key: name.clone() }, "\"off\""), key(WANTS, .Toml { at: ["skills"], key: name.clone() }, "\"off\"")], [hope("codex", .Auto)]))?
     }
 }
 /// Both files with the three keys, or without the one in the middle.
@@ -484,6 +487,6 @@ test "redo makes again what was taken back last, in whatever order, and nothing 
         }
         // A command that failed made no change, so it takes nothing from redo.
         assert undo(ROOT, "2")?.ok() && !apply(ROOT, "4", pdf_ask())?.ok() && next_redo()? == .Some("2")
-        assert apply(ROOT, "5", new("set own off", "/h", "/h", [key(WANTS, .Toml { at: ["skills"], key: "own" }, "\"off\"")], [hope("codex", .Auto)]))?.ok() && next_redo()? is .None
+        assert apply(ROOT, "5", choice("own", "off", [key(WANTS, .Toml { at: ["skills"], key: "own" }, "\"off\"")], [hope("codex", .Auto)]))?.ok() && next_redo()? is .None
     }
 }

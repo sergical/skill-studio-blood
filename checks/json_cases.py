@@ -376,7 +376,7 @@ def past(home, *args):
 
 def any_one_change():
     # Three changes, each about another skill and many of them in the same settings file, and a person's or an agent's own edit in between. The one in the middle is taken back, and the home must hold what
-    # one holds where that command never ran: every byte, but for the blanks and empty objects of JSON. When these fail: `change.planned` and `change.taken_back`, then `change.later`.
+    # one holds where that command never ran: every byte, but for the blanks and empty objects of JSON. When these fail: `change.planned` and `change.taken_back`, then `change.same`.
     seed = random.randrange(10**6); pick = random.Random(seed); lost = []
     choices = ["off", "ask", "off --agent claude", "off --agent codex", "off --agent pi", "off --agent grok", "off --agent opencode"]
     def one(sets, by_hand):
@@ -408,7 +408,7 @@ def any_one_change():
     with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda job: one(*job), jobs))
     case(f"of three changes the one in the middle goes and comes back, and the files hold every byte they must (seed {seed})", not lost, lost[:2])
 
-    # A later command, and then a person, wrote the same setting. When these fail: `change.later`, `change.rewritten`, or `in_the_way` in the package `app`.
+    # A later command, and then a person, wrote the same setting. When these fail: `change.same`, `change.rewritten`, or `in_the_way` in the package `app`.
     home = new_home(); first = ask(home, "set", "pdf", "off", "--agent", "claude")["undo"]; other = ask(home, "set", "notes", "off", "--agent", "claude")["undo"]; last = ask(home, "set", "pdf", "auto")["undo"]; was = files(home)
     no = ask(home, "undo", first)
     case("undo under a later change of the same setting changes nothing, and names that change", no["end"] == "Failed" and last in no["said"] and no["next"][0]["args"] == ["undo", last] and files(home) == was, no)
@@ -449,7 +449,7 @@ def any_one_change():
     without = json.dumps({"skillOverrides": {"pdf": "off"}}); settings.write_text(without); id = ask(home, "apply")["undo"]
     case("history shows an apply with the skill it wrote, and not with the others", past(home)[0]["skills"] == ["notes"] and id not in [row["id"] for row in past(home, "pdf")], past(home))
     settings.write_text(without); row = past(home)[0]; none = ask(home, "undo", id)
-    case("a change that somebody else put back is shown as that, and undo says there was nothing to take back", (row["state"], row["next"]) == ("taken-back", []) and "Something else" in row["why"] and none["said"].startswith("There was nothing to take back") and settings.read_text() == without, [row, none])
+    case("a change that somebody else put back is still the one undo ends, and undo says there was nothing to take back", (row["state"], [n["args"] for n in row["next"]]) == ("in-effect", [["undo", id]]) and none["said"].startswith("There was nothing to take back") and settings.read_text() == without, [row, none])
 
     # `apply` puts two of three choices back, and the third is changed later. When this fails: the hopes that `commit` in the package `app` records.
     home = new_home(("pdf", "notes", "lint")); settings = home / ".claude/settings.json"; [ask(home, "set", name, "off", "--agent", "claude") for name in ("pdf", "notes", "lint")]
@@ -476,7 +476,7 @@ def any_one_change():
 
 def any_order_of_undo():
     # Choices for one skill, taken back by their IDs in every order. Two things are held against each other after every undo: how a person expects each agent to stand, worked out here from the words alone, and a home where only the
-    # choices still in effect were ever made, which also has the same stored choice. An undo that is refused changes nothing and names a later change still in effect. When this fails: `change.later`, `change.decides`, `keys.leans`, or what `planned` puts back.
+    # choices still in effect were ever made, which also has the same stored choice. An undo is refused just when a later change in effect is for the same agent, or one of the two for all: then it changes nothing and names that one. The first that is made is made again by `redo`, and taken back once more. When this fails: `change.same`, or what `planned` puts back.
     seed = random.randrange(10**6); pick = random.Random(seed); lost = []; model = {}; count = [0, 0]
     own = {"claude": ("ask", "off"), "codex": ("auto", "ask", "off"), "opencode": ("auto", "ask", "off"), "pi": ("off",), "grok": ("off",)}
     choices = ["ask", "auto", "off"] * 2 + [f"{to} --agent {who}" for who, can in own.items() for to in dict.fromkeys(("auto", *can))]
@@ -498,19 +498,20 @@ def any_order_of_undo():
         states = {a: alone.get(a, "off" if hand and a == "pi" else every) for a in (*own, "cursor")}
         return {a: "agent-only" if s == "auto" and "user-invocable" in author and a in ("claude", "grok", "cursor") else s for a, s in states.items()}
     def one(author, hand, sets, order):
-        home = start(author, hand); made = []
+        home = start(author, hand); made = []; again = ("Done", True, "Done")
         for words in sets: made.append((ask(home, "set", "pdf", *words.split())["undo"], words))
         left = [x for x in made if x[0]]; order = [made[k] for k in order if made[k][0]]
         for turn in range(len(order)):
             for x in list(order):
                 was = files(home); back = ask(home, "undo", x[0]); later = [y for y in left if y[0] > x[0]]; done = back["end"] == "Done"; count[done] += 1
-                covered = any("--agent" not in y[1] for y in later)
+                whom = lambda words: words.partition(" --agent ")[2]; under = [y[0] for y in later if not whom(x[1]) or whom(y[1]) in ("", whom(x[1]))]
+                if done and len(left) == len(made): again = ask(home, "redo")["end"], files(home) == was, ask(home, "undo", x[0])["end"]
                 if done: left.remove(x); order.remove(x)
                 key = (author, hand, *(words for _, words in left))
                 if key not in model:
                     fresh = start(author, hand); [ask(fresh, "set", "pdf", *words.split()) for words in key[2:]]; model[key] = holds(fresh)
                 shown = [row["id"] for row in past(home) if row["state"] == "in-effect"]; now = holds(home)
-                if now != model[key] or dict(now[0][0]) != expected(*key[:2], key[2:]) or sorted(shown) != [y[0] for y in left] or (done and covered) or (not done and (files(home) != was or not any(y[0] in back["said"] for y in later))):
+                if now != model[key] or dict(now[0][0]) != expected(*key[:2], key[2:]) or sorted(shown) != [y[0] for y in left] or done == bool(under) or again != ("Done", True, "Done") or (not done and (files(home) != was or [n["args"] for n in back["next"]] != [["undo", under[-1]]] or under[-1] not in back["said"])):
                     lost.append([sets, x[1], back["end"], key[2:], now, model[key], expected(*key[:2], key[2:]), back["said"][:300]]); return
         # Out of order, the block that OpenCode's key stood in may stay, empty: Claude Code, Codex and OpenCode were asked, and load such a skill as any other.
         if left or (home / ".agents/skills/pdf/SKILL.md").read_text().replace("\nmetadata:\n---", "\n---") != author: lost.append([sets, "never taken back", left, (home / ".agents/skills/pdf/SKILL.md").read_text()])
@@ -525,6 +526,32 @@ def any_order_of_undo():
         sets = [pick.choice(choices) for _ in range(4)]; runs += [(pick.random() < 0.2, sets, order) for order in pick.sample(list(itertools.permutations(range(4))), 4)]
     with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda job: one(authors[job[0] % 2], *job[1]), enumerate(runs)))
     case(f"after any order of undos every agent stands by the newest choice still in effect, and the stored choice with it ({len(runs)} runs, {count[1]} undone, {count[0]} refused, seed {seed})", not lost and min(count) > 0, lost[:2])
+
+
+def what_undo_goes_by():
+    # Whether a later change stands in the way is known from what the person asked. Between the choices something else changes, so that no file, folder or settings path would tell. When these fail: `change.same`, or what `commit` in the package `app` records.
+    def refused(what, steps, nth, between=lambda home: None, names=("pdf",)):
+        home = new_home(names); (home / ".config/opencode").mkdir(parents=True); made = []
+        for words in steps:
+            if words is None: between(home)
+            else: made.append(ask(home, "set", *words.split())["undo"])
+        was = files(home); no = ask(home, "undo", made[nth - 1])
+        case(f"an undo is refused, and names the later choice, {what}", no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["undo", made[-1]]] and files(home) == was and ask(home, "undo", made[nth - 1], "--preview")["end"] == "Failed" and ask(home, "redo")["end"] == "Failed", no)
+    def newer(home):
+        real = home / ".agents/skills/pdf"; (home / "v1").mkdir(); real.rename(home / "v1/pdf"); (home / "v2/pdf").mkdir(parents=True)
+        (home / "v2/pdf/SKILL.md").write_text((home / "v1/pdf/SKILL.md").read_text() + "New.\n"); real.symlink_to(home / "v2/pdf")
+    refused("which named a skill that stood right already", ["pdf auto", "pdf off --agent claude", "pdf auto --agent claude", "pdf notes auto"], 3, names=("pdf", "notes"))
+    refused("where the agent's settings are in another file since", ["pdf off", "pdf ask", "pdf auto --agent opencode", None], 2, lambda home: (home / ".config/opencode/opencode.jsonc").write_text("{}\n"))
+    refused("where the skill is another version in another folder since", ["pdf off --agent claude", "pdf auto --agent claude", None, "pdf auto"], 2, newer)
+    refused("which is for one agent, and the older one for all: so there is no redo under a later choice either", ["pdf ask", "pdf off --agent claude"], 1)
+    # A repo's own skill and the global one of that name are two skills.
+    home = new_home(("pdf",)); repo = home / "work"; (repo / ".git").mkdir(parents=True); (repo / ".agents/skills/pdf").mkdir(parents=True); (repo / ".agents/skills/pdf/SKILL.md").write_text("---\nname: pdf\ndescription: Own.\n---\nUse.\n")
+    first = ask(home, "set", "pdf", "ask")["undo"]; own = json.loads(program(repo, home, "set", "pdf", "ask").stdout); back = ask(home, "undo", first)
+    case("a choice for a repo's own skill does not stand in the way of one for the global skill of that name", own["undo"] and back["end"] == "Done", [own["said"], back["said"]])
+    # A long history of one skill. Seconds are a loaded Mac's: what this is about took minutes. When this fails: `change.later`.
+    home = new_home(("pdf",)); made = [ask(home, "set", "pdf", ("off", "auto")[n % 2])["undo"] for n in range(200)]; took = []
+    for args in (["history", "--limit", "200"], ["undo", made[0]], ["undo"]): since = time.monotonic(); done = ask(home, *args); took.append((args[0], done["end"], round(time.monotonic() - since, 2)))
+    case(f"history and undo are quick with 200 changes to one skill: {took}", all(made) and [end for _, end, _ in took] == ["Done", "Failed", "Done"] and max(s for _, _, s in took) < 5, took)
 
 
 def what_did_not_finish():
@@ -554,6 +581,7 @@ with tempfile.TemporaryDirectory() as BASE:
     what_cannot_be_read()
     one_agent_and_many_skills()
     any_one_change()
+    what_undo_goes_by()
     any_order_of_undo()
     what_did_not_finish()
     home = new_home()

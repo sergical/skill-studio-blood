@@ -57,7 +57,7 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | What you can do | What it does | Decision | Blood today | Size |
 | --- | --- | --- | --- | --- |
 | Undo the last change | Gives the settings file its old bytes back; if the file changed since, only what the change wrote | Keep | Done | S |
-| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused where a later change or your own edit wrote the same setting, or a later choice decides what it was about, and it says which | S |
+| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused under a later choice for the same skill and agent, or where one of the two is for all, and where your own edit wrote the same setting. It says which | S |
 | Redo | Makes the edit again | Keep | Done | S |
 | Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since and it cannot be taken back cleanly, stop and say what to put back by hand | Done | S |
 | List past changes, by skill, with a limit, "changed since" | The history list | Keep | Done: `history pdf --limit 5`, also as `--json`. "Changed since" shows as the reason in the place of Undo | S |
@@ -175,7 +175,6 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 
 From step 6, only for the change that made the choices file, since `form = 1` is one of the lines it wrote:
 
-- When that change did not finish and is stuck, the next `set` is refused until it is taken back or let go of. The answer offers both.
 - When it was taken back and a person then wrote the file by hand without that line, `redo` is refused.
 - When it is taken back and later choices stay, the file goes on without that line. A file that names no form is read as form 1.
 

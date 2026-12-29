@@ -35,8 +35,11 @@ fn skills_of(edits: Vec<change.Edit>) -> Vec<str> {
     out
 }
 
+/// The skills change `c` is about: those a person chose for, or what lay where it moved something.
+fn names_in(c: change.Change) -> Vec<str> { if c.about.is_empty() { skills_of(c.edits) } else { c.about.map { s => s.skill.clone() } } }
+
 /// Whether a person who says `name` may mean a skill of change `c`: by the name in its header, or by that of its folder.
-fn is_about(c: change.Change, name: str) -> bool { skills_of(c.edits).contains(name) || c.hopes.any { h => (std.path.file_name(h.folder) ?? "") == name } }
+fn is_about(c: change.Change, name: str) -> bool { names_in(c).contains(name) || c.hopes.any { h => (std.path.file_name(h.folder) ?? "") == name } }
 
 /// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(c: change.Change) -> Vec<str> {
@@ -57,7 +60,6 @@ fn stands(root: str, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>,
     let state: Stands = if open { .Unfinished } else { .InEffect }
     let .Is { c } = x.kept else { return (state, "It cannot be taken back: ${x.kept.why()}.", go) }
     let done = change.check(root, x.name, c, .Undo, all, mut looks) catch { std.sys.IoError { kind, path } => return (state, "It cannot be taken back: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}.", go) }
-    if done.back && !open { return (.TakenBack, "Something else has put back all that it changed.", []) }
     if !done.ok() { return (state, std.text.join(reasons(done).map { why => "It cannot be taken back now, because ${why.trim_end()}" }, "\n"), go) }
     let next: Vec<answer.Next> = [take_back(id)]
     if !open { return (state, "", next) }
@@ -83,7 +85,7 @@ fn history_once(home: str, name: str, most: Option<u64>) -> answer.Answer<Change
         if !name.is_empty() && x.kept is .Is { c } && !is_about(c, name) { continue }
         let (state, why, next) = stands(root, x, all, redo, mut looks)
         let id = change.id_in(x.name)
-        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), skills_of(c.edits), agents_for(c)) } else { (.None, [], []) }
+        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), names_in(c), agents_for(c)) } else { (.None, [], []) }
         let row = Past { id, at: made_at(id), asked, skills: about, agents: whom, state, why: if why.is_empty() { .None } else { .Some(std.text.replace(why, "${home}/", "~/")) }, next }
         if most is .Some(_) || out.len() < SHOWN || state is .Unfinished { text.push(line_of(row, x.kept)) } else { hidden += 1 }
         out.push(row)
