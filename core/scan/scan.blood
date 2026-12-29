@@ -67,6 +67,15 @@ pub fn name_in(folder: str) -> Option<str> needs { disk.Read } {
     .Some(found?.name)
 }
 
+/// The skills that lie below the skill's own folder `folder`, each by its path from there and its name, as an agent that looks at every depth finds them.
+pub fn inside(folder: str) -> Vec<(str, str)> needs { disk.Read, disk.Database } {
+    let (w, out) = (Walk.new(), read(folder, folder, []))
+    read_dir(0, folder, folder, .Everywhere, 1, mut w, mut out)
+    let found: Vec<(str, str)> = []
+    for e in out.entries { if e.skill is .Some(k) { found.push((e.path[folder.len() + 1..e.path.len()].clone(), facts.name_of(out.skills[k]))) } }
+    found
+}
+
 /// The index of the skill in real folder `folder`, reading it the first time it is seen.
 fn skill_at(folder: str, mut w: Walk, mut out: facts.Facts) -> Option<u64> needs { disk.Read } fails { std.sys.IoError } {
     if w.seen.lookup_str(folder) is .Some(i) { return .Some(i) }

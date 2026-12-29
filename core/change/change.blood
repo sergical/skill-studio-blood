@@ -378,9 +378,9 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
 }
 
 /// Whether the file read at `path`, really at `real`, is one the change writes: the path as it is spelled lies at or below a path of an edit or, for a change of keys, its real path below one of `reals`. A path that comes there by a link is not the change's own. Where the change
-/// puts something in place, such a link is one straight to it: a link to the whole folder above leads to whatever is in that.
+/// puts something in place, such a link is one straight to it. One to the whole folder above leads to whatever is in that, and where the change made that folder too, the link was dead before and is again after.
 fn owns(c: Change, reals: Vec<str>, path: str, real: str) -> bool needs { disk.Read } {
-    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (!only_moves(c) && (reals.any { r => within(real, r) && (!puts(c) || within(disk.firm(path), r)) }))
+    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (!only_moves(c) && (reals.any { r => within(real, r) && (!puts(c) || within(disk.firm(path), r) || (c.edits.any { e => e is .Put { at, .. } && at.real.starts_with("${real}/") })) }))
 }
 /// Whether `c` only puts things aside, as `away` does. What it puts in place is its own, also when no agent was to have it.
 fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
@@ -543,6 +543,20 @@ fn newest(dir: str, c: Change, p: Past, i: u64) -> Option<(Flip, bool)> needs { 
     .None
 }
 
+/// Where what flip `f` took from its spot is now, in the change's folder `dir`.
+fn tucked(dir: str, c: Change, f: Flip) -> str { "${std.path.join(dir, f.spare)}${if f.top.is_empty() { "" } else { spot_of(c.edits[f.edit]).real[f.top.len()..].clone() }}" }
+
+/// Change `c`, kept in the folder `name` and taken back, with each folder it put in place to be made from the copy it kept of that: what it was made from first may be gone.
+pub fn from_kept(root: str, name: str, c: Change) -> Change needs { disk.Read } fails { std.sys.IoError } {
+    let dir = std.path.join(root, name)
+    let .Some(p) = past(dir, c)? else { return c.clone() }
+    let out = c.clone()
+    for i in 0..c.edits.len() {
+        if c.edits[i] is .Put { at, was, what: .Folder { holds, .. } } && newest(dir, c, p, i) is .Some((f, _)) { out.edits[i] = .Put { at: at.clone(), was: was.clone(), what: .Folder { from: tucked(dir, c, f), holds: holds.clone() } } }
+    }
+    out
+}
+
 /// Whether a turn of this change put edit `i` in effect and none took it back since. What an undo found taken back already, and someone put there again, is not this change's.
 fn ours(dir: str, c: Change, p: Past, i: u64) -> bool needs { disk.Read } {
     for k in 0..p.kept.len() {
@@ -671,7 +685,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
         .Put { was: held, what, .. } => {
             let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live))
             // Taken back, and the folders that went with it are there again: it is made anew from what was put aside.
-            let kept = if was is .Some((f, after)) && !after && turned is .None && mark(std.path.join(dir, f.spare)) == f.live { "${std.path.join(dir, f.spare)}${if f.top.is_empty() { "" } else { at.real[f.top.len()..at.real.len()].clone() }}" } else { "" }
+            let kept = if was is .Some((f, after)) && !after && turned is .None && mark(std.path.join(dir, f.spare)) == f.live { tucked(dir, c, f) } else { "" }
             if (was is .None || !kept.is_empty()) && whole && live.is == held && side is .After {
                 let made = "${std.path.join(dir, spare)}${at.real[top.len()..at.real.len()]}"
                 let source = if what is .Folder { from, .. } && kept.is_empty() { from.clone() } else { kept.clone() }

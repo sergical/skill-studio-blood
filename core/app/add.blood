@@ -84,8 +84,8 @@ fn places_of(who: agents.Agent, home: str, base: str, name: str) -> Vec<str> nee
     (if base == home { who.folders() } else { who.project_reads.map { rel => std.path.join(base, rel) } }).map { dir => disk.firm(std.path.join(dir, name)) }
 }
 
-/// How the agents on this Mac get a skill from the shared folder: the links to make for it, who has it then, and who cannot get it. `taken` is where something else is in a link's place.
-struct Reach { links: Vec<change.Edit>, hopes: Vec<change.Hope>, left: Vec<answer.Left>, taken: Option<str> }
+/// How the agents on this Mac get a skill from the shared folder: the links to make for it, each with what to say where it is not made, who has it then, and who cannot get it. `taken` is where something else is in a link's place.
+struct Reach { links: Vec<(change.Edit, answer.Left)>, hopes: Vec<change.Hope>, left: Vec<answer.Left>, taken: Option<str> }
 
 /// The `Reach` of the skill `name` that is or will be in the shared folder of `base`.
 fn reach_of(r: Run, a: Look, base: str, name: str) -> Reach needs { disk.Read } {
@@ -105,26 +105,35 @@ fn reach_of(r: Run, a: Look, base: str, name: str) -> Reach needs { disk.Read } 
         // A folder that is itself a link is another's, such as a checkout of settings: nothing is written through it.
         let own: Vec<str> = [dir.clone(), std.path.parent(dir) ?? ""]
         let lent = own.find { d => (disk.Read.read_link(d) ?? "") != "" }
+        let why = if lent is .Some(d) { "${answer.short(r.home, d)} is a link to ${answer.short(r.home, disk.Read.resolve(d) ?? d)}, and nothing is written there" } else { "it does not look in ${answer.short(r.home, std.path.join(base, SHARED))}, and this change has no link for it" }
+        let lacks = answer.Left { id: .None, agent: .Some(agent.key.clone()), why: "${agent.name} does not have it: ${why}. To give it the skill, make this link: ${answer.short(r.home, link)} -> ${answer.short(r.home, at)}" }
         if !looks_there && !(leads && (there || lent is .Some(_))) {
-            if lent is .Some(d) {
-                out.left.push(answer.Left { id: .None, agent: .Some(agent.key.clone()), why: "${agent.name} does not have it: ${answer.short(r.home, d)} is a link to ${answer.short(r.home, disk.Read.resolve(d) ?? d)}, and nothing is written there. To give it the skill, make this link: ${answer.short(r.home, link)} -> ${answer.short(r.home, at)}" })
-                continue
-            }
+            if lent is .Some(_) { out.left.push(lacks); continue }
             let real = disk.firm(link)
             let to = if real.starts_with(root) { "${std.text.repeat("../", std.text.count(real[root.len()..real.len()], "/"))}${SHARED}/${name}" } else { at.clone() }
             // A link that says the same and led to nothing is made anew, so that undo brings the dead one back.
             if !change.nothing(link) && (disk.Read.read_link(link) ?? "") != to { out.taken = .Some(link); return out }
-            out.links.push(change.put_of(link, .Link { target: to }))
+            out.links.push((change.put_of(link, .Link { target: to }), lacks))
         }
         out.hopes.push(change.Hope { agent: agent.key.clone(), folder: lies.clone(), named: name.clone(), want: .None, vias: [], spelled: [] })
     }
     out
 }
 
-/// The answer `out` of `add`, `new` or `redo`, or of a preview of one, by the look `a`: where the skill `name` is or will be in the shared folder of `base`, it is `Partial` with each agent that cannot get it, and offers `apply` while the choices file asks something
-/// else of the skill, as after any install.
-fn with_reach(r: Run, a: Look, base: str, name: str, move out: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> needs { disk.Read } fails { std.sys.IoError } {
-    let left = reach_of(r, a, base, name).left
+/// How the agents stand to the skills in `folders` by the look `a`, which is from the top folder of a repo or from the home folder. In a folder below that top an agent may look elsewhere.
+fn standing_at(r: Run, a: Look, folders: Vec<str>) -> str needs { disk.Read } {
+    let top = a.facts.folder.clone()
+    let seen = if top == r.folder || top == r.home { "" } else { "In a session at ${answer.short(r.home, top)}${if change.under(r.folder, top, true) { ", the top of this repo" } else { "" }}:\n" }
+    "${seen}${standing(a, folders)}"
+}
+
+/// The answer `out` of `add`, `new` or `redo`, or of a preview of one, by the look `a`: where the skill of change `c` is or will be in the shared folder, it is `Partial` with each agent that cannot get it, or whose link `c` does not have, as
+/// after a `redo` for an agent that came since. It offers `apply` while the choices file asks something else of the skill, as after any install.
+fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> needs { disk.Read } fails { std.sys.IoError } {
+    let (base, name, made) = (c.from.clone(), c.about[0].clone(), change.paths(c))
+    let reach = reach_of(r, a, base, name)
+    let left = reach.left.clone()
+    for (link, lacks) in reach.links { if !made.contains(change.path_of(link)) { left.push(lacks.clone()) } }
     if !left.is_empty() && out.data is .Some(data) {
         out.end = .Partial
         out.said = "${out.said.trim_end()}\n${std.text.join(left.map { l => "${l.why}." }, "\n")}"
@@ -136,9 +145,9 @@ fn with_reach(r: Run, a: Look, base: str, name: str, move out: answer.Answer<ans
 
 /// Puts the skill in the folder `from` in the shared folder of the home folder, or with `here` in that of the repo, under the name in its header, and links to it from the folder of each agent on this Mac that does not look there.
 fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
-    if here && r.folder == r.home { return answer.refused(.Failed, "Nothing was changed. --here is for a repo, and this is your home folder. Without it the skill is there for every folder.") }
     // The skill is looked at from where it will be: the own skills of the repo a person stands in have no say in it.
     let base = if here { look(r.who, r.home, r.folder).facts.root } else { r.home.clone() }
+    if here && (disk.Read.resolve(base) ?? base) == (disk.Read.resolve(r.home) ?? r.home) { return answer.refused(.Failed, "Nothing was changed. --here is for a repo, and ${if r.folder == r.home { "this" } else { "the top of this one" }} is your home folder. Without it the skill is there for every folder.") }
     let shared = std.path.join(base, SHARED)
     let leads = disk.Read.resolve(shared) ?? disk.firm(shared)
     if here && !change.under(leads, disk.Read.resolve(base) ?? base, true) { return answer.refused(.Failed, "Nothing was changed, because ${answer.short(r.home, shared)} leads out of this repo, to ${answer.short(r.home, leads)}. A skill put there would not be for this repo alone. Without --here it goes to ~/${SHARED}.") }
@@ -154,30 +163,28 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
     if !there { edits.push(change.put_of(at, .Folder { from: from.clone(), holds })) } else if lies != from && (disk.whole(lies, disk.litter()) ?? "") != holds { return in_use(r, at, name) }
     let reach = reach_of(r, a, base, name)
     if reach.taken is .Some(path) { return in_use(r, path, name) }
-    edits.append_move(reach.links.clone())
+    edits.append_move(reach.links.map { l => l.0.clone() })
     let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
     c.about.push(name.clone())
     let vain = in_vain(a, a, c)
     if !vain.is_empty() {
         let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}.")
-        no.next.push(answer.Next { say: "See what is called ${name}", args: ["show", name.clone()] })
+        if (a.facts.skills.any { k => facts.name_of(k) == name }) { no.next.push(answer.Next { say: "See what is called ${name}", args: ["show", name.clone()] }) }
         return no
     }
     let place = answer.short(r.home, at)
-    let links = reach.links.map { e => answer.short(r.home, change.path_of(e)) }
+    let links = reach.links.map { l => answer.short(r.home, change.path_of(l.0)) }
     let more = if links.is_empty() { "" } else { " With a link at ${std.text.join(links, " and ")}." }
-    // The answer is for the repo's top folder. In a folder below it an agent may look elsewhere.
-    let seen = if here && base != r.folder { "In a session at ${answer.short(r.home, base)}, the top of this repo:\n" } else { "" }
-    if c.edits.is_empty() { return with_reach(r, a, base, name, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${seen}${standing(a, [lies.clone()])}", changed(a, a, [lies.clone()])))? }
+    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_at(r, a, [lies.clone()])}", changed(a, a, [lies.clone()])))? }
     let no = if r.preview { change.foreseen(r.who, r.root, c)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no)) }
-    if r.preview { return with_reach(r, a, base, name, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", changed(a, a, [])))? }
+    if r.preview { return with_reach(r, a, c, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", changed(a, a, [])))? }
     change.keep(r.root, id, .Make)?
     let now = look(r.who, r.home, base)
     let git = if there || change.nothing(std.path.join(from, ".git")) { "" } else { " Its .git was not copied." }
-    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${seen}${standing(now, [lies.clone()])}", changed(a, now, [lies.clone()])) }
+    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_at(r, now, [lies.clone()])}", changed(a, now, [lies.clone()])) }
     out.next.push(take_back(id))
-    with_reach(r, now, base, name, out)?
+    with_reach(r, now, c, out)?
 }
 
 /// Why `text` cannot be the skill that `new NAME` writes, before anything is made, or `None`.

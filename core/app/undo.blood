@@ -61,11 +61,11 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, before, c)? }
+    let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, before, change.from_kept(r.root, x.name, c)?)? }
     if !why.is_empty() { return answer.Answer { next, ..answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(why, "${r.home}/", "~/")}.") } }
     if r.preview {
         let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, []))
-        return if !undo && change.puts(c) { with_reach(r, before, c.from, c.about[0], out)? } else { out }
+        return if !undo && change.puts(c) { with_reach(r, before, c, out)? } else { out }
     }
     let plugins = if turns_plugin(c) { sources.plugins(before.facts, before.agents).sources } else { [] }
     change.give_up(r.root, x.name, id, t)?
@@ -78,10 +78,10 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let data = changed(before, now, holding(c.hopes, change.paths(c)))
     let after = if turns_plugin(c) { sources.plugins(now.facts, now.agents).sources } else { [] }
     data.plugins = turned(plugins, after)
-    let out = answer.done("${did}\n${standing(now, folders)}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", data)
+    let out = answer.done("${did}\n${if !undo && change.puts(c) { standing_at(r, now, folders) } else { standing(now, folders) }}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", data)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r.who, r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
-    if !undo && change.puts(c) { with_reach(r, now, c.from, c.about[0], out)? } else { out }
+    if !undo && change.puts(c) { with_reach(r, now, c, out)? } else { out }
 }
 
 /// `undo ID --let-go`: closes a change that did not finish as it stands, and says what stays. Nothing of an agent is written, and all the change had put aside is kept.

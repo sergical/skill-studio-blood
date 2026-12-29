@@ -559,13 +559,21 @@ fn brings(a: Look, c: change.Change, h: change.Hope) -> bool needs { disk.Read }
 
 /// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change asks this, and so does `unwelcome`: whether each agent
 /// would stand to the skills as hoped, whether one that is put in place is the only one of its name, and whether the key of a plugin would count.
-fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read } {
+fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, disk.Database } {
     // What it only brings, each by its folder and name, also when no agent here is to have it yet.
-    let brought = c.hopes.filter { h => h.want is .None }.map { h => (h.folder.clone(), h.named.clone()) }
-    for e in c.edits { if e is .Put { at, what: .Folder { .. }, .. } { brought.push((at.real.clone(), std.path.file_name(at.real) ?? "")) } }
-    for (folder, name) in brought {
+    let brought = c.hopes.filter { h => h.want is .None }.map { h => (h.folder.clone(), h.named.clone(), "") }
+    // An agent that looks at every depth also finds the skills that lie in the one it gets.
+    let deep = false
+    for i in 0..after.agents.len() { deep = deep || (after.facts.here[i] && facts.looks(after.agents[i], .Everywhere)) }
+    for e in c.edits {
+        let .Put { at, what: .Folder { from, .. }, .. } = e else { continue }
+        let name = std.path.file_name(at.real) ?? ""
+        brought.push((at.real.clone(), name.clone(), ""))
+        for (path, inner) in if deep { scan.inside(from) } else { [] } { brought.push((std.path.join(at.real, path), inner.clone(), "${name} holds another one, in ${path}, ")) }
+    }
+    for (folder, name, holds) in brought {
         for k in after.facts.skills {
-            if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${k.folder}, and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
+            if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${k.folder}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
         }
     }
     let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) })

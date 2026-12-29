@@ -116,6 +116,9 @@ What `add` and `new` leave as it is, because it is rare:
 - A run is killed after it made the first shared folder, and another skill is put into that folder before the next command: the change stays open, and `undo ID` takes back the one skill.
 - `redo` after the person moved the added folder away is refused.
 - A run of `new` that is killed leaves its folder in the place for temporary files, which the system empties.
+- The person gives the added skill's folder itself, not a file in it, other permissions: `undo` takes it all the same. It goes into the change's folder and is not lost.
+- An agent's settings file appears in the last moment, while `add` or `undo` runs: it is kept, and the command says `Partial` although all of its own was taken back.
+- The added skill holds another one of its own name, or two of one name: it is put in place, and an agent that looks that deep lists both.
 
 What the commands for plugins leave as they are:
 
@@ -141,6 +144,7 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | The header is missing, not valid YAML, or without a name or description, or the name is not one by agentskills.io | Refused, with the lines to write | Most agents skip such a skill, each for its own reason |
 | Another skill has the name, or something else is at the place of the folder or of the link | Refused, and named. `redo` too | Nothing of the person's is written over, and most agents take only one of two skills with one name |
 | That other skill is in a folder that pi's settings name | The same | pi reads such a folder before the shared one, so it would never load the new skill |
+| A skill lies inside the added one, such as an example, and another skill has its name | Refused, also as a preview and by `redo`, and both are named. With a name nobody else has, or where no agent on this Mac looks that deep, it is fine | Codex, Cursor and Grok Build look at every depth and would list both |
 | A plugin's skill has the name | It does not stand in the way | It is called `plugin:skill`, and a session of Claude Code lists both |
 | A variable such as `CLAUDE_CONFIG_DIR` moved Claude Code's folder | The link goes where it looks in this run. `redo` is refused, and not offered, in a run where it would not find the link | A link in the usual folder would do nothing |
 | The same files are there already | `Done`, and no change. A link that is missing is made | `add` twice is no mistake |
@@ -152,8 +156,11 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | A socket or a device is in the folder | Refused | It cannot be copied |
 | The folder holds the place it would be copied to | Refused | Otherwise the whole home folder gets copied |
 | Claude Code's folder, or its skills folder, is a link to elsewhere | The others get the skill. The answer names Claude Code and the link to make, with both paths, and is `Partial`. So are the preview and `redo` | Such a folder is often a checkout of settings |
+| Claude Code's skills folder is a link to `~/.agents/skills`, which is not there yet | It needs no link of its own: the folder's link comes to life. `undo` leaves that link dead, as it was | That is how a person shares one folder |
+| `redo`, and an agent came since that needs a link this change does not have | The skill is there again. The answer names the agent and the link to make, and is `Partial`. `add` again makes the link | `redo` makes what the change made, no more |
+| `--here`, and the top of the repo is the home folder | Refused, also as a preview | The skill would be there for every folder. Some people keep their home folder in git |
 | `--here`, and the repo's `.agents/skills` leads out of the repo | Refused, also as a preview, with where it leads | The skill would be there for more than this repo |
-| `--here` in a folder below the repo's top | The skill goes to the top, and the answer names that folder | An agent may see something else from below |
+| `--here` in a folder below the repo's top | The skill goes to the top, and the answer, that of `redo` too, names that folder | An agent may see something else from below |
 | `~/.agents/wants.toml` has a choice for the name | The skill is put in place as it is, and `apply` is offered, each time it is found or put there | As after any install |
 | The skill was edited after `add`, or only which of its files may run | `undo` is refused. Once the person has moved the folder away, `undo` takes back the rest | The edit stays where it is |
 | A choice was made for the skill after `add` | `undo` takes back the choice first. `undo ID` of the `add` is refused until then, and names that choice | The rule every change goes by: a later one about the same skill stands in the way |

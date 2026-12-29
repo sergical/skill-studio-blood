@@ -674,6 +674,8 @@ def add_and_new():
     for step, args in {"preview": ("add", "src/pdf", "--preview"), "add": ("add", "src/pdf"), "undo": ("undo",), "redo preview": ("redo", "--preview"), "redo": ("redo",), "undo again": ("undo",)}.items():
         said[step] = ask(home, *args)
         if step.startswith("undo"): case(f"{step}: a skill that no agent here has yet is taken back without a trace", said[step]["end"] == "Done" and all_of(home) == was, [said[step], sorted(set(all_of(home).items()) ^ set(was.items()))])
+    # The person has given Claude Code a folder of its own since.
+    link = home / ".claude/skills"; link.unlink(); said["redo without a link of its own"] = ask(home, "redo"); ask(home, "undo"); link.symlink_to("../dotfiles")
     told = {step: (a["end"], [(l["agent"], "~/.claude/skills/pdf -> ~/.agents/skills/pdf" in l["why"]) for l in a["data"]["left"]] if a["data"] else a["said"]) for step, a in said.items() if not step.startswith("undo")}
     case("add, redo and the preview of each name the agent that cannot get it, with the link to make", all(t == ("Partial", [("claude", True)]) for t in told.values()), told)
     # When this fails: `disk.copy_in`.
@@ -683,9 +685,25 @@ def add_and_new():
     repo = home / "repo"; (repo / ".git").mkdir(parents=True); (repo / ".agents").mkdir(); (repo / ".agents/skills").symlink_to(home / ".agents/skills"); ask(home, "undo"); was = all_of(home)
     no = [json.loads(program(repo, home, "add", "../src/pdf", "--here", *more).stdout) for more in (["--preview"], [])]
     case("--here is refused where the repo's folder of skills leads out of the repo", [a["end"] for a in no] == ["Failed"] * 2 and all("~/.agents/skills" in a["said"] for a in no) and all_of(home) == was, no)
+    (repo / ".agents/skills").unlink(); below = repo / "docs"; below.mkdir(); seen = [json.loads(program(below, home, *args).stdout) for args in (("add", "../../src/pdf", "--here"), ("undo",), ("redo",))]
+    case("--here below the repo's top puts the skill at the top, and add and redo say from where they looked", [a["end"] for a in seen] == ["Done"] * 3 and (repo / ".agents/skills/pdf/SKILL.md").exists() and all("In a session at ~/repo, the top of this repo:" in seen[i]["said"] for i in (0, 2)), seen)
+    (home / ".git").mkdir(); was = all_of(home); no = [json.loads(program(home / "src", home, "add", "pdf", "--here", *more).stdout) for more in (["--preview"], [])]
+    case("--here is refused where the top of the repo is the home folder", [a["end"] for a in no] == ["Failed"] * 2 and all("home folder" in a["said"] for a in no) and all_of(home) == was, no)
     # When this fails: `change.planned`, which must ask `disk.whole` before it takes anything back.
     ask(home, "add", "src/pdf"); script = home / ".agents/skills/pdf/scripts/run.sh"; script.chmod(0o644); no = ask(home, "undo")
     case("a script that the person made not executable is an edit too, and undo leaves it", no["end"] == "Failed" and "~/.agents/skills/pdf" in no["said"] and script.exists() and oct(script.stat().st_mode & 0o777) == "0o644", no)
+    # The added skill holds two examples that are skills too, and one of them has the name of a skill that is there. When this fails: `in_vain` in the package `app`, or `scan.inside`.
+    home = new_home(("notes",)); source = home / "src/pdf"
+    for folder, name in ((source, "pdf"), (source / "examples/one", "notes"), (source / "examples/two", "slides")): folder.mkdir(parents=True); (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n")
+    was = all_of(home); no = [ask(home, "add", "src/pdf", *more) for more in (["--preview"], [])]; same = all_of(home) == was
+    (source / "examples/one/SKILL.md").unlink(); done = ask(home, "add", "src/pdf")
+    case("a skill inside the added one is asked about too: a name that is taken is refused, and a new one is fine", [a["end"] for a in no] == ["Failed"] * 2 and all("called notes" in a["said"] and "examples/one" in a["said"] for a in no) and same and done["end"] == "Done", [no, done])
+    # Claude Code's folder is a link to the shared one, which is not there yet. When this fails: `change.owns`.
+    for to in ("../.agents/skills", "{home}/.agents/skills"):
+        home = new_home(()); link = home / ".claude/skills"; link.unlink(missing_ok=True); link.symlink_to(to.format(home=home)); subprocess.run(["rm", "-rf", str(home / ".agents")], check=True)
+        source = home / "src/pdf"; source.mkdir(parents=True); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); was = os.readlink(link)
+        done, there = ask(home, "add", "src/pdf"), sorted(p.name for p in link.iterdir()); back = ask(home, "undo")
+        case(f"a dead link to the shared folder, {to}, comes to life by add and is dead again after undo", (done["end"], there, back["end"]) == ("Done", ["pdf"], "Done") and loads(done, "claude") == {"claude": "auto"} and os.readlink(link) == was and not link.exists(), [done, back])
 
 
 with tempfile.TemporaryDirectory() as BASE:
