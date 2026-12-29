@@ -171,6 +171,8 @@ After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, 
 
 **One change of its own, once steps 5 and 8 are both in:** the variables that move an agent's folder get a small service of their own. Step 5 put them in `disk.Database`, because `change` was being rewritten at the same time, and `scan.read` puts the moved paths in the place of those it is given. Then the app works out `scan.here(home)` once and `scan.read` takes the agents as given; `change` uses the same ones in `touched`, `look_once` and `settles`, and compares a file with all of an agent's `settings`, not only its `switch_file`. Check: with `CODEX_HOME` moved, turn a skill off, change the list by hand, undo: every other skill stays as it was.
 
+**Then, on top of that:** the extra folders of skills that pi's own settings name (`skills` with a path that has no sign) become folders pi reads, as its usual one is. Until then a skill with an entry in such a folder is "not known" for pi, and a skill that is only there is not found. Check: with such a folder, `look` and `uses` know every skill the real pi lists, and `set x off --agent pi` is off in the real pi.
+
 | # | Round | What you can do when it is done | Touches | After | The one check that proves it | Lines |
 |---|---|---|---|---|---|---|
 | | | **The base** | | | | |
