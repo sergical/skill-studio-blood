@@ -1,0 +1,19 @@
+namespace sources
+
+test "the texts of a plugin's skill and command are found by every name a person has for them, without the header" {
+    provide { std.sys.MemFs, disk.Read.Live } {
+        std.sys.Fs.make_dir_all("/p/skills/drill")?
+        std.sys.Fs.make_dir_all("/p/commands/sub")?
+        std.sys.Fs.write_durable("/p/skills/drill/SKILL.md", "---\nname: drill\n---\nDrill a hole.\n", .Stable)?
+        std.sys.Fs.write_durable("/p/commands/sub/deep.md", "Go deep.\n", .Stable)?
+        let at = At { pin: .None, commit: .None, version: .None }
+        let drill = Skill { name: "drill", inside: .None, at: at.clone(), installed: .Some(true), folders: .Some(["/p/skills/drill"]), tree: .None }
+        let plugin = Plugin { state: .Some(.Auto), can: [], by: .None, why: .None, commands: .Some([Command { name: "sub:deep", file: .Some("/p/commands/sub/deep.md") }]) }
+        let tools = Source { installer: .ClaudePlugin, name: "tools@shop", address: .None, repo: .None, scope: .None, records: [], takes: .None, folder: .Some("/p"), at, plugin: .Some(plugin), skills: .Some([drill]) }
+        // Installed for a repo too, and both read one folder.
+        let o = Origins { sources: [tools.clone(), Source { repo: .Some("/r"), ..tools }], by_hand: [], not_known: [], unread: [] }
+        for name in ["drill", "tools:drill"] { assert o.texts(name)? == [Text { plugin: "tools@shop", name: "drill", file: "/p/skills/drill/SKILL.md", text: "Drill a hole.\n" }] }
+        for name in ["sub:deep", "tools:sub:deep"] { assert o.texts(name)? == [Text { plugin: "tools@shop", name: "sub:deep", file: "/p/commands/sub/deep.md", text: "Go deep.\n" }] }
+        assert o.texts("deep")?.is_empty()
+    }
+}
