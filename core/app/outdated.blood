@@ -1,0 +1,136 @@
+/// Which skills have a newer version, and which sources have moved on.
+namespace app
+
+/// How many sources are asked at once. A server for ssh refuses more than ten.
+const AT_ONCE: u64 = 8
+
+/// A source at one pin and one commit, as the answer has it and as it is asked for. Both hold the same skills in the same order.
+struct Entry { shown: answer.Origin, held: fetch.Held }
+
+/// Whether `k` of source `s` is installed and is the skill called `name`, or lies in one of `folders`.
+fn is_meant(s: sources.Source, k: sources.Skill, name: str, folders: Vec<str>) -> bool { k.installed != .Some(false) && (sources.is_skill(s, k, "", name) || folders.any { f => sources.is_skill(s, k, f, "") }) }
+
+/// The sources of `from` that hold something installed, one for each pin and commit. With a `name`, only what it means: the skill of that name, which may lie in `folders`, or else the source.
+fn entries(from: sources.Origins, name: str, folders: Vec<str>) -> Vec<Entry> {
+    let one = !name.is_empty() && from.sources.any({ s => (s.skills ?? []).any { k => is_meant(s, k, name, folders) } })
+    let out: Vec<Entry> = []
+    for s in from.sources {
+        if !name.is_empty() && !one && !s.is_called(name) { continue }
+        let own: Vec<Entry> = []
+        // A plugin may bring no skill and still be installed at a commit.
+        if !one && s.installer is .ClaudePlugin { own.push(entry(s, s.at)) }
+        for k in s.skills ?? [] {
+            if k.installed == .Some(false) || (one && !is_meant(s, k, name, folders)) { continue }
+            let at = own.find_index { e => e.shown.pin == k.at.pin && e.held.commit == k.at.commit } ?? own.len()
+            if at == own.len() { own.push(entry(s, k.at)) }
+            own[at].held.skills.push(fetch.Installed { name: k.name.clone(), inside: k.inside.clone(), tree: k.tree.clone(), folders: k.folders.clone() })
+        }
+        out.append_move(own)
+    }
+    out
+}
+
+fn entry(s: sources.Source, at: sources.At) -> Entry {
+    Entry {
+        shown: answer.Origin { installer: s.installer, name: s.name.clone(), address: s.address.clone(), repo: s.repo.clone(), scope: s.scope.clone(), pin: at.pin.clone(), commit: at.commit.clone(), newest: .None, moved: .None, why: .None, skills: [] }
+        held: fetch.Held { follow: if s.installer is .ClaudePlugin && at.pin is .Some(p) && p.len() == 40 { .Offered { commit: p.clone() } } else { .Pin { name: at.pin.clone() } }, commit: at.commit.clone(), left_out: s.installer.leaves_out(), skills: [] }
+    }
+}
+
+/// Why a source is not one to ask, or `None` for one that is.
+fn unasked(o: answer.Origin) -> Option<str> {
+    if o.address is .Some(a) { return if a.starts_with("/") || a.starts_with("file:") { .Some("It is a folder on this Mac, so there is nothing to fetch.") } else { .None } }
+    .Some(if o.installer is .ClaudePlugin { "Its marketplace's list on this Mac does not say where it is." } else { "The record gives no git address for it. A skill from an npm package is updated with that package." })
+}
+
+/// Asks every source once, however many entries it has, and gives what came of each entry.
+fn asked_all(all: Vec<Entry>, room: str) -> Vec<answer.Origin> needs { tools.Tools, disk.Read, std.tasks.Tasks } {
+    let addresses: Vec<str> = []
+    for e in all { if unasked(e.shown) is .None && e.shown.address is .Some(a) && !addresses.contains(a) { addresses.push(a.clone()) } }
+    let of = addresses.map { a => all.filter { e => e.shown.address == .Some(a.clone()) }.map { e => e.held.clone() } }
+    let came = std.tasks.for_n_bounded(addresses.len(), AT_ONCE) { i => fetch.compare(addresses[i], of[i], std.path.join(room, "${i}")) }
+    let next = addresses.map { _ => 0u64 }
+    let out: Vec<answer.Origin> = []
+    for e in all {
+        let why = unasked(e.shown)
+        let now = fetch.Now { newest: .None, why: why.clone(), skills: e.held.skills.map { _ => fetch.nothing(why ?? "") } }
+        if why is .None {
+            let i = addresses.find_index { a => e.shown.address == .Some(a.clone()) } ?? 0
+            now = came[i][next[i]].clone()
+            next[i] += 1
+        }
+        let o = e.shown.clone()
+        o.moved = if now.newest is .Some(n) && o.commit is .Some(c) { .Some(n.commit != c) } else { .None }
+        o.newest = now.newest.clone()
+        // git repeats the address it used, which the person's own settings may have given a login.
+        o.why = if now.why is .Some(w) { .Some(sources.public(w)) } else { .None }
+        for k in 0..e.held.skills.len() {
+            let s = e.held.skills[k]
+            let stand = now.skills[k]
+            o.skills.push(answer.Aged { name: s.name.clone(), inside: s.inside.clone(), folders: s.folders.clone(), state: stand.state, inside_now: stand.inside_now.clone(), edited: stand.edited, why: if stand.why is .Some(w) { .Some(sources.public(w)) } else { .None } })
+        }
+        out.push(o)
+    }
+    out
+}
+
+/// A skill of a source, and where it is now when that is another place.
+fn called(k: answer.Aged) -> str { "${k.name}${if k.state == .Some(.Gone) && k.inside_now is .Some(p) { " (now in ${p})" } else { "" }}" }
+
+/// The line for the skills of `o` that are `state`, edited here or not. Empty when there is none. One for which either is not known is in no such line.
+fn group(o: answer.Origin, label: str, state: fetch.State, edited: bool) -> str {
+    let which = o.skills.filter { k => k.state == .Some(state) && k.edited == .Some(edited) }.map { k => called(k) }
+    if which.is_empty() { return "" }
+    "    ${label}: ${if state is .Same && !edited { some(which) } else { std.text.join(which, ", ") }}\n"
+}
+
+/// One line for a source, and one for each group of its skills that stand alike.
+fn aged(o: answer.Origin, home: str) -> str {
+    let place = if o.repo is .Some(r) { " in ${answer.short(home, r)}" } else { "" }
+    let head = "${answer.short(home, o.name)}, by ${installer(o.installer)}${place}${held(sources.At { pin: o.pin.clone(), commit: o.commit.clone(), version: .None })}"
+    let .Some(n) = o.newest else { return "${head}: not known. ${o.why ?? ""}\n" }
+    let to = "${if n.tag is .Some(t) { "${t}, " } else { "" }}${short_commit(n.commit)}"
+    let out = "${head}: ${if o.moved == .Some(true) { "moved on, the newest is ${to}" } else if o.moved == .Some(false) { "up to date" } else { "the newest is ${to}. ${o.why ?? ""}" }}\n"
+    out.push(group(o, "Newer", .Newer, false))
+    out.push(group(o, "Newer, and you edited it here", .Newer, true))
+    out.push(group(o, "Edited here, nothing newer", .Same, true))
+    out.push(group(o, "Not at its place in the source any more", .Gone, false))
+    out.push(group(o, "Not at its place in the source any more, and you edited it here", .Gone, true))
+    out.push(group(o, "The same", .Same, false))
+    for k in o.skills {
+        if k.state is .None { out.push("    Not known: ${k.name}. ${k.why ?? ""}\n"); continue }
+        if k.edited is .None { out.push("    ${if k.state == .Some(.Same) { "Nothing newer" } else if k.state == .Some(.Newer) { "Newer" } else { "Not at its place in the source any more" }}, and not known whether you edited it here: ${called(k)}. ${k.why ?? ""}\n") }
+    }
+    out
+}
+
+/// How many sources `all` are: plugins of one marketplace, or skills at two pins, may be of one.
+fn repos(all: Vec<answer.Origin>) -> u64 {
+    let out: Set<str> = Set.new()
+    for o in all { let _ = out.insert(o.address.clone() ?? o.name.clone()) }
+    out.len()
+}
+
+/// What `outdated` answers. `room` is an empty folder for what is fetched.
+fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { tools.Tools, disk.Read, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
+    let meant = plan.named(a.facts, name)
+    let folders = a.facts.skills.filter { s => !name.is_empty() && meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() }
+    let all = entries(from, name, folders)
+    if all.is_empty() && !name.is_empty() {
+        if from.by_hand.any({ x => x.name == name || folders.contains(x.folder) }) { return answer.refused(.Failed, "${name} was made by hand: no installer's record says where it is from, so there is no source to ask.") }
+        if !(from.sources.any { s => s.is_called(name) }) { return no_source(a, from, home, name) }
+    }
+    let found = asked_all(all, room)
+    let fresh: Set<str> = Set.new()
+    for o in found { for k in o.skills { if k.state == .Some(.Newer) && k.folders is .Some(f) && !f.is_empty() { let _ = fresh.insert(f[0].clone()) } } }
+    let moved = repos(found.filter { o => o.moved == .Some(true) })
+    let lost = hiding(a.facts.unread)
+    lost.append_cloned(from.unread)
+    let out = if found.is_empty() { "No installer's record names a source to ask.\n" } else { "${plural(fresh.len(), "skill")} with a newer version. Of ${plural(repos(found), "source")}, ${moved} moved on and ${repos(found.filter { o => o.newest is .None })} not known.\n" }
+    if !lost.is_empty() { out.push("This is not the whole answer.\n") }
+    for u in lost { out.push("  ${closed(u, home)}\n") }
+    for o in found { out.push(aged(o, home)) }
+    let next = answer.allow(lost)
+    if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(answer.Next { say: "To get git, run this in a terminal and agree to Apple's tools: xcode-select --install", args: [] }) }
+    answer.Answer { next, ..answer.done(out, answer.Outdated { checked: local_time(std.sys.Clock.wall().ns)?, newer: fresh.len(), moved, sources: found, unread: answer.unread(home, a.agents, lost) }) }
+}

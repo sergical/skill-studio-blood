@@ -1,0 +1,18 @@
+namespace fetch
+
+test "whatever a switch leaves in a skill's files is no edit, and a word of its text is one" {
+    // A header without any switch, one whose author asks, and one with Windows line ends.
+    let skills: Vec<str> = ["---\nname: pdf\ndescription: Read.\n---\nUse it.\n", "---\nname: pdf\ndisable-model-invocation: true # slow\nmetadata:\n  team: docs\n---\nUse it.\n", "---\r\nname: pdf\r\n---\r\nUse it.\r\n"]
+    let values: Vec<Option<str>> = [.None, .Some("true"), .Some("false")]
+    for was in skills {
+        for a in values { for b in values { for c in values {
+            let now = keys.set(keys.set(keys.set(was, plan.ask_key(), a) ?? was, plan.hand_key(), b) ?? was, plan.ask_key(), c) ?? was
+            assert alike("SKILL.md", was, now)
+            assert !alike("SKILL.md", was, std.text.replace(now, "Use it", "Use it well"))
+        } } }
+    }
+    // Codex's file: made by the switch, and one of the author's with a key more.
+    let own = "interface:\n  display_name: \"PDF\"\n"
+    for was in ["", own.clone()] { assert alike(facts.SIDECAR, was, keys.set(was, plan.codex_key(), .Some("false")) ?? "<unfit>") }
+    assert !alike(facts.SIDECAR, own, std.text.replace(own, "PDF", "Paper"))
+}
