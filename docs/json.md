@@ -21,13 +21,14 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 | `end` | Exit | Means | `data` | `undo` |
 |---|---|---|---|---|
 | `Done` | 0 | All of it holds now, also when nothing had to change | yes | if something changed |
-| `Failed` | 1 | Nothing changed. `said` tells why | null | null |
+| `Failed` | 1 | Nothing changed, also when `set` asks for what is not in `can`. `said` tells why | null | null |
 | `WrongUse` | 2 | The words after the command are wrong. Nothing changed | null | null |
 | `Busy` | 3 | Another run holds the lock, also after a wait of 2 s. Nothing changed | null | null |
 | `Partial` | 4 | Some of it holds, some does not. `said` names both | what holds now | the part that changed |
 
 - `end` and the exit number always agree. If they do not, or the exit is another number, or stdout is not one document,
-  the program broke: the reader **does not know** what is on the disk, and looks again before it shows any state as true.
+  the program broke. After a command that can change something, or `list`, the reader **does not know** what is on the disk, and
+  looks again before it shows any state as true. A broken `show` spoils only its own page.
 - Stopping a run (Ctrl-C, or SIGTERM from the window) ends it after the edit it is making, never inside one. It then answers
   `Failed` or `Partial` like any other run. A run that was killed leaves no answer; the next run settles its change.
 
@@ -50,12 +51,13 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 - **`id`** names one copy of a skill, also when two folders hold the same name, and stays the same between runs. Readers do not
   look inside it. `set` and `show` take an ID wherever they take a name.
-- **`mark`** changes whenever the text of SKILL.md does. A reader that shows the text asks `show` again when it changes.
+- **`mark`** changes whenever any byte of SKILL.md does, the header included. A reader that shows the text asks `show` again when it changes.
 - **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
   when it does not load it or, under `all`, when the agents differ.
 - **`can`** is exactly what `set` accepts for that row. A button, a menu and a shortcut use it alike.
 - **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
+- **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
 - **`unread`** holds what could not be read. Its skills are not dropped in silence, and a reader does not count them as gone.
 
 What each command adds:
@@ -63,6 +65,6 @@ What each command adds:
 | Command | `data` |
 |---|---|
 | `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
-| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }` |
+| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them |
 | `show` | One skill, with `text`: SKILL.md without its header |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
