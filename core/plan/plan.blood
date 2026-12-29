@@ -119,12 +119,11 @@ pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Know
         let .Some(k) = f.entries[at].skill else { continue }
         if !folders.contains(f.skills[k].folder) { continue }
         let e = f.entries[at]
-        let s = f.skills[k]
         let name = f.names[i][at].clone()
         if !f.reads[i].contains(e.place) || !facts.reaches(a, e) { if !others.contains(name) { others.push(name) }; continue }
         out.has = true
         if !out.names.contains(name) { out.names.push(name.clone()) }
-        for w in f.switches { if w.agent == i && facts.fits(w, a, s, name) && !out.now.contains(w) { out.now.push(w.clone()) } }
+        for w in facts.about(f, f.switches.filter { w => w.agent == i }, a, i, at) { if !out.now.contains(w) { out.now.push(w.clone()) } }
     }
     if !out.has { out.names = others }
     out

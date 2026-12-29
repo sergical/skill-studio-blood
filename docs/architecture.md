@@ -436,7 +436,7 @@ setting for it, and the other five read the skill's folder.
 | Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only`, `off` | live |
 | Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `[[skills.config]]` in `config.toml`, with the path of the `SKILL.md`: off | live |
 | OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `permission.skill` in `opencode.json`: off for the model, you can still type it | live |
-| pi | the same header | `-<path>` in the `skills` list of `settings.json`: off | off live, `ask` from its documents |
+| pi | the same header | `!<name>` in the `skills` list of `settings.json`: off | off live, `ask` from its documents |
 | Cursor | the same header | none known | its documents |
 | Grok Build | the same header | `[skills].disabled` in `config.toml`: off | its source code |
 

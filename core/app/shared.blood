@@ -231,6 +231,13 @@ fn name_at(a: Look, folder: str) -> str {
     if at is .Some(k) { facts.name_of(a.facts.skills[k]) } else { "" }
 }
 
+/// Whether pi, agent `i`, will not load the copy in `folder` once the skill is on, since another of `folders` comes first. While the first is left out it has the next.
+fn second(a: Look, i: u64, folder: str, folders: Vec<str>) -> bool {
+    if !(a.agents[i].id is .Pi) { return false }
+    for r in a.view.rows { if r.agent == i && r.entry is .Some(e) && a.facts.entries[e].skill is .Some(k) && folders.contains(a.facts.skills[k].folder) && r.rule is .Some(rule) && view.state(rule) is .Some(_) { return a.facts.skills[k].folder != folder } }
+    false
+}
+
 /// What the header of the skill in `folder` says once `head` is asked of it.
 fn header_after(a: Look, folder: str, head: Option<agents.Want>) -> agents.Want {
     if head is .Some(h) { return h }
@@ -253,7 +260,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
         // agents that have no setting for it.
         let write = false
         for i in 0..a.agents.len() {
-            let left = state_of(a, i, folder) is .None || (!goal.switches && off_there(a, i, folder))
+            let left = state_of(a, i, folder) is .None || (!goal.switches && off_there(a, i, folder)) || (goal.each[i] is .Some(.Auto | .Ask) && second(a, i, folder, folders))
             let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && plan.can(a.agents[i], to, header) { .Some(to) } else { .None }
             let hidden = row_of(a, i, folder) is .Some(row) && row.rule is .Some(.Hidden { by }) && folders.contains(by)
             write = write || (goal.head is .Some(h) && (if h is .Off { a.agents[i].switch_file.is_empty() && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (hidden && goal.each[i] == .Some(h))) }))
@@ -315,17 +322,9 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
             }
             let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])
             if goal.switches && !(t is .Off) {
-                for w in a.facts.switches { if w.agent == i && w.value == "off" && w.means is .Path { real: .Some(real), spelled: named } && real == folder {
-                    let path = std.text.strip_suffix(named, "/SKILL.md") ?? named.clone()
-                    let spots = facts.spots(a.facts.home, agent, path)
-                    // Of more than one it is about the one that leads to the skill.
-                    for at in spots { if spots.len() == 1 || (scan.folder_at(a.facts.home, at) ?? "") == folder { spelled.push(at.clone()) } }
-                } }
+                for w in plan.known(a.facts, agent, i, [folder.clone()]).now { if w.value == "off" && w.means is .Path { real: .Some(real), spelled: named } { spelled.push(if agent.id is .Pi { real.clone() } else { facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone()) }) } }
             }
-            for e in a.facts.entries {
-                if !(e.skill is .Some(s) && a.facts.skills[s].folder == folder) { continue }
-                for w in a.facts.ways { if w.agent == i && w.place == e.place { vias.push("${w.path}${e.path[a.facts.places[e.place].path.len()..e.path.len()]}") } }
-            }
+            for at in 0..a.facts.entries.len() { if a.facts.entries[at].skill is .Some(s) && a.facts.skills[s].folder == folder { vias.append_move(facts.walked(a.facts, i, at)) } }
             hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: t, vias, spelled })
         }
     }

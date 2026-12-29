@@ -139,7 +139,8 @@ the search for "a saved file that fits" and the guess at which edits a turn "mad
   where a folder on the way was. Only a path that leads to something else, or cannot be looked at, stops
   the change.
 - **A setting that names a skill by a path is judged by where that path leads.** Codex's rows and pi's
-  list name a skill by the path of its folder or file, absolute or relative. The change records each such
+  list name a skill by the path of its folder or file, absolute or relative. Pi's counts only where it is, letter for letter, the path by
+  which pi reaches the skill first: `facts.pi_spots`. The change records each such
   path its edits write or take out. Undo, redo and settling refuse unless every one still leads to the
   skill, also when it leads to nothing: another skill may be put there later, and a setting put back
   would turn that one off.
