@@ -88,13 +88,34 @@ fn follow(path: str) -> Lead needs { disk.Read } {
     } catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .Nowhere } else { .Blocked { kind } } }
 }
 
+/// Every agent as it is set up on this Mac, `agents.here` with the variables of this run. OpenCode's settings are written to the last of its own two files that is there, which
+/// goes before the other one and is the one OpenCode itself writes to.
+pub fn here(home: str) -> Vec<agents.Agent> needs { disk.Read, disk.Database } {
+    let variables: Map<str, str> = Map.new()
+    for name in agents.variables() { if disk.Database.variable(name) is .Some(value) { variables.insert(name.clone(), value) } }
+    let out = agents.here(home, variables)
+    for a in mut out { if a.id is .OpenCode && changed(a.settings[1]) != 0 { a.switch_file = a.settings[1].clone() } }
+    out
+}
+
+/// Whether Grok Build reads the folders of `vendor`, `claude` or `cursor`. A variable decides it, or else `[compat.cursor] skills = false` in its settings `file`.
+fn reads_of(vendor: str, file: str) -> bool needs { disk.Read, disk.Database } {
+    let said = std.text.lower(disk.Database.variable("GROK_${std.text.upper(vendor)}_SKILLS_ENABLED") ?? "")
+    if said == "1" || said == "true" || said == "yes" || said == "on" { return true }
+    if said == "0" || said == "false" || said == "no" || said == "off" { return false }
+    let data = std.bytes.Bytes.new()
+    // A file that cannot be read is named where its settings are read.
+    disk.Read.read_into(file, mut data) catch { std.sys.IoError { .. } => return true }
+    keys.get(std.text.from_utf8_slice(data) ?? "", .Toml { at: ["compat", vendor.clone()], key: "skills" }) != .Some("false")
+}
+
 /// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders deep at most. What a link leads to is looked into as
 /// a folder is. `dir` is the path as an agent walks it, through whatever links, and `real` the folder behind it: an item keeps the path it was reached by.
 fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, mut w: Walk, mut out: facts.Facts) needs { disk.Read } {
     let names = disk.Read.list(real) catch { std.sys.IoError { kind, .. } => { w.miss(place, nested, real, kind); return } }
     let top = nested is .No
     for e in names {
-        if facts.skipped(e.name) || (top && facts.vendors(real, e.name)) || !(e.kind is .Dir | .Symlink) { continue }
+        if facts.skipped(e.name) || !(e.kind is .Dir | .Symlink) { continue }
         let (path, at) = (std.path.join(dir, e.name), std.path.join(real, e.name))
         let entry = facts.Entry { place, name: e.name.clone(), path: path.clone(), kind: if e.kind is .Dir { .Folder } else { .Link }, skill: .None, nested }
         let lead: Lead = if e.kind is .Dir { .To { to: at, folder: true } } else { follow(at) }
@@ -118,7 +139,7 @@ pub fn switches_of(agent: u64, a: agents.Agent, home: str, file: str, text: str)
             .Path { real, spelled } => facts.Means.Path { real: try { .Some(folder_at(home, real ?? spelled)?) } catch { std.sys.IoError { .. } => .None }, spelled: spelled.clone() },
             .Name { pattern } => facts.Means.Name { pattern: pattern.clone() },
         }
-        out.push(facts.Switch { agent, file: w.file.clone(), means, value: w.value.clone(), repo: w.repo.clone() })
+        out.push(facts.Switch { agent, file: w.file.clone(), key: w.key.clone(), means, value: w.value.clone(), repo: w.repo.clone() })
     }
     .Some(out)
 }
@@ -183,7 +204,18 @@ fn settle(who: Vec<agents.Agent>, w: Walk, mut out: facts.Facts) {
 
 /// Everything that decides which agent sees which skill from `folder`: the global skills under `home`, the
 /// skills of `folder` itself, each agent's settings, and the newest list each agent wrote down for `folder`.
-pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
+/// `of` says about which agents, in that order. Where each one looks is always worked out anew.
+pub fn read(home: str, folder: str, of: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
+    let set_up = here(home)
+    let who = of.map { a => (set_up.find({ x => x.id == a.id }) ?? a).clone() }
+    for a in mut who {
+        if !(a.id is .Grok) { continue }
+        for vendor in ["claude", "cursor"] {
+            if reads_of(vendor, a.switch_file) { continue }
+            a.reads.retain { p => !p.ends_with(".${vendor}/skills") }
+            a.project_reads.retain { p => !p.ends_with(".${vendor}/skills") }
+        }
+    }
     // `folder` and every folder above it. `repo` is the index of the first one that holds `.git`.
     let above: Vec<str> = [folder.clone()]
     loop {
@@ -203,13 +235,13 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
     for dir in if folder == home { [] } else { above.slice(0, std.num.min(repo + 1, above.len())) } { let _ = disk.Read.stat(std.path.join(dir, ".git")) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(std.path.join(dir, ".git"), kind, .Skills, up)); continue } } }
     // Global places first, so a folder that both the home and the project reach counts as global.
     for a in who {
-        for rel in a.reads { let _ = place_at(std.path.join(home, rel), false, mut w, mut out) }
+        for path in a.reads { let _ = place_at(path, false, mut w, mut out) }
     }
     for a in 0..who.len() {
         let global: Vec<u64> = []
-        for rel in who[a].reads {
-            let .Some(at) = place_at(std.path.join(home, rel), false, mut w, mut out) else { continue }
-            out.ways.push(facts.Way { agent: a, place: at, path: std.path.join(home, rel) })
+        for path in who[a].reads {
+            let .Some(at) = place_at(path, false, mut w, mut out) else { continue }
+            out.ways.push(facts.Way { agent: a, place: at, path: path.clone() })
             if !global.contains(at) { global.push(at) }
         }
         let mine: Vec<u64> = []
@@ -227,14 +259,17 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
         }
         if who[a].project_first { mine.append_cloned(global) }
         out.reads.push(mine)
-        let settings = std.path.join(home, who[a].switch_file)
-        out.switch_changed.push(if who[a].switch_file.is_empty() { 0 } else { changed(settings) })
-        out.here.push(!who[a].switch_file.is_empty() && changed(std.path.parent(settings) ?? "") != 0)
-        if !who[a].switch_file.is_empty() { read_switches(a, who[a], settings, mut out) }
-        if who[a].id is .Claude { read_claude_list(a, home, folder, mut out) }
-        if who[a].id is .Codex { read_codex_list(a, home, folder, mut out) }
-        if who[a].id is .OpenCode { read_opencode_list(a, home, folder, mut out) }
-        if who[a].id is .Pi { read_pi_list(a, home, folder, mut out) }
+        let last: i64 = 0
+        for file in who[a].settings {
+            last = std.num.max(last, changed(file))
+            read_switches(a, who[a], file, mut out)
+        }
+        out.switch_changed.push(last)
+        out.here.push(!who[a].switch_file.is_empty() && changed(std.path.parent(who[a].switch_file) ?? "") != 0)
+        if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }
+        if who[a].id is .Codex { read_codex_list(a, who[a].logs, folder, mut out) }
+        if who[a].id is .OpenCode { read_opencode_list(a, who[a].logs, folder, mut out) }
+        if who[a].id is .Pi { read_pi_list(a, who[a].logs, folder, mut out) }
     }
     settle(who, w, mut out)
     // Codex looks beside each skill it finds.

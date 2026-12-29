@@ -88,14 +88,10 @@ pub struct Budget { agent: u64, listed: u64, needed: u64, at_least: bool, settin
 @derive(Eq, Show, std.Json)
 pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, budgets: Vec<Budget> }
 
-/// The settings that decide about a skill for agent `a`, with the file they are in, as setting `w` has it.
-fn off_by(f: facts.Facts, a: agents.Agent, w: facts.Switch) -> str {
-    let file = std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone()
-    if a.id is .Codex { return "[[skills.config]] in ${file}" }
-    if a.id is .OpenCode { return "permission.skill in ${file}" }
-    if a.id is .Pi { return "skills list in ${file}" }
-    if a.id is .Grok { return "[skills].disabled in ${file}" }
-    "skillOverrides in ${file}"
+/// The setting `w` that decides about a skill its agent knows as `known`: the key, the pattern when it is about more than this skill, and the file.
+pub fn set_by(f: facts.Facts, w: facts.Switch, known: str) -> str {
+    let wide = if w.means is .Name { pattern } && pattern != known { " \"${pattern}\"" } else { "" }
+    "${w.key}${wide} in ${std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone()}"
 }
 
 /// Agent `a`'s rule for skill `s`, which it calls `name` and its settings know as `known`.
@@ -105,14 +101,15 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     if f.unread.find({ u => u.of is .Settings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${std.text.replace(if u.by.is_empty() { u.path } else { u.by }, "${f.home}/", "~/")}, cannot be read" } }
     if facts.decides(f.switches.filter { w => w.agent == agent }, a, s, known) is .Some(w) {
-        let by = off_by(f, a, w)
+        let by = set_by(f, w, known)
         if w.value == "off" { return .Off { by } }
         if w.value == "user-invocable-only" { return .WhenAsked { by } }
         // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
         if !facts.leaves_on(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
     }
     // With both lines in the header neither the model nor the person can start the skill. These three agents obey both.
-    if s.ask_only && s.not_by_hand && (a.id is .Claude || a.id is .Cursor || a.id is .Grok) { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
+    let by_agent = s.not_by_hand && (a.id is .Claude || a.id is .Cursor || a.id is .Grok)
+    if s.ask_only && by_agent { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
     // OpenCode puts its own key in the header's metadata above the header's key. Codex reads neither.
     let own = a.id is .OpenCode && !s.opencode_auto.is_empty()
     if a.asks_by_sidecar && s.sidecar_ask_only is .None { return .Unknown { why: "its ${facts.SIDECAR} cannot be read" } }
@@ -143,7 +140,9 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
             let s = f.skills[skill]
             let known = f.names[agent][entry]
             let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() { e.name.clone() } else { s.name.clone() }
-            let rule = rule_of(f, agent, a, s, name, known, first)
+            let way = f.ways.find { w => w.agent == agent && w.place == place }
+            let path = "${if way is .Some(w) { w.path } else { "" }}${e.path[f.places[place].path.len()..e.path.len()]}/"
+            let rule: Rule = if a.id is .Grok && agents.left_out(path, name) { .Broken { why: "Grok Build takes a skill of this name in another agent's folder for one that agent came with, and leaves it out" } } else { rule_of(f, agent, a, s, name, known, first) }
             if !(rule is .Broken { .. }) && !(rule is .Hidden { .. }) { first.insert(name.clone(), s.folder.clone()) }
             rows.push(Row { agent, entry: .Some(entry), name, from: from.clone(), rule: .Some(rule), given: .None, differs: .None })
         }

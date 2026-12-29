@@ -18,7 +18,7 @@ struct Look {
 }
 
 fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } {
-    let who = agents.all()
+    let who = scan.here(home)
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
     let counted = uses.load(std.path.join(home, USES), mut found.unread)
@@ -257,11 +257,11 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
     for i in 0..a.agents.len() {
         let .Some(t) = goal.each[i] else { continue }
         if !goal.switches || (loads[i] && !meets[i]) || !plan.concerns(a.facts, a.agents[i], i, folders) { continue }
-        let path = std.path.join(a.facts.home, a.agents[i].switch_file)
+        let path = a.agents[i].switch_file.clone()
         let at = current(mut files, path)?
         let text = files[at].old.clone() ?? ""
         let all = plan.known(a.facts, a.agents[i], i, folders)
-        for w in plan.switch(a.agents[i], text, all.names, all.now, t, own[i]) {
+        for w in plan.switch(a.agents[i], path, text, all.names, all.now, t, own[i]) {
             if keys.meets(w.0, keys.get(text, w.0), w.1) { continue }
             let skill = name_at(a, folders[0])
             if plan.twin(a.facts, a.agents[i], i, skill, keys.about(w.0)) is .Some(twin) {
@@ -407,9 +407,13 @@ struct Run { home: str, folder: str, root: str, preview: bool }
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
     let out: Vec<str> = []
     for h in hopes {
-        let rule: Option<view.Rule> = if row_of(a, a.agents.find_index { x => x.key == h.agent } ?? a.agents.len(), h.folder) is .Some(row) { row.rule } else { .None }
+        let i = a.agents.find_index { x => x.key == h.agent } ?? 0
+        let rule: Option<view.Rule> = if row_of(a, i, h.folder) is .Some(row) { row.rule } else { .None }
         if rule is .Some(r) && view.state(r) == .Some(h.want) { continue }
-        let line = "${h.named} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }} for ${h.agent}"
+        // A setting that leaves the skill on is no part of its rule, so it is named here.
+        let known = plan.known(a.facts, a.agents[i], i, [h.folder.clone()])
+        let by = if rule is .Some(.Offered) && !known.now.is_empty() { " (${view.set_by(a.facts, known.now[known.now.len() - 1], known.names[0])})" } else { "" }
+        let line = "${h.named} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }
     out
@@ -457,6 +461,12 @@ fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
 
 /// Names the change, so that it never takes back another one made since.
 fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }
+
+/// The databases, and with them the `variables` this run was started with.
+layer Here(move variables: Map<str, str>): disk.Database needs { disk.Database } {
+    fn query(db: str, sql: str) -> str fails { std.sys.IoError } { disk.Database.query(db, sql)? }
+    fn variable(name: str) -> Option<str> { if variables.lookup_str(name) is .Some(value) { .Some(value.clone()) } else { .None } }
+}
 
 /// The disk as it would be once the files at the paths of `texts` held those texts.
 layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {

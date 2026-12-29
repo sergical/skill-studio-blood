@@ -62,7 +62,7 @@ fn differences(a: Look, agent: u64) -> str {
     let budget = a.view.budgets.find_index { b => b.agent == agent } ?? a.view.budgets.len()
     if budget < a.view.budgets.len() {
         let b = a.view.budgets[budget]
-        let room = if b.setting.is_empty() { "" } else { " Add to ~/${a.agents[agent].switch_file}: ${b.setting}" }
+        let room = if b.setting.is_empty() { "" } else { " Add to ${answer.short(a.facts.home, a.agents[agent].switch_file)}: ${b.setting}" }
         let needs = "The list has ${b.listed} characters and needs ${if b.at_least { "at least " } else { "" }}${b.needed}.${room}"
         let parts: Vec<str> = []
         if !cut.is_empty() { parts.push("${cut.len()} descriptions were cut (${some(cut)})") }

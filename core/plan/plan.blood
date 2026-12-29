@@ -156,9 +156,16 @@ pub fn hand_key() -> keys.Place { .Header { key: "user-invocable" } }
 /// The key in a skill's `agents/openai.yaml` that says the same to Codex, with `false`.
 pub fn codex_key() -> keys.Place { .Yaml { under: "policy", key: "allow_implicit_invocation" } }
 
+/// Whether agent `a` has the skill it knows as `name` off by the settings `earlier` and then its settings file `file`, holding `text`.
+fn says_off(a: agents.Agent, earlier: Vec<facts.Switch>, file: str, text: str, name: str) -> bool {
+    let all = earlier.clone()
+    all.append_move(facts.switches_in(a, file, text) ?? [])
+    facts.said_of(all, a, name) == "off"
+}
+
 /// The keys of agent `a`'s settings file, which holds `text`, that make it stand as `to` to every copy of a skill. `names` are the names its settings know the copies
-/// by, and `now` the settings that are about them now. `own` says that "only when I ask" has to come from this file, since the header does not say it.
-pub fn switch(a: agents.Agent, text: str, names: Vec<str>, now: Vec<facts.Switch>, to: agents.Want, own: bool) -> Vec<(keys.Place, Option<str>)> {
+/// by, `file` its path, and `now` the settings that are about them now, in this file and in others. `own` says that "only when I ask" has to come from this file, since the header does not say it.
+pub fn switch(a: agents.Agent, file: str, text: str, names: Vec<str>, now: Vec<facts.Switch>, to: agents.Want, own: bool) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = []
     let off = to is .Off
     if a.id is .Codex || a.id is .Pi {
@@ -177,12 +184,13 @@ pub fn switch(a: agents.Agent, text: str, names: Vec<str>, now: Vec<facts.Switch
             if off { out.push((place, .Some("\"off\""))) } else if own { out.push((place, .Some("\"user-invocable-only\""))) } else if has == .Some("\"off\"") || has == .Some("\"user-invocable-only\"") { out.push((place, .None)) }
         }
         if a.id is .OpenCode {
-            // The last rule that fits a skill wins, and `*` fits every skill. So the skill follows `*` unless
-            // that is not what is asked, and only then gets a rule of its own, after it.
-            let place: keys.Place = .Rule { at: ["permission", "skill"], key: name.clone() }
-            let star = keys.get(text, .Rule { at: ["permission", "skill"], key: "*" }) == .Some("\"deny\"")
-            let is_off = if keys.get(text, place) is .Some(v) { v == "\"deny\"" } else { star }
-            if is_off != off { out.push((place, if star == off { .None } else if off { .Some("\"deny\"") } else { .Some("\"allow\"") })) }
+            // The last rule that fits a skill wins, and one may be for a pattern or in a file read before this one. So the skill follows those unless that is not
+            // what is asked, and only then gets a rule of its own. It stands in the newer list where the file has one, since that goes before the older rules.
+            let place: keys.Place = .Rule { at: if keys.lists_rules(text, ["permissions"]) { ["permissions"] } else { ["permission", "skill"] }, key: name.clone() }
+            let earlier = now.filter { w => w.file != file && a.settings.find_index({ x => x == w.file }) < a.settings.find_index({ x => x == file }) }
+            if says_off(a, earlier, file, text, name) == off { continue }
+            let without = keys.set(text, place, .None) ?? text
+            out.push((place, if says_off(a, earlier, file, without, name) == off { .None } else if off { .Some("\"deny\"") } else { .Some("\"allow\"") }))
         }
     }
     out
