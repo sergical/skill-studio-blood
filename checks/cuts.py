@@ -177,21 +177,21 @@ def parent_redo(h):
     return "redo"
 
 
-# The settings lead through the second copy of pdf, which is put aside or comes back.
+# The settings lead through the second copy of pdf, which is removed or comes back.
 def copy_undo(h):
     pdf, settings = home(h)
     copy = skill(h / ".codex/skills/pdf", "pdf")
-    done(h, "away .codex/skills/pdf")
+    done(h, "remove ~/.codex/skills/pdf")
     settings.symlink_to(f"{copy}/../../../.agents/skills/pdf/rules")
     return "undo"
 
 
-def copy_away(h):
+def copy_remove(h):
     pdf, settings = home(h)
     copy = skill(h / ".codex/skills/pdf", "pdf")
     (copy / "in").mkdir()
     settings.symlink_to(f"{copy}/in/../../../../.agents/skills/pdf/rules")
-    return "away .codex/skills/pdf"
+    return "remove ~/.codex/skills/pdf"
 
 
 # The settings lead through the folder of changes, which the first writing command makes.
@@ -221,10 +221,26 @@ def plain_redo(h):
     return "redo"
 
 
-def plain_away(h):
+def one_remove(h):
     home(h)
     skill(h / ".codex/skills/pdf", "pdf")
-    return "away .codex/skills/pdf"
+    return "remove ~/.codex/skills/pdf"
+
+
+# A skill that every agent has: its folder with a script, a link and a folder of its own, and Claude Code's link to it.
+def plain_remove(h):
+    done(h, plain_add(h))
+    return "remove csv"
+
+
+def undo_remove(h):
+    done(h, plain_remove(h))
+    return "undo"
+
+
+def redo_remove(h):
+    done(h, plain_remove(h), "undo")
+    return "redo"
 
 
 # The folder the write puts its file in was there before, empty and closed to others: it stays, as closed.
@@ -300,7 +316,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.
@@ -494,7 +510,7 @@ def closed(case, whole, k, j=0, jhow="after"):
     before, was_kept = State(h, whole.before.stands), kept(h)
     run(h, cmd, at=k)
     now = State(h, "-")
-    # A copy that `away` put aside, and a skill that was added, move whole, with whatever bits their files have: they are not asked here.
+    # A copy that was removed, and a skill that was added or removed, move whole, with whatever bits their files have: they are not asked here.
     mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith((".codex/", ".agents/skills/csv/"))] if kept(h) == was_kept else []
     for p in mine:
         os.chmod(p, 0o444)
@@ -534,7 +550,7 @@ def leaned(case, whole, k, where, j=0, jhow="after"):
         for above, slot in zip(sorted({f.parent for f in folders}), slots):
             slot.parent.mkdir(parents=True, exist_ok=True)
             slot.symlink_to(os.path.relpath(above, slot.parent))
-            # A skill that a stopped `add` brought goes again: a link to the whole folder is no link to that skill, and still leads to the folder.
+            # A skill that a stopped `add`, or undo of a `remove`, brought goes again: a link to the whole folder is no link to that skill, and still leads to the folder.
             links += [slot / f.name for f in folders if f.parent == above and f.name != "csv"]
         folders = []
     for folder in folders:

@@ -431,11 +431,11 @@ fn by_name(c: Change) -> bool {
     c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => match s.place { .Json { .. } | .Rule { .. } | .TomlItem { .. } | .NameRow { .. } => true, .JsonItem { item, .. } => item.starts_with("!"), _ => false } } }
 }
 
-/// Whether row `t` is of a skill that `c` brought, at a place where no skill was, or of one it moves: an agent that has neither is what the change, or taking it back, is for.
-fn brought(c: Change, t: Stand) -> bool { c.edits.any { e => (e is .Swap { .. } || (e is .Put { was, .. } && !(was is .Folder { .. }))) && within(t.at, spot_of(e).real) } }
+/// Whether row `t` is of a skill at a place where `c` put something and no skill was.
+fn brought(c: Change, t: Stand) -> bool { c.edits.any { e => e is .Put { at, was, .. } && !(was is .Folder { .. }) && within(t.at, at.real) } }
 
 /// What of look `s` is not the change's own to change, and, after a `+`, that an agent has each skill at all, each as a short hash, for a turn's record to keep and for two looks of one run to be compared by. Of what is seen from this folder alone, after a `*`, only that an agent has each skill.
-/// A skill that the change itself brings or moves is not in it: see `brought`.
+/// A skill that the change itself brought is not in it: that an agent has it no more is what taking the change back is for.
 fn rest(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } {
     let names = names_below(reals, s)
     let lines = s.rows.filter { t => !mine(c, names, t) && !t.who.starts_with("*") }.map { t => "${t.who}\t${t.at}\t${t.state}" }
@@ -1022,7 +1022,7 @@ pub fn came(root: str, id: str, t: Turn) -> Came needs { disk.Read } {
 
 /// Ends turn `t` of change `c`, whose folder still has the turn's name. One whose record has its ending is over, whatever anyone wrote since: its folder gets its name. A turn without an ending is taken back, by its recorded exchanges alone: one never made is never made
 /// here. Which were found made, and the look before the first goes back, are kept in the record until a look after has judged them, so a stop in between loses nothing. Each thing the taking
-/// back brings must be in the record's look, none it takes away may be, and no agent may lose a skill by it. Else those exchanges are made forth again, and the turn stays open as found.
+/// back brings must be in the record's look, none it takes away may be, and no agent may lose a skill by it, but for one that a removal moved and that the agent did not have when the turn began. Else those exchanges are made forth again, and the turn stays open as found.
 fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option<Left> needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let dir = at(root, id, t.during())
     let .Some(p) = past(dir, c)? else { return .None }
@@ -1044,7 +1044,7 @@ fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option
     if left.none() { drive(dir, c, s.flips, false, true, mut left) }
     let now = if noted { look(who, c) } else { was }
     let a = rest(c, reals, now)
-    let bad = (noted && !leans(c, spots(reals, true), now).is_empty()) || (a.any { x => !b.contains(x) && !x.starts_with("*") && !s.seen.contains(x) }) || (b.any { x => !a.contains(x) && (x.starts_with("+") || x.starts_with("*") || s.seen.contains(x)) })
+    let bad = (noted && !leans(c, spots(reals, true), now).is_empty()) || (a.any { x => !b.contains(x) && !x.starts_with("*") && !s.seen.contains(x) }) || (b.any { x => !a.contains(x) && ((!only_moves(c) && (x.starts_with("+") || x.starts_with("*"))) || s.seen.contains(x)) })
     // The exchanges go forth again only where that takes nothing from under a path that leans on it now, and come back if a look then finds one that does: else the turn stays taken back, and open.
     let turn = bad && leans(c, spots(reals, false), now).is_empty()
     if turn { drive(dir, c, back, true, true, mut left) }

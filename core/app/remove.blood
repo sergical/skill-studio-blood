@@ -97,6 +97,9 @@ fn afterwards(r: Run, was: Look, now: Look, names: Vec<str>, lost: bool) -> str 
     out
 }
 
+/// The names of the skills that change `c` takes away, when that is all it does.
+fn moved_names(c: change.Change) -> Vec<str> { if c.edits.all({ e => e is .Swap { .. } }) { c.about.clone() } else { [] } }
+
 /// What a person chose for the skills behind `found`, which stays for when one comes back: the files it stands in.
 fn choices_left(r: Run, a: Look, names: Vec<str>, found: Vec<facts.Entry>) -> str needs { disk.Read } fails { std.sys.IoError } {
     let folders = found.map { e => folder_of(a, e) }
