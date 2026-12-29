@@ -113,7 +113,7 @@ run | grep -q 'pdf, different content' || fail "the two pdf folders should be li
 
 # Uses: one session counts once per skill, with typed, called and read apart.
 run | grep -q '^Uses are not counted yet' || fail "before the first count, look should say uses are not counted"
-uses="$(run uses)"
+uses="$(run uses --days all)"
 echo "$uses" | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Cursor)$' || fail "pdf: typed in 1 session, called in 1, read in 3 (Claude Code's Read tool, Codex's cat with its helper, Cursor), 5 sessions"
 echo "$uses" | grep -q '^ *3 *0 *1 *2  notes (Claude Code, Codex, pi)$' || fail "notes: called by a helper agent, read by Codex's sed -n and by pi; ls, git diff, a source repo's copy and a continued session's copy are no uses"
 echo "$uses" | grep -q '^ *1 *0 *0 *1  deploy (Cursor)$' || fail "Cursor opening the file of its project's skill should count as a use"
@@ -126,7 +126,7 @@ run | grep -q '^Uses, counted .* 3 skills were used, the first on .* pdf 5, note
 run show pdf | grep -q '^Used in 5 sessions on this Mac (typed in 1, called in 1, read as a file in 3) by Claude Code, Codex, Cursor' || fail "show should give a skill's uses by kind"
 # The index is a record: a log that is gone keeps its uses, and a second run reads nothing again.
 rm "$cursorlogs/u1.jsonl"
-run uses | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Cursor)$' || fail "uses from a log that is gone should stay counted"
+run uses --days all | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Cursor)$' || fail "uses from a log that is gone should stay counted"
 ls "$home/.agents/skill-studio-blood/uses/"*.json >/dev/null || fail "uses should keep its index under ~/.agents/skill-studio-blood/uses"
 echo "ok: uses by four agents, read as a file, and the kept index all behave"
 
@@ -177,19 +177,19 @@ create table session_message (id text, session_id text, type text, data text, ti
 create table instruction_state (session_id text, current_values text);
 create table instruction_blob (hash text, value text);
 insert into session_v2 values ('o1', '', '$work', '2.6.6', 4070908800000);
-insert into session_message values ('m1', 'o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', 4070908800000, 4070908800000);
+insert into session_message values ('m1', 'o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', $(date +%s)000, $(date +%s)000);
 insert into instruction_state values ('o1', '{\"core/skill-guidance\":\"h1\"}');
 insert into instruction_blob values ('h1', '[{\"id\":\"fresh\",\"name\":\"fresh\",\"description\":\"Made after pi last ran here.\"}]');"
-run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode calling a skill should be counted from its database"
+run uses --days all | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode calling a skill should be counted from its database"
 run_in "$work" look | grep -A1 '^  OpenCode:' | grep -q 'Its list of 2099-01-01 00:00, version 2.6.6: 1 skills in 38 characters' || fail "OpenCode's list should be read from its database"
 # OpenCode deletes old sessions from its database. Another version of this program reads every log and row
 # again: the uses of the sessions that are gone stay counted.
 sqlite3 "$db/opencode.db" "delete from session_message; delete from session_v2;"
 index="$(ls "$home/.agents/skill-studio-blood/uses/"*.json)"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["reader"]+=1; json.dump(d,open(p,"w"))' "$index"
-run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "uses of OpenCode sessions that left its database should stay counted after a change to the reader"
+run uses --days all | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "uses of OpenCode sessions that left its database should stay counted after a change to the reader"
 rm "$db/opencode.db"
-run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode's uses should stay counted after its database is gone"
+run uses --days all | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode's uses should stay counted after its database is gone"
 echo "ok: the agents' lists, plugin and built-in rows, a repo's skills also from a folder below, and nested skills all behave"
 
 run set pdf off | grep -q 'No folder or link moved' || fail "set pdf off should say that no folder or link moved"
@@ -407,13 +407,13 @@ r show z | grep -q '^Claude Code: off' || fail "Claude Code should have the nest
 mkdir -p "$h/.claude/projects/-w"
 printf '{"type":"assistant","sessionId":"n1","cwd":"%s","timestamp":"2026-12-01T12:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\n' "$h/work" "$h/.agents/skills/pdf/SKILL.md" > "$h/.claude/projects/-w/n1.jsonl"
 printf '{"type":"assistant","sessionId":"n1","cwd":"%s","timestamp":"2026-12-01T15:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\n' "$h/work" "$h/.agents/skills/pdf/SKILL.md" >> "$h/.claude/projects/-w/n1.jsonl"
-r uses | grep -q '^  short$' && fail "a skill read under its real folder's name is not unused under its link's name"
+r uses --days all | grep -q '^  short$' && fail "a skill read under its real folder's name is not unused under its link's name"
 r show short | grep -q '^Used in 1 sessions .* last on 2026-12-01 15:00' || fail "show should give the uses under the link's name, with the time of the last one"
 # A log that cannot be read for a while keeps what was counted in it.
 echo >> "$h/.claude/projects/-w/n1.jsonl"; chmod 000 "$h/.claude/projects/-w/n1.jsonl"
-r uses | grep -q '^ *1 *0 *0 *1  pdf ' || fail "a log that cannot be read should keep its counted uses"
+r uses --days all | grep -q '^ *1 *0 *0 *1  pdf ' || fail "a log that cannot be read should keep its counted uses"
 chmod 600 "$h/.claude/projects/-w/n1.jsonl"; rm "$h/.claude/projects/-w/n1.jsonl"
-r uses | grep -q '^ *1 *0 *0 *1  pdf ' || fail "uses counted before a log could not be read should stay after it is gone"
+r uses --days all | grep -q '^ *1 *0 *0 *1  pdf ' || fail "uses counted before a log could not be read should stay after it is gone"
 
 # A change for one agent stays with the skills that agent reads.
 new_home reach; skill .codex/skills/pdf convert; skill .claude/skills/pdf pdf; skill .pi/agent/skills/solo solo
@@ -479,8 +479,8 @@ printf '{"skillOverrides": null}\n' > "$h/.claude/settings.json"
 r set pdf off --agent claude >/dev/null && fail "set off should say no when the settings cannot be edited"
 [ "$(cat "$h/.claude/settings.json")" = '{"skillOverrides": null}' ] || fail "settings the program cannot edit must stay as they are"
 # With no history of any agent, nothing is known about uses, and no date is made up.
-r uses | grep -q '1970' && fail "without any history there is no first day"
-r uses | grep -q 'No agent left a history' || fail "without any history, uses should say that nothing is known"
+r uses --days all | grep -q '1970' && fail "without any history there is no first day"
+r uses --days all | grep -q 'Whether they were used is not known' || fail "without any history, uses should say that nothing is known"
 
 # Settings a person wrote in other spellings are read as the agent reads them, and set auto takes them out.
 new_home spell; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex" "$h/.config/opencode" "$h/.pi/agent" "$h/.grok"
@@ -664,17 +664,17 @@ r show pdf | grep -q '^Codex: off' || fail "an off wished for one agent stays un
 new_home alias; skill .agents/skills/manual pdf; mkdir -p "$h/.claude/skills" "$h/.claude/projects/-w"; ln -s ../../.agents/skills/manual "$h/.claude/skills/short"
 claude_read n1 "$h/.agents/skills/manual/SKILL.md" > "$h/.claude/projects/-w/n1.jsonl"
 claude_read n2 "$h/.claude/skills/short/SKILL.md" > "$h/.claude/projects/-w/n2.jsonl"
-r uses > "$h/out.txt"
+r uses --days all > "$h/out.txt"
 grep -q '^ *2 *0 *0 *2  pdf ' "$h/out.txt" || fail "reads through the folder and through a link should count as two sessions of one skill"
-grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "the date given is that of the first use, not of a log's last change"
+grep -q "Claude Code is known since $(date -v-29d +%F)" "$h/out.txt" || fail "an agent whose logs are all new is known for the last 30 days, because it deletes none that young"
 r show pdf | grep -q '^Used in 2 sessions' || fail "show should give the uses under the skill's own name"
 r show pdf | grep -q '^OpenCode: ' || fail "show should list an agent that calls the skill by its folder"
 index="$(ls "$h"/.agents/skill-studio-blood/uses/*.json)"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["reader"] += 1; json.dump(d, open(p,"w"))' "$index"
 chmod 000 "$h/.claude/projects/-w/n1.jsonl"
-r uses | grep -q '^ *2 *0 *0 *2  pdf ' || fail "another version should keep what was counted in a log it cannot read"
+r uses --days all | grep -q '^ *2 *0 *0 *2  pdf ' || fail "another version should keep what was counted in a log it cannot read"
 chmod 600 "$h/.claude/projects/-w/n1.jsonl"; rm "$h/.claude/projects/-w/n1.jsonl"
-r uses | grep -q '^ *2 *0 *0 *2  pdf ' || fail "that record should stay after the log is gone"
+r uses --days all | grep -q '^ *2 *0 *0 *2  pdf ' || fail "that record should stay after the log is gone"
 cp "$index" "$h/index.was"; chmod 000 "$index"
 r uses >/dev/null && fail "an index that cannot be read should stop the count"
 chmod 600 "$index"; cmp -s "$index" "$h/index.was" || fail "an index that cannot be read must not be replaced"
@@ -809,9 +809,9 @@ grep -q 'note already stands as asked' "$h/out.txt" && grep -q '^  Cursor: off' 
 new_home sharedname; skill .claude/skills/manual pdf; skill .codex/skills/guide manual; mkdir -p "$h/.claude/projects/-w"
 claude_read m1 "$h/.claude/skills/manual/SKILL.md" > "$h/.claude/projects/-w/m1.jsonl"
 : > "$h/.claude/projects/-w/empty.jsonl"; touch -t 202501010000 "$h/.claude/projects/-w/empty.jsonl"
-r uses > "$h/out.txt"
+r uses --days all > "$h/out.txt"
 grep -q '^ *1 *0 *0 *1  pdf ' "$h/out.txt" && ! grep -q '^ *[0-9][0-9 ]*  manual ' "$h/out.txt" || fail "Claude Code's read of its folder manual is a use of pdf, not of Codex's skill manual"
-grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "an empty log from an earlier day must not move the date"
+grep -q "Claude Code is known since $(date -v-29d +%F)" "$h/out.txt" || fail "an empty log from an earlier day must not move the date"
 echo "ok: what the third review found stays fixed: quoted tables and keys, text inside strings, rows with other contents, a repo's border for every file, redo and undo checked like the command, unfinished changes reported, an earlier build's history, wishes that cannot be met, previews, and names two agents share"
 
 # What the fourth review found. Python's tomllib and json and Ruby's YAML say what each written file holds.

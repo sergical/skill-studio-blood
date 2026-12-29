@@ -12,6 +12,10 @@ struct Extra { name: str, takes: str, about: str }
 
 fn extras() -> Vec<Extra> {
     [
+        Extra { name: "--days", takes: "N", about: "the last N days with today, 30 without this, or `all` for all known time" }
+        Extra { name: "--since", takes: "DAY", about: "from this day on, such as 2026-12-01" }
+        Extra { name: "--until", takes: "DAY", about: "up to this day, and with it" }
+        Extra { name: "--here", takes: "", about: "only sessions in this repo, with its worktrees, or below this folder" }
         Extra { name: "--agent", takes: "AGENT", about: "for one agent alone: ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
         Extra { name: "--json", takes: "", about: "answer as one JSON document, for programs" }
@@ -26,7 +30,10 @@ fn commands() -> Vec<Command> {
         read.clone()
         Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, its uses, and where it comes from. Or one source", ..read.clone() }
         Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
-        Command { name: "uses", about: "count how often each skill was typed, called or read, by every agent", ..read.clone() }
+        Command {
+            name: "uses", words: ["[NAME]"], options: ["--days", "--since", "--until", "--here", "--agent"], about: "how often each skill was typed, called or read in the last 30 days"
+            more: "With a NAME it also names the last sessions that used that skill. Days are those of this Mac's clock.\nSessions started in a temporary folder are test runs, and left out.", ..read.clone()
+        }
         Command {
             name: "set", words: ["NAME", "auto|ask|off"], options: ["--agent", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
             more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo: edits the repo's copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, also after a reinstall", ..write.clone()
@@ -52,12 +59,16 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, period: Period, here: bool, preview: bool, json: bool, writes: bool, wrong: str }
+
+/// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
+@derive(Copy)
+struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.Date> }
 
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", period: Period { days: 30, since: .None, until: .None }, here: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -75,14 +86,27 @@ fn read_words(given: Vec<str>) -> Asked {
         }
         added.push(word.clone())
         out.preview = out.preview || word == "--preview"
+        out.here = out.here || word == "--here"
         if known[at].takes.is_empty() { continue }
         if i == given.len() || given[i].starts_with("-") {
             out.wrong = "${word} needs ${known[at].takes}."
             continue
         }
-        out.agent = agent_key(given[i])
-        if out.agent.is_empty() { out.wrong = "There is no agent ${given[i]}. ${known[at].takes} is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }
+        let value = given[i].clone()
         i += 1
+        if word == "--agent" {
+            out.agent = agent_key(value)
+            if out.agent.is_empty() { out.wrong = "There is no agent ${value}. ${known[at].takes} is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }
+        } else if word == "--days" {
+            // More days than anyone has are all of them.
+            let days = if value == "all" { 0 } else { std.num.parse_u64(value) ?? 0 }
+            if days == 0 && value != "all" { out.wrong = "--days needs a number of days from 1 up, or all, not ${value}." }
+            out.period.days = if days > 100000 { 0 } else { days }
+        } else {
+            let day: Option<std.time.Date> = try { .Some(std.time.parse_date(value)?) } catch { std.Malformed { .. } => .None }
+            if day is .None { out.wrong = "${value} is not a day. ${word} takes one like 2026-12-01." }
+            if word == "--since" { out.period.since = day } else { out.period.until = day }
+        }
     }
     if !words.is_empty() { out.command = words[0].clone(); out.words = words.slice(1, words.len()) }
     if !asks.is_empty() {
@@ -101,6 +125,8 @@ fn read_words(given: Vec<str>) -> Asked {
         let want = c.words[k]
         if k >= out.words.len() { if !want.starts_with("[") && out.wrong.is_empty() { out.wrong = "${c.name} needs ${want}." } } else if want.contains("|") && !want.split("|").contains(out.words[k]) { out.wrong = "${out.words[k]} is not one of ${want}." }
     }
+    if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
+    if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
     out.writes = c.writes
     if out.words.len() > c.words.len() { out.wrong = "${c.name} does not take the word ${out.words[c.words.len()]}." }
     out

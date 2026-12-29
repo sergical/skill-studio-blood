@@ -17,12 +17,14 @@ struct Look {
     counted: Vec<uses.Index>
 }
 
-fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } {
+fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } { look_with_uses(home, folder).0 }
+
+/// A look, and every use its counts are made from.
+fn look_with_uses(home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
     let who = agents.all()
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
     let counted = uses.load(std.path.join(home, USES), mut found.unread)
-    let known = worked.rows.map { r => r.name.clone() }
     // Every name an agent uses for a skill leads to the name in its header. Two agents may use one name
     // for different skills, so a name counts for the agent that uses it.
     let alias: Map<str, str> = Map.new()
@@ -35,10 +37,10 @@ fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } {
             if !alias.contains_str(key) { alias.insert(key, facts.name_of(found.skills[skill])) }
         }
     }
-    let counts = uses.tally(counted, known, alias)
+    let all = uses.all_uses(counted, home, alias)
     // The index itself is long. What a program needs from it here is when it was made and what is unknown.
     for i in 0..counted.len() { counted[i].seen.clear() }
-    Look { agents: who, facts: found, view: worked, uses: counts, counted }
+    (Look { agents: who, facts: found, view: worked, uses: uses.tally(all), counted }, all)
 }
 
 fn day(time: str) -> str {
