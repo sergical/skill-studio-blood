@@ -415,6 +415,9 @@ first answer shows the counts of the last run, with their date.
 year the program can say "none in a year". A newer version that reads logs in a new way reads all of them again, and
 only **adds** what it finds. It never takes a saved use away, because the line it came from may be gone: the log was
 deleted, cut or written again. A version that must correct a count that was too high brings a step of its own for that.
+Reader 21 has one: when the model leaves out the name of a plugin, Claude Code's log has the call as `lint`, and only the line with the skill's text, which names the
+call (`sourceToolUseID`) and the skill's folder, tells that it was `tools:lint`. Up to reader 20 that was saved as a use of `lint`. When the log is read again and has a use of `tools:lint` at that same moment, the
+saved one goes. Without the log nobody can tell, so there it stays a use of `lint`.
 What the trials before the first release wrote counts as not there.
 
 The index is one small file per machine in one folder, and the program adds up every file it finds there. Put
