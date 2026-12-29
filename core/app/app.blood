@@ -18,13 +18,13 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
     try {
         if !r.preview && !change.found(r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
         // What an earlier change does to the skills when it is settled here is in no list of this run.
-        let settles = !r.preview && names_in(r.root)?.any({ n => change.is_open(n) })
+        let settles = !r.preview && !change.open_entries(r.root)?.is_empty()
         let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.root)? }
         // The change this run is about, if there is one, is known before anything is made, so what came of it can be asked however the command ends.
         let turn: change.Turn = if asked.command == "undo" { .Undo } else if asked.command == "redo" { .Redo } else { .Make }
         let new = change.id_at(std.sys.Clock.wall().ns)
         let word = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
-        let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(names_in(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
+        let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
             if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else { set(r, new, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
