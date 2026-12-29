@@ -321,7 +321,9 @@ def set_up(name, kind):
     expect("before", first)
     was = all_of()
     if turn:
-        for phase, command, state in (("after", ("set", "ztest", turn, *(() if turn == "ask" else ("--agent", name))), turn), ("back", ("undo",), first)):
+        steps = [("after", ("set", "ztest", turn, *(() if turn == "ask" else ("--agent", name))), turn), ("back", ("undo",), first)]
+        if tag in ("claude-moved", "codex-moved", "opencode-moved"): steps += [("asked", ("set", "ztest", "ask", "--agent", name), "ask"), ("back again", ("undo",), first)]
+        for phase, command, state in steps:
             code, said = program(h, *command)
             if code: wrong.append(f"{' '.join(command)}: {said}")
             expect(phase, state)
@@ -343,8 +345,10 @@ HOME_, OWN = "HOME/.agents/skills/ztest", "HOME/.pi/agent/skills/ztest"
 PATHS = {
     "whole": ("", [f"-{HOME_}"], "off"), "file": ("", [f"-{HOME_}/SKILL.md"], "off"), "home": ("", ["-~/.agents/skills/ztest"], "off"), "relative": ("", ["-./skills/ztest"], "off"), "on again": ("", ["!ztest", "+skills/ztest"], "auto"),
     "slash": ("", ["-skills/ztest/"], "auto"), "whole slash": ("", [f"-{HOME_}/"], "auto"), "up": ("", ["-../../.agents/skills/ztest"], "auto"), "two slashes": ("", ["-~/.agents//skills/ztest"], None), "url": ("", [f"-file://{HOME_}"], None),
-    "more": ("", ["HOME/.agents/skills", "-skills/ztest"], None), "more link": ("more link", ["HOME/more", "!ztest", "+HOME/more/ztest/SKILL.md"], None), "more copy": ("more copy", ["~/more"], None),
-    "more own": ("more copy", ["../../more/ztest", "!ztest"], None), "more other": ("more other", ["HOME/more", f"-{HOME_}"], "off"), "more other on": ("more other", ["HOME/more"], "auto"),
+    # A folder pi's own list names comes before its usual ones, and a path in the list then starts from the folder of the settings, for its usual folders too.
+    "more usual": ("", ["HOME/.agents/skills", "-skills/ztest"], "auto"), "more link": ("more link", ["HOME/more", "!ztest", "+HOME/more/ztest/SKILL.md"], "auto"), "more copy": ("more copy", ["~/more", "-~/more/ztest"], "auto"),
+    "more relative": ("more only", ["HOME//more/", "-../../more/ztest"], "off"), "more other": ("more other", ["HOME/more", f"-{HOME_}"], "off"), "more repo": ("repo", ["HOME/w/.agents/skills", "!ztest"], "off"),
+    "more picked": ("more only", ["HOME/more", "z*"], None), "more only": ("more only", ["~/more"], "auto"), "more gone": ("more other", ["~/more/SKILL.md"], "auto"), "more first": ("more link", ["~/more", "+skills/ztest"], "auto"), "more kept": ("more copy", ["~/more", "!ztest", "+~/more/ztest"], "auto"), "more one": ("more only", ["../../more/ztest/SKILL.md"], "auto"),
     "link whole": ("link", [f"-{HOME_}"], "auto"), "link home": ("link", ["-~/.agents/skills/ztest/SKILL.md"], "auto"), "link relative": ("link", ["-skills/ztest"], "off"), "link own": ("link", [f"-{OWN}"], "off"), "link name": ("other name", ["!ztest"], "auto"),
     "folder whole": ("folder", [f"-{HOME_}"], "auto"), "folder relative": ("folder", ["-skills/ztest"], "off"),
     "copy own": ("copy", [f"-{OWN}"], "auto"), "copy shared": ("copy", [f"-{HOME_}"], "auto"), "copy relative": ("copy", ["-skills/ztest"], "off"),
@@ -361,7 +365,8 @@ def by_path(name, kind):
     if way == "folder": own.rmdir(); own.symlink_to("../../.agents/skills")
     if way == "copy": skill(own / "ztest", "ztest")
     if way == "more link": (h / "more").mkdir(); (h / "more/ztest").symlink_to("../.agents/skills/ztest")
-    if way == "more copy": skill(h / "more/ztest", "ztest")
+    if way == "more only": shutil.rmtree(h / ".agents/skills/ztest"); (h / ".claude/skills/ztest").unlink()
+    if way in ("more copy", "more only"): skill(h / "more/ztest", "ztest")
     if way == "more other": skill(h / "more/zmore", "zmore")
     if way == "repo": (h / "w/.agents/skills").mkdir(parents=True); shutil.move(h / ".agents/skills/ztest", h / "w/.agents/skills/ztest")
     put(config(h, name), {"skills": [x.replace("HOME", str(h)) for x in listed], "defaultProjectTrust": "always"})
@@ -376,10 +381,29 @@ def by_path(name, kind):
         # Off is never claimed for pi: asked for pi alone it is refused, and asked for every agent pi's list stays and pi is named as left.
         list_, (code, said) = config(h, name).read_bytes(), program(h, "set", "ztest", "off", "--agent", name)
         if not code or not re.search("not known|does not know", said): wrong.append(f"set off for pi alone must be refused: {code} {said}")
-        code, said = program(h, "set", "ztest", "off")
-        if way.startswith("more") and (code != 4 or "Not done for pi" not in said or "pi: off" in said): wrong.append(f"set off must do the others and name pi: {code} {said}")
+        program(h, "set", "ztest", "off")
         if config(h, name).read_bytes() != list_: wrong.append("pi's list was changed")
     elif offers != ("auto" in ours) or (state not in ours) or (state == "off" and set(ours) != {"off"}): wrong.append(f"it is {ours} by our program, not {state}, and pi {'offers' if offers else 'does not offer'} it")
+    if state is not None:
+        # Every skill the model gets, and no other, is one our look says pi offers.
+        found = json.loads(program(h, "look", "--json", at=h / "w")[1])["data"]; ours = {row["name"] for row in found["view"]["rows"] if found["agents"][row["agent"]]["key"] == name and row["rule"] == "Offered"}
+        if ours != (theirs := set(re.findall(r"Zebra helper (\w+)", told))): wrong.append(f"our program says pi has {sorted(ours)}, and it has {sorted(theirs)}")
+    if kind in ("more only", "more one", "more first"):
+        # Off, on again and back, for a skill that is only where pi's list says.
+        was = config(h, name).read_bytes()
+        for turn, command in enumerate((("set", "ztest", "off", "--agent", name), ("set", "ztest", "auto", "--agent", name), ("undo",), ("undo",))):
+            code, said = program(h, *command); agent.ask(h, f"{tag}.{turn}", "hello")
+            offers = any("Zebra helper ztest" in f.read_text(errors="replace") for f in (SENT / f"{tag}.{turn}").glob("*.json"))
+            if code or offers != (turn in (1, 3)): wrong.append(f"after {' '.join(command)} pi {'offers' if offers else 'does not offer'} it: {code} {said}")
+        if config(h, name).read_bytes() != was: wrong.append("two undos must leave pi's list as it was")
+    if kind == "more kept":
+        # Off that could not come about, because the list keeps the second copy on, is refused before anything is written, also when it is made again.
+        put(config(h, name), {"skills": ["~/more"]})
+        if any(program(h, *command)[0] for command in (("set", "ztest", "off", "--agent", name), ("undo",))): wrong.append("off and undo must work while no entry keeps a copy on")
+        put(config(h, name), {"skills": ["~/more", "+~/more/ztest"]}); was = config(h, name).read_bytes()
+        for command in (("set", "ztest", "off", "--agent", name), ("redo",)):
+            code, said = program(h, *command)
+            if not code or '"+~/more/ztest"' not in said or config(h, name).read_bytes() != was: wrong.append(f"{command[0]} must be refused, with the entry that decides: {code} {said}")
     return tag, wrong, {}
 
 

@@ -133,6 +133,9 @@ def what_the_records_say():
     # When this fails: `XDG_STATE_HOME` in `run` of the package `app`.
     moved = home / "state/skills/.skill-lock.json"; moved.parent.mkdir(parents=True); (home / ".agents/.skill-lock.json").rename(moved)
     case("the record of npx skills is found where XDG_STATE_HOME puts it", len(by(ask(home, "sources", more={"XDG_STATE_HOME": str(home / "state")}), "npx-skills")) == 3)
+    # When this fails: `places_at` in the package `sources`.
+    home = new_home(); own = skill(home / ".pi/agent/skills/pdf"); write(home / ".agents/.skill-lock.json", npx_lock(home)); write(home / ".pi/agent/settings.json", '{"skills":["skills"]}')
+    case("a skill of npx skills keeps its record when pi's settings also name pi's usual folder", lies(by(ask(home, "sources"), "npx-skills")["acme/papers"]) == {"pdf": [own]})
 
 
 def whose_it_is():
@@ -218,6 +221,9 @@ def how_a_plugin_stands():
     # When this fails: `Settings.ignored`, or `overruled` in the package `app`.
     write(user, key("false")); no = run(home, "set", "tools@shop", "auto")
     case("a value that makes Claude Code ignore the whole map is named, and not mended by a set", no.returncode == 1 and "~/.claude/settings.json" in no.stderr and "ignores every plugin" in no.stderr and user.read_text() == key("false"), no); user.unlink()
+    # The repo's file is no moved folder of Claude Code. When this fails: `elsewhere` in the package `change`.
+    write(shared, key(True)); ends = [ask(home, *args, at=repo)["end"] for args in (["set", "tools@shop", "off"], ["undo"], ["redo"])]
+    case("a plugin that a repo's own settings turn on goes off there, back on, and off again by redo", ends == ["Done"] * 3 and json.loads(shared.read_text()) == json.loads(key(False)), [ends, shared.read_text()]); shared.unlink()
     # When this fails: `plugin_commands`. Each has the folder `commands` with a file, a file in a folder, a command that is a folder, and what is none.
     for file in ("abc.md", "sub/deep.md", "whole/SKILL.md", "whole/more.md", "two words.md", "notes.txt"): write(plugin / "commands" / file, "Say it.\n")
     write(plugin / "extra/one.md", "One.\n"); normal = ["abc", "sub:deep", "whole"]; layouts = [({}, {}, normal), ({"commands": "./extra"}, {}, ["one"]), ({"commands": {"named": {"source": "./extra/one.md"}}}, {}, ["named"]), ({}, {"commands": ["./extra/one.md"]}, ["abc", "one", "sub:deep", "whole"])]; seen = []

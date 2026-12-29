@@ -43,7 +43,7 @@ fn plugin_lines(all: Vec<sources.Source>, home: str) -> str {
     std.text.join(out, "")
 }
 
-/// Why the plugin's key that change `c` writes should not be written, by `a`, a look from the folder the change was made from. Empty when it may be. `set`, `redo` and every offer of `redo` ask this. The file that is written has to be the one that
+/// Why the plugin's key that change `c` writes should not be written, by `a`, a look from the folder the change was made from. Empty when it may be: see `in_vain`. The file that is written has to be the one that
 /// decides there: else the key does nothing in that folder, and something in every other one. And Claude Code installs a plugin that its settings turn on, so the key of one that was taken away would bring it back.
 fn overruled(a: Look, c: change.Change) -> str needs { disk.Read } {
     let from = sources.plugins(a.facts, a.agents)
@@ -219,7 +219,7 @@ fn switches(s: sources.Source, a: Look) -> Vec<(str, str)> needs { disk.Read } {
 struct After { now: Look, install: Option<sources.Source>, moved: Vec<str>, left: Vec<str>, plugins: Vec<answer.Turned> }
 
 fn after(r: Run, a: Look, from: sources.Origins, s: sources.Source, was: Vec<(str, str)>) -> After needs { disk.Read, disk.Database } {
-    let now = look(r.home, r.folder)
+    let now = look(r.who, r.home, r.folder)
     let plugins = sources.plugins(now.facts, now.agents).sources
     let install = plugins.find { n => same_install(n, s) }
     let (moved, left): (Vec<str>, Vec<str>) = ([], [])
@@ -258,7 +258,7 @@ fn warn(r: Run, what: str) needs { std.sys.Stdio } { if !r.json { std.sys.Stdio.
 
 /// `update NAME`: asks the plugin's marketplace again, and then has Claude Code bring that one install to the newest version. Without an answer of the marketplace nothing is called up to date.
 fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, change.Stop, std.sys.Stdio, tools.Tools } {
-    let a = look(r.home, r.folder)
+    let a = look(r.who, r.home, r.folder)
     let from = sources.plugins(a.facts, a.agents)
     let s = match install_of(r, a, from, "update", name, scope) { .Ok(s) => s, .Err(no) => return no }
     let (market, typed, folder) = (halves(s.name).1, typed_for(s, "update"), s.repo.clone() ?? r.home)
@@ -280,7 +280,7 @@ fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
 
 /// `remove NAME`: has Claude Code take that one install of the plugin away. Its data stays, as nothing here deletes what a person may still want.
 fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, std.sys.Stdio, tools.Tools } {
-    let a = look(r.home, r.folder)
+    let a = look(r.who, r.home, r.folder)
     let from = sources.plugins(a.facts, a.agents)
     let s = match install_of(r, a, from, "remove", name, scope) { .Ok(s) => s, .Err(no) => return no }
     let typed = typed_for(s, "uninstall --keep-data")

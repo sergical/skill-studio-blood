@@ -27,7 +27,7 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let choices = load_wishes(r.home)?
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
-    let a = look(r.home, r.folder)
+    let a = look(r.who, r.home, r.folder)
     // The wants file is about every agent.
     if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
     let unmet = wanted(a, choices, mut files, mut hopes)?
@@ -47,13 +47,13 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
         .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
         .Open { now } => now,
     }
-    let again = look(r.home, r.folder)
+    let again = look(r.who, r.home, r.folder)
     let more: Vec<File> = []
     let hoped = hopes.clone()
     let _ = wanted(again, choices, mut more, mut hoped)?
     let _ = carry(again, choices.wishes, mut more, mut hoped)?
     if pending(more) > 0 {
-        let back = change.revert(r.root, id, .Make)?
+        let back = change.revert(r.who, r.root, id, .Make)?
         let out = "${head(back)}, because apply would not come to rest: a second run would change these again.\n"
         for file in more {
             if file.open > 0 { out.push("  ${answer.short(r.home, file.live)}\n") }

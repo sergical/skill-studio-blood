@@ -41,7 +41,7 @@ fn spoken(names: Vec<str>) -> str {
 /// header for an agent without them.
 fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
-    let a = look(r.home, r.folder)
+    let a = look(r.who, r.home, r.folder)
     let who = a.agents
     let i = who.find_index { a => a.key == key }
     let (all, gone, nos): (Vec<Meant>, Vec<str>, Vec<No>) = ([], [], [])
@@ -122,7 +122,6 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
             data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." })
         }
     }
-    for m in all { for j in by { if unknown(now, j, m.folders) is .Some(why) { data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "Not done for ${who[j].name}: ${why}." }) } } }
     for l in data.left { said.push(" ${l.why}") }
     answer.Answer {
         end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${standing(now, folders)}"

@@ -17,11 +17,10 @@ struct Look {
     counted: Vec<uses.Index>
 }
 
-fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } { look_with_uses(home, folder).0 }
+fn look(who: Vec<agents.Agent>, home: str, folder: str) -> Look needs { disk.Read, disk.Database } { look_with_uses(who, home, folder).0 }
 
 /// A look, and every use its counts are made from.
-fn look_with_uses(home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
-    let who = scan.here(home)
+fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
     let counted = uses.load(std.path.join(home, USES), mut found.unread)
@@ -40,7 +39,7 @@ fn look_with_uses(home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.
     let all = uses.all_uses(counted, home, alias)
     // The index itself is long. What a program needs from it here is when it was made and what is unknown.
     for i in 0..counted.len() { counted[i].seen.clear() }
-    (Look { agents: who, facts: found, view: worked, uses: uses.tally(all), counted }, all)
+    (Look { agents: who.clone(), facts: found, view: worked, uses: uses.tally(all), counted }, all)
 }
 
 fn day(time: str) -> str {
@@ -217,7 +216,7 @@ fn state_of(a: Look, i: u64, folder: str) -> Option<agents.Want> {
     view.state(row_of(a, i, folder)?.rule?)
 }
 
-/// Why it is not known how agent `i` stands to a copy of the skill in one of `folders`, or `None` when it is known. Nothing is written for such an agent, and it is named.
+/// Why it is not known how agent `i` stands to a copy of the skill in one of `folders`, or `None` when it is known.
 fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
     for folder in folders { if row_of(a, i, folder) is .Some(row) && row.rule is .Some(.Unknown { why }) { return .Some("how ${a.agents[i].name} stands to ${name_at(a, folder)} is not known: ${why}") } }
     .None
@@ -285,7 +284,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
     let settings: Vec<(str, keys.Place, Option<str>)> = []
     for i in 0..a.agents.len() {
         let .Some(t) = goal.each[i] else { continue }
-        if !goal.switches || (aims.any({ x => x.loads[i] }) && !(aims.any { x => x.each[i] is .Some(_) })) || unknown(a, i, folders) is .Some(_) || !plan.concerns(a.facts, a.agents[i], i, folders) { continue }
+        if !goal.switches || (aims.any({ x => x.loads[i] }) && !(aims.any { x => x.each[i] is .Some(_) })) || !plan.concerns(a.facts, a.agents[i], i, folders) { continue }
         let path = a.agents[i].switch_file.clone()
         let at = current(mut files, path)?
         let text = files[at].old.clone() ?? ""
@@ -331,10 +330,15 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
             }
             if agent.id is .OpenCode && plan.opencode_says(after, t) is .Some(says) { want(mut files, file, skill, plan.opencode_key(), .Some(says))? }
             let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])
-            if goal.switches && !(t is .Off) {
-                for w in plan.known(a.facts, agent, i, [folder.clone()]).now { if w.value == "off" && w.means is .Path { real: .Some(real), spelled: named } { spelled.push(if agent.id is .Pi { real.clone() } else { facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone()) }) } }
+            let paths: Vec<facts.Switch> = if goal.switches && !(t is .Off) { plan.known(a.facts, agent, i, [folder.clone()]).now.filter { w => w.value == "off" && w.means is .Path { .. } } } else { [] }
+            if !(agent.id is .Pi) { for w in paths { if w.means is .Path { real: .Some(_), spelled: named } { spelled.push(facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone())) } } }
+            for at in 0..a.facts.entries.len() {
+                if !(a.facts.entries[at].skill is .Some(s) && a.facts.skills[s].folder == folder) { continue }
+                let walked = facts.walked(a.facts, i, at)
+                // pi names a skill by the first path it reaches it by.
+                if agent.id is .Pi && !facts.about(a.facts, paths, agent, i, at).is_empty() { spelled.push(walked[0].clone()) }
+                vias.append_move(walked)
             }
-            for at in 0..a.facts.entries.len() { if a.facts.entries[at].skill is .Some(s) && a.facts.skills[s].folder == folder { vias.append_move(facts.walked(a.facts, i, at)) } }
             hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: t, vias, spelled })
         }
     }
@@ -412,20 +416,36 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk. `json` says that a program reads the answer.
-struct Run { home: str, folder: str, root: str, preview: bool, json: bool }
+/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer.
+struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool }
 
-/// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope.
+/// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
+fn next_copy(a: Look, i: u64, folder: str) -> Option<str> {
+    let name = name_at(a, folder)
+    for r in a.view.rows {
+        if r.agent != i || !(r.from is .Global) || !(r.rule is .Some(rule) && view.state(rule) is .Some(.Auto | .Ask)) { continue }
+        if r.entry is .Some(e) && a.facts.entries[e].skill is .Some(k) && a.facts.skills[k].folder != folder && facts.name_of(a.facts.skills[k]) == name { return .Some(a.facts.skills[k].folder.clone()) }
+    }
+    .None
+}
+
+/// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope, and off holds only when no other copy takes its place.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
     let out: Vec<str> = []
     for h in hopes {
         let i = a.agents.find_index { x => x.key == h.agent } ?? 0
-        let rule: Option<view.Rule> = if row_of(a, i, h.folder) is .Some(row) { row.rule } else { .None }
-        if rule is .Some(r) && view.state(r) == .Some(h.want) { continue }
+        let folder = h.folder.clone()
+        let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
+        if rule is .Some(r) && view.state(r) == .Some(h.want) {
+            if !(h.want is .Off) { continue }
+            let .Some(next) = next_copy(a, i, folder) else { continue }
+            folder = next
+            rule = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
+        }
         // A setting that leaves the skill on is no part of its rule, so it is named here.
-        let known = plan.known(a.facts, a.agents[i], i, [h.folder.clone()])
+        let known = plan.known(a.facts, a.agents[i], i, [folder.clone()])
         let by = if rule is .Some(.Offered | .AgentOnly { .. }) && !known.now.is_empty() { " (${view.set_by(a.facts, known.now[known.now.len() - 1], known.names[0])})" } else { "" }
-        let line = "${h.named} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by} for ${h.agent}"
+        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }
     out
@@ -489,12 +509,6 @@ fn ways_out(all: Vec<change.Entry>) -> Vec<answer.Next> {
 }
 fn let_it_go(id: str, say: str) -> answer.Next { answer.Next { say: say.clone(), args: ["undo", id.clone(), "--let-go"] } }
 
-/// The databases, and with them the `variables` this run was started with.
-layer Here(move variables: Map<str, str>): disk.Database needs { disk.Database } {
-    fn query(db: str, sql: str) -> str fails { std.sys.IoError } { disk.Database.query(db, sql)? }
-    fn variable(name: str) -> Option<str> { if variables.lookup_str(name) is .Some(value) { .Some(value.clone()) } else { .None } }
-}
-
 /// The disk as it would be once the files at the paths of `texts` held those texts.
 layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
     fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { disk.Read.list(dir)? }
@@ -512,13 +526,32 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(path)? }
 }
 
+/// A look from `folder` at the disk as it would be with `edits` made, before one is: the new texts are read as every look reads them.
+fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.Edit>) -> Look needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let texts: Vec<(str, str)> = []
+    for e in edits {
+        let .Keys { at, sets, .. } = e else { continue }
+        let text = change.text_at(at.real)? ?? ""
+        for s in sets { text = keys.set(text, s.place, s.now) ?? text }
+        texts.push((at.asked.clone(), text))
+    }
+    provide { Over(texts) } { look(who, home, folder) }
+}
+
+/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change, `redo`, and every offer of `redo` ask this one question: whether
+/// each agent would stand to the skills as hoped, and whether the key of a plugin would count.
+fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read } {
+    let left = unheld(after, c.hopes)
+    if !left.is_empty() { return "another setting still decides: ${std.text.join(left, "; ")}" }
+    if turns_plugin(c) { overruled(a, c) } else { "" }
+}
+
 /// Makes the wanted keys as the change `id`, or with `preview` only says what it would be, and checks what came of it. `a` is the look before.
 /// `who` and `about` say what was chosen, see `change.Change`: with no skill named, it is for those written for. A file of a skill is
 /// written only at its own name in the skill's real folder: a link there may lead anywhere, to another skill inside the folder too.
 fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let edits: Vec<change.Edit> = []
-    let texts: Vec<(str, str)> = []
     let shown = ""
     for f in files {
         let fixed = folders_of(hopes).any { dir => f.asked == std.path.join(dir, "SKILL.md") || f.asked == std.path.join(dir, "agents/openai.yaml") }
@@ -526,9 +559,6 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
             .Nothing => {},
             .Edit { edit } => {
                 if !change.own(edit) { return .Refused { why: "Nothing was changed, because ${answer.short(r.home, f.live)} is outside this repo or outside the skill's own folder: a link in the skill leads there. Change that skill from the folder it belongs to." } }
-                let text = f.old.clone() ?? ""
-                if edit is .Keys { sets, .. } { for s in sets { text = keys.set(text, s.place, s.now) ?? text } }
-                texts.push((f.asked.clone(), text))
                 shown.push("  ${answer.short(r.home, f.live)}${if f.old is .None { " (new file)" } else { "" }}\n${told(edit)}")
                 edits.push(edit)
             }
@@ -542,23 +572,20 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
         let left = unheld(a, hopes)
         return if left.is_empty() { .Same } else { .Refused { why: "This program has nothing it can change, and still ${std.text.join(left, "; ")}." } }
     }
-    // The new texts are read as every look reads them, before one is written: another setting may still decide.
-    let after = provide { Over(texts) } { look(r.home, r.folder) }
-    let left = unheld(after, hopes)
-    if !left.is_empty() { return .Refused { why: "Nothing was changed, because another setting still decides: ${std.text.join(left, "; ")}." } }
+    let after = look_with(r.who, r.home, r.folder, edits)?
+    let c = change.new(asked, r.home, r.folder, edits, hopes)
+    let vain = in_vain(a, after, c)
+    if !vain.is_empty() { return .Refused { why: "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}." } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
-    let its = hopes.filter { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
-    let c = change.new(asked, r.home, r.folder, edits, its)
+    c.hopes.retain { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
-    let no = if turns_plugin(c) { overruled(a, c) } else { "" }
-    if !no.is_empty() { return .Refused { why: "Nothing was changed, because ${std.text.replace(no, "${r.home}/", "~/")}." } }
     if r.preview {
         let no = change.foreseen(r.root, c)?
         if !no.ok() { return .Refused { why: trouble(no) } }
         return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" }
     }
-    let done = change.begin(r.root, id, c)?
+    let done = change.begin(r.who, r.root, id, c)?
     if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }

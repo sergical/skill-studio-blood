@@ -132,17 +132,25 @@ pub fn roots_of(rows: Vec<agents.Agent>, who: Vec<agents.Agent>, home: str) -> R
     let real: Vec<str> = []
     for rel in reads {
         let path = std.path.join(home, rel)
-        out.global.push(path.clone())
         let place = disk.Read.resolve(path) ?? path.clone()
-        // A skill it reaches through a link can also be read where the link leads.
-        let inside: Vec<std.sys.DirEntry> = disk.items(path) catch { std.sys.IoError { .. } => { out.whole = false; [] } }
-        for e in inside {
-            if facts.skipped(e.name) { continue }
-            let to = disk.Read.resolve(std.path.join(path, e.name)) catch { std.sys.IoError { kind, .. } => { out.whole = out.whole && disk.gone(kind); "" } }
-            if to.is_empty() || to == std.path.join(place, e.name) { continue }
-            let skill = try { let _ = disk.Read.stat("${to}/SKILL.md")?; true } catch { std.sys.IoError { .. } => false }
-            if a.nested is .Everywhere || (a.nested is .Grouped && !skill) { out.groups.push(to.clone()) }
-            out.links.push(to)
+        // pi's settings can also name one skill's own folder.
+        if a.id is .Pi && (try { let _ = disk.Read.stat("${place}/SKILL.md")?; true } catch { std.sys.IoError { .. } => false }) { out.links.append_move([path, place]); continue }
+        out.global.push(path.clone())
+        // A skill it reaches through a link can also be read where the link leads, also a link in a folder that only groups skills.
+        let (dirs, k): (Vec<(str, u64)>, u64) = ([(place.clone(), 1)], 0)
+        while k < dirs.len() {
+            let (dir, deep) = dirs[k].clone()
+            k += 1
+            let inside: Vec<std.sys.DirEntry> = disk.items(dir) catch { std.sys.IoError { .. } => { out.whole = false; [] } }
+            for e in inside {
+                if facts.skipped(e.name) || !(e.kind is .Dir | .Symlink) { continue }
+                let to = disk.Read.resolve(std.path.join(dir, e.name)) catch { std.sys.IoError { kind, .. } => { out.whole = out.whole && disk.gone(kind); "" } }
+                if to.is_empty() { continue }
+                let skill = try { let _ = disk.Read.stat("${to}/SKILL.md")?; true } catch { std.sys.IoError { .. } => false }
+                if e.kind is .Dir { if !skill && !(a.nested is .No) && deep < facts.DEEPEST { dirs.push((to, deep + 1)) }; continue }
+                if a.nested is .Everywhere || (a.nested is .Grouped && !skill) { out.groups.push(to.clone()) }
+                out.links.push(to)
+            }
         }
         real.push(place)
     }
@@ -566,7 +574,7 @@ const SERVICE: str = "daemon/run"
 fn number_of(p: Place, who: Vec<agents.Agent>) -> u64 { who.find_index { a => a.name == p.agent } ?? 0 }
 
 /// The agents `who` as places that no count has read.
-fn places_of(who: Vec<agents.Agent>) -> Vec<Place> { who.map { a => Place { agent: a.name.clone(), logs: a.logs.clone(), reads: a.reads.clone(), counted: false } } }
+fn places_of(who: Vec<agents.Agent>) -> Vec<Place> { who.map { a => Place { agent: a.name.clone(), logs: a.logs.clone(), reads: a.folders(), counted: false } } }
 
 /// Every place to read, of `all`. What two of one agent share, by a link or because they are one, is read once. The first ones go first, so a log keeps its path however an agent is set up
 /// now. `counted` are those that an earlier count read.
@@ -1007,14 +1015,13 @@ const LOST: str = "its history cannot be read"
 /// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
 const KEPT: i64 = 30 * 86400 * 1000000000
 
-/// Brings `index` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
+/// Brings `index` up to date for the agents `who`, as they are set up now: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
 /// could not be read.
-pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
+pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
     let out = Index {
         reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(),
     }
-    let who = scan.here(home)
     // How each agent is set up now, and how it is without any variable: the app has none, and the terminal can have some.
     let usual = places_of(agents.here(home, Map.new()))
     for set_up in [places_of(who), usual.clone()] {
