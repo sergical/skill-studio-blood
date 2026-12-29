@@ -8,13 +8,16 @@ Usage: e2e.py PROGRAM PI GROK FOLDER [AGENT...]
 `claude`, `codex` and `opencode` are taken from PATH. No agent gets an account or reaches a model: recorder.py stands in for the
 model and saves each request, and what counts is what the agent wrote into it. Cursor needs an account, so it is not here.
 
-The skill is `ztest`, and `zkeep` is a second one that nobody touches. For each agent, five cases:
-  plain       off for every agent; then the skill is installed again and must stay off
-  copies      the same with a second copy in three agents' own folders, one of them in a folder with another name
-  linked      the same where the skill's folder is a link
-  others-off  off for each other agent alone: this agent keeps the skill
-  ask         only when asked: not in the list the model gets, still there by hand
-After each, `undo` must bring back the settings and the skills byte for byte, and the agent must offer the skill as before.
+The skill is `ztest`, and `zkeep` is a second one that nobody touches. For each agent, six cases:
+  plain    off for every agent; then the skill is installed again and must stay off
+  copies   off for every agent, with a second copy in three agents' own folders, one of them in a folder with another name
+  linked   off for every agent, where the skill's folder is a link
+  alone    off for this agent alone, and on again; then off for each other agent alone: this agent keeps the skill
+  ask      only when asked: not in the list the model gets, still there by hand
+  renamed  off for every agent while the skill is in a folder with another name; then it is installed under its own name and must be off.
+           Claude Code has no copy of its own there, only one in the repo it runs in
+After each the agent must offer the skill as before. `set auto` brings that about in "copies" and "renamed", and in "alone" for this agent, `undo`
+elsewhere. Either must bring back the settings and the skills byte for byte, but that `set auto` leaves Codex's key in the skill, saying true.
 OpenCode's off hides a skill from the model only: its own list still has it and a person can still load it.
 """
 import base64, concurrent.futures, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
@@ -27,6 +30,8 @@ recorder = subprocess.Popen([sys.executable, str(Path(__file__).parent / "record
 while not (SENT / "port").exists() or not (SENT / "port").read_text(): time.sleep(.05)
 PORT = (SENT / "port").read_text()
 KEEP = {k: os.environ[k] for k in ("PATH", "TERM", "LANG", "TMPDIR", "USER", "SHELL") if k in os.environ}
+# The program behind `node`: a version manager's starter would fetch a Node of its own into each throwaway home.
+NODE = subprocess.run(["node", "-p", "process.execPath"], capture_output=True, text=True, check=True).stdout.strip()
 CONFIG = {"claude": ".claude/settings.json", "codex": ".codex/config.toml", "pi": ".pi/agent/settings.json", "opencode": ".config/opencode/opencode.json", "grok": ".grok/config.toml"}
 SKILLS = (".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills")
 
@@ -108,10 +113,10 @@ class Pi:
 
     def ask(self, h, tag, prompt):
         put(h / ".pi/agent/models.json", {"providers": {"rec": {"baseUrl": url(tag), "api": "openai-completions", "apiKey": "x", "models": [{"id": "m"}]}}})
-        return run(h, ["node", PI, "-p", "--provider", "rec", "--model", "m", prompt], self.env)
+        return run(h, [NODE, PI, "-p", "--provider", "rec", "--model", "m", prompt], self.env)
 
     def menu(self, h, out):
-        answer = run(h, ["node", PI, "--mode", "rpc", "--provider", "rec", "--model", "m"], self.env, '{"id":"1","type":"get_commands"}\n', 30)
+        answer = run(h, [NODE, PI, "--mode", "rpc", "--provider", "rec", "--model", "m"], self.env, '{"id":"1","type":"get_commands"}\n', 30)
         return "skill:ztest" in answer if "get_commands" in answer else None
 
 
@@ -230,35 +235,64 @@ def case(name, kind):
         for key, value in want.items():
             if got[key] != value: wrong.append(f"{phase}: {key} is {got[key]}, not {value}")
 
+    if kind == "renamed":
+        shutil.move(folder, folder.with_name("zz-paper"))
+        (h / ".claude/skills/ztest").unlink()
+        if name == "claude": skill(h / "w/.claude/skills/ztest", "ztest")
+
+    def do(*command):
+        code, said = program(h, *command)
+        if code: wrong.append(f"{' '.join(command)}: {said}")
+
+    def same(after, was, had):
+        """Every file is as it was. Codex's key in the skill, once `set auto` turned it, is this program's to leave."""
+        now, have = settings(h), skills(h)
+        if after == "auto": have = {k: v for k, v in have.items() if k in had or v != b"policy:\n  allow_implicit_invocation: true\n"}
+        wrong.extend(f"after {after} {CONFIG[k]} is not as it was" for k in was if was[k] != now[k])
+        wrong.extend(f"after {after} {k} is not as it was" for k in sorted({*had, *have}) if had.get(k) != have.get(k))
+
     shown = {"other skill listed": True, "listed": True, "menu": True}
     # With two copies of one name Codex does not know which one a person means, also before.
     if tag != "codex-copies": shown["by hand"] = True
     off = {"other skill listed": True, "listed": False, "menu": name == "opencode", "by hand": name == "opencode"}
+    if kind == "renamed":
+        do("set", "ztest", "off")
+        shutil.move(folder.with_name("zz-paper"), folder)
+        expect("installed under its name", off)
+        do("set", "ztest", "auto")
+        expect("on again", shown)
+        # Off was also written under the old folder's name, which no skill has any more: only what is about the skill now must be gone.
+        return tag, wrong, seen
     expect("before", shown)
     was, had = settings(h), skills(h)
-    commands = [("set", "ztest", "off", "--agent", k) for k in AGENTS if k != name] if kind == "others-off" else [("set", "ztest", "ask" if kind == "ask" else "off")]
-    for command in commands:
-        code, said = program(h, *command)
-        if code: wrong.append(f"{' '.join(command)}: {said}")
-    expect("after", shown if kind == "others-off" else {**shown, "listed": False} if kind == "ask" else off)
-    if kind == "plain":
-        # An installer writes the folder as its author made it. That stays through the undo.
-        shutil.rmtree(folder)
-        skill(folder, "ztest", "2")
-        had = skills(h)
-        expect("installed again", off)
-    for _ in commands:
-        code, said = program(h, "undo")
-        if code: wrong.append(f"undo: {said}")
-    now, have = settings(h), skills(h)
-    wrong += [f"after undo {CONFIG[k]} is not as it was" for k in was if was[k] != now[k]]
-    wrong += [f"after undo {k} is not as it was" for k in sorted({*had, *have}) if had.get(k) != have.get(k)]
-    expect("undone", seen["before"])
+    if kind == "alone":
+        do("set", "ztest", "off", "--agent", name)
+        expect("off alone", off)
+        do("set", "ztest", "auto", "--agent", name)
+        expect("on alone", seen["before"])
+        same("auto", was, had)
+        was, had = settings(h), skills(h)
+        others = [k for k in AGENTS if k != name]
+        for k in others: do("set", "ztest", "off", "--agent", k)
+        expect("others off", seen["before"])
+        for _ in others: do("undo")
+    else:
+        do("set", "ztest", "ask" if kind == "ask" else "off")
+        expect("after", {**shown, "listed": False} if kind == "ask" else off)
+        if kind == "plain":
+            # An installer writes the folder as its author made it. That stays through the undo.
+            shutil.rmtree(folder)
+            skill(folder, "ztest", "2")
+            had = skills(h)
+            expect("installed again", off)
+        do(*(("set", "ztest", "auto") if kind == "copies" else ("undo",)))
+    same("auto" if kind == "copies" else "undo", was, had)
+    expect("back", seen["before"])
     return tag, wrong, seen
 
 
 try:
-    jobs = [(a, k) for a in AGENTS if not sys.argv[5:] or a in sys.argv[5:] for k in ("plain", "copies", "linked", "others-off", "ask")]
+    jobs = [(a, k) for a in AGENTS if not sys.argv[5:] or a in sys.argv[5:] for k in ("plain", "copies", "linked", "alone", "ask", "renamed")]
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         for tag, wrong, seen in pool.map(lambda job: case(*job), jobs):
