@@ -179,14 +179,15 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
     let place = answer.short(r.home, at)
     let links = reach.links.map { l => answer.short(r.home, change.path_of(l.0)) }
     let more = if links.is_empty() { "" } else { " With a link at ${std.text.join(links, " and ")}." }
-    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_at(r, a, [lies.clone()])}", changed(a, a, [lies.clone()])))? }
+    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_at(r, a, [lies.clone()])}", unchanged(a, [lies.clone()])))? }
+    let was = if r.preview { [] } else { rows(a) }
     let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
-    if r.preview { return with_reach(r, a, c, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", changed(a, a, [])))? }
+    if r.preview { return with_reach(r, a, c, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", unchanged(a, [])))? }
     change.keep(r.root, id, .Make)?
     let now = look(r.who, r.home, base)
     let git = if there || change.nothing(std.path.join(from, ".git")) { "" } else { " Its .git was not copied." }
-    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_at(r, now, [lies.clone()])}", changed(a, now, [lies.clone()])) }
+    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_at(r, now, [lies.clone()])}", changed(was, now, [])) }
     out.next.push(take_back(id))
     with_reach(r, now, c, out)?
 }

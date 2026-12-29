@@ -563,21 +563,15 @@ fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
     out
 }
 
-/// Those folders of the skills in `hopes` that hold one of `paths`.
-fn holding(hopes: Vec<change.Hope>, paths: Vec<str>) -> Vec<str> { folders_of(hopes).filter { dir => paths.any { p => p.starts_with("${dir}/") } } }
+/// Every skill of look `a` as a reader's list has it. What a row accepts depends on files too, so a command that writes asks this before it does.
+fn rows(a: Look) -> Vec<answer.Skill> needs { disk.Read } { with_can(a, answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })) }
 
-/// The part of its answer that every command that writes has: each skill that an agent stands to otherwise in look `now` than in look `was`, and those in the folders
-/// `also`, as they are now. `gone` are the IDs of those that are no more. One that lies in what cannot be read now is not called gone.
-fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read } {
-    let (before, after) = (answer.rules(was.facts, was.view), answer.rules(now.facts, now.view))
-    let folders = also.clone()
-    for k in 0..after.len() {
-        let folder = now.facts.skills[k].folder
-        let at = was.facts.skills.find_index { s => s.folder == folder }
-        if !(at is .Some(j) && before[j] == after[k]) { folders.push(folder.clone()) }
-    }
-    let gone = was.facts.skills.filter { s => !(now.facts.skills.any { n => n.folder == s.folder }) && !(hiding(now.facts.unread).any { u => within(s.folder, u.path) || within(u.path, s.folder) }) }.map { s => s.folder.clone() }
-    let skills = with_can(now, answer.skills(now.facts, now.view, now.agents, folders))
+/// The part of its answer that every command that writes has, for a reader whose list is `was`: each skill whose row in look `now` is another one, and those in the folders `also`. `gone` are the IDs of those that are no
+/// more. One that lies in what cannot be read now is not called gone.
+fn changed(was: Vec<answer.Skill>, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read } {
+    let skills = rows(now)
+    let gone = was.filter { s => !now.at.contains_str(s.path) && !(hiding(now.facts.unread).any { u => within(s.path, u.path) || within(u.path, s.path) }) }.map { s => s.id.clone() }
+    skills.retain { s => also.contains(s.path) || !was.contains(s) }
     if !gone.is_empty() {
         // A link to a skill of a plugin is gone, and the plugin still brings the skill: it is one of the plugin's now, under its whole name.
         let from = sources.plugins(now.facts, now.agents)
@@ -586,6 +580,9 @@ fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
     }
     answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: [], left: [] }
 }
+
+/// The same part when nothing was written, with the skills in `folders` as they are.
+fn unchanged(a: Look, folders: Vec<str>) -> answer.Changed needs { disk.Read } { answer.Changed { agents: answer.agents_of(a.agents), skills: with_can(a, answer.skills(a.facts, a.view, a.agents, folders)), gone: [], plugins: [], left: [] } }
 
 /// Names the change, so that it never takes back another one made since.
 fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }

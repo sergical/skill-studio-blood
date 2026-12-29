@@ -129,10 +129,10 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 }
 ```
 
-- **A reader brings its list up to date** by dropping what is in `gone` and putting in what is in `skills`. That holds for `remove`, `undo` and `redo`, and is what `list` says in the folder the command ran in. After `undo` or `redo` of a change made in a repo, `skills` may
-  hold a skill of that repo too, with its `repo`.
+- **A reader brings its list up to date** after every command that writes, by dropping what is in `gone` and putting in what is in `skills`. The two say what changed in the list of the folder the command ran in, also when `undo` or `redo` is of a change made in
+  another folder: `said` tells how that one stands. A skill is in `skills` also when only what can be chosen for it, or the reason, is another.
+- **`record`** is never in the answer of a command that writes. A reader keeps the one it has. For an ID in `skills` that it did not have, it asks `list` again.
 - **`gone`** has a skill also when only links went and its folder stays, as in a repo's own `skills/`: no agent finds it any more. The skill of a plugin, to which a person's own link went, is not gone: it is in `skills` as `tools:lint`, with the same ID.
-- **`skills`** has the copies that an agent takes now, or stands to otherwise.
 - **`left`** has each agent that still has the skill from a folder `remove` does not touch, and `end` is `Partial`. The preview, `redo` and the preview of `redo` say the same.
 - `show NAME` of a skill that is gone is `Failed`. When `remove` took it and nothing was done to it since, `said` tells when, and `next` holds the `undo`.
 

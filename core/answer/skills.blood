@@ -86,7 +86,7 @@ pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { 
 pub fn short(home: str, path: str) -> str { facts.short(home, path) }
 
 /// For each skill of `f`, the rule of each agent for it, or `None` for an agent that does not reach it.
-pub fn rules(f: facts.Facts, v: view.View) -> Vec<Vec<Option<view.Rule>>> {
+fn rules(f: facts.Facts, v: view.View) -> Vec<Vec<Option<view.Rule>>> {
     let out: Vec<Vec<Option<view.Rule>>> = []
     for _ in f.skills { out.push(f.reads.map { _ => Option<view.Rule>.None }) }
     for r in v.rows { if r.entry is .Some(e) && f.entries[e].skill is .Some(k) { out[k][r.agent] = r.rule.clone() } }

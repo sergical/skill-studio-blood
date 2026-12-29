@@ -710,21 +710,25 @@ def removing_what_leads_elsewhere():
 
 
 def removing_by_id():
-    # A reader that has the list, and puts `skills` and `gone` of each answer into it, has what a new list says: from the home folder and from a repo, where Claude Code has the repo's pdf only once the global one is gone.
-    # lint is a plugin's skill with a link of the person's own to it. When these fail: `changed` in the package `app`, or `seen_from` for undo and redo.
+    # A reader that has the list, and puts `skills` and `gone` of each answer into it as docs/json.md says, has what a new list says in its folder, also when another folder's command made the change.
+    # In the repo Claude Code has the repo's pdf only once the global one is gone, and Codex has the global tax with or without the repo's: only what can be chosen for it differs. lint is a plugin's skill with a link of the person's own to it. When these fail: `changed` in the package `app`, or the look from the reader's folder in `again`.
     def of(at, *args): return json.loads(program(at, home, *args).stdout)
-    def listed(at): return {s["id"]: {k: v for k, v in s.items() if k not in ("record", "size", "text")} for s in of(at, "list")["data"]["skills"]}
-    home = new_home(("pdf", "notes")); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/.claude/skills/pdf", "pdf"); skill_at(home, ".codex/skills/pdf", "pdf"); tool = home / ".claude/plugins/cache/shop/tools/1"
+    def listed(at): return {s["id"]: s for s in of(at, "list")["data"]["skills"]}
+    home = new_home(("pdf", "notes")); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/.claude/skills/pdf", "pdf"); skill_at(home, "shop/.opencode/skills/tax", "tax"); skill_at(home, ".codex/skills/tax", "tax"); skill_at(home, ".codex/skills/pdf", "pdf"); tool = home / ".claude/plugins/cache/shop/tools/1"
     for name in ("lint", "drill"): skill_at(home, tool / "skills" / name, name)
     (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
     (home / ".agents/skills/lint").symlink_to(tool / "skills/lint"); pdf, lint = str(home / ".agents/skills/pdf"), str(tool / "skills/lint"); stale, all_done = [], []
-    for at in (home, repo):
-        for args in (("remove", "pdf"), ("undo",), ("redo",), ("undo",), ("remove", pdf), ("undo",), ("remove", "lint"), ("undo",)):
-            mine = listed(at); done = of(at, *args); all_done.append((args, done))
-            for i in done["data"]["gone"]: mine.pop(i, None)
-            for s in done["data"]["skills"]: mine[s["id"]] = {k: v for k, v in s.items() if k in next(iter(mine.values()))}
-            if done["end"] != "Done" or mine != listed(at): stale.append((at.name, args, done["said"]))
-    case("a list kept with the answers of remove, undo and redo is the list of the disk", not stale, stale)
+    def step(at, args):
+        mine = listed(at); done = of(at, *args); all_done.append((args, done))
+        for i in done["data"]["gone"]: mine.pop(i, None)
+        for s in done["data"]["skills"]: mine[s["id"]] = {**s, **({"record": mine[s["id"]]["record"]} if s["id"] in mine else {})}
+        now = listed(at); new = [i for i, s in mine.items() if "record" not in s]
+        for i in new: mine[i]["record"] = now.get(i, {}).get("record")
+        if done["end"] != "Done" or mine != now: stale.append((at.name, args, done["said"], [(i, mine.get(i), now.get(i)) for i in mine.keys() | now.keys() if mine.get(i) != now.get(i)]))
+    for at, other in ((home, repo), (repo, home)):
+        for args in (("remove", "pdf"), ("undo",), ("redo",), ("undo",), ("remove", pdf), ("undo",), ("remove", "lint"), ("undo",)): step(at, args)
+        for where, args in ((at, ("remove", "pdf")), (other, ("undo",)), (other, ("redo",)), (at, ("undo",)), (repo, ("remove", "pdf", "--here")), (at, ("undo",)), (at, ("redo",)), (other, ("undo",)), (repo, ("remove", "tax", "--here")), (at, ("undo",)), (at, ("redo",)), (at, ("undo",))): step(where, args)
+    case("a list kept with the answers of remove, undo and redo is the list of the disk", not stale, [len(stale), *stale])
     gone = {args: (a["data"]["gone"], a["said"]) for args, a in all_done}
     case("remove names what is gone by its ID, and by an ID takes that one copy", sorted(gone["remove", "pdf"][0]) == sorted([pdf, str(home / ".codex/skills/pdf")]) and gone["remove", pdf][0] == [pdf], gone)
     case("after the link to a plugin's skill is gone, its plugin still has the skill, and the answer says so", gone["remove", "lint"][0] == [] and "Claude Code still has tools:lint" in gone["remove", "lint"][1], gone["remove", "lint"])

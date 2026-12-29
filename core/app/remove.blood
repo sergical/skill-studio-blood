@@ -250,10 +250,11 @@ fn remove(r: Run, id: str, word: str, here: bool, scope: str) -> answer.Answer<a
     }
     let x = match removal(r, now, word, here)? { .Ok(x) => x, .Err(no) => return no }
     let c = x.change.clone()
+    let was = if r.preview { [] } else { rows(now) }
     let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if !r.preview { change.keep(r.root, id, .Make)? }
-    let out = if r.preview { answer.done("${c.asked} would take away ${x.what}. Nothing was changed.", changed(now, now, [])) } else { answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took away ${x.what}.", changed(now, look(r.who, r.home, r.folder), [])) } }
+    let out = if r.preview { answer.done("${c.asked} would take away ${x.what}. Nothing was changed.", unchanged(now, [])) } else { answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took away ${x.what}.", changed(was, look(r.who, r.home, r.folder), [])) } }
     let out = x.told(out)
     if !here && !path && now.facts.entries.any({ e => is_called(now, e, c.about[0]) && of_repo(now, e) }) {
         out.said = "${out.said.trim_end()}\nThis repo has a ${c.about[0]} of its own, which is another one and stays."

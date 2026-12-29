@@ -41,10 +41,11 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     absent.push(whys_of(left))
     if !left.is_empty() && hopes.is_empty() && pending(files) == 0 { return answer.refused(.Failed, "Nothing was changed, because no choice in ~/${WANTS} can be followed here.${absent}") }
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
+    let was = if r.preview { [] } else { rows(a) }
     let now = match commit(r, id, a, "apply", "all", [], files, hopes)? {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would } => return answer.Answer { end, said: "${would}${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
-        .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
+        .Shown { would } => return answer.Answer { end, said: "${would}${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(a, []) }) },
+        .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(a, []) }) },
         .Open { now } => now,
     }
     let again = look(r.who, r.home, r.folder)
@@ -61,9 +62,8 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
         return answer.refused(.Failed, "${out}${left_over(back)}")
     }
     change.keep(r.root, id, .Make)?
-    let written = files.filter { f => f.open > 0 }.map { f => f.asked.clone() }
     let told = if carried == 0 { "" } else { " Told Codex about ${carried} skills whose author made them only when asked." }
-    let data = answer.Changed { left, ..changed(a, now, holding(hopes, written)) }
+    let data = answer.Changed { left, ..changed(was, now, []) }
     let said = "Applied ~/${WANTS}.${told}${absent}\n${standing(now, data.skills.map { s => s.path.clone() })}"
     answer.Answer { end, said, next: [take_back(id)], undo: .Some(id.clone()), data: .Some(data) }
 }
