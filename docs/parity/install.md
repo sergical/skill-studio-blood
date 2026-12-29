@@ -78,6 +78,18 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Bring back the skills a repo's lock file names | merge | missing | S | `apply --here`. It runs the installer that owns the lock and refuses to touch an edited copy |
 | Skills that come inside npm packages | merge | missing | S | The same `apply --here` runs `npx skills` for it. Copy none of Rust's dependency reading |
 
+### Accepted for now
+
+What `sources` leaves as it is, because it is rare:
+
+- Bundles from `npx skills sync` and `well-known` collections, skills that a website serves, are treated like any other source. What it says of their address or of what came with a skill may be incomplete.
+- A plugin whose folder in a marketplace on this Mac is itself a link: an agent's link to a skill in it stands under the plugin and is also called made by hand.
+- A wildcard in `agents.toml` whose skills are all excluded: the source is shown with the pin of the skills that are there, not with the wildcard's own.
+- A backslash in a `path` of `agents.toml`: dotagents takes it for a slash, `takes` shows it as it is written.
+- `known_marketplaces.json` of Claude Code that is closed while its other records are open: an agent's link to a skill in a marketplace on this Mac is called made by hand. The file is named.
+- An entry of a marketplace's top folder that names several folders with skills in them: `takes` shows the first one.
+- Two repos on one server that differ only in the user of the ssh address: they are one source.
+
 ### Plugins and served skills
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |

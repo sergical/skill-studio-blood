@@ -91,9 +91,82 @@ What each command adds:
 |---|---|
 | `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
 | `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them |
-| `show` | One skill, with `text`: SKILL.md without its header |
+| `show` | One skill, with `text`: SKILL.md without its header, and where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources) |
+| `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
+| `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
 | `away`, `redo` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
-| `uses` | As below. Its `unread` has the same shape and holds the history that could not be read, so a count may be too low |
-| `uses`, `history`, `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
+| `uses` | See [Uses](#uses) |
+| `history`, `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
+
+## Sources
+
+Who put a skill here, and which others came with it, as the installers wrote it down. A reader joins it with `list` by `path` and `folders`.
+
+```json
+{
+  "sources": [{
+    "installer": "dotagents", "name": "owner/repo", "address": "https://github.com/owner/repo", "repo": null, "scope": null,
+    "records": ["/Users/me/.agents/agents.toml", "/Users/me/.agents/agents.lock"], "takes": { "inside": null, "but": ["old-pdf"] }, "folder": null,
+    "at": { "pin": "main", "commit": "3f2c9e1…", "version": null },
+    "skills": [{ "name": "pdf", "inside": "skills/pdf", "at": { "pin": "main", "commit": "3f2c9e1…", "version": null }, "installed": true, "folders": ["/Users/me/.agents/skills/pdf"] }]
+  }],
+  "by_hand": [{ "name": "notes", "folder": "/Users/me/.agents/skills/notes" }],
+  "not_known": [],
+  "unread": []
+}
+```
+
+- **One entry of `sources`** is one source in the records of one installer, for the Mac or for one repo. A repo that is spelled in two ways is one source. A
+  skill that two records name stands in both.
+- **`installer`** is `dotagents`, `npx-skills` or `claude-plugin`. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
+- **`name`** is the source as the record spells it, without an `@` in front of a short name, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
+  when the record gives none, or when the list of a plugin's marketplace cannot be read. Nothing in the answer holds a user (but the `git` of ssh), a password, a query or a fragment of an address.
+- **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for; one
+  that was installed for another repo is not in the answer. **`scope`** is then `project`, for all who work in the repo, or `local`, for one person; a plugin installed in both
+  is two entries, each with its own version and folder. For the whole Mac it is `user`, and for the other installers null.
+- **`skills`** is null when it is not known which skills a plugin has, because Claude Code itself does not load it as it stands. `unread` then has the reason, by the path of its `plugin.json`.
+- **`takes`** says which skills come along with the next install when they are new in the source: all below the folder `inside`, or in the whole source when that is null,
+  except those named in `but`. It is null when the record asks for its skills by name, and when `skills` is null.
+- **`at`**: `pin` is what the record asks for, a commit, branch or tag, and null when it asks for the newest. `commit` is what is installed, and `version` a number
+  that a plugin or an npm package has. For a source each is null when its skills differ. A plugin that is read live has the version its files have now, and no `commit`.
+- **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
+- **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
+  installs for agents Skill Studio does not know. **`installed`** is false for a skill that
+  `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
+- **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged, closed or newer than Skill Studio knows.
+- **`unread`** has the shape it has above, and also holds each such record. For a record, `agents` is empty: every agent sees the skills as before.
+
+## Uses
+
+`uses [NAME]` for a period, an agent (`--agent`) and a repo (`--here`). With a name, only that skill is in `skills` and `uses`.
+
+```json
+{
+  "from": "2026-11-30", "to": "2026-12-29", "here": null, "counted": "2026-12-29T14:03:22+01:00",
+  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }],
+  "skills": [
+    { "name": "pdf", "used": { "sessions": 2, "typed": 0, "called": 1, "read": 2, "agents": ["codex"], "since": "2026-11-30", "last": "2026-12-28T09:15:00+01:00" } },
+    { "name": "notes", "used": { "sessions": 0, "typed": 0, "called": 0, "read": 0, "agents": [], "since": "2026-11-30", "last": null } },
+    { "name": "deploy", "used": null }
+  ],
+  "uses": [{ "skill": "pdf", "agent": "codex", "session": "0198…", "folder": "/Users/me/shop/web", "repo": "/Users/me/shop", "at": "2026-12-28T09:15:00+01:00", "kinds": ["called", "read"] }],
+  "unread": []
+}
+```
+
+- **Days and times are local**, each time with its own distance to UTC, also over a change of the clock. The first ten characters of a time are its day. `from` and `to` are both
+  counted. `from` is null for all known time.
+- **`used` is null when it is not known**, never 0: no agent that can load the skill left a history for that time, or some of one could not be read. With 0 sessions
+  no use was found. A number above 0 may be too low while an agent has a `why` or `unread` is not empty.
+- **`since`** of a skill is the first day from which its number is whole for every agent that can load it or used it and left a history, or null when that is not known. Agents keep logs for different times,
+  so it can be later than `from`. `since` of an agent is the first whole day from which all its uses are known, by its logs and our own record, and null when that is none.
+  It is never later than 29 days ago for an agent with a log. A use from before it is still shown.
+  `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
+  A log that the agent deleted or moved to its archive after it was counted changes none of this.
+- **`skills`** are those used in that time, and those an agent sees from this folder. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
+- **`uses`** has one row for each skill, session and local day, newest first, so a day's number is its count of rows, and a session that used a skill on two days has two rows. `sessions` counts it once. `at`
+  is the last use on that day. A session of a helper counts as the one that started it.
+- **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.
+- Sessions started in a temporary folder outside the home are left out: they are test runs.

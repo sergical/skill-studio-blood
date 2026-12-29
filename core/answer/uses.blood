@@ -1,0 +1,27 @@
+/// What `uses` answers, as docs/json.md has it: the uses of a period, and for each skill and each agent what is known.
+namespace answer
+
+/// The ways a session used a skill: the person typed its name, the agent called it, or it was read as a file.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum How { Typed, Called, Read }
+
+/// An agent, the first day from which its uses are known, and why some or all of them are not.
+@derive(Eq, Show, std.Json)
+pub struct Heard { id: str, name: str, since: Option<str>, why: Option<str> }
+
+/// How often a skill was used. `since` is the day from which that is the whole number, or `None` when that is not known.
+@derive(Eq, Show, std.Json)
+pub struct Count { sessions: u64, typed: u64, called: u64, read: u64, agents: Vec<str>, since: Option<str>, last: Option<str> }
+
+/// One skill. `used` is `None` when no use was found and none could have been.
+@derive(Eq, Show, std.Json)
+pub struct Used { name: str, used: Option<Count> }
+
+/// One skill in one session on one day. `at` is the last time on that day.
+@derive(Eq, Show, std.Json)
+pub struct Use { skill: str, agent: str, session: str, folder: Option<str>, repo: Option<str>, at: str, kinds: Vec<How> }
+
+/// `from` is `None` for all known time, and `here` for every folder.
+@derive(Eq, Show, std.Json)
+pub struct Uses { from: Option<str>, to: str, here: Option<str>, counted: str, agents: Vec<Heard>, skills: Vec<Used>, uses: Vec<Use>, unread: Vec<Unread> }

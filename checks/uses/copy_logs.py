@@ -89,7 +89,11 @@ for project in projects:
 for project in above:
     if not os.path.isdir(project): continue
     os.makedirs(there(project), exist_ok=True)
-    if os.path.lexists(os.path.join(project, ".git")): os.makedirs(os.path.join(there(project), ".git"), exist_ok=True)
+    git = os.path.join(project, ".git")
+    # In a worktree `.git` is a file that names the main repo.
+    if os.path.isfile(git):
+        with open(git, "rb") as source, open(there(git), "wb") as out: out.write(moved(source.read()))
+    elif os.path.isdir(git): os.makedirs(there(git), exist_ok=True)
     for folder in FOLDERS:
         # A folder above may itself be a link.
         mirror(os.path.join(project, os.path.dirname(folder))) if os.path.islink(os.path.join(project, os.path.dirname(folder))) else mirror(os.path.join(project, folder))

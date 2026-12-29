@@ -25,11 +25,11 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 |---|---|---|---|
 | See how often each skill was used, by whom, and how it started (`usage`, `library`; MCP `usage`, `skill_usage`, `library`) | Keep, as `uses` | Done, except the cases in [Wrong today](#wrong-today) | S |
 | Same for Grok Build | Keep | Missing. It says "not read yet". No Grok log is on this Mac, so it needs made-up logs in the Rust tests' shape | M |
-| Choose a period (`--days`, `--since`, `--until`) and "top N" | Keep. Show the last 30 days first, all known time on request | Missing. It adds up all time, and agents keep logs for different times, so agents cannot be compared | S |
-| See uses of one agent or one project | Keep, as `uses --agent X` and `uses --here` | Missing. The agent is stored. The project is not | S |
-| Read the counts as JSON | Keep, as `uses --json` | Missing | S |
+| Choose a period (`--days`, `--since`, `--until`) and "top N" | Keep. Show the last 30 days first, all known time on request | Done, without "top N": the list has the most used first | - |
+| See uses of one agent or one project | Keep, as `uses --agent X` and `uses --here` | Done. All worktrees of a repo are one project | - |
+| Read the counts as JSON | Keep, as `uses --json` | Done, see [json.md](../json.md#uses) | - |
 | Counts are fresh without asking (the app watches the logs; every command reads what is new) | Merge into `uses` and `show`: read what changed first | Partly. `look` and `show` print the last count and its date | S |
-| See which skills nobody used | Keep, inside `uses` | Partly. It lists them, but also when the agents that can load the skill left no history. That should be "not known" | S |
+| See which skills nobody used | Keep, inside `uses` | Done, with "not known" where no reader left history | - |
 | Know which history could not be read, and that the count may be low | Keep | Done. It wrongly warns while a session is being written | S |
 | Stop the program from reading one agent's history (Settings switch) | Keep, as one line in the settings file. It is about privacy | Missing | S |
 | Counts of several Macs together | Keep. New in Blood | Done | - |
@@ -48,9 +48,9 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 
 | What | Decision | Blood today | Size |
 |---|---|---|---|
-| Browse recent sessions per agent: project, time, skills used, first message (`sessions`; app: Agents, What it used) | Merge: `show pdf` names the last sessions that used it, and the app gets a list per agent. No separate command | Missing. The session's id and time are stored | M |
+| Browse recent sessions per agent: project, time, skills used, first message (`sessions`; app: Agents, What it used) | Merge: `uses pdf` names the last sessions that used it, and the app gets a list per agent. No separate command | Done in the terminal, without the first message of a session. The app can take its list from `uses --json` | M |
 | Read the exact skill list one old session got | Merge into `look`, which shows the newest list for this folder. Drop reading older ones | Done for Claude Code, Codex, pi and OpenCode. Cursor and Grok Build write no list | - |
-| Calendar of 30 days, a day by hour, by skill, by agent, by project (app: Activity) | Keep, in the app. The data comes from `uses --json` | Missing. A use keeps only the last time in its session, which is enough for one mark per session | M |
+| Calendar of 30 days, a day by hour, by skill, by agent, by project (app: Activity) | Keep, in the app. The data comes from `uses --json` | The data is there: one row for each skill, session and day. The calendar is missing | M |
 | Uses on the skill page and in the skill table, with a sort (app) | Keep. Same JSON | Partly: `show` prints them | S |
 
 ### Costs
@@ -110,11 +110,18 @@ counted afresh from the logs. When OpenCode's database is there but cannot be re
 
 ### Still not counted right
 
-Two rare cases that are left as they are, known since 29 December 2026:
+Rare cases that are left as they are, known since 29 December 2026:
 
 - **A command of Claude Code whose result line is later cut from its log.** `/name` is taken back when a later line says that it ran as a command of Claude Code. If the log is
   counted for the first time after that line was cut, `/name` counts as a typed skill of the same name.
 - **Cursor reads a skill by a relative path in a project that is gone, and no record of Cursor names its folder.** The read is not counted, because the path has nothing to start from.
+- **A read in a very long command that also holds a script, or in a script of Codex that builds its commands from parts.** 2 of 5,619 reads and calls in 32 days of logs. Both sessions read the
+  same skill again on the same day, so no number was wrong.
+- **A fork of a Codex session whose log was gone before it was ever counted.** Only the copies in the fork are left, and two forks can hold different parts. One use can be missing or have the time of the fork.
+- **A typed skill whose folder and header have different names.** Its uses go by the header's name where the skill can be loaded from the folder you ask in, and by the typed name elsewhere.
+- **History that another Mac could not read.** That Mac's own answer says so, but an answer here that adds up both does not.
+- **One line that cannot be decoded.** It makes the agent's skills "not known" also for days before that line, because the line may belong to any day of its log. Once the agent has deleted that log, its days count as known.
+- **A log deleted within 30 days of its last change**, by hand or by an agent set to clean up sooner. If it was not counted before, the record still calls those days known.
 
 Not tried, but seen in the code: Codex logs packed as `.jsonl.zst` (Blood has Zstandard in `std.compress`), agents' folders
 moved by a variable such as `CODEX_HOME`, a second OpenCode database (`opencode-next.db`), and tools that newer
@@ -171,7 +178,7 @@ Paths are in the Rust repo. `core` is `crates/skill-studio-core/src`, `host` is 
 
 **Sessions and lists**
 
-28. Leave out sessions that ran in a temporary folder: they are test runs, not the person's work. Blood counts them: about 140 of the logs in its index here. `core/skill_sessions.rs:891`
+28. Leave out sessions that ran in a temporary folder: they are test runs, not the person's work. Blood does the same, for counts too. `core/skill_sessions.rs:891`
 29. Two plugins can have a skill of one name. Match a bare name to a `plugin:name` only when one fits. `core/skill_sessions.rs:1206`
 30. The skill list of Codex counts only from the *developer* message: people paste that text too. `core/skill_sessions.rs`, test `:1655`
 

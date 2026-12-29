@@ -1,0 +1,98 @@
+/// The records of dotagents: `agents.toml`, the list a person keeps, and `agents.lock`, what the last install made of it.
+namespace sources
+
+/// The value of `key` in row number `i` under `[[skills]]` of `agents.toml`, or "" when it has none.
+fn field(list: str, i: u64, key: str) -> str {
+    match keys.get(list, .Toml { at: ["skills", "#${i}"], key: key.clone() }) { .Some(v) => keys.bare(v), .None => "" }
+}
+
+/// One row of `agents.toml`. `name` is `*` for every skill of the source below `path` but those in `exclude`.
+struct Wish { name: str, source: str, pin: str, path: str, exclude: Vec<str> }
+
+/// dotagents also takes a short name as `@owner/repo`.
+fn no_at(source: str) -> str { std.text.strip_prefix(source, "@") ?? source.clone() }
+
+/// Whether `w` takes the skill `name`, which lies at `inside` in `source`.
+fn Wish.takes(w: Wish, name: str, source: str, inside: str) -> bool {
+    if key_of(w.source) != key_of(source) { return false }
+    let path = std.path.normalize(w.path)
+    w.name == name || (w.name == "*" && !w.exclude.contains(name) && (w.path.is_empty() || path == "." || inside == path || inside.starts_with("${path}/")))
+}
+
+fn wishes(list: str) -> Option<Vec<Wish>> {
+    let count: u64 = 0
+    for p in keys.paths(list)? {
+        if p.len() < 2 || p[0] != "skills" { continue }
+        if !p[1].starts_with("#") { return .None }
+        count = std.num.max(count, (std.num.parse_u64(p[1][1..p[1].len()]) ?? 0) + 1)
+    }
+    let out: Vec<Wish> = []
+    for i in 0..count {
+        let w = Wish { name: field(list, i, "name"), source: no_at(field(list, i, "source")), pin: field(list, i, "ref"), path: field(list, i, "path"), exclude: keys.items(list, ["skills", "#${i}"], "exclude")? }
+        if w.name.is_empty() || w.source.is_empty() { return .None }
+        if w.pin.is_empty() { w.pin = pinned(w.source).1 }
+        out.push(w)
+    }
+    .Some(out)
+}
+
+/// The skills in `agents.lock`, each with its keys, or `None` when it is not such a file.
+fn locked(lock: str) -> Option<Map<str, Map<str, str>>> {
+    let out: Map<str, Map<str, str>> = Map.new()
+    for (path, value) in keys.under(lock, ["skills"])? {
+        if path.len() != 2 { return .None }
+        let row = out.lookup_str(path[0]) ?? Map.new()
+        row.insert(path[1].clone(), keys.bare(value))
+        out.insert(path[0].clone(), row)
+    }
+    if out.values_view().any({ r => !r.contains_str("source") }) { .None } else { .Some(out) }
+}
+
+/// Where `source` lies as `agents.toml` in `dir` spells it. A short name is on `host`.
+fn address_of(source: str, dir: str, host: str) -> str {
+    if source.starts_with("path:") { return std.path.normalize(std.path.join(dir, cut(source, ":").1)) }
+    if is_short(source) { "https://${host}/${pinned(source).0}" } else { std.text.strip_prefix(source, "git:") ?? pinned(source).0 }
+}
+
+/// The text of the record at `path`, empty when there is none or it cannot be read.
+fn toml_of(path: str, mut lost: Vec<facts.Unread>) -> str needs { disk.Read } {
+    let text = text_of(path, mut lost) ?? ""
+    let has = if keys.get(text, .Toml { at: [], key: "version" }) is .Some(v) { std.num.parse_u64(keys.bare(v)) ?? 0 } else { 0 }
+    if newer(path, has, 1, mut lost) { "" } else { text }
+}
+
+/// What the two records in `dir` name. `agents.lock` alone says what is installed: a skill that only `agents.toml` asks for is a row too, but no folder is its own.
+fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Read } {
+    let (list_at, lock_at) = (std.path.join(dir, "agents.toml"), std.path.join(dir, "agents.lock"))
+    let list = toml_of(list_at, mut lost)
+    let asked = wishes(list) ?? { lose(mut lost, damaged(list_at, "It is not a list of skills this program can read")); [] }
+    let before = lost.len()
+    let has = locked(toml_of(lock_at, mut lost)) ?? { lose(mut lost, damaged(lock_at, "It is not a list of installed skills this program can read")); Map.new() }
+    let sure = lost.len() == before
+    let host = if keys.get(list, .Toml { at: [], key: "defaultRepositorySource" }) is .Some(v) && keys.bare(v) == "gitlab" { "gitlab.com" } else { "github.com" }
+    let out: Vec<Row> = []
+    for name in has.keys_view() {
+        let row = has.lookup_str(name) ?? Map.new()
+        let (source, inside) = (no_at(row.lookup_str("source") ?? ""), row.lookup_str("resolved_path") ?? "")
+        // Its own row decides before one for every skill of the source.
+        let by = asked.find_index({ w => w.name == name }) ?? asked.find_index({ w => w.takes(name, source, inside) }) ?? asked.len()
+        let pin = if by < asked.len() { asked[by].pin.clone() } else { row.lookup_str("resolved_ref") ?? "" }
+        // Older versions wrote `commit`.
+        let commit = row.lookup_str("resolved_commit") ?? row.lookup_str("commit") ?? ""
+        out.push(Row { from: source, address: .Some(row.lookup_str("resolved_url") ?? address_of(source, dir, host)), skill: name.clone(), inside: some(inside), at: At { pin: some(pin), commit: some(commit), version: .None }, takes: .None, installed: .Some(true) })
+    }
+    for w in asked {
+        if w.name != "*" && has.contains_str(w.name) { continue }
+        // The lock knows where a source with this name really is.
+        let known = out.find_index { r => r.from == w.source }
+        let address: Option<str> = if known is .Some(i) { out[i].address.clone() } else { .Some(address_of(w.source, dir, host)) }
+        let at = At { pin: some(w.pin), commit: .None, version: .None }
+        if w.name == "*" {
+            let path = std.path.normalize(w.path)
+            out.push(Row { from: w.source.clone(), address, skill: "", inside: .None, at, takes: .Some(Takes { inside: if path == "." { .None } else { some(path) }, but: w.exclude.clone() }), installed: .Some(true) })
+        } else {
+            out.push(Row { from: w.source.clone(), address, skill: w.name.clone(), inside: some(w.path), at, takes: .None, installed: if sure { .Some(false) } else { .None } })
+        }
+    }
+    out
+}
