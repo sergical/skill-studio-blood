@@ -89,9 +89,9 @@ pub fn stays_by(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>, to: 
             if f.entries[at].place != place || !facts.reaches(a, f.entries[at]) || met.contains(k) || !folders.contains(f.skills[k].folder) { continue }
             met.push(k)
             if facts.decides(f, rest, a, i, at) is .Some(w) {
-                // Claude Code alone has a word of its own for "only when I ask", and a repo's word goes before the one that is written.
+                // Claude Code alone says "only when I ask" in the same setting as off, and there a repo's word goes before the one that is written.
                 let asks = w.value == "user-invocable-only"
-                if (w.value == "off") != off || (!w.repo.is_empty() && ((to is .Auto && asks) || (own && !asks))) { return .Some(w) }
+                if (w.value == "off") != off || (a.id is .Claude && !w.repo.is_empty() && ((to is .Auto && asks) || (own && !asks))) { return .Some(w) }
             }
         }
     }
