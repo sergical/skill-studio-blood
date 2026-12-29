@@ -109,11 +109,12 @@ test "a newer version adds what it finds, and never takes a saved use away" {
         let log = "/h/.claude/projects/-repo/c1.jsonl"
         std.sys.Fs.make_dir_all("/h/.claude/projects/-repo")?
         std.sys.write_text(log, line("pdf"))?
-        let old = refresh("/h", empty("mac"), std.time.Timestamp { ns: 1 })
+        let lost: Vec<facts.Unread> = []
+        let old = refresh("/h", empty("mac"), std.time.Timestamp { ns: 1 }, mut lost)
         // The call is cut from the log, the log grows longer than it was, and another version reads it.
         std.sys.write_text(log, "${line("notes")}${line("notes")}")?
         old.reader = READER + 1
-        let now = refresh("/h", old, std.time.Timestamp { ns: 2 })
+        let now = refresh("/h", old, std.time.Timestamp { ns: 2 }, mut lost)
         let got = tally([now], [], Map.new())
         assert got.len() == 2 && got[0].sessions == 1 && got[1].sessions == 1
     }

@@ -90,7 +90,8 @@ in its signature.
 |---|---|---|
 | `disk` | Two services. `Read` lists and reads. `Write` has two functions and no delete | files |
 | `agents` | One row per coding agent: where it looks, how it is told, what it writes down | nothing |
-| `facts` | Folders, settings, install records and the agents' own lists for one place, as flat tables | `Read` |
+| `facts` | Folders, settings, install records and the agents' own lists for one place, as flat tables, and what a text of one of them says | nothing |
+| `scan` | Fills those tables from the disk, and names what cannot be read | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | Reads the wants file | `Read` |
@@ -103,7 +104,7 @@ The hard rules live in `view` and `plan`. Both are plain functions from values t
 without a disk:
 
 ```blood
-pub fn read(folder: str) -> Facts needs { Read }
+pub fn scan.read(folder: str) -> Facts needs { Read }
 pub fn see(facts: Facts, agent: Agent) -> Vec<Row>
 pub fn plan(facts: Facts, skill: str, want: Want) -> Change fails { Refusal }
 pub fn settle(change: Change, side: Side) -> Vec<u64> needs { Read, Write } fails { std.sys.IoError }
@@ -124,14 +125,47 @@ read becomes a row, not an error that stops the rest.
 | Source | One row of an install record: name, where it came from, version |
 | Switch | One setting about one skill, found in an agent's own settings file |
 | Listed | One line of the newest skill list an agent wrote down for this folder |
-| Unread | Something that could not be read, and why |
+| Unread | Something that could not be read: its real place, the link that leads there, why, for which agents, and whether macOS keeps it closed |
 
 An **entry** and a **skill** are different things. On the owner's Mac `~/.claude/skills` is itself a link to
 `~/.agents/skills`, so one folder on disk is one entry that all six agents reach through two places. Places are
 compared by real path. That single rule removes the special cases for linked folders.
 
+Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`, and that folder is skipped. Where `~/.claude/skills` is a link to a
+shared folder it is not: Codex's own list shows that it loads what lies there.
+
 A look does not hash files, count tokens or look for other projects. Hashing is needed only to say whether two
 copies with the same name are the same, so only those copies are hashed.
+
+### What cannot be read
+
+A link has three states: it works, its target is missing, or it cannot be read. Only the second is a dead link, which `away` may put
+aside. The same holds for a folder, a `SKILL.md`, a settings file and a history: what is not there is nothing, and what may not
+be read is named, with its real path and the reason. The rest of the answer is given, and it says that it is not the whole one.
+macOS answers "not permitted" for what it guards for your privacy, such as Documents, and "denied" for file permissions. Only the first sends
+you to System Settings.
+
+**What stops a write.** A command that writes decides how some agents stand to a skill. It is stopped by what may hide a skill or a setting
+from **one of those agents**, and by nothing else. The refusal names the path. The code is `Unread.bars` in `core/facts/facts.blood`.
+
+| Command | The agents it decides about |
+|---|---|
+| `set --agent codex` | Codex |
+| `set`, `apply`, `away` | All |
+| `undo`, `redo`, and settling a change that did not finish | Those that read a file the change wrote: one agent for its settings file, Codex for its file beside a skill, all for a `SKILL.md` or a moved folder |
+
+`undo`, `redo` and settling are also stopped by any file the change wrote that cannot be read now, the wants file included.
+
+| Cannot be read | Hides | For |
+|---|---|---|
+| A folder of skills, a link in it, or a `SKILL.md` | Skills of any name, so it counts for every name | The agents that look there |
+| A settings file | How its agent stands to every skill | That agent |
+| `agents/openai.yaml` beside a skill | How Codex stands to that skill. A setting goes by name and a policy can be shared through a link, so it stops every write that Codex would read | Codex |
+| Any other file of a skill | Whether two copies are the same | None: never stops a write |
+| A history or a log | What a model was given, and uses | None: never stops a write |
+
+`set --agent` is stopped by one thing more, for any agent: by a closed folder of skills when the name you typed is only a folder's, and by one in this repo when
+you are in a repo. Either may hold the skill you mean.
 
 ### What each agent sees
 
@@ -145,6 +179,7 @@ pub enum Rule {
     Off
     Hidden { by: str }      // another skill with the same name wins
     Broken { why: str }
+    Unknown { why: str }    // what decides it cannot be read
 }
 
 /// What the agent gave its model at the start of its last session in this folder, by its own record.

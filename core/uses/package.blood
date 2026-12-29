@@ -4,6 +4,7 @@ Package {
     deps: [
         Dep { name: "disk", caps: [.Fs, .Process] }
         Dep { name: "agents" }
-        Dep { name: "facts", caps: [.Fs, .Process] }
+        Dep { name: "facts" }
+        Dep { name: "scan", caps: [.Fs, .Process] }
     ]
 }

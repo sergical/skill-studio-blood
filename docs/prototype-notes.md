@@ -240,8 +240,8 @@ the search for "a saved file that fits" and the guess at which edits a turn "mad
   still asks that the change's folder, each path an agent reached it by and each path a setting names it
   by lead to the skill the change was made for.
 - **A look that could not read something is not complete.** A folder of skills, a skill file or a settings
-  file that cannot be read may hold a skill of any name. Nothing is written past it, and undo and redo
-  name what could not be read. A plain file where a folder was expected is nothing, not something unread.
+  file that cannot be read may hold a skill of any name. Nothing is written past it for an agent that reads it, and undo and
+  redo name what could not be read: "What cannot be read" in [architecture.md](architecture.md) has the line. A plain file where a folder was expected is nothing, not something unread.
 - **Only loaded skills count.** A copy another copy hides, and one whose header an agent refuses, gets
   no setting. So a copy that was hidden when the change was made is not one of its skills, and a second
   copy installed later, which stays hidden, does not stop undo.
@@ -335,8 +335,8 @@ These are the rare cases left as they are at the commit that closed the review r
 - Each write costs two looks from up to three folders. In a copy of this Mac's skill folders, about 200
   skills, `set` took about 0.3 s, `undo` and `redo` about 0.2 s. The first writing command in a home
   also makes the folder of changes between two more looks: there `set` took about 0.4 s.
-- While anything a look reads cannot be read, a skills folder, a skill file or any agent's settings
-  file, no command writes a setting, and undo and redo are refused, also for an unrelated skill.
+- While a skills folder, a skill file or a settings file cannot be read, no command writes a setting for an agent that
+  reads it, also for an unrelated skill, and undo and redo of such a setting are refused. `away` is refused for any of them, also for a dead link.
 - A turn that ended on the disk, but whose folder was not yet named, stays open while a path of its
   skill leads elsewhere. It closes at the next command once the path leads to the skill again.
 - Undo of taking out an off setting is refused whole when that setting's path no longer leads to the
@@ -478,7 +478,7 @@ below, this section is right.
   made again, is taken back. An undo that stopped is finished. Both lead to the side before the change, where
   every copy is in place. A turn record that is missing, damaged, another turn's, or names an edit the change
   does not have is reported, the change stays open, and its files are not built on. Nothing traps.
-- **Redo is checked like apply.** It refuses while an agent's settings or the wants file cannot be read, and
+- **Redo is checked like apply.** It refuses while the settings of an agent it is about or the wants file cannot be read, and
   it is taken back when any skill of the change is then against what the wants file asks now, whether or not
   that skill was against it before.
 - **Settings that cannot be read are said by `show` too**, and JSON settings with one name twice in an object
@@ -532,7 +532,7 @@ section is right.
   `config = []`: the command is refused and the file stays as it was.
 - **Codex's rows are read in both spellings**, under `[[skills.config]]` and as tables in a list. A row that
   does not say `enabled = true` or `false` makes the file one the program reports as unreadable, as Codex
-  itself refuses it. While an agent's settings file cannot be read, no writing command builds on it.
+  itself refuses it. While an agent's settings file cannot be read, no command that writes for that agent builds on it.
 - **A change carries its scope.** The record holds the folder the command ran in and, for a repo's skill, the
   repo's folder. Undo, redo and recovery look at the outcome from that folder, wherever they run, and also
   from the home folder, so a repo's copy cannot stand in for the last global one. A file that a link now leads

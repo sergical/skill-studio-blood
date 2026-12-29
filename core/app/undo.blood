@@ -19,7 +19,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, named: str) -> answer.Answ
         let .Is { c } = change.read(r.root, "${named}${state}") else { continue }
         let now = look(r.home, c.from)
         let out = answer.done("Taken back already: ${c.asked} (change ${named}).", changed(now, now, folders_of(c.hopes)))
-        if change.to_redo(names_in(r.root)) == .Some(named.clone()) { out.next.push(make_again()) }
+        if change.to_redo(names_in(r.root)?) == .Some(named.clone()) { out.next.push(make_again()) }
         return out
     }
     let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
@@ -27,6 +27,9 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, named: str) -> answer.Answ
     let kept = change.read(r.root, "${id}${if undo { "" } else { ".undone" }}")
     let .Is { c } = kept else { return answer.refused(.Failed, "Nothing was changed, because change ${id} cannot be used: ${kept.why()}. It is kept as it is in ~/${CHANGES}.") }
     let before = look(r.home, c.from)
+    let lost = before.facts.unread.filter { u => change.bars(c, u) }
+    for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
+    if barred(lost, r.home) is .Some(no) { return no }
     if r.preview { return answer.done("${if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
     let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
     if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }

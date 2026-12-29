@@ -1,0 +1,264 @@
+/// Reads the disk into the tables of `facts`. Something that cannot be read becomes a row instead of stopping the rest.
+namespace scan
+
+/// Why something could not be read, for a person. macOS answers "not permitted" for what it guards, such as Documents, and "denied" for file permissions.
+fn why(kind: std.sys.IoKind) -> str {
+    if kind is .NotPermitted { "macOS does not let this program read it" } else if kind is .Denied { "Permission denied: its file permissions, or those of a folder above it, are closed" } else { "${kind}" }
+}
+
+/// The real place `path` leads to, as far as it can be followed. `hops` links were followed before.
+fn end_of(path: str, hops: u64) -> str needs { disk.Read } {
+    let at = disk.firm(path)
+    let to = disk.Read.read_link(at) catch { std.sys.IoError { .. } => return at }
+    if hops >= 16 { return at }
+    end_of(if to.starts_with("/") { to } else { std.path.join(std.path.parent(at) ?? "/", to) }, hops + 1)
+}
+
+/// Something at `path` that the error of kind `kind` kept from being read, or `None` when nothing is there. This is the one place where an error becomes words.
+pub fn unread(path: str, kind: std.sys.IoKind, of: facts.Lost, whom: Vec<u64>) -> Option<facts.Unread> needs { disk.Read } {
+    if disk.gone(kind) { return .None }
+    let real = end_of(path, 0)
+    .Some(facts.Unread { by: if real == path { "" } else { path.clone() }, path: real, why: why(kind), privacy: kind is .NotPermitted, of, agents: whom.clone() })
+}
+
+/// Adds `u` to what could not be read. One thing that several agents would have read is one row.
+fn add(mut all: Vec<facts.Unread>, u: Option<facts.Unread>) {
+    let .Some(one) = u else { return }
+    let at = all.find_index { x => x.path == one.path && x.of == one.of } ?? all.len()
+    if at == all.len() { all.push(one.clone()); return }
+    for i in one.agents { if !all[at].agents.contains(i) { all[at].agents.push(i) } }
+}
+
+/// What a walk through the folders carries: the skills met by their real folder, scratch space reused for every file, and what could not be read in place `.0`, for the
+/// agents that look as deep as `.1`. Which agents read a place is known only once all are.
+struct Walk { seen: Map<str, u64>, data: std.bytes.Bytes, yaml: facts.Yaml, missed: Vec<(u64, agents.Nested, facts.Unread)> }
+fn Walk.new() -> Walk { Walk { seen: Map.new(), data: std.bytes.Bytes.new(), yaml: facts.Yaml.new(), missed: [] } }
+fn Walk.miss(mut w: Walk, place: u64, nested: agents.Nested, path: str, kind: std.sys.IoKind) needs { disk.Read } {
+    if unread(path, kind, .Skills, []) is .Some(u) { w.missed.push((place, nested, u)) }
+}
+
+/// Whether `agents/openai.yaml` in `folder` says "only when I ask" to Codex, or `None` when it cannot be read.
+fn sidecar_ask_only(folder: str, mut w: Walk) -> Option<bool> needs { disk.Read } {
+    w.data.clear()
+    disk.Read.read_into(std.path.join(folder, facts.SIDECAR), mut w.data) catch { std.sys.IoError { kind, .. } => return if disk.gone(kind) { .Some(false) } else { .None } }
+    .Some(facts.sidecar_asks(w.data, mut w.yaml))
+}
+
+/// When the file at `path` last changed, in nanoseconds, or zero when it is not there. What cannot be looked at gives zero too: whoever reads it says so.
+fn changed(path: str) -> i64 needs { disk.Read } {
+    try { disk.Read.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 }
+}
+
+/// The skill in `folder`, or `None` when it has no `SKILL.md`.
+fn read_skill(folder: str, mut w: Walk) -> Option<facts.Skill> needs { disk.Read } fails { std.sys.IoError } {
+    let file = std.path.join(folder, "SKILL.md")
+    w.data.clear()
+    // One byte more than is looked at tells a longer file from one of just that length.
+    disk.Read.read_start(file, facts.LONGEST + 1, mut w.data) catch { std.sys.IoError { kind, path } => if disk.gone(kind) { return .None } else { fail std.sys.io(kind, path) } }
+    let cut = w.data.len() > facts.LONGEST
+    let skill = facts.skill_in(folder, w.data.view_of()[0..std.num.min(w.data.len(), facts.LONGEST)], mut w.yaml)
+    .Some(facts.Skill { sidecar_ask_only: sidecar_ask_only(folder, mut w), changed: changed(file), cut, ..skill })
+}
+
+/// The name in the header of the skill in `folder`, read as every look reads it: `None` without a skill file, "?" for one that cannot be read.
+pub fn name_in(folder: str) -> Option<str> needs { disk.Read } {
+    let w = Walk.new()
+    let found = read_skill(folder, mut w) catch { std.sys.IoError { .. } => return .Some("?") }
+    .Some(found?.name)
+}
+
+/// The index of the skill in real folder `folder`, reading it the first time it is seen.
+fn skill_at(folder: str, mut w: Walk, mut out: facts.Facts) -> Option<u64> needs { disk.Read } fails { std.sys.IoError } {
+    if w.seen.lookup_str(folder) is .Some(i) { return .Some(i) }
+    let .Some(skill) = read_skill(folder, mut w)? else { return .None }
+    out.skills.push(skill)
+    w.seen.insert(folder.clone(), out.skills.len() - 1)
+    .Some(out.skills.len() - 1)
+}
+
+/// Where an item leads: to the real path `to`, to nothing, or it is not known where.
+enum Lead { To { to: str, folder: bool }, Nowhere, Blocked { kind: std.sys.IoKind } }
+
+/// Where the link at `path` leads. The three answers stay apart: only a link to nothing is dead.
+fn follow(path: str) -> Lead needs { disk.Read } {
+    try {
+        let to = disk.Read.resolve(path)?
+        let kind = disk.Read.stat(to)?.kind
+        .To { to, folder: kind is .Dir }
+    } catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .Nowhere } else { .Blocked { kind } } }
+}
+
+/// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders deep at most. What a link leads to is looked into as
+/// a folder is. `dir` is the path as an agent walks it, through whatever links, and `real` the folder behind it: an item keeps the path it was reached by.
+fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, mut w: Walk, mut out: facts.Facts) needs { disk.Read } {
+    let names = disk.Read.list(real) catch { std.sys.IoError { kind, .. } => { w.miss(place, nested, real, kind); return } }
+    let top = nested is .No
+    for e in names {
+        if facts.skipped(e.name) || (top && facts.vendors(real, e.name)) || !(e.kind is .Dir | .Symlink) { continue }
+        let (path, at) = (std.path.join(dir, e.name), std.path.join(real, e.name))
+        let entry = facts.Entry { place, name: e.name.clone(), path: path.clone(), kind: if e.kind is .Dir { .Folder } else { .Link }, skill: .None, nested }
+        let lead: Lead = if e.kind is .Dir { .To { to: at, folder: true } } else { follow(at) }
+        let (to, folder) = match lead {
+            .To { to, folder } => (to, folder),
+            .Nowhere => { if top { out.entries.push(facts.Entry { kind: .DeadLink, ..entry }) }; continue }
+            .Blocked { kind } => { w.miss(place, nested, path, kind); out.entries.push(facts.Entry { kind: .Blocked, ..entry }); continue }
+        }
+        entry.skill = skill_at(to, mut w, mut out) catch { std.sys.IoError { kind, .. } => { w.miss(place, nested, std.path.join(to, "SKILL.md"), kind); entry.kind = .Blocked; .None } }
+        let here = entry.skill is .Some(_) || entry.kind is .Blocked
+        if top || here { out.entries.push(entry) }
+        if folder && depth + 1 < facts.DEEPEST { read_dir(place, path, to, if here || nested is .Everywhere { .Everywhere } else { .Grouped }, depth + 1, mut w, mut out) }
+    }
+}
+
+/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`. An empty text has no settings.
+pub fn switches_of(agent: u64, a: agents.Agent, home: str, file: str, text: str) -> Option<Vec<facts.Switch>> needs { disk.Read } {
+    let out: Vec<facts.Switch> = []
+    for w in if text.trim().is_empty() { [] } else { facts.switches_in(a, file, text)? } {
+        let means = match w.means {
+            .Path { real, spelled } => facts.Means.Path { real: try { .Some(folder_at(home, real ?? spelled)?) } catch { std.sys.IoError { .. } => .None }, spelled: spelled.clone() },
+            .Name { pattern } => facts.Means.Name { pattern: pattern.clone() },
+        }
+        out.push(facts.Switch { agent, file: w.file.clone(), means, value: w.value.clone(), repo: w.repo.clone() })
+    }
+    .Some(out)
+}
+
+/// The real folder that `path` leads to, as an agent's settings spell it, or `path` itself when nothing is there. Fails when that is not known.
+pub fn folder_at(home: str, path: str) -> str needs { disk.Read } fails { std.sys.IoError } {
+    let at = facts.at_home(home, path)
+    if !at.contains("/") { return at }
+    disk.Read.resolve(at) catch { std.sys.IoError { kind, path: real } => if disk.gone(kind) { at } else { fail std.sys.io(kind, real) } }
+}
+
+/// Reads agent `a`'s settings file: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
+fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) needs { disk.Read } {
+    let data = std.bytes.Bytes.new()
+    disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(file, kind, .Settings, [agent])); return } }
+    let text = std.text.from_utf8_slice(data) ?? ""
+    let found: Option<Vec<facts.Switch>> = if text.is_empty() && !data.is_empty() { .None } else { switches_of(agent, a, out.home, file, text) }
+    let .Some(switches) = found else {
+        let why = if text.is_empty() { "It is not text" } else if a.id is .Codex { "It is not TOML this program can read, or a row under skills.config does not say enabled = true or false" } else if a.id is .Grok { "It is not TOML this program can read" } else { "It is not JSON, or a name stands twice in one object" }
+        out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of: .Settings, agents: [agent] })
+        return
+    }
+    // A setting about a path that may not be followed is about a skill, and it is not known about which.
+    for w in switches {
+        if w.means is .Path { real: .None, spelled } { let _ = folder_at(out.home, spelled) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(facts.at_home(out.home, spelled), kind, .Skills, [agent])); "" } } }
+    }
+    out.switches.append_move(switches)
+    if a.id is .Claude {
+        let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return }
+        if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
+    }
+}
+
+/// The index of the place at `path`, reading it the first time it is seen, or `None` when no folder is there. Two paths with one real path
+/// are one place, and the first one seen says whether it is a project's. A folder that may not be reached is a place too, with nothing known to be in it.
+fn place_at(path: str, project: bool, mut w: Walk, mut out: facts.Facts) -> Option<u64> needs { disk.Read } {
+    let (real, blocked): (str, Option<std.sys.IoKind>) = match follow(path) {
+        .To { to, folder } => if folder { (to, .None) } else { return .None },
+        .Nowhere => return .None,
+        .Blocked { kind } => (end_of(path, 0), .Some(kind)),
+    }
+    let at = out.places.find_index { p => p.real == real } ?? out.places.len()
+    if at == out.places.len() {
+        out.places.push(facts.Place { path: path.clone(), real: real.clone(), project })
+        if blocked is .Some(kind) { w.miss(at, .No, path, kind) } else { read_dir(at, path, real, .No, 0, mut w, mut out) }
+    }
+    .Some(at)
+}
+
+/// Says for which agents each thing the walk could not read would have counted, and names one closed folder once, not each thing in it. What no agent looks at is left out.
+fn settle(who: Vec<agents.Agent>, w: Walk, mut out: facts.Facts) {
+    for (place, nested, u) in w.missed {
+        let whom: Vec<u64> = []
+        for i in 0..who.len() { if out.reads[i].contains(place) && facts.looks(who[i], nested) { whom.push(i) } }
+        if whom.is_empty() { continue }
+        add(mut out.unread, .Some(facts.Unread { agents: whom, ..u.clone() }))
+    }
+    let all = out.unread.clone()
+    for big in mut out.unread { for x in all { if big.of is .Skills && x.of is .Skills && x.path.starts_with("${big.path}/") { for i in x.agents { if !big.agents.contains(i) { big.agents.push(i) } } } } }
+    out.unread.retain { u => !(u.of is .Skills && all.any { x => x.of is .Skills && u.path.starts_with("${x.path}/") }) }
+}
+
+/// Everything that decides which agent sees which skill from `folder`: the global skills under `home`, the
+/// skills of `folder` itself, each agent's settings, and the newest list each agent wrote down for `folder`.
+pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
+    // `folder` and every folder above it. `repo` is the index of the first one that holds `.git`.
+    let above: Vec<str> = [folder.clone()]
+    loop {
+        let up = std.path.parent(above[above.len() - 1]) ?? ""
+        if up.is_empty() || up == above[above.len() - 1] { break }
+        above.push(up)
+    }
+    let repo = above.find_index { dir => changed(std.path.join(dir, ".git")) != 0 } ?? above.len()
+    let out = facts.Facts {
+        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [],
+        switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [],
+    }
+    let w = Walk.new()
+    // Without a look at `.git` it is not known how far up the agents look that stop at the repo's root.
+    let up: Vec<u64> = []
+    for a in 0..who.len() { if !who[a].walks_up.is_empty() { up.push(a) } }
+    for dir in if folder == home { [] } else { above.slice(0, std.num.min(repo + 1, above.len())) } { let _ = disk.Read.stat(std.path.join(dir, ".git")) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(std.path.join(dir, ".git"), kind, .Skills, up)); continue } } }
+    // Global places first, so a folder that both the home and the project reach counts as global.
+    for a in who {
+        for rel in a.reads { let _ = place_at(std.path.join(home, rel), false, mut w, mut out) }
+    }
+    for a in 0..who.len() {
+        let global: Vec<u64> = []
+        for rel in who[a].reads {
+            let .Some(at) = place_at(std.path.join(home, rel), false, mut w, mut out) else { continue }
+            out.ways.push(facts.Way { agent: a, place: at, path: std.path.join(home, rel) })
+            if !global.contains(at) { global.push(at) }
+        }
+        let mine: Vec<u64> = []
+        if !who[a].project_first { mine.append_cloned(global) }
+        // The nearest folder first, then each folder above as far as this agent looks.
+        let last = if who[a].to_top { above.len() - 1 } else if repo < above.len() { repo } else { 0 }
+        for level in 0..=last {
+            if folder == home { break }
+            for rel in who[a].project_reads {
+                if level > 0 && !who[a].walks_up.contains(rel) { continue }
+                let .Some(at) = place_at(std.path.join(above[level], rel), true, mut w, mut out) else { continue }
+                out.ways.push(facts.Way { agent: a, place: at, path: std.path.join(above[level], rel) })
+                if !mine.contains(at) && !global.contains(at) { mine.push(at) }
+            }
+        }
+        if who[a].project_first { mine.append_cloned(global) }
+        out.reads.push(mine)
+        let settings = std.path.join(home, who[a].switch_file)
+        out.switch_changed.push(if who[a].switch_file.is_empty() { 0 } else { changed(settings) })
+        out.here.push(!who[a].switch_file.is_empty() && changed(std.path.parent(settings) ?? "") != 0)
+        if !who[a].switch_file.is_empty() { read_switches(a, who[a], settings, mut out) }
+        if who[a].id is .Claude { read_claude_list(a, home, folder, mut out) }
+        if who[a].id is .Codex { read_codex_list(a, home, folder, mut out) }
+        if who[a].id is .OpenCode { read_opencode_list(a, home, folder, mut out) }
+        if who[a].id is .Pi { read_pi_list(a, home, folder, mut out) }
+    }
+    settle(who, w, mut out)
+    // Codex looks beside each skill it finds.
+    for k in 0..out.skills.len() {
+        if out.skills[k].sidecar_ask_only is .Some(_) { continue }
+        let whom: Vec<u64> = []
+        for i in 0..who.len() { if who[i].asks_by_sidecar && out.entries.any({ e => e.skill == .Some(k) && out.reads[i].contains(e.place) && facts.reaches(who[i], e) }) { whom.push(i) } }
+        let side = std.path.join(out.skills[k].folder, facts.SIDECAR)
+        let _ = disk.Read.read_into(side, mut w.data) catch { std.sys.IoError { kind, .. } => if !whom.is_empty() { add(mut out.unread, unread(side, kind, .Sidecar, whom)) } }
+    }
+    for i in 0..who.len() { let names = facts.called(out, who[i], i); out.names.push(names) }
+    let named: Map<str, u64> = Map.new()
+    for i in 0..out.skills.len() {
+        let name = facts.name_of(out.skills[i])
+        let .Some(other) = named.lookup_str(name) else {
+            named.insert(name, i)
+            continue
+        }
+        for copy in [other, i] {
+            if !out.skills[copy].hash.is_empty() { continue }
+            try {
+                if disk.print(out.skills[copy].folder)? is .Folder { hash } { out.skills[copy].hash = hash }
+            } catch { std.sys.IoError { kind, path } => add(mut out.unread, unread(path, kind, .Content, [])) }
+        }
+    }
+    out
+}

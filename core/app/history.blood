@@ -6,10 +6,10 @@ namespace app
 struct Past { id: str, asked: str, state: str }
 
 /// Every change this program made, oldest first, with whether it is in effect.
-fn history(home: str) -> answer.Answer<Vec<Past>> needs { disk.Read } {
+fn history(home: str) -> answer.Answer<Vec<Past>> needs { disk.Read } fails { std.sys.IoError } {
     let root = std.path.join(home, CHANGES)
     let out: Vec<Past> = []
-    for name in names_in(root) {
+    for name in names_in(root)? {
         // A draft is a change that was never made: the command stopped while writing it down.
         if name.ends_with(".draft") { continue }
         let dot = name.find(".") ?? name.len()

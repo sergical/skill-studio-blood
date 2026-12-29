@@ -54,14 +54,14 @@ test "a repo's skills stand beside the global ones, and each agent treats a shar
         skill("/h/repo/.claude/skills/pdf", "name: pdf\ndescription: This repo's PDF rules.")?
         skill("/h/repo/.opencode/skills/build", "description: Build this repo.")?
         let who = agents.all()
-        let v = work_out(facts.read("/h", "/h/repo", who), who)
+        let v = work_out(scan.read("/h", "/h/repo", who), who)
         // Claude Code offers the global one and hides the repo's. Codex offers both of its two.
         assert rows_of(v, 0) == "pdf global offered; pdf project hidden"
         assert rows_of(v, 1) == "pdf global offered; pdf global offered"
         // OpenCode calls a skill by its folder and needs no name in the header.
         assert rows_of(v, 2).starts_with("build project offered; ")
         // From the home folder itself there are no repo skills.
-        let home = work_out(facts.read("/h", "/h", who), who)
+        let home = work_out(scan.read("/h", "/h", who), who)
         assert rows_of(home, 0) == "pdf global offered"
     }
 }
@@ -74,7 +74,7 @@ test "the agent's own list adds plugin and built-in skills and shows a list that
         let list = "{\"type\":\"attachment\",\"cwd\":\"/h/repo\",\"version\":\"2.1.358\",\"timestamp\":\"2099-01-01T00:00:00.000Z\",\"attachment\":{\"type\":\"skill_listing\",\"isInitial\":true,\"names\":[\"pdf\",\"notes\",\"vercel:deploy\",\"init\"],\"content\":\"- pdf: Read PDF…\\n- notes: Keep notes.\\n- vercel:deploy: Deploy the project.\\n- init\"}}\n"
         std.sys.write_text("/h/.claude/projects/-h-repo/s1.jsonl", list)?
         let who = agents.all()
-        let v = work_out(facts.read("/h", "/h/repo", who), who)
+        let v = work_out(scan.read("/h", "/h/repo", who), who)
         assert rows_of(v, 0) == "pdf global offered cut at 8 list full; notes global offered described; vercel:deploy plugin vercel no rule described; init built in no rule name only"
         assert v.budgets.len() == 1
         // The list held 82 characters and needs 25 more for the rest of pdf's description.

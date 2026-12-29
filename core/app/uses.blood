@@ -10,7 +10,7 @@ fn right(n: u64, width: u64) -> str {
 /// What `uses` answers. `since` is the day of the first use found, `unused` the skills an agent sees from here that no use was found of, `unknown` the agents whose uses
 /// are not known, and `unread` and `undecoded` the logs and the lines in them that may hold more uses.
 @derive(std.Json)
-struct Counted { counted: str, since: Option<str>, skills: Vec<uses.Count>, unused: Vec<str>, unknown: Vec<uses.Unknown>, unread: Vec<str>, undecoded: u64 }
+struct Counted { counted: str, since: Option<str>, skills: Vec<uses.Count>, unused: Vec<str>, unknown: Vec<uses.Unknown>, unread: Vec<answer.Unread>, undecoded: u64 }
 
 /// Reads the logs that are new or changed, saves this machine's index, and gives the counts of every machine that keeps its index in the same folder.
 fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
@@ -23,7 +23,8 @@ fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
         .Some(text) => (uses.index_in(text) catch { _ => fail std.sys.io(.Invalid, file) }) ?? uses.empty(machine),
         .None => uses.empty(machine),
     }
-    let fresh = uses.refresh(home, old, std.sys.Clock.wall())
+    let lost: Vec<facts.Unread> = []
+    let fresh = uses.refresh(home, old, std.sys.Clock.wall(), mut lost)
     uses.Record.save(file, std.json.encode(fresh))?
     let a = look(home, folder)
     let since: Option<str> = if fresh.since == 0 { .None } else { .Some(std.time.format_rfc3339(std.time.Timestamp { ns: fresh.since })[0..10].clone()) }
@@ -49,13 +50,18 @@ fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
     for i in 0..names.len() { out.push(" ${names[i]} ${logs[i]} ${if names[i] == "OpenCode" { "database" } else { "logs" }};") }
     out.push(" ${bytes / 1000000} MB.\n")
     for u in fresh.unknown { out.push("Unknown for ${u.agent}: ${u.why}.\n") }
-    for path in fresh.unread { out.push("Could not read ${answer.short(home, path)}\n") }
+    // A log that ends before it says whose it is can be read, and still tells nothing.
+    for path in fresh.unread { if !(lost.any { u => u.path == path || u.by == path }) { lost.push(facts.Unread { path: path.clone(), by: "", why: "It does not say which session it is of", privacy: false, of: .History, agents: [] }) } }
+    // The record of another Mac that cannot be read belongs to no agent, and its uses are missing above.
+    lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })
+    if !lost.is_empty() { out.push("This is not the whole answer: a skill may have been used more often.\n") }
+    for u in lost { out.push("${closed(u, home)}\n") }
     if undecoded > 0 { out.push("Could not decode ${undecoded} lines that may record a use\n") }
-    let whole = fresh.unread.is_empty() && undecoded == 0 && !fresh.seen.is_empty()
-    out.push(if whole { "Seen by an agent from here, with no use in the history kept on this Mac\n" } else if fresh.seen.is_empty() { "Seen by an agent from here. No agent left a history on this Mac, so whether they were used is not known\n" } else { "Seen by an agent from here with no use found, but not every log could be read\n" })
+    let whole = lost.is_empty() && undecoded == 0 && !fresh.seen.is_empty()
+    out.push(if whole { "Seen by an agent from here, with no use in the history kept on this Mac\n" } else if fresh.seen.is_empty() && (lost.any { u => u.of is .History }) { "Seen by an agent from here. No history could be counted, so whether they were used is not known\n" } else if fresh.seen.is_empty() { "Seen by an agent from here. No agent left a history on this Mac, so whether they were used is not known\n" } else { "Seen by an agent from here with no use found, but not everything could be read\n" })
     let (said, unused): (Vec<str>, Vec<str>) = ([], [])
     for r in a.view.rows {
-        if r.entry is .None || r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || said.contains(r.name) { continue }
+        if r.entry is .None || (r.entry is .Some(e) && a.facts.entries[e].skill is .None) || r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || said.contains(r.name) { continue }
         let names = names_of(a, r)
         let plugin = ":${r.name}"
         let was_used = a.uses.any { c => names.contains(c.skill) || c.skill.ends_with(plugin) }
@@ -63,5 +69,5 @@ fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
         said.push(r.name.clone())
     }
     for name in unused { out.push("  ${name}\n") }
-    answer.done(out, Counted { counted: fresh.ran.clone(), since, skills: a.uses.clone(), unused, unknown: fresh.unknown.clone(), unread: fresh.unread.clone(), undecoded })
+    answer.Answer { next: answer.allow(lost), ..answer.done(out, Counted { counted: fresh.ran.clone(), since, skills: a.uses.clone(), unused, unknown: fresh.unknown.clone(), unread: answer.unread(home, a.agents, lost), undecoded }) }
 }

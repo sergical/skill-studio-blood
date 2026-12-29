@@ -1,0 +1,60 @@
+/// What an agent's settings file says about skills, read from its text.
+namespace facts
+
+/// `path` with a `~` before it read as the home folder, as Codex and pi read the paths in their settings.
+pub fn at_home(home: str, path: str) -> str { if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() } }
+
+fn by_name(agent: u64, file: str, name: str, value: str) -> Switch {
+    Switch { agent, file: file.clone(), means: .Name { pattern: name.clone() }, value: if value == "deny" { "off" } else { value.clone() }, repo: "" }
+}
+
+fn by_path(agent: u64, file: str, path: str, value: str) -> Switch {
+    Switch { agent, file: file.clone(), means: .Path { real: .Some(std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()), spelled: path.clone() }, value: value.clone(), repo: "" }
+}
+
+/// The strings in the list `key` of a settings file, or none when it has no such list.
+fn strings(settings: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if settings.get_view(key) is .Some(.List { items }) {
+        for i in 0..items.len() { if items[i].as_str() is .Some(value) { out.push(value) } }
+    }
+    out
+}
+
+/// Every setting about a skill in `text`, which agent `a`'s settings file `file` holds or would hold, in the order in which the agent goes by them: the last one that
+/// fits a skill counts. `None` when the file cannot be read. No disk is needed, so a text can be asked before it is written; a path is then as the file spells it.
+pub fn switches_in(a: agents.Agent, file: str, text: str) -> Option<Vec<Switch>> {
+    let out: Vec<Switch> = []
+    let agent = agents.all().find_index { x => x.id == a.id } ?? 0
+    if a.id is .Codex {
+        for row in keys.rows(text)? {
+            let value = if row.enabled { "on" } else { "off" }
+            out.push(if row.path.is_empty() { by_name(agent, file, row.name, value) } else { by_path(agent, file, row.path, value) })
+        }
+        return .Some(out)
+    }
+    if a.id is .Grok {
+        for item in keys.items(text, ["skills"], "disabled")? { out.push(by_name(agent, file, item, "off")) }
+        return .Some(out)
+    }
+    let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return .None }
+    if keys.twice(settings) { return .None }
+    if a.id is .Pi {
+        // pi goes by `!`, then `+`, then `-`, wherever they stand in the list.
+        let listed = strings(settings, "skills")
+        for item in listed { if item.starts_with("!") { out.push(by_name(agent, file, item[1..item.len()].clone(), "off")) } }
+        for item in listed { if item.starts_with("+") { out.push(by_path(agent, file, item[1..item.len()].clone(), "on")) } }
+        for item in listed { if item.starts_with("-") { out.push(by_path(agent, file, item[1..item.len()].clone(), "off")) } }
+    }
+    if a.id is .Claude && settings.get_view("skillOverrides") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() { if values[i].as_str() is .Some(value) { out.push(by_name(agent, file, keys[i], value)) } }
+    }
+    if a.id is .OpenCode && settings.get_view("permission") is .Some(permission) {
+        // One answer for every skill is a rule for `*`.
+        if permission.get_view("skill") is .Some(all) && all.as_str() is .Some(value) { out.push(by_name(agent, file, "*", value)) }
+        if permission.get_view("skill") is .Some(.Object { keys, values }) {
+            for i in 0..keys.len() { if values[i].as_str() is .Some(value) { out.push(by_name(agent, file, keys[i], value)) } }
+        }
+    }
+    .Some(out)
+}

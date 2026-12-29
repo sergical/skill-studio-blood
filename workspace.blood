@@ -1,1 +1,1 @@
-Workspace { members: ["core/*", "explore", "explore/reject", "explore/ffi"] }
+Workspace { members: ["core/*", "explore", "explore/reject", "explore/ffi"], toolchain: "0.0.26" }

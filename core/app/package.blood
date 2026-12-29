@@ -7,9 +7,10 @@ Package {
         Dep { name: "agents" }
         Dep { name: "answer", caps: [.Fs, .Process] }
         Dep { name: "keys" }
-        Dep { name: "facts", caps: [.Fs, .Process] }
-        Dep { name: "view", caps: [.Fs, .Process] }
-        Dep { name: "plan", caps: [.Fs, .Process] }
+        Dep { name: "facts" }
+        Dep { name: "scan", caps: [.Fs, .Process] }
+        Dep { name: "view" }
+        Dep { name: "plan" }
         Dep { name: "change", caps: [.Fs, .Process] }
         Dep { name: "uses", caps: [.Fs, .Process, .Scheduler] }
     ]

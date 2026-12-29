@@ -1,4 +1,5 @@
 Package {
     name: "keys"
+    caps: []
     deps: [Dep { name: "yaml", source: .Blood }]
 }

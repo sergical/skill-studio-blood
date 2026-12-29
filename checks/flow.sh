@@ -995,11 +995,14 @@ r apply >/dev/null || fail "apply should work"
 r undo >/dev/null; printf '[skills]\npdf = "off"\n' > "$h/.agents/wants.toml"
 r redo > "$h/out.txt" && fail "redo to ask against a wish for off must be refused"
 grep -q 'now asks something else for pdf' "$h/out.txt" && ! grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "redo must say the wants file asks otherwise, and change nothing"
-# Redo builds on no settings or wants file it cannot read.
+# Redo builds on no wants file it cannot read, and on no settings of an agent the change is about. Those of another agent do not stop it.
 new_home redoblind; skill .agents/skills/pdf pdf; skill .claude/skills/pdf pdf; mkdir -p "$h/.codex"
-r set pdf off --agent claude >/dev/null; r undo >/dev/null
+r set pdf off --agent codex >/dev/null; r undo >/dev/null; cp "$h/.codex/config.toml" "$h/was" 2>/dev/null || true
 printf 'bad syntax!\n' > "$h/.codex/config.toml"
 r redo | grep -q 'config.toml cannot be read' || fail "redo over Codex settings it cannot read must be refused"
+rm "$h/.codex/config.toml"; [ ! -e "$h/was" ] || cp "$h/was" "$h/.codex/config.toml"; r set pdf off --agent claude >/dev/null; r undo >/dev/null
+printf 'bad syntax!\n' > "$h/.codex/config.toml"
+r redo >/dev/null && grep -q pdf "$h/.claude/settings.json" && r undo >/dev/null || fail "redo of a change to Claude Code's settings must not be stopped by those of Codex"
 printf '' > "$h/.codex/config.toml"; printf 'bad syntax!\n' > "$h/.agents/wants.toml"
 r redo | grep -q 'is not TOML this program can read' || fail "redo over a wants file it cannot read must be refused"
 [ ! -e "$h/.claude/settings.json" ] || ! grep -q pdf "$h/.claude/settings.json" || fail "a refused redo must change nothing"

@@ -12,6 +12,8 @@ pub enum Rule {
     /// Another skill with the same name comes first for this agent. `by` is that skill's folder.
     Hidden { by: str }
     Broken { why: str }
+    /// What decides cannot be read.
+    Unknown { why: str }
 }
 
 /// How the agent stands to the skill under `rule`, or `None` when it does not load the skill, so that no setting of this program can change how it stands.
@@ -22,6 +24,7 @@ pub fn state(rule: Rule) -> Option<agents.Want> {
         .Off { .. } => .Some(.Off),
         .Hidden { .. } => .None,
         .Broken { .. } => .None,
+        .Unknown { .. } => .None,
     }
 }
 
@@ -69,9 +72,9 @@ pub struct Row {
     differs: Option<Why>
 }
 
-/// One name that more than one folder answers to. `same` is true when every copy has the same content.
+/// One name that more than one folder answers to. `same` is true when every copy has the same content, and `None` when one cannot be read whole and the others are the same.
 @derive(Eq, Show, std.Json)
-pub struct Copies { name: str, folders: Vec<str>, same: bool }
+pub struct Copies { name: str, folders: Vec<str>, same: Option<bool> }
 
 /// What fills an agent's list: the skills from one origin, and the characters they take.
 @derive(Eq, Show, std.Json)
@@ -100,6 +103,7 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
     if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
+    if f.unread.find({ u => u.of is .Settings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${std.text.replace(if u.by.is_empty() { u.path } else { u.by }, "${f.home}/", "~/")}, cannot be read" } }
     if facts.decides(f.switches.filter { w => w.agent == agent }, a, s, known) is .Some(w) {
         let by = off_by(f, a, w)
         if w.value == "off" { return .Off { by } }
@@ -111,7 +115,8 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     if s.ask_only && s.not_by_hand && (a.id is .Claude || a.id is .Cursor || a.id is .Grok) { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
     // OpenCode puts its own key in the header's metadata above the header's key. Codex reads neither.
     let own = a.id is .OpenCode && !s.opencode_auto.is_empty()
-    let asks = if a.asks_by_sidecar { s.sidecar_ask_only } else if own { s.opencode_auto == "false" } else { s.ask_only }
+    if a.asks_by_sidecar && s.sidecar_ask_only is .None { return .Unknown { why: "its ${facts.SIDECAR} cannot be read" } }
+    let asks = if a.asks_by_sidecar { s.sidecar_ask_only == .Some(true) } else if own { s.opencode_auto == "false" } else { s.ask_only }
     let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
     if asks { return .WhenAsked { by } }
     .Offered
@@ -126,8 +131,8 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
         for entry in 0..f.entries.len() {
             let e = f.entries[entry]
             if e.place != place { continue }
-            if e.kind is .DeadLink {
-                let rule: Rule = .Broken { why: "it is a link to nothing" }
+            if e.kind is .DeadLink || (e.kind is .Blocked && facts.reaches(a, e)) {
+                let rule: Rule = if e.kind is .DeadLink { .Broken { why: "it is a link to nothing" } } else { .Unknown { why: "it cannot be read" } }
                 rows.push(Row { agent, entry: .Some(entry), name: e.name.clone(), from: from.clone(), rule: .Some(rule), given: .None, differs: .None })
                 continue
             }
@@ -157,6 +162,7 @@ pub fn given_of(given: str, full: str) -> Given {
 
 /// Which of the three things happened when the rule and the list disagree, or `None` when they agree.
 pub fn differs_of(rule: Rule, given: Given, changed: bool) -> Option<Why> {
+    if rule is .Unknown { .. } { return .None }
     let offered = rule is .Offered
     let listed = !(given is .Absent)
     if offered != listed { return .Some(if changed { .ChangedSince } else { .RuleOutOfDate }) }
@@ -280,11 +286,11 @@ pub fn work_out(f: facts.Facts, who: Vec<agents.Agent>) -> View {
         match names.lookup_str(name) {
             .Some(i) => {
                 out.duplicated[i].folders.push(s.folder.clone())
-                if s.hash != hashes[i] { out.duplicated[i].same = false }
+                if s.hash.is_empty() || hashes[i].is_empty() { if out.duplicated[i].same == .Some(true) { out.duplicated[i].same = .None } } else if s.hash != hashes[i] { out.duplicated[i].same = .Some(false) }
             }
             .None => {
                 names.insert(name.clone(), out.duplicated.len())
-                out.duplicated.push(Copies { name, folders: [s.folder.clone()], same: true })
+                out.duplicated.push(Copies { name, folders: [s.folder.clone()], same: .Some(true) })
                 hashes.push(s.hash.clone())
             }
         }
