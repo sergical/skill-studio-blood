@@ -108,7 +108,7 @@ What each command adds:
 | `show --diff` | How the copies differ, see [Copies](#copies) |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `away`, `redo`, `update`, `remove` | The same as `undo` |
-| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto`, `ask`, `off`, `hidden`, `broken` and `unknown`, and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
+| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken` and `unknown`, and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
 | `history` | See [History](#history) |
 | `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
