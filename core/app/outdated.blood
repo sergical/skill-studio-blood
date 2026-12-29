@@ -62,11 +62,12 @@ fn asked_all(all: Vec<Entry>, room: str) -> Vec<answer.Origin> needs { tools.Too
         let o = e.shown.clone()
         o.moved = if now.newest is .Some(n) && o.commit is .Some(c) { .Some(n.commit != c) } else { .None }
         o.newest = now.newest.clone()
-        o.why = now.why.clone()
+        // git repeats the address it used, which the person's own settings may have given a login.
+        o.why = if now.why is .Some(w) { .Some(sources.public(w)) } else { .None }
         for k in 0..e.held.skills.len() {
             let s = e.held.skills[k]
             let stand = now.skills[k]
-            o.skills.push(answer.Aged { name: s.name.clone(), inside: s.inside.clone(), folders: s.folders.clone(), state: stand.state, inside_now: stand.inside_now.clone(), edited: stand.edited, why: stand.why.clone() })
+            o.skills.push(answer.Aged { name: s.name.clone(), inside: s.inside.clone(), folders: s.folders.clone(), state: stand.state, inside_now: stand.inside_now.clone(), edited: stand.edited, why: if stand.why is .Some(w) { .Some(sources.public(w)) } else { .None } })
         }
         out.push(o)
     }
