@@ -8,18 +8,21 @@ fn unmet(r: Run, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoError }
     wanted(a, load_wishes(r.home)?, mut files, mut hopes)?
 }
 
-/// `undo` and `redo`: sends the newest change in effect back, or the one undone last forth again, and checks what came of it from the folder its command ran in.
+fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["redo"] } }
+
+/// `undo` and `redo`: sends change `picked` back, the newest in effect, or forth again, the one undone last, and checks what came of it from the folder its command ran in.
 /// With `named`, only when that is the one, and one that is not in effect any more has nothing left to take back. Redo is taken back when it leaves one of the change's skills against what the wants file asks now.
-fn again(r: Run, t: change.Turn, named: str) -> answer.Answer<answer.Changed>
+fn again(r: Run, picked: Option<str>, t: change.Turn, named: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let undo = t is .Undo
     for state in [".undone", ".dropped"] {
         let .Is { c } = change.read(r.root, "${named}${state}") else { continue }
         let now = look(r.home, c.from)
-        return answer.done("Taken back already: ${c.asked} (change ${named}).", changed(now, now, folders_of(c.hopes)))
+        let out = answer.done("Taken back already: ${c.asked} (change ${named}).", changed(now, now, folders_of(c.hopes)))
+        if change.to_redo(names_in(r.root)) == .Some(named.clone()) { out.next.push(make_again()) }
+        return out
     }
-    let id = r.id
-    if id.is_empty() { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
+    let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
     if !named.is_empty() && named != id { return answer.refused(.Failed, "Nothing was changed. Only the newest change in effect can be taken back, and that is ${id}, not ${named}.") }
     let kept = change.read(r.root, "${id}${if undo { "" } else { ".undone" }}")
     let .Is { c } = kept else { return answer.refused(.Failed, "Nothing was changed, because change ${id} cannot be used: ${kept.why()}. It is kept as it is in ~/${CHANGES}.") }
@@ -43,6 +46,6 @@ fn again(r: Run, t: change.Turn, named: str) -> answer.Answer<answer.Changed>
     change.keep(r.root, id, t)?
     let out = answer.done("${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id}).\n${standing(now, folders)}", changed(before, now, holding(c.hopes, change.paths(c))))
     // An undone change is no change that `undo` could take back: `redo` makes it again.
-    if undo { out.next.push(answer.Next { say: "Make it again", args: ["redo"] }) } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
+    if undo { out.next.push(make_again()) } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     out
 }

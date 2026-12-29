@@ -373,8 +373,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk. `id` is the change it is about, the one it makes or the one it takes back or makes again, and empty when there is none.
-struct Run { home: str, folder: str, root: str, preview: bool, id: str }
+/// One command that changes the disk.
+struct Run { home: str, folder: str, root: str, preview: bool }
 
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
@@ -401,7 +401,7 @@ fn standing(a: Look, folders: Vec<str>) -> str {
     out
 }
 
-/// What came of asking for keys: why not, what it would change, nothing since the disk has it all, or the run's change, which is made and still open for the caller to keep
+/// What came of asking for keys: why not, what it would change, nothing since the disk has it all, or the change, which is made and still open for the caller to keep
 /// or take back, with the look at the disk after it.
 enum Made { Refused { why: str }, Shown { would: str }, Same, Open { now: Look } }
 
@@ -415,7 +415,7 @@ fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
 fn holding(hopes: Vec<change.Hope>, paths: Vec<str>) -> Vec<str> { folders_of(hopes).filter { dir => paths.any { p => p.starts_with("${dir}/") } } }
 
 /// The part of its answer that every command that writes has: each skill that an agent stands to otherwise in look `now` than in look `was`, and those in the folders
-/// `also`, as they are now. Skills have no ID yet, so when one is gone it cannot be named.
+/// `also`, as they are now. Skills have no ID yet, so when one is gone it cannot be named: then `gone` is `None`, and `write` leaves the whole part out.
 fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read } {
     let (before, after) = (answer.rules(was.facts, was.view), answer.rules(now.facts, now.view))
     let folders = also.clone()
@@ -444,9 +444,9 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(path)? }
 }
 
-/// Makes the wanted keys as one change, or with `preview` only says what it would be, and checks what came of it. `a` is the look before. A file of a skill is
+/// Makes the wanted keys as the change `id`, or with `preview` only says what it would be, and checks what came of it. `a` is the look before. A file of a skill is
 /// written only at its own name in the skill's real folder: a link there may lead anywhere, to another skill inside the folder too.
-fn commit(r: Run, a: Look, asked: str, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
+fn commit(r: Run, id: str, a: Look, asked: str, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let edits: Vec<change.Edit> = []
     let texts: Vec<(str, str)> = []
@@ -479,7 +479,7 @@ fn commit(r: Run, a: Look, asked: str, files: Vec<File>, hopes: Vec<change.Hope>
     let left = unheld(after, hopes)
     if !left.is_empty() { return .Refused { why: "Nothing was changed, because another setting still decides: ${std.text.join(left, "; ")}." } }
     if r.preview { return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" } }
-    let done = change.begin(r.root, r.id, change.new(asked, r.home, r.folder, edits, hopes))?
+    let done = change.begin(r.root, id, change.new(asked, r.home, r.folder, edits, hopes))?
     if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }
 

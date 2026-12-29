@@ -3,7 +3,7 @@ namespace app
 
 /// Puts aside one item of a folder some agent reads: a link to nothing, or one copy of a skill that has
 /// another copy. Anything else is refused, and so is a copy after whose going an agent has lost a skill.
-fn put_away(r: Run, given: str) -> answer.Answer<answer.Changed>
+fn put_away(r: Run, id: str, given: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let path = if given.starts_with("~/") { std.path.join(r.home, given[2..given.len()].clone()) } else if given.starts_with("/") { given.clone() } else { std.path.join(r.folder, given) }
     let a = look(r.home, r.folder)
@@ -14,11 +14,11 @@ fn put_away(r: Run, given: str) -> answer.Answer<answer.Changed>
     if !(e.kind is .DeadLink) && !second { return answer.refused(.Failed, "away puts aside one dead link or one second copy. It does not turn a skill off.\n") }
     if a.facts.root != r.home && change.under(std.path.parent(path) ?? "/", a.facts.root, true) && !change.under(at, a.facts.root, false) { return answer.refused(.Failed, "Nothing was changed, because ${given} leads out of this repo, to ${answer.short(r.home, at)}. Put that aside from the folder it belongs to.\n") }
     if r.preview { return answer.done("away ${given} would move ${answer.short(r.home, path)} into ~/${CHANGES}. Nothing was changed.", changed(a, a, [])) }
-    let done = change.begin(r.root, r.id, change.new("away ${path}", r.home, r.folder, [change.swap_of(path)], []))?
+    let done = change.begin(r.root, id, change.new("away ${path}", r.home, r.folder, [change.swap_of(path)], []))?
     if !done.ok() { return answer.refused(.Failed, trouble(done)) }
-    change.keep(r.root, r.id, .Make)?
+    change.keep(r.root, id, .Make)?
     let out = answer.done("Put ${answer.short(r.home, path)} aside.", changed(a, look(r.home, r.folder), []))
-    out.undo = .Some(r.id.clone())
-    out.next.push(take_back(r.id))
+    out.undo = .Some(id.clone())
+    out.next.push(take_back(id))
     out
 }

@@ -13,7 +13,8 @@ pub fn End.exit(e: End) -> u8 { match e { .Done => 0, .Failed => 1, .WrongUse =>
 @derive(Eq, Show, std.Json)
 pub struct Next { say: str, args: Vec<str> }
 
-/// `undo` is the ID of the change the command made. Only an answer that is `Done` or `Partial` has it, and `data`.
+/// `undo` is the ID of the change the command made. Only an answer that is `Done` or `Partial` has it, and `data`, which is
+/// `None` there when the command cannot name everything that changed.
 pub struct Answer<T> { end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
 
 pub fn done<T>(said: str, move data: T) -> Answer<T> { Answer { end: .Done, said: said.clone(), next: [], undo: .None, data: .Some(move data) } }
