@@ -7,12 +7,12 @@ test "whatever a switch leaves in a skill's files is no edit, and a word of its 
     for was in skills {
         for a in values { for b in values { for c in values {
             let now = keys.set(keys.set(keys.set(was, plan.ask_key(), a) ?? was, plan.hand_key(), b) ?? was, plan.ask_key(), c) ?? was
-            assert plain("SKILL.md", now) == plain("SKILL.md", was)
-            assert plain("SKILL.md", std.text.replace(now, "Use it", "Use it well")) != plain("SKILL.md", was)
+            assert alike("SKILL.md", was, now)
+            assert !alike("SKILL.md", was, std.text.replace(now, "Use it", "Use it well"))
         } } }
     }
     // Codex's file: made by the switch, and one of the author's with a key more.
     let own = "interface:\n  display_name: \"PDF\"\n"
-    for was in ["", own.clone()] { assert plain(facts.SIDECAR, keys.set(was, plan.codex_key(), .Some("false")) ?? "<unfit>") == plain(facts.SIDECAR, was) }
-    assert plain(facts.SIDECAR, std.text.replace(own, "PDF", "Paper")) != plain(facts.SIDECAR, own)
+    for was in ["", own.clone()] { assert alike(facts.SIDECAR, was, keys.set(was, plan.codex_key(), .Some("false")) ?? "<unfit>") }
+    assert !alike(facts.SIDECAR, own, std.text.replace(own, "PDF", "Paper"))
 }

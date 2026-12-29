@@ -68,13 +68,84 @@ fn unquoted(line: str) -> str {
     "${line[0..from]}${value[1..value.len() - 1]}"
 }
 
-/// `text`, the file `path` of a skill, without what a switch of Skill Studio writes there. It is taken out of both sides, so it does not matter whose it was. The Skill Studio
-/// before this one also wrote `opencode/` lines under `metadata:` in the header, and wrote Codex's file anew: a `---` on top, and no quotes around a value that needs none.
-fn plain(path: str, text: str) -> str {
+/// Words that YAML reads as something else than text when no quotes stand around them. Not every reader takes the second row so.
+const NOT_TEXT: [str; 14] = [
+    "", "~", "null", "true", "false", ".inf", "-.inf", ".nan",
+    "yes", "no", "on", "off", "y", "n",
+]
+
+/// Whether `word`, without quotes, may be read as something else than text: one of `NOT_TEXT`, a number or a date.
+fn is_no_text(word: str) -> bool {
+    let low = std.text.lower(word)
+    NOT_TEXT.any({ w => w == low }) || ((low.byte(0) == '+' || low.byte(0) == '-' || low.byte(0) == '.' || (low.byte(0) >= '0' && low.byte(0) <= '9')) && std.bytes.of_str(low).all({ b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || b == 'x' || b == 'o' || b == '_' || b == ':' || b == '.' || b == '+' || b == '-' }))
+}
+
+/// Adds what the part `id` of a YAML file says: each value with the keys that lead to it, and whether it is text. What only a switch writes is left out.
+fn say(doc: yaml.Doc, id: yaml.NodeId, at: Vec<str>, mut out: Vec<Vec<str>>) {
+    let kind = doc.kind(id)
+    let next = doc.first_child(id)
+    let ours = at == ["policy"] || at == ["metadata"]
+    if kind is .Scalar || kind is .Alias || next is .None {
+        let word = doc.as_str(id) ?? ""
+        let text = kind is .Scalar && !(doc.scalar_style(id) is .Plain && is_no_text(word))
+        if at == ["metadata", "opencode/autoinvoke"] || at == ["metadata", "opencode/slash"] || (ours && kind is .Scalar && word.is_empty() && !text) { return }
+        let row = at.clone()
+        row.append_move([if doc.tag(id) is .Some(t) { std.text.from_utf8_lossy(t) } else { "" }, if text { "text" } else { "${kind}" }, if doc.alias_name(id) is .Some(a) { std.text.from_utf8_lossy(a) } else { word }])
+        out.push(row)
+        return
+    }
+    let i: u64 = 0
+    while next is .Some(child) {
+        let inner = at.clone()
+        let held = child
+        if kind is .Map {
+            inner.push(doc.as_str(child) ?? "?")
+            held = doc.next_child(id, child) ?? { return }
+        } else { inner.push("#${i}") }
+        say(doc, held, inner, mut out)
+        next = doc.next_child(id, held)
+        i += 1
+    }
+}
+
+/// What the YAML of `text` says, the file `path` of a skill: that of the header in `SKILL.md`, else all of it. `None` when it is no YAML.
+fn said(path: str, text: str) -> Option<Vec<Vec<str>>> {
+    let out: Vec<Vec<str>> = []
+    let own = text.clone()
+    if path == "SKILL.md" {
+        let lines = text.split("\n")
+        if lines[0].trim_end() != "---" { return .Some(out) }
+        let end = 1u64
+        while end < lines.len() && lines[end].trim_end() != "---" { end += 1 }
+        own = "${std.text.join(lines.slice(1, end), "\n")}\n"
+    }
+    if own.trim().is_empty() { return .Some(out) }
+    let doc = yaml.parse(own) catch { yaml.Error { .. } => return .None }
+    if doc.root_id() is .Some(root) { say(doc, root, [], mut out) }
+    .Some(out)
+}
+
+/// `text` without the settings that `set` writes in the file `path` of a skill.
+fn unset(path: str, text: str) -> str {
     let out = text.clone()
     let own: Vec<keys.Place> = if path == "SKILL.md" { [plan.ask_key(), plan.hand_key()] } else { [plan.codex_key()] }
     for key in own { out = keys.set(out, key, .None) ?? out }
-    let lines = out.split("\n")
+    out
+}
+
+/// Whether nobody but Skill Studio changed the file `path` of a skill from `was` to `now`: apart from the lines and quotes it may have written or dropped, the lines are the
+/// same, and the YAML still says the same. In a text of several lines such a line or such quotes are part of what it says. Where there is no YAML, nothing was written.
+fn alike(path: str, was: str, now: str) -> bool {
+    let (a, b) = (unset(path, was), unset(path, now))
+    if a == b { return true }
+    let (one, two) = (said(path, a) ?? { return false }, said(path, b) ?? { return false })
+    one == two && plain(path, a) == plain(path, b)
+}
+
+/// `text`, the file `path` of a skill, without the lines and quotes that a switch may write or drop, wherever they stand. The Skill Studio
+/// before this one also wrote `opencode/` lines under `metadata:` in the header, and wrote Codex's file anew: a `---` on top, and no quotes around a value that needs none.
+fn plain(path: str, text: str) -> str {
+    let lines = text.split("\n")
     let headed = lines[0].trim() == "---"
     let left: Vec<str> = []
     if path != "SKILL.md" {
@@ -97,16 +168,25 @@ fn may_be_ours(all: Vec<Change>) -> bool { all.all { c => !c.at.is_empty() && !c
 fn skills_in(all: Vec<Item>) -> Vec<str> { all.filter { i => i.path == "SKILL.md" || i.path.ends_with("/SKILL.md") }.map { i => if i.path == "SKILL.md" { "." } else { i.path[0..i.path.len() - 9].clone() } } }
 
 /// Where the skill `s`, whose files were `base`, is in `new` now: its own folder, else a new one with the same files, else a new one with the same name. `old` is all the
-/// source had in the installed commit. A folder that held a skill then is another skill, so without `old` no other folder is named.
+/// source had in the installed commit. A folder that held a skill then is another skill, so without `old` no other folder is named. Nor is one that is as likely the new place
+/// of another skill: two skills cannot have moved to one folder.
 fn place(s: Installed, inside: str, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<Item>) -> Option<str> {
     let now = skills_in(new)
     if now.contains(inside) { return .Some(inside.clone()) }
-    let had = skills_in(old?)
+    let was = old?
+    let had = skills_in(was)
+    let others = had.filter { h => h != inside }
+    let gone = others.filter { h => !now.contains(h) }
     let all = now.filter { d => !had.contains(d) }
-    let same: Option<u64> = if base is .Some(b) { all.find_index { d => below(new, d) == b } } else { .None }
+    if base is .Some(b) && all.find_index({ d => below(new, d) == b }) is .Some(i) { return if gone.any({ h => below(was, h) == b }) { .None } else { .Some(all[i].clone()) } }
     let last = std.path.file_name(inside) ?? ""
-    let at = same ?? all.find_index({ d => { let own = std.path.file_name(d) ?? ""; own == last || own == s.name } }) ?? { return .None }
-    .Some(all[at].clone())
+    for d in all {
+        let own = std.path.file_name(d) ?? ""
+        if own != last && own != s.name { continue }
+        let files = below(new, d)
+        if !gone.any({ h => (std.path.file_name(h) ?? "") == own }) && !others.any({ h => below(was, h) == files }) { return .Some(d.clone()) }
+    }
+    .None
 }
 
 /// One skill between the two requests: what is known of it, and the files that are others here.
@@ -177,7 +257,7 @@ fn compared(address: str, held: Vec<Held>, folder: str) -> Vec<Now> needs { tool
                 let now = std.bytes.Bytes.new()
                 disk.Read.read_into(c.at, mut now) catch { std.sys.IoError { kind, path } => { stand.edited = .None; stand.why = .Some("${path} could not be read: ${kind}."); break } }
                 if gone.contains(c.was) { stand.edited = .None; stand.why = .Some("The source did not give the installed text of ${c.path}."); break }
-                if plain(c.path, if c.was.is_empty() { "" } else { r.text(c.was)? }) != plain(c.path, std.text.from_utf8_lossy(now)) { stand.edited = if h.sure { .Some(true) } else { .None } }
+                if !alike(c.path, if c.was.is_empty() { "" } else { r.text(c.was)? }, std.text.from_utf8_lossy(now)) { stand.edited = if h.sure { .Some(true) } else { .None } }
             }
             // Without the installed version, files that are the newest ones tell that nothing is newer. Others tell nothing.
             if !h.sure && stand.state is .None && stand.edited == .Some(false) { stand.state = .Some(.Same) }

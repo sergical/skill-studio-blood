@@ -123,7 +123,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
   skill that two records name stands in both.
 - **`installer`** is `dotagents`, `npx-skills` or `claude-plugin`. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
 - **`name`** is the source as the record spells it, without an `@` in front of a short name, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
-  when the record gives none, or when the list of a plugin's marketplace cannot be read. Nothing in the answer holds a password, a query or a fragment of an address, or a user other than the one ssh needs, as in `reader@host:repo.git`.
+  when the record gives none, or when the list of a plugin's marketplace cannot be read. Nothing in the answer holds a password, a query or a fragment of an address, or a user other than the one ssh needs, as in `reader@host:repo.git`. A user with a `%` in it is dropped too.
 - **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for; one
   that was installed for another repo is not in the answer. **`scope`** is then `project`, for all who work in the repo, or `local`, for one person; a plugin installed in both
   is two entries, each with its own version and folder. For the whole Mac it is `user`, and for the other installers null.
@@ -163,7 +163,7 @@ name it asks only for that skill or that source.
 - **`moved`** is whether `newest` is another commit than the one installed. It is null when either is not known. It says nothing about a skill: a source moves for many reasons.
 - **`state`** of a skill compares its own folder in `newest` with the one that was installed: `same`, `newer` when any file in it differs, `gone` when the source has no such skill there any more, and null
   when it is not known. **`inside_now`** is its folder in `newest`: another one when it moved there, and null when it is gone for good or not known. A folder that already
-  held a skill in the installed commit is no such place, and without that commit none is named.
+  held a skill in the installed commit is no such place, and without that commit none is named. Nor is one that may as well be the new place of another skill.
 - **`edited`** is whether the files on this Mac are others than those installed. What `set` writes into a skill is no edit, and neither is a file that an installer leaves out. It is null when it is not known.
   `false` promises that an update loses nothing. So it is also `false` when the source has lost the installed version and the files are those of the newest one.
 - **`why`** says why something is null, as a sentence: no network, no git, no login that may read the source, no answer in time, a file here that cannot be read. It is that source's alone, and the command still ends as `Done`.

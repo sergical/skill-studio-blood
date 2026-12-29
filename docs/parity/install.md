@@ -103,6 +103,7 @@ What `outdated` leaves as it is:
 - Files that are those of the newest version while the source has lost the installed one: they count as not edited, since an update would lose nothing.
 - A run that is interrupted: its temporary folder is left for the system to delete.
 - `newer` counts skills, not their copies.
+- An ssh address whose user name is itself a token: the name is shown, as any user name of ssh is. One with a `%` in it is dropped, since a password may stand behind it.
 
 ### Plugins and served skills
 

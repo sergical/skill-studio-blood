@@ -7,5 +7,6 @@ Package {
         Dep { name: "facts" }
         Dep { name: "keys" }
         Dep { name: "plan" }
+        Dep { name: "yaml", source: .Blood }
     ]
 }

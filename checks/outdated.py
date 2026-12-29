@@ -10,6 +10,8 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 CLEAN = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+# What git may use here. The program gets this from itself alone, so that a check sees when it does not.
+KINDS = {"GIT_ALLOW_PROTOCOL": "https:http:ssh:git"}
 PATH = os.environ["PATH"]
 wrong = []
 
@@ -20,7 +22,7 @@ def case(what, ok, seen=""):
 
 
 def git(at, *args):
-    done = subprocess.run(["git", "-C", str(at), "-c", "user.name=a", "-c", "user.email=a@example.org", *args], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    done = subprocess.run(["git", "-C", str(at), "-c", "user.name=a", "-c", "user.email=a@example.org", *args], env={"PATH": PATH, "HOME": str(BASE), **CLEAN, **KINDS}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if done.returncode: raise SystemExit(f"git {args} failed: {done.stderr}")
     return done.stdout.strip()
 
@@ -34,6 +36,31 @@ def ask(home, *args, **more): return json.loads(run(home, "outdated", *args, "--
 def write(path, text): path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
 def served(name): return f"git://127.0.0.1:{PORT}/{name}"
 def new_home(): return Path(tempfile.mkdtemp(dir=BASE)).resolve()
+# Reads YAML from the input, takes out what a switch writes, and prints what is left as Ruby sees it, with text and numbers told apart. It makes no objects, since the files are other people's.
+RUBY = """require 'date'; h = YAML.safe_load(STDIN.read, permitted_classes: [Date, Time], aliases: true) || {}
+%w[disable-model-invocation user-invocable].each { |k| h.delete(k) }
+{'policy' => %w[allow_implicit_invocation], 'metadata' => %w[opencode/autoinvoke opencode/slash]}.each { |k, all| all.each { |x| h[k].delete(x) } if h[k].is_a?(Hash); h.delete(k) if h[k].nil? || h[k] == {} }
+print h.inspect"""
+
+
+def means(path, raw):
+    """What a file of a skill says without the settings of a switch: for YAML what Ruby's parser reads and its comments, and for any other text the text."""
+    text = raw.decode(errors="replace"); head, body = text, ""
+    if path == "SKILL.md":
+        parts = re.match(r"---[ \t]*\r?\n(.*?)^---[ \t]*\r?$(.*)", text, re.S | re.M)
+        if not parts: return raw
+        head, body = parts.groups()
+    elif path != "agents/openai.yaml": return raw
+    done = subprocess.run(["ruby", "-ryaml", "-e", RUBY], input=head, capture_output=True, text=True)
+    return raw if done.returncode else (done.stdout, [l.strip() for l in head.splitlines() if l.lstrip().startswith("#")], body)
+
+
+def differ(path, was, now):
+    """Whether somebody edited a file from `was` to `now`, None where it is missing. A switch may make Codex's file."""
+    if path == "agents/openai.yaml": was, now = was or b"", now or b""
+    return was != now and (None in (was, now) or means(path, was) != means(path, now))
+
+
 def text_of(name, more=""): return f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n{more}"
 
 
@@ -121,9 +148,9 @@ def what_is_an_edit():
     """Edits that look like what a switch leaves, and the lines the Skill Studio before this one wrote, which are none."""
     home = new_home(); box = Path(BASE) / "box"; mine = home / ".agents/skills"
     codex = 'interface:\n  display_name: "Reader"\n  default_prompt: "Say \'done\' and use: it"\n'
-    first = commit(box, {f"skills/{n}/SKILL.md": text_of(n) for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {f"skills/{n}/agents/openai.yaml": codex for n in ("prompt", "wrote")} | {"skills/shut/notes.txt": "x\n", "a/guide/SKILL.md": text_of("guide"), "b/guide/SKILL.md": text_of("guide", "Another.\n")})
-    commit(box, {"a/guide/SKILL.md": None})
-    rows = [("acme/box", served("box"), first, first, {n: f"skills/{n}" for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {"guide": "a/guide"})]
+    first = commit(box, {f"skills/{n}/SKILL.md": text_of(n) for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {f"skills/{n}/agents/openai.yaml": codex for n in ("prompt", "wrote")} | {"skills/shut/notes.txt": "x\n", "a/guide/SKILL.md": text_of("guide"), "b/guide/SKILL.md": text_of("guide", "Another.\n"), "x/lamp/SKILL.md": text_of("lamp")})
+    commit(box, {"a/guide/SKILL.md": None, "x/lamp/SKILL.md": None, "y/guide/SKILL.md": text_of("lamp")})
+    rows = [("acme/box", served("box"), first, first, {n: f"skills/{n}" for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {"guide": "a/guide", "lamp": "x/lamp"})]
     dotagents(home, rows)
     for n, inside in rows[0][4].items(): install(home, n, box, inside, first)
     write(mine / "body/SKILL.md", text_of("body", "---\n")); write(mine / "head/SKILL.md", text_of("head").replace("About", "All about"))
@@ -138,11 +165,27 @@ def what_is_an_edit():
     # When this fails: `files` and `may_be_ours`.
     case("a link that is only here is an edit", had["tied"] == ("same", True), had)
     # When this fails: `place`.
-    case("a skill that is gone is not said to be in a folder that was there before", (by["guide"]["state"], by["guide"]["inside_now"]) == ("gone", None) and "now in" not in text, [by["guide"], text])
+    case("a skill that is gone is not said to be in a folder that was there before, or that another skill moved to", {n: (by[n]["state"], by[n]["inside_now"]) for n in ("guide", "lamp")} == {"guide": ("gone", None), "lamp": ("gone", "y/guide")} and "any more: guide, lamp (now in y/guide)" in text, [by, text])
     # When this fails: `aged` in app/outdated.blood.
     line = f"Nothing newer, and not known whether you edited it here: shut. {by['shut']['why']}\n"
     case("a file that cannot be read is named, in the text as in the JSON", had["shut"] == ("same", None) and "shut/notes.txt could not be read" in by["shut"]["why"] and line in text and "The same: tidy, wrote\n" in text, [by["shut"], text])
     show_text(text)
+
+
+def what_yaml_says():
+    """Lines and quotes that look like those of a switch and are a person's own, beside some that say the same. Ruby's parser is the judge."""
+    home = new_home(); repo = Path(BASE) / "yaml"; mine = home / ".agents/skills"; codex, skill = "agents/openai.yaml", "SKILL.md"
+    prompt = "interface:\n  default_prompt: "; head = "---\nname: x\ndescription: "
+    pairs = {"hash": (codex, prompt + '"Review issue #4"\n', prompt + "Review issue #4\n"), "escape": (codex, prompt + '"One.\\nTwo."\n', prompt + "One.\\nTwo.\n"), "number": (codex, prompt + '"12"\n', prompt + "12\n"), "truth": (codex, prompt + '"yes"\n', prompt + "yes\n"),
+        "blank": (codex, prompt + '"Go "\n', prompt + "Go \n"), "empty": (codex, prompt + '""\n', prompt + "\n"), "policy": (codex, prompt + "|\n    Write\n    policy:\n    to it\n", prompt + "|\n    Write\n    to it\n"), "label": (codex, prompt + '|\n    Label: "tab"\n', prompt + "|\n    Label: tab\n"),
+        "nested": (codex, prompt + "Go\n  policy:\n", prompt + "Go\n"), "meta": (skill, head + "|\n  Use\n  metadata:\n  here\n---\nGo.\n", head + "|\n  Use\n  here\n---\nGo.\n"), "slash": (skill, head + "|\n  opencode/slash: x\n  Use\n---\nGo.\n", head + "|\n  Use\n---\nGo.\n"),
+        "plain": (codex, prompt + '"Read it, then stop"\n', "---\n" + prompt + "Read it, then stop\npolicy:\n  allow_implicit_invocation: false\n"), "single": (codex, prompt + '"Use: it"\n', prompt + "'Use: it'\n"), "ours": (skill, head + "Use\n---\nGo.\n", head + 'Use\nmetadata:\n  opencode/autoinvoke: "false"\n  opencode/slash: "true"\n---\nGo.\n')}
+    first = commit(repo, {f"skills/{n}/{path}": was for n, (path, was, _) in pairs.items()} | {f"skills/{n}/SKILL.md": text_of(n) for n, p in pairs.items() if p[0] == codex})
+    dotagents(home, [("acme/yaml", served("yaml"), first, first, {n: f"skills/{n}" for n in pairs})])
+    for n, (path, _, now) in pairs.items(): install(home, n, repo, f"skills/{n}", first); write(mine / n / path, now)
+    had = {n: k[1] for n, k in stands(source(ask(home), "acme/yaml")).items()}; right = {n: differ(p, was.encode(), now.encode()) for n, (p, was, now) in pairs.items()}
+    # When this fails: `alike`, `said` and `is_no_text` in fetch/compare.blood.
+    case("quotes and lines a switch may write are an edit exactly where the YAML then says something else", had == right and [n for n in right if not right[n]] == ["plain", "single", "ours"], [had, right])
 
 
 def which_addresses():
@@ -150,7 +193,7 @@ def which_addresses():
     home = new_home(); at = "3f2c9e1" + "0" * 33; log = home / "log"
     for name, code in (("git-remote-odd", 1), ("ssh", 255)): write(home / "bin" / name, f'#!/bin/sh\necho "{name} $@" >> "{log}"\nexit {code}\n'); (home / "bin" / name).chmod(0o755)
     dotagents(home, [("acme/odd", "odd://git.example.org/odd", None, at, {"a": "a"}), ("acme/ext", f"ext::{home}/bin/git-remote-odd", None, at, {"b": "b"}), ("acme/here", f"file://{BASE}/kit", None, at, {"c": "c"}), ("acme/url", "ssh://reader:secret@git.example.org/kit.git", None, at, {"d": "d"}),
-        ("acme/short", "writer@git.example.org:pen.git", None, at, {"e": "e"}), ("acme/web", "https://holder:secret@nohost.invalid/kit.git?token=secret", None, at, {"f": "f"}), ("acme/token", "https://holder@nohost.invalid/more.git", None, at, {"g": "g"})])
+        ("acme/short", "writer@git.example.org:pen.git", None, at, {"e": "e"}), ("acme/web", "https://holder:secret@nohost.invalid/kit.git?token=secret", None, at, {"f": "f"}), ("acme/token", "https://holder@nohost.invalid/more.git", None, at, {"g": "g"}), ("acme/both", "ssh://gull%3Asecret@git.example.org/pot.git", None, at, {"h": "h"})])
     more = {"PATH": f"{home}/bin:{PATH}"}; a, text = ask(home, more=more), run(home, "outdated", more=more).stdout; started = log.read_text(); of = {s["name"]: s for s in a["data"]["sources"]}
     # When this fails: GIT_ALLOW_PROTOCOL in tools/tools.blood.
     case("an address of an unknown kind starts no program", "git-remote-odd" not in started and all("is of a kind that is not asked" in of[n]["why"] for n in ("acme/odd", "acme/ext")), [started, of])
@@ -158,7 +201,7 @@ def which_addresses():
     case("a file: address is a folder on this Mac and is not asked", "folder on this Mac" in of["acme/here"]["why"], of["acme/here"])
     # When these fail: `no_login` in sources/sources.blood.
     case("ssh gets the user of an address, and the answer shows it", all(f"{u}@git.example.org" in started for u in ("reader", "writer")) and (of["acme/url"]["address"], of["acme/short"]["address"]) == ("ssh://reader@git.example.org/kit.git", "writer@git.example.org:pen.git"), [started, of])
-    case("no password, and nothing before the @ of a web address, is given to ssh or shown", not any(w in t for w in ("secret", "holder") for t in (started, text, json.dumps(a))), [started, text])
+    case("no password, and nothing before the @ of a web address, is given to ssh or shown", not any(w in t for w in ("secret", "holder", "gull") for t in (started, text, json.dumps(a))), [started, text])
 
 
 def other_records():
@@ -215,41 +258,36 @@ def show_text(text):
     if "--text" in sys.argv: print(text)
 
 
-def bare(path, raw):
-    """A file without any line a switch writes, and without the quotes the older Skill Studio took from around a value."""
-    if path not in ("SKILL.md", "agents/openai.yaml"): return raw
-    lines = raw.decode(errors="replace").splitlines(); headed = bool(lines) and lines[0].strip() == "---"
-    if path == "SKILL.md":
-        end = next((i for i, l in enumerate(lines) if i and l.strip() == "---"), 0) if headed else 0
-        return [l for l in lines[:end] if not re.match(r"\s*(disable-model-invocation:|user-invocable:|opencode/(autoinvoke|slash):|metadata:\s*$)", l)] + lines[end:]
-    return [re.sub(r"""^(\s*(?:- )?(?:[\w-]+: )?)(["'])(.*)\2\s*$""", r"\1\3", l) for l in lines[headed:] if not re.match(r"\s*(policy:\s*$|allow_implicit_invocation:)", l)]
-
-
 def leads_to(url, pin):
-    """The commit a pin leads to, by `git ls-remote`: None when the source cannot be read."""
-    done = subprocess.run(["git", "ls-remote", url, "HEAD", *([f"refs/heads/{pin}", "refs/tags/*"] if pin else [])], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    """The commit a pin leads to, by `git ls-remote`: None when the source cannot be read, and "" when it has no such pin."""
+    done = subprocess.run(["git", "ls-remote", url, "HEAD", *([f"refs/heads/{pin}", "refs/tags/*"] if pin else [])], env={"PATH": PATH, "HOME": str(BASE), **CLEAN, **KINDS}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if done.returncode: return None
     refs = {ref: at for at, ref in (l.split("\t") for l in done.stdout.splitlines())}
     number = lambda tag: re.fullmatch(r"(.*?)(\d+(?:\.\d+)*)", tag)
     if pin and f"refs/tags/{pin}" in refs and number(pin):
         same = [m for m in (number(r[10:]) for r in refs if r.startswith("refs/tags/")) if m and m[1] == number(pin)[1]]
         pin = max(same, key=lambda m: [int(n) for n in m[2].split(".")])[0]
-    return next((refs[r] for r in (f"refs/heads/{pin}", f"refs/tags/{pin}^{{}}", f"refs/tags/{pin}") if r in refs), refs["HEAD"])
+    return next((refs[r] for r in (f"refs/heads/{pin}", f"refs/tags/{pin}^{{}}", f"refs/tags/{pin}") if r in refs), refs.get("HEAD", "") if not pin or re.fullmatch("[0-9a-f]{7,40}", pin) else "")
 
 
 def one_address(url, rows, ours, count):
     """Holds every answer about the source at `url` against a repo fetched here, with its files."""
     repo = Path(tempfile.mkdtemp(dir=BASE)); git(repo, "init", "-q")
-    fetched, leads = set(), {}
-    def fetch(at): at in fetched or (fetched.add(at), git(repo, "fetch", "-q", "--depth=1", url, at))
+    fetched, leads = {}, {}
+    def fetch(at):
+        """Whether the source has the commit `at`. It is then here too."""
+        if at not in fetched: fetched[at] = subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--depth=1", url, at], env={"PATH": PATH, "HOME": str(BASE), **CLEAN, **KINDS}, stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+        return fetched[at]
     for installer, name, url, inside, at, tree, *given in rows:
         s, k = given or ours[(installer, name)]; count[f"{installer}: skills"] += 1
         named = None if len(s["pin"] or "") == 40 else s["pin"]
         if named not in leads: leads[named] = leads_to(url, named)
-        if not leads[named]: count["not to be read without a login"] += 1; case_quiet(k["state"] is None and s["newest"] is None and s["why"], "a source that cannot be read is not known"); continue
+        if leads[named] is None: count["not to be read without a login"] += 1; case_quiet(k["state"] is None and s["newest"] is None and s["why"], "a source that cannot be read is not known"); continue
         new = s["pin"] if installer == "claude-plugin" and len(s["pin"] or "") == 40 else leads[named]
-        fetch(new); case_quiet(s["newest"]["commit"] == new, "the newest commit is the one git ls-remote gives for the pin")
-        if at: fetch(at); case_quiet(s["moved"] == (at != new), "moved on")
+        if not new or not fetch(new): count["its pin is not in the source"] += 1; case_quiet(k["state"] is None and s["newest"] is None and s["why"], "a pin that the source does not have is not known"); continue
+        case_quiet(s["newest"]["commit"] == new, "the newest commit is the one git ls-remote gives for the pin")
+        if at: case_quiet(s["moved"] == (at != new), "moved on")
+        if at and not fetch(at): count["installed commit is not in the source"] += 1; case_quiet((k["state"], k["edited"]) == ("same", False) or (k["state"] in (None, "gone") and k["edited"] is None and k["why"]), "without the installed commit only files that are the newest are known"); continue
         there = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{new}:{'' if inside == '.' else inside + '/'}SKILL.md"], capture_output=True).returncode == 0
         if not there: want = "gone"
         elif at: want = "newer" if subprocess.run(["git", "-C", str(repo), "diff", "--quiet", at, new, "--", inside], env={"PATH": PATH, **CLEAN}).returncode else "same"
@@ -259,8 +297,8 @@ def one_address(url, rows, ours, count):
         # Whether it was edited: the installed files from git, without any line a switch writes, beside those here.
         then, now = Path(tempfile.mkdtemp(dir=BASE)), Path(k["folders"][0])
         git(repo, "archive", "-o", str(then / "all.tar"), at, "--", inside); subprocess.run(["tar", "-x", "-f", str(then / "all.tar"), "-C", str(then)], check=True); (then / "all.tar").unlink()
-        sides = [{str(p.relative_to(d)): bare(str(p.relative_to(d)), p.read_bytes()) for p in d.rglob("*") if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts and p.name not in (".DS_Store", "metadata.json")} for d in (then / inside, now)]
-        case_quiet(k["edited"] == any(sides[0].get(f, []) != sides[1].get(f, []) for f in {*sides[0], *sides[1]}), "edited or not"); count[f"edited: {k['edited']}"] += 1
+        sides = [{str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts and p.name not in (".DS_Store", "metadata.json")} for d in (then / inside, now)]
+        case_quiet(k["edited"] == any(differ(f, sides[0].get(f), sides[1].get(f)) for f in {*sides[0], *sides[1]}), "edited or not"); count[f"edited: {k['edited']}"] += 1
 
 
 def the_real_sources():
@@ -293,7 +331,7 @@ with tempfile.TemporaryDirectory() as BASE:
     else:
         with socket.create_server(("127.0.0.1", 0)) as s: PORT = s.getsockname()[1]
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": BASE, **CLEAN}, stderr=subprocess.DEVNULL)
-        try: what_changed(); what_is_an_edit(); which_addresses(); other_records(); not_known()
+        try: what_changed(); what_is_an_edit(); what_yaml_says(); which_addresses(); other_records(); not_known()
         finally: daemon.terminate(); daemon.wait()
 
 print(f"{len(wrong)} wrong")
