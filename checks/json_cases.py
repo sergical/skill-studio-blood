@@ -3,7 +3,7 @@
 Usage: json_cases.py PROGRAM [HOME]. It works in temporary homes. HOME is a copy of a real home, never the real one: every command runs there too, and `set` is undone.
 Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, fcntl, hashlib, json, os, subprocess, sys, tempfile, time
+import concurrent.futures, contextlib, fcntl, hashlib, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -37,7 +37,7 @@ def broken(command, ran):
         d = a["data"]
         if list(d) != ["agents", "skills", "gone", "left"]: return f"data has {list(d)}"
         for s in d["skills"]:
-            if [e["agent"] for e in s["each"]] != [g["id"] for g in d["agents"]] or any(e["loads"] != (e["state"] is not None) for e in s["each"]): return f"rows of {s['each']}"
+            if [e["agent"] for e in s["each"]] != [g["id"] for g in d["agents"]] or any(e["loads"] != (e["state"] is not None) and not (e["loads"] and e["why"]) for e in s["each"]): return f"rows of {s['each']}"
         if (a["end"] == "Partial") != bool(d["left"]): return f"{a['end']} with left {d['left']}"
     return ""
 
@@ -81,7 +81,88 @@ def every_command(home, skill, file):
     case("set, undo ID, redo and undo each say Done, and all is as before", ends == ["Done"] * 4 and (was is None or files(home) == was), [ends, done["said"][:200], back["said"][:200]])
 
 
+@contextlib.contextmanager
+def closed(*paths):
+    """Takes every right to `paths` away, and gives them back."""
+    bits = [(path, path.stat().st_mode) for path in paths]
+    for path in paths: path.chmod(0)
+    try: yield
+    finally:
+        for path, mode in bits: path.chmod(mode)
+
+
+def stands(home, name):
+    """How each agent stands to the copies of `name`, without what could not be read."""
+    return [(s["path"], [(e["agent"], e["loads"], e["state"]) for e in s["each"]]) for s in ask(home, "show", name)["data"]["skills"]]
+
+
+def refused(home, path, *args):
+    """Whether a command that writes says No because of `path`."""
+    a = ask(home, *args)
+    return a["end"] == "Failed" and f"{str(path).replace(str(home), '~')} cannot be read" in a["said"]
+
+
+def what_cannot_be_read():
+    # Codex's own folder of skills is closed, a link of Claude Code's leads to nothing, and another one into a closed folder. pi and Codex do not look where Claude Code does.
+    home = new_home(); own = home / ".claude/skills"; own.unlink(); own.mkdir()
+    for name in ("pdf", "notes"): (own / name).symlink_to(f"../../.agents/skills/{name}")
+    team = home / "Documents/team"; team.mkdir(parents=True); (team / "SKILL.md").write_text("---\nname: team\ndescription: About team.\n---\nUse team.\n")
+    (own / "team").symlink_to(team); (own / "gone").symlink_to("../../nowhere"); (home / ".codex/skills").mkdir()
+    was, before = {name: stands(home, name) for name in ("pdf", "notes")}, files(home)
+    with closed(home / "Documents", home / ".codex/skills"):
+        shown = ask(home, "show", "pdf")
+        # When these fail: `scan.follow`, `scan.settle`, or `answer.unread`.
+        case("a closed folder and a link into one are each named, with the agents they count for, and a dead link is not among them", [(u["path"], u["agents"], u["privacy"], bool(u["why"])) for u in shown["data"]["unread"]] == [(str(team), ["claude", "opencode", "cursor", "grok"], False, True), (str(home / ".codex/skills"), ["codex", "cursor"], False, True)] and not shown["next"], [shown["data"], shown["next"]])
+        case("every other skill is there, with the state it had", {name: stands(home, name) for name in was} == was, was)
+        # When this fails: `summary` in the package `app`.
+        text = run(home, "look").stdout
+        case("look calls only the link to nothing dead, and says that the answer is not whole", "gone, it is a link to nothing" in text and "team, it is" not in text and "not the whole answer" in text and "~/Documents/team" in text and "~/.codex/skills" in text, text)
+        # When this fails: `missing` in the package `app`.
+        said = [ask(home, "show", "team")["said"], ask(home, "show", "elsewhere")["said"]]
+        case("show never says that there is no such skill", "team is there, but it cannot be read" in said[0] and all("There is no" not in x and "~/Documents/team" in x for x in said), said)
+        # When these fail: `Unread.bars`, `change.touched`, or the command that does not ask `barred`.
+        case("what depends on a closed folder is refused, and names it", all([refused(home, home / ".codex/skills", "set", "pdf", "off"), refused(home, home / ".codex/skills", "set", "pdf", "off", "--agent", "codex"), refused(home, team, "set", "pdf", "off", "--agent", "claude"), refused(home, team, "apply"), refused(home, team, "away", str(own / "team"))]) and (own / "team").is_symlink(), ask(home, "set", "pdf", "off")["said"])
+        ends = [ask(home, *args)["end"] for args in (["set", "pdf", "off", "--agent", "pi"], ["undo"])]
+        case("pi, which looks in neither folder, can still be set, and that undone", ends == ["Done", "Done"], ends)
+    case("and all bytes are as before", files(home) == before)
+
+    # Codex's settings and Claude Code's logs are closed.
+    home = new_home(); (home / ".codex/config.toml").write_text('model = "x"\n'); (home / ".claude/projects").mkdir()
+    with closed(home / ".codex/config.toml", home / ".claude/projects"):
+        shown = ask(home, "show", "pdf")["data"]; row = next(e for e in shown["skills"][0]["each"] if e["agent"] == "codex")
+        # When this fails: `Rule.Unknown` in `view`, or `stand` in `answer`.
+        case("with its settings closed it is not known how Codex stands to a skill, and why is said", (row["loads"], row["state"]) == (True, None) and "~/.codex/config.toml" in row["why"] and [u["agents"] for u in shown["unread"]] == [["codex"]], shown)
+        case("only what asks something of Codex is refused; closed logs stop nothing", refused(home, home / ".codex/config.toml", "set", "pdf", "off") and refused(home, home / ".codex/config.toml", "set", "pdf", "off", "--agent", "codex") and ask(home, "set", "pdf", "off", "--agent", "claude")["end"] == "Done", shown)
+        # When this fails: `uses.items`, or `count_uses` in the package `app`.
+        lost = ask(home, "uses")["data"]["unread"]
+        case("uses names the logs it may not read", (str(home / ".claude/projects"), ["claude"]) in [(u["path"], u["agents"]) for u in lost], lost)
+
+    # One SKILL.md is closed. When this fails: `scan.read_dir`.
+    home = new_home(); file = home / ".agents/skills/notes/SKILL.md"; was = stands(home, "pdf")
+    with closed(file):
+        said = ask(home, "show", "notes")["said"]
+        case("a closed SKILL.md is named, the other skill stays, and no set goes past it", "notes is there, but it cannot be read" in said and "~/.agents/skills/notes/SKILL.md" in said and stands(home, "pdf") == was and refused(home, file, "set", "pdf", "off"), said)
+    case("once it is open again, set works", ask(home, "set", "pdf", "off")["end"] == "Done")
+
+    # Claude Code keeps skills of its own in `synced`, and one SKILL.md is longer than 2 MB. When these fail: `facts.vendors`, or `scan.read_skill`.
+    # Where ~/.claude/skills is a link to the shared folder, the other agents load what is in `synced`, as Codex's own list shows.
+    home, shared = new_home(), new_home(); (home / ".claude/skills").unlink()
+    for base in (home, shared): vendor = base / ".claude/skills/synced/theirs"; vendor.mkdir(parents=True); (vendor / "SKILL.md").write_text("---\nname: theirs\ndescription: Theirs.\n---\n")
+    with (home / ".agents/skills/notes/SKILL.md").open("a") as f: f.write("é" * 1_500_000)
+    long = ask(home, "show", "notes")
+    case("a skill Claude Code keeps for itself is not listed, and one in a shared folder is, for Codex", ask(home, "show", "theirs")["end"] == "Failed" and ("codex", True, "auto") in stands(shared, "theirs")[0][1])
+    case("a SKILL.md of 3 MB is read up to 2 MB, and that is said", long["end"] == "Done" and 1_000_000 < len(long["data"]["skills"][0]["text"]) <= 1_048_576 and "more than 2 MB" in long["said"] and "more than 2 MB" in run(home, "look").stdout, long["said"])
+
+    # The error macOS gives for a folder it guards, for real: this sandbox answers "not permitted" as the privacy block does. When this fails: `scan.why`, or `answer.allow`.
+    home = new_home(); team = home / "Documents/team"; team.mkdir(parents=True); (team / "SKILL.md").write_text("---\nname: team\ndescription: About team.\n---\n"); (home / ".agents/skills/team").symlink_to(team)
+    guard = f'(version 1)(allow default)(deny file-read-data (subpath "{home}/Documents"))'
+    show, put = [json.loads(subprocess.run(["/usr/bin/sandbox-exec", "-p", guard, PROGRAM, *args, "--json"], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True).stdout) for args in (["show", "pdf"], ["set", "pdf", "off"])]
+    advice = [any("System Settings > Privacy & Security" in n["say"] for n in a["next"]) for a in (show, put)]
+    case("what macOS guards is told apart from file permissions, and only it sends a person to System Settings", [(u["path"], u["privacy"]) for u in show["data"]["unread"]] == [(str(team), True)] and put["end"] == "Failed" and advice == [True, True], [show, put])
+
+
 with tempfile.TemporaryDirectory() as BASE:
+    what_cannot_be_read()
     home = new_home()
     (home / "case.toml").write_text('a = 1\n')
     every_command(home, "pdf", home / "case.toml")
