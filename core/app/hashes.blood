@@ -1,0 +1,11 @@
+/// The hash git gives each skill folder.
+namespace app
+
+/// The hash git gives each skill folder, worked out on every core.
+fn hashes(a: Answer, home: str) -> str needs { disk.Read, std.tasks.Tasks } {
+    let folders = a.facts.skills.map { s => s.folder.clone() }
+    let prints = std.tasks.par_map(folders) { folder => disk.print(folder) }
+    let out = ""
+    for i in 0..folders.len() { if prints[i] is .Folder { hash } { out.push("${hash}  ${short(home, folders[i])}\n") } }
+    out
+}
