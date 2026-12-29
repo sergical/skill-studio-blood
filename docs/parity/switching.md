@@ -196,6 +196,7 @@ Left out of step 5, since nobody was seen to have them:
 - A variable that holds a relative path.
 - A rule of OpenCode with `{env:NAME}` or `{file:PATH}`, and a pattern of pi with `/`, brackets, `**` or `!!`: the state is "not known" and names the entry. `undo` leaves a rule alone once a person wrote a comment inside it, and says what to take out.
 - In a folder pi's list names, as in its usual ones: a loose `.md` file that pi takes for a skill, what a `.gitignore` there leaves out, and skills more than six folders deep. An entry that starts with `file://`, or picks with `*` or `?` from the folders named: the state is "not known".
+- A folder that is taken out of pi's list: a later session that reads a file there still counts as a use, since the saved record does not say when a folder left. Older sessions need the folder, so it stays in the record.
 - Cursor also picks up `.cursor/skills` in folders below the one it is started in.
 - pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
 

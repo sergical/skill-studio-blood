@@ -153,7 +153,8 @@ and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude
 
 Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. A run reads the variables once, and `scan.here(home, variables)`
 works out from them, and from what the agents' own settings say about where they look, how every agent is set up. That one list is passed on as `who`: the look, a change, its undo and
-the history all go by it. So a file is an agent's settings when it is one of its `settings`, moved or not, and undo asks what all of them say together. The program knows the variables of the terminal it
+the history all go by it. So a file is an agent's settings when it is one of its `settings`, moved or not, and undo asks what all of them say together. When a change wrote a file that is no agent's in
+this run and it was edited since, `undo`, `redo` and `history` say which variable to set, with its value, or which one to leave out. The program knows the variables of the terminal it
 is started in. The window gets none from a shell's settings, so it has to ask for them (step 27).
 
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
@@ -165,10 +166,14 @@ Comments stay.
 **pi's `skills` list** leaves skills out by patterns, which pi also holds against whole paths. This program matches names with `*` and `?`. For a pattern with `/`, `[`, `{`, `(` or `**`
 pi's state is not known: `show` names the entry and the file, and a write for pi is refused.
 
-An entry there without a sign names a folder: one of skills, or one skill's own. `scan.here` puts those first in pi's `reads`, as pi does (`Agent.named` says which they are), and from there they are folders like
-any other, for `look`, a change and the count of uses. pi takes the first copy of a name, so one in such a folder goes before one in `~/.pi/agent/skills` or `~/.agents/skills`, and after one of the repo.
+An entry there without a sign names a folder: one of skills, or one skill's own, also by its `SKILL.md`, and one whose file is gone names nothing. `scan.here` puts those in `Agent.named`, and `Agent.folders()`
+gives them before pi's usual `reads`, as pi goes through them. `look`, a change and the count of uses go by all of them. That pi's settings name a folder says who can reach it, never whose it is: one that lies
+in the repo is the repo's, and one of pi's usual folders stays that. pi takes the first copy of a name, so one in such a folder goes before one in `~/.pi/agent/skills` or `~/.agents/skills`, and after one of the repo.
 A `+path` or `-path` can be written from a folder: for a skill in a folder the list names that is the folder of the settings file, for any other the one above its folder of skills. So once
 `~/.agents/skills` is named too, `-skills/x` no longer fits a skill in it, for pi and for this program. With `*` or `?` in an entry without a sign, pi picks from the folders it names, and its state is not known.
+
+**Off has to come about.** With one copy of a skill off, pi takes the next one, and a `+path` keeps a copy on whatever `!name` says. So off for pi is held only when no copy is left, `can` leaves it out where such an
+entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write and name the entry (`unheld` in `core/app/shared.blood`).
 
 **The installers' records** are read by `sources`, `show` and `outdated` alone, into tables of their own, see [json.md](json.md#sources).
 
