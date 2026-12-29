@@ -150,6 +150,8 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
   order by hand between `undo` and `redo` come back in the first order.
 - A repo's `SKILL.md` that is itself a link to a global copy's.
 - A Codex rule by path that leads through a closed folder to a skill that lies elsewhere.
+- `agents/openai.yaml` that is closed beside one skill, with its `SKILL.md` open: every write that Codex would read is refused, also about another
+  skill, and the answer names the file. Counting it for its own skill alone let four writes through that had to be refused.
 - A copy that vanishes while `show` reads it: asking again gives the right answer.
 
 Not accepted, and part of step 5: Grok Build also reads Cursor's folders, so a copy that lies only there stays on.

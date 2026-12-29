@@ -114,11 +114,8 @@ pub struct Unread { path: str, by: str, why: str, privacy: bool, of: Lost, agent
 pub fn Unread.hides(u: Unread) -> bool { u.of is .Skills | .Settings | .Sidecar }
 
 /// THE LINE between what stops a write and what does not, see docs/architecture.md: a write that decides how the agents `whom` stand to a skill is stopped by what may
-/// hide a skill or a setting from one of those agents, and by nothing else. The file beside a skill counts only when that skill is one of those in `folders`, which the write is about.
-pub fn Unread.bars(u: Unread, whom: Vec<u64>, folders: Vec<str>) -> bool {
-    let about = !(u.of is .Sidecar) || folders.any { f => u.path == "${f}/${SIDECAR}" || u.by == "${f}/${SIDECAR}" }
-    u.hides() && about && u.agents.any { i => whom.contains(i) }
-}
+/// hide a skill or a setting from one of those agents, and by nothing else.
+pub fn Unread.bars(u: Unread, whom: Vec<u64>) -> bool { u.hides() && u.agents.any { i => whom.contains(i) } }
 
 @derive(Eq, Show, std.Json)
 pub struct Facts {
