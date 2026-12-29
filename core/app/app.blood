@@ -8,15 +8,15 @@ usage:
   skill-studio uses             count how often each skill was typed, called or read, by every agent
   skill-studio hashes           the hash git gives each skill folder
   skill-studio paths FILE       the keys this program reads in a TOML file, for checking it against another parser
+  skill-studio set NAME auto    the agents may start it by themselves again
   skill-studio set NAME ask     only when I ask (in a repo: edits the repo's copy and stores no wish)
-  skill-studio set NAME auto    on its own again for every agent: takes out each agent's off setting too
-  skill-studio set NAME off [--agent AGENT]   not even when I ask, in each agent's own settings
+  skill-studio set NAME off     not even when I ask. It goes by name: in every folder, also after a reinstall
+                                add --agent AGENT for one agent: claude, codex, opencode, pi, cursor or grok
   skill-studio apply            make the disk match ~/.agents/wants.toml again, after an install
   skill-studio away PATH        put one dead link or one second copy aside
   skill-studio undo             take back the newest change (also: redo)
   skill-studio history          every change made, and whether it is in effect
   add --preview to set, apply, away, undo or redo to print the change without making it
-  add --global to set, apply, undo or redo to agree to a setting an agent keeps by name: it holds in every folder
 """
 
 /// Where this program keeps its changes and its record of uses, relative to the home folder.
@@ -208,13 +208,13 @@ fn disagree(a: Answer, wishes: Vec<plan.Wish>) -> str {
                 .Some(.Off { .. }) => "off",
                 _ => "",
             }
-            // A difference the wants file asks for, off for that one agent, is not a disagreement.
+            // A difference the wants file asks for, for that one agent, is not a disagreement.
             let known = match a.facts.entries[entry].skill {
                 .Some(s) => facts.name_of(a.facts.skills[s]),
                 .None => r.name,
             }
             let key = a.agents[o.agent].key
-            if held.is_empty() || (wishes.any { w => w.name == known && w.off_for.contains(key) }) { continue }
+            if held.is_empty() || (wishes.any { w => w.name == known && plan.target(w, key) is .Some(_) && plan.target(w, key) != w.all }) { continue }
             if names.is_empty() { first = "${r.name} is on its own for ${a.agents[r.agent].name} and ${held} for ${a.agents[o.agent].name}." }
             names.push(r.name.clone())
             break
@@ -499,87 +499,127 @@ fn state_of(a: Answer, i: u64, folder: str) -> Option<agents.Want> {
     view.state(row_of(a, i, folder)?.rule?)
 }
 
-/// The spellings under which agent `i`'s settings turn the skill of `row` off now, as the view counts them.
-fn ways(f: facts.Facts, i: u64, folder: str, row: view.Row) -> Vec<str> {
-    let out: Vec<str> = []
-    for w in f.switches {
-        let meant = if w.folder.is_empty() { w.skill == row.name } else { w.folder == folder }
-        if w.agent == i && meant && !out.contains(w.named) { out.push(w.named.clone()) }
+/// What one agent's settings know the skills in `folders` by: a name for each item that leads to one of them from a folder the agent reads, and
+/// the settings that are about them now. So a hidden second copy is meant too.
+struct Known { names: Vec<str>, now: Vec<facts.Switch> }
+
+fn known(a: Answer, i: u64, folders: Vec<str>) -> Known {
+    let out = Known { names: [], now: [] }
+    for e in a.facts.entries {
+        let .Some(k) = e.skill else { continue }
+        let s = a.facts.skills[k]
+        if !folders.contains(s.folder) || !a.facts.reads[i].contains(e.place) { continue }
+        for name in facts.names(a.agents[i], s, e.name) { if !out.names.contains(name) { out.names.push(name.clone()) } }
+        for w in a.facts.switches { if w.agent == i && facts.fits(w, a.agents[i], s, e.name) && !out.now.contains(w) { out.now.push(w.clone()) } }
     }
     out
 }
 
-/// Asks for the keys that make each agent stand to the skill in `file` as `targets` says, `None` for one to leave alone, and records a hope for each. An agent that
-/// does not load the skill gets no key. Without `switches`, for a repo's skill, no agent's own settings are touched, and one that has it off there is left alone.
-fn fulfil(a: Answer, file: str, targets: Vec<Option<agents.Want>>, switches: bool, mut files: Vec<File>, mut hopes: Vec<change.Hope>)
-    needs { disk.Read } fails { std.sys.IoError } {
-    let folder = std.path.parent(file) ?? ""
-    let aims: Vec<Option<agents.Want>> = []
-    let ask = false
-    let auto = false
-    for i in 0..a.agents.len() {
-        let state = state_of(a, i, folder)
-        let t: Option<agents.Want> = if state is .None || (!switches && state == .Some(.Off)) { .None } else { targets[i] }
-        // An agent without an off setting cannot have the skill off: "only when I ask" is the nearest.
-        if t == .Some(.Off) && a.agents[i].switch_file.is_empty() { t = .Some(.Ask) }
-        if !a.agents[i].asks_by_sidecar {
-            ask = ask || t == .Some(.Ask)
-            auto = auto || t == .Some(.Auto)
+/// Whether agent `i`'s own settings turn the skill in `folder` off, not its header.
+fn off_there(a: Answer, i: u64, folder: str) -> bool {
+    let now = known(a, i, [folder.clone()]).now
+    !now.is_empty() && now[now.len() - 1].value == "off"
+}
+
+/// What is asked for all copies of one skill, `files`: `head` of the header, which every agent but Codex reads, and `each` of every agent, `None` for what to leave
+/// alone. Without `switches`, for a repo's skill, no agent's own settings are touched, and an agent that has it off there is left alone.
+struct Goal { files: Vec<str>, head: Option<agents.Want>, each: Vec<Option<agents.Want>>, switches: bool }
+
+/// What the header of the skill in `folder` says once `head` is asked of it.
+fn header_after(a: Answer, folder: str, head: Option<agents.Want>) -> agents.Want {
+    if head is .Some(h) { return h }
+    let at = a.facts.skills.find_index { s => s.folder == folder }
+    match at { .Some(k) => plan.header_of(a.facts.skills[k]), .None => .Auto }
+}
+
+/// Asks for the keys that make each agent stand to the skill as `goal` says, and records a hope for each. An agent that does not load the skill, or that cannot
+/// stand so, gets no key.
+fn fulfil(a: Answer, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>) needs { disk.Read } fails { std.sys.IoError } {
+    let folders = goal.files.map { file => std.path.parent(file) ?? "" }
+    for folder in folders {
+        let file = std.path.join(folder, "SKILL.md")
+        let header = header_after(a, folder, goal.head)
+        let aims: Vec<Option<agents.Want>> = []
+        // Whether the header has to be written: an agent that goes by it is to stand as it says. Off is written for the agents that have no setting for it.
+        let write = false
+        for i in 0..a.agents.len() {
+            let left = state_of(a, i, folder) is .None || (!goal.switches && off_there(a, i, folder))
+            let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && plan.can(a.agents[i], to, header) { .Some(to) } else { .None }
+            let reaches = row_of(a, i, folder) is .Some(row) && (t is .Some(_) || (row.rule is .Some(.Hidden { by }) && folders.contains(by)))
+            write = write || (if goal.head == .Some(.Off) { a.agents[i].switch_file.is_empty() && reaches } else { !a.agents[i].asks_by_sidecar && t is .Some(_) && t == goal.head })
+            aims.push(t)
         }
-        aims.push(t)
-    }
-    // The header holds one key for every agent that reads it: when one needs "ask", all of them ask.
-    if ask || auto { want(mut files, file, plan.ask_key(), if ask { .Some("true") } else { .None })? }
-    for i in 0..a.agents.len() {
-        let .Some(t) = aims[i] else { continue }
-        let agent = a.agents[i]
-        if agent.asks_by_sidecar && !(t is .Off) {
-            let side = std.path.join(folder, "agents/openai.yaml")
-            let at = current(mut files, side)?
-            if t is .Ask {
-                want(mut files, side, plan.codex_key(), .Some("false"))?
-            } else if keys.get(files[at].old.clone() ?? "", plan.codex_key()) == .Some("false") || (!ask && !auto && (a.facts.skills.any { s => s.folder == folder && s.ask_only })) {
-                want(mut files, side, plan.codex_key(), .Some("true"))?
+        if write {
+            let by_hand = !(a.facts.skills.any { s => s.folder == folder && s.not_by_hand })
+            want(mut files, file, plan.ask_key(), if header is .Auto { .None } else { .Some("true") })?
+            // The line an author wrote for the person's side stays, unless it would keep the skill off.
+            if header is .Off { want(mut files, file, plan.hand_key(), .Some("false"))? } else if !by_hand && (header is .Ask || header_after(a, folder, .None) is .Off) { want(mut files, file, plan.hand_key(), .None)? }
+        }
+        for i in 0..a.agents.len() {
+            let .Some(t) = aims[i] else { continue }
+            let agent = a.agents[i]
+            if agent.asks_by_sidecar {
+                let side = std.path.join(folder, "agents/openai.yaml")
+                let at = current(mut files, side)?
+                let says = keys.get(files[at].old.clone() ?? "", plan.codex_key())
+                if t is .Ask {
+                    want(mut files, side, plan.codex_key(), .Some("false"))?
+                } else if t is .Auto && (says == .Some("false") || (!write && header_after(a, folder, .None) != .Auto)) {
+                    want(mut files, side, plan.codex_key(), .Some("true"))?
+                } else if t is .Off && state_of(a, i, folder) != .Some(.Off) && keys.set(files[at].old.clone() ?? "", plan.codex_key(), .Some("false")) is .Some(_) {
+                    // A conversation that is open keeps to its settings, but reads this file again and drops the skill.
+                    want(mut files, side, plan.codex_key(), .Some("false"))?
+                }
             }
-        }
-        let is_off = state_of(a, i, folder) == .Some(.Off)
-        let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])
-        if switches && !agent.switch_file.is_empty() && !(is_off && t is .Off) && row_of(a, i, folder) is .Some(row) {
-            let path = std.path.join(a.facts.home, agent.switch_file)
-            let at = current(mut files, path)?
-            for w in plan.switch(agent, files[at].old.clone() ?? "", row.name, file, ways(a.facts, i, folder, row), t is .Off) {
-                want(mut files, path, w.0, w.1)?
-                let named = match w.0 { .Row { path } => path.clone(), .JsonItem { item, .. } => if item.starts_with("-") { item[1..item.len()].clone() } else { "" }, _ => "" }
-                if named.contains("/") { spelled.push(std.text.strip_suffix(named, "/SKILL.md") ?? named) }
+            let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])
+            if goal.switches && !agent.switch_file.is_empty() {
+                let path = std.path.join(a.facts.home, agent.switch_file)
+                let at = current(mut files, path)?
+                let all = known(a, i, folders)
+                for w in plan.switch(agent, files[at].old.clone() ?? "", all.names, all.now, t, t is .Ask && !agent.asks_by_sidecar && !(header is .Ask)) { want(mut files, path, w.0, w.1)? }
+                for w in all.now { if !(t is .Off) && w.value == "off" && w.means is .Path { real, spelled: named } && real == folder { spelled.push(std.text.strip_suffix(named, "/SKILL.md") ?? named.clone()) } }
             }
+            for e in a.facts.entries {
+                if !(e.skill is .Some(s) && a.facts.skills[s].folder == folder) { continue }
+                for w in a.facts.ways { if w.agent == i && w.place == e.place { vias.push("${w.path}${e.path[a.facts.places[e.place].path.len()..e.path.len()]}") } }
+            }
+            hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: facts.name_in(folder) ?? "", want: t, vias, spelled })
         }
-        for e in a.facts.entries {
-            if !(e.skill is .Some(s) && a.facts.skills[s].folder == folder) { continue }
-            for w in a.facts.ways { if w.agent == i && w.place == e.place { vias.push("${w.path}${e.path[a.facts.places[e.place].path.len()..e.path.len()]}") } }
-        }
-        hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: facts.name_in(folder) ?? "", want: if ask && t is .Auto && !agent.asks_by_sidecar { .Ask } else { t }, vias, spelled })
     }
 }
 
-/// What stands between the disk and the wants file: skills that need an edit, wished-for skills not on this
-/// Mac, lines that cannot both hold, lines that cannot be read, and skills wished off for an agent without them.
-struct Unmet { names: Vec<str>, missing: Vec<str>, clash: Vec<str>, bad: Vec<str>, idle: Vec<str> }
+/// Why agent `i` cannot stand as `to` to the skill `name` in `folder` while the header says `header`, and what can be done.
+fn cannot(a: Answer, i: u64, name: str, folder: str, to: agents.Want, header: agents.Want) -> str {
+    let agent = a.agents[i]
+    let others: Vec<str> = []
+    for j in 0..a.agents.len() { if j != i && !a.agents[j].asks_by_sidecar && state_of(a, j, folder) is .Some(_) { others.push(a.agents[j].name.clone()) } }
+    if to is .Off { return "${agent.name} has no setting that turns one skill off. Only two lines in the skill's own header hide it there, and Claude Code and Grok Build obey them too, so ${name} cannot be off for ${agent.name} alone. Off for every agent: skill-studio set ${name} off. To keep it for when you ask, in every agent: skill-studio set ${name} ask" }
+    let says = match header { .Auto => "that agents may start it by themselves", .Ask => "only when asked", .Off => "off" }
+    let next = if to is .Auto { "skill-studio set ${name} auto. Then turn it off for single agents with: skill-studio set ${name} off --agent AGENT" } else { "skill-studio set ${name} ask" }
+    "${agent.name} goes by the header of ${name}, which says ${says}${if others.is_empty() { "" } else { ". ${std.text.join(others, ", ")} read the same header, so it cannot say something else for ${agent.name} alone" }}. For every agent: ${next}"
+}
+
+/// What stands between the disk and the wants file: skills that need an edit, wished-for skills not on this Mac, lines that cannot both hold, lines that cannot
+/// be read, skills wished otherwise for an agent without them, and wishes an agent has no way to follow.
+struct Unmet { names: Vec<str>, missing: Vec<str>, clash: Vec<str>, bad: Vec<str>, idle: Vec<str>, never: Vec<str> }
+
+fn same_wish(x: plan.Wish, y: plan.Wish, who: Vec<agents.Agent>) -> bool { who.all { agent => plan.target(x, agent.key) == plan.target(y, agent.key) } }
 
 /// Asks for every key that makes the disk match `wishes`. Nothing is asked for while a line cannot be read, or while two lines ask different things of one skill.
 fn wanted(a: Answer, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Unmet
     needs { disk.Read } fails { std.sys.IoError } {
-    let out = Unmet { names: [], missing: [], clash: [], bad: [], idle: [] }
+    let out = Unmet { names: [], missing: [], clash: [], bad: [], idle: [], never: [] }
     let aims: Vec<plan.Aim> = []
     for w in wishes {
         // A line that names an agent this program does not know cannot be read either.
-        if w.bad || (w.off_for.any { key => !(a.agents.any { x => x.key == key }) }) { out.bad.push(w.name.clone()) }
+        if w.bad || (w.only.any { x => !(a.agents.any { agent => agent.key == x.0 }) }) { out.bad.push(w.name.clone()) }
         aims.push(plan.aim(a.facts, w.name, false))
     }
     for x in 0..wishes.len() {
         if !aims[x].mixed.is_empty() { out.clash.push("${wishes[x].name} is the folder of more than one skill (${std.text.join(aims[x].mixed, ", ")})") }
         for y in x + 1..wishes.len() {
             let shared = aims[x].files.any { file => aims[y].files.contains(file) }
-            if shared && !(wishes[x].all == wishes[y].all && (wishes[x].off_for.all { k => wishes[y].off_for.contains(k) }) && (wishes[y].off_for.all { k => wishes[x].off_for.contains(k) })) { out.clash.push("${wishes[x].name} and ${wishes[y].name} ask different things of one skill") }
+            if shared && !same_wish(wishes[x], wishes[y], a.agents) { out.clash.push("${wishes[x].name} and ${wishes[y].name} ask different things of one skill") }
         }
     }
     if !out.clash.is_empty() || !out.bad.is_empty() { return out }
@@ -589,13 +629,18 @@ fn wanted(a: Answer, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Ve
             continue
         }
         let before = pending(files)
-        let targets: Vec<Option<agents.Want>> = []
-        for agent in a.agents {
-            targets.push(plan.target(wishes[x], agent.key))
-            let loads = aims[x].files.any { file => state_of(a, targets.len() - 1, std.path.parent(file) ?? "") is .Some(_) }
-            if wishes[x].off_for.contains(agent.key) && !loads { out.idle.push("${wishes[x].name} for ${agent.name}") }
+        let each: Vec<Option<agents.Want>> = []
+        for i in 0..a.agents.len() {
+            let t = plan.target(wishes[x], a.agents[i].key)
+            let loads = aims[x].files.map { file => std.path.parent(file) ?? "" }.filter { folder => state_of(a, i, folder) is .Some(_) }
+            if loads.is_empty() && (wishes[x].only.any { own => own.0 == a.agents[i].key }) { out.idle.push("${wishes[x].name} for ${a.agents[i].name}") }
+            for folder in loads {
+                let header = header_after(a, folder, wishes[x].all)
+                if t is .Some(to) && !plan.can(a.agents[i], to, header) { out.never.push(cannot(a, i, wishes[x].name, folder, to, header)); break }
+            }
+            each.push(t)
         }
-        for file in aims[x].files { fulfil(a, file, targets, true, mut files, mut hopes)? }
+        fulfil(a, Goal { files: aims[x].files.clone(), head: wishes[x].all, each, switches: true }, mut files, mut hopes)?
         if pending(files) > before { out.names.push(wishes[x].name.clone()) }
     }
     out
@@ -606,7 +651,7 @@ fn wants_line(unmet: Unmet) -> str {
     if unmet.bad.contains("") {
         out.push("~/${WANTS} is not TOML this program can read. A value stands in quotes, as in pdf = \"ask\", and no skill has two lines. ")
     } else if !unmet.bad.is_empty() {
-        out.push("~/${WANTS} has a line this program cannot read, for: ${std.text.join(unmet.bad, ", ")}. Write \"ask\", \"off\", \"auto\" or { all = \"ask\", codex = \"off\" }, where codex is an agent's short name. ")
+        out.push("~/${WANTS} has a line this program cannot read, for: ${std.text.join(unmet.bad, ", ")}. Write \"auto\", \"ask\", \"off\" or { all = \"ask\", codex = \"off\" }, where codex is an agent's short name. ")
     }
     if !unmet.clash.is_empty() { out.push("~/${WANTS} is not clear: ${std.text.join(unmet.clash, "; ")}. Keep one line for each skill, under the name in its header. ") }
     out.trim_end().clone()
@@ -621,16 +666,12 @@ fn unmet_line(a: Answer, wishes: Vec<plan.Wish>) -> str needs { disk.Read } {
     if !wants_line(unmet).is_empty() { out.push("  ${wants_line(unmet)}\n") }
     if !unmet.names.is_empty() { out.push("  Not what you wanted: ${some(unmet.names)}. ~/${WANTS} asks for more than the disk has. Run: skill-studio apply\n") }
     if !unmet.missing.is_empty() { out.push("  Wanted in ~/${WANTS} but not ${if a.facts.unread.is_empty() { "on this Mac" } else { "among the skills that could be read" }}: ${some(unmet.missing)}\n") }
-    if !unmet.idle.is_empty() { out.push("  Wished off in ~/${WANTS} for an agent that does not load it: ${some(unmet.idle)}\n") }
+    if !unmet.idle.is_empty() { out.push("  In ~/${WANTS} for an agent that does not load it: ${some(unmet.idle)}\n") }
+    for why in unmet.never { out.push("  ~/${WANTS} asks what cannot be. ${why}\n") }
     out
 }
 
 /// The keys an edit sets, each with what it holds and what it would hold. No other part of the file is shown.
-/// What to say when a setting of `edits` goes by the skill's name. It reaches further than the three folders a write is checked from, so it is written only with `--global`.
-fn by_name(edits: Vec<change.Edit>) -> str {
-    if (edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place is .Json { .. } || s.place is .Rule { .. } || s.place is .TomlItem { .. } } }) { "Claude Code, OpenCode and Grok Build keep off by name: it holds for a skill of that name in every folder, also in repos this program has not looked at. To agree, add --global.\n" } else { "" }
-}
-
 fn told(e: change.Edit) -> str {
     let out = ""
     if e is .Keys { sets, .. } {
@@ -643,7 +684,7 @@ fn told(e: change.Edit) -> str {
 }
 
 /// One command that changes the disk.
-struct Run { home: str, folder: str, root: str, preview: bool, global: bool }
+struct Run { home: str, folder: str, root: str, preview: bool }
 
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope.
 fn unheld(a: Answer, hopes: Vec<change.Hope>) -> Vec<str> {
@@ -681,11 +722,25 @@ fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
     out
 }
 
+/// The disk as it would be once the files at the paths of `texts` held those texts.
+layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { disk.Read.list(dir)? }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { disk.Read.stat(path)? }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
+        for (at, text) in texts { if at == path { into.push_bytes(text); return } }
+        disk.Read.read_into(path, mut into)?
+    }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { disk.Read.read_link(path)? }
+    fn resolve(path: str) -> str fails { std.sys.IoError } { disk.Read.resolve(path)? }
+    fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(path)? }
+}
+
 /// Makes the wanted keys as one change, or with `preview` only prints them, and checks what came of it. `a` is the look before. A file of a skill is
 /// written only at its own name in the skill's real folder: a link there may lead anywhere, to another skill inside the folder too.
 fn commit(r: Run, a: Answer, asked: str, files: Vec<File>, hopes: Vec<change.Hope>, msg: str, already: str) -> Made
     needs { disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
     let edits: Vec<change.Edit> = []
+    let texts: Vec<(str, str)> = []
     let shown = ""
     if !a.facts.unread.is_empty() { return stop(1, "Nothing was changed, because ${short(r.home, a.facts.unread[0].path)} cannot be read: ${a.facts.unread[0].why}.\n") }
     for f in files {
@@ -694,6 +749,9 @@ fn commit(r: Run, a: Answer, asked: str, files: Vec<File>, hopes: Vec<change.Hop
             .Nothing => {},
             .Edit { edit } => {
                 if !change.own(edit) { return stop(1, "Nothing was changed, because ${short(r.home, f.live)} is outside this repo or outside the skill's own folder: a link in the skill leads there. Change that skill from the folder it belongs to.\n") }
+                let text = f.old.clone() ?? ""
+                if edit is .Keys { sets, .. } { for s in sets { text = keys.set(text, s.place, s.now) ?? text } }
+                texts.push((f.asked.clone(), text))
                 shown.push("  ${short(r.home, f.live)}${if f.old is .None { " (new file)" } else { "" }}\n${told(edit)}")
                 edits.push(edit)
             }
@@ -707,18 +765,20 @@ fn commit(r: Run, a: Answer, asked: str, files: Vec<File>, hopes: Vec<change.Hop
         let left = unheld(a, hopes)
         return if left.is_empty() { stop(0, "${already}\n") } else { stop(1, "This program has nothing it can change, and still ${std.text.join(left, "; ")}.\n") }
     }
-    if r.preview { return stop(0, "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}${by_name(edits)}") }
-    if !r.global && !by_name(edits).is_empty() { return stop(1, "Nothing was changed. ${by_name(edits)}") }
+    // The new texts are read as every look reads them, before one is written: another setting may still decide.
+    let left = unheld(provide { Over(texts) } { look(r.home, r.folder) }, hopes)
+    if !left.is_empty() { return stop(1, "Nothing was changed, because another setting still decides: ${std.text.join(left, "; ")}.\n") }
+    if r.preview { return stop(0, "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}") }
     let id = new_id()
     let done = change.begin(r.root, id, change.new(asked, r.home, r.folder, edits, hopes))?
     if !done.ok() { return stop(1, trouble(done)) }
-    Made { open: id, code: 0, text: "${msg} Take it back with: skill-studio undo${if by_name(edits).is_empty() { "" } else { " --global" }}\n${standing(look(r.home, r.folder), folders_of(hopes))}" }
+    Made { open: id, code: 0, text: "${msg} Take it back with: skill-studio undo\n${standing(look(r.home, r.folder), folders_of(hopes))}" }
 }
 
 /// The wish for the skill of `aim` as the wants file has it, and the other names it is written under: a
 /// line under the name of its folder or of a link to it is the same wish, when it leads to the same copies.
 fn wish_of(a: Answer, aim: plan.Aim, wishes: Vec<plan.Wish>, mut others: Vec<str>) -> plan.Wish {
-    let out = plan.Wish { name: aim.name.clone(), all: .None, off_for: [], bad: false }
+    let out = plan.Wish { name: aim.name.clone(), all: .None, only: [], bad: false }
     for pass in 0..2 {
         for w in wishes {
             let own = w.name == aim.name
@@ -729,82 +789,88 @@ fn wish_of(a: Answer, aim: plan.Aim, wishes: Vec<plan.Wish>, mut others: Vec<str
                 others.push(w.name.clone())
             }
             if out.all is .None { out.all = w.all }
-            for key in w.off_for { if !out.off_for.contains(key) { out.off_for.push(key.clone()) } }
+            for own in w.only { if !(out.only.any { x => x.0 == own.0 }) { out.only.push(own.clone()) } }
         }
     }
     out
 }
 
 /// `set NAME auto`, `ask` or `off`, for every agent or for one. A skill of the current folder is edited there and no wish is stored, because git remembers a
-/// repo's skills. A global skill also gets a line in the wants file. `auto` turns the skill back on for every agent: it takes out each agent's off setting too.
+/// repo's skills. A global skill also gets a line in the wants file. Off goes by name, in each agent's own settings, and in the header for an agent without them.
 fn set(r: Run, typed: str, to: agents.Want, agent: str) -> (u8, str)
     needs { disk.Read, disk.Database, disk.Change, std.sys.Clock } fails { std.sys.IoError } {
     let a = look(r.home, r.folder)
     let who = a.agents
     let key = if agent == "claude-code" { "claude" } else if agent == "grok-build" { "grok" } else { agent.clone() }
     let i = who.find_index { a => a.key == key } ?? who.len()
-    if !agent.is_empty() && i == who.len() { return (2, "no agent is called ${agent}\n") }
+    let one = i < who.len()
+    if !agent.is_empty() && !one { return (2, "no agent is called ${agent}\n") }
     let repo = plan.aim(a.facts, typed, true)
     let global = plan.aim(a.facts, typed, false)
     let own = !repo.files.is_empty() || !repo.mixed.is_empty()
-    if own && to is .Off {
-        return (1, "${typed} is a skill of this folder. Off is kept in each agent's global settings, which a repo should not change. Use: skill-studio set ${typed} ask\n")
+    if own && (to is .Off || one) {
+        let home = if global.files.is_empty() { "" } else { " Run from your home folder, the same command is about every skill called ${typed}, this one too." }
+        return (1, "${typed} is a skill of this folder. Off, and a choice for one agent, are kept in your own settings by name, so they would hold in every folder and not only here.${home} For this folder alone: skill-studio set ${typed} ask\n")
     }
     let aim = if own { repo } else { global }
     if !aim.mixed.is_empty() { return (1, "${typed} is the folder of more than one skill: ${std.text.join(aim.mixed, ", ")}. Say which one by the name in its header.\n") }
     if aim.files.is_empty() { return (1, missing(a, r.home, typed)) }
     let name = aim.name
+    let folders = aim.files.map { file => std.path.parent(file) ?? "" }
+    let by: Vec<u64> = []
+    for j in 0..who.len() { if !one || i == j { by.push(j) } }
+    if !(folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }) {
+        let why = ""
+        for j in by { if why.is_empty() && row_of(a, j, folders[0]) is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, r.home)}" } }
+        return (1, if one { "${who[i].name} does not load ${name} from here${why}. So there is nothing to change for it.\n" } else { "No agent can load ${name} from here${why}. Nothing was changed.\n" })
+    }
+    if one {
+        for folder in folders {
+            let header = header_after(a, folder, .None)
+            if state_of(a, i, folder) is .Some(_) && !plan.can(who[i], to, header) { return (1, "Nothing was changed. ${cannot(a, i, name, folder, to, header)}\n") }
+        }
+    }
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
-    let targets: Vec<Option<agents.Want>> = []
+    let each: Vec<Option<agents.Want>> = []
     if own {
-        for _ in who { targets.push(.Some(to)) }
+        for _ in who { each.push(.Some(to)) }
     } else {
         // A line of the wants file that cannot be read is not written over: what it meant would be lost.
         let now = unmet(r, a)?
         if !now.bad.is_empty() { return (1, "${wants_line(now)} Nothing was changed.\n") }
         let others: Vec<str> = []
-        let had = wish_of(a, aim, load_wishes(r.home)?, mut others)
-        let next = plan.Wish { name: name.clone(), all: had.all, off_for: had.off_for.clone(), bad: false }
-        if i < who.len() {
-            if !next.off_for.contains(who[i].key) { next.off_for.push(who[i].key.clone()) }
+        let next = wish_of(a, aim, load_wishes(r.home)?, mut others)
+        if one {
+            next.only.retain { x => x.0 != who[i].key }
+            if next.all != .Some(to) && !(to is .Auto && next.all is .None) { next.only.push((who[i].key.clone(), to)) }
         } else {
             next.all = if to is .Auto { .None } else { .Some(to) }
-            if !(to is .Ask) { next.off_for = [] }
+            // Off for one agent stays when the others are to wait until asked.
+            next.only.retain { x => to is .Ask && x.1 is .Off && x.0 != "cursor" }
         }
-        for x in who { targets.push(if to is .Auto { .Some(.Auto) } else { plan.target(next, x.key) }) }
+        for j in 0..who.len() { each.push(if one { if i == j { .Some(to) } else { .None } } else if to is .Auto { .Some(.Auto) } else { plan.target(next, who[j].key) }) }
         let wants = std.path.join(r.home, WANTS)
         want(mut files, wants, .Toml { at: ["skills"], key: name.clone() }, plan.wish_text(next))?
         for other in others { want(mut files, wants, .Toml { at: ["skills"], key: other.clone() }, .None)? }
     }
-    let by: Vec<u64> = []
-    for j in 0..who.len() { if i == who.len() || i == j { by.push(j) } }
-    if !(aim.files.any { file => by.any { j => state_of(a, j, std.path.parent(file) ?? "") is .Some(_) } }) {
-        let why = ""
-        for j in by { if why.is_empty() && row_of(a, j, std.path.parent(aim.files[0]) ?? "") is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, r.home)}" } }
-        return (1, if i < who.len() { "${who[i].name} does not load ${name} from here${why}. So there is nothing to turn off for it.\n" } else { "No agent can load ${name} from here${why}. Nothing was changed.\n" })
-    }
-    for file in aim.files { fulfil(a, file, targets, !own, mut files, mut hopes)? }
+    fulfil(a, Goal { files: aim.files.clone(), head: if one { .None } else { .Some(to) }, each, switches: !own }, mut files, mut hopes)?
     let place = if !own {
         ""
     } else {
-        let also = if global.files.is_empty() { "" } else { " The global skill of the same name was left alone: run this from your home folder to change it." }
-        " in this folder's copy, ${short(r.home, aim.files[0])}. No wish was stored in ~/${WANTS}: git remembers a repo's skills.${also}"
+        let also = if global.files.is_empty() { "" } else { ". The global skill of the same name was left alone: run this from your home folder to change it" }
+        let still = by.filter { j => folders.any { folder => row_of(a, j, folder) is .Some(_) && off_there(a, j, folder) } }.map { j => who[j].name.clone() }
+        let off = if still.is_empty() { "" } else { ". It stays off for ${std.text.join(still, ", ")}, where your own settings turn off every skill of that name. To take that out: skill-studio set ${name} auto, from your home folder" }
+        " in this folder's copy, ${short(r.home, aim.files[0])}. No wish was stored in ~/${WANTS}: git remembers a repo's skills${also}${off}"
     }
-    let (word, msg) = match to {
-        .Auto => ("auto", "${name} is back on its own for every agent${place}."),
-        .Ask => ("ask", "${name} is now only when asked${place} (disable-model-invocation in SKILL.md, and allow_implicit_invocation in agents/openai.yaml where Codex reads it). No folder moved."),
-        .Off => ("off", if i == who.len() {
-            "${name} is off for every agent that reads it and has an off setting. Cursor has none: its line below says how it stands. No folder or link moved."
-        } else if who[i].switch_file.is_empty() {
-            "${name} is only when asked for ${who[i].name}, which has no off setting. That is one key in the skill's header, so every agent that reads the header now asks first: see below. No folder or link moved."
-        } else {
-            "${name} is off for ${who[i].name}. No folder or link moved."
-        }),
+    let whom = if one { "for ${who[i].name}" } else { "for every agent" }
+    let msg = match to {
+        .Auto => "${name} is back on its own ${whom}${place}.",
+        .Ask => if one { "${name} is now only when asked ${whom}." } else { "${name} is now only when asked${place} (disable-model-invocation in SKILL.md, and allow_implicit_invocation in agents/openai.yaml where Codex reads it). No folder moved." },
+        .Off => "${name} is off ${whom}. That goes by name: a skill called ${name} is off in every folder, and stays off after a reinstall. No folder or link moved.",
     }
-    let folders = aim.files.map { file => std.path.parent(file) ?? "" }
-    let already = "Nothing to change: ${name} already stands as asked.\n${standing(a, folders)}"
-    let made = commit(r, a, "set ${name} ${word}${if i < who.len() { " --agent ${who[i].key}" } else { "" }}", files, hopes, msg, already.trim_end())?
+    let already = "Nothing to change: ${name} already stands as asked${place}.\n${standing(a, folders)}"
+    let made = commit(r, a, "set ${name} ${plan.word_of(to)}${if one { " --agent ${who[i].key}" } else { "" }}", files, hopes, msg, already.trim_end())?
     if !made.open.is_empty() { change.keep(r.root, made.open, .Make)? }
     (made.code, made.text)
 }
@@ -841,9 +907,9 @@ fn carry(a: Answer, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Vec
         let file = std.path.join(s.folder, "SKILL.md")
         if wished.contains(file) || !s.ask_only || keys.get(change.text_at(std.path.join(s.folder, "agents/openai.yaml"))? ?? "", plan.codex_key()) is .Some(_) || !plan.targets(a.facts, facts.name_of(s), false).contains(file) { continue }
         if codex == a.agents.len() || state_of(a, codex, s.folder) != .Some(.Auto) { continue }
-        let targets: Vec<Option<agents.Want>> = []
-        for i in 0..a.agents.len() { targets.push(if i == codex { .Some(.Ask) } else { .None }) }
-        fulfil(a, file, targets, true, mut files, mut hopes)?
+        let each: Vec<Option<agents.Want>> = []
+        for i in 0..a.agents.len() { each.push(if i == codex { .Some(.Ask) } else { .None }) }
+        fulfil(a, Goal { files: [file], head: .None, each, switches: true }, mut files, mut hopes)?
         carried += 1
     }
     carried
@@ -866,10 +932,10 @@ fn apply_wants(r: Run) -> (u8, str)
     let unmet = wanted(a, wishes, mut files, mut hopes)?
     if !wants_line(unmet).is_empty() { return (1, "${wants_line(unmet)} Nothing was changed.\n") }
     let carried = carry(a, wishes, mut files, mut hopes)?
-    let absent = "${if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }}${if unmet.idle.is_empty() { "" } else { " Wished off for an agent that does not load it, so nothing was turned off there: ${std.text.join(unmet.idle, ", ")}." }}"
+    let absent = "${if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }}${if unmet.idle.is_empty() { "" } else { " In it for an agent that does not load the skill, so nothing was done there: ${std.text.join(unmet.idle, ", ")}." }}${if unmet.never.is_empty() { "" } else { " Not done: ${std.text.join(unmet.never, ". ")}." }}"
     let told = if carried == 0 { "" } else { " Told Codex about ${carried} skills whose author made them only when asked." }
     // A wish that could not be met is not a success, though the others are applied.
-    let code: u8 = if unmet.idle.is_empty() { 0 } else { 1 }
+    let code: u8 = if unmet.idle.is_empty() && unmet.never.is_empty() { 0 } else { 1 }
     let made = commit(r, a, "apply", files, hopes, "Applied ~/${WANTS}.${told}${absent}", "Everything ${if code == 0 { "" } else { "else " }}already matches ~/${WANTS}.${absent}")?
     if made.open.is_empty() { return (std.num.max(made.code, code), made.text) }
     let again = look(r.home, r.folder)
@@ -921,8 +987,7 @@ fn again(r: Run, t: change.Turn) -> (u8, str)
     let .Some(id) = picked else { return (1, "there is nothing to ${verb}\n") }
     let kept = change.read(r.root, "${id}${if undo { "" } else { ".undone" }}")
     let .Is { c } = kept else { return (1, "Nothing was changed, because change ${id} cannot be used: ${kept.why()}. It is kept as it is in ~/${CHANGES}.\n") }
-    if r.preview { return (0, "${verb} would ${if undo { "take back" } else { "make again" }}: ${c.asked} (change ${id}). Nothing was changed.\n${by_name(c.edits)}") }
-    if !r.global && !by_name(c.edits).is_empty() { return (1, "Nothing was changed. ${by_name(c.edits)}") }
+    if r.preview { return (0, "${verb} would ${if undo { "take back" } else { "make again" }}: ${c.asked} (change ${id}). Nothing was changed.\n") }
     let before = look(r.home, c.from)
     let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
     if !wants.is_empty() { return (1, "${wants} Nothing was changed.\n") }
@@ -983,12 +1048,12 @@ fn run(home: str, folder: str, given: Vec<str>) -> (u8, str)
             .None => (1, "not TOML this program can read\n"),
         }
     }
-    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: args.contains("--preview"), global: args.contains("--global") }
-    let args = args.filter { a => a != "--preview" && a != "--global" }
+    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: args.contains("--preview") }
+    let args = args.filter { a => a != "--preview" }
     let changes = (args.len() == 1 && (args[0] == "undo" || args[0] == "redo" || args[0] == "apply"))
         || (args.len() == 2 && args[0] == "away")
-        || (args.len() == 3 && args[0] == "set" && (args[2] == "off" || args[2] == "ask" || args[2] == "auto"))
-        || (args.len() == 5 && args[0] == "set" && args[2] == "off" && args[3] == "--agent")
+        || (args.len() == 3 && args[0] == "set" && plan.want_of(args[2]) is .Some(_))
+        || (args.len() == 5 && args[0] == "set" && plan.want_of(args[2]) is .Some(_) && args[3] == "--agent")
     if !changes { return (2, "${USAGE}\n") }
     if r.preview { return write(r, args) }
     std.sys.Fs.with_lock(std.path.join(home, ".skill-studio-blood.lock"), .Exclusive) { write(r, args) }?
