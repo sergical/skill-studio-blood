@@ -285,14 +285,15 @@ pub fn whose(sets: Vec<Set>) -> Option<agents.Id> {
 }
 
 /// The agents of `who`, by their number, that change `c` may make stand otherwise to a skill: what cannot be read stops it only when it hides something from one of them. An agent's
-/// settings are read by that agent alone, the file beside a `SKILL.md` by Codex, and the wants file by none. All may read a `SKILL.md`, and lean on what is moved.
+/// settings are read by that agent alone, the file beside a `SKILL.md` by Codex, and the wants file by none. All may read a `SKILL.md`, but for the key under `metadata` that OpenCode alone goes by, and all lean on
+/// what is moved. A plugin's key is about no skill of a folder: what counts for it, `planned` asks of its own file, and `overruled` in the package `app` of the others.
 fn touched(who: Vec<agents.Agent>, c: Change) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..who.len() {
         let hit = c.edits.any { e => match e {
             .Swap { .. } | .Put { .. } => true,
             .Keys { at, sets, .. } => {
-                if whose(sets) is .Some(id) { who[i].id == id } else if at.asked.ends_with("/${facts.SIDECAR}") { who[i].asks_by_sidecar } else { at.asked != std.path.join(c.home, agents.WANTS) }
+                if sets.all({ s => s.place is .Json { at: under, .. } && under.contains("enabledPlugins") }) { false } else if sets.all({ s => s.place is .Meta { .. } }) { who[i].id is .OpenCode } else if whose(sets) is .Some(id) { who[i].id == id } else if at.asked.ends_with("/${facts.SIDECAR}") { who[i].asks_by_sidecar } else { at.asked != std.path.join(c.home, agents.WANTS) }
             }
         } }
         if hit { out.push(i) }
@@ -709,6 +710,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             let text = text_at(at.real)? ?? ""
             let read: disk.Print = if live.is is .Nothing { .Nothing } else { disk.print_of(text) }
             if read != live.is { out.changed_since.push(at.asked.clone()); return .None }
+            if whose(sets) is .Some(id) && who.find({ a => a.id == id }) is .Some(a) && !holds(text, sets, side) && facts.unmatched(a, text) is .Some(why) { out.against.push("${at.asked}: ${why}"); return .None }
             let (next, before): (Option<str>, str) = (.None, "")
             if was is .Some((f, after)) && after != (side is .After) {
                 if turned is .Some(_) { return turned }
@@ -1093,10 +1095,11 @@ pub fn held(all: Vec<Entry>, name: str, c: Change) -> Vec<str> needs { disk.Read
     out
 }
 
-/// What of the new change `c` stands in the way of making it, for a preview, which settles nothing: only a change that did not finish and that the next command cannot settle holds something from it.
-pub fn foreseen(root: str, c: Change) -> Settled needs { disk.Read } fails { std.sys.IoError } {
+/// What of the new change `c` stands in the way of making it, for a preview: what `go` finds by its look before the first exchange. A preview settles nothing, so only a change that did not finish and that the next command
+/// cannot settle holds something from it. Nothing leans on a place that is empty yet.
+pub fn foreseen(who: Vec<agents.Agent>, root: str, c: Change) -> Settled needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let stuck = open_entries(root)?.filter { x => x.kept is .Is { c: open } && (standing(root, x.name, open) ?? [("", .None)]).any { s => s.1 is .None } }
-    Settled { held: held(stuck, "", c), ..CLEAN }
+    Settled { held: held(stuck, "", c), against: leans(c, c.edits.filter { e => !(e is .Put { was: .Nothing, .. }) }.map { e => spot_of(e).real }, look(who, c)), ..CLEAN }
 }
 
 /// Whether the turn that made the change in the folder `name`, which was taken back at once, had begun: before that nothing was written.

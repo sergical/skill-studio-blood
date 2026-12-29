@@ -130,7 +130,7 @@ fn with_reach(r: Run, a: Look, base: str, name: str, move out: answer.Answer<ans
         out.said = "${out.said.trim_end()}\n${std.text.join(left.map { l => "${l.why}." }, "\n")}"
         out.data = .Some(answer.Changed { left, ..data.clone() })
     }
-    if base == r.home && unmet(r, a)?.names.contains(name) { out.next.push(answer.Next { say: "Make it stand as ~/${WANTS} says", args: ["apply"] }) }
+    if base == r.home && unmet(r.home, a)?.names.contains(name) { out.next.push(answer.Next { say: "Make it stand as ~/${WANTS} says", args: ["apply"] }) }
     out
 }
 
@@ -169,7 +169,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
     // The answer is for the repo's top folder. In a folder below it an agent may look elsewhere.
     let seen = if here && base != r.folder { "In a session at ${answer.short(r.home, base)}, the top of this repo:\n" } else { "" }
     if c.edits.is_empty() { return with_reach(r, a, base, name, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${seen}${standing(a, [lies.clone()])}", changed(a, a, [lies.clone()])))? }
-    let no = if r.preview { change.foreseen(r.root, c)? } else { change.begin(r.who, r.root, id, c)? }
+    let no = if r.preview { change.foreseen(r.who, r.root, c)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no)) }
     if r.preview { return with_reach(r, a, base, name, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", changed(a, a, [])))? }
     change.keep(r.root, id, .Make)?

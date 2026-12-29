@@ -1,11 +1,26 @@
 /// The newest change taken back, or made again.
 namespace app
 
-/// What the wants file asks now that the disk `a` does not have.
-fn unmet(r: Run, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoError } {
-    let files: Vec<File> = []
-    let hopes: Vec<change.Hope> = []
-    wanted(a, load_wishes(r.home)?, mut files, mut hopes)?
+/// What the wants file in the folder `home` asks that the disk `a` does not have.
+fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoError } {
+    let (files, hopes): (Vec<File>, Vec<change.Hope>) = ([], [])
+    wanted(a, load_wishes(home)?, mut files, mut hopes)?
+}
+
+/// Why change `c` should not be made again, by `a`, the look now, and what can be done about it. Empty when it can be. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
+/// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now.
+fn unwelcome(who: Vec<agents.Agent>, a: Look, c: change.Change) -> (str, Vec<answer.Next>) needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let after = look_with(who, c.home, c.from, c.edits)?
+    let vain = in_vain(a, after, c)
+    if !vain.is_empty() { return (vain, []) }
+    let texts = texts_with(c.edits)?
+    let left = provide { Over(texts) } { unmet(c.home, after)? }
+    let unclear = wants_line(left)
+    if !unclear.is_empty() { return (std.text.strip_suffix(unclear, ".") ?? unclear, []) }
+    // A change that only brought a skill asked nothing about how an agent stands to it: `apply` does that afterwards, see `with_reach`.
+    let folders = folders_of(c.hopes.filter { h => h.want is .Some(_) })
+    let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
+    if against.is_empty() { ("", []) } else { ("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }]) }
 }
 
 fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["redo"] } }
@@ -23,7 +38,7 @@ fn unusable(id: str, why: str) -> answer.Answer<answer.Changed> { answer.refused
 fn no_change(id: str) -> answer.Answer<answer.Changed> { answer.Answer { next: [answer.Next { say: "See every change", args: ["history"] }], ..answer.refused(.Failed, "Nothing was changed. There is no change ${id}.") } }
 
 /// `undo` and `redo`: sends change `picked` back, or forth again, at the moment `when`, and checks what came of it from the folder its command ran in. One that is taken back already has nothing left to
-/// take back, and one that did not finish and that `recover` left open is taken back, or made again, by its keys. Redo is taken back when it leaves one of the change's skills against what the wants file asks now.
+/// take back, and one that did not finish and that `recover` left open is taken back, or made again, by its keys.
 fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let undo = t is .Undo
@@ -42,15 +57,12 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
     if barred(lost, r.home) is .Some(no) { return no }
     let choices = load_wishes(r.home)?
-    if choices.later && change.paths(c).contains(std.path.join(r.home, WANTS)) { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
-    let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
-    if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }
+    if (!undo && !choices.no.is_empty()) || (choices.later && change.paths(c).contains(std.path.join(r.home, WANTS))) { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    // What was asked for then has to come about with the settings as they are now, as when it was made first.
-    let vain = if undo { "" } else { in_vain(before, look_with(r.who, c.home, c.from, c.edits)?, c) }
-    if !vain.is_empty() { return answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}.") }
+    let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, before, c)? }
+    if !why.is_empty() { return answer.Answer { next, ..answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(why, "${r.home}/", "~/")}.") } }
     if r.preview {
         let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, []))
         return if !undo && change.puts(c) { with_reach(r, before, c.from, c.about[0], out)? } else { out }
@@ -61,17 +73,6 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     if !done.ok() { return in_the_way(done, r.home) }
     let now = look(r.who, r.home, c.from)
     let folders = folders_of(c.hopes)
-    // A change that only brought a skill asked nothing about how an agent stands to it. `apply` does that afterwards.
-    let chose = folders_of(c.hopes.filter { h => h.want is .Some(_) })
-    if !undo {
-        let against = unmet(r, now)?.names.filter { name => plan.aim(now.facts, name, false).files.any { file => chose.contains(std.path.parent(file) ?? "") } }
-        if !against.is_empty() {
-            let back = change.revert(r.who, r.root, id, t)?
-            let no = answer.refused<answer.Changed>(.Failed, "${head(back)}, because ~/${WANTS} now asks something else for ${std.text.join(against, ", ")}.\n${left_over(back)}")
-            no.next.push(answer.Next { say: "Make the disk match it", args: ["apply"] })
-            return no
-        }
-    }
     change.keep(r.root, id, t)?
     let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
     let data = changed(before, now, holding(c.hopes, change.paths(c)))

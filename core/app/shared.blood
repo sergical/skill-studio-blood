@@ -532,15 +532,22 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(path)? }
 }
 
-/// A look from `folder` at the disk as it would be with `edits` made, before one is: the new texts are read as every look reads them.
-fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.Edit>) -> Look needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+/// The text of each file that `edits` write in, with them made, for `Over`: by the path it is asked for, and by its real one.
+fn texts_with(edits: Vec<change.Edit>) -> Vec<(str, str)> needs { disk.Read } fails { std.sys.IoError } {
     let texts: Vec<(str, str)> = []
     for e in edits {
         let .Keys { at, sets, .. } = e else { continue }
         let text = change.text_at(at.real)? ?? ""
         for s in sets { text = keys.set(text, s.place, s.now) ?? text }
+        if at.real != at.asked { texts.push((at.real.clone(), text.clone())) }
         texts.push((at.asked.clone(), text))
     }
+    texts
+}
+
+/// A look from `folder` at the disk as it would be with `edits` made, before one is: the new texts are read as every look reads them.
+fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.Edit>) -> Look needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let texts = texts_with(edits)?
     provide { Over(texts) } { look(who, home, folder) }
 }
 
@@ -550,8 +557,8 @@ fn brings(a: Look, c: change.Change, h: change.Hope) -> bool needs { disk.Read }
     places_of(who, c.home, c.from, h.named).any { path => (c.edits.any { e => e is .Put { at, .. } && at.real == path }) || (disk.Read.resolve(path) ?? "") == h.folder }
 }
 
-/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change, `redo`, and every offer of `redo` ask this one question: whether
-/// each agent would stand to the skills as hoped, whether one that is put in place is the only one of its name, and whether the key of a plugin would count.
+/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change asks this, and so does `unwelcome`: whether each agent
+/// would stand to the skills as hoped, whether one that is put in place is the only one of its name, and whether the key of a plugin would count.
 fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read } {
     // What it only brings, each by its folder and name, also when no agent here is to have it yet.
     let brought = c.hopes.filter { h => h.want is .None }.map { h => (h.folder.clone(), h.named.clone()) }
@@ -602,7 +609,7 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
     if r.preview {
-        let no = change.foreseen(r.root, c)?
+        let no = change.foreseen(r.who, r.root, c)?
         if !no.ok() { return .Refused { why: trouble(no) } }
         return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" }
     }

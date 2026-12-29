@@ -53,7 +53,7 @@ fn refusal_of(who: Vec<agents.Agent>, root: str, x: change.Entry, t: change.Turn
     let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
     let (done, vain): (change.Settled, str) = try {
         let done = change.check(who, root, x.name, c, t, all, mut looks)?
-        (done, if t is .Redo && done.ok() { in_vain(look(who, c.home, c.from), look_with(who, c.home, c.from, c.edits)?, c) } else { "" })
+        (done, if t is .Redo && done.ok() { unwelcome(who, look(who, c.home, c.from), c)?.0 } else { "" })
     } catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}." }
     if !vain.is_empty() { return "${no} now, because ${vain}." }
     std.text.join(reasons(done).map { why => "${no} now, because ${why.trim_end()}" }, "\n")

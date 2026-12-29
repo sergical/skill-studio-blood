@@ -111,7 +111,7 @@ test "a rule goes only when no comment goes with it" {
 
 test "settings this program does not follow are named, and only where they are about skills" {
     let all = agents.all()
-    assert facts.unmatched(all[2], "{ \"permissions\": [{ \"action\": \"skill\", \"resource\": \"{env:X}\", \"effect\": \"allow\" }] }") == .Some("permissions")
+    assert facts.unmatched(all[2], "{ \"permissions\": [{ \"action\": \"skill\", \"resource\": \"{env:X}\", \"effect\": \"allow\" }] }") is .Some(why) && why.starts_with("Its permissions take")
     assert facts.unmatched(all[2], "{ \"provider\": { \"key\": \"{env:X}\" }, \"permission\": { \"skill\": \"deny\" } }") == .None
     // pi holds a pattern against the file's own name too.
     let pi = all[3].clone()

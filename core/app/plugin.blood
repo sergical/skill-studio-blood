@@ -54,8 +54,6 @@ fn overruled(a: Look, c: change.Change) -> str needs { disk.Read } {
         let text = (change.text_at(at.asked) catch { std.sys.IoError { .. } => return "${at.asked} cannot be read" }) ?? ""
         for s in sets {
             if s.place != sources.switch_of(s.skill) { continue }
-            // A value of ours could mend the file, and turn on what else it names.
-            if sources.settings_at(at.asked).ignored { return sources.ignored(at.asked) }
             if !(from.sources.any { x => x.installer is .ClaudePlugin && x.name == s.skill }) { return if from.unread.is_empty() { "${s.skill} is not installed in Claude Code for ${c.from} now" } else { "it is not known whether ${s.skill} is still installed: ${from.unread[0].path} cannot be read" } }
             text = keys.set(text, s.place, s.now) ?? text
             asked.push((s.skill.clone(), at.asked.clone()))

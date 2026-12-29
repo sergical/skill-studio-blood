@@ -179,9 +179,7 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) n
         out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of: .Settings, agents: [agent] })
         return
     }
-    if facts.unmatched(a, text) is .Some(item) {
-        out.unread.push(facts.Unread { path: file.clone(), by: "", why: if a.id is .Pi { "Its skills list has \"${item}\", and this program does not know which skills are left out by that" } else { "Its ${item} take a text from elsewhere with {env:} or {file:}, and this program does not follow that" }, privacy: false, of: .Settings, agents: [agent] })
-    }
+    if facts.unmatched(a, text) is .Some(why) { out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of: .Settings, agents: [agent] }) }
     // A setting about a path that may not be followed is about a skill, and it is not known about which.
     for w in switches {
         if w.means is .Path { real: .None, spelled } { let _ = folder_at(out.home, spelled) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(facts.at_home(out.home, spelled), kind, .Skills, [agent])); "" } } }
