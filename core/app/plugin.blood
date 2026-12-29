@@ -80,7 +80,7 @@ fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, re
     if part { found = from.of_skill("", name).sources }
     for s in found { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
     if ids.is_empty() {
-        if verb != "set" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
+        if verb == "update" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
         if !from.unread.is_empty() { return no_source(a, from, home, name) }
         return if verb == "set" && !name.contains("@") { missing(a, home, [name.clone()]) } else { answer.refused(.Failed, "There is no plugin called ${sources.public(name)}. Nothing was changed.") }
     }

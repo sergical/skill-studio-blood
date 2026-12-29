@@ -27,7 +27,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else if asked.command == "add" { add(r, new, word, asked.here)? } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "remove" { remove_plugin(r, word, asked.scope) } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "add" { add(r, new, word, asked.here)? } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
@@ -85,7 +85,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
         return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(who, home, folder, asked)? }?, name, json)
     }
-    let r = Run { who, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "" }
+    let r = Run { who, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
     if name == "new" {
         let text = given_text()?
         if unwritten(asked.words[0], text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }

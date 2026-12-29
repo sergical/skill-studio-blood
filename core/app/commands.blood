@@ -50,8 +50,8 @@ fn commands() -> Vec<Command> {
             more: "NAME is the plugin with its marketplace, as in tools@shop. Claude Code's own program does it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
         }
         Command {
-            name: "remove", words: ["NAME"], options: ["--scope", "--preview"], about: "take a plugin of Claude Code away. There is no undo for it"
-            more: "NAME is the plugin with its marketplace, as in tools@shop. Claude Code's own program does it. What the plugin keeps as its data stays.", ..write.clone()
+            name: "remove", words: ["NAME"], options: ["--here", "--scope", "--preview"], about: "take a skill away for every agent, or one copy of it, or a plugin"
+            more: "NAME is a skill: its folder goes, and every link to it. undo brings it all back.\nOr it is the path of one copy too many, or of a dead link, as in ~/.claude/skills/pdf. Or a source, as in owner/repo, for all its skills.\nWithout --here it is about your home folder, and with it about this repo. What you chose for a skill stays, for when it comes back.\nWhat dotagents or npx skills put there they have to take away, and the answer says how.\nOr it is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does that, and there is no undo for it. What the plugin keeps as its data stays.", ..write.clone()
         }
         Command {
             name: "add", words: ["PATH"], options: ["--here", "--preview"], about: "put a copy of the skill in the folder PATH where every agent on this Mac has it"
@@ -62,7 +62,6 @@ fn commands() -> Vec<Command> {
             more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
-        Command { name: "away", words: ["PATH"], about: "put one dead link or one second copy aside", ..write.clone() }
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
         Command { name: "redo", about: "make the change again that was taken back last", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }

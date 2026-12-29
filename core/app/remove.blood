@@ -1,0 +1,231 @@
+/// `remove`: a skill taken away for every agent, or one copy or link of it, as one change that `undo` takes back.
+namespace app
+
+/// The disk as it would be without what lies at the real places `gone`.
+layer Without(move gone: Vec<str>): disk.Read needs { disk.Read } {
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } {
+        let (at, out): (str, Vec<std.sys.DirEntry>) = (disk.Read.resolve(led_away(gone, dir, true)?)?, [])
+        for e in disk.Read.list(dir)? { if !gone.contains(std.path.join(at, e.name)) { out.push(e.clone()) } }
+        out
+    }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { disk.Read.stat(led_away(gone, path, false)?)? }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { disk.Read.read_into(led_away(gone, path, true)?, mut into)? }
+    fn read_start(path: str, most: u64, mut into: std.bytes.Bytes) fails { std.sys.IoError } { disk.Read.read_start(led_away(gone, path, true)?, most, mut into)? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { disk.Read.read_link(led_away(gone, path, false)?)? }
+    fn resolve(path: str) -> str fails { std.sys.IoError } { disk.Read.resolve(led_away(gone, path, true)?)? }
+    fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(led_away(gone, path, true)?)? }
+}
+/// `path`, or that nothing is there, when it lies at or below one of `gone` or, with `follow`, leads there.
+fn led_away(gone: Vec<str>, path: str, follow: bool) -> str needs { disk.Read } fails { std.sys.IoError } {
+    if in_one(gone, disk.firm(path)) || (follow && in_one(gone, disk.Read.resolve(path) ?? "")) { fail std.sys.io(.NotFound, path) }
+    path.clone()
+}
+fn in_one(places: Vec<str>, path: str) -> bool { places.any { p => sources.within(path, p) } }
+
+/// Every item by which an agent finds a skill whose header says `name`: in the repo when `here` is set, else outside it.
+fn items_of(a: Look, name: str, here: bool) -> Vec<facts.Entry> {
+    a.facts.entries.filter { e => e.skill is .Some(k) && facts.name_of(a.facts.skills[k]) == name && a.facts.places[e.place].project == here && (!here || sources.within(a.facts.places[e.place].path, a.facts.root)) }
+}
+fn folder_of(a: Look, e: facts.Entry) -> str { if e.skill is .Some(k) { a.facts.skills[k].folder.clone() } else { "" } }
+
+/// Whether the real place `spot` is in a folder where an agent looks for skills, with no link on the way there: what is behind one, such as a checkout of settings, is another's. A folder that pi's settings
+/// name may hold the originals a person writes, so it counts only with `named`.
+fn agents_own(a: Look, spot: str, named: bool) -> bool needs { disk.Read } {
+    a.facts.ways.any { w => {
+        let project = a.facts.places[w.place].project
+        let base = if project { a.facts.root.clone() } else { a.facts.home.clone() }
+        let plain = if w.path.starts_with("${base}/") { "${disk.Read.resolve(base) ?? base}${w.path[base.len()..w.path.len()]}" } else { w.path.clone() }
+        (named || project || a.agents[w.agent].reads.contains(w.path)) && spot.starts_with("${plain}/") && (disk.Read.resolve(w.path) ?? "") == plain
+    } }
+}
+
+/// The sources of dotagents and `npx skills` that the skills behind `found` came from, each with the names of those skills in its record. `npx skills` makes links too. A link to what dotagents put there is a person's.
+fn installed(a: Look, from: sources.Origins, found: Vec<facts.Entry>) -> Vec<(sources.Source, Vec<str>)> {
+    let out: Vec<(sources.Source, Vec<str>)> = []
+    for s in from.sources {
+        if s.installer.has_plugins() { continue }
+        let names = (s.skills ?? []).filter { k => found.any { e => e.skill is .Some(_) && !(e.kind is .Link && s.installer is .Dotagents) && sources.is_skill(s, k, folder_of(a, e), "") } }.map { k => k.name.clone() }
+        if !names.is_empty() { out.push((s.clone(), names)) }
+    }
+    out
+}
+
+/// What a person types to have the installer of `s` take away its skills `names`, or with `all` everything of that source, also what a next install would bring.
+fn its_remove(s: sources.Source, names: Vec<str>, all: bool) -> str {
+    let at = "cd ${if s.repo is .Some(repo) { "'${repo}'" } else { "~" }} && npx -y"
+    let mac = s.repo is .None
+    if s.installer is .NpxSkills { "${at} skills remove ${std.text.join(names, " ")} --yes${if mac { " --global" } else { "" }}" } else { let what: Vec<str> = if all { ["'${s.name}'"] } else { names }; std.text.join(what.map { n => "${at} @sentry/dotagents ${if mac { "" } else { "--project " }}remove ${n} -y" }, "\n  ") }
+}
+
+/// The refusal for skills that an installer put there. Its record would still ask for them, so it is the one to take them away.
+fn theirs(r: Run, held: Vec<(sources.Source, Vec<str>)>, all: bool) -> answer.Answer<answer.Changed> needs { disk.Read } {
+    let out = ""
+    for (s, names) in held {
+        out.push("${spoken(names)} came by ${installer(s.installer)}, from ${answer.short(r.home, s.name)}, and would come back with its next install or update. To take ${if names.len() == 1 { "it" } else { "them" }} away for good, run this:\n  ${its_remove(s, names, all)}\n")
+        if !(s.installer is .NpxSkills) || s.repo is .None { continue }
+        // It cleans the folders of every agent it knows, and three of those are where a repo may keep what it writes itself.
+        for dir in ["skills", "agent/skills", "data/skills"] { for n in names {
+            let own = std.path.join(std.path.join(s.repo ?? "", dir), n)
+            if !change.nothing(own) { out.push("That may delete ${answer.short(r.home, own)} too. Commit it first, or keep a copy.\n") }
+        } }
+    }
+    answer.refused(.Failed, "Nothing was changed. ${out}")
+}
+
+/// Where agent `i` has a skill called `name` that it can start or be asked for, or `None`.
+fn has_at(a: Look, i: u64, name: str) -> Option<str> {
+    for r in a.view.rows { if r.agent == i && r.rule is .Some(rule) && view.state(rule) is .Some(.Auto | .Ask) && r.entry is .Some(e) && a.facts.entries[e].skill is .Some(k) && facts.name_of(a.facts.skills[k]) == name { return .Some(a.facts.entries[e].path.clone()) } }
+    .None
+}
+
+/// What is true after the skills `names` are taken away, by the looks `was` and `now`: which agents have one still, and with `lost` which have none any more.
+fn afterwards(r: Run, was: Look, now: Look, names: Vec<str>, lost: bool) -> str {
+    let out = ""
+    for name in names {
+        let (still, gone): (Vec<(str, Vec<str>)>, Vec<str>) = ([], [])
+        for i in 0..now.agents.len() {
+            if !now.facts.here[i] { continue }
+            let agent = now.agents[i].name.clone()
+            if has_at(now, i, name) is .Some(path) {
+                if still.find_index({ x => x.0 == path }) is .Some(k) { still[k].1.push(agent) } else { still.push((path, [agent])) }
+            } else if has_at(was, i, name) is .Some(_) { gone.push(agent) }
+        }
+        for (path, who) in still { out.push("After it ${spoken(who)} still ${if who.len() == 1 { "has" } else { "have" }} ${name}, at ${answer.short(r.home, path)}.\n") }
+        if lost && !gone.is_empty() { out.push("After it ${spoken(gone)} no longer ${if gone.len() == 1 { "has" } else { "have" }} ${name}.\n") }
+        if !lost && still.is_empty() { out.push("After it no agent on this Mac has ${name}.\n") }
+    }
+    out
+}
+
+/// What a person chose for the skills behind `found`, which stays for when one comes back: the files it stands in.
+fn choices_left(r: Run, a: Look, names: Vec<str>, found: Vec<facts.Entry>) -> str needs { disk.Read } fails { std.sys.IoError } {
+    let folders = found.map { e => folder_of(a, e) }
+    let files: Vec<str> = []
+    if load_wishes(r.home)?.wishes.any({ w => names.contains(w.name) }) { files.push("~/${WANTS}") }
+    for i in 0..a.agents.len() { for w in plan.known(a.facts, a.agents[i], i, folders).now { let file = answer.short(r.home, w.file); if !files.contains(file) { files.push(file) } } }
+    if files.is_empty() { "" } else { "What you chose for ${if names.len() == 1 { "it" } else { "them" }} stays, for when ${if names.len() == 1 { "it comes" } else { "they come" }} back: in ${spoken(files)}.\n" }
+}
+
+/// One removal: the command as it was `asked`, the folder it is looked at `from`, the skills by `names`, empty for a dead link, and each item to take away. With `one` that is what a person named by its path, and else all there is.
+struct Removal { asked: str, from: str, names: Vec<str>, found: Vec<facts.Entry>, one: bool }
+
+/// Makes the removal `x` as the change `id`, or with `preview` says what it would do. `a` is the look it was worked out from, and `here` the one from the folder the command runs in.
+fn take_away(r: Run, id: str, a: Look, here: Look, x: Removal) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let from = sources.read(a.facts, a.agents, r.state)
+    let held = installed(a, from, x.found)
+    if !held.is_empty() { return theirs(r, held, false) }
+    if x.found.any({ e => from.not_known.any { k => k.folder == folder_of(a, e) } }) { return barred(from.unread, r.home) ?? answer.refused(.Failed, "Nothing was changed.") }
+    // Links go first: at no moment does one lead to nothing.
+    let (links, folders, stays): (Vec<str>, Vec<str>, Vec<facts.Entry>) = ([], [], [])
+    for e in x.found {
+        let spot = disk.firm(e.path)
+        if !agents_own(a, spot, x.one) { if !(stays.any { s => disk.firm(s.path) == spot }) { stays.push(e.clone()) } } else if e.kind is .Folder { if !folders.contains(spot) { folders.push(spot) } } else if !links.contains(spot) { links.push(spot) }
+    }
+    let spots = links.clone()
+    spots.append_cloned(folders)
+    // What lies in a folder that goes, goes with it.
+    spots.retain { s => !(folders.any { f => f != s && sources.within(s, f) }) }
+    let why = "is in a folder that is no agent's own: ${if stays.is_empty() { "" } else { answer.short(r.home, std.path.parent(disk.firm(stays[0].path)) ?? "") }}. That may be where it is written or kept for other computers, so nothing is taken from there"
+    if spots.is_empty() { return answer.refused(.Failed, "Nothing was changed, because ${answer.short(r.home, stays[0].path)} ${why}. Delete it there yourself, or turn it off.") }
+    if !x.one {
+        for name in x.names {
+            let copies = x.found.filter { e => e.kind is .Folder && folders.contains(disk.firm(e.path)) && e.skill is .Some(k) && facts.name_of(a.facts.skills[k]) == name }
+            if copies.is_empty() { continue }
+            if !(copies.any { e => skill_at(a, folder_of(a, e)).hash != skill_at(a, folder_of(a, copies[0])).hash }) { continue }
+            let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because more than one skill is called ${name}, and they do not hold the same:\n${listed(copies.map { e => answer.short(r.home, e.path) })}Take away the one you mean by its path.")
+            for e in copies { no.next.push(answer.Next { say: "Take away the one at ${answer.short(r.home, e.path)}", args: ["remove", answer.short(r.home, e.path)] }) }
+            return no
+        }
+    }
+    // An item that this removal does not take and that leads to what it takes would lead to nothing.
+    for look in [a.clone(), here.clone()] { for e in look.facts.entries {
+        if !(e.kind is .Link) || !in_one(folders, folder_of(look, e)) || in_one(spots, disk.firm(e.path)) { continue }
+        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${answer.short(r.home, e.path)} is a link to it, which this does not take away. Take that away first.")
+        if agents_own(look, disk.firm(e.path), true) { no.next.push(answer.Next { say: "Take that link away", args: ["remove", answer.short(r.home, e.path)] }) }
+        return no
+    } }
+    let c = change.new(x.asked, r.home, x.from, change.swaps_of(spots), [])
+    c.about = x.names.clone()
+    for e in a.facts.entries {
+        if !in_one(spots, disk.firm(e.path)) { continue }
+        let name = if e.skill is .Some(k) { facts.name_of(a.facts.skills[k]) } else { e.name.clone() }
+        if !c.about.contains(name) { c.about.push(name) }
+    }
+    let after = provide { Without(spots.clone()) } { look(r.who, r.home, x.from) }
+    let inner = c.about.filter { n => !x.names.is_empty() && !x.names.contains(n) }
+    let what = spoken(c.edits.map { e => "${if e is .Swap { was: .Link { .. }, .. } { if x.names.is_empty() { "the dead link " } else { "the link " } } else { "" }}${answer.short(r.home, change.path_of(e))}" })
+    // The folder behind a link is no agent's own, such as the original that a repo keeps in its `skills/`.
+    let kept: Vec<str> = []
+    for e in x.found { let at = answer.short(r.home, folder_of(a, e)); if !x.one && !in_one(spots, folder_of(a, e)) && !(stays.any { s => folder_of(a, s) == folder_of(a, e) }) && !kept.contains(at) { kept.push(at) } }
+    let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${afterwards(r, a, after, x.names, x.one)}${if x.one { "" } else { choices_left(r, a, x.names, x.found)? }}"
+    let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
+    if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
+    if !r.preview { change.keep(r.root, id, .Make)? }
+    let data = changed(a, if r.preview { a } else { look(r.who, r.home, x.from) }, [])
+    // Only an agent that has the skill from what was left alone is not served.
+    for i in 0..after.agents.len() { for name in x.names { if after.facts.here[i] && has_at(after, i, name) is .Some(path) && (stays.any { e => disk.firm(e.path) == disk.firm(path) }) { data.left.push(answer.Left { id: .None, agent: .Some(after.agents[i].key.clone()), why: "It still has ${name}, at ${answer.short(r.home, path)}" }) } } }
+    let end: answer.End = if data.left.is_empty() { .Done } else { .Partial }
+    if r.preview { return answer.Answer { end, ..answer.done("${x.asked} would take away ${what}.\n${more}Nothing was changed.", data) } }
+    answer.Answer { end, undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took away ${what}.\n${more}", data) }
+}
+
+/// `remove PATH`: one dead link, or one copy or link of a skill that is there once more.
+fn remove_one(r: Run, id: str, a: Look, given: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let path = typed_path(r, given)
+    let at = disk.firm(path)
+    let .Some(e) = a.facts.entries.find { e => disk.firm(e.path) == at } else { return answer.refused(.Failed, "Nothing was changed. ${answer.short(r.home, path)} is not a skill or a link in a folder an agent reads from here.") }
+    if a.facts.root != r.home && change.under(std.path.parent(path) ?? "/", a.facts.root, true) && !change.under(at, a.facts.root, false) { return answer.refused(.Failed, "Nothing was changed, because ${given} leads out of this repo, to ${answer.short(r.home, at)}. Take that away from the folder it belongs to.") }
+    let x = Removal { asked: "remove ${answer.short(r.home, path)}", from: r.folder.clone(), names: [], found: [e.clone()], one: true }
+    if e.kind is .DeadLink { return take_away(r, id, a, a, x)? }
+    if e.skill is .None { return answer.refused(.Failed, "Nothing was changed. There is no skill at ${answer.short(r.home, path)}.") }
+    let name = name_at(a, folder_of(a, e))
+    x.names.push(name.clone())
+    // The links to a copy go with it.
+    if e.kind is .Folder { x.found = a.facts.entries.filter { o => folder_of(a, o) == folder_of(a, e) } }
+    let more = a.facts.entries.any { o => o.skill is .Some(k) && facts.name_of(a.facts.skills[k]) == name && !(x.found.any { f => disk.firm(f.path) == disk.firm(o.path) }) }
+    if more { return take_away(r, id, a, a, x)? }
+    let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed. That is the only ${name} there is, and by its path remove takes away one of several, or a dead link.")
+    let args: Vec<str> = ["remove", name.clone()]
+    if a.facts.places[e.place].project { args.push("--here") }
+    no.next.push(answer.Next { say: "Take ${name} away for every agent", args })
+    no
+}
+
+/// `remove WORD`: a plugin of Claude Code, one item by its path, a skill by its name, or every skill of a source. A name means the skills in the home folder, and with `here` those of the repo.
+fn remove(r: Run, id: str, word: str, here: bool, scope: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Stdio, tools.Tools } fails { std.sys.IoError } {
+    if !scope.is_empty() { return remove_plugin(r, word, scope) }
+    let now = look(r.who, r.home, r.folder)
+    let by_path = word.starts_with("/") || word.starts_with("~") || word.starts_with(".") || (word.contains("/") && !change.nothing(typed_path(r, word)))
+    let from = sources.read(now.facts, now.agents, r.state)
+    let names = if by_path { [] } else { plan.named(now.facts, word) }
+    if !by_path && (from.sources.any { s => s.installer.has_plugins() && (s.name == word || (names.is_empty() && (s.is_called(word) || s.brings(word)))) }) { return remove_plugin(r, word, scope) }
+    // What is taken away may be what a closed folder leads to, for any agent.
+    if barred(hiding(now.facts.unread), r.home) is .Some(no) { return no }
+    if by_path { return remove_one(r, id, now, word)? }
+    if names.len() > 1 {
+        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed. ${word} is the folder of more than one skill: ${spoken(names)}. Say the one you mean.")
+        for n in names { no.next.push(answer.Next { say: "Take ${n} away", args: ["remove", n.clone()] }) }
+        return no
+    }
+    if names.is_empty() {
+        let all = from.sources.filter { s => s.is_called(word) }
+        if all.is_empty() { return no_source(now, from, r.home, word) }
+        let mine = all.filter { s => (s.repo is .Some(_)) == here }
+        let held = (if mine.is_empty() { all } else { mine }).map { s => (s.clone(), (s.skills ?? []).map { k => k.name.clone() }) }.filter { h => !h.1.is_empty() }
+        return if held.is_empty() { answer.refused(.Failed, "Nothing was changed. No skill of ${sources.public(word)} is on this Mac.") } else { theirs(r, held, true) }
+    }
+    let name = names[0].clone()
+    let base = if here { now.facts.root.clone() } else { r.home.clone() }
+    if here && (disk.Read.resolve(base) ?? base) == (disk.Read.resolve(r.home) ?? r.home) { return answer.refused(.Failed, "Nothing was changed. --here is for a repo, and this is your home folder.") }
+    let a = if base == r.folder { now.clone() } else { look(r.who, r.home, base) }
+    let found = items_of(a, name, here)
+    let other = answer.Next { say: if here { "Take away the one for every folder" } else { "Take away the one of this repo" }, args: if here { ["remove", name.clone()] } else { ["remove", name.clone(), "--here"] } }
+    let twin = !items_of(now, name, !here).is_empty()
+    if found.is_empty() { return answer.Answer { next: if twin { [other] } else { [] }, ..answer.refused(.Failed, "Nothing was changed. ${if here { "This repo" } else { "Your home folder" }} has no skill called ${name}${if twin { ", but ${if here { "your home folder" } else { "this repo" }} has" } else { "" }}.") } }
+    let out = take_away(r, id, a, now, Removal { asked: "remove ${word}${if here { " --here" } else { "" }}", from: base, names: [name.clone()], found, one: false })?
+    if twin && !here && !(out.end is .Failed) {
+        out.said = "${out.said.trim_end()}\nThis repo has a ${name} of its own, which is another one and stays."
+        out.next.push(other)
+    }
+    out
+}
