@@ -42,7 +42,7 @@ fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<
         return no
     }
     let aim = if own { repo } else { global }
-    if aim.files.is_empty() { return missing(a, r.home, typed) }
+    if aim.files.is_empty() { return set_plugin(r, id, a, typed, to, key)? }
     let name = aim.name
     let folders = aim.files.map { file => std.path.parent(file) ?? "" }
     let by: Vec<u64> = []

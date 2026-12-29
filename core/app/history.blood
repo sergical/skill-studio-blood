@@ -38,9 +38,12 @@ fn skills_of(edits: Vec<change.Edit>) -> Vec<str> {
 /// Whether a person who says `name` may mean a skill of change `c`: by the name in its header, or by that of its folder.
 fn is_about(c: change.Change, name: str) -> bool { skills_of(c.edits).contains(name) || c.hopes.any { h => (std.path.file_name(h.folder) ?? "") == name } }
 
+/// Whether change `c` turned a plugin on or off, which is a key of Claude Code's, in its own settings or in a repo's.
+fn turns_plugin(c: change.Change) -> bool { c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place == sources.switch_of(s.skill) } } }
+
 /// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(c: change.Change) -> Vec<str> {
-    agents.all().filter { a => (c.hopes.any { h => h.agent == a.key }) || (!a.switch_file.is_empty() && (c.edits.any { e => e is .Keys { at, .. } && at.asked == std.path.join(c.home, a.switch_file) })) }.map { a => a.key.clone() }
+    agents.all().filter { a => (a.id is .Claude && turns_plugin(c)) || (c.hopes.any { h => h.agent == a.key }) || (!a.switch_file.is_empty() && (c.edits.any { e => e is .Keys { at, .. } && at.asked == std.path.join(c.home, a.switch_file) })) }.map { a => a.key.clone() }
 }
 
 const LOST: str = "the records of its turns are missing or damaged"

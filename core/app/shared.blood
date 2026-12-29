@@ -424,8 +424,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk.
-struct Run { home: str, folder: str, root: str, preview: bool }
+/// One command that changes the disk. `json` says that a program reads the answer.
+struct Run { home: str, folder: str, root: str, preview: bool, json: bool }
 
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
@@ -480,7 +480,7 @@ fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
         if !(at is .Some(j) && before[j] == after[k]) { folders.push(folder.clone()) }
     }
     let gone = was.facts.skills.any { s => !(now.facts.skills.any { n => n.folder == s.folder }) }
-    answer.Changed { agents: answer.agents_of(now.agents), skills: answer.skills(now.facts, now.view, now.agents, folders), gone: if gone { .None } else { .Some([]) }, left: [] }
+    answer.Changed { agents: answer.agents_of(now.agents), skills: answer.skills(now.facts, now.view, now.agents, folders), gone: if gone { .None } else { .Some([]) }, plugins: [], left: [] }
 }
 
 /// Names the change, so that it never takes back another one made since.

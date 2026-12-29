@@ -1,5 +1,12 @@
-/// A whole plugin, as one source of skills.
+/// A whole plugin of Claude Code: on or off by its settings, and newer or away by its own program.
 namespace app
+
+const NO_UNDO: str = "There is no undo for this."
+const NEXT_SESSION: str = "A session that is open goes on as it was until you type /reload-plugins in it or start it again."
+
+/// How long Claude Code's program may take to ask a marketplace again, and to fetch or take away a plugin, in seconds.
+const ASKING: u64 = 180
+const FETCHING: u64 = 300
 
 /// The name of a plugin and that of its marketplace.
 fn halves(id: str) -> (str, str) {
@@ -11,4 +18,207 @@ fn halves(id: str) -> (str, str) {
 fn ways(s: sources.Source) -> str {
     if s.installer is .CodexPlugin { return "On or off: /plugins in Codex. Newer: codex plugin marketplace upgrade ${halves(s.name).1}. Away: codex plugin remove ${s.name}" }
     "On or off: skill-studio set ${s.name} auto or off. Newer: skill-studio update ${s.name}. Away: skill-studio remove ${s.name}"
+}
+
+/// Whom an install of a plugin is for.
+fn whom(s: sources.Source, home: str) -> str { if s.repo is .Some(r) { "${answer.short(home, r)} (scope ${s.scope ?? "project"})" } else { "all your folders" } }
+
+fn same_install(x: sources.Source, y: sources.Source) -> bool { x.name == y.name && x.scope == y.scope && x.repo == y.repo }
+
+/// Each plugin that is otherwise in `now` than in `was`.
+fn turned(was: Vec<sources.Source>, now: Vec<sources.Source>) -> Vec<answer.Turned> {
+    let out: Vec<answer.Turned> = []
+    for s in was { let after = now.find { n => same_install(n, s) }; if after != .Some(s.clone()) { out.push(answer.Turned { before: .Some(s.clone()), after }) } }
+    for n in now { if !(was.any { s => same_install(n, s) }) { out.push(answer.Turned { before: .None, after: .Some(n.clone()) }) } }
+    out
+}
+
+/// How the plugins that were turned on or off stand now. The settings say the same of every install of one.
+fn plugin_lines(all: Vec<answer.Turned>, home: str) -> str {
+    let out: Vec<str> = []
+    for t in all {
+        let .Some(s) = t.after else { continue }
+        let line = "  ${s.name}${stands_as(s)}${if s.plugin is .Some(p) && p.by is .Some(by) { ", by ${answer.short(home, by)}" } else { "" }}\n"
+        if !out.contains(line) { out.push(line) }
+    }
+    std.text.join(out, "")
+}
+
+/// The refusal when no plugin is called `name` in full: the plugin it may stand for or belong to, with the command for that one, or that there is none. `verb` is the command, and `rest` what followed the name.
+fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>) -> answer.Answer<answer.Changed> {
+    let ids: Vec<str> = []
+    let found = from.sources.filter { s => s.is_called(name) }
+    let part = found.is_empty()
+    if part { found = from.of_skill("", name).sources }
+    for s in found { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
+    if ids.is_empty() {
+        if verb != "set" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
+        return if verb == "set" && !name.contains("@") { missing(a, home, name) } else { answer.refused(.Failed, "There is no plugin called ${sources.public(name)}. Nothing was changed.") }
+    }
+    let all = std.text.join(ids, " and ")
+    let out: answer.Answer<answer.Changed> = answer.refused(.Failed, if part { "${name} belongs to the plugin ${all}, and an agent loads all of a plugin or nothing of it. Nothing was changed." } else { "${name} is a plugin. Say it with its marketplace, as ${all}. Nothing was changed." })
+    for id in ids {
+        let args: Vec<str> = [verb.clone(), id.clone()]
+        args.append_cloned(rest)
+        out.next.push(answer.Next { say: "For the whole plugin", args })
+    }
+    out
+}
+
+/// `set NAME auto` or `off` for a plugin: one key in the settings file that decides it now, or when none says a word of it, in the one of its install. No wish is stored, because `apply` puts nothing back that a plugin brought.
+fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let from = sources.plugins(a.facts, a.agents)
+    let all = from.sources.filter { s => s.name == name }
+    if all.is_empty() { return no_plugin(a, from, r.home, name, "set", [if to is .Auto { "auto" } else { "off" }]) }
+    // Its settings say the same of each install, so it is on or off for all of them.
+    let s = all.find({ s => s.repo is .None }) ?? all[0].clone()
+    if s.installer is .CodexPlugin { return answer.refused(.Failed, "Codex alone turns its plugins on and off. ${ways(s)}. Nothing was changed.") }
+    if !key.is_empty() && key != "claude" { return answer.refused(.Failed, "${name} is a plugin of Claude Code, and no other agent loads it. Nothing was changed.") }
+    if to is .Ask {
+        let no = answer.refused<answer.Changed>(.Failed, "A plugin is on or off as a whole: Claude Code has no setting that keeps one until you ask. Nothing was changed.")
+        no.next.push(answer.Next { say: "Off", args: ["set", name.clone(), "off"] })
+        return no
+    }
+    let .Some(p) = s.plugin else { return no_plugin(a, from, r.home, name, "set", []) }
+    if p.can.is_empty() { return answer.refused(.Failed, "Nothing was changed. ${std.text.replace(p.why ?? "", "${r.home}/", "~/")}.") }
+    let word = plan.word_of(to)
+    let on = if to is .Off { "off" } else { "on" }
+    let user = a.agents[a.agents.find_index({ x => x.id is .Claude }) ?? 0].switch_file
+    let file = p.by.clone() ?? user
+    if p.by is .None && s.repo is .Some(repo) {
+        if repo != r.folder { return answer.refused(.Failed, "Nothing was changed. ${name} is installed for ${answer.short(r.home, repo)} alone. Run this from there.") }
+        file = std.path.join(repo, if s.scope == .Some("local") { sources.LOCAL } else { sources.SHARED_SETTINGS })
+    }
+    let files: Vec<File> = []
+    want(mut files, file, name, sources.switch_of(name), .Some(if to is .Off { "false" } else { "true" }))?
+    let whom = if file == user { "in every folder whose own settings do not say otherwise" } else if file.ends_with(sources.SHARED_SETTINGS) { "for sessions that start in ${answer.short(r.home, r.folder)}. All who work in that repo share this setting" } else { "for you, in ${answer.short(r.home, std.text.strip_suffix(file, "/${sources.LOCAL}") ?? file)}" }
+    // A plugin that no file names is off already.
+    let made: Made = if p.state == .Some(if to is .Off { .Off } else { .Auto }) { .Same } else { commit(r, id, a, "set ${name} ${word}", files, [])? }
+    match made {
+        .Refused { why } => answer.refused(.Failed, why),
+        .Shown { would } => answer.done("${would}${name} would be ${on} ${whom}.", changed(a, a, [])),
+        .Same => answer.done("Nothing to change: ${name} is ${on} already${if p.by is .Some(by) { ", by ${answer.short(r.home, by)}" } else { ". No settings file turns it on" }}.", changed(a, a, [])),
+        .Open { now } => {
+            change.keep(r.root, id, .Make)?
+            let data = changed(a, now, [])
+            data.plugins = turned(from.sources, sources.plugins(now.facts, now.agents).sources)
+            answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("${name} is ${on} ${whom}. It is one key in ${answer.short(r.home, file)}. ${NEXT_SESSION}", data) }
+        }
+    }
+}
+
+/// The one install of the plugin `name` that `verb` is about, or why there is none: `scope` tells it when it is installed more than once.
+fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> {
+    let all = from.sources.filter { s => s.name == name }
+    if all.is_empty() { return .Err(no_plugin(a, from, r.home, name, verb, [])) }
+    if all[0].installer is .CodexPlugin { return .Err(answer.refused(.Failed, "${name} is a plugin of Codex, and only Codex can do that. ${ways(all[0])}. Nothing was changed.")) }
+    let meant = all.filter { s => scope.is_empty() || (s.scope ?? "user") == scope }
+    if meant.is_empty() { return .Err(answer.refused(.Failed, "${name} is not installed with the scope ${scope} here. It is installed for ${std.text.join(all.map { s => whom(s, r.home) }, " and ")}. Nothing was changed.")) }
+    // Two folders of one repo may each have an install of one scope: the one that the command runs in is meant.
+    if meant.len() > 1 && meant.any({ s => s.repo == .Some(r.folder.clone()) }) && !scope.is_empty() { meant.retain { s => s.repo == .Some(r.folder.clone()) } }
+    if meant.len() == 1 { return .Ok(meant[0].clone()) }
+    let out: answer.Answer<answer.Changed> = answer.refused(.Failed, "${name} is installed more than once here: for ${std.text.join(meant.map { s => whom(s, r.home) }, " and ")}. ${if scope.is_empty() { "Say which one" } else { "Run this from the folder it is for" }}. Nothing was changed.")
+    if scope.is_empty() { for s in meant { out.next.push(answer.Next { say: "The one for ${whom(s, r.home)}", args: [verb.clone(), name.clone(), "--scope", s.scope.clone() ?? "user"] }) } }
+    .Err(out)
+}
+
+/// What `claude plugin` did, by its own last line: whether it went well, its own words, and the command that a marketplace wants to run and that nobody has agreed to.
+struct Told { ok: bool, said: str, wants: str }
+
+/// Runs `claude plugin` with `args` in `folder`. It is never told to agree to anything.
+fn claude_plugin(args: Vec<str>, folder: str, seconds: u64) -> Told needs { tools.Tools } {
+    let all: Vec<str> = ["plugin"]
+    all.append_cloned(args)
+    all.push("--json")
+    let ran = tools.Tools.run(.Claude, all, folder, seconds) catch {
+        std.sys.IoError { kind, path } => return Told { ok: false, wants: "", said: if kind is .NotFound { "Its program, claude, is in no folder of PATH." } else if kind is .TimedOut { "It did not end within ${seconds} seconds, and was stopped." } else { "${path} could not be started: ${kind}." } }
+    }
+    let lines = ran.out.split("\n")
+    for i in 0..lines.len() {
+        let v = std.json.decode_value_bytes(lines[lines.len() - 1 - i].clone(), 64) catch { std.json.Bad { .. } => continue }
+        let outcome = facts.text(v, "outcome")
+        if outcome.is_empty() { continue }
+        let wants = if v.get_view("shownCommand") is .Some(c) { facts.text(c, "command") } else { "" }
+        return Told { ok: ran.code == 0 && outcome == "ok", said: sources.public(facts.text(v, "message")), wants }
+    }
+    let said = if ran.err.trim().is_empty() { ran.out.trim().clone() } else { ran.err.trim().clone() }
+    Told { ok: false, said: if said.is_empty() { "It ended with the number ${ran.code} and said nothing." } else { sources.public(said) }, wants: "" }
+}
+
+/// Why Claude Code did not do it, in its own words. A command that a marketplace wants to run is shown, and `typed` is what a person types to be asked about it.
+fn its_words(t: Told, typed: str) -> str {
+    if t.wants.is_empty() { return "Claude Code says: ${t.said}" }
+    "Its marketplace wants to run this command on your Mac, and Skill Studio does not agree to that for you:\n  ${t.wants}\nIf you trust it, run this in a terminal, where Claude Code asks you:\n  ${typed}"
+}
+
+/// `claude plugin` with `words` for the install `s`, as a person types it.
+fn typed_for(s: sources.Source, words: str, home: str) -> str { "${if s.repo is .Some(repo) { "cd '${answer.short(home, repo)}' && " } else { "" }}claude plugin ${words} ${s.name} --scope ${s.scope ?? "user"}" }
+
+/// What stands in a plugin's place now, told as what it was updated to.
+fn at_now(s: sources.Source) -> str { if s.at.version is .Some(v) { "version ${v}" } else if s.at.commit is .Some(c) { short_commit(c) } else { "a version it does not name" } }
+
+/// What the records say after Claude Code's program ran for one install, whatever the program said. `moved` is whether that install is another version or gone: what its marketplace says of it may change with no
+/// change of the install.
+struct After { now: Look, install: Option<sources.Source>, moved: bool, plugins: Vec<answer.Turned> }
+
+fn after(r: Run, from: sources.Origins, s: sources.Source) -> After needs { disk.Read, disk.Database } {
+    let now = look(r.home, r.folder)
+    let plugins = sources.plugins(now.facts, now.agents).sources
+    let install = plugins.find { n => same_install(n, s) }
+    let moved = !(install is .Some(n) && n.at.version == s.at.version && n.at.commit == s.at.commit && n.folder == s.folder)
+    After { install, moved, plugins: if moved { turned(from.sources, plugins).filter { t => t.before is .Some(b) && b.name == s.name } } else { [] }, now }
+}
+
+/// The answer when Claude Code did not say that it went well: nothing is otherwise, or some of it is.
+fn not_done(a: Look, x: After, said: str) -> answer.Answer<answer.Changed> needs { disk.Read } {
+    if !x.moved { return answer.refused(.Failed, "Nothing was changed. ${said}") }
+    let data = changed(a, x.now, [])
+    data.plugins = x.plugins.clone()
+    data.left.push(answer.Left { id: .None, agent: .Some("claude"), why: said.clone() })
+    answer.Answer { end: .Partial, ..answer.done("Not all of it was done, and what was done cannot be undone here. ${said}", data) }
+}
+
+/// Says before it happens that there is no way back. A program that reads the answer has it from `--preview` and from the help.
+fn warn(r: Run, what: str) needs { std.sys.Stdio } { if !r.json { std.sys.Stdio.eprintln("${what} ${NO_UNDO}") } }
+
+/// `update NAME`: asks the plugin's marketplace again, and then has Claude Code bring that one install to the newest version. Without an answer of the marketplace nothing is called up to date.
+fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, change.Stop, std.sys.Stdio, tools.Tools } {
+    let a = look(r.home, r.folder)
+    let from = sources.plugins(a.facts, a.agents)
+    let s = match install_of(r, a, from, "update", name, scope) { .Ok(s) => s, .Err(no) => return no }
+    let (market, typed, folder) = (halves(s.name).1, typed_for(s, "update", r.home), s.repo.clone() ?? r.home)
+    if r.preview { return answer.done("update ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  claude plugin marketplace update ${market}\n  ${typed}\nWhether there is a version newer than ${at_now(s)} shows only then. ${NO_UNDO} Nothing was changed.", changed(a, a, [])) }
+    warn(r, "Updating ${name}, for ${whom(s, r.home)}.")
+    let asked = claude_plugin(["marketplace", "update", market.clone()], folder, ASKING)
+    if !asked.ok { return answer.refused(.Failed, "Nothing was changed, and whether ${name} has a newer version is not known, because its marketplace could not be asked. ${its_words(asked, "claude plugin marketplace update ${market}")}") }
+    if change.Stop.asked() { return answer.refused(.Failed, "Nothing was changed.") }
+    let did = claude_plugin(["update", s.name.clone(), "--scope", s.scope.clone() ?? "user"], folder, FETCHING)
+    let x = after(r, from, s)
+    if !did.ok { return not_done(a, x, its_words(did, typed)) }
+    let .Some(n) = x.install else { return not_done(a, x, "Claude Code says: ${did.said} But its record does not name the plugin any more.") }
+    let data = changed(a, x.now, [])
+    data.plugins = x.plugins.clone()
+    if !x.moved { return answer.done("${name} is up to date for ${whom(s, r.home)}: ${at_now(n)}. Its marketplace was asked just now.", data) }
+    answer.done("${name} went from ${at_now(s)} to ${if at_now(n) == at_now(s) { "newer files of the same version" } else { at_now(n) }} for ${whom(s, r.home)}. ${NEXT_SESSION} ${NO_UNDO}", data)
+}
+
+/// `remove NAME`: has Claude Code take that one install of the plugin away. Its data stays, as nothing here deletes what a person may still want.
+fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, std.sys.Stdio, tools.Tools } {
+    let a = look(r.home, r.folder)
+    let from = sources.plugins(a.facts, a.agents)
+    let s = match install_of(r, a, from, "remove", name, scope) { .Ok(s) => s, .Err(no) => return no }
+    let typed = typed_for(s, "uninstall --keep-data", r.home)
+    let brings = "${plural((s.skills ?? []).len(), "skill")} and ${plural(s.commands().len(), "command")}"
+    let shared = if s.scope == .Some("project") { " This also takes it out of ${sources.SHARED_SETTINGS} there, which all who work in that repo share." } else { "" }
+    let back = "To install it again: ${typed_for(s, "install", r.home)}"
+    if r.preview { return answer.done("remove ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  ${typed}\n${at_now(s)} would go, with ${brings}.${shared} ${NO_UNDO} ${back}\nNothing was changed.", changed(a, a, [])) }
+    warn(r, "Taking ${name} away, for ${whom(s, r.home)}.")
+    let did = claude_plugin(["uninstall", s.name.clone(), "--scope", s.scope.clone() ?? "user", "--keep-data"], s.repo.clone() ?? r.home, FETCHING)
+    let x = after(r, from, s)
+    if !did.ok { return not_done(a, x, its_words(did, typed)) }
+    if x.install is .Some(_) { return not_done(a, x, "Claude Code says: ${did.said} But its record still names the plugin.") }
+    let data = changed(a, x.now, [])
+    data.plugins = x.plugins
+    answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}.${shared} What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", data)
 }

@@ -224,6 +224,10 @@ def other_records():
     case("npx skills: compared by the folder's hash when its record has no commit, also when the source has lost the old one, and a file it leaves out is no edit", (old["moved"], stands(old), new["moved"], stands(new)) == (None, {"pdf": ("newer", False), "ink": ("same", False), "nib": ("newer", None)}, True, {"tax": ("same", False)}), a)
     # When this fails: `entries`, or claude_plugins.blood in the package `sources`.
     case("a plugin's source moved without touching its skills, and one that lost a file of its own here is edited", (plugin["moved"], plugin["newest"]["commit"], stands(plugin)) == (True, last, {"drill": ("same", False), "saw": ("same", True)}), a)
+    # A marketplace that names a commit: its list here is as old as the last time Claude Code asked. When this fails: `asked_all`.
+    write(root / "marketplaces/market/.claude-plugin/marketplace.json", json.dumps({"name": "market", "plugins": [{"name": "shop", "source": {"source": "git-subdir", "url": served("papers"), "path": "plugins/shop", "sha": first}}]}))
+    [plugin] = ask(home, "shop@market", more={"CLAUDE_CONFIG_DIR": str(home / "moved")})["data"]["sources"]
+    case("a plugin at the commit that its marketplace's old list names is not called up to date", plugin["moved"] is None and plugin["newest"]["commit"] == first and "skill-studio update shop@market" in plugin["why"], plugin)
 
 
 def not_known():

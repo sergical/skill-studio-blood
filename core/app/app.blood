@@ -11,7 +11,7 @@ const WAIT: i64 = 2
 struct Version { version: str }
 
 /// Runs one command that changes the disk. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
-fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } {
+fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, tools.Tools } {
     // Letting go is about one change that did not finish, and settles no other.
     if asked.let_go { return let_go(r, asked.words[0]) catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed. ${path}: ${kind}.") } }
     // A preview writes nothing, so it also sends nothing back.
@@ -27,7 +27,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else { set(r, new, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "remove" { remove_plugin(r, word, asked.scope) } else { set(r, new, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
@@ -52,7 +52,7 @@ fn lock_at(path: str, tries: i64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs,
 }
 
 fn run(home: str, folder: str, asked: Asked) -> answer.Printed
-    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks, tools.Tools } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, tools.Tools } fails { std.sys.IoError } {
     let (name, json) = (asked.command.clone(), asked.json)
     if name == "help" { return answer.print(help(if asked.words.is_empty() { "" } else { asked.words[0] }), name, json) }
     if name == "version" { return answer.print(answer.done("skill-studio ${VERSION}", Version { version: VERSION }), name, json) }
@@ -81,7 +81,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
         return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder, asked)? }?, name, json)
     }
-    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview }
+    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json }
     if r.preview { return answer.print(write(r, asked), name, json) }
     // The lock is the file ~/.skill-studio-blood.lock.
     let held = lock_at(std.path.join(home, "skill-studio-blood"), WAIT * 10) catch {
@@ -93,7 +93,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
 }
 
 fn start(asked: Asked) -> answer.Printed
-    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks, tools.Tools } {
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, tools.Tools } {
     if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), sources.public(asked.command), asked.json) }
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return answer.print(answer.refused<bool>(.Failed, "HOME is not set, so this program does not know whose skills to look at."), asked.command, asked.json) }
