@@ -575,12 +575,13 @@ fn elsewhere(who: Vec<agents.Agent>, home: str, file: str, sets: Vec<Set>) -> Op
     if sets.is_empty() || who.any({ a => a.settings.contains(file) }) { return .None }
     let id: agents.Id = match sets[0].place { .Row { .. } | .NameRow { .. } => .Codex, .TomlItem { .. } => .Grok, .JsonItem { .. } => .Pi, .Rule { .. } => .OpenCode, .Json { .. } => .Claude, _ => return .None }
     let a = who[who.find_index { a => a.id == id }?].clone()
-    let (name, value) = agents.moved_by(id, home, file)?
     if agents.here(home, Map.new()).any({ x => x.id == id && x.settings.contains(file) }) {
-        let (name, _) = agents.moved_by(id, home, a.switch_file)?
-        return .Some("${a.name} keeps its settings in ${a.switch_file} in this run, because ${name} is set. It was not when this was changed. Run this again without ${name}")
+        let now = std.text.join(a.moved_by, " and ")
+        return .Some("${a.name} keeps its settings in ${a.switch_file} in this run, because of ${now}. That was not set when this was changed. Run this again without ${now}")
     }
-    .Some("${name} was set to ${value} when this was changed, and ${a.name} kept its settings there. In this run it is not. Run this again with ${name}=${value}")
+    let could = agents.could_move(id, home, file)
+    if could.is_empty() { return .None }
+    .Some("${std.text.join(could.map { x => "${x.0} was set to ${x.1}" }, " or ")} when this was changed, and ${a.name} kept its settings there. In this run it does not. Run this again with ${could[0].0}=${could[0].1}")
 }
 
 /// What a person has to do where `taken_back` could not: the entries that stood in the lists before, or the keys to take out.

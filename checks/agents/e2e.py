@@ -348,7 +348,7 @@ PATHS = {
     # A folder pi's own list names comes before its usual ones, and a path in the list then starts from the folder of the settings, for its usual folders too.
     "more usual": ("", ["HOME/.agents/skills", "-skills/ztest"], "auto"), "more link": ("more link", ["HOME/more", "!ztest", "+HOME/more/ztest/SKILL.md"], "auto"), "more copy": ("more copy", ["~/more", "-~/more/ztest"], "auto"),
     "more relative": ("more only", ["HOME//more/", "-../../more/ztest"], "off"), "more other": ("more other", ["HOME/more", f"-{HOME_}"], "off"), "more repo": ("repo", ["HOME/w/.agents/skills", "!ztest"], "off"),
-    "more picked": ("more only", ["HOME/more", "z*"], None), "more only": ("more only", ["~/more"], "auto"), "more gone": ("more other", ["~/more/SKILL.md"], "auto"), "more kept": ("more copy", ["~/more", "!ztest", "+~/more/ztest"], "auto"), "more one": ("more only", ["../../more/ztest/SKILL.md"], "auto"),
+    "more picked": ("more only", ["HOME/more", "z*"], None), "more only": ("more only", ["~/more"], "auto"), "more gone": ("more other", ["~/more/SKILL.md"], "auto"), "more first": ("more link", ["~/more", "+skills/ztest"], "auto"), "more kept": ("more copy", ["~/more", "!ztest", "+~/more/ztest"], "auto"), "more one": ("more only", ["../../more/ztest/SKILL.md"], "auto"),
     "link whole": ("link", [f"-{HOME_}"], "auto"), "link home": ("link", ["-~/.agents/skills/ztest/SKILL.md"], "auto"), "link relative": ("link", ["-skills/ztest"], "off"), "link own": ("link", [f"-{OWN}"], "off"), "link name": ("other name", ["!ztest"], "auto"),
     "folder whole": ("folder", [f"-{HOME_}"], "auto"), "folder relative": ("folder", ["-skills/ztest"], "off"),
     "copy own": ("copy", [f"-{OWN}"], "auto"), "copy shared": ("copy", [f"-{HOME_}"], "auto"), "copy relative": ("copy", ["-skills/ztest"], "off"),
@@ -388,7 +388,7 @@ def by_path(name, kind):
         # Every skill the model gets, and no other, is one our look says pi offers.
         found = json.loads(program(h, "look", "--json", at=h / "w")[1])["data"]; ours = {row["name"] for row in found["view"]["rows"] if found["agents"][row["agent"]]["key"] == name and row["rule"] == "Offered"}
         if ours != (theirs := set(re.findall(r"Zebra helper (\w+)", told))): wrong.append(f"our program says pi has {sorted(ours)}, and it has {sorted(theirs)}")
-    if kind in ("more only", "more one"):
+    if kind in ("more only", "more one", "more first"):
         # Off, on again and back, for a skill that is only where pi's list says.
         was = config(h, name).read_bytes()
         for turn, command in enumerate((("set", "ztest", "off", "--agent", name), ("set", "ztest", "auto", "--agent", name), ("undo",), ("undo",))):

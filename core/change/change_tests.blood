@@ -493,3 +493,13 @@ test "redo makes again what was taken back last, in whatever order, and nothing 
         assert apply(ROOT, "5", choice("own", "off", [key(WANTS, .Toml { at: ["skills"], key: "own" }, "\"off\"")], [hope("codex", .Auto)]))?.ok() && next_redo()? is .None
     }
 }
+
+test "undo names the variable that is set in this run, and every one that could have been set then" {
+    let sets: Vec<Set> = [Set { skill: "pdf", place: .Rule { at: ["permission", "skill"], key: "pdf" }, was: .None, now: .Some("\"deny\"") }]
+    let set: Map<str, str> = Map.new()
+    set.insert("OPENCODE_CONFIG_DIR", "/h/alt/opencode")
+    let since = elsewhere(agents.here("/h", set), "/h", "/h/.config/opencode/opencode.json", sets) ?? ""
+    assert since.ends_with("Run this again without OPENCODE_CONFIG_DIR") && !since.contains("XDG_CONFIG_HOME")
+    let then = elsewhere(usual(), "/h", "/h/alt/opencode/opencode.json", sets) ?? ""
+    assert then.contains("OPENCODE_CONFIG_DIR was set to /h/alt/opencode or XDG_CONFIG_HOME was set to /h/alt when") && then.ends_with("with OPENCODE_CONFIG_DIR=/h/alt/opencode")
+}
