@@ -172,7 +172,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
     c.about.push(name.clone())
     let vain = in_vain(a, a, c)
     if !vain.is_empty() {
-        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}.")
+        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${vain}.")
         if (a.facts.skills.any { k => facts.name_of(k) == name }) { no.next.push(answer.Next { say: "See what is called ${name}", args: ["show", name.clone()] }) }
         return no
     }

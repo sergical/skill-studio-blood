@@ -1656,7 +1656,7 @@ for name in pdf:on notes:off lint:off; do CODEX_HOME="$h/moved" r show "${name%:
 chmod 644 "$h/.claude/settings.json"
 unset CODEX_HOME # sh keeps a variable that stands before a function, also after it
 r undo > "$h/out.txt" && fail "undo of a list changed by hand must be refused while Codex keeps its settings elsewhere"
-grep -q "Run this again with CODEX_HOME=~/moved" "$h/out.txt" || fail "the refusal says which variable to set, and to what"
+grep -q "Run this again with CODEX_HOME=$h/moved" "$h/out.txt" || fail "the refusal says which variable to set, and to what"
 rm "$h/moved/config.toml"; rm -r "$h/.agents/skills/notes" "$h/.agents/skills/lint"
 printf '{ "permission": { "skill": { "pdf": "deny" } } }\n' > "$h/.config/opencode/opencode.json"; printf '{\n  // mine\n  "permission": { "skill": { "p*": "allow" } },\n}\n' > "$h/.config/opencode/opencode.jsonc"
 cp "$h/.config/opencode/opencode.jsonc" "$h/was"

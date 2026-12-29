@@ -4,6 +4,12 @@ namespace facts
 /// `path` with a `~` before it read as the home folder, as Codex and pi read the paths in their settings.
 pub fn at_home(home: str, path: str) -> str { if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() } }
 
+/// `path` as a person reads it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.
+pub fn short(home: str, path: str) -> str {
+    if path == home { return "~" }
+    try { "~/${std.text.strip_prefix(path, "${home}/")?}" } catch { std.NotFound {} => path.clone() }
+}
+
 /// The text of pi's `+path` or `-path` as pi 1.12.0 holds it against the paths of its skills, letter for letter (`matchesAnyExactPattern` in core/package-manager.js): see `spellings`.
 pub fn pi_text(home: str, spelled: str) -> str { at_home(home, std.text.strip_prefix(spelled, "./") ?? spelled.clone()) }
 

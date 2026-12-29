@@ -67,15 +67,15 @@ fn plugin_lines(all: Vec<sources.Source>, home: str) -> str {
 /// Why the plugin's key that change `c` writes should not be written, by `a`, a look from the folder the change was made from. Empty when it may be: see `in_vain`. The file that is written has to be the one that
 /// decides there: else the key does nothing in that folder, and something in every other one. And Claude Code installs a plugin that its settings turn on, so the key of one that was taken away would bring it back.
 fn overruled(a: Look, c: change.Change) -> str needs { disk.Read } {
-    let from = sources.plugins(a.facts, a.agents)
+    let (from, home) = (sources.plugins(a.facts, a.agents), a.facts.home.clone())
     let texts: Vec<(str, str)> = []
     let asked: Vec<(str, str)> = []
     for e in c.edits {
         let .Keys { at, sets, .. } = e else { continue }
-        let text = (change.text_at(at.asked) catch { std.sys.IoError { .. } => return "${at.asked} cannot be read" }) ?? ""
+        let text = (change.text_at(at.asked) catch { std.sys.IoError { .. } => return "${answer.short(home, at.asked)} cannot be read" }) ?? ""
         for s in sets {
             if s.place != sources.switch_of(s.skill) { continue }
-            if !(from.sources.any { x => x.installer is .ClaudePlugin && x.name == s.skill }) { return if from.unread.is_empty() { "${s.skill} is not installed in Claude Code for ${c.from} now" } else { "it is not known whether ${s.skill} is still installed: ${from.unread[0].path} cannot be read" } }
+            if !(from.sources.any { x => x.installer is .ClaudePlugin && x.name == s.skill }) { return if from.unread.is_empty() { "${s.skill} is not installed in Claude Code for ${answer.short(home, c.from)} now" } else { "it is not known whether ${s.skill} is still installed: ${answer.short(home, from.unread[0].path)} cannot be read" } }
             text = keys.set(text, s.place, s.now) ?? text
             asked.push((s.skill.clone(), at.asked.clone()))
         }
@@ -83,9 +83,9 @@ fn overruled(a: Look, c: change.Change) -> str needs { disk.Read } {
     }
     let files = provide { Over(texts) } { sources.settings_in(c.from, claude_settings(a.agents)) }
     for (name, file) in asked {
-        let p = sources.stands_by(name, files)
+        let p = sources.stands_by(name, files, home)
         if p.state is .None { return p.why ?? "" }
-        if p.by != .Some(file.clone()) { return "${p.by ?? "another file"} decides in ${c.from} whether ${name} is on, and this would write ${file}" }
+        if p.by != .Some(file.clone()) { return "${if p.by is .Some(by) { answer.short(home, by) } else { "another file" }} decides in ${answer.short(home, c.from)} whether ${name} is on, and this would write ${answer.short(home, file)}" }
     }
     ""
 }
@@ -172,7 +172,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     }
     let .Some(p) = s.plugin else { return no_plugin(a, from, r.home, name, "set", [], key) }
     let power: sources.Power = if to is .Off { .Off } else { .Auto }
-    if !p.can.contains(power) { return answer.refused(.Failed, "Nothing was changed. ${std.text.replace(p.why ?? "", "${r.home}/", "~/")}.") }
+    if !p.can.contains(power) { return answer.refused(.Failed, "Nothing was changed. ${p.why ?? ""}.") }
     let word = wants.word_of(to)
     let on = if to is .Off { "off" } else { "on" }
     let user = claude_settings(a.agents)

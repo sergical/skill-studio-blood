@@ -179,23 +179,23 @@ fn listed(paths: Vec<str>) -> str { "  ${std.text.join(paths, "\n  ")}\n" }
 const OPEN: str = "The change stays open, and the next command that writes settles it."
 const STUCK: str = "The change failed and could not be fully reversed. These paths remain changed. The change stays open, and the next command tries again:\n"
 
+fn short_list(paths: Vec<str>, home: str) -> str { listed(paths.map { p => answer.short(home, p) }) }
+
 /// Why a turn was not made, each reason as what comes after `because`.
-fn reasons(done: change.Settled) -> Vec<str> {
+fn reasons(done: change.Settled, home: str) -> Vec<str> {
     let out: Vec<str> = []
     if done.stopped { out.push("the command was asked to stop before it was done.\n") }
     if done.later is .Some((id, asked)) { out.push("a later change is about the same. Take that back first:\n  ${asked} (change ${id})\n") }
-    if !done.changed_since.is_empty() { out.push("something else changed these since:\n${listed(done.changed_since)}") }
-    if !done.against.is_empty() { out.push("of this:\n${listed(done.against)}") }
-    if !done.failed.is_empty() { out.push("this could not be read or written:\n${listed(done.failed)}") }
-    if !done.held.is_empty() { out.push("another change did not finish and still holds these, or what is above or below them:\n${listed(done.held)}") }
+    if !done.changed_since.is_empty() { out.push("something else changed these since:\n${short_list(done.changed_since, home)}") }
+    if !done.against.is_empty() { out.push("of this:\n${short_list(done.against, home)}") }
+    if !done.failed.is_empty() { out.push("this could not be read or written:\n${short_list(done.failed, home)}") }
+    if !done.held.is_empty() { out.push("another change did not finish and still holds these, or what is above or below them:\n${short_list(done.held, home)}") }
     out
 }
 
 fn trouble(done: change.Settled, home: str) -> str {
     let head = if done.stuck.is_empty() { "Nothing was changed" } else { "The change failed" }
-    let out = std.text.join(reasons(done).map { why => "${head}, because ${why}" }, "")
-    if !done.stuck.is_empty() { out.push("${STUCK}${listed(done.stuck)}") }
-    std.text.replace(out, "${home}/", "~/")
+    "${std.text.join(reasons(done, home).map { why => "${head}, because ${why}" }, "")}${if done.stuck.is_empty() { "" } else { "${STUCK}${short_list(done.stuck, home)}" }}"
 }
 
 fn head(back: change.Left) -> str { if back.none() { "Nothing was changed" } else { "The change failed" } }
@@ -660,7 +660,7 @@ fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, dis
     }
     for (folder, name, holds) in brought {
         for k in after.facts.skills {
-            if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${k.folder}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
+            if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${answer.short(a.facts.home, k.folder)}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
         }
     }
     let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) })
@@ -697,7 +697,7 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
     let after = look_with(r.who, r.home, r.folder, edits)?
     let c = change.new(asked, r.home, r.folder, edits, hopes)
     let vain = in_vain(a, after, c)
-    if !vain.is_empty() { return .Refused { why: "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}." } }
+    if !vain.is_empty() { return .Refused { why: "Nothing was changed, because ${vain}." } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
     c.hopes.retain { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }

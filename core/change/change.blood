@@ -405,7 +405,7 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
             let whose = "${if i == 2 { "*" } else { "" }}${views[i]}\t${r.agent}\t${r.name}"
             named.push((whose.clone(), at.clone()))
             let .Some(state) = view.state(rule) else { continue }
-            let words = "${who[r.agent].name} would stand otherwise to ${r.name}${if at.is_empty() { "" } else { " at ${at}" }}, seen from ${views[i]}"
+            let words = "${who[r.agent].name} would stand otherwise to ${r.name}${if at.is_empty() { "" } else { " at ${facts.short(c.home, at)}" }}, seen from ${facts.short(c.home, views[i])}"
             rows.push(Stand { who: whose, agent: who[r.agent].key.clone(), state: "${state}", skill, at, words })
         }
     }
@@ -669,11 +669,11 @@ fn elsewhere(who: Vec<agents.Agent>, home: str, file: str, sets: Vec<Set>) -> Op
     let a = who[who.find_index { a => a.id == id }?].clone()
     if agents.here(home, Map.new()).any({ x => x.id == id && x.settings.contains(file) }) {
         let now = std.text.join(a.moved_by, " and ")
-        return .Some("${a.name} keeps its settings in ${a.switch_file} in this run, because of ${now}. That was not set when this was changed. Run this again without ${now}")
+        return .Some("${a.name} keeps its settings in ${facts.short(home, a.switch_file)} in this run, because of ${now}. That was not set when this was changed. Run this again without ${now}")
     }
     let could = agents.could_move(id, home, file)
     if could.is_empty() { return .None }
-    .Some("${std.text.join(could.map { x => "${x.0} was set to ${x.1}" }, " or ")} when this was changed, and ${a.name} kept its settings there. In this run it does not. Run this again with ${could[0].0}=${disk.typed(could[0].1)}")
+    .Some("${std.text.join(could.map { x => "${x.0} was set to ${facts.short(home, x.1)}" }, " or ")} when this was changed, and ${a.name} kept its settings there. In this run it does not. Run this again with ${could[0].0}=${disk.typed(could[0].1)}")
 }
 
 /// What a person has to do where `taken_back` could not: the entries that stood in the lists before, or the keys to take out.
@@ -761,7 +761,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             if side is .Before && gone(at.asked) && gone(at.real) && (sets.all { s => s.was is .None }) { return .None }
             if !whole {
                 let there = disk.Read.resolve(at.asked) ?? ""
-                if there.is_empty() { out.changed_since.push(at.asked.clone()) } else { out.against.push("${at.asked}: it leads to ${there} now, and led to ${at.real} when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew") }
+                if there.is_empty() { out.changed_since.push(at.asked.clone()) } else { out.against.push("${at.asked}: it leads to ${facts.short(c.home, there)} now, and led to ${facts.short(c.home, at.real)} when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew") }
                 return .None
             }
             // Made again in a file that no agent reads now, it would do nothing.
@@ -777,7 +777,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if holds(text, sets, side) && (sets.all { s => keys.reads(text, s.place) }) { return .None }
                 let kept = std.path.join(dir, f.spare)
                 let safe = mark(kept) == f.live
-                if side is .Before && !safe { out.against.push("${at.asked}: what it held before the change was kept in ${kept}, and is no longer there as this program saved it"); return .None }
+                if side is .Before && !safe { out.against.push("${at.asked}: what it held before the change was kept in ${facts.short(c.home, kept)}, and is no longer there as this program saved it"); return .None }
                 if safe && !(f.live.is is .Nothing) { before = text_at("${kept}${if f.top.is_empty() { "" } else { at.real[f.top.len()..at.real.len()].clone() }}")? ?? "" }
                 // The file holds what the last turn left in it, though someone wrote or marked it anew: it gets back every byte it had.
                 if safe && (if f.top.is_empty() { read == f.new.is } else { with_sets("", sets, if side is .After { .Before } else { .After }) == .Some(text.clone()) }) {

@@ -74,7 +74,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
     let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, before, change.from_kept(r.root, x.name, c)?)? }
-    let removal = match asks { .Ok(x) => x, .Err(no) => { no.said = std.text.replace(no.said, "${r.home}/", "~/"); return no } }
+    let removal = match asks { .Ok(x) => x, .Err(no) => return no }
     if r.preview {
         let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }

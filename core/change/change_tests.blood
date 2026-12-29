@@ -511,7 +511,7 @@ test "a turn takes back only what it did itself, stays within the change's folde
         assert apply(ROOT, "2", c)?.ok() && undo(ROOT, "2")?.ok()
         std.sys.Fs.remove(policy)?
         std.sys.Fs.symlink("/h/global.yaml", policy)?
-        assert redo(ROOT, "2")?.against == ["${policy}: it leads to /h/global.yaml now, and led to ${policy} when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew"] && !text("/h/global.yaml").contains("policy")
+        assert redo(ROOT, "2")?.against == ["${policy}: it leads to ~/global.yaml now, and led to ~/repo/skills/pdf/agents/openai.yaml when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew"] && !text("/h/global.yaml").contains("policy")
     }
 }
 
@@ -607,5 +607,5 @@ test "undo names the variable that is set in this run, and every one that could 
     let since = elsewhere(agents.here("/h", set), "/h", "/h/.config/opencode/opencode.json", sets) ?? ""
     assert since.ends_with("Run this again without OPENCODE_CONFIG_DIR") && !since.contains("XDG_CONFIG_HOME")
     let then = elsewhere(usual(), "/h", "/h/alt/opencode/opencode.json", sets) ?? ""
-    assert then.contains("OPENCODE_CONFIG_DIR was set to /h/alt/opencode or XDG_CONFIG_HOME was set to /h/alt when") && then.ends_with("with OPENCODE_CONFIG_DIR=/h/alt/opencode")
+    assert then.contains("OPENCODE_CONFIG_DIR was set to ~/alt/opencode or XDG_CONFIG_HOME was set to ~/alt when") && then.ends_with("with OPENCODE_CONFIG_DIR=/h/alt/opencode")
 }

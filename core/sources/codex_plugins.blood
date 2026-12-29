@@ -39,11 +39,11 @@ fn layer(path: str, mut lost: Vec<facts.Unread>) -> Layer needs { disk.Read } {
 }
 
 /// Whether the plugin `id` is on by `layers`: by the last `enabled` in its table, and on when it has a table without one.
-fn codex_stands(id: str, layers: Vec<Layer>) -> Plugin {
+fn codex_stands(id: str, layers: Vec<Layer>, home: str) -> Plugin {
     let out = Plugin { state: .Some(.Off), can: [], by: .None, why: .Some("Codex's settings do not name it"), commands: .None }
     let said = false
     for l in layers {
-        let .Some(text) = l.text else { return Plugin { state: .None, by: .Some(l.path.clone()), why: .Some("${l.path} may decide it and cannot be read"), ..out } }
+        let .Some(text) = l.text else { return Plugin { state: .None, by: .Some(l.path.clone()), why: .Some("${facts.short(home, l.path)} may decide it and cannot be read"), ..out } }
         let at: Vec<str> = ["plugins", id.clone()]
         if keys.get(text, .Toml { at: at.clone(), key: "enabled" }) is .Some(v) { said = true; out.state = .Some(if v == "true" { .Auto } else { .Off }) } else if said || !keys.has_table(text, at) { continue } else { out.state = .Some(.Auto) }
         out.by = .Some(l.path.clone())
@@ -66,7 +66,7 @@ fn codex_plugins(f: facts.Facts, config: str, mut out: Vec<Source>, mut lost: Ve
             // It keeps one version. With more, which one it loads is not known.
             if versions.len() != 1 { continue }
             let (dir, id) = (std.path.join(home, versions[0]), "${name}@${market}")
-            let stands = if there(std.path.join(home, BY_ACCOUNT)) { Plugin { state: .None, can: [], by: .None, why: .Some("The person's account installed it, and only Codex knows whether it is on"), commands: .None } } else { codex_stands(id, layers) }
+            let stands = if there(std.path.join(home, BY_ACCOUNT)) { Plugin { state: .None, can: [], by: .None, why: .Some("The person's account installed it, and only Codex knows whether it is on"), commands: .None } } else { codex_stands(id, layers, home) }
             let own = json_at(std.path.join(dir, ".codex-plugin/plugin.json"), mut lost) ?? .Null
             let at = At { pin: .None, commit: .None, version: .Some(versions[0].clone()) }
             let (skills, takes) = plugin_skills(name, dir, .None, at, .Null, own, mut lost)
