@@ -132,8 +132,10 @@ pub fn roots_of(rows: Vec<agents.Agent>, who: Vec<agents.Agent>, home: str) -> R
     let real: Vec<str> = []
     for rel in reads {
         let path = std.path.join(home, rel)
-        out.global.push(path.clone())
         let place = disk.Read.resolve(path) ?? path.clone()
+        // pi's settings can also name one skill's own folder.
+        if a.id is .Pi && (try { let _ = disk.Read.stat("${place}/SKILL.md")?; true } catch { std.sys.IoError { .. } => false }) { out.links.append_move([path, place]); continue }
+        out.global.push(path.clone())
         // A skill it reaches through a link can also be read where the link leads.
         let inside: Vec<std.sys.DirEntry> = disk.items(path) catch { std.sys.IoError { .. } => { out.whole = false; [] } }
         for e in inside {

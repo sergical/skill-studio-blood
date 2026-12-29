@@ -407,10 +407,11 @@ fn differs(c: Change, reals: Vec<str>, was: Seen, now: Seen, hold: bool) -> Vec<
     // A moved folder or link that is in its place leads to the skills it was recorded to lead to: see `leads`.
     let out = c.edits.filter { e => e is .Swap { at, led, .. } && reals.contains(at.real) && id_of(at.real) is .Some(_) && leads(e, at.real) != led }.map { e => "${path_of(e)} would not lead to the skills it led to" }
     for words in leans(c, spots(reals, true), now) { if !out.contains(words) { out.push(words.clone()) } }
-    // Every file both looks read for what it holds, a skill's own or an agent's settings, is the same file in both, but for what the change writes.
+    // Every file both looks read for what it holds, a skill's own or an agent's settings, is the same file in both, but for what the change writes. One path can be both a skill, which has an `@`, and a folder
+    // an agent reads: pi's settings can name one skill's own folder.
     for (path, real, file) in was.reads {
         let words = "${path} would not be the file it is now"
-        if (now.reads.any { r => r.0 == path && r.2 != file && !owns(c, reals, path, real) && !owns(c, reals, path, r.1) }) && !out.contains(words) { out.push(words) }
+        if (now.reads.any { r => r.0 == path && r.2 != file && r.2.starts_with("@") == file.starts_with("@") && !owns(c, reals, path, real) && !owns(c, reals, path, r.1) }) && !out.contains(words) { out.push(words) }
     }
     // Each copy an agent reads, at its own path, stands in both looks as it stood. Under a name of `away` an agent may get another copy, stand otherwise to it,
     // and get the name back: it may not lose the name.

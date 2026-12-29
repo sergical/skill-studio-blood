@@ -105,7 +105,7 @@ copies, reinstalls and back on.
 | Agent | Off everywhere | Off in one repo | Change needed |
 | --- | --- | --- | --- |
 | Codex | `[[skills.config]]` with `name = "x"`, `enabled = false` * | Same file, `path =` the repo's `SKILL.md` | `core/keys/keys.blood` has no "row by name" place. Today a name row makes the file unreadable or is missed. To turn on, remove name rows **and** path rows of its copies |
-| pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | `-path` and `+path` count only as pi reads them: letter for letter against the path it walks to the skill, no link followed. A path without a sign is a folder of more skills, or one skill: what is reached there, or has the name of a skill there, is "not known" for pi and is never written for. The rest keeps its answer. `!x` in the user file does not reach a skill only the repo has |
+| pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | `-path` and `+path` count only as pi reads them: letter for letter against the path it walks to the skill, no link followed. A path without a sign is a folder pi reads before its usual ones, or one skill. `!x` in the user file does not reach a skill only the repo has |
 | Grok | `[skills] disabled`: the header name. With several copies of that name, also the folder name of each one after the first * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok config does nothing |
 | Claude Code | `skillOverrides.x = "off"`, x is the folder name * | `.claude/settings.local.json` in the repo | Off in a repo also hides a global skill of that name. Plugin skills ignore this setting: say how to turn the plugin off |
 | OpenCode | `permission.skill.x = "deny"`, x is the folder name * | The repo's `opencode.json` | Read patterns, the newer `permissions` list and `opencode.jsonc` |
@@ -163,6 +163,7 @@ Left out of step 5, since nobody was seen to have them:
 - `[skills] paths` of Grok Build, OpenCode's rules for one of its own agents, its settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
 - A variable that holds a relative path.
 - A rule of OpenCode with `{env:NAME}` or `{file:PATH}`, and a pattern of pi with `/`, brackets, `**` or `!!`: the state is "not known" and names the entry. `undo` leaves a rule alone once a person wrote a comment inside it, and says what to take out.
+- In a folder pi's list names, as in its usual ones: a loose `.md` file that pi takes for a skill, what a `.gitignore` there leaves out, and skills more than six folders deep. An entry that starts with `file://`, or picks with `*` or `?` from the folders named: the state is "not known".
 - Cursor also picks up `.cursor/skills` in folders below the one it is started in.
 - pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
 

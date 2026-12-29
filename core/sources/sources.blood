@@ -139,12 +139,12 @@ fn newer(path: str, has: u64, known: u64, mut lost: Vec<facts.Unread>) -> bool {
 
 fn version_in(v: std.json.Value) -> u64 { if v.get_view("version") is .Some(n) { n.as_u64() ?? 0 } else { 0 } }
 
-/// The places in which the agents look for skills right below `dir`, the home folder or a repo's, or only the shared one.
+/// The places in which the agents look for skills right below `dir`, the home folder or a repo's, or only the shared one. No installer knows the folders an agent's own settings name.
 fn places_at(f: facts.Facts, who: Vec<agents.Agent>, dir: str, shared: bool) -> Vec<u64> {
     let out: Vec<u64> = []
     for w in f.ways {
         let rel = std.text.strip_prefix(w.path, "${dir}/") ?? ""
-        let reads = if dir == f.home { who[w.agent].reads.contains(w.path) } else { who[w.agent].project_reads.contains(rel) }
+        let reads = if dir == f.home { who[w.agent].reads.contains(w.path) && !who[w.agent].named.contains(w.path) } else { who[w.agent].project_reads.contains(rel) }
         if reads && (!shared || rel == SHARED) && !out.contains(w.place) { out.push(w.place) }
     }
     out

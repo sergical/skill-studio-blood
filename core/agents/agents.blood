@@ -31,6 +31,8 @@ pub struct Agent {
     key: str
     /// Folders it reads for global skills: in `all` relative to the home folder, in `here` whole paths. The same goes for `switch_file`, `settings` and `logs`.
     reads: Vec<str>
+    /// Those of `reads` that its own settings name, folders of skills or one skill's own. Only pi has them, and only `scan.here` knows them.
+    named: Vec<str>
     /// Folders it reads for the skills of the folder it was started in, relative to that folder.
     project_reads: Vec<str>
     /// Those of `project_reads` it also looks for in every folder above, up to the repo's root.
@@ -67,7 +69,7 @@ pub const WANTS: str = ".agents/wants.toml"
 pub fn all() -> Vec<Agent> {
     [
         Agent {
-            id: .Claude, name: "Claude Code", key: "claude", reads: [".claude/skills"], project_reads: [".claude/skills"],
+            id: .Claude, name: "Claude Code", key: "claude", reads: [".claude/skills"], named: [], project_reads: [".claude/skills"],
             walks_up: [".claude/skills"], to_top: false, nested: .No, project_first: false,
             switch_file: ".claude/settings.json",
             settings: [".claude/settings.json"], logs: ".claude/projects",
@@ -76,7 +78,7 @@ pub fn all() -> Vec<Agent> {
             checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos"),
         },
         Agent {
-            id: .Codex, name: "Codex", key: "codex", reads: [".codex/skills", ".agents/skills"], project_reads: [".codex/skills", ".agents/skills"],
+            id: .Codex, name: "Codex", key: "codex", reads: [".codex/skills", ".agents/skills"], named: [], project_reads: [".codex/skills", ".agents/skills"],
             walks_up: [".codex/skills", ".agents/skills"], to_top: false, nested: .Everywhere,
             project_first: true, switch_file: ".codex/config.toml",
             settings: [".codex/config.toml"], logs: ".codex/sessions",
@@ -87,7 +89,7 @@ pub fn all() -> Vec<Agent> {
         Agent {
             id: .OpenCode, name: "OpenCode", key: "opencode",
             reads: [".config/opencode/skills", ".config/opencode/skill", ".agents/skills", ".claude/skills"],
-            project_reads: [".opencode/skills", ".opencode/skill", ".agents/skills", ".claude/skills"],
+            named: [], project_reads: [".opencode/skills", ".opencode/skill", ".agents/skills", ".claude/skills"],
             walks_up: [".opencode/skills", ".opencode/skill", ".agents/skills", ".claude/skills"], to_top: true, nested: .Grouped,
             project_first: true, switch_file: ".config/opencode/opencode.json",
             settings: [".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"], logs: ".local/share/opencode/opencode.db",
@@ -96,7 +98,7 @@ pub fn all() -> Vec<Agent> {
             checked: checked("2.6.6", "not asked: 2.6.6 prints its skills only to a model. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill"),
         },
         Agent {
-            id: .Pi, name: "pi", key: "pi", reads: [".pi/agent/skills", ".agents/skills"], project_reads: [".pi/skills", ".agents/skills"],
+            id: .Pi, name: "pi", key: "pi", reads: [".pi/agent/skills", ".agents/skills"], named: [], project_reads: [".pi/skills", ".agents/skills"],
             walks_up: [".agents/skills"], to_top: false, nested: .Grouped,
             project_first: true, switch_file: ".pi/agent/settings.json",
             settings: [".pi/agent/settings.json"], logs: ".pi/agent/sessions",
@@ -106,7 +108,7 @@ pub fn all() -> Vec<Agent> {
         },
         Agent {
             id: .Cursor, name: "Cursor", key: "cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
-            project_reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
+            named: [], project_reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
             walks_up: [], to_top: false, nested: .Everywhere, project_first: true, switch_file: "", settings: [], logs: "",
             names_by_folder: false, needs_description: false, needs_valid_header: false,
             asks_by_sidecar: false, keeps_same_name: false,
@@ -114,7 +116,7 @@ pub fn all() -> Vec<Agent> {
         },
         Agent {
             id: .Grok, name: "Grok Build", key: "grok", reads: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"],
-            project_reads: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"],
+            named: [], project_reads: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"],
             walks_up: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"], to_top: false, nested: .Everywhere, project_first: true, switch_file: ".grok/config.toml",
             settings: [".grok/config.toml"], logs: ".grok/sessions",
             names_by_folder: false, needs_description: false, needs_valid_header: false,

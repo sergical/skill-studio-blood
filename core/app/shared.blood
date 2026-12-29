@@ -326,10 +326,15 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
                 }
             }
             let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])
-            if goal.switches && !(t is .Off) {
-                for w in plan.known(a.facts, agent, i, [folder.clone()]).now { if w.value == "off" && w.means is .Path { real: .Some(real), spelled: named } { spelled.push(if agent.id is .Pi { real.clone() } else { facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone()) }) } }
+            let paths: Vec<facts.Switch> = if goal.switches && !(t is .Off) { plan.known(a.facts, agent, i, [folder.clone()]).now.filter { w => w.value == "off" && w.means is .Path { .. } } } else { [] }
+            if !(agent.id is .Pi) { for w in paths { if w.means is .Path { real: .Some(_), spelled: named } { spelled.push(facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone())) } } }
+            for at in 0..a.facts.entries.len() {
+                if !(a.facts.entries[at].skill is .Some(s) && a.facts.skills[s].folder == folder) { continue }
+                let walked = facts.walked(a.facts, i, at)
+                // pi names a skill by the first path it reaches it by.
+                if agent.id is .Pi && !facts.about(a.facts, paths, agent, i, at).is_empty() { spelled.push(walked[0].clone()) }
+                vias.append_move(walked)
             }
-            for at in 0..a.facts.entries.len() { if a.facts.entries[at].skill is .Some(s) && a.facts.skills[s].folder == folder { vias.append_move(facts.walked(a.facts, i, at)) } }
             hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: t, vias, spelled })
         }
     }

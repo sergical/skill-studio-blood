@@ -165,6 +165,11 @@ Comments stay.
 **pi's `skills` list** leaves skills out by patterns, which pi also holds against whole paths. This program matches names with `*` and `?`. For a pattern with `/`, `[`, `{`, `(` or `**`
 pi's state is not known: `show` names the entry and the file, and a write for pi is refused.
 
+An entry there without a sign names a folder: one of skills, or one skill's own. `scan.here` puts those first in pi's `reads`, as pi does (`Agent.named` says which they are), and from there they are folders like
+any other, for `look`, a change and the count of uses. pi takes the first copy of a name, so one in such a folder goes before one in `~/.pi/agent/skills` or `~/.agents/skills`, and after one of the repo.
+A `+path` or `-path` can be written from a folder: for a skill in a folder the list names that is the folder of the settings file, for any other the one above its folder of skills. So once
+`~/.agents/skills` is named too, `-skills/x` no longer fits a skill in it, for pi and for this program. With `*` or `?` in an entry without a sign, pi picks from the folders it names, and its state is not known.
+
 **The installers' records** are read by `sources`, `show` and `outdated` alone, into tables of their own, see [json.md](json.md#sources).
 
 | Installer | Its records | Where it puts a skill |
