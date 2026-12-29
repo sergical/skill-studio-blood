@@ -311,6 +311,24 @@ setting for it, and the other five read the skill's folder.
 Live means this Mac shows it. Of the 89 skills set to `ask` here, none is in the newest lists that Claude Code
 2.1.354 and Codex 0.179.0 wrote down, and all 91 automatic ones are.
 
+### Off goes by name
+
+**The rule.** The names an agent gets are the skill's header name plus the folder name of each copy that this agent
+could load. `off` for all agents writes the setting of every by-name agent that is on this Mac, also one that does not
+have the skill today. `auto` and `undo` act on the same set, and `auto` also takes out what older rows left.
+
+So a skill stays off when it is installed again, updated, or comes from a repo. The rule is in one place in the code:
+`known` and `concerns` in `core/plan/plan.blood`.
+
+- The by-name agents are Claude Code, Codex, OpenCode, pi and Grok Build. Cursor has no such setting: it gets two lines
+  in the header of the skill itself, so a reinstall takes them away and `apply` puts them back.
+- An agent is on this Mac when its settings folder exists. One without it still gets its setting when it would load a
+  copy that is there.
+- One name is left out: a folder name that the agent's setting does not need, when the agent knows another skill by it.
+  Else turning off `pdf` in a folder called `paper` would also turn off a skill that is really called `paper`.
+- Undo puts an entry back where it stood, because Codex goes by the last row and OpenCode by the last rule. When that
+  place is gone, undo changes nothing and says what to put back by hand.
+
 ### Two edits
 
 ```blood
@@ -429,7 +447,7 @@ what state a skill is in.
 | The lists the agents wrote down | in the same 100 ms | The newest session of a folder is found in 0.4 ms for Claude Code and 4 ms for Codex, and the list mostly sits in its first 100 KB |
 | New uses since last time | 100 ms | Listing 782 logs took 17 to 25 ms. Only logs that changed are read |
 | First read of 3.8 GB of logs | 5 s, once | 1.9 to 3.7 s in a C test on 6 threads |
-| `set` for one skill | 150 ms | Two looks of 8 ms, and about 20 disk flushes of 2 to 4 ms each. The prototype turns a skill off by moving one folder in 19 ms |
+| `set` for one skill | 300 ms | Measured: 240 ms with 200 skills and 200 choices, off for all six agents. That is four looks at the disk and 34 flushes, on a busy Mac |
 | `set` for a source with 50 skills | 1 s | Not measured. About 100 key edits and 200 flushes, if each folder is flushed once |
 
 The budgets are part of the design, because being fast is what removes code. Skill Studio has 14 caches. They
