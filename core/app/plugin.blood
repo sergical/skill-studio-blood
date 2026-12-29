@@ -1,0 +1,14 @@
+/// A whole plugin, as one source of skills.
+namespace app
+
+/// The name of a plugin and that of its marketplace.
+fn halves(id: str) -> (str, str) {
+    let at = id.find("@") ?? id.len()
+    (id[0..at].clone(), id[std.num.min(at + 1, id.len())..id.len()].clone())
+}
+
+/// What a person can do with plugin `s`, and with what.
+fn ways(s: sources.Source) -> str {
+    if s.installer is .CodexPlugin { return "On or off: /plugins in Codex. Newer: codex plugin marketplace upgrade ${halves(s.name).1}. Away: codex plugin remove ${s.name}" }
+    "On or off: skill-studio set ${s.name} auto or off. Newer: skill-studio update ${s.name}. Away: skill-studio remove ${s.name}"
+}

@@ -1,0 +1,41 @@
+/// Codex's plugins, from the copies it keeps in its folder and from its settings.
+namespace sources
+
+/// Beside the copy of a plugin that the person's account installed. Codex's own servers know whether such a one is on.
+const BY_ACCOUNT: str = ".codex-remote-plugin-install.json"
+
+fn folders_in(dir: str, mut lost: Vec<facts.Unread>) -> Vec<str> needs { disk.Read } {
+    let found: Vec<std.sys.DirEntry> = disk.items(dir) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Content, []) is .Some(u) { lose(mut lost, u) }; [] } }
+    let out = found.filter { e => e.kind is .Dir }.map { e => e.name.clone() }
+    out.sort_by { a, b => std.text.cmp(a, b) }
+    out
+}
+
+/// Adds every plugin of the Codex whose settings are the file `config`. Its commands are not looked for, and Codex has no command that turns a plugin on or off, so `set` can do nothing with it.
+fn codex_plugins(config: str, mut out: Vec<Source>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    let cache = std.path.join(std.path.parent(config) ?? "/", "plugins/cache")
+    if !there(cache) { return }
+    let before = lost.len()
+    let text = text_of(config, mut lost) ?? ""
+    let read = lost.len() == before && keys.paths(text) is .Some(_)
+    for market in folders_in(cache, mut lost) {
+        let address = keys.get(text, .Toml { at: ["marketplaces", market.clone()], key: "source" })
+        for name in folders_in(std.path.join(cache, market), mut lost) {
+            let home = std.path.join(std.path.join(cache, market), name)
+            let versions = folders_in(home, mut lost)
+            // It keeps one version. With more, which one it loads is not known.
+            if versions.len() != 1 { continue }
+            let (dir, id) = (std.path.join(home, versions[0]), "${name}@${market}")
+            let table = keys.under(text, ["plugins", id.clone()]) ?? []
+            let enabled = keys.get(text, .Toml { at: ["plugins", id.clone()], key: "enabled" })
+            let (state, why): (Option<Power>, Option<str>) = if there(std.path.join(home, BY_ACCOUNT)) { (.None, .Some("The person's account installed it, and only Codex knows whether it is on")) } else if !read { (.None, .Some("${config} cannot be read")) } else if enabled is .Some(v) { (.Some(if v == "true" { .Auto } else { .Off }), .None) } else if table.is_empty() { (.Some(.Off), .Some("Codex's settings do not name it")) } else { (.Some(.Auto), .None) }
+            let own = json_at(std.path.join(dir, ".codex-plugin/plugin.json"), mut lost) ?? .Null
+            let at = At { pin: .None, commit: .None, version: .Some(versions[0].clone()) }
+            let (skills, takes) = plugin_skills(name, dir, .None, at, .Null, own, mut lost)
+            out.push(Source {
+                installer: .CodexPlugin, name: id, address: if address is .Some(a) { .Some(keys.bare(a)) } else { .None }, repo: .None, scope: .None, records: [config.clone()], takes, folder: .Some(dir), at
+                plugin: .Some(Plugin { state, can: [], by: if state is .Some(_) { .Some(config.clone()) } else { .None }, why, commands: .None }), skills: .Some(skills)
+            })
+        }
+    }
+}
