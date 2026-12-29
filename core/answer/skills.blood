@@ -17,7 +17,7 @@ pub struct Together { state: Option<State>, why: Option<str>, can: Option<Vec<St
 @derive(Eq, Show, std.Json)
 pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Option<Vec<State>> }
 
-/// One copy of a skill. `mark` changes with any byte of its SKILL.md, and `text` is there only in the answer of `show`.
+/// One copy of a skill. `mark` changes with any byte of its SKILL.md, and is `None` when that cannot be read, and `text` is there only in the answer of `show`.
 @derive(Eq, Show, std.Json)
 pub struct Skill {
     id: Option<str>
@@ -26,7 +26,7 @@ pub struct Skill {
     folder: str
     path: str
     repo: Option<str>
-    mark: str
+    mark: Option<str>
     all: Together
     each: Vec<Stand>
     @std.Json(omit_empty)
@@ -82,10 +82,14 @@ pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec
         let states = each.filter { x => x.loads }.map { x => x.state }
         let same = !states.is_empty() && (states.all { x => x == states[0] })
         let why: Option<str> = if same { .None } else { .Some(if states.is_empty() { "No agent loads it." } else { "The agents differ." }) }
-        let inside = f.folder != f.home && s.folder.starts_with("${f.root}/")
-        let mark = if disk.print(std.path.join(s.folder, "SKILL.md")) is .File { hash } { hash } else { "" }
+        // The bytes that an agent reads, also when SKILL.md is a link.
+        let bytes = std.bytes.Bytes.new()
+        let mark: Option<str> = try {
+            disk.Read.read_into(std.path.join(s.folder, "SKILL.md"), mut bytes)?
+            if disk.print_of(bytes) is .File { hash } { .Some(hash) } else { .None }
+        } catch { std.sys.IoError { .. } => .None }
         out.push(Skill {
-            id: .None, name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if inside { .Some(f.root.clone()) } else { .None }, mark
+            id: .None, name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if facts.in_repo(f, k) { .Some(f.root.clone()) } else { .None }, mark
             all: Together { state: if same { states[0] } else { .None }, why, can: .None }, each, text: .None
         })
     }

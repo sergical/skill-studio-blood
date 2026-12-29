@@ -135,6 +135,9 @@ fn called(f: Facts, a: agents.Agent, i: u64) -> Vec<str> {
     names
 }
 
+/// Whether skill `k` is one of the current repo's own: it lies in the repo, and an agent finds it there by a folder of the repo. One that is only linked to from the home folder is global.
+pub fn in_repo(f: Facts, k: u64) -> bool { f.folder != f.home && f.skills[k].folder.starts_with("${f.root}/") && (f.entries.any { e => e.skill == .Some(k) && f.places[e.place].project }) }
+
 /// Whether agent `a` looks as deep as item `e` lies, in a place it reads.
 pub fn reaches(a: agents.Agent, e: Entry) -> bool { e.nested is .No || a.nested is .Everywhere || (a.nested is .Grouped && e.nested is .Grouped) }
 
