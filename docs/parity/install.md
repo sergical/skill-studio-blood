@@ -61,8 +61,8 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
-| Remove a skill or a whole source, with undo | keep | partly | M | `remove NAME or SOURCE`. Blood can put a second copy aside and bring it back (`away`), but refuses the last copy. The installer's record must go too |
-| Limit on what is kept for undo | keep | missing | S | Rust keeps 20 removed folders and drops old ones. Blood deletes nothing, which is fine for settings but not for whole skills |
+| Remove a skill or a whole source, with undo | keep | partly | M | `remove NAME`, `remove PATH` or `remove SOURCE`: see "What `remove` does" below. Missing: a skill that an installer put there, whose record must go too. The answer names the installer's own command until step 22 |
+| Limit on what is kept for undo | keep | missing | S | Rust keeps 20 removed folders and drops old ones. Blood deletes nothing, which is fine for settings but not for whole skills. A change of its own after `remove`: it would be the first code here that takes a kept copy away, so the history has to say so and every stop has to be safe |
 
 ### Sources (packs), sharing, repos
 
@@ -90,9 +90,15 @@ What `sources` leaves as it is, because it is rare:
 - An entry of a marketplace's top folder that names several folders with skills in them: `takes` shows the first one.
 - Two repos on one server that differ only in the user of the ssh address: they are one source.
 
-What `add`, `away` and `redo` leave as they are:
+What `remove` leaves as it is, because it is rare:
 
-- `away --preview` of an agent's only copy of a skill says it would be done. `away` itself then looks, puts the copy back and says which agent would lose the skill. No file is lost.
+- An empty skills folder stays when the last skill in it goes.
+- A skill in a folder that pi's settings name goes only by its path. By its name it stays, and the answer says that pi still has it.
+- A skill that another program writes into the home folder, such as chezmoi: `remove` takes it, and that program may write it again.
+- A run that was stopped is taken back by a later command in a repo whose skills folder is itself a link to the home folder's: the change stays open there, and a command from any other folder takes it back.
+
+What `redo` leaves as it is:
+
 - `redo --preview` run in a repo with a folder that cannot be read is refused, though `redo` would find that everything is made again already.
 
 What `outdated` leaves as it is:
@@ -172,6 +178,39 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | Finder left a `.DS_Store` in it | `undo` works | That is no edit |
 | `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |
 
+### What `remove` does
+
+`remove NAME` takes a skill away for every agent: its folder, a second copy that holds the same, and every link to them. `remove PATH` takes one copy, one link or a dead link. `remove SOURCE` is for all that came from one source. What goes
+is moved into the change's own folder, links first, so `undo` brings back every byte, permission and link, and `redo` takes it again. With `--preview` nothing is moved and the words are the same. Decided on 29 December:
+
+| When | Then | Why |
+|---|---|---|
+| The word starts with `/`, `~` or `.`, or has a `/` and something is there | It is a path. Else a plugin, then a skill, then a source | A path can be typed with Tab, and a skill is asked for far more often than a source |
+| Several skills have the name, and they do not hold the same | Refused. Each is named with the command that takes it by its path | Only the person knows which one is meant. The last one goes by the name |
+| Several copies hold the same | All go, with every link | They are one skill for the person |
+| The command runs in a repo that has a skill of that name too | The home folder's goes. The answer says that the repo has its own, and offers `remove NAME --here` | Without `--here` every command is about the home folder. What a repo holds is shared with others |
+| Only the other of the two has it | Refused, with the command for that one | A person who says "for everywhere" may not mean this repo |
+| The skill lies in a repo's own `skills/` folder | It stays, by its name and with `--here`. A link that led to it goes, and the answer says where the original is | That is where a repo writes it. No agent looks there by itself |
+| A link in an agent's folder leads into a checkout, such as one of settings | The link goes, the checkout stays and is named | The checkout is what other computers get |
+| The agent's whole skills folder is a link to a checkout | The skill in it stays, the answer names it, and is `Partial` when an agent still has the skill from there. When nothing else is left to take, it is refused | The same |
+| `npx skills` or dotagents put the skill there | Refused, with the reason and that tool's own command. For a source, the command that takes the whole source | Its record would bring the skill back at the next `install`. Step 22 runs that command itself |
+| ... in a repo that has `skills/NAME`, `agent/skills/NAME` or `data/skills/NAME`, and the tool is `npx skills` | The answer warns about that folder | The tool may delete it, see below |
+| ... and the path is a link the person made to a skill of dotagents | The link goes | dotagents has no record of it |
+| An installer's record cannot be read | Refused, and named | The skill may be the installer's |
+| A skill of a plugin | It goes with the plugin, `remove tools@shop` | Claude Code would load it again |
+| A path, and it is the only one of that name | Refused. `remove NAME` is offered | By a path a person takes one of several, and seldom means the whole skill |
+| A path to a folder that links lead to | The links go with it | They would be dead |
+| After a path went, an agent has no skill of that name any more, or takes another copy | The answer says which agent, and where the other copy is | It is what a person wants to know before the choice between two copies |
+| A link that this does not take leads to the skill: in the repo, or in a checkout | Refused, and named, with the command that takes the link where there is one | It would be dead afterwards |
+| A path leads out of the repo by a link | Refused, with where it leads | It is not the repo's to take |
+| Another skill lies inside the folder | It goes too, and is named | It is part of the folder |
+| Another skill, or an agent's settings, read a file in the folder through a link | Refused, and that file is named | Another skill would change |
+| There is a choice for the skill in `wants.toml` or in an agent's settings | It stays, and the answer says in which file | The choice holds again when the skill comes back, by `undo` or by `add` |
+| The skill was edited | It goes. No record knows of an edit yet for a skill that no installer put there | `undo` brings the edited one back |
+| Something is in the place since, or the kept folder was changed | `undo` is refused, and names it | Nothing of the person's is written over |
+
+Whether another skill names this one in its text is for step 11, where that is read.
+
 ### Plugins and served skills
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
@@ -187,7 +226,7 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
 | Repair a broken header | keep | partly | M | Blood names the broken skill and the agent. Missing: the corrected line and `fix NAME`. Rust repairs three things: a colon without quotes, a name that is not the folder's, two keys that contradict each other |
-| Repair a dead link | merge | done | S | `away PATH`, or `add` again |
+| Repair a dead link | merge | done | S | `remove PATH`, or `add` again |
 | Turn a linked folder into links per skill; copy instead of link; keep live or parked; restore a moved folder | drop | missing | S | All exist only because folders were moved |
 | Finish or give up a change that stopped halfway | merge | done | S | Every writing command settles it first, and one that cannot be settled blocks only its own paths. So `recovery list` and `recovery drop` go |
 | A save an editor made into a file that was moved aside | merge | partly | S | The old file stays in the change's folder. Say so when its time is newer than the change |
@@ -207,7 +246,7 @@ Short paths, also above: `core/` is `crates/skill-studio-core/src/`, `host/` is 
 
 **Installers do more than they say**
 
-- `npx skills remove NAME` deletes that name in the skill folders of every agent it knows, installed or not (`core/skills_cli_agents.rs:1`), and in a repo also `skills/`, `agent/skills/` and `data/skills/`. A repo that writes skills keeps its originals in `skills/`. Rust refuses the removal then (`core/ops_remove.rs:105`, `:187`).
+- `npx skills remove NAME` deletes that name in the skill folders of every agent it knows, installed or not (`core/skills_cli_agents.rs:1`), and in a repo also `skills/`, `agent/skills/` and `data/skills/`. A repo that writes skills keeps its originals in `skills/`. Rust refuses the removal then (`core/ops_remove.rs:105`, `:187`). Version 1.13, tried on 29 December, leaves `skills/NAME` and still deletes `data/skills/NAME`.
 - It finds those folders through variables such as `CODEX_HOME` and `XDG_CONFIG_HOME`. Set them yourself, or it deletes in a folder you did not save (`core/skills_cli_agents.rs:162`). It also cleans up the name first (`core/ops_remove.rs:112`).
 - `npx skills update` links the skill into every agent it knows. Take out links that were not there before, also after a failed run (`core/ops_update.rs:516`, `:801`). Without `--global` or `--project` it updates both (`core/ops_update.rs:81`).
 - `npx skills` has no option for the folder, so a repo install must run inside the repo. Afterwards check where the skill landed, because exit code 0 has meant "in the home folder" (`core/ops_install_cli.rs:205`). Check that the repo folder exists before making anything (`:95`). A global run starts in the home folder (`core/ops_remove.rs:66`).

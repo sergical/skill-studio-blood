@@ -9,6 +9,9 @@ The design is in three pages by the architecture thread: `architecture.md`, `blo
 `prototype-review.md`. They are in `docs/` on the local branch `docs/architecture`. I did not edit them.
 The language log is in [blood-exploration.md](blood-exploration.md).
 
+Where these notes say `away`, the command is `remove PATH` since 29 December. Its rules hold, but for one: it may take a copy that an
+agent has no other of, and then says which agent. See "What `remove` does" in [parity/install.md](parity/install.md).
+
 ## The tenth part, built on 26 December, 21:15 Eastern by this Mac's clock
 
 A seventh review said the ninth part was still not ready, with seven blockers, all in undo and in settling
