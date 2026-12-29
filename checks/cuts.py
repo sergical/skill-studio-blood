@@ -103,6 +103,9 @@ def kept(h):
     return len(list(root.glob("*/turn.*.kept"))) if root.is_dir() else 0
 
 
+AGENTS = ("Claude Code:", "Codex:", "OpenCode:", "pi:", "Cursor:", "Grok Build:")
+
+
 class State:
     """What a person or an agent can see of a home. `ids` says which file or folder each path is."""
 
@@ -120,7 +123,8 @@ class State:
                 rel = str(p.relative_to(h))
                 self.shape.append(f"{rel} {stat.S_IMODE(st.st_mode):o} {what}".replace(str(h), "~"))
                 self.ids[rel] = st.st_ino
-        self.stands = stands or "\n".join(run(h, ["show", name]).said for name in ("notes", "pdf")).replace(str(h), "~")
+        # The other lines of `show` have the minute of a change, or are about the history, which is compared below.
+        self.stands = stands or "\n".join(line for name in ("notes", "pdf") for line in run(h, ["show", name]).said.replace(str(h), "~").split("\n") if line.startswith(AGENTS))
         # The changes that count, oldest first: each by what its folder's name says of it.
         names = changes(h)
         self.history = [n.partition(".")[2] for n in names if not n.endswith((".dropped", ".draft"))]
