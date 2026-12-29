@@ -20,19 +20,22 @@ pub struct Stand { state: Option<State>, inside_now: Option<str>, edited: Option
 pub struct Now { newest: Option<Newest>, why: Option<str>, skills: Vec<Stand> }
 
 /// A file that is another one on this Mac than in the source. `was` is its hash there, empty for one that is only here, and `at` is where it is here, empty for one that is
-/// only there.
-struct Change { path: str, was: str, at: str }
+/// only there. `link` is whether it is no file here but a link.
+struct Change { path: str, was: str, at: str, link: bool }
+
+/// What stands for the hash of a link.
+const LINK: str = "link"
 
 /// Files that an installer leaves out, or that come by themselves when a skill is used: one of these on one side alone is no edit.
 const LEFT_OUT: [str; 5] = [".git", "__pycache__", "__pypackages__", "metadata.json", ".DS_Store"]
 
 fn left_out(path: str) -> bool { path.split("/").any { p => LEFT_OUT.any { l => l == p } } }
 
-/// Adds the path and the hash of each file below `dir`.
+/// Adds the path and the hash of each file below `dir`, and `LINK` for a link.
 fn files(dir: str, rel: str, mut out: Vec<(str, str)>) needs { disk.Read } fails { std.sys.IoError } {
     for e in disk.Read.list(dir)? {
         let (at, path) = (std.path.join(dir, e.name), if rel.is_empty() { e.name.clone() } else { "${rel}/${e.name}" })
-        if e.kind is .Dir { files(at, path, mut out)? } else if disk.print(at)? is .File { hash } { out.push((path, hash)) } else { out.push((path, "")) }
+        if e.kind is .Dir { files(at, path, mut out)? } else { out.push((path, if disk.print(at)? is .File { hash } { hash } else { LINK })) }
     }
 }
 
@@ -49,32 +52,57 @@ fn changes(folder: str, base: Vec<Item>) -> Vec<Change> needs { disk.Read } fail
         let _ = seen.insert(path.clone())
         if links.any({ l => l.path == path || path.starts_with("${l.path}/") }) { continue }
         let was = has.lookup_str(path) ?? ""
-        if was != hash && !(was.is_empty() && left_out(path)) { out.push(Change { path: path.clone(), was, at: std.path.join(folder, path) }) }
+        if was != hash && !(was.is_empty() && left_out(path)) { out.push(Change { path: path.clone(), was, at: std.path.join(folder, path), link: hash == LINK }) }
     }
-    for i in base { if !seen.contains(i.path) && !left_out(i.path) && !links.contains(i) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "" }) } }
+    for i in base { if !seen.contains(i.path) && !left_out(i.path) && !links.contains(i) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "", link: false }) } }
     out
 }
 
-/// What is left of a skill's file once a setting is taken out: the keys that stand under these, and these alone. The Skill Studio before this one also wrote the `opencode/` lines, and wrote Codex's file anew,
-/// without its quotes.
-const SETTINGS: [str; 5] = ["metadata:", "opencode/autoinvoke:", "opencode/slash:", "policy:", "---"]
+/// A line of a YAML file without the quotes around its whole value. Quotes inside the value stay.
+fn unquoted(line: str) -> str {
+    let dash = line.find("- ") ?? line.len()
+    let quoted_item = line.trim().starts_with("- \"") || line.trim().starts_with("- '")
+    let from = if quoted_item { dash + 2 } else { (line.find(": ") ?? { return line.clone() }) + 2 }
+    let value = line[from..line.len()].trim().clone()
+    if value.len() < 2 || !["\"", "'"].any({ q => value.starts_with(q) && value.ends_with(q) }) { return line.clone() }
+    "${line[0..from]}${value[1..value.len() - 1]}"
+}
 
-/// `text`, the file `path` of a skill, without what a switch of Skill Studio writes there. It is taken out of both sides, so it does not matter whose it was.
+/// `text`, the file `path` of a skill, without what a switch of Skill Studio writes there. It is taken out of both sides, so it does not matter whose it was. The Skill Studio
+/// before this one also wrote `opencode/` lines under `metadata:` in the header, and wrote Codex's file anew: a `---` on top, and no quotes around a value that needs none.
 fn plain(path: str, text: str) -> str {
     let out = text.clone()
     let own: Vec<keys.Place> = if path == "SKILL.md" { [plan.ask_key(), plan.hand_key()] } else { [plan.codex_key()] }
     for key in own { out = keys.set(out, key, .None) ?? out }
-    if path != "SKILL.md" { out = std.text.replace(std.text.replace(out, "\"", ""), "'", "") }
-    std.text.join(out.split("\n").filter { l => !l.trim().is_empty() && !SETTINGS.any { s => l.trim() == s || (s.starts_with("opencode/") && l.trim().starts_with(s)) } }, "\n")
+    let lines = out.split("\n")
+    let headed = lines[0].trim() == "---"
+    let left: Vec<str> = []
+    if path != "SKILL.md" {
+        for i in 0..lines.len() { if lines[i].trim() != "policy:" && !(i == 0 && headed) { left.push(unquoted(lines[i])) } }
+        return std.text.join(left, "\n").trim().clone()
+    }
+    let inside = headed
+    for i in 0..lines.len() {
+        let l = lines[i].trim()
+        if i > 0 && l == "---" { inside = false }
+        if !inside || !(l == "metadata:" || l.starts_with("opencode/autoinvoke:") || l.starts_with("opencode/slash:")) { left.push(lines[i].clone()) }
+    }
+    std.text.join(left, "\n")
 }
 
 /// Whether `set` may have made all of `all`: it writes in two files of a skill, and makes the second one when it is not there.
-fn may_be_ours(all: Vec<Change>) -> bool { all.all { c => !c.at.is_empty() && ((c.path == "SKILL.md" && !c.was.is_empty()) || c.path == facts.SIDECAR) } }
+fn may_be_ours(all: Vec<Change>) -> bool { all.all { c => !c.at.is_empty() && !c.link && ((c.path == "SKILL.md" && !c.was.is_empty()) || c.path == facts.SIDECAR) } }
 
-/// Where the skill `s`, whose files were `base`, is in `new` now: its own folder, else one with the same files, else one with the same name.
-fn place(s: Installed, inside: str, base: Option<Vec<Item>>, new: Vec<Item>) -> Option<str> {
-    let all = new.filter { i => i.path == "SKILL.md" || i.path.ends_with("/SKILL.md") }.map { i => if i.path == "SKILL.md" { "." } else { i.path[0..i.path.len() - 9].clone() } }
-    if all.contains(inside) { return .Some(inside.clone()) }
+/// The folders of `all` with a skill in them.
+fn skills_in(all: Vec<Item>) -> Vec<str> { all.filter { i => i.path == "SKILL.md" || i.path.ends_with("/SKILL.md") }.map { i => if i.path == "SKILL.md" { "." } else { i.path[0..i.path.len() - 9].clone() } } }
+
+/// Where the skill `s`, whose files were `base`, is in `new` now: its own folder, else a new one with the same files, else a new one with the same name. `old` is all the
+/// source had in the installed commit. A folder that held a skill then is another skill, so without `old` no other folder is named.
+fn place(s: Installed, inside: str, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<Item>) -> Option<str> {
+    let now = skills_in(new)
+    if now.contains(inside) { return .Some(inside.clone()) }
+    let had = skills_in(old?)
+    let all = now.filter { d => !had.contains(d) }
     let same: Option<u64> = if base is .Some(b) { all.find_index { d => below(new, d) == b } } else { .None }
     let last = std.path.file_name(inside) ?? ""
     let at = same ?? all.find_index({ d => { let own = std.path.file_name(d) ?? ""; own == last || own == s.name } }) ?? { return .None }
@@ -86,11 +114,12 @@ struct Half { stand: Stand, all: Vec<Change>, sure: bool }
 
 fn nothing(why: str) -> Stand { Stand { state: .None, inside_now: .None, edited: .None, why: .Some(why.clone()) } }
 
-fn half(s: Installed, base: Option<Vec<Item>>, new: Vec<Item>) -> Half needs { disk.Read } {
+/// `base`, `old` and `new` are those of `place`. `same` is whether the folder's hash is still the recorded one, `None` when the record has none.
+fn half(s: Installed, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<Item>, same: Option<bool>) -> Half needs { disk.Read } {
     let .Some(inside) = s.inside else { return Half { stand: nothing("The record does not say in which folder of the source it is."), all: [], sure: false } }
-    let out = Half { stand: Stand { state: .None, inside_now: place(s, inside, base, new), edited: .None, why: .None }, all: [], sure: base is .Some(_) }
+    let out = Half { stand: Stand { state: .None, inside_now: place(s, inside, base, old, new), edited: .None, why: .None }, all: [], sure: base is .Some(_) }
     let now = below(new, out.stand.inside_now ?? inside)
-    if out.stand.inside_now != .Some(inside.clone()) { out.stand.state = .Some(.Gone) } else if base is .Some(b) { out.stand.state = .Some(if b == now { .Same } else { .Newer }) }
+    if out.stand.inside_now != .Some(inside.clone()) { out.stand.state = .Some(.Gone) } else if same is .Some(alike) { out.stand.state = .Some(if alike { .Same } else { .Newer }) } else if base is .Some(b) { out.stand.state = .Some(if b == now { .Same } else { .Newer }) }
     let .Some(folders) = s.folders else { out.stand.why = .Some("Whether it has a folder here is not known."); return out }
     if folders.is_empty() { out.stand.why = .Some("It is in no folder Skill Studio looks in."); return out }
     for f in folders {
@@ -121,8 +150,14 @@ fn compared(address: str, held: Vec<Held>, folder: str) -> Vec<Now> needs { tool
             if !known.contains_str(n.commit) { known.insert(n.commit.clone(), r.items(n.commit)?) }
             let new = known.lookup_str(n.commit) ?? []
             for s in held[i].skills {
-                let base: Option<Vec<Item>> = if held[i].commit is .Some(c) { if known.lookup_str(c) is .Some(all) { .Some(below(all, s.inside ?? ".")) } else { .None } } else if s.tree is .Some(t) { known.lookup_str(t) } else { .None }
-                of.push(half(s, if base is .Some(b) && !b.is_empty() { base } else { .None }, new))
+                let old: Option<Vec<Item>> = if held[i].commit is .Some(c) { known.lookup_str(c) } else { .None }
+                let (base, same): (Option<Vec<Item>>, Option<bool>) = (if old is .Some(all) { .Some(below(all, s.inside ?? ".")) } else { .None }, .None)
+                if held[i].commit is .None && s.tree is .Some(t) {
+                    base = known.lookup_str(t)
+                    if s.inside is .Some(at) && skills_in(new).contains(at) { same = .Some(r.told(["rev-parse", "--verify", "${n.commit}:${if at == "." { "" } else { at }}"])?.trim() == t) }
+                    if same == .Some(true) { base = .Some(below(new, s.inside ?? ".")) }
+                }
+                of.push(half(s, if base is .Some(b) && !b.is_empty() { base } else { .None }, old, new, same))
             }
         }
         halves.push(of)
@@ -146,7 +181,7 @@ fn compared(address: str, held: Vec<Held>, folder: str) -> Vec<Now> needs { tool
             }
             // Without the installed version, files that are the newest ones tell that nothing is newer. Others tell nothing.
             if !h.sure && stand.state is .None && stand.edited == .Some(false) { stand.state = .Some(.Same) }
-            if !h.sure && stand.why is .None && (stand.state is .None || stand.edited is .None) { stand.why = .Some(if held[i].commit is .Some(_) { "The source does not have the installed version any more." } else { "The record does not say which version is installed." }) }
+            if !h.sure && stand.why is .None && (stand.state is .None || stand.edited is .None) { stand.why = .Some(if held[i].commit is .Some(_) || held[i].skills[stands.len()].tree is .Some(_) { "The source does not have the installed version any more." } else { "The record does not say which version is installed." }) }
             stands.push(stand)
         }
         out.push(Now { newest: .Some(n.clone()), why: if held[i].commit is .None { .Some("The record does not say which commit is installed.") } else { .None }, skills: stands })
