@@ -40,7 +40,7 @@ fn turns_plugin(c: change.Change) -> bool { c.edits.any { e => e is .Keys { sets
 
 /// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(who: Vec<agents.Agent>, c: change.Change) -> Vec<str> {
-    who.filter { a => (a.id is .Claude && turns_plugin(c)) || (c.hopes.any { h => h.agent == a.key }) || (c.edits.any { e => e is .Keys { at, .. } && a.settings.contains(at.asked) }) }.map { a => a.key.clone() }
+    who.filter { a => (c.hopes.any { h => h.agent == a.key }) || (c.edits.any { e => e is .Keys { sets, .. } && change.whose(sets) == .Some(a.id) }) }.map { a => a.key.clone() }
 }
 
 const LOST: str = "the records of its turns are missing or damaged"

@@ -99,6 +99,12 @@ for says in (True, False):
     case(f"redo is refused, and not offered, once the repo's own setting decides, {says}: the change was made in the person's own", all(a["end"] == "Failed" and str(shared) in a["said"] for a in no) and [o["next"] for o in offers] == [[], []] and SETTINGS.read_text() == before and session(TEAM) == (ALL if says else []) and session() == ALL, (no, offers))
     shared.unlink()
 
+# What cannot be told of pi is nothing to a plugin of Claude Code. When this fails: `whose` or `touched` in the package `change`.
+FILTER = HOME / ".pi/agent/settings.json"; write(FILTER, '{"skills":["~/pack","report*"]}'); (HOME / "pack").mkdir(); write(shared, json.dumps({"enabledPlugins": {"tools@shop": True}})); on = shared.read_text()
+did = [ask("set", "tools@shop", "off", "--preview", at=TEAM), ask("set", "tools@shop", "off", at=TEAM)]; off = shared.read_text(); past = [ask("history", at=TEAM)["data"]["changes"][0]]; did.append(ask("undo", at=TEAM)); again = shared.read_text(); past.append(ask("history", at=TEAM)["data"]["changes"][0]); did.append(ask("redo", at=TEAM))
+case("a filter of pi that is not known keeps no plugin of a repo from off, undo and redo, and preview and history say the same", [a["end"] for a in did] == ["Done"] * 4 and [[n["args"][0] for n in c["next"]] for c in past] == [["undo"], ["redo"]] and past[0]["agents"] == ["claude"] and again == on and off == shared.read_text() != on, (did, past))
+FILTER.unlink(); shared.unlink()
+
 # From here on Codex has a plugin of the same name, which only Codex can change. When these fail: `update_plugin`, `install_of` or `after`.
 write(HOME / ".codex/plugins/cache/shop/tools/1.0.0/.codex-plugin/plugin.json", '{"name":"tools","version":"1.0.0"}'); write(HOME / ".codex/config.toml", '[plugins."tools@shop"]\nenabled = true\n')
 must("claude", "plugin", "install", "tools@shop", "--scope", "project", at=REPO); release("1.1.0", "drill", "saw")
