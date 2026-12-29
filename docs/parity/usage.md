@@ -120,7 +120,7 @@ Rare cases that are left as they are, known since 29 December 2026:
 - **A fork of a Codex session whose log was gone before it was ever counted.** Only the copies in the fork are left, and two forks can hold different parts. One use can be missing or have the time of the fork.
 - **A typed skill whose folder and header have different names.** Its uses go by the header's name where the skill can be loaded from the folder you ask in, and by the typed name elsewhere.
 - **History that another Mac could not read.** That Mac's own answer says so, but an answer here that adds up both does not.
-- **One line that cannot be decoded.** It makes the agent's skills "not known" also for days before that line, because the line may belong to any day of its log.
+- **One line that cannot be decoded.** It makes the agent's skills "not known" also for days before that line, because the line may belong to any day of its log. Once the agent has deleted that log, its days count as known.
 - **A log deleted within 30 days of its last change**, by hand or by an agent set to clean up sooner. If it was not counted before, the record still calls those days known.
 
 Not tried, but seen in the code: Codex logs packed as `.jsonl.zst` (Blood has Zstandard in `std.compress`), agents' folders
