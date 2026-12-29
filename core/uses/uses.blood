@@ -8,12 +8,15 @@ pub enum Kind { Typed, Called, Read }
 
 /// One recorded use: the skill's name as the agent wrote it, the session, the folder that session was started in, and the time in nanoseconds. The folder is
 /// empty when it is not known: for uses that version 12 counted, which stored none, and whose log is gone, and for a Cursor project that is gone and that no record names.
+/// `source` is what it was read from: the name of a log, or the id of a message of OpenCode. The session is the one it counts for, which can be another's. A use read from
+/// a copy that a fork holds is `copied`, and has the time of the fork.
 @derive(Eq, Show, std.Json)
-pub struct Hit { skill: str, session: str, folder: str = "", at: i64, kind: Kind }
+pub struct Hit { skill: str, session: str, folder: str = "", at: i64, kind: Kind, source: str = "", copied: bool = false }
 
 /// One log as it was when last read, with the uses found in it. A log with the same size and time is not read again, and a row with uses stays after the agent deletes its log.
+/// `stale`: its uses were counted by an older reader, and it could not be read since.
 @derive(Eq, Show, std.Json)
-pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64 }
+pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64, stale: bool = false }
 
 /// An agent whose uses are not known, and why.
 @derive(Eq, Show, std.Json)
@@ -37,7 +40,7 @@ pub struct Index {
 pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64, last: str, agents: Vec<str> }
 
 /// Raised when the way logs are read changes, so that every log is read again.
-const READER: u64 = 14
+const READER: u64 = 15
 
 pub fn empty(machine: str) -> Index {
     Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [] }
@@ -223,8 +226,9 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
     .None
 }
 
-/// What is known about the session a log belongs to before its lines are read. `folder` is the one it was started in, `cwd` the one it is in now.
-struct Session { id: str, folder: str, cwd: str, at: i64 }
+/// What is known about the session a log belongs to before its lines are read. `folder` is the one it was started in, `cwd` the one it is in now. `source` and
+/// `copied` go into each of its uses.
+struct Session { id: str, folder: str, cwd: str, at: i64, source: str, copied: bool }
 
 /// The path in a `file://` address. A plain path stays as it is.
 fn from_url(address: str) -> str {
@@ -245,12 +249,24 @@ fn time(rec: std.json.Value) -> Option<i64> {
     try { .Some(std.time.parse_rfc3339(text(rec, "timestamp"))?.ns) } catch { std.Malformed { .. } => .None }
 }
 
-/// A use counts once per session, skill and kind in one log, at the time of the last one. A folder that was not known before is filled in.
+/// The source of a use that was cut from its log after it was saved.
+const CUT: str = "cut from its log"
+
+/// Whether the time of `b` stands for a use that `a` holds too. A session's own calls say when it last used the skill. The time of a copy is that of the fork, so it stands
+/// only while no call of the session itself is known, and then the first one does.
+fn stands(a: Hit, b: Hit) -> bool { if a.copied != b.copied { a.copied } else if b.copied { b.at < a.at } else { b.at > a.at } }
+
+/// A use counts once per session, skill, kind and source. A folder or a source that was not known before is filled in.
 fn keep(mut hits: Vec<Hit>, hit: Hit) {
     for i in 0..hits.len() {
-        if hits[i].skill == hit.skill && hits[i].session == hit.session && hits[i].kind == hit.kind {
-            if hit.at > hits[i].at { hits[i].at = hit.at }
-            if hits[i].folder.is_empty() { hits[i].folder = hit.folder.clone() }
+        let h = hits[i].clone()
+        if h.skill == hit.skill && h.session == hit.session && h.kind == hit.kind && (h.source == hit.source || h.source.is_empty()) {
+            if stands(h, hit) {
+                hits[i].at = hit.at
+                hits[i].copied = hit.copied
+            }
+            if h.folder.is_empty() { hits[i].folder = hit.folder.clone() }
+            hits[i].source = hit.source.clone()
             return
         }
     }
@@ -258,7 +274,7 @@ fn keep(mut hits: Vec<Hit>, hit: Hit) {
 }
 
 fn add(mut hits: Vec<Hit>, skill: str, s: Session, at: i64, kind: Kind) {
-    if !skill.is_empty() { keep(mut hits, Hit { skill: skill.clone(), session: s.id.clone(), folder: s.folder.clone(), at, kind }) }
+    if !skill.is_empty() { keep(mut hits, Hit { skill: skill.clone(), session: s.id.clone(), folder: s.folder.clone(), at, kind, source: s.source.clone(), copied: s.copied }) }
 }
 
 /// A file the agent opened with its own tool.
@@ -284,7 +300,7 @@ struct Typed { line: str, name: str, session: Session }
 /// Claude Code: the model calls its `Skill` tool, opens a file with `Read` or runs a command with `Bash`, or the person types `/name`. A session continued
 /// from another starts with a copy of the other's lines, each marked `forkedFrom`. Those uses belong to the session they were copied from.
 /// A typed name goes to `typed`: a later line, put in `ran`, may say that it ran as a command of Claude Code itself.
-fn claude_line(rec: std.json.Value, folder: str, r: Roots, mut hits: Vec<Hit>, mut typed: Vec<Typed>, mut ran: Vec<str>) -> bool needs { disk.Read } {
+fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mut typed: Vec<Typed>, mut ran: Vec<str>) -> bool needs { disk.Read } {
     if rec.get_view("forkedFrom") is .Some(_) { return true }
     let kind = text(rec, "type")
     let own = if rec.get_view("message") is .Some(message) { text(message, "content") } else { text(rec, "content") }
@@ -294,7 +310,7 @@ fn claude_line(rec: std.json.Value, folder: str, r: Roots, mut hits: Vec<Hit>, m
     let .Some(message) = rec.get_view("message") else { return true }
     let .Some(content) = message.get_view("content") else { return true }
     let .Some(at) = time(rec) else { return false }
-    let s = Session { id: text(rec, "sessionId"), folder: folder.clone(), cwd: text(rec, "cwd"), at }
+    let s = Session { id: text(rec, "sessionId"), cwd: text(rec, "cwd"), at, ..log.clone() }
     if kind == "assistant" {
         if content is .List { items } {
             for i in 0..items.len() {
@@ -403,8 +419,9 @@ fn cursor_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) ->
 /// A log to read: which agent wrote it, its size and its time, and for Cursor the folder of its project.
 struct Log { id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots, folder: str }
 
-/// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, and whether it could be read.
-struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool }
+/// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and how
+/// long its text is.
+struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, len: u64 }
 
 /// The bytes that can mean a use in an agent's log, and the bytes a line must also hold to be worth decoding.
 fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
@@ -515,7 +532,7 @@ fn cursor_opened(home: str) -> Vec<str> needs { disk.Read } {
 /// The session and folder that the first line of a log of Codex or pi names. A helper agent's log names its parent's session, so it counts with its parent.
 fn session_of(meta: std.json.Value) -> Session {
     let id = text(meta, "session_id")
-    Session { id: if id.is_empty() { text(meta, "id") } else { id }, folder: text(meta, "cwd"), cwd: text(meta, "cwd"), at: 0 }
+    Session { id: if id.is_empty() { text(meta, "id") } else { id }, folder: text(meta, "cwd"), cwd: text(meta, "cwd"), at: 0, source: "", copied: false }
 }
 
 /// A forked Codex session starts with a copy of its parent's lines: where they end in `d`, and the session they belong to. `subagent_history_start_ordinal` is the number of
@@ -550,7 +567,7 @@ fn copied(d: [u8], meta: std.json.Value) -> (u64, Session) {
 const MOST: u64 = 2000000000
 
 fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
-    if log.len == 0 { return Scanned { hits: [], ran: [], undecoded: 0, read: true } }
+    if log.len == 0 { return Scanned { hits: [], ran: [], undecoded: 0, read: true, len: 0 } }
     let map = disk.Read.map(log.path)?
     defer std.ReadMap.close(move map) ?? {}
     if !log.path.ends_with(".zst") { return read_log(log, map.view_of()) }
@@ -559,9 +576,9 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
 
 /// The uses in `d`, the text of a log.
 fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
-    let out = Scanned { hits: [], ran: [], undecoded: 0, read: true }
+    let out = Scanned { hits: [], ran: [], undecoded: 0, read: true, len: d.len() }
     let r = log.roots.clone()
-    let s = Session { id: "", folder: log.folder.clone(), cwd: log.folder.clone(), at: log.modified }
+    let s = Session { id: "", folder: log.folder.clone(), cwd: log.folder.clone(), at: log.modified, source: log_name(log.path), copied: false }
     let parent = s.clone()
     let own_from: u64 = 0
     if log.id is .Claude { s.folder = claude_folder(log.path, d) }
@@ -576,10 +593,10 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
         // Without that line it is not known whose uses these are.
         if text(first, "type") != (if log.id is .Pi { "session" } else { "session_meta" }) { return out }
         let meta = if log.id is .Pi { first.clone() } else { first.get("payload") ?? std.json.Value.Null }
-        s = session_of(meta)
         let (from, first_session) = copied(d, meta)
         own_from = from
-        parent = first_session
+        parent = Session { source: s.source.clone(), copied: true, ..first_session }
+        s = Session { source: s.source.clone(), ..session_of(meta) }
     }
     let typed: Vec<Typed> = []
     let ran: Vec<str> = []
@@ -595,7 +612,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
             let ok = match std.json.decode_value_bytes(line, 64) ?? std.json.Value.Null {
                 .Null => false,
                 rec => match log.id {
-                    .Claude => claude_line(rec, s.folder, r, mut out.hits, mut typed, mut ran),
+                    .Claude => claude_line(rec, s, r, mut out.hits, mut typed, mut ran),
                     .Codex => codex_line(rec, if start < own_from { parent } else { s }, r, mut out.hits),
                     .Pi => pi_line(rec, s, r, mut out.hits),
                     .Cursor => cursor_line(rec, s, r, mut out.hits),
@@ -617,13 +634,26 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
     out
 }
 
-/// What was saved for a log, and what the log holds now. A saved use stays when the log got shorter or was written again. Only a typed name goes that the log now shows to
-/// have run as a command of the agent itself.
-fn joined(saved: Vec<Hit>, now: Scanned) -> Vec<Hit> {
+/// What was saved, with what was found now. A saved use stays, also when what it was read from is gone, got shorter or was written again. It goes only when its source is
+/// in `again`: there, and read again from its start by a newer reader. And a typed name goes that is now known to have run as a command of the agent itself.
+fn joined(saved: Vec<Hit>, found: Vec<Hit>, ran: Vec<Typed>, again: Map<str, u64>) -> Vec<Hit> {
     let out = saved.clone()
-    out.retain { h => !(h.kind is .Typed && now.ran.any { t => t.name == h.skill && t.session.id == h.session }) }
-    for h in now.hits { keep(mut out, h) }
+    out.retain { h => !again.contains_str(h.source) && !(h.kind is .Typed && ran.any { t => t.name == h.skill && t.session.id == h.session }) }
+    for h in found { keep(mut out, h) }
     out
+}
+
+/// What a log is called wherever it lies: its file's name, which holds its session's own id, without its endings. A log of a helper of Claude Code or Cursor lies below
+/// its session's id, which belongs to the name. An agent moves a log to an archive, compresses it, or keeps it under the new name of a project.
+fn log_name(path: str) -> str {
+    let place = ".claude/projects/${part_after(path, ".claude/projects")}/"
+    let name = if path.contains("/.claude/projects/") {
+        path[(path.find(place) ?? 0) + place.len()..path.len()].clone()
+    } else if path.contains("/agent-transcripts/") {
+        path[(path.find("/agent-transcripts/") ?? 0) + 19..path.len()].clone()
+    } else { std.path.file_name(path) ?? path.clone() }
+    let text = std.text.strip_suffix(name, ".zst") ?? name.clone()
+    std.text.strip_suffix(text, ".jsonl") ?? text.clone()
 }
 
 /// Every `.jsonl` file under `dir`, however deep, and those Codex compressed. The helper agents of a workflow keep their logs four folders below their session's. A link to
@@ -640,13 +670,44 @@ fn logs_in(dir: str, a: agents.Agent, under: str, roots: Roots, mut out: Vec<Log
     }
 }
 
-/// Asks for each finished call of a tool that can use a skill. `call` is where it is as JSON, and `from` says which rows `m` hold one.
-fn calls_sql(call: str, from: str) -> str {
+/// Asks for each finished call of a tool that can use a skill. `call` is where it is as JSON, and `from` says which rows `m` hold one, of the message `source`.
+fn calls_sql(call: str, source: str, from: str) -> str {
     let keys: Vec<str> = ["name", "id", "path", "filePath", "command"]
     let given = std.text.join(keys.map { k => "json_extract(${call}, '$$.state.input.${k}')" }, ", ")
     let when = "coalesce(json_extract(${call}, '$$.time.created'), m.time_created)"
     let place = "coalesce(json_extract(${call}, '$$.state.input.workdir'), '')"
-    "select s.id as session, s.directory as cwd, json_extract(${call}, '$$.name') as tool, coalesce(${given}, '') as arg, ${place} as place, ${when} as at from ${from} and (m.data like '%\"name\":\"skill\"%' or m.data like '%SKILL.md%') and json_extract(${call}, '$$.name') in ('skill', 'read', 'bash', 'shell') and json_extract(${call}, '$$.state.status') = 'completed'"
+    "select ${source} as source, s.id as session, s.directory as cwd, json_extract(${call}, '$$.name') as tool, coalesce(${given}, '') as arg, ${place} as place, ${when} as at from ${from} and (m.data like '%\"name\":\"skill\"%' or m.data like '%SKILL.md%') and json_extract(${call}, '$$.name') in ('skill', 'read', 'bash', 'shell') and json_extract(${call}, '$$.state.status') = 'completed'"
+}
+
+/// The answer of the database. One that is not JSON is no answer.
+fn ask(db: str, sql: str) -> std.json.Value needs { disk.Database } fails { std.sys.IoError } {
+    let answer = disk.Database.query(db, sql)?
+    // Nothing is printed when no row fits.
+    if answer.trim().is_empty() { return .Null }
+    std.json.decode_value_bytes(answer, 8) catch { std.json.Bad { .. } => fail std.sys.io(.Invalid, db) }
+}
+
+/// What OpenCode's database holds: the calls in rows that changed since a time, the session that started each session, and with `all` the id of every message there is.
+struct Asked { calls: std.json.Value, parents: Map<str, str>, messages: Map<str, u64> }
+
+/// Asks for all of it, or fails: half an answer would be saved as if it were whole.
+fn asked(db: str, since: i64, all: bool) -> Asked needs { disk.Database } fails { std.sys.IoError } {
+    // SQLite asks the conditions in the order they stand: the time comes first, so an old row is passed by unread.
+    let sql = calls_sql("c.value", "m.id", "session_message m join session_v2 s on s.id = m.session_id, json_each(m.data, '$$.content') c where m.time_updated >= ${since} and m.type = 'assistant' and json_extract(c.value, '$$.type') = 'tool'")
+    sql.push(" union all select m.id, s.id, s.directory, 'typed', coalesce(json_extract(m.data, '$$.skill'), json_extract(m.data, '$$.name'), ''), '', m.time_created from session_message m join session_v2 s on s.id = m.session_id where m.time_updated >= ${since} and m.type = 'skill'")
+    // Since 2.6.7 OpenCode keeps each part of a message in a row of its own, and leaves the message itself empty.
+    if ask(db, "select name from sqlite_master where name = 'session_part'")? is .List { .. } {
+        sql.push(" union all ${calls_sql("m.data", "m.message_id", "session_part m join session_v2 s on s.id = m.session_id where m.time_updated >= ${since} and m.type = 'tool'")}")
+    }
+    let out = Asked { calls: ask(db, sql)?, parents: Map.new(), messages: Map.new() }
+    if ask(db, "select id, coalesce(parent_id, '') as parent from session_v2")? is .List { items } {
+        for i in 0..items.len() { out.parents.insert(text(items[i], "id"), text(items[i], "parent")) }
+    }
+    if !all { return out }
+    if ask(db, "select m.id from session_message m join session_v2 s on s.id = m.session_id")? is .List { items } {
+        for i in 0..items.len() { out.messages.insert(text(items[i], "id"), 1) }
+    }
+    out
 }
 
 /// OpenCode keeps its history in SQLite. The system's `sqlite3` reads the rows written since the last run:
@@ -658,7 +719,7 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
             // The uses counted while the database was here are kept, as for a log that is gone.
             let before = out.seen.len()
             for s in old.seen {
-                if s.agent == "OpenCode" && !s.hits.is_empty() { out.seen.push(s.clone()) }
+                if s.agent == "OpenCode" && !s.hits.is_empty() { out.seen.push(Seen { stale: s.stale || old.reader != READER, ..s.clone() }) }
             }
             if out.seen.len() == before { out.unknown.push(Unknown { agent: "OpenCode", why: "it left no history on this Mac" }) }
             return
@@ -666,37 +727,24 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
     }
     let at = old.seen.find_index { s => s.agent == "OpenCode" && s.path == db } ?? old.seen.len()
     let row = if at < old.seen.len() { old.seen[at].clone() } else { Seen { agent: "OpenCode", path: db.clone(), len: 0, modified: 0, hits: [], undecoded: 0 } }
+    row.stale = row.stale || old.reader != READER
     // A message and a part of one grow after they were made, so they are asked for by when they last changed, with a minute to spare. After a change to the reader every row is
-    // read again. The uses saved before are kept beside them. SQLite asks the conditions in the order they stand: the time comes first, so an old row is passed by unread.
-    let since = if old.reader == READER { row.modified / 1000000 - 60000 } else { 0 }
-    let sql = calls_sql("c.value", "session_message m join session_v2 s on s.id = m.session_id, json_each(m.data, '$$.content') c where m.time_updated >= ${since} and m.type = 'assistant' and json_extract(c.value, '$$.type') = 'tool'")
-    sql.push(" union all select s.id, s.directory, 'typed', coalesce(json_extract(m.data, '$$.skill'), json_extract(m.data, '$$.name'), ''), '', m.time_created from session_message m join session_v2 s on s.id = m.session_id where m.time_updated >= ${since} and m.type = 'skill'")
-    // Since 2.6.7 OpenCode keeps each part of a message in a row of its own, and leaves the message itself empty.
-    if (disk.Database.query(db, "select name from sqlite_master where name = 'session_part'") ?? "").contains("session_part") {
-        sql.push(" union all ${calls_sql("m.data", "session_part m join session_v2 s on s.id = m.session_id where m.time_updated >= ${since} and m.type = 'tool'")}")
-    }
-    let answer = disk.Database.query(db, sql) catch {
+    // read again.
+    let got = asked(db, if row.stale { 0 } else { row.modified / 1000000 - 60000 }, row.stale) catch {
         std.sys.IoError { .. } => {
+            // The row stays as it was, so the next run asks for the same again.
             out.seen.push(row)
             out.unknown.push(Unknown { agent: "OpenCode", why: "sqlite3 could not read its database" })
             return
         }
     }
-    // A helper's session names the one that started it, which can be a helper too. Its uses belong to the first of them.
-    let parents: Map<str, str> = Map.new()
-    let sessions = std.json.decode_value_bytes(disk.Database.query(db, "select id, coalesce(parent_id, '') as parent from session_v2") ?? "", 8) ?? std.json.Value.Null
-    if sessions is .List { items } {
-        for i in 0..items.len() { parents.insert(text(items[i], "id"), text(items[i], "parent")) }
-    }
-    // Read again with a new reader, the sessions still in the database are counted afresh. Only the uses
-    // of sessions that left it are kept as they were.
-    if old.reader != READER { row.hits.retain { h => !parents.contains_str(h.session) } }
-    let rows = std.json.decode_value_bytes(answer, 8) ?? std.json.Value.Null
-    if rows is .List { items } {
+    let found: Vec<Hit> = []
+    if got.calls is .List { items } {
         for i in 0..items.len() {
-            let s = Session { id: text(items[i], "session"), folder: text(items[i], "cwd"), cwd: text(items[i], "cwd"), at: 0 }
-            for _ in 0..parents.len() {
-                let above = parents.lookup_str(s.id) ?? ""
+            let s = Session { id: text(items[i], "session"), folder: text(items[i], "cwd"), cwd: text(items[i], "cwd"), at: 0, source: text(items[i], "source"), copied: false }
+            // A helper's session names the one that started it, which can be a helper too. Its uses belong to the first of them.
+            for _ in 0..got.parents.len() {
+                let above = got.parents.lookup_str(s.id) ?? ""
                 if above.is_empty() { break }
                 s.id = above
             }
@@ -706,15 +754,13 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
             }
             let tool = text(items[i], "tool")
             let arg = text(items[i], "arg")
-            if tool == "skill" { add(mut row.hits, arg, s, when, .Called) }
-            if tool == "typed" { add(mut row.hits, arg, s, when, .Typed) }
-            if tool == "read" { add_opened(mut row.hits, arg, s, when, r) }
-            if tool == "bash" || tool == "shell" { add_printed_by(mut row.hits, arg, s, text(items[i], "place"), when, r) }
+            if tool == "skill" { add(mut found, arg, s, when, .Called) }
+            if tool == "typed" { add(mut found, arg, s, when, .Typed) }
+            if tool == "read" { add_opened(mut found, arg, s, when, r) }
+            if tool == "bash" || tool == "shell" { add_printed_by(mut found, arg, s, text(items[i], "place"), when, r) }
         }
     }
-    row.len = st.len
-    row.modified = now
-    out.seen.push(row)
+    out.seen.push(Seen { len: st.len, modified: now, stale: false, hits: joined(row.hits, found, [], got.messages), ..row })
 }
 
 /// Brings `old` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone.
@@ -746,17 +792,40 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
     let sessions = disk.Read.list(std.path.join(home, ".grok/sessions")) ?? []
     let grok = if sessions.is_empty() { "it left no history on this Mac" } else { "its history is not read yet" }
     out.unknown.push(Unknown { agent: "Grok Build", why: grok })
+    // What is known of each log: by its path, whether it changed, and by its name, wherever it lay, what was saved for it.
     let known: Map<str, u64> = Map.new()
-    for i in 0..old.seen.len() { known.insert(old.seen[i].path.clone(), i) }
+    let names: Map<str, u64> = Map.new()
+    let saved: Vec<Seen> = []
+    for i in 0..old.seen.len() {
+        if old.seen[i].agent == "OpenCode" { continue }
+        let s = Seen { stale: old.seen[i].stale || old.reader != READER, ..old.seen[i].clone() }
+        // Records before version 15 name no source.
+        for h in 0..s.hits.len() { if s.hits[h].source.is_empty() { s.hits[h].source = log_name(s.path) } }
+        known.insert(s.path.clone(), i)
+        // The length of a compressed log says nothing about its text.
+        if s.path.ends_with(".zst") { s.len = 0 }
+        let name = "${s.agent}\t${log_name(s.path)}"
+        let at = names.lookup_str(name) ?? saved.len()
+        if at < saved.len() {
+            for h in s.hits { keep(mut saved[at].hits, h) }
+            saved[at].len = std.num.max(saved[at].len, s.len)
+            saved[at].stale = saved[at].stale || s.stale
+        } else {
+            names.insert(name, at)
+            saved.push(s)
+        }
+    }
     let here: Map<str, u64> = Map.new()
     let todo: Vec<Log> = []
     let opened = cursor_opened(home)
     let folders: Map<str, str> = Map.new()
     for log in logs {
-        here.insert(log.path.clone(), 1)
+        let name = "${log.agent}\t${log_name(log.path)}"
+        here.insert(name.clone(), 1)
         let at = known.lookup_str(log.path) ?? old.seen.len()
-        if old.reader == READER && at < old.seen.len() && old.seen[at].len == log.len && old.seen[at].modified == log.modified {
-            out.seen.push(old.seen[at].clone())
+        let was = names.lookup_str(name) ?? saved.len()
+        if at < old.seen.len() && !saved[was].stale && old.seen[at].len == log.len && old.seen[at].modified == log.modified {
+            out.seen.push(Seen { hits: saved[was].hits.clone(), ..old.seen[at].clone() })
         } else {
             let project = if log.id is .Cursor { part_after(log.path, ".cursor/projects") } else { "" }
             if !folders.contains_str(project) { folders.insert(project.clone(), if project.is_empty() { "" } else { cursor_folder(home, project, opened) }) }
@@ -764,31 +833,33 @@ pub fn refresh(home: str, old: Index, now: std.time.Timestamp) -> Index needs { 
         }
     }
     let scanned = std.tasks.par_map(todo) { log =>
-        try { scan(log)? } catch { std.sys.IoError { .. } => Scanned { hits: [], ran: [], undecoded: 0, read: false } }
+        try { scan(log)? } catch { std.sys.IoError { .. } => Scanned { hits: [], ran: [], undecoded: 0, read: false, len: 0 } }
     }
     for i in 0..todo.len() {
-        let at = known.lookup_str(todo[i].path) ?? old.seen.len()
+        let name = log_name(todo[i].path)
+        let was = match names.lookup_str("${todo[i].agent}\t${name}") {
+            .Some(at) => saved[at].clone(),
+            .None => Seen { agent: todo[i].agent.clone(), path: "", len: 0, modified: 0, hits: [], undecoded: 0 },
+        }
         if !scanned[i].read {
             // What an earlier run counted in this log stays, also one by an older reader. Its time is
             // set to none, so the log is read again as soon as it can be.
             out.unread.push(todo[i].path.clone())
-            if at < old.seen.len() {
-                let kept = old.seen[at].clone()
-                kept.modified = 0
-                out.seen.push(kept)
-            }
+            if !was.path.is_empty() { out.seen.push(Seen { path: todo[i].path.clone(), modified: 0, ..was }) }
             continue
         }
         // After a change to the reader a log that is whole is counted afresh, so what an older reader got wrong goes. One that got shorter keeps what it had.
-        let saved = if at < old.seen.len() && (old.reader == READER || todo[i].len < old.seen[at].len) { old.seen[at].hits.clone() } else { [] }
-        out.seen.push(Seen {
-            agent: todo[i].agent.clone(), path: todo[i].path.clone(), len: todo[i].len, modified: todo[i].modified,
-            hits: joined(saved, scanned[i]), undecoded: scanned[i].undecoded,
-        })
+        let again: Map<str, u64> = Map.new()
+        if was.stale && scanned[i].len >= was.len { again.insert(name, 1) } else {
+            for h in 0..was.hits.len() { was.hits[h].source = "" }
+        }
+        let hits = joined(was.hits, scanned[i].hits, scanned[i].ran, again)
+        // A saved use that the log holds no more has lost its source, so no later reader takes it for its own to count again.
+        for h in 0..hits.len() { if hits[h].source.is_empty() { hits[h].source = CUT } }
+        out.seen.push(Seen { agent: todo[i].agent.clone(), path: todo[i].path.clone(), len: todo[i].len, modified: todo[i].modified, hits, undecoded: scanned[i].undecoded })
     }
-    for s in old.seen {
-        let gone = !here.contains_str(s.path) && s.agent != "OpenCode"
-        if gone && !s.hits.is_empty() { out.seen.push(s.clone()) }
+    for s in saved {
+        if !here.contains_str("${s.agent}\t${log_name(s.path)}") && !s.hits.is_empty() { out.seen.push(s.clone()) }
     }
     opencode(home, old, now.ns, roots[who.find_index { a => a.id is .OpenCode } ?? 0], mut out)
     // The first use found. A log's own time is when it last changed, which says nothing about when it began.
@@ -819,7 +890,8 @@ pub fn load(dir: str) -> Vec<Index> needs { disk.Read } {
 /// A name is looked up as `agent<tab>name` first, because two agents may use one name for different skills.
 pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<Count> {
     let out: Vec<Count> = []
-    let latest: Vec<i64> = []
+    // Per session and skill, its row and the use whose time stands for it.
+    let last: Vec<(u64, Hit)> = []
     let rows: Map<str, u64> = Map.new()
     let once: Map<str, u64> = Map.new()
     for index in indexes {
@@ -832,9 +904,7 @@ pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<
                 if row == out.len() {
                     rows.insert(skill.clone(), row)
                     out.push(Count { skill: skill.clone(), typed: 0, called: 0, read: 0, sessions: 0, last: "", agents: [] })
-                    latest.push(0)
                 }
-                if h.at > latest[row] { latest[row] = h.at }
                 if !out[row].agents.contains(s.agent) { out[row].agents.push(s.agent.clone()) }
                 let session = "${s.agent}\t${h.session}\t${skill}"
                 let kind = "${session}\t${h.kind}"
@@ -846,13 +916,18 @@ pub fn tally(indexes: Vec<Index>, known: Vec<str>, alias: Map<str, str>) -> Vec<
                         .Read => out[row].read += 1,
                     }
                 }
-                if !once.contains_str(session) {
-                    once.insert(session, 1)
+                if once.lookup_str(session) is .Some(at) {
+                    if stands(last[at].1, h) { last[at].1 = h.clone() }
+                } else {
+                    once.insert(session, last.len())
+                    last.push((row, h.clone()))
                     out[row].sessions += 1
                 }
             }
         }
     }
+    let latest = out.map { _ => 0i64 }
+    for l in last { latest[l.0] = std.num.max(latest[l.0], l.1.at) }
     for row in 0..out.len() {
         out[row].last = std.time.format_rfc3339(std.time.Timestamp { ns: latest[row] })
     }

@@ -224,10 +224,11 @@ def script_commands(script):
         yield text, next((folder for w, folder in strings if given_to(w) == "workdir" and call(w.start()) == call(m.start())), "")
 
 # ---- the logs
-uses = {}  # (agent, skill, session, folder, kind) -> time of the last one, in milliseconds
-def use(agent, skill, session, folder, kind, at):
-    key = (agent, skill, session, folder, kind)
-    uses[key] = max(uses.get(key, 0), at)
+uses = {}  # (agent, skill, session, folder, kind) -> whether it is known from the session itself, and its time in milliseconds, negative for a copy
+def note(rows, key, at, copied):
+    """The time of a use is that of the session's last call. A copy in a fork has the time of the fork: only without the session's own calls does it count, the first one."""
+    rows[key] = max(rows.get(key, (False, -10**18)), (not copied, -at if copied else at))
+def use(agent, skill, session, folder, kind, at, copied=False): note(uses, (agent, skill, session, folder, kind), at, copied)
 
 def ms(text): return round(datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
 
@@ -320,7 +321,7 @@ def codex():
             elif p.get("type") == "message" and p.get("role") == "user":
                 found = {("Typed", m.group(1)) for i in items(p.get("content")) if (m := re.match(r"<skill>\n<name>([^\n]*?)</name>", i.get("text") or ""))}
             for kind, skill in found:
-                if skill: use("Codex", skill, session, cwd, kind, ms(r["timestamp"]))
+                if skill: use("Codex", skill, session, cwd, kind, ms(r["timestamp"]), copied=first > 0)
 
 def pi():
     for path in logs(".pi/agent/sessions"):
@@ -431,7 +432,7 @@ for seen in index["seen"]:
     if not os.path.exists(seen["path"]): stats["uses kept from logs that are gone"] += len(seen["hits"]); continue
     for h in seen["hits"]:
         key = (seen["agent"], h["skill"], h["session"], h.get("folder", ""), h["kind"])
-        theirs[key] = max(theirs.get(key, 0), h["at"] // 1000000)
+        note(theirs, key, h["at"] // 1000000, h["copied"])
 
 def sessions(rows, *by):
     """Sessions with a use, for each value of the fields named."""
@@ -452,7 +453,7 @@ for agent in AGENTS:
     a, b = ({k for k in rows if k[0] == agent} for rows in (theirs, uses))
     print(f"{agent + ': sessions x skills x kinds':38} {len(a):8} {len(b):8} {len(a ^ b):8}")
     wrong += len(a ^ b)
-late = [k for k in theirs if k in uses and abs(theirs[k] - uses[k]) > 1]
+late = [k for k in theirs if k in uses and (theirs[k][0] != uses[k][0] or abs(theirs[k][1] - uses[k][1]) > 1)]
 print(f"{'uses with another time':38} {'':8} {'':8} {len(late):8}")
 wrong += len(late)
 if why:

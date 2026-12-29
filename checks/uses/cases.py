@@ -9,7 +9,7 @@ place = tempfile.TemporaryDirectory()
 home = os.path.realpath(place.name)
 repo = home + "/shop"
 now = time.time()
-stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 3600))
+stamp, earlier = (time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - ago)) for ago in (3600, 3 * 86400))
 
 def write(path, text):
     os.makedirs(os.path.dirname(f"{home}/{path}"), exist_ok=True)
@@ -21,8 +21,8 @@ def path(skill): return f"~/.agents/skills/{skill}/SKILL.md"
 def claude(session, *lines, cwd=repo): log(f".claude/projects/-shop/{session}.jsonl", {"type": "user", "cwd": repo, "sessionId": session, "timestamp": stamp, "message": {"content": "hello"}},
     *({"cwd": cwd, "sessionId": session, "timestamp": stamp, **line} for line in lines))
 def tool(name, **given): return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": given}]}}
-def codex(session, *payloads, **meta): log(f".codex/sessions/{session}.jsonl", {"type": "session_meta", "timestamp": stamp, "payload": {"id": session, "cwd": repo, **meta}},
-    *({"type": "response_item", "timestamp": stamp, "payload": p} for p in payloads))
+def codex(session, *payloads, at=stamp, **meta): log(f".codex/sessions/{session}.jsonl", {"type": "session_meta", "timestamp": at, "payload": {"id": session, "cwd": repo, **meta}},
+    *({"type": "response_item", "timestamp": at, "payload": p} for p in payloads))
 
 # Each case: what was wrong, the skill it uses, the line that `uses` prints for it (typed, called, read), and the agent. `None`: no use.
 CASES = [
@@ -50,6 +50,8 @@ CASES = [
     ("a relative path in Cursor, read by a session and its helper", "by-cursor", (0, 0, 1), "Cursor"),
     ("a call by OpenCode and by the helper of its helper", "by-helpers", (0, 1, 0), "OpenCode"),
     ("a call OpenCode keeps in a row of its own", "own-row", (0, 1, 0), "OpenCode"),
+    ("a log of Codex moved to the archive between two versions", "moved", (0, 0, 1), "Codex"),
+    ("a call by a helper of OpenCode whose session was deleted between two versions", "of-deleted", (0, 1, 0), "OpenCode"),
     ("a use an older version recorded, whose log is gone", "gone", (0, 1, 0), "Claude Code"),
 ]
 for _, skill, _, _ in CASES: write(f".agents/skills/{skill}/SKILL.md", f"---\nname: {skill}\ndescription: A sample.\n---\n")
@@ -71,6 +73,9 @@ codex("x2", {"type": "function_call", "namespace": "skills", "name": "read", "ar
 codex("x3", {"type": "custom_tool_call", "name": "exec", "input": f'text(await tools.exec_command({{cmd: "cat SKILL.md", workdir: "{home}/.agents/skills/in-workdir"}})); text("cat {path("only-text")}")'})
 codex("x4", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": ["cat", f"{home}/.agents/skills/as-list/SKILL.md"]})})
 for fork in ("x6", "x7"): codex(fork, {"type": "function_call", "name": "exec_command", "arguments": json.dumps({"cmd": f"cat {path('in-forks')}"})}, forked_from_id="x5", subagent_history_start_ordinal=2)
+moved = {"type": "function_call", "name": "exec_command", "arguments": json.dumps({"cmd": f"cat {path('moved')}"})}
+codex("x9", moved, at=earlier)
+codex("x10", moved, forked_from_id="x9", subagent_history_start_ordinal=2)
 codex("x8", {"type": "function_call", "name": "exec_command", "arguments": json.dumps({"cmd": f"cat {path('compressed')}"})})
 # Compressed with zstd: one frame with one block, stored as it is.
 with open(home + "/.codex/sessions/x8.jsonl", "rb") as file: plain = file.read()
@@ -96,7 +101,7 @@ db.executescript("""pragma journal_mode = wal;
 create table session_v2 (id text, parent_id text, directory text, version text, time_created integer, time_updated integer);
 create table session_message (id text, session_id text, type text, time_created integer, time_updated integer, data text);
 create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text);""")
-for id, parent in (("o1", None), ("o2", "o1"), ("o3", "o2")): db.execute("insert into session_v2 values (?, ?, ?, '2.6.7', 0, 0)", [id, parent, repo])
+for id, parent in (("o1", None), ("o2", "o1"), ("o3", "o2"), ("o4", "o1")): db.execute("insert into session_v2 values (?, ?, ?, '2.6.7', 0, 0)", [id, parent, repo])
 def part(skill): return {"type": "tool", "name": "skill", "state": {"status": "completed", "input": {"name": skill}}, "time": {"created": int(now - 3600) * 1000}}
 def message(id, changed, *skills, session="o1"):
     data = {"content": [part(s) for s in skills]}
@@ -105,6 +110,7 @@ def message(id, changed, *skills, session="o1"):
 
 message("m1", now - 3600)
 message("m3", now - 3600, "by-helpers"); message("m4", now - 3600, "by-helpers", session="o3")
+message("m5", now - 3600, "of-deleted", session="o4")
 db.execute("insert into session_part values ('m1', 'o1', 0, 'tool', 'c1', ?, ?, ?)", [int(now - 3600) * 1000] * 2 + [json.dumps(part("own-row"), separators=(",", ":"))])
 run()
 claude("c4", called("none"))
@@ -116,6 +122,14 @@ json.dump(old, open(record(), "w"))
 # While OpenCode runs, the newest rows are only in the files beside its database. When it ends, they go.
 message("m1", time.time(), "growing")
 run()
+# A newer version reads every log again. The one before gave a copied call to the fork. Since then the fork's log went to the archive, and OpenCode deleted a helper's session.
+old = json.load(open(record()))
+old["reader"] -= 1
+for seen in old["seen"]:
+    if seen["path"].endswith("/x10.jsonl"): seen["hits"][0]["session"] = "x10"
+json.dump(old, open(record(), "w"))
+os.makedirs(home + "/.codex/archived_sessions"); os.rename(home + "/.codex/sessions/x10.jsonl", home + "/.codex/archived_sessions/x10.jsonl")
+db.execute("delete from session_message where session_id = 'o4'"); db.execute("delete from session_v2 where id = 'o4'")
 message("m2", time.time(), "closed")
 db.close()
 run()
@@ -139,6 +153,8 @@ def case(what, ok):
 for what, skill, want, agent in CASES:
     line = re.search(rf"^ *(\d+) +(\d+) +(\d+) +(\d+)  {skill} \((.*)\)$", printed, re.M)
     case(what, not line if want is None else bool(line) and tuple(map(int, line.groups()[1:4])) == want and line.group(5) == agent)
+shown = subprocess.run([program, "show", "moved"], capture_output=True, **SETTING).stdout
+case("a copy in a fork does not move the day a skill was last used", f"last on {earlier[:10]}" in shown)
 case("a log whose last line is still being written", "Could not decode" not in printed)
 case("every use has the folder its session was started in", folders.pop("gone", "") == "" and folders.pop("by-cursor", "") == gone and set(folders.values()) == {repo})
 sys.exit(1 if wrong else 0)
