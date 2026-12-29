@@ -166,6 +166,8 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 
 After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 16: 0 wrong, 25 of 25 lines, 30 cases with 0 misses, 5 of 5, and the checks of steps 13 and 16.
 
+**One change of its own, once steps 5 and 8 are both in:** the variables that move an agent's folder get a small service of their own. Step 5 put them in `disk.Database`, because `change` was being rewritten at the same time, and `scan.read` puts the moved paths in the place of those it is given. Then the app works out `scan.here(home)` once and `scan.read` takes the agents as given; `change` uses the same ones in `touched`, `look_once` and `settles`, and compares a file with all of an agent's `settings`, not only its `switch_file`. Check: with `CODEX_HOME` moved, turn a skill off, change the list by hand, undo: every other skill stays as it was.
+
 | # | Round | What you can do when it is done | Touches | After | The one check that proves it | Lines |
 |---|---|---|---|---|---|---|
 | | | **The base** | | | | |
