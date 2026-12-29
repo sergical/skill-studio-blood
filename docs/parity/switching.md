@@ -57,7 +57,7 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | What you can do | What it does | Decision | Blood today | Size |
 | --- | --- | --- | --- | --- |
 | Undo the last change | Gives the settings file its old bytes back; if the file changed since, only what the change wrote | Keep | Done | S |
-| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused where a later change or your own edit wrote the same setting, and it says which | S |
+| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused where a later change or your own edit wrote the same setting, or a later choice decides what it was about, and it says which | S |
 | Redo | Makes the edit again | Keep | Done | S |
 | Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since and it cannot be taken back cleanly, stop and say what to put back by hand | Done | S |
 | List past changes, by skill, with a limit, "changed since" | The history list | Keep | Done: `history pdf --limit 5`, also as `--json`. "Changed since" shows as the reason in the place of Undo | S |
@@ -166,6 +166,7 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
   order by hand between `undo` and `redo` come back in the first order.
 - Two rows for the same skill in Codex's settings: `undo ID`, after other changes, brings back one of them. The skill is as it was before.
 - Undo out of order can leave an empty list or object in a settings file that did not have one before. No agent reads anything into it.
+- It can leave an empty `metadata:` in a skill's header too. Claude Code, Codex and OpenCode load such a skill as any other. Pi and Grok Build were not asked.
 - A repo's `SKILL.md` that is itself a link to a global copy's.
 - A Codex rule by path that leads through a closed folder to a skill that lies elsewhere.
 - `agents/openai.yaml` that is closed beside one skill, with its `SKILL.md` open: every write that Codex would read is refused, also about another
@@ -183,6 +184,8 @@ Also from step 6, about the comment line that says what `user-invocable` was, se
 - A `user-invocable: false` without that line, which an earlier program wrote for `off`, stays after `auto`: it is taken for the author's.
 - A person who writes the very value that stands below the line changes nothing, so `auto` still puts the author's back.
 - An author's key without a value, or with quotes around it, comes back as no key, or without the quotes.
+
+Also from step 6: history that `beta` wrote before this step is not read, so those changes cannot be taken back. No Blood version was released, so nobody has such a history.
 
 Left out of step 5, since nobody was seen to have them:
 

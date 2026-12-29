@@ -475,34 +475,56 @@ def any_one_change():
 
 
 def any_order_of_undo():
-    # Three choices for one skill, taken back by their IDs in every order. The model is a home where only the choices still in effect were ever made: the stored choice and how every agent stands must be the same there. An undo that is
-    # refused changes nothing, and names a later change that is still in effect. When this fails: `change.later`, `keys.leans`, or what `planned` puts back.
-    seed = random.randrange(10**6); pick = random.Random(seed); lost = []; model = {}
-    choices = ["ask", "auto", "off", "off --agent claude", "off --agent pi", "auto --agent codex", "ask --agent claude", "ask --agent opencode", "off --agent opencode"]
+    # Choices for one skill, taken back by their IDs in every order. Two things are held against each other after every undo: how a person expects each agent to stand, worked out here from the words alone, and a home where only the
+    # choices still in effect were ever made, which also has the same stored choice. An undo that is refused changes nothing and names a later change still in effect. When this fails: `change.later`, `change.decides`, `keys.leans`, or what `planned` puts back.
+    seed = random.randrange(10**6); pick = random.Random(seed); lost = []; model = {}; count = [0, 0]
+    own = {"claude": ("ask", "off"), "codex": ("auto", "ask", "off"), "opencode": ("auto", "ask", "off"), "pi": ("off",), "grok": ("off",)}
+    choices = ["ask", "auto", "off"] * 2 + [f"{to} --agent {who}" for who, can in own.items() for to in dict.fromkeys(("auto", *can))]
     # In every other run the author keeps the person from starting it, so that what the header says of that goes and comes back too, beside a comment of the author's.
     authors = [f"---\nname: pdf\ndescription: About pdf.\n# Mine.\n{more}---\nUse pdf.\n" for more in ("", "user-invocable: false # too\n")]
     def holds(home): return [[(e["agent"], e["state"]) for e in s["each"]] for s in ask(home, "show", "pdf")["data"]["skills"]], tomllib.loads((home / ".agents/wants.toml").read_text()).get("skills", {}) if (home / ".agents/wants.toml").exists() else {}
-    def start(author):
+    def start(author, hand):
         home = new_home(("pdf",)); (home / ".agents/skills/pdf/SKILL.md").write_text(author)
         for folder in (".pi/agent", ".grok", ".config/opencode"): (home / folder).mkdir(parents=True)
+        # What the person wrote in pi's own settings, so that taking it out stores no choice.
+        if hand: (home / ".pi/agent/settings.json").write_text('{"skills": ["!pdf"]}\n')
         return home
-    def one(author, sets, order):
-        home = start(author); made = []
+    def expected(author, hand, words):
+        """The newest choice wins: one for every agent over all before it, but for an agent's own off, which stays when the others are to wait until asked."""
+        every, alone = "auto", {}
+        for to, *who in (w.split() for w in words):
+            if who: alone[who[1]] = to
+            else: every, alone, hand = to, {a: x for a, x in alone.items() if (to, x) == ("ask", "off")}, False
+        states = {a: alone.get(a, "off" if hand and a == "pi" else every) for a in (*own, "cursor")}
+        return {a: "agent-only" if s == "auto" and "user-invocable" in author and a in ("claude", "grok", "cursor") else s for a, s in states.items()}
+    def one(author, hand, sets, order):
+        home = start(author, hand); made = []
         for words in sets: made.append((ask(home, "set", "pdf", *words.split())["undo"], words))
         left = [x for x in made if x[0]]; order = [made[k] for k in order if made[k][0]]
         for turn in range(len(order)):
             for x in list(order):
-                was = files(home); back = ask(home, "undo", x[0]); later = [y for y in left if y[0] > x[0]]
-                if back["end"] == "Done": left.remove(x); order.remove(x)
-                key = (author, *(words for _, words in left))
+                was = files(home); back = ask(home, "undo", x[0]); later = [y for y in left if y[0] > x[0]]; done = back["end"] == "Done"; count[done] += 1
+                covered = any("--agent" not in y[1] for y in later)
+                if done: left.remove(x); order.remove(x)
+                key = (author, hand, *(words for _, words in left))
                 if key not in model:
-                    fresh = start(author); [ask(fresh, "set", "pdf", *words.split()) for words in key[1:]]; model[key] = holds(fresh)
-                shown = [row["id"] for row in past(home) if row["state"] == "in-effect"]
-                if holds(home) != model[key] or sorted(shown) != [y[0] for y in left] or (back["end"] != "Done" and (files(home) != was or not any(y[0] in back["said"] for y in later))): lost.append([sets, x[1], key, holds(home), model[key], back["said"][:300]]); return
-        if left or (home / ".agents/skills/pdf/SKILL.md").read_text() != author: lost.append([sets, "never taken back", left, (home / ".agents/skills/pdf/SKILL.md").read_text()])
-    runs = [["ask", "auto", "ask"], ["auto", "off --agent claude", "auto"], ["auto", "off --agent codex", "auto --agent codex"]] + [[pick.choice(choices) for _ in range(3)] for _ in range(5)]
-    with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda job: one(*job), [(authors[n % 2], sets, order) for n, sets in enumerate(runs) for order in itertools.permutations(range(3))]))
-    case(f"after any order of undos the stored choice and every agent are what the changes still in effect add up to (seed {seed})", not lost, lost[:2])
+                    fresh = start(author, hand); [ask(fresh, "set", "pdf", *words.split()) for words in key[2:]]; model[key] = holds(fresh)
+                shown = [row["id"] for row in past(home) if row["state"] == "in-effect"]; now = holds(home)
+                if now != model[key] or dict(now[0][0]) != expected(*key[:2], key[2:]) or sorted(shown) != [y[0] for y in left] or (done and covered) or (not done and (files(home) != was or not any(y[0] in back["said"] for y in later))):
+                    lost.append([sets, x[1], back["end"], key[2:], now, model[key], expected(*key[:2], key[2:]), back["said"][:300]]); return
+        # Out of order, the block that OpenCode's key stood in may stay, empty: Claude Code, Codex and OpenCode were asked, and load such a skill as any other.
+        if left or (home / ".agents/skills/pdf/SKILL.md").read_text().replace("\nmetadata:\n---", "\n---") != author: lost.append([sets, "never taken back", left, (home / ".agents/skills/pdf/SKILL.md").read_text()])
+    runs = [(False, sets, order) for sets in (["ask", "auto", "ask"], ["auto", "off --agent claude", "auto"], ["auto", "off --agent codex", "auto --agent codex"]) for order in itertools.permutations(range(3))]
+    # A choice for one agent, its own auto, and then one for every agent, which may have nothing of that agent to write. The one in the middle is tried first.
+    runs += [(False, [f"{to} --agent {who}", f"auto --agent {who}", last], (1, 0, 2)) for who, can in own.items() for to in can if to != "auto" for last in ("auto", "ask", "off")]
+    # The choice for every agent in the middle took an agent's own off out, and the agent's newer choice had nothing to write there.
+    runs += [(False, ["off", "auto", "ask --agent codex"], (1, 0, 2)), (False, ["off", "ask", "auto --agent opencode"], (1, 0, 2))]
+    runs += [(False, ["auto", "off --agent claude", "auto --agent claude", "off --agent pi", "auto"], (2, 1, 0, 3, 4)), (True, ["auto --agent pi", "auto"], (0, 1)), (False, ["ask", "off --agent codex", "ask --agent codex", "off --agent codex"], (0, 3, 2, 1)),
+             (False, ["ask", "auto --agent codex", "ask", "off --agent codex"], (0, 1, 3, 2))]
+    for _ in range(60 if "EVERY" in os.environ else 5):
+        sets = [pick.choice(choices) for _ in range(4)]; runs += [(pick.random() < 0.2, sets, order) for order in pick.sample(list(itertools.permutations(range(4))), 4)]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda job: one(authors[job[0] % 2], *job[1]), enumerate(runs)))
+    case(f"after any order of undos every agent stands by the newest choice still in effect, and the stored choice with it ({len(runs)} runs, {count[1]} undone, {count[0]} refused, seed {seed})", not lost and min(count) > 0, lost[:2])
 
 
 def what_did_not_finish():

@@ -4,7 +4,7 @@
 namespace change
 
 /// The form of a change's record. A record in another form is one an earlier build wrote: it is not read.
-const FORM: u64 = 13
+const FORM: u64 = 14
 
 /// One way a change goes: it is made, taken back by undo, or made again by redo.
 @derive(Eq, Show, Copy, std.Json)
@@ -42,12 +42,13 @@ pub enum Edit {
     Keys { at: Spot, sets: Vec<Set>, lists: Vec<List> }
 }
 
-/// `from` is the folder the command was run in, under the home folder `home`: every turn is looked at from both.
+/// `from` is the folder the command was run in, under the home folder `home`: every turn is looked at from both. `who` is whom a choice was for, as in the wants file: an agent, or `all`. Empty when it was no choice. See `decides`.
 @derive(Eq, Show, std.Json)
-pub struct Change { form: u64, asked: str, home: str, from: str, edits: Vec<Edit>, hopes: Vec<Hope> }
+pub struct Change { form: u64, asked: str, home: str, from: str, who: str, edits: Vec<Edit>, hopes: Vec<Hope> }
 
+/// A change that is no choice.
 pub fn new(asked: str, home: str, from: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change {
-    Change { form: FORM, asked: asked.clone(), home: home.clone(), from: from.clone(), edits: edits.clone(), hopes: hopes.clone() }
+    Change { form: FORM, asked: asked.clone(), home: home.clone(), from: from.clone(), who: "", edits: edits.clone(), hopes: hopes.clone() }
 }
 
 @derive(Eq, Show, Copy)
@@ -72,7 +73,7 @@ pub layer Stop.Signal(w: view std.sys.SignalWatcher): Stop needs { std.sys.Signa
 }
 
 /// What came of a turn. Nothing was touched for `changed_since`, paths on neither side, `held`, paths an unfinished change holds, or, once all was exchanged back, `against`, what `differs` says. Where an edit `failed`, or the turn was `stopped` before the next one, the others were put back, but for those `stuck`.
-/// Nothing was touched either for `later`, the ID and the words of each later change in effect that wrote the same, newest first. An undo that finds everything `back` already has nothing to exchange, and only ends the change.
+/// Nothing was touched either for `later`, the ID and the words of each later change in effect that wrote or decides the same, newest first. An undo that finds everything `back` already has nothing to exchange, and only ends the change.
 @derive(Eq, Show)
 pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str>, later: Vec<(str, str)>, back: bool }
 pub fn Settled.ok(s: Settled) -> bool { !s.stopped && s.later.is_empty() && s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
@@ -718,10 +719,10 @@ fn entry(root: str, name: str) -> Entry needs { disk.Read } {
 /// Those of `entries` that did not finish, with no other record read.
 pub fn open_entries(root: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } { folders(root)?.filter { n => is_open(n) }.map { n => entry(root, n) }.filter { x => x.open() } }
 
-/// Whether edit `o` writes what `e` writes: one key of one file, or one that says something only by it, see `keys.leans`, or what one of them moves is, holds or lies in what the other writes. A home folder may be named through a link in one of them.
+/// Whether edit `o` writes what `e` writes: one key of one file, or what one of them moves is, holds or lies in what the other writes. A home folder may be named through a link in one of them.
 fn same_spot(e: Edit, o: Edit) -> bool needs { disk.Read } {
     let (a, b) = (spot_of(e).real, spot_of(o).real)
-    if e is .Keys { sets, .. } && o is .Keys { sets: others, .. } { return (sets.any { s => others.any { x => x.place == s.place || keys.leans(x.place, x.now, s.place) } }) && (a == b || disk.firm(a) == disk.firm(b)) }
+    if e is .Keys { sets, .. } && o is .Keys { sets: others, .. } { return (sets.any { s => others.any { x => x.place == s.place } }) && (a == b || disk.firm(a) == disk.firm(b)) }
     let (x, y) = (disk.firm(a), disk.firm(b))
     within(x, y) || within(y, x)
 }
@@ -730,17 +731,32 @@ fn same_spot(e: Edit, o: Edit) -> bool needs { disk.Read } {
 fn rests_on(o: Edit, e: Edit) -> bool needs { disk.Read } {
     let (.Keys { sets, at, .. }, .Keys { sets: under, .. }) = (o.clone(), e.clone()) else { return true }
     let text = text_at(at.real) catch { std.sys.IoError { .. } => return true } ?? ""
-    sets.any { s => under.any({ x => x.place == s.place || keys.leans(s.place, s.now, x.place) }) && keys.meets(s.place, keys.get(text, s.place), s.now) }
+    sets.any { s => under.any({ x => x.place == s.place }) && keys.meets(s.place, keys.get(text, s.place), s.now) }
 }
 
-/// The changes of `all` that are in effect, newer than change `id`, and wrote what its edits `edits` write, with that still there: newest first. Taking `id` back under them would take away what they stand on. One that cannot
-/// be read is not among them: what the disk holds is asked in any case.
-fn later(all: Vec<Entry>, id: str, edits: Vec<Edit>) -> Vec<(str, str)> needs { disk.Read } {
+/// Whether the newer change `n` decides what `c` was about, also where it did not have to write it. A choice for every agent decides how each agent stands to its skills, whatever choice of its own one had before. One for
+/// an agent decides over all that `c` wrote about them in that agent's own settings. And an agent whose own choice `n` took out goes by the one for all that `c` wrote.
+fn decides(n: Change, c: Change) -> bool needs { disk.Read, disk.Database } {
+    if n.who == "all" && c.hopes.any({ h => n.hopes.any { x => x.folder == h.folder } }) { return true }
+    let own = if scan.here(c.home).find({ a => a.key == n.who }) is .Some(a) { a.switch_file.clone() } else { "" }
+    n.edits.any { o => o is .Keys { sets, .. } && (sets.any { s => c.edits.any { e => e is .Keys { at, sets: under, .. } && (under.any { x => (at.asked == own && x.skill == s.skill) || keys.leans(s.place, s.now, x.place) }) } }) }
+}
+
+/// Whether something other than a change of `all` put back all that change `c` with the ID `id` wrote. Then history calls it taken back.
+fn put_back(all: Vec<Entry>, id: str, c: Change) -> bool needs { disk.Read, disk.Database } {
+    let before = c.edits.all { e => e is .Keys { at, sets, .. } && holds((text_at(at.real) catch { std.sys.IoError { .. } => return false }) ?? "", sets, .Before) }
+    before && later(all, id, c, c.edits).is_empty()
+}
+
+/// The changes of `all` that are in effect, newer than change `id`, and wrote what its edits `edits` write, with that still there, or that decide what `c` was about: newest first. Taking `id` back under them would take away
+/// what they stand on. One that cannot be read is not among them: what the disk holds is asked in any case.
+fn later(all: Vec<Entry>, id: str, c: Change, edits: Vec<Edit>) -> Vec<(str, str)> needs { disk.Read, disk.Database } {
     let out: Vec<(str, str)> = []
     for k in 0..all.len() {
         let x = all[all.len() - 1 - k].clone()
         if !x.ending.is_empty() || !(std.text.cmp(id_in(x.name), id) is .Greater) { continue }
-        if x.kept is .Is { c } && edits.any({ e => c.edits.any { o => same_spot(e, o) && rests_on(o, e) } }) { out.push((id_in(x.name), c.asked.clone())) }
+        let .Is { c: n } = x.kept else { continue }
+        if edits.any({ e => n.edits.any { o => same_spot(e, o) && rests_on(o, e) } }) || (!edits.is_empty() && decides(n, c) && !put_back(all, id_in(x.name), n)) { out.push((id_in(x.name), n.asked.clone())) }
     }
     out
 }
@@ -769,7 +785,7 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
     if resumed && stopped is .Some(s) { p.kept.push(s.clone()) }
     let clean = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: [], back: false }
     let out = Settled { changed_since: strangers(c, t is .Undo), ..clean.clone() }
-    out.held = held(all.filter { x => x.name != name }, c)
+    out.held = held(all.filter { x => x.name != name }, id_in(name), c)
     let flips: Vec<Flip> = []
     let clear = out.ok()
     let asked: Vec<Edit> = []
@@ -781,7 +797,7 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
         if next is .Some(f) { flips.push(f) }
     }
     // Under a later change nothing is taken back, also when the disk holds what was there before this one: then the later change put it there, and its own undo would bring back what this one wrote.
-    let over = if t is .Undo { later(all, id_in(name), asked) } else { [] }
+    let over = if t is .Undo { later(all, id_in(name), c, asked) } else { [] }
     if !over.is_empty() { out = Settled { later: over, ..clean } }
     let (held, seen): (Vec<Flip>, Vec<str>) = if resumed && stopped is .Some(s) { (s.flips.filter { f => went(from, c, f) && !(flips.any { x => x.edit == f.edit }) }, s.seen.clone()) } else { ([], []) }
     out.back = t is .Undo && out.ok() && flips.is_empty() && held.is_empty()
@@ -998,16 +1014,17 @@ pub fn recover(root: str) -> Left needs { disk.Read, disk.Database, disk.Change 
 /// Whether the folder `name` is of a change that did not finish. An earlier build called one `.open`.
 pub fn is_open(name: str) -> bool { turning(name) is .Some(_) || name.ends_with(".open") }
 
-/// What of change `c` a change of `all` that did not finish still holds: a key it writes too or, where one of the two moves something, a path that is, holds or lies in one of the other's. Other keys of the same
+/// What of change `c` with the ID `id` a change of `all` that did not finish still holds: all of it when the newer of the two decides what the other was about, a key it writes too or, where one of the two moves something, a path that is, holds or lies in one of the other's. Other keys of the same
 /// file are free: `check` and `go` can take the open change back by its keys alone. One that cannot be read holds nothing. It can never be taken back, so stopping others would keep nothing safe.
-pub fn held(all: Vec<Entry>, c: Change) -> Vec<str> needs { disk.Read } {
+pub fn held(all: Vec<Entry>, id: str, c: Change) -> Vec<str> needs { disk.Read, disk.Database } {
     let out: Vec<str> = []
     for x in all {
         let .Is { c: open } = x.kept else { continue }
         if !x.open() { continue }
+        let bound = if std.text.cmp(id_in(x.name), id) is .Greater { decides(open, c) } else { decides(c, open) }
         let moves = c.edits.any({ e => e is .Swap { .. } }) || open.edits.any({ e => e is .Swap { .. } })
         let busy = if moves { paths(open) } else { [] }
-        out.append_move(if moves { paths(c).filter { path => busy.any { b => meets(b, path) } } } else { c.edits.filter { e => open.edits.any { o => same_spot(e, o) } }.map { e => path_of(e) } })
+        out.append_move(if moves { paths(c).filter { path => busy.any { b => meets(b, path) } } } else { c.edits.filter { e => bound || open.edits.any { o => same_spot(e, o) } }.map { e => path_of(e) } })
     }
     out
 }

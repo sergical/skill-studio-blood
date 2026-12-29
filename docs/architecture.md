@@ -616,8 +616,13 @@ More rules:
   that change. What a person wrote there since is never written over either. It is refused also when the disk holds what was there before
   this change, since the later one put it there: `ask`, `auto`, `ask`, and then an undo of the second. So of the changes to one setting only
   the newest in effect is ever taken back, and whatever the order, the stored choice and every agent are what the changes in effect add up to.
-- An agent whose own choice a change took out goes by the choice for every agent from then on. So under such a change the choice for every
-  agent is not taken back either.
+- A choice for every agent decides how each agent stands to that skill, whatever choice of its own one had before. So under one in effect
+  no older change to that skill is taken back, also when the newer one had nothing of that agent to write: `off --agent claude`,
+  `auto --agent claude`, `auto`, and then an undo of the second. The record says whom a choice was for, since its keys do not.
+- A newer choice for one agent does not stop the undo of an older one for all, unless the two wrote the same key or the older one wrote about that
+  skill in this agent's own settings: `off`, `ask`, `auto --agent opencode`, and an undo of the second would turn it off there again. And an agent whose own
+  choice it took out goes by the choice for every agent from then on, so under such a change that one is not taken back either.
+- A command that finds everything as asked makes no change, so there is none to name: an undo of an older one is then judged by the changes that were made.
 - Each key a change writes is kept with the name of the skill it is for. The history of a skill goes by that.
 - When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
   was nothing to take back, and ends the change, so the next `undo` is about the one before it.

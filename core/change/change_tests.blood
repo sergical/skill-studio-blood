@@ -85,7 +85,7 @@ fn moment() -> str needs { std.sys.Fs } {
 
 /// What redo would make again, and what of `set pdf ask` an unfinished change holds.
 fn next_redo() -> Option<str> needs { disk.Read } fails { std.sys.IoError } { to_redo(ROOT, entries(ROOT)?)? }
-fn held_now() -> Vec<str> needs { disk.Read } fails { std.sys.IoError } { held(entries(ROOT)?, pdf_ask()) }
+fn held_now() -> Vec<str> needs { disk.Read, disk.Database } fails { std.sys.IoError } { held(entries(ROOT)?, "9", pdf_ask()) }
 
 fn turn(id: str, t: Turn) -> Settled needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
     let out = go(ROOT, id, t, moment())?

@@ -140,7 +140,7 @@ const STUCK: str = "The change failed and could not be fully reversed. These pat
 fn reasons(done: change.Settled) -> Vec<str> {
     let out: Vec<str> = []
     if done.stopped { out.push("the command was asked to stop before it was done.\n") }
-    if !done.later.is_empty() { out.push("${if done.later.len() == 1 { "a later change" } else { "later changes" }} wrote the same since. Take ${if done.later.len() == 1 { "that back first" } else { "those back first, from the top" }}:\n${listed(done.later.map { x => "${x.1} (change ${x.0})" })}") }
+    if !done.later.is_empty() { out.push("${if done.later.len() == 1 { "a later change" } else { "later changes" }} decided the same since. Take ${if done.later.len() == 1 { "that back first" } else { "those back first, from the top" }}:\n${listed(done.later.map { x => "${x.1} (change ${x.0})" })}") }
     if !done.changed_since.is_empty() { out.push("something else changed these since:\n${listed(done.changed_since)}") }
     if !done.against.is_empty() { out.push("of this:\n${listed(done.against)}") }
     if !done.failed.is_empty() { out.push("this could not be read or written:\n${listed(done.failed)}") }
@@ -512,9 +512,10 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(path)? }
 }
 
-/// Makes the wanted keys as the change `id`, or with `preview` only says what it would be, and checks what came of it. `a` is the look before. A file of a skill is
+/// Makes the wanted keys as the change `id`, or with `preview` only says what it would be, and checks what came of it. `a` is the look before, and
+/// `who` is whom a choice is for, see `change.Change`. A file of a skill is
 /// written only at its own name in the skill's real folder: a link there may lead anywhere, to another skill inside the folder too.
-fn commit(r: Run, id: str, a: Look, asked: str, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
+fn commit(r: Run, id: str, a: Look, asked: str, who: str, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let edits: Vec<change.Edit> = []
     let texts: Vec<(str, str)> = []
@@ -549,6 +550,8 @@ fn commit(r: Run, id: str, a: Look, asked: str, files: Vec<File>, hopes: Vec<cha
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
     let its = hopes.filter { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
-    let done = change.begin(r.root, id, change.new(asked, r.home, r.folder, edits, its))?
+    let c = change.new(asked, r.home, r.folder, edits, its)
+    c.who = who.clone()
+    let done = change.begin(r.root, id, c)?
     if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }

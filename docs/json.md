@@ -41,7 +41,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   them is wrong or cannot stand so it is `Failed`, `said` names each such one with its reason, all at once, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. When a later change or a person's own edit
-  wrote the same setting since it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already, or that something else has put back, it is
+  wrote the same setting since, or a later choice decides what it was about, it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
 - **A change that did not finish** and cannot be settled holds only the settings and folders it wrote: what writes elsewhere goes on. While there is one, `next` of every
