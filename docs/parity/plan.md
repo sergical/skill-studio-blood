@@ -18,8 +18,8 @@ Every rule about skills stays in Blood.**
   [#2249](https://github.com/anomalyco/blood/issues/2249)).
 - **Why not today's React screens.** They would come fastest, but they keep 36,800 lines and three languages. Many of
   those screens show parking and splitting, which are gone.
-- **What is not proven.** Nobody built the Swift window yet. So step 27 is a small one, and its check is exactly what
-  the Blood window failed. If it fails, `explore/ui` is the way back. Until then nobody works on a second window.
+- **It is proven.** [A real Swift window](proof-swift.md) does each thing the Blood window failed at, and stays right when the
+  program crashes, hangs or prints half an answer. Step 27 grows it into the app. `explore/ui` is no longer needed.
 - **All other work stays in Blood.** [The nine trials behind the window](proof-services.md) all ran: git, watching
   files, large logs, settings edits, and packing, signing and updating a Mac app. For web requests we use the Mac's
   `curl`, because Blood's own encryption is not audited.
@@ -123,6 +123,10 @@ no_history = ["cursor"]
 trusted_sources = ["owner/repo"]
 ```
 
+**The JSON is fixed in [json.md](../json.md)**, from what the Swift trial needed and a review of it. Step 3 builds the frame, the exit
+numbers and stopping between edits; step 6 the answer of `set`; step 9 the skills, `show` and `show --diff`. It wins where the sketch above
+differs: `data` and `undo` may be null, and `next` holds arguments.
+
 **Rules for every step**
 - Read "Behaviour worth keeping" in the file of that area first: [switching.md](switching.md) for steps 1 and 5 to 8, [usage.md](usage.md) for 2 and
   13 to 15, [library.md](library.md) for 4, 9 to 12, 28 and 37, [install.md](install.md) for 16 to 26 and 31, [shell.md](shell.md) for 3 and 27 to 36.
@@ -154,7 +158,7 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 3 | 2 | **Every answer as JSON**, `--help`, `--version`, exit numbers 0 to 4, errors on stderr, control codes in names replaced. Split `app` into one file per command | `app`, `answer`, `checks` | 1 | Every command with `--json` in a copy of the real home parses in Python; one wrong option and one failed change each give their exit number, with nothing on stdout but the answer; the text of `look` and `show` is the same as before the split | L 700, plus moved lines |
 | 4 | 3 | **A look that never says "nothing there" when it may not read.** Links that work, are dead, or cannot be read; macOS privacy blocks named; Claude Code's own `synced` folder skipped | `agents`, `disk`, `facts`, `scan`, `view`, `plan`, `change`, `uses`, `keys`, `app` | 2, 3 | A home with a locked folder, a dead link and a blocked link: each is named, no other skill vanishes, and no `set` goes ahead. The real home's copy shows the same skills as before | L 800 |
 | | | **Switching** | | | | |
-| 5 | 4 | **The state each agent really has**: moved agent folders (`CODEX_HOME` and the like), `opencode.jsonc`, OpenCode's patterns and newer list, an author's `user-invocable: false` | `agents`, `scan`, `facts`, `keys`, `view`, `plan`, `answer/look` | 4 | Real Codex, Claude Code and OpenCode started with moved folders and with each OpenCode form: our state equals what the agent offers. Includes deny in `.json` with allow in `.jsonc` | L 800 |
+| 5 | 4 | **The state each agent really has**: moved agent folders (`CODEX_HOME` and the like), `opencode.jsonc`, OpenCode's patterns and newer list, an author's `user-invocable: false`; all folders Grok Build reads: Cursor's too (`~/.cursor/skills` and in repos, unless `[compat.cursor] skills = false`), and each folder up to the top of the repo ([xAI's guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/08-skills.md)), checked with `grok inspect --json` | `agents`, `scan`, `facts`, `keys`, `view`, `plan`, `answer/look` | 4 | Real Codex, Claude Code and OpenCode started with moved folders and with each OpenCode form: our state equals what the agent offers. Includes deny in `.json` with allow in `.jsonc` | L 800 |
 | 6 | 5 | **Ask or automatic for one agent, and several skills at once**: `set a b ask --agent codex`, one undo. Refuse where agents share the header, and name who else would change | `wants`, `plan`, `keys`, `app/set`, `app/apply` | 5 | Real Claude Code asks, real Codex still picks the skill by itself; one wrong name among three changes nothing; one `undo` brings back all bytes | M 600 |
 | 7 | 6 | **A choice for one repo**: `set pdf off --here`, remembered in the choices file and put back by `apply` | `agents`, `scan`, `facts`, `view`, `plan`, `wants`, `app/set`, `app/apply`, `answer/look` | 6 | `two.py`, and `two_grok.py` for Grok Build: off in repo A, on in repo B, for five real agents. Both write the settings themselves today, so first they are changed to call `set --here`. Delete the lines, run `apply`, they are back; `undo` leaves both repos clean | L 850 |
 | 8 | 4 | **History, and undo of any one change**: `history pdf --limit 5`, `undo ID`, let go of a stuck change | `change`, `app/history`, `app/undo`, `answer/history` | 4 | Three changes, undo the middle one: the other two stay. Stop the program at every write (`checks/cuts.py`): the next command settles it or `history` offers to let go | M 500 |
@@ -207,8 +211,7 @@ The homepage, docs, README and setup prompt describe parking and the MCP server.
 Sergiy was shown these four on 28 December 2026 and then asked to work through the whole plan and build what is best.
 The steps follow the picks below; he can still change any of them.
 
-1. **The window is Swift.** `explore/swift` tries the hard parts first: copying text, formatted text, VoiceOver. If they
-   fail there, the Blood window in `explore/ui` is the way back.
+1. **The window is Swift.** [The trial](proof-swift.md) did the hard parts: copying text, formatted text, VoiceOver.
 2. **Skill Studio installs new skills itself**, with `git`, and writes where they came from into the choices file. Undo is
    then exact and Node is not needed. Skills that dotagents or `npx skills` installed stay with them (step 22).
 3. **The MCP server stays**, because he asked for feature parity and the homepage, docs and setup prompt offer it. It is step 38.
