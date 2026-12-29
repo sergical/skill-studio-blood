@@ -294,6 +294,17 @@ def any_one_change():
     settings.write_text(without); row = past(home)[0]; none = ask(home, "undo", id)
     case("a change that somebody else put back is shown as that, and undo says there was nothing to take back", (row["state"], row["next"]) == ("taken-back", []) and "Something else" in row["why"] and none["said"].startswith("There was nothing to take back") and settings.read_text() == without, [row, none])
 
+    # `apply` puts two of three choices back, and the third is changed later. When this fails: the hopes that `commit` in the package `app` records.
+    home = new_home(("pdf", "notes", "lint")); settings = home / ".claude/settings.json"; [ask(home, "set", name, "off", "--agent", "claude") for name in ("pdf", "notes", "lint")]
+    settings.write_text('{"skillOverrides": {"lint": "off"}}'); id = ask(home, "apply")["undo"]; ask(home, "set", "lint", "auto", "--agent", "claude"); ask(home, "undo", id)
+    offered = ask(home, "redo", "--preview"); again = ask(home, "redo")
+    case("redo makes an apply again though another choice, which it wrote nothing for, was changed since", (offered["end"], again["end"], json.loads(settings.read_text())["skillOverrides"]) == ("Done", "Done", {"pdf": "off", "notes": "off"}), [offered["said"], again["said"], settings.read_text()])
+
+    # An extra folder of skills in pi's settings leads to pdf too. When this fails: `scan.read_more`, `view.rule_of`, or `unknown` in the package `app`. Real pi is asked in checks/agents/e2e.py.
+    home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); ask(home, "set", "pdf", "off", "--agent", "pi"); ask(home, "set", "notes", "off", "--agent", "pi")
+    (home / "more").mkdir(); (home / "more/pdf").symlink_to("../.agents/skills/pdf"); pi.write_text(json.dumps({"skills": ["~/more"]})); done = ask(home, "apply"); states = {name: [e["state"] for e in ask(home, "show", name)["data"]["skills"][0]["each"] if e["agent"] == "pi"] for name in ("pdf", "notes")}
+    case("apply leaves pi alone where its extra folder has the skill, names it, and does the other", (done["end"], [left["agent"] for left in done["data"]["left"]], json.loads(pi.read_text())["skills"], states) == ("Partial", ["pi"], ["~/more", "!notes"], {"pdf": [None], "notes": ["off"]}), [done, pi.read_text(), states])
+
     # pi's own switch names a skill by its path. When this fails: as above.
     home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); [ask(home, "set", name, "auto") for name in ("pdf", "notes")]; rows = []
     for listed in (["-skills/pdf/SKILL.md"], ["-skills/pdf/SKILL.md", "!notes"]): pi.write_text(json.dumps({"skills": listed})); ask(home, "apply"); rows.append(past(home)[0]["skills"])
