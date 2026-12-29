@@ -210,7 +210,7 @@ def look(name, h, tag, phase, called):
     (SAID / f"{tag}.{phase}.txt").write_text(out + "\n=====BY HAND\n" + typed)
     # None is neither: the agent did not show that it handled the command.
     started = None
-    if typed.startswith("#TIMEOUT"): pass
+    if out.startswith("#TIMEOUT") or typed.startswith("#TIMEOUT"): pass
     elif "ZBODY-ztest" in got: started = True
     elif re.search(rf"Skill \W*{called}\W* is disabled", typed) or line and f'"{line}"' in got: started = False
     others = [k for k in OTHERS if (h / ".agents/skills" / k).exists()]
