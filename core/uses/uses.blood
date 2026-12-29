@@ -10,25 +10,23 @@ pub enum Kind { Typed, Called, Read }
 /// empty when it is not known: for a Cursor project that is gone and that no record names.
 /// `source` is what it was read from: the name of a log, or the id of a message of OpenCode. The session is the one it counts for, which can be another's. A use read from
 /// a copy that a fork holds is `copied`, and has the time of the fork.
+/// `repo` is the main folder of the repo the folder was in when the session was first counted, the same one for all its worktrees. It never changes after that: agents remove
+/// worktrees, and make others at the same path.
 @derive(Eq, Show, std.Json)
-pub struct Hit { skill: str, session: str, folder: str, at: i64, kind: Kind, source: str, copied: bool }
+pub struct Hit { skill: str, session: str, folder: str, at: i64, kind: Kind, source: str, copied: bool, repo: str = "" }
 
 /// One log as it was when last read, with the uses found in it. A log with the same size and time is not read again, and a row with uses stays after the agent deletes its log.
-/// `began` is the first time in it, or 0 when it has none.
+/// `began` is the first time in it, or 0 when it has none. Cursor writes no times: there it is when the log last changed.
 @derive(Eq, Show, std.Json)
 pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64, began: i64 = 0 }
 
-/// An agent whose uses are not known, and why. `closed` says that it left a history, which could not be read.
+/// An agent whose history is there and could not be read, and why.
 @derive(Eq, Show, std.Json)
-pub struct Unknown { agent: str, why: str, closed: bool = false }
+pub struct Unknown { agent: str, why: str }
 
-/// The time from which all uses by an agent are in the record.
+/// A stretch of time from which all uses by an agent are in the record. One agent can have several, the oldest first.
 @derive(Eq, Show, std.Json)
-pub struct Known { agent: str, since: i64 }
-
-/// The main folder of the repo that `folder` is in, the same one for all its worktrees.
-@derive(Eq, Show, std.Json)
-pub struct Repo { folder: str, repo: str }
+pub struct Known { agent: str, since: i64, until: i64 = 0 }
 
 /// Everything one machine knows about uses. `since` is the time of the first use found, in nanoseconds, or 0 when none was.
 @derive(Eq, Show, std.Json)
@@ -42,8 +40,6 @@ pub struct Index {
     unread: Vec<str>
     unknown: Vec<Unknown>
     known: Vec<Known> = []
-    /// Kept as they were when a folder is gone: agents make worktrees and remove them again.
-    repos: Vec<Repo> = []
 }
 
 /// One use that counts, under the name the skill is known by. `at` is in nanoseconds, and `folder` and `repo` are empty when they are not known.
@@ -56,7 +52,7 @@ pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64
 
 /// Raised when the way logs are read changes. Then every log and every row of a database is read again, and what is found is added to what is saved. No saved use goes: a
 /// version that has to correct a count brings the step for that itself.
-const READER: u64 = 17
+const READER: u64 = 18
 
 /// The first reader whose index is kept. What the trials before it wrote counts as not there.
 const FIRST: u64 = 16
@@ -289,11 +285,27 @@ fn keep(mut hits: Vec<Hit>, hit: Hit) {
     let at = hits.find_index({ h => alike(h, hit) && (h.at == hit.at || (h.copied && hit.copied)) }) ?? hits.len()
     if at == hits.len() { hits.push(hit.clone()); return }
     hits[at].at = std.num.min(hits[at].at, hit.at)
-    if hits[at].folder.is_empty() { hits[at].folder = hit.folder.clone() }
+    if hits[at].folder.is_empty() { hits[at].folder = hit.folder.clone(); hits[at].repo = hit.repo.clone() }
 }
 
 fn add(mut hits: Vec<Hit>, skill: str, s: Session, at: i64, kind: Kind) {
     if !skill.is_empty() { keep(mut hits, Hit { skill: skill.clone(), session: s.id.clone(), folder: s.folder.clone(), at, kind, source: s.source.clone(), copied: s.copied }) }
+}
+
+/// Whether a skill called `name` is on the disk where the agent of a session in `cwd` loads skills from.
+fn on_disk(name: str, cwd: str, r: Roots) -> bool needs { disk.Read } {
+    let places = r.global.clone()
+    let at = cwd.clone()
+    while at.len() > 1 {
+        for p in r.project { places.push("${at}/${p}") }
+        at = std.path.parent(at) ?? ""
+    }
+    for p in places {
+        let file = "${p}/${name}/SKILL.md"
+        let there = try { let _ = disk.Read.stat(file)?; true } catch { std.sys.IoError { .. } => false }
+        if there && skill_at(file, cwd, r) is .Some(_) { return true }
+    }
+    false
 }
 
 /// A file the agent opened with its own tool.
@@ -313,13 +325,16 @@ fn named(typed: str, open: str, close: str) -> str {
     if rest[0..end].contains("\n") { "" } else { rest[0..end].clone() }
 }
 
+/// How the text starts that Claude Code adds when it loads a skill.
+const LOADED: str = "Base directory for this skill:"
+
 /// A name the person typed after a slash, and the id of the line that says so.
 struct Typed { line: str, name: str, session: Session }
 
 /// Claude Code: the model calls its `Skill` tool, opens a file with `Read` or runs a command with `Bash`, or the person types `/name`. A session continued
 /// from another starts with a copy of the other's lines, each marked `forkedFrom`. Those uses belong to the session they were copied from.
-/// A typed name goes to `typed`: a later line, put in `ran`, may say that it ran as a command of Claude Code itself.
-fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mut typed: Vec<Typed>, mut ran: Vec<str>) -> bool needs { disk.Read } {
+/// A typed name goes to `typed`. A later line, put in `ran`, may say that it ran as a command of Claude Code itself, and one put in `loaded`, that a skill was loaded for it.
+fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mut typed: Vec<Typed>, mut ran: Vec<str>, mut loaded: Vec<str>) -> bool needs { disk.Read } {
     if rec.get_view("forkedFrom") is .Some(_) { return true }
     let kind = text(rec, "type")
     let own = if rec.get_view("message") is .Some(message) { text(message, "content") } else { text(rec, "content") }
@@ -341,7 +356,10 @@ fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, 
                 if tool == "Bash" { add_printed_by(mut hits, text(input, "command"), s, "", at, r) }
             }
         }
-    } else if !(rec.get_view("isMeta") is .Some(.Bool { value: true })) {
+    } else if rec.get_view("isMeta") is .Some(.Bool { value: true }) {
+        let first = if content is .List { items } { if items.len() > 0 { text(items[0], "text") } else { "" } } else { own }
+        if first.starts_with(LOADED) { loaded.push(text(rec, "parentUuid")) }
+    } else {
         let line = (content.as_str() ?? "").trim()
         if line.starts_with("<command-message>") || line.starts_with("<command-name>") {
             let from = line.find("<command-name>") ?? line.len()
@@ -444,7 +462,7 @@ struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, be
 /// The bytes that can mean a use in an agent's log, and the bytes a line must also hold to be worth decoding.
 fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
     match id {
-        .Claude => (["\"Skill\"", "<command-name>", "<local-command-stdout>", "\"commandRun\"", "SKILL.md"], ["\"tool_use\"", "<command-name>", "<local-command-stdout>", "\"commandRun\""]),
+        .Claude => (["\"Skill\"", "<command-name>", "<local-command-stdout>", "\"commandRun\"", "SKILL.md", LOADED], ["\"tool_use\"", "<command-name>", "<local-command-stdout>", "\"commandRun\"", LOADED]),
         .Codex => (["SKILL.md", "<skill>\\n<name>", "\"namespace\":\"skills\""], ["\"CommandExecution\"", "\"function_call\"", "\"custom_tool_call\"", "<skill>\\n<name>"]),
         .Pi => (["SKILL.md", "<skill name="], ["\"toolCall\"", "<skill name="]),
         .Cursor => (["SKILL.md"], ["\"tool_use\""]),
@@ -602,7 +620,7 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
 
 /// The uses in `d`, the text of a log.
 fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
-    let out = Scanned { hits: [], ran: [], undecoded: 0, read: true, began: first_time(d) }
+    let out = Scanned { hits: [], ran: [], undecoded: 0, read: true, began: if log.id is .Cursor { log.modified } else { first_time(d) } }
     let r = log.roots.clone()
     let s = Session { id: "", folder: log.folder.clone(), cwd: log.folder.clone(), at: log.modified, source: log_name(log.path), copied: false }
     let parent = s.clone()
@@ -625,7 +643,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
         s = Session { source: s.source.clone(), ..session_of(meta) }
     }
     let typed: Vec<Typed> = []
-    let ran: Vec<str> = []
+    let (ran, loaded): (Vec<str>, Vec<str>) = ([], [])
     let (marks, needs) = markers(log.id)
     let next: Vec<u64> = []
     for m in marks { next.push(std.bytes.find(d, 0, d.len(), m)) }
@@ -638,7 +656,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
             let ok = match std.json.decode_value_bytes(line, 64) ?? std.json.Value.Null {
                 .Null => false,
                 rec => match log.id {
-                    .Claude => claude_line(rec, s, r, mut out.hits, mut typed, mut ran),
+                    .Claude => claude_line(rec, s, r, mut out.hits, mut typed, mut ran, mut loaded),
                     .Codex => codex_line(rec, if start < own_from { parent } else { s }, r, mut out.hits),
                     .Pi => pi_line(rec, s, r, mut out.hits),
                     .Cursor => cursor_line(rec, s, r, mut out.hits),
@@ -654,18 +672,35 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
         }
         found = soonest(next, d.len())
     }
+    // `/compact` is no skill. Whether a name is one is told by the log, or by the disk where the session ran, never by where the uses are asked for.
     for t in typed {
-        if ran.contains(t.line) { out.ran.push(t.clone()) } else { add(mut out.hits, t.name, t.session, t.session.at, .Typed) }
+        if ran.contains(t.line) { out.ran.push(t.clone()) } else if loaded.contains(t.line) || on_disk(t.name, t.session.cwd, r) { add(mut out.hits, t.name, t.session, t.session.at, .Typed) }
     }
+    place(mut out.hits)
     out
+}
+
+/// Gives each use the repo that its folder is in now.
+fn place(mut hits: Vec<Hit>) needs { disk.Read } {
+    let repos: Map<str, str> = Map.new()
+    for i in 0..hits.len() {
+        let folder = hits[i].folder.clone()
+        if !repos.contains_str(folder) { repos.insert(folder.clone(), repo_of(folder)) }
+        hits[i].repo = repos.lookup_str(folder) ?? ""
+    }
 }
 
 /// What was saved, with what was found now. A saved use stays, also when what it was read from is gone, got shorter or was written again. Only a typed name goes that is now
 /// known to have run as a command of the agent itself. A log without times of its own, `untimed`, gives its uses the time of its last change, so one that is found again moves there.
+/// A session keeps the repo it was first counted in.
 fn joined(saved: Vec<Hit>, found: Vec<Hit>, ran: Vec<Typed>, untimed: bool) -> Vec<Hit> {
     let out = saved.clone()
-    out.retain { h => !(h.kind is .Typed && ran.any { t => t.name == h.skill && t.session.id == h.session }) && !(untimed && found.any { f => alike(f, h) }) }
-    for h in found { keep(mut out, h) }
+    out.retain { h => !(h.kind is .Typed && ran.any { t => t.name == h.skill && t.session.id == h.session }) }
+    for h in found {
+        if untimed && out.find_index({ o => alike(o, h) }) is .Some(i) { out[i].at = h.at }
+        let repo = if saved.find({ o => o.session == h.session && o.folder == h.folder }) is .Some(o) { o.repo } else { h.repo }
+        keep(mut out, Hit { repo, ..h.clone() })
+    }
     out
 }
 
@@ -751,14 +786,13 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
     let st = disk.Read.stat(db) catch {
         std.sys.IoError { kind, .. } => {
             // The uses counted while the database was here are kept, as for a log that is gone.
-            let before = out.seen.len()
             for s in old.seen {
                 if s.agent == "OpenCode" && !s.hits.is_empty() { out.seen.push(s.clone()) }
             }
             if !disk.gone(kind) {
                 lose(mut lost, db, kind, agent)
-                out.unknown.push(Unknown { agent: "OpenCode", why: LOST, closed: true })
-            } else if out.seen.len() == before { out.unknown.push(Unknown { agent: "OpenCode", why: NO_LOGS }) }
+                out.unknown.push(Unknown { agent: "OpenCode", why: LOST })
+            }
             return
         }
     }
@@ -770,7 +804,7 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
             // The row stays as it was, so the next run asks for the same again.
             lost.push(scan.no_answer(db, agent))
             out.seen.push(row)
-            out.unknown.push(Unknown { agent: "OpenCode", why: "sqlite3 could not read its database", closed: true })
+            out.unknown.push(Unknown { agent: "OpenCode", why: "sqlite3 could not read its database" })
             return
         }
     }
@@ -796,12 +830,15 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
             if tool == "bash" || tool == "shell" { add_printed_by(mut found, arg, s, text(items[i], "place"), when, r) }
         }
     }
+    place(mut found)
     out.seen.push(Seen { len: st.len, modified: if r.whole { now } else { row.modified }, hits: joined(row.hits, found, [], false), began: got.began * 1000000, ..row })
 }
 
 /// Why the uses of an agent are not known when its history is there and closed.
 const LOST: str = "its history cannot be read"
-const NO_LOGS: str = "it left no history on this Mac"
+
+/// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
+const KEPT: i64 = 30 * 86400 * 1000000000
 
 /// Brings `index` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
 /// could not be read.
@@ -816,6 +853,16 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     }
     let who = agents.all()
     let roots = who.map { a => roots_of(a, home) }
+    if old.reader < 18 {
+        // Those kept every name typed in Claude Code, and no repo.
+        let claude = roots[who.find_index { a => a.id is .Claude } ?? 0].clone()
+        for i in 0..old.seen.len() {
+            let kept: Vec<Hit> = []
+            for h in old.seen[i].hits { if old.seen[i].agent != "Claude Code" || !(h.kind is .Typed) || on_disk(h.skill, h.folder, claude) { kept.push(h.clone()) } }
+            place(mut kept)
+            old.seen[i].hits = kept
+        }
+    }
     let logs: Vec<Log> = []
     for i in 0..who.len() {
         // Where each agent keeps its history, and what a log's path must hold.
@@ -827,17 +874,13 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
             .OpenCode => [],
             .Grok => [],
         }
-        for f in folders {
-            let (before, known) = (logs.len(), lost.len())
-            logs_in(std.path.join(home, f.0), i, who[i], f.1, roots[i], mut logs, mut lost)
-            let missing = logs.len() == before && f.0 != ".codex/archived_sessions"
-            if missing { out.unknown.push(Unknown { agent: who[i].name.clone(), why: if lost.len() > known { LOST } else { NO_LOGS }, closed: lost.len() > known }) }
-        }
+        let (before, known) = (logs.len(), lost.len())
+        for f in folders { logs_in(std.path.join(home, f.0), i, who[i], f.1, roots[i], mut logs, mut lost) }
+        if logs.len() == before && lost.len() > known { out.unknown.push(Unknown { agent: who[i].name.clone(), why: LOST }) }
     }
     let known_lost = lost.len()
     let sessions = items(std.path.join(home, ".grok/sessions"), who.find_index { a => a.id is .Grok } ?? 0, mut lost)
-    let grok = if lost.len() > known_lost { LOST } else if sessions.is_empty() { NO_LOGS } else { "its history is not read yet" }
-    out.unknown.push(Unknown { agent: "Grok Build", closed: grok != NO_LOGS, why: grok })
+    if lost.len() > known_lost || !sessions.is_empty() { out.unknown.push(Unknown { agent: "Grok Build", why: if lost.len() > known_lost { LOST } else { "its history is not read yet" } }) }
     // What is known of each log: by its path, whether it changed, and by its name, wherever it lay, what was saved for it.
     let known: Map<str, u64> = Map.new()
     let names: Map<str, u64> = Map.new()
@@ -901,21 +944,23 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
         // Agents delete the logs that did not change for longest. So all that was used since the one that is oldest in that way began is still there, apart from a session that ran beside it.
         let (first, changed) = (0i64, 0i64)
         for s in out.seen {
-            if s.agent != a.name || s.modified == 0 || s.len == 0 || !(here.contains_str("${s.agent}\t${log_name(s.path)}") || a.id is .OpenCode) || (changed > 0 && s.modified >= changed) { continue }
-            first = if s.began > 0 { s.began } else { s.modified }
+            if s.agent != a.name || s.modified == 0 || s.began == 0 || !(here.contains_str("${s.agent}\t${log_name(s.path)}") || a.id is .OpenCode) || (changed > 0 && s.modified >= changed) { continue }
+            first = s.began
             changed = s.modified
         }
-        if first == 0 { continue }
-        // The record goes further back when it was already kept while that log was there.
-        let before = old.known.find({ k => k.agent == a.name }) ?? Known { agent: a.name.clone(), since: first }
-        let kept = before.since < first && std.time.format_rfc3339(std.time.Timestamp { ns: first }) <= old.ran
-        out.known.push(Known { since: if kept { before.since } else { first }, ..before })
+        // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now.
+        let closed = out.unknown.any { u => u.agent == a.name }
+        let from = if first == 0 { now.ns - KEPT } else { std.num.min(first, now.ns - KEPT) }
+        for k in old.known {
+            if k.agent != a.name { continue }
+            if closed || k.until < from { out.known.push(k.clone()) } else { first = if first == 0 { k.since } else { std.num.min(first, k.since) } }
+        }
+        if first > 0 && !closed { out.known.push(Known { agent: a.name.clone(), since: first, until: now.ns }) }
     }
-    out.repos = repos_of(out.seen, old.repos)
     out
 }
 
-/// The main folder of the repo that `folder` is in, or empty when it is in none. A worktree has a file `.git` that names a folder in the main one's.
+/// The main folder of the repo that `folder` is in, or empty when it is in none. A worktree has a file `.git` that names its own folder in the main one's: `<main>/.git/worktrees/<name>`.
 pub fn repo_of(folder: str) -> str needs { disk.Read } {
     let at = folder.clone()
     while at.len() > 1 {
@@ -925,26 +970,11 @@ pub fn repo_of(folder: str) -> str needs { disk.Read } {
         let data = std.bytes.Bytes.new()
         disk.Read.read_into(git, mut data) catch { std.sys.IoError { .. } => return at }
         let named = std.path.normalize(std.path.join(at, (std.text.strip_prefix(data.to_str() ?? "", "gitdir:") ?? "").trim()))
-        let end = named.find("/worktrees/") ?? 0
-        return if end == 0 { at } else { std.text.strip_suffix(named[0..end], "/.git") ?? named[0..end].clone() }
+        let all = std.path.parent(named) ?? ""
+        let main = std.path.parent(all) ?? ""
+        return if (std.path.file_name(all) ?? "") == "worktrees" { std.text.strip_suffix(main, "/.git") ?? main.clone() } else { at }
     }
     ""
-}
-
-/// The repo of each folder a use was in. For a folder that is gone, the one that was known before.
-fn repos_of(seen: Vec<Seen>, before: Vec<Repo>) -> Vec<Repo> needs { disk.Read } {
-    let out: Vec<Repo> = []
-    let met: Map<str, u64> = Map.new()
-    for s in seen {
-        for h in s.hits {
-            if h.folder.is_empty() || met.contains_str(h.folder) { continue }
-            met.insert(h.folder.clone(), 1)
-            let there = try { let _ = disk.Read.stat(h.folder)?; true } catch { std.sys.IoError { .. } => false }
-            let repo = if there { repo_of(h.folder) } else if before.find({ r => r.folder == h.folder }) is .Some(r) { r.repo } else { "" }
-            if !repo.is_empty() { out.push(Repo { folder: h.folder.clone(), repo }) }
-        }
-    }
-    out
 }
 
 /// Every machine's index in `dir`. `lost` gets those that could not be read.
@@ -968,25 +998,21 @@ fn passing(folder: str, home: str) -> bool {
     folder != home && !folder.starts_with("${home}/") && within.any { dir => folder.starts_with(dir) }
 }
 
-/// Every use that counts, over every index. A typed name counts only when it is in `known`: `/compact` is a command of the agent, not a skill.
+/// Every use that counts, over every index.
 /// `alias` gives the one name a skill is counted under for each other name it is used by: the name of a link to it, of its folder, or what one agent calls it.
 /// A name is looked up as `agent<tab>name` first, because two agents may use one name for different skills.
-pub fn all_uses(indexes: Vec<Index>, home: str, known: Vec<str>, alias: Map<str, str>) -> Vec<Use> {
+pub fn all_uses(indexes: Vec<Index>, home: str, alias: Map<str, str>) -> Vec<Use> {
     let out: Vec<Use> = []
     // A copy in a fork has the time of the fork. It stands only for a session of which no use of its own is known, and then the first copy does.
     let own: Map<str, u64> = Map.new()
     let copies: Vec<Use> = []
     let first: Map<str, i64> = Map.new()
     for index in indexes {
-        let repos: Map<str, str> = Map.new()
-        for r in index.repos { repos.insert(r.folder.clone(), r.repo.clone()) }
         for s in index.seen {
             for h in s.hits {
-                // A typed name counts when it is one of the known skills, by itself or as `plugin:name`.
-                if h.kind is .Typed && !(known.any { k => k == h.skill || h.skill.ends_with(":${k}") }) { continue }
                 if passing(h.folder, home) { continue }
                 let skill = alias.lookup_str("${s.agent}\t${h.skill}") ?? alias.lookup_str(h.skill) ?? h.skill.clone()
-                let use = Use { skill, agent: s.agent.clone(), session: h.session.clone(), folder: h.folder.clone(), repo: repos.lookup_str(h.folder) ?? "", at: h.at, kind: h.kind }
+                let use = Use { skill, agent: s.agent.clone(), session: h.session.clone(), folder: h.folder.clone(), repo: h.repo.clone(), at: h.at, kind: h.kind }
                 let key = one(use)
                 if h.copied {
                     first.insert(key.clone(), std.num.min(first.lookup_str(key) ?? h.at, h.at))
