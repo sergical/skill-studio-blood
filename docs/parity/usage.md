@@ -125,6 +125,10 @@ Rare cases that are left as they are, known since 29 December 2026:
   that these sessions are not read, and no period of Grok Build counts as whole.
 - **Grok Build's `Skill` tool.** Its code has one, and a call of it counts as called. In the runs without an account no version offered it to the model, which read the file instead.
 - **A log of Grok Build without `eventId`.** Neither version tried writes one. `uses` then says that not every log could be read.
+- **A prompt of Grok Build that the person took back.** Its number goes to the next prompt, and what that one loaded counts for both.
+- **A second profile, or a moved folder, that was not read before.** Days before its own oldest log become not known for that agent, also those that an older count called whole.
+- **A copy of a Claude Code session made in the moment before a built-in command wrote its answer.** The copy has `/name` without the line that says it was a command, and it can count as a typed skill of that name.
+- **An OpenCode database put back from a backup at the same path.** Only rows that changed since the last count are asked for, so its older sessions are not counted until a new version reads all again.
 - **An agent's try to read a `SKILL.md` that is not there.** It counts as a read, for every agent.
 - **A log deleted within 30 days of its last change**, by hand or by an agent set to clean up sooner. If it was not counted before, the record still calls those days known.
 
@@ -156,7 +160,7 @@ Paths are in the Rust repo. `core` is `crates/skill-studio-core/src`, `host` is 
 
 11. A session exists only once `summary.json` is there. A fork copies lines with new times. Rust skips all up to `forked_at`, which is in whole seconds and also drops the fork's own lines of that second. Blood goes by the `eventId`, which keeps the first session's id. `host/skill_uses.rs:966`, `core/skill_uses/grok.rs:239`
 12. One tool call is on several lines with one `toolCallId`: count it once, also over two runs. Blood reads only the line with the `variant`, of which there is one. `core/skill_uses/grok.rs:263`
-13. Skip `hostTurn: true` (an echo) and any method starting `_x.ai/`. In Rust's samples the skill's name can be in the title, `Skill: pdf`; no real log had that. A message can name several skills: `/pdf x /notes y`. `core/skill_uses/grok.rs:53`, `:106`
+13. Skip `hostTurn: true` (an echo) and any method starting `_x.ai/`. In Rust's samples the skill's name can be in the title, `Skill: pdf`; no real log had that. A prompt can name several skills: `/pdf x /notes y`. Which of them it loaded, its line in `chat_history.jsonl` says. `core/skill_uses/grok.rs:53`, `:106`
 
 **OpenCode's database**
 

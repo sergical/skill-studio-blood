@@ -366,14 +366,20 @@ OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-
 
 **Agents whose folder moved.** Three kinds of places are read for each agent: where it writes now, as `scan.here` says, its usual folder, and every place that held sessions in an earlier count. The
 record keeps these (`places`), so sessions from before a move count, and so does a moved folder when the app is started without the terminal's variable. A session that lies in two places counts
-once, because a log goes by its session's name and not by its path. A log from before the move names a skill's file by the usual folder, which is taken as the new one. An agent cleans up only the place it writes to now. So it is known only from the day from which each of its places is.
+once, because a log goes by its session's name and not by its path. Places are compared folder by folder: two profiles of Codex can share their sessions by a link and have an archive each.
+
+- A session can have used a skill of any of the agent's folders, moved or not, wherever its log lies. So each agent has one set of skill folders, over all its places.
+- An agent cleans up only the place it writes to now. So it is known only from the day from which each of its places is.
+- An older count says nothing of a place that it did not read. When one is found, the days before its own logs are not known any more, for the whole agent.
 
 **Grok Build** keeps a folder for each session, `sessions/<working folder>/<session>`, with `summary.json` and the log `updates.jsonl`. This is what versions 0.1.220 and 1.0.122 write:
 
 - Each line has an `eventId`, the session's id and a number. A fork starts with a copy of the lines of the session it was made from. The copies keep that session's id and time there, while the
-  line's own `timestamp` is that of the fork. So a copied line counts for the session it came from, also when that one is gone.
+  line's own `timestamp` is that of the fork. So a copied line is the same use as the first one, and still there when that session is gone.
 - One tool call is on three lines. Only the second has its whole input, with a `variant` such as `ReadFile` or `Bash`, and only that one is read.
-- A message that starts with `/` can name several skills. `chat_history.jsonl` names the file of each skill that was loaded for one. A line with `hostTurn` is an echo or a command of Grok Build.
+- A prompt that starts with `/` can name several skills. `chat_history.jsonl` has a line for each prompt, with its number (`prompt_index`) and the file of each skill loaded for it. That line decides: a
+  skill that is off is not in it. The disk is asked only when the line is gone. When the file cannot be read, the session is one that cannot be read. A line with `hostTurn` is an echo or a command of
+  Grok Build.
 - The folder `subagents` of a session names its helpers. Their sessions lie beside it, and count for it.
 
 ## Changing

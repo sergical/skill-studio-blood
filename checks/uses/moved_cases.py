@@ -33,10 +33,12 @@ def grok(own, session, repo, ago, *updates, helpers=(), origin=None):
     """A session of Grok Build. With `origin` its lines are copies of that session's, written now."""
     folder = f"{own}/sessions/{repo.replace('/', '%2F')}/{session}"
     write(folder + "/summary.json", json.dumps({"info": {"id": session, "cwd": repo}}))
-    write(folder + "/chat_history.jsonl", json.dumps({"type": "user", "content": f'<skill name="user:shared" path="{HOME[own]}/.agents/skills/shared/SKILL.md"/>'}))
+    # A line for each prompt that has a number, with the file of the skill it loaded.
+    write(folder + "/chat_history.jsonl", "".join(json.dumps({"type": "user", "content": [{"type": "text", "text": f'<user_query>\n{u["content"]["text"]}\n</user_query>\n<skill_information>\n<skills_referenced>\n<skill name="shared" path="{HOME[own]}/.agents/skills/shared/SKILL.md"/>\n</skills_referenced>'}],
+        "prompt_index": u["_meta"]["promptIndex"]}, separators=(",", ":")) + "\n" for u in updates if "promptIndex" in u.get("_meta", {})))
     for h in helpers: os.makedirs(f"{folder}/subagents/{h}")
     log(folder + "/updates.jsonl", ago, *({"timestamp": int(now), "method": "session/update", "params": {"sessionId": session, "update": u,
-        "_meta": {"eventId": f"{origin or session}-{n}", "agentTimestampMs": int((now - ago * 86400) * 1000) + n}}} for n, u in enumerate(updates)))
+        "_meta": {"eventId": f"{origin or session}-{n}", "agentTimestampMs": int((now - u.get("ago", ago) * 86400) * 1000) + n}}} for n, u in enumerate(updates)))
 def said(text, **meta): return {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": text}, "_meta": meta}
 def call(id, **given):
     """The three lines of one call. Only the second has its whole input."""
@@ -96,7 +98,7 @@ for key, (usual, variable, more) in AGENTS.items():
     # When this fails for Grok Build: `grok_line`, `add_typed_in_grok` or `grok_logs`; else the reader of that agent.
     got = ask(home)
     case(f"{key}: the usual folder", counts(got) == WANT[name], counts(got))
-    # The person moves the folder and sets the variable. The logs name the skills by the old folder. When this fails: `agents.here`, `uses.sites`, `usual` in `uses.Roots`, `uses.log_name`.
+    # The person moves the folder and sets the variable. The logs name the skills by the old folder. When this fails: `agents.here`, `uses.sites`, `uses.roots_of`, `uses.log_name`.
     home = new_home(key + "-moved")
     to = f"{home}/projects/else/{name}"
     sessions(name, home, f"{home}/{usual}")
@@ -126,9 +128,70 @@ for key, (usual, variable, more) in AGENTS.items():
         shutil.copytree(f"{home}/{usual}", f"{home}/copy")
         case("codex: a copy of the folder adds nothing", counts(ask(home, CODEX_HOME=home + "/copy")) == all_of)
 
-# When this fails: `daemon/run` in `uses.refresh`.
+# When this fails: `SERVICE` in `uses.refresh`.
 home = f"{root}/grok"
 os.makedirs(home + "/.grok/daemon/run/x")
 got = ask(home)
 case("grok: sessions its background service keeps are named, not left out silently", next(a for a in got["agents"] if a["id"] == "grok")["why"] is not None and counts(got) == WANT["grok"], got["agents"])
+
+def codex(own, folder, session, repo, ago, path, began=None):
+    log(f"{own}/{folder}/{session}.jsonl", ago, {"type": "session_meta", "timestamp": at(began or ago), "payload": {"id": session, "cwd": repo}},
+        {"type": "response_item", "timestamp": at(began or ago), "payload": {"type": "function_call", "name": "exec_command", "arguments": json.dumps({"cmd": f"cat {path}"})}})
+
+# Two profiles of Codex with one folder of sessions and an archive each. When this fails: `uses.dirs_of` or `uses.sites`.
+home = new_home("shared-sessions")
+shared = home + "/.agents/skills/shared/SKILL.md"
+codex(home + "/.codex", "sessions", "both", home + "/shop", 1, shared); codex(home + "/.codex", "archived_sessions", "first", home + "/shop", 1, shared)
+codex(home + "/second", "archived_sessions", "second", home + "/shop", 1, shared); os.symlink(home + "/.codex/sessions", home + "/second/sessions")
+got = ask(home, CODEX_HOME=home + "/second")
+case("codex: two profiles that share their sessions by a link, each with an archive", counts(got) == [("shared", 3, 0, 0, 3)], counts(got))
+
+# A profile that is new here can have lost logs of days that an older count of the first one calls whole. When this fails: `unread` in `uses.refresh`.
+home = new_home("second-profile")
+shared = home + "/.agents/skills/shared/SKILL.md"
+codex(home + "/.codex", "sessions", "first", home + "/shop", 1, shared); ask(home)
+record = glob.glob(f"{home}/.agents/skill-studio-blood/uses/*.json")[0]
+saved = json.load(open(record))
+day_ns = 86400 * 10**9
+for known in saved["known"]: known["since"] -= 50 * day_ns; known["until"] -= 50 * day_ns
+json.dump(saved, open(record, "w"))
+codex(home + "/second", "sessions", "second", home + "/shop", 1, shared, began=80)
+one_day = ("--since", day(75), "--until", day(75))
+before = ask(home, *one_day)
+got = ask(home, *one_day, CODEX_HOME=home + "/second")
+def used_of(answer): return next(s["used"] for s in answer["skills"] if s["name"] == "shared")
+case("codex: a day known by an old count is not known any more once a second profile is found", used_of(before) and used_of(before)["sessions"] == 0 and used_of(got) is None, [used_of(before), used_of(got)])
+
+# Settings in one place and the database in another: the skill lies in the folder of the settings. When this fails: `uses.roots_of`.
+home = new_home("opencode-apart")
+settings = home + "/settings"; skill(settings + "/skills", "mine")
+def database(own, session):
+    os.makedirs(own)
+    db = sqlite3.connect(own + "/opencode.db", isolation_level=None)
+    db.executescript("""create table session_v2 (id text, parent_id text, directory text, time_created integer); create table session_message (id text, session_id text, type text, time_created integer, time_updated integer, data text);""")
+    db.execute("insert into session_v2 values (?, null, ?, ?)", [session, home + "/shop", int(now * 1000)])
+    db.execute("insert into session_message values (?, ?, 'assistant', ?, ?, ?)", ["m" + session, session, *[int(now * 1000)] * 2, json.dumps({"content": [{"type": "tool", "name": "read", "state": {"status": "completed", "input": {"filePath": settings + "/skills/mine/SKILL.md"}}}]}, separators=(",", ":"))])
+    db.close()
+database(home + "/.local/share/opencode", "o1"); database(home + "/data/opencode", "o2")
+got = ask(home, OPENCODE_CONFIG_DIR=settings, XDG_DATA_HOME=home + "/data")
+case("opencode: settings and data moved apart, a session in each database", counts(got) == [("mine", 2, 0, 0, 2)], counts(got))
+
+# What Grok Build loaded for a prompt stands in its chat history. When this fails: `uses.add_typed_in_grok`.
+home = new_home("grok-off")
+skill(home + "/.agents/skills", "off")
+own = home + "/.grok"; HOME[own] = home
+grok(own, "g1", home + "/shop", 1, said("/shared x /off y", promptIndex=0))
+history = glob.glob(own + "/sessions/*/g1/chat_history.jsonl")[0]
+os.chmod(history, 0)
+closed = ask(home)
+case("grok: a chat history that cannot be read is named, and makes no 0", used_of(closed) is None and any(u["path"] == history for u in closed["unread"]), [used_of(closed), closed["unread"]])
+os.chmod(history, 0o600)
+case("grok: once it can be read the skill it loaded counts, and not the one that is off", counts(ask(home)) == [("shared", 1, 1, 0, 0)], counts(ask(home)))
+
+# A fork holds copies of two days, and the session it was made from is gone. When this fails: `uses.grok_event`.
+home = new_home("grok-days")
+own = home + "/.grok"; HOME[own] = home
+grok(own, "g2", home + "/shop", 1, {**said("/shared"), "ago": 5}, {**said("/shared"), "ago": 3}, origin="g1")
+got = ask(home)
+case("grok: a fork alone gives each day of the session it was made from", counts(got) == [("shared", 1, 1, 0, 0)] and [u["at"][:10] for u in got["uses"]] == [day(3), day(5)], got["uses"])
 sys.exit(1 if wrong else 0)

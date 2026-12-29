@@ -1,4 +1,4 @@
-"""Asks the real Grok Build: a session uses the skill `pdf`, then a fork of that session uses it too. Two uses, though the fork's log holds both.
+"""Asks the real Grok Build: a session uses the skill `pdf` and names `off`, which is switched off, then a fork of that session uses it too. Two uses, though the fork's log holds both.
 
 Usage: grok.py PROGRAM GROK. Which Grok Build to take and where it is, checks/agents/e2e.py says: 0.1.220 cannot fork.
 Grok Build gets no account. A server in this file stands in for the model, and calls the tool that the prompt asks for. Everything happens in a temporary home.
@@ -43,11 +43,13 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
     for variable in (None, "GROK_HOME"):
         home = f"{root}/{variable or 'usual'}"
         file = home + "/.agents/skills/pdf/SKILL.md"
-        os.makedirs(os.path.dirname(file)); os.makedirs(home + "/shop"); os.makedirs(home + "/tmp")
-        with open(file, "w") as f: f.write("---\nname: pdf\ndescription: Read PDF files.\n---\nUse pdftotext.\n")
+        for name in ("off", "pdf"):
+            os.makedirs(f"{home}/.agents/skills/{name}")
+            with open(f"{home}/.agents/skills/{name}/SKILL.md", "w") as f: f.write(f"---\nname: {name}\ndescription: A sample.\n---\nUse pdftotext.\n")
+        os.makedirs(home + "/shop"); os.makedirs(home + "/tmp")
         own = home + ("/else/grok" if variable else "/.grok")
         os.makedirs(own)
-        with open(own + "/config.toml", "w") as f: f.write(f'[cli]\nauto_update = false\n[models]\ndefault = "m"\n[model.m]\nmodel = "m"\nname = "m"\nbase_url = "http://127.0.0.1:{server.server_port}"\napi_key = "x"\n')
+        with open(own + "/config.toml", "w") as f: f.write(f'[cli]\nauto_update = false\n[models]\ndefault = "m"\n[model.m]\nmodel = "m"\nname = "m"\nbase_url = "http://127.0.0.1:{server.server_port}"\napi_key = "x"\n[skills]\ndisabled = ["off"]\n')
         env = {"HOME": home, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", **({variable: own} if variable else {})}
         def ask(*args):
             r = subprocess.run([grok, *args, "--output-format", "json", "--always-approve"], cwd=home + "/shop", stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
@@ -56,10 +58,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
             except (ValueError, KeyError): sys.exit(f"Grok Build gave no session: {r.stdout[-800:]} {r.stderr[-800:]}")
         def used():
             data = json.loads(subprocess.run([program, "uses", "--days", "all", "--json"], cwd=home, env=env, capture_output=True, text=True, check=True).stdout)["data"]
-            return {s["name"]: tuple(s["used"][k] for k in ("sessions", "typed", "called", "read")) for s in data["skills"] if s["used"]}
+            return {s["name"]: tuple(s["used"][k] for k in ("sessions", "typed", "called", "read")) for s in data["skills"] if s["used"] and s["used"]["sessions"]}
         where = variable or "the usual folder"
-        first = ask("-p", "/pdf a.pdf")
-        case(f"{where}: typed in one session", used() == {"pdf": (1, 1, 0, 0)}, used())
+        first = ask("-p", "/pdf a.pdf /off b")
+        case(f"{where}: typed in one session, and the skill that is off is not counted", used() == {"pdf": (1, 1, 0, 0)}, used())
         ask("--resume", first, "--fork-session", "-p", "hello")
         case(f"{where}: a fork that does not use it adds nothing", used() == {"pdf": (1, 1, 0, 0)}, used())
         ask("--resume", first, "--fork-session", "-p", "READ " + file)

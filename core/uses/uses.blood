@@ -9,7 +9,7 @@ pub enum Kind { Typed, Called, Read }
 /// One recorded use: the skill's name as the agent wrote it, the session, the folder that session was started in, and the time in nanoseconds. The folder is
 /// empty when it is not known: for a Cursor project that is gone and that no record names.
 /// `source` is what it was read from: the name of a log, or the id of a message of OpenCode. The session is the one it counts for, which can be another's. A use read from
-/// a copy that a fork holds is `copied`, and has the time of the fork, or in Grok Build its own.
+/// a copy that a fork holds is `copied`, and has the time of the fork.
 /// `repo` is the main folder of the repo the folder was in when the session was first counted, the same one for all its worktrees. It never changes after that: agents remove
 /// worktrees, and make others at the same path.
 @derive(Eq, Show, std.Json)
@@ -109,24 +109,26 @@ pub struct Roots {
     nested: agents.Nested
     /// The names of the folders only other agents read in a project. One of its own may be a link to one.
     shared: Vec<str>
-    /// The folder that holds its plugins, or empty when it has none.
-    plugins: str
+    /// The folders that hold its plugins.
+    plugins: Vec<str>
     /// Cursor writes no folder for a session. Its log lies in a folder named after it: `Users-me-src-app`.
     code: str
     /// Every one of those folders and links could be read. Without that a skill read as a file may not be known as one.
     whole: bool = true
-    /// For an agent whose folder was moved: that folder as it is usually, and where it is. A log from before the move names a file by the first.
-    usual: str = ""
-    own: str = ""
 }
 
-/// Where agent `a` can load skills from, one of `who`.
-pub fn roots_of(a: agents.Agent, who: Vec<agents.Agent>, home: str) -> Roots needs { disk.Read } {
-    let out = Roots { home: home.clone(), global: [], links: [], groups: [], project: a.project_reads.clone(), up: a.walks_up.clone(), to_top: a.to_top, nested: a.nested, shared: [], plugins: "", code: "" }
-    // Both keep their plugins beside their sessions.
-    if a.id is .Claude || a.id is .Codex { out.plugins = std.path.join(home, std.path.join(std.path.parent(a.logs) ?? "", "plugins")) }
+/// Where one agent can load skills from. `rows` is that agent as each of its places has it: a session can have used a skill of any of them, wherever its log lies now.
+pub fn roots_of(rows: Vec<agents.Agent>, who: Vec<agents.Agent>, home: str) -> Roots needs { disk.Read } {
+    let a = rows[0].clone()
+    let out = Roots { home: home.clone(), global: [], links: [], groups: [], project: a.project_reads.clone(), up: a.walks_up.clone(), to_top: a.to_top, nested: a.nested, shared: [], plugins: [], code: "" }
+    let reads: Vec<str> = []
+    for row in rows {
+        for rel in row.reads { if !reads.contains(rel) { reads.push(rel.clone()) } }
+        // Both keep their plugins beside their sessions.
+        if a.id is .Claude || a.id is .Codex { out.plugins.push(std.path.join(home, std.path.join(std.path.parent(row.logs) ?? "", "plugins"))) }
+    }
     let real: Vec<str> = []
-    for rel in a.reads {
+    for rel in reads {
         let path = std.path.join(home, rel)
         out.global.push(path.clone())
         let place = disk.Read.resolve(path) ?? path.clone()
@@ -223,10 +225,10 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         if part == ".." { let _ = kept.pop() ?? "" } else if part != "." && !part.is_empty() { kept.push(part.clone()) }
     }
     let folder = "/${std.text.join(kept, "/")}"
-    if !r.usual.is_empty() && folder.starts_with("${r.usual}/") { folder = "${r.own}${folder[r.usual.len()..folder.len()]}" }
     // A plugin's skill: `<plugins>/cache/<source>/<plugin>/<version>/skills/<name>`.
-    if !r.plugins.is_empty() && folder.starts_with("${r.plugins}/") {
-        let parts = folder[r.plugins.len() + 1..folder.len()].clone().split("/")
+    for plugins in r.plugins {
+        if !folder.starts_with("${plugins}/") { continue }
+        let parts = folder[plugins.len() + 1..folder.len()].clone().split("/")
         if parts.len() < 2 || parts[parts.len() - 2] != "skills" { return .None }
         return .Some(if parts.len() == 6 && parts[0] == "cache" { "${parts[2]}:${name}" } else { name })
     }
@@ -338,7 +340,7 @@ fn named(typed: str, open: str, close: str) -> str {
 /// How the text starts that Claude Code adds when it loads a skill.
 const LOADED: str = "Base directory for this skill:"
 
-/// A name the person typed after a slash, and the id of the line that says so.
+/// A name the person typed after a slash, and the id of the line that says so. For Grok Build, a whole prompt and its number.
 struct Typed { line: str, name: str, session: Session }
 
 /// Claude Code: the model calls its `Skill` tool, opens a file with `Read` or runs a command with `Bash`, or the person types `/name`. A session continued
@@ -464,18 +466,18 @@ fn cursor_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) ->
 }
 
 /// The sessions that a line of Grok Build and its time belong to: `eventId` is the session's id and a number, also in a line that a fork copied from the session it began as,
-/// while the line's own time is then that of the fork. `None` for a line that does not say it.
+/// while the line's own time is then that of the fork. So a copy is the same use as the first one. `None` for a line that does not say it.
 fn grok_event(params: std.json.Value, log: Session) -> Option<Session> {
     let meta = params.get_view("_meta")?
     let parts = text(meta, "eventId").split("-")
     let at = meta.get_view("agentTimestampMs")?.as_i64() ?? 0
     if parts.len() < 2 || at == 0 { return .None }
     let id = std.text.join(parts.slice(0, parts.len() - 1), "-")
-    .Some(Session { id: id.clone(), at: at * 1000000, copied: id != log.id, ..log.clone() })
+    .Some(Session { id, at: at * 1000000, ..log.clone() })
 }
 
 /// Grok Build: the model opens a file with `read_file`, runs a command or, in some versions, calls its `Skill` tool. Of the lines of one call only one has the whole input, with the
-/// tool as its `variant`. A person's `/name` goes to `typed`, with every other one in the same message. What Grok Build answers itself is marked `hostTurn`.
+/// tool as its `variant`. A prompt that starts with a `/` goes to `typed`. What Grok Build answers itself is marked `hostTurn`.
 fn grok_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mut typed: Vec<Typed>) -> bool needs { disk.Read } {
     // Lines of xAI's own kind, such as the end of a turn.
     if text(rec, "method").starts_with("_x.ai/") { return true }
@@ -485,13 +487,11 @@ fn grok_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mu
     if what != "user_message_chunk" && what != "tool_call" && what != "tool_call_update" { return true }
     let .Some(s) = grok_event(params, log) else { return false }
     if what == "user_message_chunk" {
-        if update.get_view("_meta") is .Some(meta) && meta.get_view("hostTurn") is .Some(.Bool { value: true }) { return true }
+        let meta = update.get("_meta") ?? std.json.Value.Null
+        if meta.get_view("hostTurn") is .Some(.Bool { value: true }) { return true }
         let said = if update.get_view("content") is .Some(content) { text(content, "text").trim() } else { "" }
-        if !said.starts_with("/") { return true }
-        for word in std.text.replace(std.text.replace(said, "\n", " "), "\t", " ").split(" ") {
-            let name = std.text.strip_prefix(word, "/") ?? ""
-            if !name.is_empty() && !name.contains("/") { typed.push(Typed { line: "", name, session: s.clone() }) }
-        }
+        let number = match meta.get_view("promptIndex") { .Some(n) => "${n.as_u64() ?? 0}", .None => "" }
+        if said.starts_with("/") { typed.push(Typed { line: number, name: said, session: s }) }
         return true
     }
     let .Some(input) = update.get_view("rawInput") else { return true }
@@ -504,62 +504,100 @@ fn grok_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mu
     true
 }
 
-/// What the file at `path` holds, or nothing when it cannot be read.
-fn contents(path: str) -> std.bytes.Bytes needs { disk.Read } {
+/// What the file at `path` holds, or nothing when it is not there. Fails when that is not known.
+fn contents(path: str) -> std.bytes.Bytes needs { disk.Read } fails { std.sys.IoError } {
     let data = std.bytes.Bytes.new()
-    disk.Read.read_into(path, mut data) catch { std.sys.IoError { .. } => return std.bytes.Bytes.new() }
+    disk.Read.read_into(path, mut data) catch { std.sys.IoError { kind, path } => { if !disk.gone(kind) { fail std.sys.io(kind, path) } } }
     data
 }
 
-/// Counts the names a person typed in the session of Grok Build in `dir` that are skills. What it sent to its model names the file of each skill it loaded for one:
-/// `<skill name="pdf" path="...">`. Once that is gone, the disk tells.
-fn add_typed_in_grok(mut hits: Vec<Hit>, typed: Vec<Typed>, dir: str, r: Roots) needs { disk.Read } {
+/// Counts the skills that the prompts in `typed` loaded, in the session of Grok Build in `dir`. What it sent to its model has a line for each prompt, with the file of each skill
+/// loaded for it: `<skill name="pdf" path="...">`. A skill that is off is not there. Only when that line is gone, the disk tells which names are skills.
+fn add_typed_in_grok(mut hits: Vec<Hit>, typed: Vec<Typed>, dir: str, r: Roots) needs { disk.Read } fails { std.sys.IoError } {
     if typed.is_empty() { return }
-    let sent = contents(std.path.join(dir, "chat_history.jsonl"))
+    let sent = contents(std.path.join(dir, "chat_history.jsonl"))?
     let d = sent.view_of()
     for t in typed {
-        let mark = "<skill name=\\\"${t.name}\\\" path=\\\""
-        let from = std.bytes.find(d, 0, d.len(), mark) + mark.len()
-        // A name can say where the skill is from: `user:pdf`.
-        let plain = std.text.lower(t.name)
-        for scope in ["local:", "repo:", "user:"] { plain = std.text.strip_prefix(plain, scope) ?? plain.clone() }
-        if from < d.len() {
-            let file = std.text.from_utf8_lossy(d[from..std.bytes.find_byte(d, from, d.len(), '\\')])
-            add(mut hits, skill_at(file, t.session.cwd, r) ?? plain, t.session, t.session.at, .Typed)
-        } else if on_disk(plain, t.session.cwd, r) { add(mut hits, plain, t.session, t.session.at, .Typed) }
+        let found = if t.line.is_empty() { d.len() } else { std.bytes.find(d, 0, d.len(), "\"prompt_index\":${t.line}}") }
+        if found < d.len() {
+            let (start, end) = facts.line_around(d, found)
+            let mark = "\\\" path=\\\""
+            let from = std.bytes.find(d, start, end, "<skills_referenced>")
+            let to = std.bytes.find(d, from, end, "</skills_referenced>")
+            let at = std.bytes.find(d, from, to, mark)
+            while at < to {
+                let stop = std.bytes.find_byte(d, at + mark.len(), to, '\\')
+                let file = std.text.from_utf8_lossy(d[at + mark.len()..stop])
+                add(mut hits, skill_at(file, t.session.cwd, r) ?? std.path.file_name(std.path.parent(file) ?? "") ?? "", t.session, t.session.at, .Typed)
+                at = std.bytes.find(d, stop, to, mark)
+            }
+            continue
+        }
+        for word in std.text.replace(std.text.replace(t.name, "\n", " "), "\t", " ").split(" ") {
+            // A name can say where the skill is from: `user:pdf`.
+            let name = std.text.lower(std.text.strip_prefix(word, "/") ?? "")
+            for scope in ["local:", "repo:", "user:"] { name = std.text.strip_prefix(name, scope) ?? name.clone() }
+            if !name.is_empty() && !name.contains("/") && on_disk(name, t.session.cwd, r) { add(mut hits, name, t.session, t.session.at, .Typed) }
+        }
     }
 }
 
-/// A place where an agent keeps its sessions, or kept them before its folder moved. `who` is the agent's number, and `row` the agent as it was set up there. `before` says that an
-/// earlier count read it too. `first` is the time from which it can hold all sessions, or 0 when it holds none.
-struct Site { who: u64, row: agents.Agent, roots: Roots, before: bool, first: i64 }
+/// A place where an agent keeps its sessions, or kept them before its folder moved. `who` is the agent's number, `logs` the place as its row names it, and `dirs` what is read there.
+/// `before` says that an earlier count read all of it too. `first` is the time from which it can hold all sessions, or 0 when it holds none.
+struct Site { who: u64, logs: str, dirs: Vec<str>, before: bool, first: i64 }
 
-/// Every place to read: where each agent of `who` writes now, the usual one, and those of earlier counts. Two paths to one place are one.
-fn sites(who: Vec<agents.Agent>, home: str, old: Index) -> Vec<Site> needs { disk.Read } {
+/// Agent `i` as each of its places has it: where it writes now, the usual one, and those of earlier counts.
+fn rows_of(i: u64, who: Vec<agents.Agent>, usual: Vec<agents.Agent>, old: Index) -> Vec<agents.Agent> {
+    let rows: Vec<agents.Agent> = [who[i].clone(), usual[i].clone()]
+    for p in old.places { if p.agent == who[i].name { rows.push(usual[i].writing_to(p.logs)) } }
+    rows
+}
+
+/// What is read for the place `logs` of agent `id`: folders, or the database of OpenCode.
+fn dirs_of(id: agents.Id, logs: str, home: str) -> Vec<str> {
+    let own = std.path.parent(logs) ?? ""
+    match id {
+        .Codex => [logs.clone(), std.path.join(own, "archived_sessions")],
+        .Grok => [logs.clone(), std.path.join(own, SERVICE)],
+        .Cursor => [std.path.join(home, ".cursor/projects")],
+        .Claude | .Pi | .OpenCode => [logs.clone()],
+    }
+}
+
+/// Where Grok Build's background service keeps sessions of its own, in Grok Build's folder.
+const SERVICE: str = "daemon/run"
+
+/// Every place to read, for the agents `rows`. What two places share, by a link or because they are one, is read once.
+fn sites(rows: Vec<Vec<agents.Agent>>, home: str, old: Index) -> Vec<Site> needs { disk.Read } {
     let out: Vec<Site> = []
-    let usual = agents.here(home, Map.new())
-    for i in 0..who.len() {
-        let rows: Vec<agents.Agent> = [who[i].clone(), usual[i].clone()]
-        for p in old.places { if p.agent == who[i].name { rows.push(usual[i].writing_to(p.logs)) } }
-        let real: Vec<str> = []
-        for row in rows {
-            let at = disk.Read.resolve(row.logs) ?? row.logs.clone()
-            if real.contains(at) { continue }
-            real.push(at)
-            let before = old.places.any({ p => p.agent == row.name && p.logs == row.logs }) || (old.places.is_empty() && row.logs == usual[i].logs)
-            let roots = roots_of(row, who, home)
-            if row.logs != usual[i].logs { roots.usual = std.path.parent(usual[i].logs) ?? ""; roots.own = std.path.parent(row.logs) ?? "" }
-            out.push(Site { who: i, roots, row: row.clone(), before, first: 0 })
+    for i in 0..rows.len() {
+        let id = rows[i][0].id
+        // The first count that kept its places comes after some that read only the usual ones.
+        let read: Vec<str> = []
+        for j in 1..rows[i].len() {
+            if j > 1 || old.places.is_empty() { for dir in dirs_of(id, rows[i][j].logs, home) { read.push(disk.Read.resolve(dir) ?? dir.clone()) } }
+        }
+        let taken: Vec<str> = []
+        for row in rows[i] {
+            let at = Site { who: i, logs: row.logs.clone(), dirs: [], before: true, first: 0 }
+            for dir in dirs_of(id, row.logs, home) {
+                let real = disk.Read.resolve(dir) ?? dir.clone()
+                if taken.contains(real) { continue }
+                at.before = at.before && read.contains(real)
+                at.dirs.push(dir.clone())
+                taken.push(real)
+            }
+            if !at.dirs.is_empty() { out.push(at) }
         }
     }
     out
 }
 
-/// A log to read: which agent wrote it, its size and its time, and for Cursor the folder of its project. `site` is the number of the place it lies in.
-struct Log { site: u64, id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots, folder: str }
+/// A log to read: which agent wrote it, its size and its time, and for Cursor the folder of its project. `site` is the number of the place it lies in, and `who` that of the agent.
+struct Log { site: u64, who: u64, id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots, folder: str }
 
-/// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and what kept it from being read when that was the disk.
-struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, kept: Option<std.sys.IoKind> = .None }
+/// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and which file the disk kept from being read, and why.
+struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, kept: Option<(str, std.sys.IoKind)> = .None }
 
 /// The bytes that can mean a use in an agent's log, and the bytes a line must also hold to be worth decoding.
 fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
@@ -708,12 +746,12 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
     if log.len == 0 { return Scanned { hits: [], ran: [], undecoded: 0, read: true } }
     let map = disk.Read.map(log.path)?
     defer std.ReadMap.close(move map) ?? {}
-    if !log.path.ends_with(".zst") { return read_log(log, map.view_of()) }
-    read_log(log, std.compress.zstd.decompress(map.view_of(), MOST) catch { _ => fail std.sys.io(.Invalid, log.path) })
+    if !log.path.ends_with(".zst") { return read_log(log, map.view_of())? }
+    read_log(log, std.compress.zstd.decompress(map.view_of(), MOST) catch { _ => fail std.sys.io(.Invalid, log.path) })?
 }
 
 /// The uses in `d`, the text of a log.
-fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
+fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
     let out = Scanned { hits: [], ran: [], undecoded: 0, read: true }
     let r = log.roots.clone()
     let s = Session { id: "", folder: log.folder.clone(), cwd: log.folder.clone(), at: log.modified, source: log_name(log.agent, log.path), copied: false }
@@ -728,7 +766,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
     }
     if log.id is .Grok {
         // The folder of the session holds what is known of it as a whole.
-        let info = (std.json.decode_value_bytes(contents(std.path.join(std.path.parent(log.path) ?? "", "summary.json")), 64) ?? std.json.Value.Null).get("info") ?? std.json.Value.Null
+        let info = (std.json.decode_value_bytes(contents(std.path.join(std.path.parent(log.path) ?? "", "summary.json"))?, 64) ?? std.json.Value.Null).get("info") ?? std.json.Value.Null
         if text(info, "cwd").is_empty() { return Scanned { read: false, ..out } }
         s = Session { id: s.source.clone(), folder: text(info, "cwd"), cwd: text(info, "cwd"), ..s }
     }
@@ -773,7 +811,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
         found = soonest(next, d.len())
     }
     // `/compact` is no skill. Whether a name is one is told by the log, or by the disk where the session ran, never by where the uses are asked for.
-    if log.id is .Grok { add_typed_in_grok(mut out.hits, typed, std.path.parent(log.path) ?? "", r); typed.clear() }
+    if log.id is .Grok { add_typed_in_grok(mut out.hits, typed, std.path.parent(log.path) ?? "", r)?; typed.clear() }
     for t in typed {
         if ran.contains(t.line) { out.ran.push(t.clone()) } else if loaded.contains(t.line) || on_disk(t.name, t.session.cwd, r) { add(mut out.hits, t.name, t.session, t.session.at, .Typed) }
     }
@@ -831,23 +869,23 @@ fn items(dir: str, agent: u64, mut lost: Vec<facts.Unread>) -> Vec<std.sys.DirEn
     disk.items(dir) catch { std.sys.IoError { kind, .. } => { lose(mut lost, dir, kind, agent); [] } }
 }
 
-/// Adds the log at `path`, of agent `i`, which lies in the place `site`.
-fn add_log(path: str, site: u64, at: Site, mut out: Vec<Log>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
-    let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => { lose(mut lost, path, kind, at.who); return } }
-    out.push(Log { site, id: at.row.id, agent: at.row.name.clone(), path: path.clone(), len: st.len, modified: st.modified.ns, roots: at.roots.clone(), folder: "" })
+/// Adds the log at `path`, which is one of those that `like` describes.
+fn add_log(path: str, like: Log, mut out: Vec<Log>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => { lose(mut lost, path, kind, like.who); return } }
+    out.push(Log { path: path.clone(), len: st.len, modified: st.modified.ns, ..like.clone() })
 }
 
 /// The sessions of Grok Build in `dir`: `<working folder>/<session>/updates.jsonl`. One without a `summary.json` is not a session yet. `parents` gets the session that started each
 /// helper's, which has a folder with the helper's id.
-fn grok_logs(dir: str, site: u64, at: Site, mut out: Vec<Log>, mut parents: Map<str, str>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
-    for group in items(dir, at.who, mut lost) {
+fn grok_logs(dir: str, like: Log, mut out: Vec<Log>, mut parents: Map<str, str>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    for group in items(dir, like.who, mut lost) {
         if !(group.kind is .Dir) { continue }
-        for e in items(std.path.join(dir, group.name), at.who, mut lost) {
+        for e in items(std.path.join(dir, group.name), like.who, mut lost) {
             if !(e.kind is .Dir) { continue }
             let path = std.path.join(dir, "${group.name}/${e.name}")
-            for h in items(std.path.join(path, "subagents"), at.who, mut lost) { parents.insert(h.name.clone(), e.name.clone()) }
-            let _ = disk.Read.stat(std.path.join(path, "summary.json")) catch { std.sys.IoError { kind, .. } => { lose(mut lost, path, kind, at.who); continue } }
-            add_log(std.path.join(path, "updates.jsonl"), site, at, mut out, mut lost)
+            for h in items(std.path.join(path, "subagents"), like.who, mut lost) { parents.insert(h.name.clone(), e.name.clone()) }
+            let _ = disk.Read.stat(std.path.join(path, "summary.json")) catch { std.sys.IoError { kind, .. } => { lose(mut lost, path, kind, like.who); continue } }
+            add_log(std.path.join(path, "updates.jsonl"), like, mut out, mut lost)
         }
     }
 }
@@ -865,13 +903,13 @@ fn starter(parents: Map<str, str>, session: str) -> str {
 
 /// Every `.jsonl` file under `dir`, however deep, and those Codex compressed. The helper agents of a workflow keep their logs four folders below their session's. A link to
 /// a folder is not followed.
-fn logs_in(dir: str, site: u64, at: Site, under: str, mut out: Vec<Log>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
-    for e in items(dir, at.who, mut lost) {
+fn logs_in(dir: str, like: Log, under: str, mut out: Vec<Log>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    for e in items(dir, like.who, mut lost) {
         let path = std.path.join(dir, e.name)
         if e.kind is .Dir {
-            logs_in(path, site, at, under, mut out, mut lost)
-        } else if e.kind is .File && (e.name.ends_with(".jsonl") || (at.row.id is .Codex && e.name.ends_with(".jsonl.zst"))) && path.contains(under) {
-            add_log(path, site, at, mut out, mut lost)
+            logs_in(path, like, under, mut out, mut lost)
+        } else if e.kind is .File && (e.name.ends_with(".jsonl") || (like.id is .Codex && e.name.ends_with(".jsonl.zst"))) && path.contains(under) {
+            add_log(path, like, mut out, mut lost)
         }
     }
 }
@@ -981,22 +1019,30 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
         for i in 0..old.seen.len() { old.seen[i].modified = 0 }
     }
     let who = scan.here(home)
-    let places = sites(who, home, old)
+    let usual = agents.here(home, Map.new())
+    let rows: Vec<Vec<agents.Agent>> = []
+    for i in 0..who.len() { rows.push(rows_of(i, who, usual, old)) }
+    let roots = rows.map { all => roots_of(all, who, home) }
+    let places = sites(rows, home, old)
     let logs: Vec<Log> = []
     let parents: Map<str, str> = Map.new()
     for j in 0..places.len() {
         let (at, before, known) = (places[j].clone(), logs.len(), lost.len())
-        match at.row.id {
-            .Claude | .Pi => logs_in(at.row.logs, j, at, "", mut logs, mut lost),
-            .Codex => for dir in [at.row.logs.clone(), std.path.join(std.path.parent(at.row.logs) ?? "", "archived_sessions")] { logs_in(dir, j, at, "", mut logs, mut lost) },
-            .Cursor => logs_in(std.path.join(home, ".cursor/projects"), j, at, "/agent-transcripts/", mut logs, mut lost),
-            .Grok => {
-                grok_logs(at.row.logs, j, at, mut logs, mut parents, mut lost)
-                if !items(std.path.join(std.path.parent(at.row.logs) ?? "", "daemon/run"), at.who, mut lost).is_empty() { out.unknown.push(Unknown { agent: at.row.name.clone(), why: "its background service keeps sessions of its own, which are not read yet" }) }
+        let a = who[at.who].clone()
+        let like = Log { site: j, who: at.who, id: a.id, agent: a.name.clone(), path: "", len: 0, modified: 0, roots: roots[at.who].clone(), folder: "" }
+        for dir in at.dirs {
+            match a.id {
+                .Claude | .Pi | .Codex => logs_in(dir, like, "", mut logs, mut lost),
+                .Cursor => logs_in(dir, like, "/agent-transcripts/", mut logs, mut lost),
+                .Grok => if !dir.ends_with("/${SERVICE}") {
+                    grok_logs(dir, like, mut logs, mut parents, mut lost)
+                } else if !items(dir, at.who, mut lost).is_empty() {
+                    out.unknown.push(Unknown { agent: a.name.clone(), why: "its background service keeps sessions of its own, which are not read yet" })
+                }
+                .OpenCode => {}
             }
-            .OpenCode => {}
         }
-        if logs.len() == before && lost.len() > known { out.unknown.push(Unknown { agent: at.row.name.clone(), why: LOST }) }
+        if logs.len() == before && lost.len() > known { out.unknown.push(Unknown { agent: a.name.clone(), why: LOST }) }
     }
     // What is known of each log: by its path, whether it changed, and by its name, wherever it lay, what was saved for it.
     let known: Map<str, u64> = Map.new()
@@ -1033,14 +1079,14 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
         }
     }
     let scanned = std.tasks.par_map(todo) { log =>
-        try { scan(log)? } catch { std.sys.IoError { kind, .. } => Scanned { hits: [], ran: [], undecoded: 0, read: false, kept: .Some(kind) } }
+        try { scan(log)? } catch { std.sys.IoError { kind, path } => Scanned { hits: [], ran: [], undecoded: 0, read: false, kept: .Some((path, kind)) } }
     }
     for i in 0..todo.len() {
         let was = names.lookup_str("${todo[i].agent}\t${log_name(todo[i].agent, todo[i].path)}") ?? saved.len()
         let hits: Vec<Hit> = if was < saved.len() { saved[was].hits.clone() } else { [] }
         // A log that could not be read keeps what was counted in it, and gets no time, so it is read again as soon as it can be. So does one read while a folder of skills was closed.
         if !scanned[i].read { out.unread.push(todo[i].path.clone()) }
-        if scanned[i].kept is .Some(kind) { lose(mut lost, todo[i].path, kind, who.find_index { a => a.id == todo[i].id } ?? 0) }
+        if scanned[i].kept is .Some((path, kind)) { lose(mut lost, path, kind, todo[i].who) }
         let found = scanned[i].hits.clone()
         if todo[i].id is .Grok {
             // What a helper is told comes from the agent that started it, not from the person.
@@ -1055,7 +1101,7 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     for s in saved {
         if !here.contains_str("${s.agent}\t${log_name(s.agent, s.path)}") && !s.hits.is_empty() { out.seen.push(s.clone()) }
     }
-    for at in mut places { if at.row.id is .OpenCode { at.first = opencode(at.row.logs, old, now.ns, at.roots, at.who, mut out, mut lost) } }
+    for at in mut places { if who[at.who].id is .OpenCode { at.first = opencode(at.logs, old, now.ns, roots[at.who], at.who, mut out, mut lost) } }
     // The uses counted in a database that is gone are kept, as for a log.
     for s in old.seen {
         if s.agent == "OpenCode" && !s.hits.is_empty() && !out.seen.any({ x => x.agent == s.agent && x.path == s.path }) { out.seen.push(s.clone()) }
@@ -1072,24 +1118,29 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     places.retain { at => at.first > 0 }
     for at in mut places {
         at.first = std.num.min(at.first, now.ns - KEPT)
-        if !out.places.any({ p => p.agent == at.row.name && p.logs == at.row.logs }) { out.places.push(Place { agent: at.row.name.clone(), logs: at.row.logs.clone() }) }
+        if !out.places.any({ p => p.agent == who[at.who].name && p.logs == at.logs }) { out.places.push(Place { agent: who[at.who].name.clone(), logs: at.logs.clone() }) }
     }
     for i in 0..who.len() {
         let mine = places.filter { at => at.who == i }
         // While some of its history is closed, a use may be missed, so this count covers nothing.
-        let closed = out.unknown.any({ u => u.agent == who[i].name }) || mine.any({ at => !at.roots.whole }) || lost.any { u => u.agents.contains(i) }
-        // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now.
-        let from: i64 = 0
-        for at in mine { from = std.num.max(from, at.first) }
+        let closed = out.unknown.any({ u => u.agent == who[i].name }) || (!mine.is_empty() && !roots[i].whole) || lost.any { u => u.agents.contains(i) }
+        // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now. It says nothing of a place it did not read: that one is
+        // known only by its own logs, and so are the agent's days before them.
+        let (from, unread): (i64, i64) = (0, 0)
+        for at in mine {
+            from = std.num.max(from, at.first)
+            if !at.before { unread = std.num.max(unread, at.first) }
+        }
         if from == 0 { from = now.ns - KEPT }
         let earlier: i64 = 0
         for k in old.known {
-            if k.agent != who[i].name { continue }
-            if closed || k.until < from { out.known.push(k.clone()) } else { earlier = if earlier == 0 { k.since } else { std.num.min(earlier, k.since) } }
+            let since = std.num.max(k.since, unread)
+            if k.agent != who[i].name || since > k.until { continue }
+            if closed || k.until < from { out.known.push(Known { since, ..k.clone() }) } else { earlier = if earlier == 0 { since } else { std.num.min(earlier, since) } }
         }
-        // With several places, all of them have to be known. What an earlier count did not read is known only by its own logs.
-        let since: i64 = if mine.is_empty() { earlier } else { 0 }
-        for at in mine { since = std.num.max(since, if at.before && earlier > 0 { std.num.min(at.first, earlier) } else { at.first }) }
+        // With several places, all of them have to be known.
+        let since: i64 = if mine.is_empty() { earlier } else { unread }
+        for at in mine { if at.before { since = std.num.max(since, if earlier > 0 { std.num.min(at.first, earlier) } else { at.first }) } }
         if since > 0 && !closed { out.known.push(Known { agent: who[i].name.clone(), since, until: now.ns }) }
     }
     out
