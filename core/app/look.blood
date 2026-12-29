@@ -78,6 +78,7 @@ fn differences(a: Look, agent: u64) -> str {
 
 /// The uses the last run of `uses` counted, in one line, without reading any log.
 fn uses_line(a: Look) -> str {
+    if a.counted.is_empty() && a.facts.unread.any({ u => u.of is .History && u.agents.is_empty() }) { return "How often skills were used is not known: what was counted cannot be read.\n" }
     if a.counted.is_empty() { return "Uses are not counted yet. Run: skill-studio uses\n" }
     let ran = ""
     let since: i64 = 0
@@ -125,9 +126,10 @@ fn disagree(a: Look, wishes: Vec<plan.Wish>) -> str {
 fn summary(a: Look, home: str) -> str needs { disk.Read } {
     let local = a.facts.folder != home
     let out = if local { "What each agent sees from ${answer.short(home, a.facts.folder)}\n" } else { "What each agent sees from your home folder (global skills only)\n" }
-    let unknown: Vec<str> = []
+    let (unknown, kept): (Vec<str>, Vec<str>) = ([], [])
+    let lost = hiding(a.facts.unread)
     for agent in 0..a.agents.len() {
-        let n: Vec<u64> = [0, 0, 0, 0, 0, 0]
+        let n: Vec<u64> = [0, 0, 0, 0, 0, 0, 0]
         for r in a.view.rows {
             if r.agent != agent { continue }
             if r.from is .Project { n[5] += 1 }
@@ -137,18 +139,21 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
                 .Some(.Off { .. }) => n[2] += 1,
                 .Some(.Hidden { .. }) => n[3] += 1,
                 .Some(.Broken { .. }) => n[4] += 1,
+                .Some(.Unknown { .. }) => n[6] += 1,
                 .None => {},
             }
         }
         let here = if local { " ${n[5]} of them from this folder." } else { "" }
-        out.push("  ${a.agents[agent].name}: ${n[0]} on their own, ${n[1]} only when asked, ${n[2]} off, ${n[3]} hidden, ${n[4]} broken.${here}\n")
+        out.push("  ${a.agents[agent].name}: ${n[0]} on their own, ${n[1]} only when asked, ${n[2]} off, ${n[3]} hidden, ${n[4]} broken${if n[6] == 0 { "" } else { ", ${n[6]} not known" }}.${here}\n")
         out.push(list_line(a, agent))
         let told = a.facts.told.any { t => t.agent == agent }
-        if !told { unknown.push(a.agents[agent].name.clone()) }
+        if !told { if a.facts.unread.any({ u => u.of is .History && u.agents.contains(agent) }) { kept.push(a.agents[agent].name.clone()) } else { unknown.push(a.agents[agent].name.clone()) } }
     }
     if !unknown.is_empty() { out.push("  Not known what ${std.text.join(unknown, ", ")} gave the model: no list written down for this folder.\n") }
+    if !kept.is_empty() { out.push("  Not known what ${std.text.join(kept, ", ")} gave the model: its history cannot be read.\n") }
     out.push("Needs you\n")
-    let needs = ""
+    let needs = if lost.is_empty() { "" } else { "  This is not the whole answer. ${lost.len()} ${if lost.len() == 1 { "thing" } else { "things" }} could not be read, so a skill may be missing or a state not known:\n" }
+    for u in lost { needs.push("  ${closed(u, home)}\n") }
     let broken: u64 = 0
     for r in a.view.rows {
         if r.rule is .Some(.Broken { why }) {
@@ -160,16 +165,17 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
     let none: Vec<plan.Wish> = []
     let w = try { load_wishes(home)? } catch {
         e => {
-            needs.push("  Could not read ~/${WANTS}: ${e.kind}\n")
+            needs.push("  Could not read ~/${WANTS}, so what you chose is not compared: ${e.kind}\n")
             none
         }
     }
     needs.push(unmet_line(a, w))
     needs.push(disagree(a, w))
     for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
-    for u in a.facts.unread { needs.push("  Could not read ${answer.short(home, u.path)}: ${u.why}\n") }
+    for u in a.facts.unread { if !u.hides() { needs.push("  ${closed(u, home)}\n") } }
+    for s in a.facts.skills { if s.cut { needs.push("  ${long(s, home)}\n") } }
     for c in a.view.duplicated {
-        needs.push("  Doubled: ${c.name}, ${if c.same { "same content" } else { "different content" }}:")
+        needs.push("  Doubled: ${c.name}, ${if c.same is .Some(same) { if same { "same content" } else { "different content" } } else { "not known whether they are the same" }}:")
         for folder in c.folders { needs.push(" ${answer.short(home, folder)}") }
         needs.push("\n")
     }
@@ -194,7 +200,7 @@ fn unmet_line(a: Look, wishes: Vec<plan.Wish>) -> str needs { disk.Read } {
     let out = ""
     if !wants_line(unmet).is_empty() { out.push("  ${wants_line(unmet)}\n") }
     if !unmet.names.is_empty() { out.push("  Not what you wanted: ${some(unmet.names)}. ~/${WANTS} asks for more than the disk has. Run: skill-studio apply\n") }
-    if !unmet.missing.is_empty() { out.push("  Wanted in ~/${WANTS} but not ${if a.facts.unread.is_empty() { "on this Mac" } else { "among the skills that could be read" }}: ${some(unmet.missing)}\n") }
+    if !unmet.missing.is_empty() { out.push("  Wanted in ~/${WANTS} but not ${if hiding(a.facts.unread).is_empty() { "on this Mac" } else { "among the skills that could be read" }}: ${some(unmet.missing)}\n") }
     if !unmet.idle.is_empty() { out.push("  In ~/${WANTS} for an agent that does not load it: ${some(unmet.idle.map { u => u.what.clone() })}\n") }
     for u in unmet.never { out.push("  ~/${WANTS} asks what cannot be. ${u.what}\n") }
     out

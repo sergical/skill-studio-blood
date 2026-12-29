@@ -62,7 +62,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
     "all": { "state": null, "why": "The agents differ.", "can": ["auto", "ask", "off"] },
     "each": [{ "agent": "codex", "loads": true, "state": "ask", "why": null, "can": ["auto", "ask", "off"] }]
   }],
-  "unread": [{ "path": "/Users/me/.agents/skills/old", "why": "macOS does not let me read this folder." }]
+  "unread": [{ "path": "/Users/me/Documents/team", "why": "~/.agents/skills/team leads there. macOS does not let this program read it.", "agents": ["codex", "pi"], "privacy": true }]
 }
 ```
 
@@ -73,11 +73,17 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   is only linked to from the home folder is global.
 - **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
-  when it does not load it or, under `all`, when the agents differ.
+  when it does not load it or, under `all`, when the agents differ. With `loads` true it is null when it is not known, because the agent's
+  settings cannot be read: a reader then shows `why`, and no state.
 - **`can`** is exactly what `set` accepts for that row. A button, a menu and a shortcut use it alike.
 - **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
-- **`unread`** holds what could not be read. Its skills are not dropped in silence, and a reader does not count them as gone.
+- **`unread`** holds what could not be read and may hide a skill or a state. **The answer is complete exactly when it is empty.** A reader does not
+  count a skill that lies there as gone. `path` is the real place: a folder that holds skills, a skill's folder, or a file in one such as its SKILL.md. So an entry is about a
+  skill when one of the two paths is the other or lies below it. `agents` are those that may see
+  more, or stand otherwise, than the answer says: for any other agent it is complete. `privacy` is true when macOS keeps the program out: only that can be allowed in System Settings >
+  Privacy & Security, and `next` says so. File permissions never are.
+- **A dead link**, whose target is gone, is no skill and not in `unread`. A link whose target cannot be read is in `unread`, and never called dead.
 
 What each command adds:
 
@@ -89,4 +95,5 @@ What each command adds:
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
 | `away`, `redo` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
+| `uses` | As below. Its `unread` has the same shape and holds the history that could not be read, so a count may be too low |
 | `uses`, `history`, `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |

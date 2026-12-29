@@ -4,7 +4,7 @@ namespace app
 /// Where this program keeps its changes and its record of uses, relative to the home folder.
 const CHANGES: str = ".agents/skill-studio-blood/changes"
 const USES: str = ".agents/skill-studio-blood/uses"
-const WANTS: str = ".agents/wants.toml"
+const WANTS: str = agents.WANTS
 
 /// What one look at the disk found from one folder, and what was worked out from it.
 @derive(std.Json)
@@ -21,7 +21,7 @@ fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } {
     let who = agents.all()
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
-    let counted = uses.load(std.path.join(home, USES))
+    let counted = uses.load(std.path.join(home, USES), mut found.unread)
     let known = worked.rows.map { r => r.name.clone() }
     // Every name an agent uses for a skill leads to the name in its header. Two agents may use one name
     // for different skills, so a name counts for the agent that uses it.
@@ -52,6 +52,7 @@ fn say(rule: view.Rule, home: str) -> str {
         .Off { by } => "off (${by})",
         .Hidden { by } => "hidden by ${answer.short(home, by)}",
         .Broken { why } => "broken: ${why}",
+        .Unknown { why } => "not known: ${why}",
     }
 }
 
@@ -95,8 +96,33 @@ fn names_of(a: Look, row: view.Row) -> Vec<str> {
     out
 }
 
-/// What to say when no skill is called `name`: a file that could not be read may be the one, so each is named.
-fn missing(a: Look, home: str, name: str) -> str { "There is no skill called ${name}${if a.facts.unread.is_empty() { "" } else { " among those that could be read" }}.\n${std.text.join(a.facts.unread.map { u => "Could not read ${answer.short(home, u.path)}: ${u.why}\n" }, "")}" }
+/// What of `all` may hide a skill or a state: with any of it, an answer about skills is not the whole one.
+fn hiding(all: Vec<facts.Unread>) -> Vec<facts.Unread> { all.filter { u => u.hides() } }
+
+/// One thing that could not be read: its real place, how it was reached, why, and which agents would have been told something by it.
+fn closed(u: facts.Unread, home: str) -> str {
+    let whom = agents.all()
+    "Could not read ${answer.short(home, u.path)}${if u.by.is_empty() { "" } else { ", where ${answer.short(home, u.by)} leads" }}: ${u.why}${if u.agents.is_empty() { "" } else { " (for ${std.text.join(u.agents.map { i => whom[i].name.clone() }, ", ")})" }}"
+}
+
+/// The answer when no skill that could be read is called `name`. While something is closed it may be that one, so each such thing is named, and nothing says that there is no such skill.
+fn missing<T>(a: Look, home: str, name: str) -> answer.Answer<T> {
+    let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings }
+    if lost.is_empty() { return answer.refused(.Failed, "There is no skill called ${name}.") }
+    let there = a.facts.entries.any { e => e.kind is .Blocked && e.name == name }
+    let out: answer.Answer<T> = answer.refused(.Failed, "${if there { "${name} is there, but it cannot be read" } else { "No skill called ${name} is among those that could be read. It may be in what could not be read" }}.\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}")
+    out.next = answer.allow(lost)
+    out
+}
+
+/// The refusal of a write because of `lost`, what could not be read and may decide what comes of it, or `None` when there is no such thing.
+fn barred(lost: Vec<facts.Unread>, home: str) -> Option<answer.Answer<answer.Changed>> {
+    if lost.is_empty() { return .None }
+    let lines = lost.map { u => "  ${answer.short(home, u.path)} cannot be read${if u.by.is_empty() { "" } else { ", and ${answer.short(home, u.by)} leads there" }}: ${u.why}" }
+    let out: answer.Answer<answer.Changed> = answer.refused(.Failed, "Nothing was changed, because what this would do depends on something that could not be read:\n${std.text.join(lines, "\n")}")
+    out.next = answer.allow(lost)
+    .Some(out)
+}
 
 fn listed(paths: Vec<str>) -> str { "  ${std.text.join(paths, "\n  ")}\n" }
 
@@ -137,7 +163,7 @@ struct File { asked: str, live: str, old: Option<str>, wanted: Vec<(keys.Place, 
 /// Where `path` is in `files`. The first time, the file behind any link is read from the disk. Two paths
 /// that lead to one file stay two: what is asked of one is not asked of the other.
 fn current(mut files: Vec<File>, path: str) -> u64 needs { disk.Read } fails { std.sys.IoError } {
-    let live = disk.Read.resolve(path) ?? change.firm(path)
+    let live = disk.Read.resolve(path) ?? disk.firm(path)
     for i in 0..files.len() { if files[i].asked == path { return i } }
     files.push(File { asked: path.clone(), old: change.text_at(live)?, live, wanted: [], open: 0 })
     files.len() - 1
@@ -276,7 +302,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
             }
             let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])
             if goal.switches && !(t is .Off) {
-                for w in a.facts.switches { if w.agent == i && w.value == "off" && w.means is .Path { real, spelled: named } && real == folder { spelled.push(facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone())) } }
+                for w in a.facts.switches { if w.agent == i && w.value == "off" && w.means is .Path { real: .Some(real), spelled: named } && real == folder { spelled.push(facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone())) } }
             }
             for e in a.facts.entries {
                 if !(e.skill is .Some(s) && a.facts.skills[s].folder == folder) { continue }
@@ -439,6 +465,10 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
         for (at, text) in texts { if at == path { into.push_bytes(text); return } }
         disk.Read.read_into(path, mut into)?
     }
+    fn read_start(path: str, most: u64, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
+        for (at, text) in texts { if at == path { into.push_bytes(std.bytes.of_str(text)[0..std.num.min(text.len(), most)]); return } }
+        disk.Read.read_start(path, most, mut into)?
+    }
     fn read_link(path: str) -> str fails { std.sys.IoError } { disk.Read.read_link(path)? }
     fn resolve(path: str) -> str fails { std.sys.IoError } { disk.Read.resolve(path)? }
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(path)? }
@@ -451,7 +481,6 @@ fn commit(r: Run, id: str, a: Look, asked: str, files: Vec<File>, hopes: Vec<cha
     let edits: Vec<change.Edit> = []
     let texts: Vec<(str, str)> = []
     let shown = ""
-    if !a.facts.unread.is_empty() { return .Refused { why: "Nothing was changed, because ${answer.short(r.home, a.facts.unread[0].path)} cannot be read: ${a.facts.unread[0].why}." } }
     for f in files {
         let fixed = folders_of(hopes).any { dir => f.asked == std.path.join(dir, "SKILL.md") || f.asked == std.path.join(dir, "agents/openai.yaml") }
         match change.plan(change.Spot { asked: f.asked.clone(), real: if fixed { f.asked.clone() } else { f.live.clone() } }, f.old, f.wanted) {
@@ -483,8 +512,8 @@ fn commit(r: Run, id: str, a: Look, asked: str, files: Vec<File>, hopes: Vec<cha
     if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }
 
-fn names_in(root: str) -> Vec<str> needs { disk.Read } {
-    let names = (disk.Read.list(root) ?? []).map { e => e.name.clone() }
+fn names_in(root: str) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
+    let names = (disk.items(root)?).map { e => e.name.clone() }
     names.sort()
     names
 }

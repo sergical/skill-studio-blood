@@ -96,6 +96,8 @@ pub struct Roots {
     plugins: str
     /// Cursor writes no folder for a session. Its log lies in a folder named after it: `Users-me-src-app`.
     code: str
+    /// Every one of those folders and links could be read. Without that a skill read as a file may not be known as one.
+    whole: bool = true
 }
 
 pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
@@ -108,9 +110,10 @@ pub fn roots_of(a: agents.Agent, home: str) -> Roots needs { disk.Read } {
         out.global.push(path.clone())
         let place = disk.Read.resolve(path) ?? path.clone()
         // A skill it reaches through a link can also be read where the link leads.
-        for e in disk.Read.list(path) ?? [] {
+        let inside: Vec<std.sys.DirEntry> = disk.items(path) catch { std.sys.IoError { .. } => { out.whole = false; [] } }
+        for e in inside {
             if facts.skipped(e.name) { continue }
-            let to = disk.Read.resolve(std.path.join(path, e.name)) ?? ""
+            let to = disk.Read.resolve(std.path.join(path, e.name)) catch { std.sys.IoError { kind, .. } => { out.whole = out.whole && disk.gone(kind); "" } }
             if to.is_empty() || to == std.path.join(place, e.name) { continue }
             let skill = try { let _ = disk.Read.stat("${to}/SKILL.md")?; true } catch { std.sys.IoError { .. } => false }
             if a.nested is .Everywhere || (a.nested is .Grouped && !skill) { out.groups.push(to.clone()) }
@@ -427,8 +430,8 @@ fn cursor_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) ->
 /// A log to read: which agent wrote it, its size and its time, and for Cursor the folder of its project.
 struct Log { id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots, folder: str }
 
-/// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, and whether it could be read.
-struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool }
+/// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and what kept it from being read when that was the disk.
+struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, kept: Option<std.sys.IoKind> = .None }
 
 /// The bytes that can mean a use in an agent's log, and the bytes a line must also hold to be worth decoding.
 fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
@@ -522,13 +525,13 @@ fn cursor_folder(home: str, name: str, opened: Vec<str>) -> str needs { disk.Rea
 }
 
 /// The folders Cursor's app opened, from the record it keeps of each.
-fn cursor_opened(home: str) -> Vec<str> needs { disk.Read } {
+fn cursor_opened(home: str, agent: u64, mut lost: Vec<facts.Unread>) -> Vec<str> needs { disk.Read } {
     let out: Vec<str> = []
     for app in ["Library/Application Support/Cursor", ".config/Cursor"] {
         let dir = std.path.join(home, "${app}/User/workspaceStorage")
-        for e in disk.Read.list(dir) ?? [] {
-            let data = std.bytes.Bytes.new()
-            disk.Read.read_into(std.path.join(dir, "${e.name}/workspace.json"), mut data) catch { std.sys.IoError { .. } => continue }
+        for e in items(dir, agent, mut lost) {
+            let (data, file) = (std.bytes.Bytes.new(), std.path.join(dir, "${e.name}/workspace.json"))
+            disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => { lose(mut lost, file, kind, agent); continue } }
             let folder = from_url(text(std.json.decode_value_bytes(data, 16) ?? std.json.Value.Null, "folder"))
             if folder.starts_with("/") && !out.contains(folder) { out.push(folder) }
         }
@@ -663,15 +666,23 @@ fn log_name(path: str) -> str {
     std.text.strip_suffix(text, ".jsonl") ?? text.clone()
 }
 
+/// Notes history of agent `agent` that could not be read. What is not there is no such history.
+fn lose(mut lost: Vec<facts.Unread>, path: str, kind: std.sys.IoKind, agent: u64) needs { disk.Read } { if scan.unread(path, kind, .History, [agent]) is .Some(u) { lost.push(u) } }
+
+/// The items in `dir`, where agent `agent` keeps history, and nothing when it is not there or cannot be read, which is noted.
+fn items(dir: str, agent: u64, mut lost: Vec<facts.Unread>) -> Vec<std.sys.DirEntry> needs { disk.Read } {
+    disk.items(dir) catch { std.sys.IoError { kind, .. } => { lose(mut lost, dir, kind, agent); [] } }
+}
+
 /// Every `.jsonl` file under `dir`, however deep, and those Codex compressed. The helper agents of a workflow keep their logs four folders below their session's. A link to
 /// a folder is not followed.
-fn logs_in(dir: str, a: agents.Agent, under: str, roots: Roots, mut out: Vec<Log>) needs { disk.Read } {
-    for e in disk.Read.list(dir) ?? [] {
+fn logs_in(dir: str, i: u64, a: agents.Agent, under: str, roots: Roots, mut out: Vec<Log>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    for e in items(dir, i, mut lost) {
         let path = std.path.join(dir, e.name)
         if e.kind is .Dir {
-            logs_in(path, a, under, roots, mut out)
+            logs_in(path, i, a, under, roots, mut out, mut lost)
         } else if e.kind is .File && (e.name.ends_with(".jsonl") || (a.id is .Codex && e.name.ends_with(".jsonl.zst"))) && path.contains(under) {
-            let st = disk.Read.stat(path) catch { std.sys.IoError { .. } => continue }
+            let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => { lose(mut lost, path, kind, i); continue } }
             out.push(Log { id: a.id, agent: a.name.clone(), path, len: st.len, modified: st.modified.ns, roots: roots.clone(), folder: "" })
         }
     }
@@ -715,7 +726,7 @@ fn asked(db: str, since: i64) -> Asked needs { disk.Database } fails { std.sys.I
 
 /// OpenCode keeps its history in SQLite. The system's `sqlite3` reads the rows written since the last run:
 /// the model calling its `skill` tool, opening a file with `read`, or running a shell command.
-fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { disk.Read, disk.Database } {
+fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Index, mut lost: Vec<facts.Unread>) needs { disk.Read, disk.Database } {
     let db = std.path.join(home, ".local/share/opencode/opencode.db")
     let st = disk.Read.stat(db) catch {
         std.sys.IoError { kind, .. } => {
@@ -724,14 +735,17 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
             for s in old.seen {
                 if s.agent == "OpenCode" && !s.hits.is_empty() { out.seen.push(s.clone()) }
             }
-            if !(kind is .NotFound) {
-                out.unknown.push(Unknown { agent: "OpenCode", why: "its database cannot be reached (${kind})" })
+            if !disk.gone(kind) {
+                lose(mut lost, db, kind, agent)
+                out.unknown.push(Unknown { agent: "OpenCode", why: LOST })
             } else if out.seen.len() == before { out.unknown.push(Unknown { agent: "OpenCode", why: "it left no history on this Mac" }) }
             return
         }
     }
     let at = old.seen.find_index { s => s.agent == "OpenCode" && s.path == db } ?? old.seen.len()
     let row = if at < old.seen.len() { old.seen[at].clone() } else { Seen { agent: "OpenCode", path: db.clone(), len: 0, modified: 0, hits: [], undecoded: 0 } }
+    let first = std.bytes.Bytes.new()
+    disk.Read.read_start(db, 1, mut first) catch { std.sys.IoError { kind, .. } => lose(mut lost, db, kind, agent) }
     // A message and a part of one grow after they were made, so they are asked for by when they last changed, with a minute to spare.
     let got = asked(db, row.modified / 1000000 - 60000) catch {
         std.sys.IoError { .. } => {
@@ -763,11 +777,15 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, mut out: Index) needs { d
             if tool == "bash" || tool == "shell" { add_printed_by(mut found, arg, s, text(items[i], "place"), when, r) }
         }
     }
-    out.seen.push(Seen { len: st.len, modified: now, hits: joined(row.hits, found, []), ..row })
+    out.seen.push(Seen { len: st.len, modified: if r.whole { now } else { row.modified }, hits: joined(row.hits, found, []), ..row })
 }
 
-/// Brings `index` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone.
-pub fn refresh(home: str, index: Index, now: std.time.Timestamp) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
+/// Why the uses of an agent are not known when its history is there and closed.
+const LOST: str = "its history cannot be read"
+
+/// Brings `index` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
+/// could not be read.
+pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
     let out = Index {
         reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [],
@@ -791,14 +809,15 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp) -> Index needs 
             .Grok => [],
         }
         for f in folders {
-            let before = logs.len()
-            logs_in(std.path.join(home, f.0), who[i], f.1, roots[i], mut logs)
+            let (before, known) = (logs.len(), lost.len())
+            logs_in(std.path.join(home, f.0), i, who[i], f.1, roots[i], mut logs, mut lost)
             let missing = logs.len() == before && f.0 != ".codex/archived_sessions"
-            if missing { out.unknown.push(Unknown { agent: who[i].name.clone(), why: "it left no history on this Mac" }) }
+            if missing { out.unknown.push(Unknown { agent: who[i].name.clone(), why: if lost.len() > known { LOST } else { "it left no history on this Mac" } }) }
         }
     }
-    let sessions = disk.Read.list(std.path.join(home, ".grok/sessions")) ?? []
-    let grok = if sessions.is_empty() { "it left no history on this Mac" } else { "its history is not read yet" }
+    let known_lost = lost.len()
+    let sessions = items(std.path.join(home, ".grok/sessions"), who.find_index { a => a.id is .Grok } ?? 0, mut lost)
+    let grok = if lost.len() > known_lost { LOST } else if sessions.is_empty() { "it left no history on this Mac" } else { "its history is not read yet" }
     out.unknown.push(Unknown { agent: "Grok Build", why: grok })
     // What is known of each log: by its path, whether it changed, and by its name, wherever it lay, what was saved for it.
     let known: Map<str, u64> = Map.new()
@@ -819,7 +838,7 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp) -> Index needs 
     }
     let here: Map<str, u64> = Map.new()
     let todo: Vec<Log> = []
-    let opened = cursor_opened(home)
+    let opened = cursor_opened(home, who.find_index { a => a.id is .Cursor } ?? 0, mut lost)
     let folders: Map<str, str> = Map.new()
     for log in logs {
         let name = "${log.agent}\t${log_name(log.path)}"
@@ -835,22 +854,24 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp) -> Index needs 
         }
     }
     let scanned = std.tasks.par_map(todo) { log =>
-        try { scan(log)? } catch { std.sys.IoError { .. } => Scanned { hits: [], ran: [], undecoded: 0, read: false } }
+        try { scan(log)? } catch { std.sys.IoError { kind, .. } => Scanned { hits: [], ran: [], undecoded: 0, read: false, kept: .Some(kind) } }
     }
     for i in 0..todo.len() {
         let was = names.lookup_str("${todo[i].agent}\t${log_name(todo[i].path)}") ?? saved.len()
         let hits: Vec<Hit> = if was < saved.len() { saved[was].hits.clone() } else { [] }
-        // A log that could not be read keeps what was counted in it, and gets no time, so it is read again as soon as it can be.
+        // A log that could not be read keeps what was counted in it, and gets no time, so it is read again as soon as it can be. So does one read while a folder of skills was closed.
         if !scanned[i].read { out.unread.push(todo[i].path.clone()) }
+        if scanned[i].kept is .Some(kind) { lose(mut lost, todo[i].path, kind, who.find_index { a => a.id == todo[i].id } ?? 0) }
         out.seen.push(Seen {
-            agent: todo[i].agent.clone(), path: todo[i].path.clone(), len: todo[i].len, modified: if scanned[i].read { todo[i].modified } else { 0 },
+            agent: todo[i].agent.clone(), path: todo[i].path.clone(), len: todo[i].len, modified: if scanned[i].read && todo[i].roots.whole { todo[i].modified } else { 0 },
             hits: joined(hits, scanned[i].hits, scanned[i].ran), undecoded: scanned[i].undecoded,
         })
     }
     for s in saved {
         if !here.contains_str("${s.agent}\t${log_name(s.path)}") && !s.hits.is_empty() { out.seen.push(s.clone()) }
     }
-    opencode(home, old, now.ns, roots[who.find_index { a => a.id is .OpenCode } ?? 0], mut out)
+    let open = who.find_index { a => a.id is .OpenCode } ?? 0
+    opencode(home, old, now.ns, roots[open], open, mut out, mut lost)
     // The first use found. A log's own time is when it last changed, which says nothing about when it began.
     for s in out.seen {
         for h in s.hits {
@@ -860,15 +881,17 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp) -> Index needs 
     out
 }
 
-/// Every machine's index in `dir`.
-pub fn load(dir: str) -> Vec<Index> needs { disk.Read } {
+/// Every machine's index in `dir`. `lost` gets those that could not be read.
+pub fn load(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Index> needs { disk.Read } {
     let out: Vec<Index> = []
     let data = std.bytes.Bytes.new()
-    for e in disk.Read.list(dir) ?? [] {
+    let all = disk.items(dir) catch { std.sys.IoError { kind, .. } => { if scan.unread(dir, kind, .History, []) is .Some(u) { lost.push(u) }; [] } }
+    for e in all {
         if !e.name.ends_with(".json") { continue }
         data.clear()
-        disk.Read.read_into(std.path.join(dir, e.name), mut data) catch { std.sys.IoError { .. } => continue }
-        if (index_in(data) catch { std.json.Bad { .. } => continue }) is .Some(index) { out.push(index) }
+        let file = std.path.join(dir, e.name)
+        disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => { if scan.unread(file, kind, .History, []) is .Some(u) { lost.push(u) }; continue } }
+        if (index_in(data) catch { std.json.Bad { .. } => { lost.push(facts.Unread { path: file, by: "", why: "It is not a record of uses this program can read", privacy: false, of: .History, agents: [] }); continue } }) is .Some(index) { out.push(index) }
     }
     out
 }

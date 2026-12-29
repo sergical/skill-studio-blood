@@ -1,12 +1,17 @@
 /// The newest skill list each agent wrote down for a folder, found in its logs.
 namespace scan
 
+/// The items in `dir`, where agent `agent` keeps logs. One that may not be read is history that is not known, not a folder without logs.
+fn logs_in(dir: str, agent: u64, mut out: facts.Facts) -> Vec<std.sys.DirEntry> needs { disk.Read } {
+    disk.items(dir) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(dir, kind, .History, [agent])); [] } }
+}
+
 /// Claude Code writes a `skill_listing` record at the start of a session, and a shorter one when skills are added later. The newest log of this folder gives the list.
 fn read_claude_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read } {
     let dir = std.path.join(home, ".claude/projects/${facts.claude_slug(folder)}")
     let logs: Vec<str> = []
     let times: Vec<i64> = []
-    for e in disk.Read.list(dir) ?? [] {
+    for e in logs_in(dir, agent, mut out) {
         if !e.name.ends_with(".jsonl") { continue }
         logs.push(std.path.join(dir, e.name))
         times.push(changed(std.path.join(dir, e.name)))
@@ -24,7 +29,7 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: facts.Facts) ne
         }
         if pick == logs.len() || (told is .Some(_) && times[pick] < best) { break }
         times[pick] = -1
-        let map = disk.Read.map(logs[pick]) catch { std.sys.IoError { .. } => continue }
+        let map = disk.Read.map(logs[pick]) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(logs[pick], kind, .History, [agent])); continue } }
         let recs = facts.records(map.view_of(), "\"type\":\"skill_listing\"", std.u64.MAX)
         std.ReadMap.close(move map) ?? {}
         let mine: Vec<facts.Listed> = []
@@ -55,10 +60,10 @@ fn read_claude_list(agent: u64, home: str, folder: str, mut out: facts.Facts) ne
     out.listed.append_move(found)
 }
 
-fn logs_under(dir: str, mut out: Vec<str>) needs { disk.Read } {
-    for e in disk.Read.list(dir) ?? [] {
+fn logs_under(dir: str, agent: u64, mut logs: Vec<str>, mut out: facts.Facts) needs { disk.Read } {
+    for e in logs_in(dir, agent, mut out) {
         let path = std.path.join(dir, e.name)
-        if e.kind is .Dir { logs_under(path, mut out) } else if e.name.ends_with(".jsonl") { out.push(path) }
+        if e.kind is .Dir { logs_under(path, agent, mut logs, mut out) } else if e.name.ends_with(".jsonl") { logs.push(path) }
     }
 }
 
@@ -66,11 +71,11 @@ fn logs_under(dir: str, mut out: Vec<str>) needs { disk.Read } {
 /// are tried newest first, and only the newest 400, so a folder Codex never ran in costs little.
 fn read_codex_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read } {
     let logs: Vec<str> = []
-    logs_under(std.path.join(home, ".codex/sessions"), mut logs)
+    logs_under(std.path.join(home, ".codex/sessions"), agent, mut logs, mut out)
     logs.sort_by { a, b => std.text.cmp(std.path.file_name(b) ?? "", std.path.file_name(a) ?? "") }
     let here = "\"cwd\":\"${folder}\""
     for i in 0..std.num.min(logs.len(), 400) {
-        let map = disk.Read.map(logs[i]) catch { std.sys.IoError { .. } => continue }
+        let map = disk.Read.map(logs[i]) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(logs[i], kind, .History, [agent])); continue } }
         let found = facts.codex_list_in(agent, map.view_of(), here, logs[i], mut out)
         std.ReadMap.close(move map) ?? {}
         if found { return }
@@ -83,12 +88,12 @@ fn read_pi_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs 
     let name = std.text.replace(folder[1..folder.len()].clone(), "/", "-")
     let dir = std.path.join(home, ".pi/agent/sessions/--${name}--")
     let newest = ""
-    for e in disk.Read.list(dir) ?? [] {
+    for e in logs_in(dir, agent, mut out) {
         if e.name.ends_with(".jsonl") && std.text.cmp(e.name, newest) is .Greater { newest = e.name.clone() }
     }
     if newest.is_empty() { return }
     let log = std.path.join(dir, newest)
-    let map = disk.Read.map(log) catch { std.sys.IoError { .. } => return }
+    let map = disk.Read.map(log) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(log, kind, .History, [agent])); return } }
     let recs = facts.records(map.view_of(), "<available_skills>", 1)
     std.ReadMap.close(move map) ?? {}
     for rec in recs {
@@ -102,10 +107,17 @@ fn read_pi_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs 
 /// OpenCode 2 keeps the list it gave each session in its database. The system's `sqlite3` reads it.
 fn read_opencode_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read, disk.Database } {
     let db = std.path.join(home, ".local/share/opencode/opencode.db")
-    if changed(db) == 0 { return }
+    let _ = disk.Read.stat(db) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(db, kind, .History, [agent])); return } }
     let key = r#"'$."core/skill-guidance"'"#
     let sql = "select s.time_created as at, s.version as version, b.value as list from session_v2 s join instruction_state i on i.session_id = s.id join instruction_blob b on b.hash = json_extract(i.current_values, ${key}) where s.directory = '${std.text.replace(folder, "'", "''")}' order by s.time_created desc limit 1"
-    let answer = disk.Database.query(db, sql) catch { std.sys.IoError { .. } => return }
+    let answer = disk.Database.query(db, sql) catch {
+        std.sys.IoError { .. } => {
+            // sqlite3 does not say why. A database that can be read has no list this program knows.
+            let first = std.bytes.Bytes.new()
+            disk.Read.read_start(db, 1, mut first) catch { std.sys.IoError { kind, .. } => add(mut out.unread, unread(db, kind, .History, [agent])) }
+            return
+        }
+    }
     let rows = std.json.decode_value_bytes(answer, 8) catch { std.json.Bad { .. } => return }
     let row = rows.at(0) catch { std.NotFound {} => return }
     let list = std.json.decode_value_bytes(facts.text(row, "list"), 8) catch { std.json.Bad { .. } => return }

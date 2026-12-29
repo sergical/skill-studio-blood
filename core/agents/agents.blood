@@ -57,6 +57,9 @@ pub struct Agent {
 
 fn checked(version: str, how: str) -> Checked { Checked { version: version.clone(), date: "2026-12-25", how: how.clone() } }
 
+/// The file with a person's choices, relative to the home folder. No agent reads it.
+pub const WANTS: str = ".agents/wants.toml"
+
 pub fn all() -> Vec<Agent> {
     [
         Agent {

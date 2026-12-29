@@ -99,12 +99,8 @@ fn holds(text: str, sets: Vec<Set>, side: Side) -> bool {
     sets.all { s => keys.meets(s.place, keys.get(text, s.place), if side is .After { s.now.clone() } else { s.was.clone() }) }
 }
 
-/// `path` with every link in the folders above it followed. A folder that is not there has none.
-pub fn firm(path: str) -> str needs { disk.Read } {
-    let above = std.path.parent(path) catch { std.NotFound {} => return path.clone() }
-    std.path.join(disk.Read.resolve(above) ?? firm(above), std.path.file_name(path) ?? "")
-}
-
+/// Which file or folder is at `path`, or `None` when nothing is there or it cannot be looked at. What a turn goes by is `mark`, which keeps those two apart, and each turn is
+/// refused before by what the look could not read.
 fn id_of(path: str) -> Option<std.sys.FileId> needs { disk.Read } { try { disk.Read.stat(path)?.file_id() } catch { std.sys.IoError { .. } => .None } }
 fn which(path: str) -> str needs { disk.Read } { if id_of(path) is .Some(id) { "${id.dev}.${id.low}" } else { "" } }
 
@@ -132,7 +128,7 @@ pub fn under(path: str, root: str, follow: bool) -> bool needs { disk.Read } {
 
 /// Whether one of two paths is the other or lies below it, by their real places or by what they are on the disk.
 pub fn meets(a: str, b: str) -> bool needs { disk.Read } {
-    let (x, y) = (firm(a), firm(b))
+    let (x, y) = (disk.firm(a), disk.firm(b))
     x == y || x.starts_with("${y}/") || y.starts_with("${x}/") || under(a, b, true) || under(b, a, true)
 }
 
@@ -140,7 +136,7 @@ pub fn meets(a: str, b: str) -> bool needs { disk.Read } {
 /// is there, "?" when it cannot be looked at, and the folder alone when it holds no skill file.
 fn who(path: str) -> str needs { disk.Read } {
     let at = disk.Read.resolve(path) catch { std.sys.IoError { kind, .. } => return if kind is .NotFound || kind is .NotDir { "" } else { "?" } }
-    if disk.print(at) is .Nothing { return "" }
+    if (disk.print(at) catch { std.sys.IoError { .. } => return "?" }) is .Nothing { return "" }
     match scan.name_in(at) { .Some(name) => if name == "?" { name } else { "${at}\n${name}" }, .None => at }
 }
 fn from(base: str, path: str) -> str { if path.starts_with("/") { path.clone() } else { std.path.join(base, path) } }
@@ -150,9 +146,9 @@ fn leads(e: Edit, at: str) -> str needs { disk.Read } {
     match e { .Swap { at: spot, was: .Link { target }, .. } => "${who(from(std.path.parent(spot.real) ?? "/", target))}\n${skills_in(from(std.path.parent(spot.real) ?? "/", target), "", facts.DEEPEST)}", .Swap { .. } => skills_in(at, "", facts.DEEPEST), .Keys { .. } => "" }
 }
 
-/// Every skill at or below `at`, behind any links, `deep` folders down: where it is and the name in its skill file, as every look reads it.
+/// Every skill at or below `at`, behind any links, `deep` folders down: where it is and the name in its skill file, as every look reads it, and "?" for a folder that cannot be read.
 fn skills_in(at: str, rel: str, deep: u64) -> str needs { disk.Read } {
-    let names = (if deep == 0 { [] } else { disk.Read.list(at) ?? [] }).map { e => e.name.clone() }
+    let names = (if deep == 0 { [] } else { disk.items(at) catch { std.sys.IoError { .. } => return "${rel}=?\n" } }).map { e => e.name.clone() }
     names.sort_by { a, b => std.bytes.cmp(a, b) }
     "${if scan.name_in(at) is .Some(n) { "${rel}=${n}\n" } else { "" }}${std.text.join(names.map { n => skills_in(std.path.join(at, n), "${rel}/${n}", deep - 1) }, "")}"
 }
@@ -161,7 +157,7 @@ fn spot_of(e: Edit) -> Spot { match e { .Swap { at, .. } => at.clone(), .Keys { 
 fn path_of(e: Edit) -> str { spot_of(e).asked }
 
 /// Whether the spot of `e` is still the change's own: its path leads to its real place. The last name of something put aside may itself be a link.
-pub fn own(e: Edit) -> bool needs { disk.Read } { (if e is .Swap { .. } { firm(path_of(e)) } else { disk.Read.resolve(path_of(e)) ?? firm(path_of(e)) }) == spot_of(e).real }
+pub fn own(e: Edit) -> bool needs { disk.Read } { (if e is .Swap { .. } { disk.firm(path_of(e)) } else { disk.Read.resolve(path_of(e)) ?? disk.firm(path_of(e)) }) == spot_of(e).real }
 
 /// Whether `path` leads to another skill than `h` is for. A copy of the same name in another folder, as a new version of it is, is no other skill.
 fn alien(path: str, h: Hope) -> bool needs { disk.Read } {
@@ -184,8 +180,8 @@ fn strangers(c: Change, back: bool) -> Vec<str> needs { disk.Read } {
 
 /// The edit that moves what `asked` leads to into the change's folder.
 pub fn swap_of(asked: str) -> Edit needs { disk.Read } {
-    let e = Edit.Swap { at: Spot { asked: asked.clone(), real: firm(asked) }, was: mark(firm(asked)).is, led: "" }
-    .Swap { at: spot_of(e), was: mark(firm(asked)).is, led: leads(e, firm(asked)) }
+    let e = Edit.Swap { at: Spot { asked: asked.clone(), real: disk.firm(asked) }, was: mark(disk.firm(asked)).is, led: "" }
+    .Swap { at: spot_of(e), was: mark(disk.firm(asked)).is, led: leads(e, disk.firm(asked)) }
 }
 
 /// What it takes to give the keys of one file the values `wanted`, when the file holds `old`.
@@ -217,7 +213,7 @@ pub fn plan(at: Spot, old: Option<str>, wanted: Vec<(keys.Place, Option<str>)>) 
 fn mark(path: str) -> Mark needs { disk.Read } {
     // A look that failed for any reason but that nothing is there is not nothing: no record holds this mark.
     let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => return Mark { is: .Nothing, mode: 0u16, inode: if kind is .NotFound || kind is .NotDir { 0 } else { 1 }, time: 0 } }
-    if !(st.kind is .Dir) { return Mark { is: disk.print(path), mode: st.mode, inode: st.inode, time: if st.kind is .File { st.modified.ns } else { 0 } } }
+    if !(st.kind is .Dir) { return Mark { is: disk.print(path) ?? .Nothing, mode: st.mode, inode: st.inode, time: if st.kind is .File { st.modified.ns } else { 0 } } }
     let names = (disk.Read.list(path) catch { std.sys.IoError { .. } => return Mark { is: .Nothing, mode: st.mode, inode: 1, time: 0 } }).map { e => e.name.clone() }
     names.sort_by { a, b => std.bytes.cmp(a, b) }
     Mark { is: .Folder { hash: "${disk.print_of(std.text.join(names.map { n => "${n} ${Mark { mode: 0u16, ..mark(std.path.join(path, n)) }}" }, "\n"))}" }, mode: st.mode, inode: st.inode, time: 0 }
@@ -257,28 +253,42 @@ fn step(dir: str, c: Change, f: Flip, made: bool, may: bool) -> bool needs { dis
 pub struct Left { changed_since: Vec<str>, stuck: Vec<str>, unread: Vec<str>, against: Vec<str> }
 pub fn Left.none(l: Left) -> bool { l.changed_since.is_empty() && l.stuck.is_empty() && l.unread.is_empty() && l.against.is_empty() }
 
+/// The agents, by their number, that change `c` may make stand otherwise to a skill: what cannot be read stops it only when it hides something from one of them. An agent's
+/// settings are read by that agent alone, the file beside a `SKILL.md` by Codex, and the wants file by none. All may read a `SKILL.md`, and lean on what is moved.
+pub fn touched(c: Change) -> Vec<u64> {
+    let (who, out): (Vec<agents.Agent>, Vec<u64>) = (agents.all(), [])
+    for i in 0..who.len() {
+        let hit = c.edits.any { e => match e {
+            .Swap { .. } => true,
+            .Keys { at, .. } => {
+                let owner = who.find_index { a => !a.switch_file.is_empty() && at.asked == std.path.join(c.home, a.switch_file) }
+                if owner is .Some(o) { o == i } else if at.asked.ends_with("/${facts.SIDECAR}") { who[i].asks_by_sidecar } else { at.asked != std.path.join(c.home, agents.WANTS) }
+            }
+        } }
+        if hit { out.push(i) }
+    }
+    out
+}
+
 /// What one look at the disk found: how agents stand to their skills, each file read for what it holds, as the path asked, its real path and which file
-/// that is, empty for none, and what could not be read.
+/// that is, empty for none, and what could not be read and may hide something from an agent the change is about.
 struct Seen { rows: Vec<Stand>, reads: Vec<(str, str, str)>, missed: Vec<str> }
 
-fn miss(seen: view std.sync.Shared<std.sync.Mutex<Seen>>, e: std.sys.IoError) -> std.sys.IoError {
-    if !(e.kind is .NotFound || e.kind is .NotDir) { seen.with_mutex { s => if !s.missed.contains("${e.path} cannot be read: ${e.kind}") { s.missed.push("${e.path} cannot be read: ${e.kind}") } } }
-    std.sys.io(e.kind, e.path)
-}
 fn read_at(seen: view std.sync.Shared<std.sync.Mutex<Seen>>, path: str) -> str needs { disk.Read } {
     let real = disk.Read.resolve(path) ?? ""
     seen.with_mutex { s => s.reads.push((path.clone(), real.clone(), which(real))) }
     path.clone()
 }
 
-/// The disk itself, with every read for what a file holds, and every read that failed for another reason than that nothing is there, written down in `seen`.
+/// The disk itself, with every read for what a file holds written down in `seen`.
 layer Watch(move seen: std.sync.Shared<std.sync.Mutex<Seen>>): disk.Read needs { disk.Read } {
-    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { disk.Read.list(dir) catch { e => fail miss(seen, e) } }
-    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { disk.Read.stat(path) catch { e => fail miss(seen, e) } }
-    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { disk.Read.read_into(read_at(seen, path), mut into) catch { e => fail miss(seen, e) } }
-    fn read_link(path: str) -> str fails { std.sys.IoError } { disk.Read.read_link(path) catch { e => fail miss(seen, e) } }
-    fn resolve(path: str) -> str fails { std.sys.IoError } { disk.Read.resolve(path) catch { e => fail miss(seen, e) } }
-    fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(read_at(seen, path)) catch { e => fail miss(seen, e) } }
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { disk.Read.list(dir)? }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { disk.Read.stat(path)? }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { disk.Read.read_into(read_at(seen, path), mut into)? }
+    fn read_start(path: str, most: u64, mut into: std.bytes.Bytes) fails { std.sys.IoError } { disk.Read.read_start(read_at(seen, path), most, mut into)? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { disk.Read.read_link(path)? }
+    fn resolve(path: str) -> str fails { std.sys.IoError } { disk.Read.resolve(path)? }
+    fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(read_at(seen, path))? }
 }
 
 /// How one agent stands to one skill it loads, seen from one folder: `who` says which three, `skill` is the skill's real folder and the name in its header,
@@ -292,7 +302,7 @@ fn look(c: Change) -> Seen needs { disk.Read, disk.Database } { provide { disk.R
 fn look_once(c: Change) -> Seen needs { disk.Read, disk.Database } {
     let seen = std.sync.Shared.new_mutex(Seen { rows: [], reads: [], missed: [] })
     let views: Vec<str> = [c.home.clone(), c.from.clone(), disk.Read.resolve(".") ?? c.from.clone()]
-    let rows: Vec<Stand> = []
+    let (rows, whom): (Vec<Stand>, Vec<u64>) = ([], touched(c))
     let home = disk.Read.resolve(c.home) ?? c.home.clone()
     // The real place of each folder that holds skills, followed once: every agent has a row for each skill in it.
     let above: Map<str, str> = Map.new()
@@ -302,13 +312,16 @@ fn look_once(c: Change) -> Seen needs { disk.Read, disk.Database } {
         for a in agents.all() { for rel in a.reads { let _ = read_at(seen, std.path.join(home, rel)) } }
         for a in agents.all() { for rel in a.project_reads { let _ = read_at(seen, std.path.join(disk.Read.resolve(f.root) ?? f.root, rel)) } }
         for e in f.entries { seen.with_mutex { s => s.reads.push((e.path.clone(), disk.Read.resolve(e.path) ?? "", "@${which(e.path)}")) } }
-        for u in f.unread { seen.with_mutex { s => s.missed.push("${u.path} cannot be read: ${u.why}") } }
+        for u in f.unread {
+            let line = "${u.path} cannot be read: ${u.why}"
+            if u.bars(whom) { seen.with_mutex { s => if !s.missed.contains(line) { s.missed.push(line.clone()) } } }
+        }
         for r in view.work_out(f, agents.all()).rows {
             let .Some(rule) = r.rule else { continue }
             let .Some(state) = view.state(rule) else { continue }
             let path = if r.entry is .Some(e) { f.entries[e].path.clone() } else { "" }
             let dir = std.path.parent(path) ?? ""
-            if !path.is_empty() && above.lookup_str(dir) is .None { above.insert(dir.clone(), std.path.parent(firm(path)) ?? "") }
+            if !path.is_empty() && above.lookup_str(dir) is .None { above.insert(dir.clone(), std.path.parent(disk.firm(path)) ?? "") }
             let at = if path.is_empty() { "" } else { std.path.join(above.lookup_str(dir) ?? "", std.path.file_name(path) ?? "") }
             let skill = if r.entry is .Some(e) && f.entries[e].skill is .Some(k) { "${f.skills[k].folder}\n${f.skills[k].name}" } else { "" }
             let words = "${agents.all()[r.agent].name} would stand otherwise to ${r.name}${if at.is_empty() { "" } else { " at ${at}" }}, seen from ${views[i]}"
@@ -331,7 +344,7 @@ fn through(reals: Vec<str>, path: str, hops: u64, mut known: Map<str, bool>) -> 
     if path.len() <= 1 || hops >= 16 { return false }
     let key = "${hops} ${path}"
     if known.lookup_str(key) is .Some(answer) { return answer }
-    let here = firm(path)
+    let here = disk.firm(path)
     let to = disk.Read.read_link(here) ?? ""
     let answer = reals.contains(here) || through(reals, std.path.parent(path) ?? "", hops, mut known) || (!to.is_empty() && through(reals, if to.starts_with("/") { to } else { "${std.path.parent(here) ?? ""}/${to}" }, hops + 1, mut known))
     known.insert(key, answer)
@@ -441,13 +454,13 @@ fn note(dir: str, n: u64, t: Turn, flips: Vec<Flip>, seen: Vec<str>, back: Vec<F
 /// the ending of the last one, empty while its turn has not ended, and the last one where it can be read.
 struct Past { kept: Vec<Step>, count: u64, ending: str, last: Option<Step> }
 
-fn records(dir: str) -> u64 needs { disk.Read } { (disk.Read.list(dir) ?? []).filter { e => e.name.starts_with("turn.") }.len() }
+fn records(dir: str) -> u64 needs { disk.Read } fails { std.sys.IoError } { (disk.items(dir)?).filter { e => e.name.starts_with("turn.") }.len() }
 
 /// The records of the change in `dir`. `None` when a record is gone, one before the last has no ending, or a
 /// kept one is not what its hash says, has another turn's number, or names an edit `c` does not have.
-fn past(dir: str, c: Change) -> Option<Past> needs { disk.Read } {
+fn past(dir: str, c: Change) -> Option<Past> needs { disk.Read } fails { std.sys.IoError } {
     let out = Past { kept: [], count: 0, ending: "", last: .None }
-    let files = records(dir)
+    let files = records(dir)?
     if id_of(count_file(dir, files)) is .None && (files == 0 || id_of(count_file(dir, files - 1)) is .None) { return .None }
     while out.count < files {
         let base = turn_file(dir, out.count)
@@ -492,7 +505,9 @@ fn settles(c: Change, file: str, before: str, now: str, next: str, sets: Vec<Set
     let f = scan.read(c.home, c.from, who)
     let (.Some(old), .Some(as_is), .Some(new)) = (scan.switches_of(i, who[i], c.home, file, before), scan.switches_of(i, who[i], c.home, file, now), scan.switches_of(i, who[i], c.home, file, next)) else { return false }
     let names = sets.map { s => keys.about(s.place) }
-    let folders = names.map { n => scan.folder_at(c.home, std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) }
+    // A setting about a path that may not be followed is about a skill, and it is not known about which.
+    for ws in [old.clone(), as_is.clone(), new.clone()] { if ws.any({ w => w.means is .Path { real: .None, .. } }) { return false } }
+    let folders = names.map { n => scan.folder_at(c.home, std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) ?? "" }
     for at in 0..f.entries.len() {
         let name = f.names[i][at]
         let .Some(k) = f.entries[at].skill else { continue }
@@ -606,7 +621,7 @@ fn load(root: str, id: str, state: str) -> Change needs { disk.Read } fails { st
 /// Ends turn `t` of change `id`: its last record gets its ending, then the folder its name.
 fn close(root: str, id: str, t: Turn, kept: bool) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let dir = at(root, id, t.during())
-    let record = turn_file(dir, std.num.max(records(dir), 1) - 1)
+    let record = turn_file(dir, std.num.max(records(dir)?, 1) - 1)
     if id_of(record) is .Some(_) { disk.Change.swap(record, "${record}${if kept { ".kept" } else { ".back" }}")? }
     disk.Change.swap(dir, at(root, id, if kept { t.to() } else { t.back() }))?
 }
@@ -616,13 +631,13 @@ fn close(root: str, id: str, t: Turn, kept: bool) needs { disk.Read, disk.Change
 pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
     let c = load(root, id, t.from())?
     let from = at(root, id, t.from())
-    let .Some(p) = past(from, c) else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
+    let .Some(p) = past(from, c)? else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
     let made = !p.kept.is_empty() && !(p.kept[p.kept.len() - 1].turn is .Undo)
     if (t is .Make) != p.kept.is_empty() || (t is .Undo) != made { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
     // A record without an ending here is of a try that never began, since the folder never got the turn's name: this turn's record takes its number.
     let n = if p.ending.is_empty() && p.count > 0 { p.count - 1 } else { p.count }
     let out = Settled { stopped: false, changed_since: strangers(c, t is .Undo), failed: [], stuck: [], held: [], against: [] }
-    let .Some(busy) = held(root) else { fail std.sys.io(.Invalid, root) }
+    let .Some(busy) = held(root)? else { fail std.sys.io(.Invalid, root) }
     for path in paths(c) { if (busy.any { b => meets(b, path) }) && !out.held.contains(path) { out.held.push(path.clone()) } }
     let flips: Vec<Flip> = []
     let clear = out.ok()
@@ -666,7 +681,7 @@ pub fn found(root: str, c: Change) -> bool needs { disk.Read, disk.Database, dis
     let (note, stage, at, top, unit) = (std.path.join(c.home, ".skill-studio-blood.setup"), aside(c, c.home), root.clone(), root.clone(), root.clone())
     let made = text_at(note)? ?? ""
     while at.len() > c.home.len() && !made.starts_with("${which(at)} ") { at = std.path.parent(at) ?? "" }
-    while unit.len() > at.len() && made.ends_with(" ${mark(std.path.parent(unit) ?? "").mode}\n") && ((disk.Read.list(std.path.parent(unit) ?? "") ?? []).all { e => unit.ends_with("/${e.name}") }) { unit = std.path.parent(unit) ?? "" }
+    while unit.len() > at.len() && made.ends_with(" ${mark(std.path.parent(unit) ?? "").mode}\n") && ((disk.items(std.path.parent(unit) ?? "")?).all { e => unit.ends_with("/${e.name}") }) { unit = std.path.parent(unit) ?? "" }
     if at.len() > c.home.len() && id_of(unit) is .Some(_) && id_of(aside(c, unit)) is .None {
         disk.Change.private_folder(std.path.parent(aside(c, unit)) ?? "")?
         disk.Change.swap(unit, aside(c, unit))?
@@ -694,7 +709,7 @@ pub fn begin(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.D
 
 /// Takes the changes that can no longer be made again out of redo's reach: with `all` every undone one, else those older than the newest in effect.
 fn sweep(root: str, all: bool) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    let names = (disk.Read.list(root) ?? []).map { e => e.name.clone() }
+    let names = (disk.items(root)?).map { e => e.name.clone() }
     let newest = to_undo(names) ?? ""
     for name in names {
         let old = std.text.strip_suffix(name, ".undone") catch { std.NotFound {} => continue }
@@ -724,7 +739,7 @@ pub fn came(root: str, id: str, t: Turn) -> Came needs { disk.Read } {
     let dir = at(root, id, t.during())
     if id_of(dir) is .None { return Came { made: if id_of(at(root, id, t.to())) is .Some(_) { .All } else { .Nothing }, open: false } }
     let made: Made = .Some
-    if read(root, "${id}${t.during()}") is .Is { c } && past(dir, c) is .Some(p) && p.last is .Some(s) {
+    if read(root, "${id}${t.during()}") is .Is { c } && (past(dir, c) ?? .None) is .Some(p) && p.last is .Some(s) {
         if p.ending == ".kept" { made = .All } else if p.ending == ".back" || (s.flips.all { f => sits(dir, c, f, false) }) { made = .Nothing }
     }
     Came { made, open: true }
@@ -735,7 +750,7 @@ pub fn came(root: str, id: str, t: Turn) -> Came needs { disk.Read } {
 /// back brings must be in the record's look, none it takes away may be, and no agent may lose a skill by it. Else those exchanges are made forth again, and the turn stays open as found.
 fn end(root: str, id: str, c: Change, t: Turn) -> Option<Left> needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let dir = at(root, id, t.during())
-    let p = past(dir, c)?
+    let .Some(p) = past(dir, c)? else { return .None }
     let s = p.last?
     if s.turn != t { return .None }
     let (on, reals) = (p.ending.is_empty(), reals_of(c, s.flips))
@@ -804,7 +819,7 @@ pub fn turning(name: str) -> Option<Turn> {
 /// Settles every change under `root` that a run left in a turn: the turn is taken back. See `end`. Call it before any other write.
 pub fn recover(root: str) -> Left needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let out = Left { changed_since: [], stuck: [], unread: [], against: [] }
-    for e in disk.Read.list(root) ?? [] {
+    for e in disk.items(root)? {
         let turn = turning(e.name)
         let kept = read(root, e.name)
         if (turn is .Some(_) || e.name.ends_with(".open")) && !(kept is .Is { .. }) { out.unread.push("${std.path.join(root, e.name)}: ${kept.why()}") }
@@ -821,9 +836,9 @@ pub fn recover(root: str) -> Left needs { disk.Read, disk.Database, disk.Change 
 
 /// Every path that a change still in a turn under `root` writes: no other change may write them, or a
 /// path above or below one. `None` when such a change cannot be read, so its paths are not known.
-pub fn held(root: str) -> Option<Vec<str>> needs { disk.Read } {
+pub fn held(root: str) -> Option<Vec<str>> needs { disk.Read } fails { std.sys.IoError } {
     let out: Vec<str> = []
-    for e in disk.Read.list(root) ?? [] {
+    for e in disk.items(root)? {
         if turning(e.name) is .None && !e.name.ends_with(".open") { continue }
         let .Is { c } = read(root, e.name) else { return .None }
         out.append_move(paths(c))

@@ -13,7 +13,7 @@ pub struct Agent { id: str, name: str }
 @derive(Eq, Show, std.Json)
 pub struct Together { state: Option<State>, why: Option<str>, can: Option<Vec<State>> }
 
-/// How one agent stands to one copy of a skill. `why` says why it does not load it.
+/// How one agent stands to one copy of a skill. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known.
 @derive(Eq, Show, std.Json)
 pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Option<Vec<State>> }
 
@@ -38,7 +38,21 @@ pub struct Skill {
 pub struct Left { id: Option<str>, agent: Option<str>, why: str }
 
 @derive(Eq, Show, std.Json)
-pub struct List { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<facts.Unread> }
+pub struct List { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread> }
+
+/// Something that could not be read, at its real place. `agents` are those for which the answer may leave something out because of it.
+@derive(Eq, Show, std.Json)
+pub struct Unread { path: str, why: str, agents: Vec<str>, privacy: bool }
+
+pub fn unread(home: str, who: Vec<agents.Agent>, all: Vec<facts.Unread>) -> Vec<Unread> {
+    all.map { u => Unread { path: u.path.clone(), why: "${if u.by.is_empty() { "" } else { "${short(home, u.by)} leads there. " }}${u.why}.", agents: u.agents.map { i => who[i].key.clone() }, privacy: u.privacy } }
+}
+
+/// What a person does about what macOS keeps from this program. File permissions are not changed in System Settings, so nothing is said for those.
+pub fn allow(all: Vec<facts.Unread>) -> Vec<Next> {
+    if !(all.any { u => u.privacy }) { return [] }
+    [Next { say: "macOS guards some of this for your privacy. To allow it, switch on the app you start this program from, such as Terminal, in System Settings > Privacy & Security > Files & Folders, or Full Disk Access.", args: [] }]
+}
 
 /// What a command that writes answers: every skill it changed, whole, as it is now.
 @derive(Eq, Show, std.Json)
@@ -64,10 +78,11 @@ fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
     let why: Option<str> = match rule {
         .Some(.Hidden { by }) => .Some("Another skill with this name comes first for it, in ${short(home, by)}."),
         .Some(.Broken { why }) => .Some("It cannot load this copy: ${why}."),
+        .Some(.Unknown { why }) => .Some("Not known: ${why}."),
         .None => .Some("It does not look where this copy is."),
         _ => .None,
     }
-    Stand { agent: agent.clone(), loads: state is .Some(_), state, why, can: .None }
+    Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), state, why, can: .None }
 }
 
 /// The skills of `f` that lie in `folders`, by name and then by path. `f` is one look at the disk and `v` what was worked out from it.
@@ -80,8 +95,9 @@ pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec
         let each: Vec<Stand> = []
         for i in 0..who.len() { each.push(stand(who[i].key, f.home, all[k][i])) }
         let states = each.filter { x => x.loads }.map { x => x.state }
-        let same = !states.is_empty() && (states.all { x => x == states[0] })
-        let why: Option<str> = if same { .None } else { .Some(if states.is_empty() { "No agent loads it." } else { "The agents differ." }) }
+        let known = states.all { x => x is .Some(_) }
+        let same = known && !states.is_empty() && (states.all { x => x == states[0] })
+        let why: Option<str> = if same { .None } else { .Some(if states.is_empty() { "No agent loads it." } else if known { "The agents differ." } else { "It is not known for every agent." }) }
         // The bytes that an agent reads, also when SKILL.md is a link.
         let bytes = std.bytes.Bytes.new()
         let mark: Option<str> = try {

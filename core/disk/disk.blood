@@ -16,6 +16,8 @@ pub shareable service Read {
     /// What the entry at `path` is. A link answers as a link, not as what it points to.
     fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError };
     fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError };
+    /// At most the first `most` bytes of the file.
+    fn read_start(path: str, most: u64, mut into: std.bytes.Bytes) fails { std.sys.IoError };
     fn read_link(path: str) -> str fails { std.sys.IoError };
     /// The real path, after every link in it is followed.
     fn resolve(path: str) -> str fails { std.sys.IoError };
@@ -26,6 +28,16 @@ pub layer Read.Live: Read needs { std.sys.Fs } {
     fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { std.sys.Fs.list(dir)? }
     fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat(path)? }
     fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { std.sys.Fs.read_into(path, mut into)? }
+    fn read_start(path: str, most: u64, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let at: u64 = 0
+        while at < most {
+            let n = std.sys.Fs.read_at(fd, at, most - at, mut into)?
+            if n == 0 { break }
+            at += n
+        }
+    }
     fn read_link(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.read_link(path)? }
     fn resolve(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.resolve(path)? }
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))? }
@@ -47,6 +59,7 @@ pub layer Read.Look(move seen: std.sync.Shared<std.sync.Mutex<Found>>): Read nee
     }
     fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { Read.stat(path)? }
     fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { Read.read_into(path, mut into)? }
+    fn read_start(path: str, most: u64, mut into: std.bytes.Bytes) fails { std.sys.IoError } { Read.read_start(path, most, mut into)? }
     fn read_link(path: str) -> str fails { std.sys.IoError } { Read.read_link(path)? }
     fn resolve(path: str) -> str fails { std.sys.IoError } { follow(seen, path, 0)? }
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { Read.map(path)? }
@@ -70,6 +83,21 @@ fn follow(seen: view std.sync.Shared<std.sync.Mutex<Found>>, path: str, hops: u6
     real
 }
 
+/// Whether an error says that nothing is there: no such thing, a file where a folder would have to be, or links that go round. Any other error says that it is not known,
+/// and is never taken for "nothing there".
+pub fn gone(kind: std.sys.IoKind) -> bool { kind is .NotFound || kind is .NotDir || kind == .Other { code: std.os.ELOOP } }
+
+/// What is in the folder `dir`, and nothing when it is not there. Fails when that is not known.
+pub fn items(dir: str) -> Vec<std.sys.DirEntry> needs { Read } fails { std.sys.IoError } {
+    Read.list(dir) catch { std.sys.IoError { kind, path } => if gone(kind) { [] } else { fail std.sys.io(kind, path) } }
+}
+
+/// `path` with every link in the folders above it followed. A folder that is not there has none.
+pub fn firm(path: str) -> str needs { Read } {
+    let above = std.path.parent(path) catch { std.NotFound {} => return path.clone() }
+    std.path.join(Read.resolve(above) ?? firm(above), std.path.file_name(path) ?? "")
+}
+
 /// Asks a SQLite database a question. It is opened read-only, so nothing here can change an agent's history. While the two files its writer keeps beside it are there, the
 /// newest rows are only in them. Without them SQLite would have to make them, which it may not, so the database is opened as one that nobody changes.
 pub shareable service Database {
@@ -81,7 +109,7 @@ pub layer Database.Live: Database needs { std.sys.Fs, std.sys.Process } {
     fn query(db: str, sql: str) -> str fails { std.sys.IoError } {
         let cmd = std.sys.command("sqlite3")
         let sure = std.text.replace(std.text.replace(std.text.replace(db, "%", "%25"), "?", "%3f"), "#", "%23")
-        let file = if there("${db}-wal") && there("${db}-shm") { db.clone() } else { "file:${sure}?immutable=1" }
+        let file = if there("${db}-wal")? && there("${db}-shm")? { db.clone() } else { "file:${sure}?immutable=1" }
         for a in ["-readonly", "-json", file, sql.clone()] { std.sys.arg(mut cmd, a) }
         std.sys.timeout(mut cmd, 60 * 1000000000)
         let out = std.sys.Process.run(cmd) catch {
@@ -108,8 +136,9 @@ pub service Change {
     fn unmake(path: str, stage: str, note: str) fails { std.sys.IoError };
 }
 
-fn there(path: str) -> bool needs { std.sys.Fs } {
-    try { let _ = std.sys.Fs.stat(path)?; true } catch { std.sys.IoError { .. } => false }
+/// Whether something is at `path`. Fails when that is not known: a rename that goes by it must not write over what it could not see.
+fn there(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { let _ = std.sys.Fs.stat(path)?; true } catch { std.sys.IoError { kind, path: at } => if gone(kind) { false } else { fail std.sys.io(kind, at) } }
 }
 
 fn folder_of(path: str) -> str { std.path.parent(path) ?? "/" }
@@ -121,7 +150,7 @@ fn flush_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 /// Makes the folder at `dir` and the folders above it, and flushes every folder that got a new name in
 /// it, so a file moved into a new folder is not lost with the folder when power fails.
 fn make_folders(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if there(dir) { return }
+    if there(dir)? { return }
     make_folders(folder_of(dir))?
     std.sys.Fs.make_dir_all(dir)?
     flush_folder(folder_of(dir))?
@@ -129,10 +158,10 @@ fn make_folders(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 
 /// Writes the new file of `keep`, or with `later` that of `stage`.
 fn write_new(path: str, bytes: [u8], like: str, mode: u32, later: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fresh = !there(folder_of(path))
+    let fresh = !there(folder_of(path))?
     make_folders(folder_of(path))?
     // A copy of `like` carries its exact permission bits, which a new file under the umask may not get.
-    let copied = !like.is_empty() && there(like)
+    let copied = !like.is_empty() && there(like)?
     if copied { let _ = std.sys.Fs.copy_file_with(like, path, std.sys.CopyOptions { overwrite: .FailIfExists })? }
     // A file its owner may not write is not written by this program either. The error names that file.
     let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), if copied { .Truncate } else { .CreateNew }, mode) catch {
@@ -146,11 +175,12 @@ fn write_new(path: str, bytes: [u8], like: str, mode: u32, later: bool) needs { 
 
 pub layer Change.Live: Change needs { std.sys.Fs } {
     fn swap(a: str, b: str) fails { std.sys.IoError } {
-        if there(a) && there(b) {
+        let (left, right) = (there(a)?, there(b)?)
+        if left && right {
             std.sys.Fs.exchange(a, b)?
-        } else if there(a) {
+        } else if left {
             std.sys.Fs.rename(a, b)?
-        } else if there(b) {
+        } else if right {
             std.sys.Fs.rename(b, a)?
         }
         flush_folder(folder_of(a))?
@@ -159,16 +189,16 @@ pub layer Change.Live: Change needs { std.sys.Fs } {
     fn keep(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } { write_new(path, bytes, like, mode, false)? }
     fn stage(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } { write_new(path, bytes, like, mode, true)? }
     fn unmake(path: str, stage: str, note: str) fails { std.sys.IoError } {
-        let (at, gone) = (path.clone(), there(note))
+        let (at, gone) = (path.clone(), there(note)?)
         while at.len() >= stage.len() {
-            if (try { std.sys.Fs.stat(at)?.kind is .Dir } catch { std.sys.IoError { .. } => false }) { std.sys.Fs.remove(at)?; gone = true }
+            if there(at)? && std.sys.Fs.stat(at)?.kind is .Dir { std.sys.Fs.remove(at)?; gone = true }
             at = folder_of(at)
         }
-        if there(note) { std.sys.Fs.remove(note)? }
+        if there(note)? { std.sys.Fs.remove(note)? }
         if gone { flush_folder(folder_of(note))? }
     }
     fn private_folder(path: str) fails { std.sys.IoError } {
-        if there(path) { return }
+        if there(path)? { return }
         make_folders(folder_of(path))?
         std.sys.Fs.create_dir_mode(path, 0o700u32)?
         flush_folder(folder_of(path))?
@@ -213,24 +243,24 @@ pub fn file_hash(bytes: [u8]) -> [u8; 20] { git_hash("blob", bytes) }
 /// One line of a git folder listing. Git orders lines by name, byte by byte, as if a folder's name ended in a slash.
 struct Row { name: str, order: str, mode: str, hash: [u8; 20] }
 
-/// The hash git gives the folder at `dir`, or `None` when the folder holds no files. `data` is scratch space.
-pub fn folder_hash(dir: str, mut data: std.bytes.Bytes) -> Option<[u8; 20]> needs { Read } {
+/// The hash git gives the folder at `dir`, or `None` when the folder holds no files. `data` is scratch space. Fails when anything in it cannot be read: the hash of what
+/// is left would say that two copies differ.
+pub fn folder_hash(dir: str, mut data: std.bytes.Bytes) -> Option<[u8; 20]> needs { Read } fails { std.sys.IoError } {
     let rows: Vec<Row> = []
-    // What cannot be read still counts: a folder is not the same once such a thing is in it.
-    for e in Read.list(dir) catch { std.sys.IoError { .. } => return .Some(file_hash("")) } {
+    for e in Read.list(dir)? {
         let path = std.path.join(dir, e.name)
         match e.kind {
-            .Dir => if folder_hash(path, mut data) is .Some(hash) {
+            .Dir => if folder_hash(path, mut data)? is .Some(hash) {
                 rows.push(Row { name: e.name.clone(), order: "${e.name}/", mode: "40000", hash })
             },
             .File => {
                 data.clear()
-                let read = try { Read.read_into(path, mut data)?; true } catch { std.sys.IoError { .. } => false }
-                let runs = try { Read.stat(path)?.mode & 0o100 != 0 } catch { std.sys.IoError { .. } => false }
-                rows.push(Row { name: e.name.clone(), order: e.name.clone(), mode: if !read { "0" } else if runs { "100755" } else { "100644" }, hash: file_hash(data) })
+                Read.read_into(path, mut data)?
+                let runs = Read.stat(path)?.mode & 0o100 != 0
+                rows.push(Row { name: e.name.clone(), order: e.name.clone(), mode: if runs { "100755" } else { "100644" }, hash: file_hash(data) })
             }
             .Symlink => {
-                let target = Read.read_link(path) catch { std.sys.IoError { .. } => continue }
+                let target = Read.read_link(path)?
                 rows.push(Row { name: e.name.clone(), order: e.name.clone(), mode: "120000", hash: file_hash(target) })
             }
             .Other => {}
@@ -249,17 +279,17 @@ pub fn folder_hash(dir: str, mut data: std.bytes.Bytes) -> Option<[u8; 20]> need
 
 pub fn print_of(bytes: [u8]) -> Print { .File { hash: std.enc.hex_str(file_hash(bytes)) } }
 
-/// What is at `path` right now.
-pub fn print(path: str) -> Print needs { Read } {
-    let st = Read.stat(path) catch { std.sys.IoError { .. } => return .Nothing }
+/// What is at `path` right now. Fails when that is not known.
+pub fn print(path: str) -> Print needs { Read } fails { std.sys.IoError } {
+    let st = Read.stat(path) catch { std.sys.IoError { kind, path: at } => if gone(kind) { return .Nothing } else { fail std.sys.io(kind, at) } }
     let data = std.bytes.Bytes.new()
     match st.kind {
-        .Symlink => .Link { target: Read.read_link(path) ?? "" },
+        .Symlink => .Link { target: Read.read_link(path)? },
         .File => {
-            Read.read_into(path, mut data) catch { std.sys.IoError { .. } => return .Nothing }
+            Read.read_into(path, mut data)?
             .File { hash: std.enc.hex_str(file_hash(data)) }
         }
-        .Dir => match folder_hash(path, mut data) {
+        .Dir => match folder_hash(path, mut data)? {
             .Some(hash) => .Folder { hash: std.enc.hex_str(hash) },
             .None => .Nothing,
         },

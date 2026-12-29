@@ -9,7 +9,7 @@ fn by_name(agent: u64, file: str, name: str, value: str) -> Switch {
 }
 
 fn by_path(agent: u64, file: str, path: str, value: str) -> Switch {
-    Switch { agent, file: file.clone(), means: .Path { real: std.text.strip_suffix(path, "/SKILL.md") ?? path.clone(), spelled: path.clone() }, value: value.clone(), repo: "" }
+    Switch { agent, file: file.clone(), means: .Path { real: .Some(std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()), spelled: path.clone() }, value: value.clone(), repo: "" }
 }
 
 /// The strings in the list `key` of a settings file, or none when it has no such list.

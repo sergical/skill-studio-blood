@@ -16,11 +16,11 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
     try {
         if !r.preview && !change.found(r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
         // What an earlier change does to the skills when it is settled here is in no list of this run.
-        let settles = !r.preview && names_in(r.root).any({ n => change.turning(n) is .Some(_) })
+        let settles = !r.preview && names_in(r.root)?.any({ n => change.turning(n) is .Some(_) })
         let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.root)? }
-        if change.held(r.root) is .None { return answer.refused(.Failed, "${left_over(left)}Nothing was changed, because the paths of an unfinished change are not known. Move its folder out of ~/${CHANGES} to go on.") }
+        if change.held(r.root)? is .None { return answer.refused(.Failed, "${left_over(left)}Nothing was changed, because the paths of an unfinished change are not known. Move its folder out of ~/${CHANGES} to go on.") }
         // The change this run is about, if there is one, is known before anything is made, so what came of it can be asked however the command ends.
-        let names = names_in(r.root)
+        let names = names_in(r.root)?
         let turn: change.Turn = if asked.command == "undo" { .Undo } else if asked.command == "redo" { .Redo } else { .Make }
         let new = change.id_at(std.sys.Clock.wall().ns)
         let id: Option<str> = match turn { .Undo => change.to_undo(names), .Redo => change.to_redo(names), .Make => .Some(new.clone()) }
@@ -56,10 +56,10 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     disk.close(std.path.join(home, CHANGES))?
     if name == "look" {
         let a = look(home, folder)
-        return answer.print(answer.done(summary(a, home), a), name, json)
+        return answer.print(answer.Answer { next: answer.allow(a.facts.unread), ..answer.done(summary(a, home), a) }, name, json)
     }
     if name == "show" { return answer.print(show(look(home, folder), home, asked.words[0])?, name, json) }
-    if name == "history" { return answer.print(history(home), name, json) }
+    if name == "history" { return answer.print(history(home)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
     if name == "uses" {

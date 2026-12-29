@@ -31,7 +31,7 @@ fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
 /// description with a colon in it is the usual cause. The header stays marked as not valid.
 fn loosely(y: [u8], skill: Skill) -> Skill {
     let out = skill.clone()
-    for line in (std.text.from_utf8_slice(y) ?? "").split("\n") {
+    for line in std.text.from_utf8_lossy(y).split("\n") {
         if line.starts_with("name:") { out.name = line[5..line.len()].trim().clone() }
         if line.starts_with("description:") { out.description = line[12..line.len()].trim().clone() }
         if line.trim() == "disable-model-invocation: true" { out.ask_only = true }
@@ -44,7 +44,7 @@ fn loosely(y: [u8], skill: Skill) -> Skill {
 pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     let skill = Skill {
         folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
-        sidecar_ask_only: false, opencode_auto: "", not_by_hand: false, bytes: src.len(), changed: 0, hash: "",
+        sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, cut: false, bytes: src.len(), changed: 0, hash: "",
     }
     let .Some(head) = front(src) else { return skill }
     skill.header = .NotYaml
@@ -59,7 +59,10 @@ pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     skill
 }
 
-/// Whether `src`, a skill's `agents/openai.yaml`, sets `policy.allow_implicit_invocation` to false.
+/// The file beside a `SKILL.md` that only Codex reads.
+pub const SIDECAR: str = "agents/openai.yaml"
+
+/// Whether `src`, a skill's `SIDECAR`, sets `policy.allow_implicit_invocation` to false.
 pub fn sidecar_asks(src: [u8], mut y: Yaml) -> bool {
     yaml.Doc.parse_bytes_view_into(src, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return false }
     let .Some(root) = y.doc.root_id() else { return false }

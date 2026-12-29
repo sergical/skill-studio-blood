@@ -42,11 +42,16 @@ fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<
         return no
     }
     let aim = if own { repo } else { global }
-    if aim.files.is_empty() { return answer.refused(.Failed, missing(a, r.home, typed)) }
+    if aim.files.is_empty() { return missing(a, r.home, typed) }
     let name = aim.name
     let folders = aim.files.map { file => std.path.parent(file) ?? "" }
     let by: Vec<u64> = []
     for j in 0..who.len() { if !one || i == j { by.push(j) } }
+    // Which skill is meant is known by the name in a header. A closed folder of this repo may hold one of that name, which goes before a global one, and any closed place may when
+    // the name typed is only a folder's.
+    let guessed = aim.name != typed
+    let here = "${a.facts.root}/"
+    if barred(a.facts.unread.filter({ u => u.bars(by) || (u.of is .Skills && (guessed || (r.folder != r.home && (u.path.starts_with(here) || u.by.starts_with(here))))) }), r.home) is .Some(no) { return no }
     if !(folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }) {
         let why = ""
         for j in by { if why.is_empty() && row_of(a, j, folders[0]) is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, r.home)}" } }
