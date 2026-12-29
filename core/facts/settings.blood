@@ -25,7 +25,7 @@ fn strings(settings: std.json.Value, key: str) -> Vec<str> {
 fn said(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
 /// What agent `a`'s settings `text` say about skills in a way this program does not follow. For pi that is the first entry of its `skills` list with a pattern for whole paths,
-/// or with brackets or `**`. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere.
+/// with brackets, `**` or a second `!`. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere.
 pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
     if a.id is .OpenCode {
         let settings = keys.parsed(text, true)?
@@ -33,7 +33,7 @@ pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
         return about.find { key => settings.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }
     }
     if !(a.id is .Pi) { return .None }
-    strings(keys.parsed(text, false)?, "skills").find { x => x.starts_with("!") && (x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**")) }
+    strings(keys.parsed(text, false)?, "skills").find { x => x.starts_with("!") && (x.starts_with("!!") || x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**")) }
 }
 
 /// Every setting about a skill in `text`, which agent `a`'s settings file `file` holds or would hold, in the order in which the agent goes by them: the last one that

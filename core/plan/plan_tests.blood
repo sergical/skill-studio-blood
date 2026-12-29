@@ -124,6 +124,9 @@ test "a rule goes only when no comment goes with it, and a list with a line comm
     // Moving a rule up to the comment turns it off.
     assert !keys.same_list(["[ // later\n ${rule} ]"], ["[ // later ${rule} ]"])
     assert keys.same_list(["[ ${rule} ]"], ["[\n${rule}\n]"])
+    assert !keys.same_list(["[ /* gitstatus */ ${rule} ]"], ["[ /* git status */ ${rule} ]"])
+    // A formatter's comma after the last member is no comment.
+    assert keys.set("{ \"permissions\": [${std.text.replace(rule, "\" }", "\", }")},] }", place, .None) == .Some("{ \"permissions\": [] }")
 }
 
 test "settings this program does not follow are named, and only where they are about skills" {

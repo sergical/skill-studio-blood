@@ -160,6 +160,7 @@ Left out of step 5, since nobody was seen to have them:
 - Grok Build looks into hidden folders inside a folder of skills too. No other agent does, and Blood does not.
 - `[skills] paths` of Grok Build, OpenCode's rules for one of its own agents, its settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
 - A variable that holds a relative path.
+- A rule of OpenCode with `{env:NAME}` or `{file:PATH}`, and a pattern of pi with `/`, brackets, `**` or `!!`: the state is "not known" and names the entry. `undo` leaves a rule alone once a person wrote a comment inside it, and says what to take out.
 - Cursor also picks up `.cursor/skills` in folders below the one it is started in.
 - pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
 

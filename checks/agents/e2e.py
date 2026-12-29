@@ -255,7 +255,7 @@ FORMS = {  # what OpenCode's two files hold
     "comment": {"opencode.jsonc": '{\n  "permissions": [\n    { "action": "skill", /* keep */ "resource": "ztest", "effect": "allow" }\n  ]\n}\n'},
     "action": {"opencode.json": {"permissions": [{"action": "skill", "resource": "ztest", "effect": "deny"}, {"action": "*", "resource": "*", "effect": "allow"}]}},
 }
-SETUPS = {"moved": list(VARIABLE), "xdg": ["opencode"], **{form: ["opencode"] for form in FORMS}, "glob": ["pi"], "cursor": ["grok"], "below": ["grok"], "synced": ["claude", "opencode", "grok"], "author": ["claude", "grok"]}
+SETUPS = {"moved": list(VARIABLE), "xdg": ["opencode"], **{form: ["opencode"] for form in FORMS}, "glob": ["pi"], "config": ["pi"], "cursor": ["grok"], "below": ["grok"], "synced": ["claude", "opencode", "grok"], "author": ["claude", "grok"]}
 
 
 def set_up(name, kind):
@@ -279,6 +279,8 @@ def set_up(name, kind):
         skill(h / "w/.cursor/skills/zrepo", "zrepo")
     for part, what in FORMS.get(kind, {file.name: ""}).items(): put(file.with_name(part), what or ("{}\n" if file.suffix == ".json" else "# mine\n"))
     if kind == "glob": put(file, {"skills": ["!**/ztest"]})
+    # What pi's own `pi config` writes: a path from the folder above `skills`.
+    if kind == "config": put(file, {"skills": ["-skills/ztest/SKILL.md"]})
     if name == "grok": AGENTS[name].ready(h, tag)
     wrong, seen = [], {}
 
@@ -298,7 +300,7 @@ def set_up(name, kind):
     def all_of(): return {str(p.relative_to(h)): p.read_bytes() for d in (file.parent, h / ".cursor", h / ".agents/skills", h / ".claude/skills") for p in d.rglob("*") if p.is_file() and (p.name == "SKILL.md" or p.stem == file.stem)}
 
     if kind == "author": put(h / ".agents/skills/ztest/SKILL.md", (h / ".agents/skills/ztest/SKILL.md").read_text().replace("---\n", "---\nuser-invocable: false\n", 1))
-    first, turn = (None, None) if tag == "claude-synced" or kind == "glob" else ("agent-only", "ask") if kind == "author" else ("off", "auto") if kind == "pattern" else ("auto", "off")
+    first, turn = (None, None) if tag == "claude-synced" or kind == "glob" else ("agent-only", "ask") if kind == "author" else ("off", "auto") if kind in ("pattern", "config") else ("auto", "off")
     expect("before", first)
     was = all_of()
     if turn:

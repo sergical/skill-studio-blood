@@ -858,11 +858,11 @@ fn pieces(text: str, p: Place) -> Option<Vec<(u64, u64)>> {
 /// Empty when there is no such list, and `None` when the file cannot be read or `p` is no entry of a list.
 pub fn list(text: str, p: Place) -> Option<Vec<str>> { .Some(pieces(text, p)?.map { at => text[at.0..at.1].clone() }) }
 
-/// `s` without the blanks outside quotes: another program may lay the same list out in another way. Where a comment ends with its line, a line break is no blank, so such a
-/// text stays as it is.
+/// `s` without the blanks outside quotes: another program may lay the same list out in another way. In a comment a blank counts, and a line break
+/// may end it, so a text that may have one stays as it is.
 fn tight(s: str) -> str {
     let (out, quote, i): (str, u8, u64) = ("", 0, 0)
-    if s.contains("//") { out.push(s); return out }
+    if s.contains("//") || s.contains("/*") || s.contains("#") { out.push(s); return out }
     while i < s.len() {
         let b = s.byte(i)
         let n: u64 = if b == '\\' && quote == '"' && i + 1 < s.len() { 2 } else { 1 }
@@ -1153,7 +1153,12 @@ pub fn as_written(text: str, p: Place) -> bool {
 }
 
 /// `text` without the rule at `from..end`, or `None` when a person wrote a comment inside it, which would go with it.
-fn cut_rule(text: str, from: u64, end: u64) -> Option<str> { if bland(text)[from..end] == text[from..end] { .Some(cut(text, from, end)) } else { .None } }
+fn cut_rule(text: str, from: u64, end: u64) -> Option<str> {
+    let i = from
+    // Outside quotes only a comment has a slash.
+    while i < end { if text.byte(i) == '/' { return .None }; i = if text.byte(i) == '"' { json_string_end(text, i) } else { i + 1 } }
+    .Some(cut(text, from, end))
+}
 
 /// A JSON file whose list at `at` has the answer `to` for `key`, or without its rule for `None`. The rule there gets another answer in its place when it `decides`. Where a later one
 /// does, it stays as it is, and a new one comes last.
