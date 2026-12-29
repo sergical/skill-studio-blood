@@ -107,10 +107,17 @@ What `outdated` leaves as it is:
 - `newer` counts skills, not their copies.
 - An ssh address whose user name is itself a token: the name is shown, as any user name of ssh is. One with a `%` in it is dropped, since a password may stand behind it.
 
+What `add` and `new` leave as it is, because it is rare:
+
+- A folder's right for others to write follows this Mac's own rule for new folders, and a folder closed to its owner's writes is open to them in the copy. Every other bit stays, and all bits of files do.
+- A run is killed after it made the first shared folder, and another skill is put into that folder before the next command: the change stays open, and `undo ID` takes back the one skill.
+- `redo` after the person moved the added folder away is refused.
+- A run of `new` that is killed leaves its folder in the place for temporary files, which the system empties.
+
 ### What `add` and `new` do
 
 `add PATH` puts a copy of a skill's folder at `~/.agents/skills/NAME`, or with `--here` at `.agents/skills/NAME` of the repo. `new NAME` does the same with a text from standard input. An agent on this Mac that does
-not look there, which is Claude Code, gets a relative link in its own skills folder. One command is one change. Decided on 29 December:
+not look there, which is Claude Code, gets a relative link in its own skills folder. One command is one change. Decided on 29 December. What is rare is under "Accepted for now" above:
 
 | When | Then | Why |
 |---|---|---|
@@ -130,13 +137,6 @@ not look there, which is Claude Code, gets a relative link in its own skills fol
 | The skill was edited after `add` | `undo` is refused. Once the person has moved the folder away, `undo` takes back the rest | The edit stays where it is |
 | Finder left a `.DS_Store` in it | `undo` works | That is no edit |
 | `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |
-
-Accepted, because it is rare:
-
-- A folder's right for others to write follows this Mac's own rule for new folders, and a folder closed to its owner's writes is open to them in the copy. Every other bit stays, and all bits of files do.
-- A run is killed after it made the first shared folder, and another skill is put into that folder before the next command: the change stays open, and `undo ID` takes back the one skill.
-- `redo` after the person moved the added folder away is refused.
-- A run of `new` that is killed leaves its folder in the place for temporary files, which the system empties.
 
 ### Plugins and served skills
 
