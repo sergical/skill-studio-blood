@@ -424,6 +424,12 @@ with tempfile.TemporaryDirectory() as BASE:
     blob = lambda path: hashlib.sha1(b"blob %d\0" % len(path.read_bytes()) + path.read_bytes()).hexdigest()
     case("a skill reached by a link has the mark of the text that is shown", shown["dev"]["mark"] == blob(repo / "skills/dev/SKILL.md") and shown["own"]["mark"] == blob(repo / "own.md"), shown)
     case("a skill linked into the home folder is global in its repo too, and the repo's own is not", (shown["dev"]["repo"], shown["own"]["repo"]) == (None, str(repo)), shown)
+    # pi's settings for the whole Mac name the repo's folder, and the home folder holds a skill of the same name. When this fails: `scan.place_at`.
+    copies = [folder / ".agents/skills/both/SKILL.md" for folder in (home, repo)]
+    for file in copies: file.parent.mkdir(); file.write_text("---\nname: both\ndescription: About both.\n---\nUse both.\n")
+    (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["~/work/.agents/skills"]}')
+    ran = subprocess.run([PROGRAM, "set", "both", "ask"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    case("set in a repo whose folder pi's own settings name changes the repo's copy alone, and stores no wish", ran.returncode == 0 and ["disable-model-invocation: true" in file.read_text() for file in copies] == [False, True] and not (home / ".agents/wants.toml").exists(), ran.stdout)
 
     # A person presses Ctrl-C, or the window sends SIGTERM, while `set` looks at the disk before its first edit: the stand-in for sqlite3 sends it. When this fails: `change.go`, or the watch in `main`. A stop between two edits is a test of the package `change`.
     for signal in ("TERM", "INT"):

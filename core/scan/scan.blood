@@ -95,13 +95,7 @@ pub fn here(home: str, variables: Map<str, str>) -> Vec<agents.Agent> needs { di
     let out = agents.here(home, variables)
     for a in mut out {
         if a.id is .OpenCode && changed(a.settings[1]) != 0 { a.switch_file = a.settings[1].clone() }
-        if a.id is .Pi {
-            // pi goes through the folders its settings name before its usual ones.
-            a.named = facts.named_in(home, a.switch_file, text_in(a.switch_file))
-            let usual = a.reads.clone()
-            a.reads = a.named.clone()
-            for path in usual { if !a.named.contains(path) { a.reads.push(path.clone()) } }
-        }
+        if a.id is .Pi { for path in facts.named_in(home, a.switch_file, text_in(a.switch_file)) { if named_folder(path) is .Some(folder) && !a.named.contains(folder) { a.named.push(folder.clone()) } } }
         if !(a.id is .Grok) { continue }
         for vendor in ["claude", "cursor"] {
             if reads_of(vendor, a.switch_file, variables) { continue }
@@ -110,6 +104,13 @@ pub fn here(home: str, variables: Map<str, str>) -> Vec<agents.Agent> needs { di
         }
     }
     out
+}
+
+/// The folder that `path`, an entry of pi's list, stands for: itself, or, for a skill's file, the folder of that one skill. A file that is not there names nothing, whatever else its folder holds.
+fn named_folder(path: str) -> Option<str> needs { disk.Read } {
+    if !path.ends_with("/SKILL.md") { return .Some(path.clone()) }
+    let folder = std.path.parent(path) ?? "/"
+    try { .Some(if disk.Read.stat(path)?.kind is .Dir { path.clone() } else { folder }) } catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .None } else { .Some(folder) } }
 }
 
 /// What the settings file `file` holds, and nothing for one that cannot be read: that one is named where the settings are read.
@@ -194,7 +195,7 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) n
 
 /// The index of the place at `path`, reading it the first time it is seen, or `None` when no folder is there. Two paths with one real path
 /// are one place, and the first one seen says whether it is a project's. A folder that may not be reached is a place too, with nothing known to be in it.
-/// One that an agent's settings name, `named`, can be a skill itself: then that skill is all there is in the place.
+/// One that an agent's settings name, `named`, can be a skill itself: then that skill is all there is in the place, also when its file cannot be read. And it is the current repo's when it lies in there, whoever names it.
 fn place_at(path: str, project: bool, named: bool, mut w: Walk, mut out: facts.Facts) -> Option<u64> needs { disk.Read } {
     let (real, blocked): (str, Option<std.sys.IoKind>) = match follow(path) {
         .To { to, folder } => if folder { (to, .None) } else { return .None },
@@ -203,10 +204,12 @@ fn place_at(path: str, project: bool, named: bool, mut w: Walk, mut out: facts.F
     }
     let at = out.places.find_index { p => p.real == real } ?? out.places.len()
     if at == out.places.len() {
-        out.places.push(facts.Place { path: path.clone(), real: real.clone(), project })
+        let repo = if out.root == out.home { out.folder.clone() } else { out.root.clone() }
+        out.places.push(facts.Place { path: path.clone(), real: real.clone(), project: project || (named && out.folder != out.home && (real == repo || real.starts_with("${repo}/"))) })
         if blocked is .Some(kind) { w.miss(at, .No, path, kind); return .Some(at) }
-        let own: Option<u64> = if named { skill_at(real, mut w, mut out) catch { std.sys.IoError { kind, .. } => { w.miss(at, .No, std.path.join(real, "SKILL.md"), kind); .None } } } else { .None }
-        if own is .Some(_) { out.entries.push(facts.Entry { place: at, name: std.path.file_name(path) ?? "", path: path.clone(), kind: .Folder, skill: own, nested: .No }) } else { read_dir(at, path, real, .No, 0, mut w, mut out) }
+        let shape: facts.Kind = .Folder
+        let own: Option<u64> = if named { skill_at(real, mut w, mut out) catch { std.sys.IoError { kind, .. } => { w.miss(at, .No, std.path.join(real, "SKILL.md"), kind); shape = .Blocked; .None } } } else { .None }
+        if own is .Some(_) || shape is .Blocked { out.entries.push(facts.Entry { place: at, name: std.path.file_name(path) ?? "", path: path.clone(), kind: shape, skill: own, nested: .No }) } else { read_dir(at, path, real, .No, 0, mut w, mut out) }
     }
     .Some(at)
 }
@@ -245,13 +248,11 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
     let up: Vec<u64> = []
     for a in 0..who.len() { if !who[a].walks_up.is_empty() { up.push(a) } }
     for dir in if folder == home { [] } else { above.slice(0, std.num.min(repo + 1, above.len())) } { let _ = disk.Read.stat(std.path.join(dir, ".git")) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(std.path.join(dir, ".git"), kind, .Skills, up)); continue } } }
-    // Global places first, so a folder that both the home and the project reach counts as global.
-    for a in who {
-        for path in a.reads { let _ = place_at(path, false, a.named.contains(path), mut w, mut out) }
-    }
+    // The usual global places first, so a folder that both the home and the project reach counts as global.
+    for a in who { for path in a.reads { let _ = place_at(path, false, false, mut w, mut out) } }
     for a in 0..who.len() {
         let global: Vec<u64> = []
-        for path in who[a].reads {
+        for path in who[a].folders() {
             let .Some(at) = place_at(path, false, who[a].named.contains(path), mut w, mut out) else { continue }
             out.ways.push(facts.Way { agent: a, place: at, path: path.clone() })
             if !global.contains(at) { global.push(at) }

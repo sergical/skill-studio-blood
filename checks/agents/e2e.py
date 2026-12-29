@@ -332,7 +332,7 @@ PATHS = {
     # A folder pi's own list names comes before its usual ones, and a path in the list then starts from the folder of the settings, for its usual folders too.
     "more usual": ("", ["HOME/.agents/skills", "-skills/ztest"], "auto"), "more link": ("more link", ["HOME/more", "!ztest", "+HOME/more/ztest/SKILL.md"], "auto"), "more copy": ("more copy", ["~/more", "-~/more/ztest"], "auto"),
     "more relative": ("more only", ["HOME//more/", "-../../more/ztest"], "off"), "more other": ("more other", ["HOME/more", f"-{HOME_}"], "off"), "more repo": ("repo", ["HOME/w/.agents/skills", "!ztest"], "off"),
-    "more picked": ("more only", ["HOME/more", "z*"], None), "more only": ("more only", ["~/more"], "auto"), "more one": ("more only", ["../../more/ztest/SKILL.md"], "auto"),
+    "more picked": ("more only", ["HOME/more", "z*"], None), "more only": ("more only", ["~/more"], "auto"), "more gone": ("more other", ["~/more/SKILL.md"], "auto"), "more kept": ("more copy", ["~/more", "!ztest", "+~/more/ztest"], "auto"), "more one": ("more only", ["../../more/ztest/SKILL.md"], "auto"),
     "link whole": ("link", [f"-{HOME_}"], "auto"), "link home": ("link", ["-~/.agents/skills/ztest/SKILL.md"], "auto"), "link relative": ("link", ["-skills/ztest"], "off"), "link own": ("link", [f"-{OWN}"], "off"), "link name": ("other name", ["!ztest"], "auto"),
     "folder whole": ("folder", [f"-{HOME_}"], "auto"), "folder relative": ("folder", ["-skills/ztest"], "off"),
     "copy own": ("copy", [f"-{OWN}"], "auto"), "copy shared": ("copy", [f"-{HOME_}"], "auto"), "copy relative": ("copy", ["-skills/ztest"], "off"),
@@ -380,6 +380,14 @@ def by_path(name, kind):
             offers = any("Zebra helper ztest" in f.read_text(errors="replace") for f in (SENT / f"{tag}.{turn}").glob("*.json"))
             if code or offers != (turn in (1, 3)): wrong.append(f"after {' '.join(command)} pi {'offers' if offers else 'does not offer'} it: {code} {said}")
         if config(h, name).read_bytes() != was: wrong.append("two undos must leave pi's list as it was")
+    if kind == "more kept":
+        # Off that could not come about, because the list keeps the second copy on, is refused before anything is written, also when it is made again.
+        put(config(h, name), {"skills": ["~/more"]})
+        if any(program(h, *command)[0] for command in (("set", "ztest", "off", "--agent", name), ("undo",))): wrong.append("off and undo must work while no entry keeps a copy on")
+        put(config(h, name), {"skills": ["~/more", "+~/more/ztest"]}); was = config(h, name).read_bytes()
+        for command in (("set", "ztest", "off", "--agent", name), ("redo",)):
+            code, said = program(h, *command)
+            if not code or '"+~/more/ztest"' not in said or config(h, name).read_bytes() != was: wrong.append(f"{command[0]} must be refused, with the entry that decides: {code} {said}")
     return tag, wrong, {}
 
 

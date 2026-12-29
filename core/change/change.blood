@@ -326,7 +326,7 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
     for i in 0..views.len() {
         if views.slice(0, i).contains(views[i]) { continue }
         let f = provide { Watch(seen.share()) } { scan.read(c.home, views[i], who) }
-        for a in who { for path in a.reads { let _ = read_at(seen, std.path.join(home, std.text.strip_prefix(path, "${c.home}/") ?? path)) } }
+        for a in who { for path in a.folders() { let _ = read_at(seen, std.path.join(home, std.text.strip_prefix(path, "${c.home}/") ?? path)) } }
         for a in who { for rel in a.project_reads { let _ = read_at(seen, std.path.join(disk.Read.resolve(f.root) ?? f.root, rel)) } }
         for e in f.entries { seen.with_mutex { s => s.reads.push((e.path.clone(), disk.Read.resolve(e.path) ?? "", "@${which(e.path)}")) } }
         for u in f.unread {
@@ -567,6 +567,19 @@ fn says(f: facts.Facts, ws: Vec<facts.Switch>, a: agents.Agent, i: u64, at: u64)
     if facts.decides(f, ws, a, i, at) is .Some(w) && !facts.leaves_on(w.value) { w.value.clone() } else { "" }
 }
 
+/// Why the settings file `file`, in which a change set the keys `sets`, is no agent's in this run, and how to run it again: `None` when it is one, or holds no agent's settings at all.
+fn elsewhere(who: Vec<agents.Agent>, home: str, file: str, sets: Vec<Set>) -> Option<str> {
+    if sets.is_empty() || who.any({ a => a.settings.contains(file) }) { return .None }
+    let id: agents.Id = match sets[0].place { .Row { .. } | .NameRow { .. } => .Codex, .TomlItem { .. } => .Grok, .JsonItem { .. } => .Pi, .Rule { .. } => .OpenCode, .Json { .. } => .Claude, _ => return .None }
+    let a = who[who.find_index { a => a.id == id }?].clone()
+    let (name, value) = agents.moved_by(id, home, file)?
+    if agents.here(home, Map.new()).any({ x => x.id == id && x.settings.contains(file) }) {
+        let (name, _) = agents.moved_by(id, home, a.switch_file)?
+        return .Some("${a.name} keeps its settings in ${a.switch_file} in this run, because ${name} is set. It was not when this was changed. Run this again without ${name}")
+    }
+    .Some("${name} was set to ${value} when this was changed, and ${a.name} kept its settings there. In this run it is not. Run this again with ${name}=${value}")
+}
+
 /// What a person has to do where `taken_back` could not: the entries that stood in the lists before, or the keys to take out.
 fn by_hand(sets: Vec<Set>, lists: Vec<List>) -> str {
     let gone: Vec<str> = []
@@ -619,6 +632,8 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if there.is_empty() { out.changed_since.push(at.asked.clone()) } else { out.against.push("${at.asked}: it leads to ${there} now, and led to ${at.real} when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew") }
                 return .None
             }
+            // Made again in a file that no agent reads now, it would do nothing.
+            if side is .After && elsewhere(who, c.home, at.asked, sets) is .Some(why) { out.against.push("${at.asked}: ${why}"); return .None }
             let text = text_at(at.real)? ?? ""
             let read: disk.Print = if live.is is .Nothing { .Nothing } else { disk.print_of(text) }
             if read != live.is { out.changed_since.push(at.asked.clone()); return .None }
@@ -644,7 +659,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 next = if side is .After { with_sets(text, sets, side) } else { taken_back(who, c, at.asked, before, text, sets, lists, mut looks) }
             }
             let .Some(next) = next else {
-                if side is .Before && !lists.is_empty() { out.against.push("${at.asked}: ${by_hand(sets, lists)}") } else { out.changed_since.push(at.asked.clone()) }
+                if side is .Before && !lists.is_empty() { out.against.push("${at.asked}: ${elsewhere(who, c.home, at.asked, sets) ?? by_hand(sets, lists)}") } else { out.changed_since.push(at.asked.clone()) }
                 return .None
             }
             let (spare, top) = (free(dir, "${i}.${n}"), at.real.clone())

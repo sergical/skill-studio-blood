@@ -46,6 +46,9 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
+    // What was asked for then has to come about with the settings as they are now, as when it was made first.
+    let left: Vec<str> = if undo { [] } else { unheld(foreseen(r, c.from, c.edits)?, c.hopes) }
+    if !left.is_empty() { return answer.refused(.Failed, still_decides(left)) }
     if r.preview { return answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
     change.give_up(r.root, x.name, id, t)?
     let done = change.go(r.who, r.root, id, t, when)?

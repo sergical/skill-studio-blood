@@ -130,11 +130,11 @@ for key, (usual, variable, more) in AGENTS.items():
 
 # A folder of skills and one skill's own folder that pi's settings name, after a count that knew neither. When this fails: `facts.named_in`, `scan.here`, or `uses.roots_of`.
 home = new_home("pi-named")
-skill(home + "/more/team", "extra"); skill(home + "/solo", "one")
+skill(home + "/more/team", "extra"); skill(home + "/solo", "one"); skill(home + "/checkout", "linked"); os.symlink(home + "/checkout/linked", home + "/more/team/linked")
 log(home + "/.pi/agent/sessions/shop/p1.jsonl", 1, {"type": "session", "id": "p1", "cwd": home + "/shop", "timestamp": at(1)},
-    *({"type": "message", "timestamp": at(1), "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "read", "arguments": {"path": f"{home}/{p}/SKILL.md"}}]}} for p in ("more/team/extra", "solo/one")))
+    *({"type": "message", "timestamp": at(1), "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "read", "arguments": {"path": f"{home}/{p}/SKILL.md"}}]}} for p in ("more/team/extra", "solo/one", "checkout/linked")))
 before = counts(ask(home)); write(home + "/.pi/agent/settings.json", json.dumps({"skills": ["~/more", "../../solo/one"]})); got = counts(ask(home))
-case("pi: skills in the folders its own settings name", (before, got) == ([], [("extra", 1, 0, 0, 1), ("one", 1, 0, 0, 1)]), [before, got])
+case("pi: skills in the folders its own settings name", (before, got) == ([], [("extra", 1, 0, 0, 1), ("linked", 1, 0, 0, 1), ("one", 1, 0, 0, 1)]), [before, got])
 
 # When this fails: `SERVICE` in `uses.refresh`.
 home = f"{root}/grok"

@@ -192,20 +192,23 @@ pub fn walked(f: Facts, i: u64, at: u64) -> Vec<str> {
 
 fn by_pattern(a: agents.Agent, pattern: str, name: str) -> bool { pattern == name || ((a.id is .OpenCode || a.id is .Pi) && keys.globs(pattern, name)) || (a.id is .Pi && keys.globs(pattern, "SKILL.md")) }
 
-/// Every way in which pi's list can spell the path by which pi, agent `i`, `a`, reaches entry `at`, itself or its file: whole, and from the folder above that folder of skills, which is how `pi config` writes one, or, for a
-/// folder that pi's settings name, from the folder of those settings. pi goes by the first path that leads it to a skill, whatever it finds on a second one, and follows no link in it.
-fn spellings(f: Facts, a: agents.Agent, i: u64, at: u64) -> Vec<str> {
-    let .Some(way) = f.ways.find { w => w.agent == i && w.place == f.entries[at].place } else { return [] }
+/// Every way in which the list of pi, agent `i`, `a`, can spell the path by which pi reaches entry `at`, itself or its file: whole, and from the folder above that folder of skills, which is how `pi config` writes one, or, for a
+/// folder that pi's settings name, from the folder of those settings. pi goes by the first path that leads it to a skill, whatever it finds on a second one, and follows no link in it. A path that only
+/// the current folder leads to comes before the others, and the list, which is about the whole Mac, says nothing of what pi finds there: then there is `None`.
+fn spellings(f: Facts, a: agents.Agent, i: u64, at: u64) -> Option<Vec<str>> {
+    let (ways, own) = (f.ways.filter { w => w.agent == i && w.place == f.entries[at].place }, a.folders())
+    if ways.is_empty() || ways.any({ w => !own.contains(w.path) }) { return .None }
+    let way = ways[0].clone()
     let path = walked(f, i, at)[0].clone()
     let rel = std.path.relative(std.path.parent(if a.named.contains(way.path) { a.switch_file } else { way.path }) ?? "/", path)
-    [path, "${path}/SKILL.md", rel, "${rel}/SKILL.md"]
+    .Some([path, "${path}/SKILL.md", rel, "${rel}/SKILL.md"])
 }
 
-/// The settings among `ws` that are about entry `at` for agent `i`, `a`. pi's file for the whole Mac says nothing of a repo's own skill.
+/// The settings among `ws` that are about entry `at` for agent `i`, `a`.
 pub fn about(f: Facts, ws: Vec<Switch>, a: agents.Agent, i: u64, at: u64) -> Vec<Switch> {
     let .Some(k) = f.entries[at].skill else { return [] }
-    if a.id is .Pi && f.places[f.entries[at].place].project { return [] }
-    let spots = if a.id is .Pi { spellings(f, a, i, at) } else { [] }
+    let spots: Vec<str> = []
+    if a.id is .Pi { let .Some(known) = spellings(f, a, i, at) else { return [] }; spots = known }
     ws.filter { w => fits(w, a, f.skills[k], f.names[i][at], spots) }
 }
 

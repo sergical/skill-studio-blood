@@ -45,13 +45,12 @@ pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
     }
 }
 
-/// The folders that pi's settings file `file`, holding `text`, names in its `skills` list, as whole paths in its order: folders of skills, or one skill's own. A relative path starts from the file's folder.
+/// The paths without a sign that pi's settings file `file`, holding `text`, has in its `skills` list, whole and in its order: folders, or a skill's file. A relative path starts from the file's folder.
 pub fn named_in(home: str, file: str, text: str) -> Vec<str> {
     let out: Vec<str> = []
     for x in unsigned(text) {
         let path = std.path.normalize(std.path.join(std.path.parent(file) ?? "/", if x.trim() == "~" { home.clone() } else { at_home(home, x.trim().clone()) }))
-        let folder = std.text.strip_suffix(path, "/SKILL.md") ?? path
-        if !out.contains(folder) { out.push(folder) }
+        if !out.contains(path) { out.push(path) }
     }
     out
 }

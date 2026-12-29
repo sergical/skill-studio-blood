@@ -31,7 +31,8 @@ pub struct Agent {
     key: str
     /// Folders it reads for global skills: in `all` relative to the home folder, in `here` whole paths. The same goes for `switch_file`, `settings` and `logs`.
     reads: Vec<str>
-    /// Those of `reads` that its own settings name, folders of skills or one skill's own. Only pi has them, and only `scan.here` knows them.
+    /// Folders that its own settings name, of skills or one skill's own, which it reads before those of `reads`: see `folders`. Only pi has them, and only `scan.here` knows them. That a folder
+    /// is named says who reads it, and not whose it is: one inside a repo stays the repo's, and one of `reads` stays a usual one.
     named: Vec<str>
     /// Folders it reads for the skills of the folder it was started in, relative to that folder.
     project_reads: Vec<str>
@@ -126,6 +127,13 @@ pub fn all() -> Vec<Agent> {
     ]
 }
 
+/// Every folder agent `a` reads for global skills, in its order.
+pub fn Agent.folders(a: Agent) -> Vec<str> {
+    let out = a.named.clone()
+    for path in a.reads { if !out.contains(path) { out.push(path.clone()) } }
+    out
+}
+
 /// The environment variables that move an agent's own folder, name one more settings file, or say whether Grok Build reads the folders of another agent, by each agent's documents or code. Agents that read another's folder read the usual
 /// one all the same.
 pub fn variables() -> Vec<str> { ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_SKILLS_ENABLED", "GROK_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_DB", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] }
@@ -166,6 +174,21 @@ pub fn here(home: str, variables: Map<str, str>) -> Vec<Agent> {
         }
         .Cursor => a.clone(),
     } })
+}
+
+/// The variable, and what it is set to, that makes `file` one of the settings files of agent `id`, or `None` when none does. The shortest such value is the one that moves the most.
+pub fn moved_by(id: Id, home: str, file: str) -> Option<(str, str)> {
+    let above: Vec<str> = [file.clone()]
+    while above[above.len() - 1].len() > 1 { above.push(std.path.parent(above[above.len() - 1]) ?? "/") }
+    for k in 0..above.len() {
+        let value = above[above.len() - 1 - k].clone()
+        for name in variables() {
+            let set: Map<str, str> = Map.new()
+            set.insert(name.clone(), value.clone())
+            if here(home, set).any({ a => a.id == id && a.settings.contains(file) }) { return .Some((name.clone(), value)) }
+        }
+    }
+    .None
 }
 
 /// Whether Grok Build leaves out the skill it knows as `name` and reaches at `path`: it takes these names in the folders of Claude Code and Cursor for skills those agents came with.
