@@ -362,13 +362,6 @@ def one_agent_and_many_skills():
         more.write_text(json.dumps({"permission": {"skill": {"pdf": rule}}})); row = ask(home, "show", "pdf", more=env)["data"]["skills"][0]
         for whom, stand in (["--agent", "opencode"], next(e for e in row["each"] if e["agent"] == "opencode")), ([], row["all"]): seen.append((stand["can"], [to for to in ("auto", "ask", "off") if ask(home, "set", "pdf", to, *whom, "--preview", more=env)["end"] == "Done"], "more.json" in (stand["why"] or "")))
     case("a rule in a file OpenCode reads later leaves only what it says, and set does all that is offered", seen == [(["auto", "ask"], ["auto", "ask"], True)] * 2 + [(["off"], ["off"], True)] * 2, seen)
-    # A repo's own settings decide for a session in it: checks/agents/repos.py asks the agents. When this fails: `scan.settings_files`, `plan.stays_by`, or for redo `unwelcome` in the package `app`.
-    home = new_home(); repo = home / "r"; (repo / "a").mkdir(parents=True); (repo / ".git").mkdir(); (repo / "opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}')
-    def there(*args): return json.loads(program(repo / "a", home, *args).stdout)
-    row = there("show", "pdf")["data"]["skills"][0]; was = files(home); no = [there("set", "pdf", "off", *more) for more in ([], ["--preview"], ["--agent", "opencode"])]; kept = files(home) == was
-    ask(home, "set", "pdf", "off"); ask(home, "undo"); again = [there("redo", "--preview"), there("redo")]; offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]
-    done = ask(home, "redo")["end"]; no += again + [there("apply")]
-    case("where a repo's own settings keep a skill on, off is not offered below its top, and set, redo and apply name the file; in the home folder all is as asked", kept and "off" not in row["all"]["can"] and all(a["end"] == "Failed" and "~/r/opencode.json" in a["said"] for a in no) and (offered, done) == ([], "Done"), [row["all"], no, offered, done])
     home = new_home(); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n'); skill_at(home, ".agents/skills/sample-one", "sample-one")
     # The agent's own choice counts first: it is off for pi by that choice, whatever the pattern says. When this fails: `goal_of`.
     ask(home, "set", "sample-one", "off", "--agent", "pi"); can = ask(home, "show", "sample-one")["data"]["skills"][0]["all"]["can"]; done = ask(home, "set", "sample-one", "ask"); now = stands(home, "sample-one")[0][1]
@@ -388,6 +381,45 @@ def one_agent_and_many_skills():
     ask(home, "set", "pdf", "off"); wants.write_text("form = 2\n" + wants.read_text()); was = files(home)
     said = [ask(home, *args) for args in (("set", "pdf", "auto"), ("apply",), ("undo",))]
     case("a choices file of a later form is left alone, and the answer says to update", all(a["end"] == "Failed" and "Update Skill Studio" in a["said"] for a in said) and files(home) == was and ask(home, "show", "pdf")["data"]["skills"][0]["all"]["can"] == [], said)
+
+
+def settings_of_a_repo():
+    # A repo's own settings decide for a session in it: checks/agents/repos.py asks the agents. When this fails: `scan.settings_files`, `plan.stays_by`, or for redo `unwelcome` in the package `app`.
+    home = new_home(); repo = home / "r/a"; repo.mkdir(parents=True); (home / "r/.git").mkdir(); (home / "r/opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}')
+    def there(*args): return json.loads(program(repo, home, *args).stdout)
+    row = there("show", "pdf")["data"]["skills"][0]; was = files(home); no = [there("set", "pdf", "off", *more) for more in ([], ["--preview"], ["--agent", "opencode"])]; kept = files(home) == was
+    ask(home, "set", "pdf", "off"); ask(home, "undo"); again = [there("redo", "--preview"), there("redo")]; offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]
+    done = ask(home, "redo")["end"]; no += again + [there("apply")]
+    case("where a repo's own settings keep a skill on, off is not offered below its top, and set, redo and apply name the file; in the home folder all is as asked", kept and "off" not in row["all"]["can"] and all(a["end"] == "Failed" and "~/r/opencode.json" in a["said"] for a in no) and (offered, done) == ([], "Done"), [row["all"], no, offered, done])
+    # When these fail: `in_vain`, `unheld` and `again` in the package `app`. The first question is the one that `set` asks before it writes, for the folder it runs in.
+    home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(home, "r/.agents/skills/pdf", "pdf"); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
+    ask(home, "set", "pdf", "off", "--agent", "pi"); ask(home, "undo"); no = [there("redo", "--preview"), there("redo")]; offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; done = ask(home, "redo")["end"]
+    case("off is not made again from a repo whose own copy of the skill the agent would still have, and it is from the home folder", all(a["end"] == "Failed" and "~/r/.agents/skills/pdf" in a["said"] for a in no) and (offered, done) == ([], "Done"), [no, offered, done])
+    home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); (repo / ".claude").mkdir(); (repo / ".claude/settings.local.json").write_text('{"skillOverrides":{"pdf":"off"}}')
+    def in_claude(answer): return [e["state"] for s in answer["data"]["skills"] if s["name"] == "pdf" for e in s["each"] if e["agent"] == "claude"]
+    ask(home, "set", "pdf", "off"); back = there("undo"); lines = [l for l in back["said"].splitlines() if "Claude Code:" in l]
+    case("what undo says of a skill is so in the folder it ran in", (back["end"], in_claude(back), in_claude(there("show", "pdf"))) == ("Done", ["off"], ["off"]) and len(lines) == 1 and "r/.claude/settings.local.json" in lines[0], back)
+    # What is not known in a repo is named, and nothing is written for that agent. When this fails: `scan.own_agent_files` or `scan.shuts`.
+    seen = []
+    for agent, file, text in (("opencode", "r/.opencode/agents", None), *(("pi", ".pi/agent/trust.json", x) for x in ("{", "[]", '{"HOME/r": "true"}')), *(("grok", ".grok/trusted_folders.toml", x) for x in ("[folders", '[folders."HOME/r"]\ntrusted = "true"\ndecided_at = 1\n'))):
+        home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(home, "r/.agents/skills/own", "own")
+        if text is None: (home / file).mkdir(parents=True); (home / file).chmod(0)
+        else: (home / file).parent.mkdir(parents=True); (home / file).write_text(text.replace("HOME", str(home)))
+        rows = [next(e for e in there("show", name)["data"]["skills"][0]["each"] if e["agent"] == agent) for name in ("pdf", "own")]; no = there("set", "pdf", "off", "--agent", agent); lost = there("look")["data"]["unread"]
+        ok = all(e["state"] is None and f"~/{file}" in e["why"] for e in rows) and no["end"] == "Failed" and f"~/{file}" in no["said"] and [u["path"] for u in lost if agent in u["agents"]] == [str(home / file)]
+        if not ok: seen.append([agent, text, rows, no["said"], lost])
+        (home / file).chmod(0o755)
+    case("a folder of OpenCode's own agents that cannot be read, and a list of trusted folders that is not valid, are named, and how the agent stands is not known", not seen, seen)
+    home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); (repo / "a").mkdir(); (repo / "a/.agents/skills").mkdir(parents=True); skill_at(home, "r/a/.agents/skills/own", "own"); (home / ".pi/agent").mkdir(parents=True)
+    (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True, str(repo / "a"): False})); repo = repo / "a"
+    why = next(e["why"] for e in there("show", "own")["data"]["skills"][0]["each"] if e["agent"] == "pi")
+    case("the folder that the person does not trust in pi is the one named", "until you trust ~/r/a in pi" in why, why)
+    # When this fails: `can.refusal` for what is named, and `set` for the way out.
+    home = new_home(); repo = Path(tempfile.mkdtemp(dir=BASE)).resolve(); (repo / ".git").mkdir(); (repo / "opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}'); skill_at(home, "more/extra", "extra"); skill_at(repo, "own/mine", "mine")
+    (repo / ".pi").mkdir(); (repo / ".pi/settings.json").write_text(json.dumps({"skills": [str(home / "more"), "../own"]})); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
+    no, extra, mine = there("set", "pdf", "off"), there("set", "extra", "off", "--agent", "pi"), there("set", "mine", "off", "--agent", "pi"); said = ask(home, "set", "pdf", "off")["said"]
+    case("the way out from the home folder is offered from a repo that lies elsewhere, just where it works there, and off says what can overrule it", [any("home folder" in n["say"] for n in a["next"]) for a in (no, extra, mine)] == [True, False, False] and "unless a repo's own settings" in said, [no, extra, mine, said])
+    case("off for a skill in a folder that pi's settings in the repo name is refused with that file and that entry", all(a["end"] == "Failed" and f"{repo}/.pi/settings.json" in a["said"] and f'"{entry}"' in a["said"] for a, entry in ((extra, home / "more"), (mine, "../own"))), [extra, mine])
 
 
 def past(home, *args):
@@ -876,6 +908,7 @@ with tempfile.TemporaryDirectory() as BASE:
     add_and_new()
     what_cannot_be_read()
     one_agent_and_many_skills()
+    settings_of_a_repo()
     any_one_change()
     what_undo_goes_by()
     any_order_of_undo()

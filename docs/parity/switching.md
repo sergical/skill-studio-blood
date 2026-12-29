@@ -174,6 +174,7 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - A copy that vanishes while `show` reads it: asking again gives the right answer.
 - Claude Code also skips a settings file whose `model`, `env`, `permissions.allow` or `skillListingBudgetFraction` has the wrong type. This program looks only at `skillOverrides` and `enabledPlugins`, and shows and changes the skills of such a file as if it counted.
 - A change that an earlier test build made in Claude Code's settings although a value there was unknown: `undo` refuses until the value is mended, and names it.
+- A home folder that the person trusts in pi, with pi started in it: pi then also reads `~/.pi/settings.json` as the settings of a project. This program does not read that file.
 - `redo` says "Done" while the choices file also asks for something, for another agent, that a later settings file of that agent makes impossible. `apply` names it.
 - A choices file that a newer version of this program wrote: the history still offers undo of a change that wrote in it, and undo refuses and says why.
 

@@ -22,6 +22,7 @@ def trust(where, word="true"): return {".pi/agent/trust.json": f'{{"HOME/{where}
 OPENCODE, CLAUDE, GROK_FILE = CONFIG["opencode"], CONFIG["claude"], CONFIG["grok"]
 AGENT_FILE = "---\ndescription: mine\nmode: primary\npermission:\n  skill:\n    ztest: allow\n---\nHi\n"
 ROW = '[[skills.config]]\npath = "HOME/r/.agents/skills/zrepo/SKILL.md"\nenabled = false\n'
+COPY = "---\nname: ztest\ndescription: Zebra helper ztest\n---\nHi\n"
 SHARED, LOCAL = "r/.claude/settings.json", "r/.claude/settings.local.json"
 ALL, GLOBAL = ["zkeep", "zrepo", "ztest"], ["zkeep", "ztest"]
 # Each case: the agent, the folder it starts in, the files, which skills it offers, and then `set` for ztest: the word, and the file that a refusal names, or None when `set` does it. A last word is OpenCode's own agent, a dictionary variables.
@@ -43,6 +44,10 @@ CASES = {
     "opencode-off-below": ("opencode", "r/a/b", {"r/opencode.json": rule("deny", "ztest", "zrepo")}, ["zkeep"], ("auto", "r/opencode.json")),
     "opencode-on": ("opencode", "r", {OPENCODE: rule("deny"), "r/opencode.json": rule("allow")}, ALL, ("off", "r/opencode.json")),
     "opencode-on-below": ("opencode", "r/a/b", {OPENCODE: rule("deny"), "r/.opencode/opencode.jsonc": '{ // mine\n "permission": { "skill": { "zt*": "allow", }, } }', "r/a/b/opencode.json": rule("deny")}, ALL, ("off", "r/.opencode/opencode.jsonc")),
+    # Only when asked is a key in the skill, beside the repo's rule that lets it load.
+    "opencode-ask": ("opencode", "r", {"r/opencode.json": rule("allow")}, ALL, ("ask", None)),
+    # `off` is no word of OpenCode's.
+    "opencode-word": ("opencode", "r", {"r/opencode.json": rule("off")}, ALL, ("off", None)),
     # One of its own agents loads the skill that the others do not.
     "opencode-build": ("opencode", "r", {OPENCODE: {**rule("deny"), "agent": {"build": rule("allow")}}}, ALL, ("off", OPENCODE)),
     "opencode-mine": ("opencode", "r", {OPENCODE: rule("deny"), "r/.opencode/agents/team/mine.md": AGENT_FILE}, ALL, ("off", "r/.opencode/agents/team/mine.md"), "team/mine"),
@@ -51,12 +56,19 @@ CASES = {
     "pi-off-below": ("pi", "r/a/b", {**trust("r"), "r/.pi/settings.json": {"skills": ["!zrepo"]}}, ALL, None),
     "pi-on": ("pi", "r", {**trust("r"), CONFIG["pi"]: {"skills": ["!ztest"]}, "r/.pi/settings.json": {"skills": ["../../.agents/skills"]}}, ALL, ("off", "r/.pi/settings.json")),
     "pi-untrusted": ("pi", "r", {"r/.pi/settings.json": {"skills": ["../../.agents/skills"]}}, GLOBAL, ("off", None)),
+    "pi-untrusted-below": ("pi", "r/a/b", {".pi/agent/trust.json": '{"HOME/r": true, "HOME/r/a": false}'}, GLOBAL, None),
+    # What the person's own list says does not reach the repo's copy, or a folder in the repo that its list names.
+    "pi-copy": ("pi", "r", {**trust("r"), CONFIG["pi"]: {"skills": ["!ztest"]}, "r/.agents/skills/ztest/SKILL.md": COPY}, ALL, ("off", "a skill of this folder")),
+    "pi-named": ("pi", "r", {**trust("r"), CONFIG["pi"]: {"skills": ["!ztest"]}, "r/.pi/settings.json": {"skills": ["../more"]}, "r/more/ztest/SKILL.md": COPY}, ALL, ("off", 'skills "../more" in ~/r/.pi/settings.json')),
     "pi-parent": ("pi", "r/a/b", trust(""), ALL, None),
     "pi-no-below": ("pi", "r/a/b", {".pi/agent/trust.json": '{"HOME/r": false, "HOME": true}'}, GLOBAL, None),
     "pi-always": ("pi", "r", {CONFIG["pi"]: {"defaultProjectTrust": "always"}}, ALL, None),
     "grok-off": ("grok", "r", {**trust("r"), GROK_FILE: '[skills]\nignore = ["~/r/.agents/skills/zrepo", "HOME/.agents/skills/ztest"]\n'}, ["zkeep"], ("auto", GROK_FILE)),
     "grok-off-below": ("grok", "r/a/b", {**trust("r"), GROK_FILE: '[skills]\nignore = ["~/r/.agents/skills"]\n'}, GLOBAL, ("off", None)),
     "grok-untrusted": ("grok", "r/a/b", trust("r/a/b"), GLOBAL, None),
+    # Outside git the entry is the folder's own.
+    "grok-nogit-untrusted": ("grok", "n", trust(""), GLOBAL, None),
+    "grok-nogit": ("grok", "n", trust("n"), ALL, None),
     "grok-worktree": ("grok", "wt", trust("r"), ALL, None),
     "grok-open": ("grok", "r", {}, ALL, None, {"GROK_FOLDER_TRUST": "0"}),
 }
@@ -66,7 +78,7 @@ def make(tag, files):
     h = HOMES / tag
     (h / "r/a/b").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(h / "r")], check=True)
-    for at, names in ((h, GLOBAL), (h / "r", ["zrepo"])):
+    for at, names in ((h, GLOBAL), (h / "r", ["zrepo"]), (h / "n", ["zrepo"])):
         (at / ".claude/skills").mkdir(parents=True)
         for name in names:
             skill(at / ".agents/skills" / name, name)
@@ -98,8 +110,8 @@ def one(tag):
         for k in ALL:
             if k == "zrepo" and cwd == ".": continue
             each = [e for s in json.loads(program(h, "show", k, "--json", at=HERE[h])[1])["data"]["skills"] for e in s["each"] if e["agent"] == name]
-            ours = next((e["state"] for e in each if e["loads"]), None)
-            if (ours == "auto") != (k in has): wrong.append(f"{phase}: {k} is {ours} by our program, and the agent {'offers' if k in has else 'does not offer'} it: {each}")
+            ours = [e["state"] for e in each if e["loads"]]
+            if ("auto" in ours) != (k in has): wrong.append(f"{phase}: {k} is {ours} by our program, and the agent {'offers' if k in has else 'does not offer'} it: {each}")
             if "untrusted" in tag and k == "zrepo" and "until you trust" not in str(each): wrong.append(f"{phase}: nothing is said of trust: {each}")
 
     compare("before", offered)
