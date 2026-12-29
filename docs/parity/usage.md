@@ -131,6 +131,8 @@ Rare cases that are left as they are, known since 29 December 2026:
 - **A copy of a Claude Code session made in the moment before a built-in command wrote its answer.** The copy has `/name` without the line that says it was a command, and it can count as a typed skill of that name.
 - **An OpenCode database put back from a backup at the same path.** Only rows that changed since the last count are asked for, so its older sessions are not counted until a new version reads all again.
 - **An agent's try to read a `SKILL.md` that is not there.** It counts as a read, for every agent.
+- **A plugin of Claude Code that is used from a marketplace folder on this Mac** and has no `plugin.json` of its own, or whose `SKILL.md` is only read as a file there. Its use counts for the skill's name without the plugin, or not at all, so `list --not-used` may name it.
+- **A session of Claude Code that goes on after such a marketplace folder was moved or deleted.** Its earlier calls are counted once with the plugin's name and once without.
 - **A log deleted within 30 days of its last change**, by hand or by an agent set to clean up sooner. If it was not counted before, the record still calls those days known.
 
 Not tried, but seen in the code: Codex logs packed as `.jsonl.zst` (Blood has Zstandard in `std.compress`), a second OpenCode

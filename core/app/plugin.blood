@@ -33,7 +33,7 @@ fn turned(was: Vec<sources.Source>, now: Vec<sources.Source>) -> Vec<answer.Turn
     out
 }
 
-/// Puts the plugins that were `turned` into the data of `out`, with the skills of each as they are by the look `now`, and the IDs of those that went away with a plugin or with its older version. When one of the skills cannot be read, not all that
+/// Puts the plugins that were `turned` into the data of `out`, with the skills of each as they are by the look `now`, and the IDs of those that went away with a plugin or with its older version. When the skills of one, or one of them, cannot be read, not all that
 /// changed can be named, and `out` has no data: see docs/json.md.
 fn add_turned(now: Look, turned: Vec<answer.Turned>, mut out: answer.Answer<answer.Changed>) needs { disk.Read } {
     let .Some(data) = out.data.clone() else { return }
@@ -50,7 +50,7 @@ fn add_turned(now: Look, turned: Vec<answer.Turned>, mut out: answer.Answer<answ
     data.skills.append_move(of_plugins(now, mut from))
     data.skills.sort_by { a, b => answer.in_order(a, b) }
     data.plugins = turned.clone()
-    out.data = if from.unread.any({ u => u.of is .Skills }) { .None } else { .Some(data) }
+    out.data = if from.unread.any({ u => u.of is .Skills }) || turned.any({ t => (t.before is .Some(s) && s.skills is .None) || (t.after is .Some(n) && n.skills is .None) }) { .None } else { .Some(data) }
 }
 
 /// How each of the plugins `all` stands. The settings say the same of every install of one.
@@ -98,6 +98,9 @@ fn plugins_of(a: Look, from: sources.Origins, name: str) -> (Vec<sources.Source>
     if found.is_empty() { (from.of_skill(folder_of(a, name), name).sources, true) } else { (found, false) }
 }
 
+/// The agent that has plugin `s`, by its short name and by its name.
+fn owner(s: sources.Source) -> (str, str) { if s.installer is .CodexPlugin { ("codex", "Codex") } else { ("claude", "Claude Code") } }
+
 /// Adds to the refusal `out` what can be done with each of the plugins `found`, for the agent `key` or, when it is empty, for any: `verb` with `rest` for one of Claude Code, and in Codex itself for one of Codex. Nothing is offered that
 /// is about another agent than the one asked for, also when that one has a plugin of the same name.
 fn offer(found: Vec<sources.Source>, key: str, verb: str, rest: Vec<str>, mut out: answer.Answer<answer.Changed>) {
@@ -105,8 +108,10 @@ fn offer(found: Vec<sources.Source>, key: str, verb: str, rest: Vec<str>, mut ou
     for s in found {
         if told.contains((s.installer, s.name.clone())) { continue }
         told.push((s.installer, s.name.clone()))
-        let (own, whom) = if s.installer is .CodexPlugin { ("codex", "Codex") } else { ("claude", "Claude Code") }
-        if !key.is_empty() && key != own { out.said.push(" ${s.name} is a plugin of ${whom}, and no other agent loads it.") } else if s.installer is .CodexPlugin { out.said.push(" Codex alone changes its plugins. ${ways(s)}.") } else {
+        let (own, whom) = owner(s)
+        if !key.is_empty() && key != own {
+            if !(found.any { x => x.name == s.name && owner(x).0 == key }) { out.said.push(" ${s.name} is a plugin of ${whom}, and --agent ${key} asks for another agent.") }
+        } else if s.installer is .CodexPlugin { out.said.push(" Codex alone changes its plugins. ${ways(s)}.") } else {
             let args: Vec<str> = [verb.clone(), s.name.clone()]
             args.append_cloned(rest)
             out.next.push(answer.Next { say: if found.any({ x => x.installer is .CodexPlugin }) { "For the whole plugin of Claude Code" } else { "For the whole plugin" }, args })
@@ -151,10 +156,14 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     let from = sources.plugins(a.facts, a.agents)
     let all = its_installs(from, name, key == "codex")
     if all.is_empty() { return no_plugin(a, from, r.home, name, "set", [if to is .Auto { "auto" } else { "off" }], key) }
+    if !key.is_empty() && !(all.any { s => owner(s).0 == key }) {
+        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed.")
+        offer(all, key, "set", [], mut no)
+        return no
+    }
     // Its settings say the same of each install, so it is on or off for all of them.
     let s = all.find({ s => s.repo is .None }) ?? all[0].clone()
     if s.installer is .CodexPlugin { return answer.refused(.Failed, "Codex alone turns its plugins on and off. ${ways(s)}. Nothing was changed.") }
-    if !key.is_empty() && key != "claude" { return answer.refused(.Failed, "${name} is a plugin of Claude Code, and no other agent loads it. Nothing was changed.") }
     if to is .Ask {
         let no = answer.refused<answer.Changed>(.Failed, "A plugin is on or off as a whole: Claude Code has no setting that keeps one until you ask. Nothing was changed.")
         no.next.push(answer.Next { say: "Off", args: ["set", name.clone(), "off"] })

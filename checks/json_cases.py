@@ -854,6 +854,12 @@ def one_plugin_of_two_agents():
         case("list and uses name the same that cannot be read, and a name that is not there may be in it", {u["path"] for u in rows["data"]["unread"]} == {u["path"] for u in uses["data"]["unread"]} == {str(lints["claude"]), str(side)} and str(lints["claude"].relative_to(home)) in no["said"] and "no skill" not in no["said"], [rows["data"]["unread"], uses["data"]["unread"], no])
         stand = next(e for s in rows["data"]["skills"] if s["id"] == codex for e in s["each"] if e["agent"] == "codex")
         case("a state that is not known has its own why", stand["state"] is None and "openai.yaml" in stand["why"], stand)
+    with closed(lints["claude"].parents[2] / ".claude-plugin/plugin.json"):
+        turned = ask(home, "set", "tools@shop", "off"); case("nor does one whose own file cannot be read, so that its skills are not known", (turned["end"], turned["data"]) == ("Done", None), turned)
+
+    # When this fails: `offer`, or `set_plugin` where the agent is not one that has the plugin.
+    other = ask(home, "set", "tools@shop", "off", "--agent", "cursor"); (home / ".claude/plugins/installed_plugins.json").unlink(); other = [other, ask(home, "set", "tools@shop", "off", "--agent", "claude")]
+    case("a plugin asked of an agent that does not have it is refused, with no command for the agent that does", all(a["end"] == "Failed" and a["next"] == [] and "codex plugin" not in a["said"] and "no other agent" not in a["said"] and "is a plugin of" in a["said"] for a in other), other)
 
 
 with tempfile.TemporaryDirectory() as BASE:

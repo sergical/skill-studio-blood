@@ -411,6 +411,9 @@ fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, 
     true
 }
 
+/// The name of a skill without its plugin: `lint` for `tools:lint`.
+fn bare(name: str) -> str { std.path.file_name(std.text.replace(name, ":", "/")) ?? name }
+
 /// The whole name of the skill that Claude Code loaded from `folder` when the model called it `name`: `tools:lint`, when the model left out the name of the plugin it is from.
 fn called_whole(name: str, folder: str, cwd: str, r: Roots) -> str needs { disk.Read } {
     if name.contains(":") || (!(r.plugins.any { p => folder.starts_with("${p}/") }) && skill_at("${folder}/SKILL.md", cwd, r) is .Some(_)) { return name.clone() }
@@ -849,10 +852,15 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.Io
     for t in typed {
         if ran.contains(t.line) { out.ran.push(t.clone()) } else if loaded.any({ l => l.0 == t.line }) || on_disk(t.name, t.session.cwd, r) { add(mut out.hits, t.name, t.session, t.session.at, .Typed) }
     }
-    // A skill that is loaded already is not loaded again: then the name means what it did before in this log.
+    // A skill that is loaded already is not loaded again: then its name, with the plugin or without, means what it did before in this log.
     let whole: Map<str, str> = Map.new()
+    for t in typed { if loaded.any({ l => l.0 == t.line }) { whole.insert(bare(t.name), t.name.clone()) } }
     for c in calls {
-        if loaded.find({ l => l.0 == c.line }) is .Some(l) { whole.insert(c.name.clone(), called_whole(c.name, l.1, c.session.cwd, r)) }
+        if loaded.find({ l => l.0 == c.line }) is .Some(l) {
+            let name = called_whole(c.name, l.1, c.session.cwd, r)
+            whole.insert(bare(c.name), name.clone())
+            whole.insert(c.name.clone(), name)
+        }
         let name = whole.lookup_str(c.name) ?? c.name.clone()
         add(mut out.hits, name, c.session, c.session.at, .Called)
     }
