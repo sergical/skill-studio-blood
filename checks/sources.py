@@ -1,7 +1,7 @@
 """Asks the built program where skills come from, and holds the answer against what the installers wrote.
 
 Usage: sources.py PROGRAM [--tools]. It works in temporary homes. The records in it are as skills 1.13.0, dotagents 3.5.0 and Claude Code wrote them on 29 December
-2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours. That needs
+2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours, and the commands that `remove` gives for them are run. That needs
 `npx`, the network for the two npm packages, and `claude`. The two parts can run at the same time. Beside each check stands what to change in the program when it fails.
 """
 import concurrent.futures, json, os, re, subprocess, sys, tempfile
@@ -334,6 +334,14 @@ def the_real_installers():
     case("claude lists the same plugins, with the same version and folder", {(i, s["at"]["version"], s["folder"]) for i, s in ours.items()} == {(i, p["version"], p.get("readFromFolder", p["installPath"])) for i, p in listed.items()} and len(ours) == 6, [ours, listed])
     case("claude gives each plugin the same skills", {i: names(s["skills"]) for (i, repo), s in ours.items() if not repo and s["skills"] is not None} == has == {"tools@shop": ["drill", "fresh"], "drawing@shop": ["ink"], "loose@shop": ["normal", "pick"], "all@shop": ["mine", "normal", "pick"]} and "conflicting manifests" in str(listed["clash@shop", None]), [ours, has])
     case("what no installer put here is by hand", names(ask(home, "sources")["by_hand"]) == ["notes"], ask(home, "sources")["by_hand"])
+    # What `remove` answers for an installer's skill is a command that takes it away for good. When this fails: `its_remove` in core/app/remove.blood.
+    left = []
+    for at, *words in ((home, "tax"), (repo, "papers", "--here"), (repo, "saw", "--here"), (home, "hammer"), (home, kit)):
+        no = run(home, "remove", *words, at=at); line = re.findall(r"^  (cd .*)$", no.stderr, re.M)
+        if no.returncode == 0 or len(line) != 1: left.append((words, no)); continue
+        subprocess.run(["/bin/sh", "-c", line[0]], cwd=src, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+        if run(home, "remove", *words, at=at).returncode == 0 or re.findall(r"^  cd ", run(home, "remove", *words, at=at).stderr, re.M): left.append((words, line))
+    case("the command that remove gives for an installer's skill, or for its source, takes it away with its record", not left, left)
 
 
 with tempfile.TemporaryDirectory() as BASE:
