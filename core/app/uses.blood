@@ -7,14 +7,143 @@ fn right(n: u64, width: u64) -> str {
     out
 }
 
-/// What `uses` answers. `since` is the day of the first use found, `unused` the skills an agent sees from here that no use was found of, `unknown` the agents whose uses
-/// are not known, and `unread` and `undecoded` the logs and the lines in them that may hold more uses.
-@derive(std.Json)
-struct Counted { counted: str, since: Option<str>, skills: Vec<uses.Count>, unused: Vec<str>, unknown: Vec<uses.Unknown>, unread: Vec<answer.Unread>, undecoded: u64 }
+/// What is known of an agent's uses: from which day on, `None` when nothing is, and why some or all of them are not known. `closed` says that it left a history that could
+/// not be read, or not all of it, so that a skill it can load may have been used.
+struct History { since: Option<std.time.Date>, why: str, closed: bool }
 
-/// Reads the logs that are new or changed, saves this machine's index, and gives the counts of every machine that keeps its index in the same folder.
-fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
+/// A skill that agents see from here, or that was asked for by its name: the names its uses may be under, and the agents that can load it.
+struct Candidate { name: str, names: Vec<str>, by: Vec<u64> }
+
+/// What was asked for. `name` is empty for every skill, else `meant` are the names in the headers of the skills it means. `only` is the one agent. `repo` and `root` are those of `--here`.
+struct Question { from: Option<std.time.Date>, to: std.time.Date, name: str, meant: Vec<str>, only: Option<u64>, here: bool, repo: str, root: str }
+
+fn date_of(at: i64) -> std.time.Date needs { std.sys.Clock } fails { std.sys.IoError } { std.time.local(std.time.Timestamp { ns: at })?.date }
+
+fn two(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+/// A time on this Mac's clock, with how far that is from UTC: `2026-12-29T14:03:22+01:00`.
+fn local_time(at: i64) -> str needs { std.sys.Clock } fails { std.sys.IoError } {
+    let t = std.time.Timestamp { ns: at }
+    let offset = std.sys.Clock.zone_offset(t)?
+    let minutes = (if offset < 0 { -offset } else { offset }) / 60
+    "${std.time.format_civil(std.time.at_offset(t, offset), "%Y-%m-%dT%H:%M:%S")}${if offset < 0 { "-" } else { "+" }}${two(minutes / 60)}:${two(minutes % 60)}"
+}
+
+fn written(d: Option<std.time.Date>) -> Option<str> { match d { .Some(day) => .Some(std.time.format_date(day)), .None => .None } }
+
+fn some_text(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
+
+fn within(folder: str, root: str) -> bool { folder == root || folder.starts_with("${root}/") }
+
+/// Which of `about` the name `used` in a record means, or their count when it is none. A plugin's `team:lint` goes before another skill called `lint`.
+fn whose(about: Vec<Candidate>, used: str) -> u64 { about.find_index({ x => x.names.contains(used) }) ?? about.find_index({ x => used.ends_with(":${x.name}") }) ?? about.len() }
+
+/// Whether `skill`, by the name in its header or as `plugin:name`, is asked about.
+fn asks_for(q: Question, skill: str) -> bool { q.name.is_empty() || skill == q.name || q.meant.contains(skill) || skill.ends_with(":${q.name}") }
+
+/// Whether the folder and the repo of use `u` are the ones asked about. All worktrees of a repo are one place.
+fn is_here(q: Question, u: uses.Use, root: str) -> bool {
+    if !q.here { return true }
+    if q.repo.is_empty() || u.repo.is_empty() { within(u.folder, q.root) || within(u.folder, root) } else { u.repo == q.repo }
+}
+
+/// What is known of each agent's uses up to the day `to`, by the indexes in `a`. `fresh` is the one of this machine, and `lost` what could not be read.
+fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<std.time.Date>, to: std.time.Date, today: std.time.Date) -> Vec<History> needs { std.sys.Clock } fails { std.sys.IoError } {
+    let out: Vec<History> = []
+    for i in 0..a.agents.len() {
+        let name = a.agents[i].name
+        // Of several machines, the one whose history starts last.
+        let at: i64 = 0
+        for index in a.counted {
+            if index.unknown.any({ u => u.agent == name }) { continue }
+            // The last stretch that began by then. On this Mac it has to hold that day whole, or up to this count.
+            let (since, reached): (i64, bool) = (0, false)
+            for k in index.known {
+                if k.agent != name || (since > 0 && date_of(k.since)? > to) { continue }
+                let end = date_of(k.until)?
+                since = k.since
+                reached = index.machine != fresh.machine || end > to || end == today
+            }
+            if reached { at = std.num.max(at, since) }
+        }
+        let since: Option<std.time.Date> = if at == 0 { .None } else { .Some(date_of(at)?) }
+        // A log that last changed before the period holds no use in it.
+        let undecoded: u64 = 0
+        for s in fresh.seen { if s.agent == name && s.undecoded > 0 && !(from is .Some(f) && date_of(s.modified)? < f) { undecoded += s.undecoded } }
+        let (why, closed) = if fresh.unknown.find({ u => u.agent == name }) is .Some(u) {
+            (u.why, true)
+        } else if lost.any({ u => u.of is .History && (u.agents.contains(i) || u.agents.is_empty()) }) {
+            ("some of its history cannot be read", true)
+        } else if undecoded > 0 {
+            ("${undecoded} lines of its logs that may record a use could not be decoded", true)
+        } else if since is .None {
+            ("it left no history${if fresh.known.any({ k => k.agent == name }) { " of that time" } else { "" }} on this Mac", false)
+        } else {
+            ("", false)
+        }
+        out.push(History { since, why, closed })
+    }
+    out
+}
+
+/// The first day of the period from which the uses by the agents `by` are all known. `None` when none of them left a history of that time, or when some of one could not be read.
+fn whole_since(q: Question, by: Vec<u64>, known: Vec<History>) -> Option<std.time.Date> {
+    let out: Option<std.time.Date> = .None
+    for i in by {
+        if known[i].closed { return .None }
+        if known[i].since is .Some(d) && d <= q.to && !(out is .Some(o) && o > d) { out = .Some(d) }
+    }
+    if out is .Some(o) && q.from is .Some(f) && f > o { q.from } else { out }
+}
+
+/// The skills agents see from here that are asked about, each with the agents that load it. One of a plugin can be known only from an agent's own list.
+fn candidates(a: Look, q: Question) -> Vec<Candidate> {
+    let out: Vec<Candidate> = []
+    for r in a.view.rows {
+        let name = ""
+        if r.entry is .Some(e) {
+            if a.facts.entries[e].skill is .Some(k) { name = facts.name_of(a.facts.skills[k]) }
+        } else if r.from is .Plugin { .. } { name = r.name.clone() }
+        if name.is_empty() { continue }
+        if r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || (q.only is .Some(i) && r.agent != i) || !asks_for(q, name) { continue }
+        let at = out.find_index { x => x.name == name } ?? out.len()
+        if at == out.len() { out.push(Candidate { name, names: [], by: [] }) }
+        out[at].names.append_move(names_of(a, r))
+        out[at].by.push(r.agent)
+    }
+    out.sort_by { x, y => std.text.cmp(std.text.lower(x.name), std.text.lower(y.name)) }
+    out
+}
+
+/// One row for each skill, session and day of `picked`, which has the last use first.
+fn rows_of(a: Look, picked: Vec<uses.Use>) -> Vec<answer.Use> needs { std.sys.Clock } fails { std.sys.IoError } {
+    let out: Vec<answer.Use> = []
+    let met: Map<str, u64> = Map.new()
+    for u in picked {
+        let at = local_time(u.at)?
+        let one = "${u.agent}\t${u.session}\t${u.skill}\t${at[0..10]}"
+        let row = met.lookup_str(one) ?? out.len()
+        if row == out.len() {
+            met.insert(one, row)
+            out.push(answer.Use { skill: u.skill.clone(), agent: key_of(a, u.agent), session: u.session.clone(), folder: some_text(u.folder), repo: some_text(u.repo), at, kinds: [] })
+        }
+        let how: answer.How = match u.kind { .Typed => .Typed, .Called => .Called, .Read => .Read }
+        if !out[row].kinds.contains(how) { out[row].kinds.push(how) }
+    }
+    out
+}
+
+fn key_of(a: Look, name: str) -> str { if a.agents.find({ g => g.name == name }) is .Some(g) { g.key } else { name.clone() } }
+
+/// Reads the logs that are new or changed, saves this machine's index, and gives the uses that were asked for, of every machine that keeps its index in the same folder.
+fn count_uses(home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
     needs { disk.Read, disk.Database, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    let now = std.sys.Clock.wall()
+    let today = date_of(now.ns)?
+    let p = asked.period
+    if p.since is .Some(d) && d > today { return answer.refused(.WrongUse, "--since is after today, so there is no day to count.") }
+    let to = if p.until is .Some(d) && d < today { d } else { today }
+    let from: Option<std.time.Date> = if p.since is .Some(_) { p.since } else if p.days == 0 { .None } else { .Some(std.time.add_days(to, 1 - p.days.to_i64())) }
     let dir = std.path.join(home, USES)
     let machine = std.text.replace(std.sys.Env.hostname() ?? "this-mac", "/", "-")
     // An index that is there and cannot be read stops the count: it is never replaced by an empty one.
@@ -24,50 +153,123 @@ fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
         .None => uses.empty(machine),
     }
     let lost: Vec<facts.Unread> = []
-    let fresh = uses.refresh(home, old, std.sys.Clock.wall(), mut lost)
+    let fresh = uses.refresh(home, old, now, mut lost)
     uses.Record.save(file, std.json.encode(fresh))?
-    let a = look(home, folder)
-    let since: Option<str> = if fresh.since == 0 { .None } else { .Some(std.time.format_rfc3339(std.time.Timestamp { ns: fresh.since })[0..10].clone()) }
-    let out = "Uses on this Mac${if since is .Some(first) { ", the first on ${first}" } else { "" }}, counted ${day(fresh.ran)}. One use is one session in which the skill was typed, called or read as a file.\n  total  typed called   read  skill (agents)\n"
-    for c in a.uses {
-        out.push("  ${right(c.sessions, 5)} ${right(c.typed, 6)} ${right(c.called, 6)} ${right(c.read, 6)}  ${c.skill} (${std.text.join(c.agents, ", ")})\n")
-    }
-    let names: Vec<str> = []
-    let logs: Vec<u64> = []
-    let bytes: u64 = 0
-    let undecoded: u64 = 0
-    for s in fresh.seen {
-        let row = names.find_index { n => n == s.agent } ?? names.len()
-        if row == names.len() {
-            names.push(s.agent.clone())
-            logs.push(0)
-        }
-        logs[row] += 1
-        bytes += s.len
-        undecoded += s.undecoded
-    }
-    out.push("History known:")
-    for i in 0..names.len() { out.push(" ${names[i]} ${logs[i]} ${if names[i] == "OpenCode" { "database" } else { "logs" }};") }
-    out.push(" ${bytes / 1000000} MB.\n")
-    for u in fresh.unknown { out.push("Unknown for ${u.agent}: ${u.why}.\n") }
+    let (a, all) = look_with_uses(home, folder)
     // A log that ends before it says whose it is can be read, and still tells nothing.
-    for path in fresh.unread { if !(lost.any { u => u.path == path || u.by == path }) { lost.push(facts.Unread { path: path.clone(), by: "", why: "It does not say which session it is of", privacy: false, of: .History, agents: [] }) } }
-    // The record of another Mac that cannot be read belongs to no agent, and its uses are missing above.
-    lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })
-    if !lost.is_empty() { out.push("This is not the whole answer: a skill may have been used more often.\n") }
-    for u in lost { out.push("${closed(u, home)}\n") }
-    if undecoded > 0 { out.push("Could not decode ${undecoded} lines that may record a use\n") }
-    let whole = lost.is_empty() && undecoded == 0 && !fresh.seen.is_empty()
-    out.push(if whole { "Seen by an agent from here, with no use in the history kept on this Mac\n" } else if fresh.seen.is_empty() && (lost.any { u => u.of is .History }) { "Seen by an agent from here. No history could be counted, so whether they were used is not known\n" } else if fresh.seen.is_empty() { "Seen by an agent from here. No agent left a history on this Mac, so whether they were used is not known\n" } else { "Seen by an agent from here with no use found, but not everything could be read\n" })
-    let (said, unused): (Vec<str>, Vec<str>) = ([], [])
-    for r in a.view.rows {
-        if r.entry is .None || (r.entry is .Some(e) && a.facts.entries[e].skill is .None) || r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || said.contains(r.name) { continue }
-        let names = names_of(a, r)
-        let plugin = ":${r.name}"
-        let was_used = a.uses.any { c => names.contains(c.skill) || c.skill.ends_with(plugin) }
-        if !was_used { unused.push(r.name.clone()) }
-        said.push(r.name.clone())
+    for s in fresh.seen {
+        if !fresh.unread.contains(s.path) || lost.any({ u => u.path == s.path || u.by == s.path }) { continue }
+        let wrote: Vec<u64> = if a.agents.find_index({ g => g.name == s.agent }) is .Some(i) { [i] } else { [] }
+        lost.push(facts.Unread { path: s.path.clone(), by: "", why: "It does not say which session it is of", privacy: false, of: .History, agents: wrote })
     }
-    for name in unused { out.push("  ${name}\n") }
-    answer.Answer { next: answer.allow(lost), ..answer.done(out, Counted { counted: fresh.ran.clone(), since, skills: a.uses.clone(), unused, unknown: fresh.unknown.clone(), unread: answer.unread(home, a.agents, lost), undecoded }) }
+    // The record of another Mac that cannot be read belongs to no agent, and its uses are missing here.
+    lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })
+    let known = histories(a, fresh, lost, from, to, today)?
+
+    let name = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
+    let repo = if asked.here { uses.repo_of(folder) } else { "" }
+    let q = Question { from, to, name: name.clone(), meant: plan.named(a.facts, name), only: a.agents.find_index { g => g.key == asked.agent }, here: asked.here, repo: repo.clone(), root: if repo.is_empty() { folder.clone() } else { repo } }
+    let about = candidates(a, q)
+    let seen = about.len()
+    let picked: Vec<uses.Use> = []
+    for u in all {
+        if !asks_for(q, u.skill) { continue }
+        let by = a.agents.find_index { g => g.name == u.agent } ?? a.agents.len()
+        if q.only is .Some(i) && by != i { continue }
+        // A skill that is asked for by its name can be gone from the disk. Then the agents that used it are those it is known by.
+        if !name.is_empty() && by < a.agents.len() {
+            let x = whose(about, u.skill)
+            if x == about.len() { about.push(Candidate { name: u.skill.clone(), names: [u.skill.clone()], by: [] }) }
+            if x >= seen && !about[x].by.contains(by) { about[x].by.push(by) }
+        }
+        if !is_here(q, u, a.facts.root) { continue }
+        let on = date_of(u.at)?
+        if on <= to && !(from is .Some(f) && on < f) { picked.push(u.clone()) }
+    }
+    if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, Question { only: .None, ..q.clone() }).is_empty()) { return missing(a, home, name) }
+    picked.sort_by { x, y => y.at.cmp(x.at) }
+
+    let rows = rows_of(a, picked)?
+    let counts = uses.tally(picked)
+    let skills: Vec<answer.Used> = []
+    for c in counts {
+        let x = whose(about, c.skill)
+        let by: Vec<u64> = if x < about.len() { about[x].by.clone() } else { [] }
+        // Agents keep one fixed order in every answer.
+        let who: Vec<str> = []
+        for i in 0..a.agents.len() {
+            if !c.agents.contains(a.agents[i].name) { continue }
+            who.push(a.agents[i].key.clone())
+            if !by.contains(i) { by.push(i) }
+        }
+        let last: Option<str> = if rows.find({ r => r.skill == c.skill }) is .Some(r) { .Some(r.at) } else { .None }
+        skills.push(answer.Used { name: c.skill.clone(), used: .Some(answer.Count { sessions: c.sessions, typed: c.typed, called: c.called, read: c.read, agents: who, since: written(whole_since(q, by, known)), last }) })
+    }
+    let not_known: Vec<answer.Used> = []
+    for i in 0..about.len() {
+        let x = about[i].clone()
+        if counts.any({ c => whose(about, c.skill) == i }) { continue }
+        if whole_since(q, x.by, known) is .Some(d) {
+            skills.push(answer.Used { name: x.name.clone(), used: .Some(answer.Count { sessions: 0, typed: 0, called: 0, read: 0, agents: [], since: written(.Some(d)), last: .None }) })
+        } else { not_known.push(answer.Used { name: x.name.clone(), used: .None }) }
+    }
+    skills.append_move(not_known)
+    let heard: Vec<answer.Heard> = []
+    for i in 0..a.agents.len() { heard.push(answer.Heard { id: a.agents[i].key.clone(), name: a.agents[i].name.clone(), since: written(known[i].since), why: if known[i].why.is_empty() { .None } else { .Some("${known[i].why}.") } }) }
+    let out = answer.Uses { from: written(from), to: std.time.format_date(to), here: if q.here { .Some(q.root.clone()) } else { .None }, counted: local_time(now.ns)?, agents: heard, skills, uses: rows, unread: answer.unread(home, a.agents, lost) }
+
+    let next = answer.allow(lost)
+    if from is .Some(_) {
+        let args: Vec<str> = ["uses"]
+        if !name.is_empty() { args.push(name) }
+        args.append_move(["--days", "all"])
+        if q.here { args.push("--here") }
+        if q.only is .Some(_) { args.append_move(["--agent", asked.agent.clone()]) }
+        next.push(answer.Next { say: "For all known time", args })
+    }
+    // Of one skill, only the agents that can load it or used it matter.
+    let matter: Vec<u64> = []
+    for i in 0..a.agents.len() { if q.only == .Some(i) || (q.only is .None && (q.name.is_empty() || about.any({ x => x.by.contains(i) }) || counts.any({ c => c.agents.contains(a.agents[i].name) }))) { matter.push(i) } }
+    answer.Answer { next, ..answer.done(uses_text(home, q, p, out, matter, lost), out) }
 }
+
+/// The answer as a person reads it. `matter` are the agents to say something about.
+fn uses_text(home: str, q: Question, p: Period, u: answer.Uses, matter: Vec<u64>, lost: Vec<facts.Unread>) -> str {
+    let when = if u.from is .Some(first) {
+        "${if p.since is .None && p.until is .None { "in the last ${p.days} days, " } else { "" }}${first} to ${u.to}"
+    } else { "in all known time${if p.until is .Some(_) { " up to ${u.to}" } else { "" }}" }
+    let who = if q.only is .Some(i) { ", by ${u.agents[i].name}" } else { "" }
+    let place = if q.here { ", in ${answer.short(home, q.root)} and ${if q.repo.is_empty() { "below" } else { "its worktrees" }}" } else { "" }
+    let out = "Uses${if q.name.is_empty() { "" } else { " of ${q.name}" }} ${when}${who}${place}. Counted ${day(u.counted)}. One use is one session in which the skill was typed, called or read as a file.\n"
+    let (none, unknown): (Vec<str>, Vec<str>) = ([], [])
+    if u.skills.is_empty() && !q.name.is_empty() && q.only is .Some(i) { out.push("${u.agents[i].name} cannot load ${q.name} from here, and no use of it by ${u.agents[i].name} is known.\n") }
+    if !u.uses.is_empty() { out.push("  total  typed called   read  skill (agents)\n") }
+    for s in u.skills {
+        let .Some(c) = s.used else { unknown.push(s.name.clone()); continue }
+        if c.sessions == 0 { none.push(s.name.clone()); continue }
+        out.push("  ${right(c.sessions, 5)} ${right(c.typed, 6)} ${right(c.called, 6)} ${right(c.read, 6)}  ${s.name} (${std.text.join(c.agents.map { key => name_for(u, key) }, ", ")})\n")
+    }
+    if !q.name.is_empty() && !u.uses.is_empty() {
+        out.push("The last sessions that used it:\n")
+        let shown: Vec<str> = []
+        for r in u.uses {
+            if shown.len() == 10 || shown.contains(r.session) { continue }
+            shown.push(r.session.clone())
+            out.push("  ${day(r.at)}  ${name_for(u, r.agent)} in ${if r.folder is .Some(folder) { answer.short(home, folder) } else { "a folder that is not known" }} (${r.session})\n")
+        }
+    }
+    for i in matter {
+        let h = u.agents[i]
+        let why = h.why.clone() ?? "nothing is known of it."
+        let .Some(since) = h.since else { out.push("Unknown for ${h.name}: ${why}\n"); continue }
+        if u.from is .None { out.push("${h.name} is known since ${since}.\n") } else if u.from is .Some(first) && std.text.cmp(since, first) is .Greater { out.push("${h.name} is known only since ${since}: there is no older log or record of it.\n") }
+        if h.why is .Some(_) { out.push("Not all is known for ${h.name}: ${why}\n") }
+    }
+    if !lost.is_empty() { out.push("This is not the whole answer: a skill may have been used more often.\n") }
+    for x in lost { out.push("${closed(x, home)}\n") }
+    if !none.is_empty() { out.push("Seen by an agent from here, with no use found:\n${listed(none)}") }
+    if !unknown.is_empty() { out.push("Seen by an agent from here. Whether they were used is not known: no agent that can load them left a history of that time, or some of it could not be read:\n${listed(unknown)}") }
+    out
+}
+
+fn name_for(u: answer.Uses, key: str) -> str { if u.agents.find({ g => g.id == key }) is .Some(g) { g.name } else { key.clone() } }
