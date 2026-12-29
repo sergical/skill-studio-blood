@@ -278,12 +278,14 @@ The answer has three possible values:
 **Which days.** `uses` shows the last 30 days, because agents keep their logs for different times. Days are the person's own, by the Mac's
 clock. The record keeps each time a session used a skill, not only the last one: a session can go on for days, and the period is cut before sessions are counted.
 
-**Since when an agent is known.** Agents delete the logs that did not change for longest. So all uses since the start of the oldest log left on, by its last change,
-are still there. This can be wrong only for a session that ran beside that oldest one and is deleted.
+**Since when an agent is known.** Agents delete the logs that did not change for longest, and none that changed in the last 30 days. So all uses since the oldest log left last changed are
+still there, and in any case those of the last 30 days. Another log of that first day can be gone already, so an agent is known from the day after it. When a log began says nothing: a session can go
+on for weeks, while others that ran beside it are deleted. A use from before that day is shown, but its day is not called whole. OpenCode deletes nothing, and is known since its
+first session, or for the last 30 days when that is more.
 
-The record keeps, for each agent, from when to when it is covered. A count covers from that start until now. An earlier stretch goes on in it when it ended after that start, or less than 30 days
-ago: no agent deletes a log that changed in the last 30 days, so nothing can be missing in between, also when no log is left now. Otherwise the earlier stretch stays beside the new one, and
-the days between them are not known.
+The record keeps, for each agent, from when to when it is covered. A count covers from that day until now. An earlier stretch goes on in it when it ended after that day, or less than 30 days
+ago, also when no log is left now. Otherwise the earlier stretch stays beside the new one, and the days between them are not known. A count that could not read some of an agent's history covers
+nothing for that agent: when that log is gone, its days stay not known.
 
 **Which repo.** `--here` counts a repo with all its worktrees: more than half of the sessions in repos on this Mac ran in one. The record keeps the main folder of the
 repo with each use, as it was when the session was first counted: agents remove their worktrees, and make one of another repo at the same path. For a worktree that was gone before the first count, the repo is not known.

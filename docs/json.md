@@ -105,10 +105,10 @@ What each command adds:
 ```json
 {
   "from": "2026-11-30", "to": "2026-12-29", "here": null, "counted": "2026-12-29T14:03:22+01:00",
-  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-12-12", "why": null }],
+  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }],
   "skills": [
-    { "name": "pdf", "used": { "sessions": 2, "typed": 0, "called": 1, "read": 2, "agents": ["codex"], "since": "2026-12-12", "last": "2026-12-28T09:15:00+01:00" } },
-    { "name": "notes", "used": { "sessions": 0, "typed": 0, "called": 0, "read": 0, "agents": [], "since": "2026-12-12", "last": null } },
+    { "name": "pdf", "used": { "sessions": 2, "typed": 0, "called": 1, "read": 2, "agents": ["codex"], "since": "2026-11-30", "last": "2026-12-28T09:15:00+01:00" } },
+    { "name": "notes", "used": { "sessions": 0, "typed": 0, "called": 0, "read": 0, "agents": [], "since": "2026-11-30", "last": null } },
     { "name": "deploy", "used": null }
   ],
   "uses": [{ "skill": "pdf", "agent": "codex", "session": "0198…", "folder": "/Users/me/shop/web", "repo": "/Users/me/shop", "at": "2026-12-28T09:15:00+01:00", "kinds": ["called", "read"] }],
@@ -121,7 +121,8 @@ What each command adds:
 - **`used` is null when it is not known**, never 0: no agent that can load the skill left a history for that time, or some of one could not be read. With 0 sessions
   no use was found. A number above 0 may be too low while an agent has a `why` or `unread` is not empty.
 - **`since`** of a skill is the first day from which its number is whole for every agent that can load it or used it and left a history, or null when that is not known. Agents keep logs for different times,
-  so it can be later than `from`. `since` of an agent is the first day from which its uses are known at all, by its logs and our own record, and null when nothing is known.
+  so it can be later than `from`. `since` of an agent is the first whole day from which all its uses are known, by its logs and our own record, and null when that is none.
+  It is never later than 29 days ago for an agent with a log. A use from before it is still shown.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
   A log that the agent deleted or moved to its archive after it was counted changes none of this.
 - **`skills`** are those used in that time, and those an agent sees from this folder. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
