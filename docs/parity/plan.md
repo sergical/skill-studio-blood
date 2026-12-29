@@ -137,6 +137,8 @@ differs: `data` and `undo` may be null, and `next` holds arguments.
   shared: its row in the table of commands, a new package's line in `core/app/package.blood` and `core/answer/package.blood`, its line in the window's
   sidebar and, for a new package of Blood's, `package.lock`. Who merges second adds them again.
 - A program we start (`git`, `curl`, an installer) stays in our process group. The window ends that whole group when a change hangs.
+- Who builds a step runs the package tests and the cases for what it changes, one check at a time. The whole `checks/flow.sh` with `cuts.py` takes half an hour and several cores: who merges runs it, once
+  for a step that changes what is written, and never two at a time on one Mac.
 - Checks run in a temporary home with an empty environment. An inherited `CODEX_HOME` would lead a test to real settings.
 - Blood's own advice, from [proof-services.md](proof-services.md#good-practice-and-where-core-breaks-it): step 3 splits
   files and names results; step 4 handles read errors, gives `keys` its `caps` line and fixes the compiler version.
@@ -168,11 +170,13 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 14 | `cf12607` | [moved_cases.py](../../checks/uses/moved_cases.py): 33 of 33, five agents in their usual and in a moved folder; [grok.py](../../checks/uses/grok.py): the real Grok Build 1.0.122, 6 of 6, a use and a use in a fork are 2 |
 | 8 | `83c0644` | `cuts.py`: 169,778 checks after 1,538 stops, none failed, among them stops of `undo` and `redo` followed by an edit of the person's; every order of undoing three choices of one skill equals a fresh home with what is left |
 
-After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 14: 0 wrong, 26 of 26 lines, 51 cases with 0 misses, 5 of 5, and the checks of steps 13, 14, 16 and 17.
+After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 8: 0 wrong, 26 of 26 lines, 79 cases with 0 misses, 5 of 5, and the checks of steps 13, 14, 16 and 17.
 
 **One change of its own, once steps 5 and 8 are both in:** the variables that move an agent's folder get a small service of their own. Step 5 put them in `disk.Database`, because `change` was being rewritten at the same time, and `scan.read` puts the moved paths in the place of those it is given. Then the app works out `scan.here(home)` once and `scan.read` takes the agents as given; `change` uses the same ones in `touched`, `look_once` and `settles`, and compares a file with all of an agent's `settings`, not only its `switch_file`. Check: with `CODEX_HOME` moved, turn a skill off, change the list by hand, undo: every other skill stays as it was.
 
 **Then, on top of that:** the extra folders of skills that pi's own settings name (`skills` with a path that has no sign) become folders pi reads, as its usual one is. Until then a skill with an entry in such a folder is "not known" for pi, and a skill that is only there is not found. Check: with such a folder, `look` and `uses` know every skill the real pi lists, and `set x off --agent pi` is off in the real pi.
+
+**Condition for step 7:** in a repo whose `.pi/settings.json` names its own folder of skills, `set x off --agent pi` exits 0 today while pi still offers the repo's copy (found in the review of the moved folders, tried with the real pi). Step 7 is not finished until that case, and the same one for each other agent that reads a repo's settings, is off for real or is refused with the file named. It holds for `apply` and `redo` too.
 
 **For step 7, measured while the Rust app got the same** ([PR #1154](https://github.com/sergical/skill-studio/pull/1154), `opencode_config.rs`, checked against OpenCode 2.6.7 in 102 cases):
 - OpenCode's own agents (`build`, `plan`, `general`, `explore`, and any the person adds) can each have rules about skills: under `agent`, `mode` or `agents` in a settings file, or in the header of a Markdown file in `agent/`, `agents/`, `mode/` or `modes/`. An agent's own rule goes before the general one, also one in the user's file. A skill is off for OpenCode only when none of them loads it; otherwise say which one does. `explore` has no skills until a rule gives it some. We do not read these yet, not for a global skill either.
