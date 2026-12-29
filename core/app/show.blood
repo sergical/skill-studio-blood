@@ -77,8 +77,8 @@ fn show(who: Vec<agents.Agent>, home: str, folder: str, name: str) -> answer.Ans
     for k in 0..a.facts.skills.len() { if one == .Some(k) || (one is .None && meant.contains(facts.name_of(a.facts.skills[k]))) { folders.push(a.facts.skills[k].folder.clone()) } }
     // What the records alone know of that name: a plugin's skill, or one without a folder. The other copies stand beside it.
     let brought = if one is .Some(_) { [] } else { of_plugins(a, from, name) }
-    let named = if one is .Some(_) { [] } else if name.starts_with("/") { from.sources.filter { s => brought.any { b => b.path.starts_with("${s.folder ?? "/"}/") } } } else { from.of_skill("", name).sources }
-    if out.is_empty() && named.is_empty() && folders.is_empty() { return show_source(a, from, home, name) }
+    let named = if one is .Some(_) { [] } else { from.of_skill("", name).sources }
+    if out.is_empty() && named.is_empty() && folders.is_empty() && brought.is_empty() { return show_source(a, from, home, name) }
     if folders.is_empty() && blocked && named.is_empty() { return missing(a, home, [name.clone()]) }
     let lost = hiding(a.facts.unread)
     lost.append_cloned(from.unread)
@@ -105,8 +105,8 @@ fn show(who: Vec<agents.Agent>, home: str, folder: str, name: str) -> answer.Ans
     out = "${titles(a, copies)?}${out}"
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
     let told: Vec<str> = []
-    for at in folders {
-        if told.contains(at) { continue }
+    for c in copies {
+        let at = c.path.clone()
         told.push(at.clone())
         let of = from.of_skill(at, "")
         out.push(origins(of, at, home))
@@ -115,7 +115,7 @@ fn show(who: Vec<agents.Agent>, home: str, folder: str, name: str) -> answer.Ans
         here.not_known.append_cloned(of.not_known)
     }
     for s in named {
-        for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => folders.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
+        for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => told.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
         // Installs for the Mac and for a repo may read one file.
         for c in s.commands() {
             let line = "Of plugin ${s.name}${stands_as(s)}: ${command_line(c, home)}"

@@ -75,15 +75,16 @@ s = installs()["tools@shop", "user"]
 ours = sorted([f"tools:{k['name']}" for k in s["skills"]] + [f"tools:{c['name']}" for c in s["plugin"]["commands"]])
 case("a plugin has its version, is on, and has the skills and commands that a session lists", ours == session() == ALL and (s["at"]["version"], s["plugin"]["state"], s["plugin"]["by"]) == ("1.0.0", "auto", str(SETTINGS)), s)
 
-# When these fail: `set_plugin`, or for undo `again` and `turned`.
+# When these fail: `set_plugin`, or for undo `again`, `turned` and `add_turned`.
+def rows(a): return [(s["name"], s["all"]["state"]) for s in a["data"]["skills"]]
 before = SETTINGS.read_text(); shown = ask("set", "tools@shop", "off", "--preview")
 case("a preview of off names the key and writes nothing", "enabledPlugins" in shown["said"] and shown["undo"] is None and SETTINGS.read_text() == before, shown)
 off = ask("set", "tools@shop", "off"); [t] = off["data"]["plugins"]
-case("off takes the whole plugin out of the next session", session() == [] and (t["before"]["plugin"]["state"], t["after"]["plugin"]["state"]) == ("auto", "off") and off["undo"], off)
+case("off takes the whole plugin out of the next session", session() == [] and (t["before"]["plugin"]["state"], t["after"]["plugin"]["state"]) == ("auto", "off") and off["undo"] and rows(off) == [("tools:drill", "off")], off)
 past = ask("history", "tools@shop")["data"]["changes"]
 case("the history has it, for Claude Code", [(c["id"], c["skills"], c["agents"]) for c in past] == [(off["undo"], ["tools@shop"], ["claude"])], past)
 back = ask("undo"); [t] = back["data"]["plugins"]
-case("undo brings it back, and the settings byte for byte", session() == ALL and SETTINGS.read_text() == before and t["after"]["plugin"]["state"] == "auto", back)
+case("undo brings it back, and the settings byte for byte", session() == ALL and SETTINGS.read_text() == before and t["after"]["plugin"]["state"] == "auto" and rows(back) == rows(ask("list")) == [("tools:drill", "auto")], back)
 no = [ask("set", word, "off") for word in ("tools", "tools:drill", "abc")]
 case("a plugin's short name, skill or command changes nothing, and the answer has the command for the plugin", all(a["end"] == "Failed" and a["next"][0]["args"] == ["set", "tools@shop", "off"] for a in no) and SETTINGS.read_text() == before, no)
 # A plugin's skill is called tools:drill, so one called drill is another. When this fails: `in_vain`.
@@ -125,7 +126,7 @@ must("claude", "plugin", "install", "tools@shop", "--scope", "project", at=REPO)
 which = ask("update", "tools@shop", at=REPO)
 case("with two installs update asks which one", which["end"] == "Failed" and [n["args"][-1] for n in which["next"]] == ["user", "project"], which)
 new = ask("update", "tools@shop", "--scope", "project", at=REPO); here = installs(REPO)
-case("update --scope moves that install alone", new["end"] == "Done" and new["undo"] is None and {k[1]: v["at"]["version"] for k, v in here.items()} == {"user": "1.0.0", "project": "1.1.0"}, (new, here))
+case("update --scope moves that install alone", new["end"] == "Done" and new["undo"] is None and {k[1]: v["at"]["version"] for k, v in here.items()} == {"user": "1.0.0", "project": "1.1.0"} and [s["name"] for s in new["data"]["skills"]] == ["tools:drill", "tools:saw"] and new["data"]["gone"] == [], (new, here))
 said = start(PROGRAM, "update", "tools@shop"); has = session()
 case("update brings the newer version to the next session, and says before and after that there is no undo", said.returncode == 0 and "from version 1.0.0 to version 1.1.0" in said.stdout and "no undo" in said.stderr and "no undo" in said.stdout and has == sorted([*ALL, "tools:saw"]), (said, has))
 same = ask("update", "tools@shop"); MARKET.rename(BASE / "away"); lost = ask("update", "tools@shop"); (BASE / "away").rename(MARKET)

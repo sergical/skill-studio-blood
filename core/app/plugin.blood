@@ -33,6 +33,22 @@ fn turned(was: Vec<sources.Source>, now: Vec<sources.Source>) -> Vec<answer.Turn
     out
 }
 
+/// Puts the plugins that were `turned` into `data`, with the skills of each as they are by the look `now`, and the IDs of those that went away with a plugin or with its older version.
+fn add_turned(now: Look, turned: Vec<answer.Turned>, mut data: answer.Changed) needs { disk.Read } {
+    if turned.is_empty() { return }
+    let still: Vec<str> = []
+    for s in sources.plugins(now.facts, now.agents).sources { for k in s.skills ?? [] { still.append_cloned(k.folders ?? []) } }
+    let after: Vec<sources.Source> = []
+    for t in turned {
+        if t.after is .Some(s) { after.push(s.clone()) }
+        let .Some(s) = t.before else { continue }
+        for k in s.skills ?? [] { for folder in k.folders ?? [] { if !still.contains(folder) && !now.at.contains_str(folder) && !data.gone.contains(folder) { data.gone.push(folder.clone()) } } }
+    }
+    data.skills.append_move(of_plugins(now, sources.Origins { sources: after, by_hand: [], not_known: [], unread: [] }, ""))
+    data.skills.sort_by { a, b => answer.in_order(a, b) }
+    data.plugins = turned.clone()
+}
+
 /// How each of the plugins `all` stands. The settings say the same of every install of one.
 fn plugin_lines(all: Vec<sources.Source>, home: str) -> str {
     let out: Vec<str> = []
@@ -142,7 +158,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
         .Open { now } => {
             change.keep(r.root, id, .Make)?
             let data = changed(a, now, [])
-            data.plugins = turned(from.sources, sources.plugins(now.facts, now.agents).sources)
+            add_turned(now, turned(from.sources, sources.plugins(now.facts, now.agents).sources), mut data)
             answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("${name} is ${on} ${whom}. It is one key in ${answer.short(r.home, file)}. ${NEXT_SESSION}", data) }
         }
     }
@@ -239,7 +255,7 @@ fn after(r: Run, a: Look, from: sources.Origins, s: sources.Source, was: Vec<(st
 fn not_done(a: Look, x: After, s: sources.Source, verb: str, said: str) -> answer.Answer<answer.Changed> needs { disk.Read } {
     if x.moved.is_empty() { return answer.refused(.Failed, "Nothing was changed. ${said}") }
     let data = changed(a, x.now, [])
-    data.plugins = x.plugins.clone()
+    add_turned(x.now, x.plugins, mut data)
     data.left.push(answer.Left { id: .None, agent: .Some("claude"), why: said.clone() })
     let rest = if x.left.is_empty() { "" } else { "This is as it was:\n${listed(x.left)}" }
     let out = answer.Answer { end: .Partial, ..answer.done("Not all of it was done. ${NO_UNDO} ${said}\nThis is otherwise now:\n${listed(x.moved)}${rest}", data) }
@@ -271,7 +287,7 @@ fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     if !did.ok { return not_done(a, x, s, "update", its_words(did, typed)) }
     let .Some(n) = x.install else { return not_done(a, x, s, "update", "Claude Code says: ${did.said} But its record does not name the plugin any more.") }
     let data = changed(a, x.now, [])
-    data.plugins = x.plugins.clone()
+    add_turned(x.now, x.plugins, mut data)
     if x.moved.is_empty() { return answer.done("${name} is up to date for ${whom(s, r.home)}: ${at_now(n)}. Its marketplace was asked just now.", data) }
     answer.done("${name} went from ${at_now(s)} to ${if at_now(n) == at_now(s) { "newer files of the same version" } else { at_now(n) }} for ${whom(s, r.home)}. ${NEXT_SESSION} ${NO_UNDO}", data)
 }
@@ -293,6 +309,6 @@ fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     if !did.ok { return not_done(a, x, s, "remove", its_words(did, typed)) }
     if x.install is .Some(_) { return not_done(a, x, s, "remove", "Claude Code says: ${did.said} But its record still names the plugin.") }
     let data = changed(a, x.now, [])
-    data.plugins = x.plugins
+    add_turned(x.now, x.plugins, mut data)
     answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}.${shared} What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", data)
 }
