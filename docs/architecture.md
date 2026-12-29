@@ -246,10 +246,14 @@ for at any depth, because the sub-agents of a workflow keep theirs two folders d
 first answer shows the counts of the last run, with their date.
 
 **The index is a record, not a cache.** Claude Code deletes a session after 30 days. The rows stay, so after a
-year the program can say "none in a year". A newer reader reads the logs again and keeps the rows whose log is
-gone. The index is one small file per machine in one folder, and the program adds up every file it finds there. Put
-that folder in a synced place and the counts cover all your Macs. Two runs at once write the same rows, so the
-index needs no lock.
+year the program can say "none in a year". A newer version that reads logs in a new way reads all of them again, and
+only **adds** what it finds. It never takes a saved use away, because the line it came from may be gone: the log was
+deleted, cut or written again. A version that must correct a count that was too high brings a step of its own for that.
+What the trials before the first release wrote counts as not there.
+
+The index is one small file per machine in one folder, and the program adds up every file it finds there. Put
+that folder in a synced place and the counts cover all your Macs. Only one count runs at a time: a second one waits, so
+it cannot save an older result over a newer one. Showing the counts does not wait.
 
 OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-only.
 

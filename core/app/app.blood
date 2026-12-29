@@ -367,7 +367,7 @@ fn count_uses(home: str, folder: str) -> str
     // An index that is there and cannot be read stops the count: it is never replaced by an empty one.
     let file = std.path.join(dir, "${machine}.json")
     let old = match change.text_at(file)? {
-        .Some(text) => std.json.decode_bytes<uses.Index>(text) catch { _ => fail std.sys.io(.Invalid, file) },
+        .Some(text) => (uses.index_in(text) catch { _ => fail std.sys.io(.Invalid, file) }) ?? uses.empty(machine),
         .None => uses.empty(machine),
     }
     let fresh = uses.refresh(home, old, std.sys.Clock.wall())

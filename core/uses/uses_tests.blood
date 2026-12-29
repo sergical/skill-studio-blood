@@ -1,7 +1,7 @@
 namespace uses
 
 fn hit(skill: str, session: str, kind: Kind) -> Hit {
-    Hit { skill: skill.clone(), session: session.clone(), folder: "/repo", at: 1798182364000000000, kind }
+    Hit { skill: skill.clone(), session: session.clone(), folder: "/repo", at: 1798182364000000000, kind, source: session.clone(), copied: false }
 }
 
 /// Two repos on a disk in memory. In `/linked`, Claude Code's folder is a link to the shared one.
@@ -93,6 +93,29 @@ test "printing a skill's file counts as reading it, naming the file does not" {
         ] {
             assert printed(named, "/repo", "/repo", places).is_empty()
         }
+    }
+}
+
+/// The line of a log of Claude Code in which the session `c1` calls a skill.
+fn line(skill: str) -> str { "{\"type\":\"assistant\",\"sessionId\":\"c1\",\"timestamp\":\"2026-12-01T08:00:00Z\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"${skill}\"}}]}}\n" }
+
+/// A disk without a database.
+layer NoDatabase: disk.Database {
+    fn query(db: str, sql: str) -> str fails { std.sys.IoError } { fail std.sys.io(.NotFound, db) }
+}
+
+test "a newer version adds what it finds, and never takes a saved use away" {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, std.tasks.Tasks.Deterministic } {
+        let log = "/h/.claude/projects/-repo/c1.jsonl"
+        std.sys.Fs.make_dir_all("/h/.claude/projects/-repo")?
+        std.sys.write_text(log, line("pdf"))?
+        let old = refresh("/h", empty("mac"), std.time.Timestamp { ns: 1 })
+        // The call is cut from the log, the log grows longer than it was, and another version reads it.
+        std.sys.write_text(log, "${line("notes")}${line("notes")}")?
+        old.reader = READER + 1
+        let now = refresh("/h", old, std.time.Timestamp { ns: 2 })
+        let got = tally([now], [], Map.new())
+        assert got.len() == 2 && got[0].sessions == 1 && got[1].sessions == 1
     }
 }
 
