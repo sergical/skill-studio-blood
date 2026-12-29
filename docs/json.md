@@ -21,7 +21,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 | `end` | Exit | Means | `data` | `undo` |
 |---|---|---|---|---|
 | `Done` | 0 | All of it holds now, also when nothing had to change | yes | if something changed |
-| `Failed` | 1 | Nothing changed, also when `set` asks for what is not in `can`. `said` tells why | null | null |
+| `Failed` | 1 | Nothing changed, also when `set` asks for what is not in `can`, or `apply` can follow no choice at all. `said` tells why | null | null |
 | `WrongUse` | 2 | The words after the command are wrong. Nothing changed | null | null |
 | `Busy` | 3 | Another run holds the lock, also after a wait of 2 s. Nothing changed | null | null |
 | `Partial` | 4 | Some of it holds, some does not. `said` names both | what holds now | the part that changed |
@@ -31,12 +31,13 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   looks again before it shows any state as true. A broken `show` spoils only its own page.
 - Stopping a run (Ctrl-C, or SIGTERM from the window) ends it after the edit it is making, never inside one. It then answers
   like any other run: `Failed` when it took back what it had made, `Partial` when it could not, and `Done` when the last edit was
-  already made. A command that changes nothing about skills simply ends. A run that was killed leaves no answer; the next run settles its change.
+  already made. One that waits for the lock ends at once, as `Failed`. A command that changes nothing about skills simply ends. A run that was killed leaves no answer; the next run settles its change.
 - A reader runs one change at a time. It may kill one that does not end after SIGTERM, and then looks again.
 - `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
   `Done` with no `undo`: it made no change. `apply` ends as `Partial` in the same way.
-- `undo ID` takes back that change only when it is the newest one; step 8 adds the others. The answer of `undo` has no `undo` of its
-  own: `next` holds `redo`.
+- `undo ID` takes back that change only when it is the newest one; step 8 adds the others. For one that is taken back already it is
+  `Done`. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
+- After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
 - Without `--json`, `said` and `next` are printed as text: `Done` and `Partial` to stdout, the others to stderr.
 - `--help` and `--version` answer as the commands `help` and `version`. With no command, the answer is that of `look`.
@@ -63,7 +64,9 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 - **`id`** names one copy of a skill, also when two folders hold the same name, and stays the same between runs. Readers do not
   look inside it. `set` and `show` take an ID wherever they take a name.
-- **`mark`** changes whenever any byte of SKILL.md does, the header included. A reader that shows the text asks `show` again when it changes.
+- **`mark`** changes whenever any byte of SKILL.md does, the header included, also when SKILL.md or its folder is a link. It is null when the file cannot be read. A reader that shows the text asks `show` again when it changes.
+- **`repo`** is the root of the repo whose own skill this is, or null for a global one. `set` goes by the same rule: a skill in a repo that
+  is only linked to from the home folder is global.
 - **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
   when it does not load it or, under `all`, when the agents differ.
@@ -82,4 +85,4 @@ What each command adds:
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
 | `away`, `redo` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
-| `uses`, `history`, `help`, `version`, `hashes`, `paths` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here |
+| `uses`, `history`, `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |

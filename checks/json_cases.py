@@ -30,6 +30,7 @@ def broken(command, ran):
     if ran.stderr or not a["said"].strip(): return f"said {a['said']!r}, stderr {ran.stderr!r}"
     if (a["data"] is not None) != (a["end"] in ("Done", "Partial")): return f"{a['end']} with data {str(a['data'])[:80]}"
     if any(set(n) != {"say", "args"} for n in a["next"]): return f"next {a['next']}"
+    if a["undo"] and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"]: return f"undo {a['undo']} and next {a['next']}"
     if command in WRITES and a["data"]:
         d = a["data"]
         if list(d) != ["agents", "skills", "gone", "left"]: return f"data has {list(d)}"
@@ -105,7 +106,29 @@ with tempfile.TemporaryDirectory() as BASE:
     with open(home / ".skill-studio-blood.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         start = time.time(); busy = ask(home, "set", "pdf", "off"); waited = time.time() - start
+        # When this fails: the wait for the lock looks for a stop.
+        began = time.time()
+        waiting = subprocess.Popen([PROGRAM, "set", "pdf", "off", "--json"], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, text=True)
+        time.sleep(0.5); waiting.terminate(); stopped = json.loads(waiting.communicate()[0]); took = time.time() - began
     case("a second run waits 2 s and is Busy", busy["end"] == "Busy" and 1.9 < waited < 4, [waited, busy])
+
+    case("a run that is stopped while it waits says so at once", stopped["end"] == "Failed" and waiting.returncode == 1 and took < 1.5, [took, stopped])
+
+    # A person develops a skill in a repo and installs it for the whole Mac by a link; the repo has a skill of its own beside it, whose SKILL.md is a link. When these fail: `mark`, or `facts.in_repo`.
+    home = new_home(); repo = home / "work"
+    for folder in (repo / "skills/dev", repo / ".agents/skills/own"): folder.mkdir(parents=True)
+    (repo / ".git").mkdir()
+    (repo / "skills/dev/SKILL.md").write_text("---\nname: dev\ndescription: About dev.\n---\nUse dev.\n")
+    (repo / "own.md").write_text("---\nname: own\ndescription: About own.\n---\nUse own.\n")
+    (repo / ".agents/skills/own/SKILL.md").symlink_to("../../../own.md")
+    (home / ".agents/skills/dev").symlink_to(repo / "skills/dev")
+    shown = {}
+    for name in ("dev", "own"):
+        ran = subprocess.run([PROGRAM, "show", name, "--json"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+        shown[name] = json.loads(ran.stdout)["data"]["skills"][0]
+    blob = lambda path: hashlib.sha1(b"blob %d\0" % len(path.read_bytes()) + path.read_bytes()).hexdigest()
+    case("a skill reached by a link has the mark of the text that is shown", shown["dev"]["mark"] == blob(repo / "skills/dev/SKILL.md") and shown["own"]["mark"] == blob(repo / "own.md"), shown)
+    case("a skill linked into the home folder is global in its repo too, and the repo's own is not", (shown["dev"]["repo"], shown["own"]["repo"]) == (None, str(repo)), shown)
 
     # A person presses Ctrl-C, or the window sends SIGTERM, while `set` looks at the disk before its first edit: the stand-in for sqlite3 sends it. When this fails: `change.go`, or the watch in `main`. A stop between two edits is a test of the package `change`.
     for signal in ("TERM", "INT"):
