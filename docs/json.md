@@ -1,0 +1,70 @@
+# What a command answers as JSON
+
+The contract between the Blood program and everything that reads it: the window, the MCP server, scripts. Step 3 of the
+[build order](parity/plan.md) builds the frame, steps 6 and 9 the skills in it, and the window already reads it.
+It may change freely until the first release. After that, `form` goes up when a field changes its meaning or goes away.
+
+## The frame
+
+One JSON document, alone on stdout, for every `--json` run that ends by itself.
+
+| Field | Holds |
+|---|---|
+| `form` | 1 |
+| `command` | The command that answered, such as `set`. A reader refuses an answer to another command |
+| `end` | `Done`, `Failed`, `WrongUse`, `Busy` or `Partial` |
+| `said` | One or more whole sentences for a person. Shown as they are, never taken apart |
+| `next` | What the person can do now, each `{ "say": "…", "args": ["apply"] }`. `args` run the program; it is empty when a person must act |
+| `undo` | The ID of the change this command made, for `undo ID`, or null |
+| `data` | The command's own part, or null |
+
+| `end` | Exit | Means | `data` | `undo` |
+|---|---|---|---|---|
+| `Done` | 0 | All of it holds now, also when nothing had to change | yes | if something changed |
+| `Failed` | 1 | Nothing changed, also when `set` asks for what is not in `can`. `said` tells why | null | null |
+| `WrongUse` | 2 | The words after the command are wrong. Nothing changed | null | null |
+| `Busy` | 3 | Another run holds the lock, also after a wait of 2 s. Nothing changed | null | null |
+| `Partial` | 4 | Some of it holds, some does not. `said` names both | what holds now | the part that changed |
+
+- `end` and the exit number always agree. If they do not, or the exit is another number, or stdout is not one document,
+  the program broke. After a command that can change something, or `list`, the reader **does not know** what is on the disk, and
+  looks again before it shows any state as true. A broken `show` spoils only its own page.
+- Stopping a run (Ctrl-C, or SIGTERM from the window) ends it after the edit it is making, never inside one. It then answers
+  `Failed` or `Partial` like any other run. A run that was killed leaves no answer; the next run settles its change.
+
+## Skills
+
+`list`, `show` and `set` use the same shape, so a reader has one way to keep it.
+
+```json
+{
+  "agents": [{ "id": "codex", "name": "Codex" }],
+  "skills": [{
+    "id": "…", "name": "pdf", "about": "…", "folder": "~/.agents/skills/pdf", "path": "/Users/me/.agents/skills/pdf",
+    "repo": null, "mark": "9f2c…",
+    "all": { "state": null, "why": "The agents differ.", "can": ["auto", "ask", "off"] },
+    "each": [{ "agent": "codex", "loads": true, "state": "ask", "why": null, "can": ["auto", "ask", "off"] }]
+  }],
+  "unread": [{ "path": "/Users/me/.agents/skills/old", "why": "macOS does not let me read this folder." }]
+}
+```
+
+- **`id`** names one copy of a skill, also when two folders hold the same name, and stays the same between runs. Readers do not
+  look inside it. `set` and `show` take an ID wherever they take a name.
+- **`mark`** changes whenever any byte of SKILL.md does, the header included. A reader that shows the text asks `show` again when it changes.
+- **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
+- **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
+  when it does not load it or, under `all`, when the agents differ.
+- **`can`** is exactly what `set` accepts for that row. A button, a menu and a shortcut use it alike.
+- **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
+- **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
+- **`unread`** holds what could not be read. Its skills are not dropped in silence, and a reader does not count them as gone.
+
+What each command adds:
+
+| Command | `data` |
+|---|---|
+| `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
+| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them |
+| `show` | One skill, with `text`: SKILL.md without its header |
+| `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
