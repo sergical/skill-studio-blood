@@ -82,9 +82,9 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   settings cannot be read, or hold a pattern this program does not match: a reader then shows `why`, and no state.
 - **`can`** is exactly what `set` accepts for that row: under `all` for every agent, in `each` with `--agent`. A button, a menu and a shortcut use it alike. It is always a list, and
   empty where nothing can be chosen: the agent does not load the skill, something it depends on cannot be read, the choices file cannot be followed, a repo's own copy
-  goes before this global one here, the skill is a plugin's, or, for one agent, the skill is a repo's own (until step 7).
+  goes before this global one here, the skill is a plugin's, a repo's own settings decide it here, or, for one agent, the skill is a repo's own (until step 7b).
   Whether a file can be written shows only when `set` tries: one that is read-only, or in a form this program does not edit, is still `Failed`.
-- **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
+- **`why`** is a sentence when something needs one: why the agent does not load it, such as a repo that the person does not trust in it yet, why a choice is missing in `can`, or which of OpenCode's own agents alone load it.
 - **A plugin's skill** is in `list` and `show` as `tools:lint`, one row for each folder. Its own agent stands to it as the plugin and the skill's header say, and for every other `loads` is false. Its `can` is empty: `set tools@shop` switches the plugin as a
   whole. A plugin's commands are in [Sources](#sources), and those that Codex and Claude Code have built in are in no answer.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
@@ -108,7 +108,7 @@ What each command adds:
 | `show --diff` | How the copies differ, see [Copies](#copies) |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `away`, `redo`, `update`, `remove` | The same as `undo` |
-| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken` and `unknown`, and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
+| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
 | `history` | See [History](#history) |
 | `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |

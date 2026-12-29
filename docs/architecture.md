@@ -169,6 +169,30 @@ is started in. The window gets none from a shell's settings, so it has to ask fo
 `facts.skips` alone says so, for skills and for plugins. How Claude Code stands to every skill is then "not known", a plugin stands as if the file were not there, and nothing is written into the file, since a write
 that mends the value would turn on all the rest of it. Every refusal names the file and the value. Any file a change would write into is asked this in `planned` in `core/change/change.blood`, as are pi's and OpenCode's for what this program does not follow there, so the history offers no undo that would be refused for it.
 
+**A repo's own settings** win over the person's in a session that starts in the repo, so every look from there goes by both, in this order, and the last one that fits a skill counts. `repo_settings` in the table of agents says which files, and
+`scan.settings_files` puts them in order. This was asked of the agents themselves, with a stand-in for the model, and [repos.py](../checks/agents/repos.py) asks it again:
+
+| Agent | What it reads in a repo |
+|---|---|
+| Claude Code 2.1.358 | `.claude/settings.json` and then `.claude/settings.local.json` of the folder it starts in, and last the `settings.local.json` at the top of the repo's main folder. A session in the home folder reads `~/.claude/settings.local.json` too |
+| Codex 0.180.0 | Nothing about skills. A row by path in the person's own `config.toml` can be about a repo's skill |
+| OpenCode 2.6.7 | `opencode.json` and `opencode.jsonc` of every folder from the top of the disk down to the one it starts in, and then the same two and the Markdown files of its own agents in `.opencode` of each of those folders |
+| pi 1.12.0 | `.pi/settings.json` of the folder it starts in, and of none above. Its list is about the repo's skills alone, and the person's about all others. A folder that the repo's list names comes first, and the person's `!name` does not reach what is in it, also when it is `~/.agents/skills` |
+| Grok Build 1.0.122 | Nothing about skills. `[skills] ignore` in the person's own `config.toml` can name a repo's skill, its folder or any folder above it |
+| Cursor | Not known: it needs an account |
+
+A setting from a repo has that folder in `Switch.repo`. Where one decides otherwise than asked, `can` leaves the choice out, and `set`, `apply` and `redo` name the file and change nothing (`plan.stays_by`, `in_vain`). `redo` and the history ask that for the
+folder the command runs in as well as for the one the change was made in. A file of a repo's that cannot be read, or that its agent skips, is named, and how that agent stands to every skill is not known there. An `undo` does not wait for it.
+`repo_switch` in the table is the file that a choice for one repo will be written into (step 7b).
+
+**Trust.** pi and Grok Build leave out what a repo has for them until the person trusts it, and `show`, `list`, `look` and `add --here` say so. pi goes by the nearest folder with an answer in `trust.json`, beside its settings, and without one by
+`defaultProjectTrust` there: only `always` trusts. Grok Build goes by `~/.grok/trusted_folders.toml`, where only the entry for the top of the repo's main folder counts, and asks nothing with `GROK_FOLDER_TRUST=0` or `[folder_trust] enabled = false`.
+Codex asks before the first session in a folder, and then offers the repo's skills whatever the answer on record is, so nothing is said of it. What an agent leaves out hides no other skill (`Facts.shut`, `scan.shuts`).
+
+**OpenCode's own agents** are `build`, `plan`, `general` and `explore`, and those a person adds: under `agent`, `mode` or `agents` in a settings file, or as a Markdown file in `agent`, `agents`, `mode` or `modes` beside one. Each can have rules of its own, which go before
+those for all. A skill is off for OpenCode only when none of them loads it. When only some do, the answer names those and the setting. `explore` has no skill unless a rule gives it one, and it does not count as one that is without. The agents that OpenCode runs by itself load none.
+`facts.own_agents` alone knows this. A rule with an answer that OpenCode does not know does nothing there, and nothing here.
+
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
 `permissions`. The last rule that fits a skill counts, and `*` and `?` in a rule stand for any text and any letter. A rule is written into the last of its own two files that
 is there, and into the list where the file has one. A rule a person wrote stays where it is: when it decides, only its answer changes, and when a later one does, ours comes
@@ -499,7 +523,7 @@ setting for it, and the other five read the skill's folder.
 
 `set pdf ask --agent claude` writes only what no other agent reads: a setting of the agent's own, or a key in the skill's folder that it alone knows. Where the header is the only way, `set`
 changes nothing, says which others would change with it, and gives the command for every agent. `can` in the JSON goes by the same function, `refusal` in `core/app/can.blood`, and the
-table of what each agent can have alone is `alone` in `core/agents/agents.blood`. Why `set` is about another copy than the one asked for is `elsewhere`, beside it. A choice for one repo (step 7) opens those two.
+table of what each agent can have alone is `alone` in `core/agents/agents.blood`. Why `set` is about another copy than the one asked for is `elsewhere`, beside it. A choice for one repo (step 7b) opens those two.
 `refusal` runs seven times three for each skill in `list --json`, which is cheap because a look keeps, for each skill, the row of each agent (`Look.rows`): 31 ms for 227 skills, with writing the JSON.
 
 - **A choice for one agent is stored only when that agent can be kept so**, whatever the author's next version says: by a setting or a key that no other agent reads. For another one, such as `auto` for

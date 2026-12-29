@@ -194,9 +194,9 @@ And from step 6: when something puts a second copy back that `away` had moved, t
 
 Left out of step 5, since nobody was seen to have them:
 
-- Grok Build leaves out a repo's skills until the person trusts the repo. The state is what it offers once that is done.
+- pi and Grok Build leave out a repo's skills until the person trusts the repo, and the answers say so.
 - Grok Build looks into hidden folders inside a folder of skills too. No other agent does, and Blood does not.
-- `[skills] paths` of Grok Build, OpenCode's rules for one of its own agents, its settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
+- `[skills] paths` of Grok Build, OpenCode's settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
 - A variable that holds a relative path.
 - A rule of OpenCode with `{env:NAME}` or `{file:PATH}`, and a pattern of pi with `/`, brackets, `**` or `!!`: the state is "not known" and names the entry. `undo` leaves a rule alone once a person wrote a comment inside it, and says what to take out.
 - In a folder pi's list names, as in its usual ones: a loose `.md` file that pi takes for a skill, what a `.gitignore` there leaves out, and skills more than six folders deep. An entry that starts with `file://`, or picks with `*` or `?` from the folders named: the state is "not known".
@@ -204,7 +204,7 @@ Left out of step 5, since nobody was seen to have them:
 - Cursor also picks up `.cursor/skills` in folders below the one it is started in.
 - pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
 
-Left to step 7, since that reads a repo's settings: a repo's own settings that win over the user's, such as `permission.skill.x = "allow"` in its `opencode.json`.
+A repo's own settings that win over the user's, such as `permission.skill.x = "allow"` in its `opencode.json`, are read since step 7a: see [A repo's own settings](../architecture.md#what-is-read).
 
 ## Behaviour worth keeping
 
