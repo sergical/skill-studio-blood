@@ -33,10 +33,11 @@ fn any_of(text: str, words: [str]) -> bool { words.any { w => text.contains(w) }
 fn reason(err: str) -> str {
     let low = std.text.lower(err)
     if any_of(low, ["could not resolve host", "could not resolve hostname", "network is unreachable", "failed to connect", "couldn't connect", "connection refused", "connection timed out", "operation timed out", "connection reset", "no route to host"]) { return "Its server could not be reached. Is there a network?" }
+    if low.contains("transport '") && low.contains("' not allowed") { return "Its address is of a kind that is not asked. Skill Studio asks those with https, http, ssh and git." }
     if any_of(low, ["host key verification failed"]) { return "ssh does not know its server yet. Connect to it once in a terminal." }
     if any_of(low, ["could not read username", "could not read password", "authentication failed", "permission denied", "access denied", "repository not found", "returned error: 401", "returned error: 403", "returned error: 404", "' not found", "does not appear to be a git repository"]) { return "There is no git repo at its address, or your git has no login that may read it." }
     let lines = err.trim().split("\n").filter { l => l.starts_with("fatal: ") || l.starts_with("error: ") }
-    if lines.is_empty() { "git could not read it." } else { "git could not read it: ${lines[lines.len() - 1]}." }
+    if lines.is_empty() { "git could not read it." } else { "git could not read it: ${std.text.strip_suffix(lines[lines.len() - 1], ".") ?? lines[lines.len() - 1].clone()}." }
 }
 
 /// Runs git on this repo. No hook and no cleaning up is started. Without `noop`, git looks here for the files it is about to fetch, and calls the repo broken.

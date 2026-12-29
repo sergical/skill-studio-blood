@@ -18,8 +18,10 @@ pub shareable service Tools {
 
 /// What keeps git, and the ssh it starts, from asking anything: an empty or failing program to ask with, and no question in the terminal. Nothing else of the person's setup changes, so
 /// their logins work. A file that was not asked for is not fetched one by one, and messages are in English, because `fetch` reads them.
-const QUIET: [str; 8] = [
+/// An address comes from a record that somebody else may have written. For a kind git does not know it would start any program called `git-remote-` and that kind, so only these are allowed.
+const QUIET: [str; 9] = [
     "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=/usr/bin/false", "SSH_ASKPASS_REQUIRE=force", "GCM_INTERACTIVE=never", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
+    "GIT_ALLOW_PROTOCOL=https:http:ssh:git",
 ]
 
 /// The programs as they are found in `dirs`, the value of `PATH`.

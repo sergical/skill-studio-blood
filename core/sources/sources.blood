@@ -55,7 +55,8 @@ fn there(path: str) -> bool needs { disk.Read } {
     try { let _ = disk.Read.stat(path)?; true } catch { std.sys.IoError { kind, .. } => !disk.gone(kind) }
 }
 
-/// `address` without a user, a password, a query or a fragment, any of which may hold a token. The user `git` of ssh is everybody's and stays. A word that is no address
+/// `address` without a password, a query or a fragment, any of which may hold a token, and without a user, who may be one too. The user of an ssh address is a plain name that
+/// its server needs, and stays. A word that is no address
 /// stays as it is, and so does a `file://` one: it has none of these, and `#` may be in a folder's name.
 fn no_login(address: str) -> str {
     let word = std.text.strip_prefix(address, "git:") ?? address.clone()
@@ -63,7 +64,8 @@ fn no_login(address: str) -> str {
     if scheme == "file" { return address.clone() }
     if full.is_empty() {
         // git also takes user@host:owner/repo.
-        if !cut(cut(word, "/").0, "@").1.contains(":") { return address.clone() }
+        let (login, server) = cut(cut(word, "/").0, "@")
+        if !server.contains(":") && (server.is_empty() || cut(login, ":").1.is_empty()) { return address.clone() }
         scheme = ""
         full = word.clone()
     }
@@ -71,9 +73,8 @@ fn no_login(address: str) -> str {
     let head = cut(rest, "/").0
     let host = head.clone()
     while host.contains("@") { host = cut(host, "@").1 }
-    let user = cut(head[0..head.len() - host.len()], "@").0
-    let git = cut(user, ":").0 == "git" && scheme != "https" && scheme != "http"
-    "${address[0..address.len() - word.len()]}${if scheme.is_empty() { "" } else { "${scheme}://" }}${if git { "git@" } else { "" }}${rest[head.len() - host.len()..rest.len()]}"
+    let user = if head.len() == host.len() || !(scheme.is_empty() || std.text.lower(scheme).contains("ssh")) { "" } else { cut(head[0..head.len() - host.len() - 1], ":").0 }
+    "${address[0..address.len() - word.len()]}${if scheme.is_empty() { "" } else { "${scheme}://" }}${if user.is_empty() { "" } else { "${user}@" }}${rest[head.len() - host.len()..rest.len()]}"
 }
 
 /// `text` as it may leave the program: each address in it without what may be secret. `read` puts all it gives through this, whichever reader it comes from, and so does a
