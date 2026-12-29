@@ -9,7 +9,7 @@ as good as the Rust app:
 
 1. Write and read off **by name** for Codex and pi, and for Grok by the name of each copy.
 2. Add `--here` (one repo) and `--agent` for all three states.
-3. Give history a form an app window can show, with undo of any one change.
+3. Give history a form an app window can show, with undo of any one change. Done in step 8.
 
 Already decided, not reopened here: three states (automatic, only when I ask,
 off), one command `skill-studio set <skill> auto|ask|off [--agent X] [--here]`,
@@ -57,11 +57,11 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | What you can do | What it does | Decision | Blood today | Size |
 | --- | --- | --- | --- | --- |
 | Undo the last change | Gives the settings file its old bytes back; if the file changed since, only what the change wrote | Keep | Done | S |
-| Undo one named change | `undo <id>`, not only the newest | Keep | Missing | S |
+| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused where a later change or your own edit wrote the same setting, and it says which | S |
 | Redo | Makes the edit again | Keep | Done | S |
-| Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since and it cannot be taken back cleanly, stop and say what to put back by hand | Partly | S |
-| List past changes, by skill, with a limit, "changed since" | The history list | Keep | Partly. Prints everything, no filter, no JSON | S |
-| See and drop a stuck change (`recovery list`, `drop`) | Lets work go on after a crash | Merge into history: "take back" or "let go" | Partly. Take-back is automatic; letting go means moving a folder by hand | S |
+| Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since and it cannot be taken back cleanly, stop and say what to put back by hand | Done | S |
+| List past changes, by skill, with a limit, "changed since" | The history list | Keep | Done: `history pdf --limit 5`, also as `--json`. "Changed since" shows as the reason in the place of Undo | S |
+| See and drop a stuck change (`recovery list`, `drop`) | Lets work go on after a crash | Merge into history: "take back" or "let go" | Done. Take-back is automatic where the disk is as recorded; else `undo ID` or `undo ID --let-go` | S |
 | Old backups expire | Keeps 20 per skill and 30 days | Drop. A record is a few hundred bytes once no folders are stored | Not needed | S |
 | Event database, step journal, file leases | Nobody sees these | Drop | Replaced by one folder per change and one lock | S |
 
@@ -72,7 +72,7 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | See 30 days of use as a calendar, pick a day, filter by agent and by who started it | Counts of skill use | Keep. Counting belongs to the uses page | Partly. Counts exist, no window | L |
 | See one day: uses by hour, projects, "3x a usual day" | Detail of the calendar | Keep, after the calendar | Missing | M |
 | Know which agents have no history to count | A note, so a zero is not read as "unused" | Keep | Partly | S |
-| See past changes in the app, with Undo on each | Says what was done, to which agent, and why it cannot be undone | Keep | Missing. Needs history as JSON | M |
+| See past changes in the app, with Undo on each | Says what was done, to which agent, and why it cannot be undone | Keep | Partly. `history --json` has a button or the reason for each row; the window is missing | M |
 | Set a date to review a skill, list what is due | Command line and agent tools only, never in the app | **Ask Sergiy** | Missing | S |
 
 **The one question for Sergiy: keep review dates?** My pick is to drop them.
