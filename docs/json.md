@@ -163,8 +163,8 @@ name it asks only for that skill or that source.
 - **`moved`** is whether `newest` is another commit than the one installed. It is null when either is not known. It says nothing about a skill: a source moves for many reasons.
 - **`state`** of a skill compares its own folder in `newest` with the one that was installed: `same`, `newer` when any file in it differs, `gone` when the source has no such skill there any more, and null
   when it is not known. **`inside_now`** is its folder in `newest`: another one when it moved there, and null when it is gone for good or not known. A folder that already
-  held a skill in the installed commit is no such place, and without that commit none is named. Nor is one that may as well be the new place of another skill.
-- **`edited`** is whether the files on this Mac are others than those installed. What `set` writes into a skill is no edit, and neither is a file that an installer leaves out. It is null when it is not known.
+  held a skill in the installed commit is no such place, and without that commit none is named. Nor is one that may as well be the new place of another skill, or that is one of two new folders of its name.
+- **`edited`** is whether the files on this Mac are others than those installed. What `set` writes into a skill is no edit, and neither is a file that `npx skills` leaves out, `metadata.json`. It is null when it is not known.
   `false` promises that an update loses nothing. So it is also `false` when the source has lost the installed version and the files are those of the newest one.
 - **`why`** says why something is null, as a sentence: no network, no git, no login that may read the source, no answer in time, a file here that cannot be read. It is that source's alone, and the command still ends as `Done`.
 - **`newer`** counts the skills on this Mac with a newer version, a folder that two records name once. **`moved`** counts the sources that moved, an address that several entries have once. **`unread`** is that of [Sources](#sources).

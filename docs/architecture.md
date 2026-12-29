@@ -168,7 +168,7 @@ pi's state is not known: `show` names the entry and the file, and a write for pi
 |---|---|---|
 | dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them. Only what `agents.lock` has is its own: a folder that `agents.toml` alone names is by hand |
 | `npx skills` | `~/.agents/.skill-lock.json`, or `skills/.skill-lock.json` in `$XDG_STATE_HOME`; in a repo `skills-lock.json` | The shared folder, agents' own folders, or both. The record does not say which, so every folder with the skill's name counts, as it does for the tool itself |
-| Claude Code | `~/.claude/plugins/installed_plugins.json`, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
+| Claude Code | `~/.claude/plugins/installed_plugins.json`, or the same beside its settings where `CLAUDE_CONFIG_DIR` moved them, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
 
 **The network** is used by `outdated` alone, and only through the person's own `git`. One request for each source brings the newest commit and the installed one without the files in them; a second one brings
 the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23

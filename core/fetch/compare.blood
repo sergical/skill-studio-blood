@@ -9,8 +9,8 @@ pub enum State { Same, Newer, Gone }
 /// An installed skill. `inside` is its folder in the source, and `tree` the hash of that folder when the record has no commit. `folders` are where it lies on this Mac.
 pub struct Installed { name: str, inside: Option<str>, tree: Option<str>, folders: Option<Vec<str>> }
 
-/// Skills of one source that follow the same thing and were installed at one commit.
-pub struct Held { follow: Follow, commit: Option<str>, skills: Vec<Installed> }
+/// Skills of one source that follow the same thing and were installed at one commit. `left_out` are the names of files that their installer does not copy.
+pub struct Held { follow: Follow, commit: Option<str>, left_out: Vec<str>, skills: Vec<Installed> }
 
 /// What came of one skill. `inside_now` is its folder in the newest commit, another one when it moved. `why` says why something is `None`.
 @derive(Eq, Show)
@@ -26,10 +26,10 @@ struct Change { path: str, was: str, at: str, link: bool }
 /// What stands for the hash of a link.
 const LINK: str = "link"
 
-/// Files that an installer leaves out, or that come by themselves when a skill is used: one of these on one side alone is no edit.
-const LEFT_OUT: [str; 5] = [".git", "__pycache__", "__pypackages__", "metadata.json", ".DS_Store"]
+/// Files that come by themselves when a skill is used or looked at: one of these on one side alone is no edit.
+const BY_ITSELF: [str; 4] = [".git", "__pycache__", "__pypackages__", ".DS_Store"]
 
-fn left_out(path: str) -> bool { path.split("/").any { p => LEFT_OUT.any { l => l == p } } }
+fn by_itself(path: str) -> bool { path.split("/").any { p => BY_ITSELF.any { l => l == p } } }
 
 /// Adds the path and the hash of each file below `dir`, and `LINK` for a link.
 fn files(dir: str, rel: str, mut out: Vec<(str, str)>) needs { disk.Read } fails { std.sys.IoError } {
@@ -39,8 +39,8 @@ fn files(dir: str, rel: str, mut out: Vec<(str, str)>) needs { disk.Read } fails
     }
 }
 
-/// How the files in `folder` differ from those the source has, `base`. What is a link in the source is left out, because an installer may put the file itself there. So is whether a file runs.
-fn changes(folder: str, base: Vec<Item>) -> Vec<Change> needs { disk.Read } fails { std.sys.IoError } {
+/// How the files in `folder` differ from those the source has, `base`. A file called as one of `left_out` may be missing here. What is a link in the source is left out, because an installer may put the file itself there. So is whether a file runs.
+fn changes(folder: str, base: Vec<Item>, left_out: Vec<str>) -> Vec<Change> needs { disk.Read } fails { std.sys.IoError } {
     let here: Vec<(str, str)> = []
     files(folder, "", mut here)?
     let links = base.filter { i => i.mode == "120000" || i.mode == "160000" }
@@ -52,9 +52,9 @@ fn changes(folder: str, base: Vec<Item>) -> Vec<Change> needs { disk.Read } fail
         let _ = seen.insert(path.clone())
         if links.any({ l => l.path == path || path.starts_with("${l.path}/") }) { continue }
         let was = has.lookup_str(path) ?? ""
-        if was != hash && !(was.is_empty() && left_out(path)) { out.push(Change { path: path.clone(), was, at: std.path.join(folder, path), link: hash == LINK }) }
+        if was != hash && !(was.is_empty() && by_itself(path)) { out.push(Change { path: path.clone(), was, at: std.path.join(folder, path), link: hash == LINK }) }
     }
-    for i in base { if !seen.contains(i.path) && !left_out(i.path) && !links.contains(i) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "", link: false }) } }
+    for i in base { if !seen.contains(i.path) && !by_itself(i.path) && !left_out.contains(std.path.file_name(i.path) ?? "") && !links.contains(i) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "", link: false }) } }
     out
 }
 
@@ -167,7 +167,7 @@ fn may_be_ours(all: Vec<Change>) -> bool { all.all { c => !c.at.is_empty() && !c
 /// The folders of `all` with a skill in them.
 fn skills_in(all: Vec<Item>) -> Vec<str> { all.filter { i => i.path == "SKILL.md" || i.path.ends_with("/SKILL.md") }.map { i => if i.path == "SKILL.md" { "." } else { i.path[0..i.path.len() - 9].clone() } } }
 
-/// Where the skill `s`, whose files were `base`, is in `new` now: its own folder, else a new one with the same files, else a new one with the same name. `old` is all the
+/// Where the skill `s`, whose files were `base`, is in `new` now: its own folder, else a new one with the same files, else the only new one with the same name. `old` is all the
 /// source had in the installed commit. A folder that held a skill then is another skill, so without `old` no other folder is named. Nor is one that is as likely the new place
 /// of another skill: two skills cannot have moved to one folder.
 fn place(s: Installed, inside: str, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<Item>) -> Option<str> {
@@ -180,13 +180,10 @@ fn place(s: Installed, inside: str, base: Option<Vec<Item>>, old: Option<Vec<Ite
     let all = now.filter { d => !had.contains(d) }
     if base is .Some(b) && all.find_index({ d => below(new, d) == b }) is .Some(i) { return if gone.any({ h => below(was, h) == b }) { .None } else { .Some(all[i].clone()) } }
     let last = std.path.file_name(inside) ?? ""
-    for d in all {
-        let own = std.path.file_name(d) ?? ""
-        if own != last && own != s.name { continue }
-        let files = below(new, d)
-        if !gone.any({ h => (std.path.file_name(h) ?? "") == own }) && !others.any({ h => below(was, h) == files }) { return .Some(d.clone()) }
-    }
-    .None
+    let named = all.filter { d => (std.path.file_name(d) ?? "") == last || (std.path.file_name(d) ?? "") == s.name }
+    if named.len() != 1 { return .None }
+    let (own, files) = (std.path.file_name(named[0]) ?? "", below(new, named[0]))
+    if gone.any({ h => (std.path.file_name(h) ?? "") == own }) || others.any({ h => below(was, h) == files }) { .None } else { .Some(named[0].clone()) }
 }
 
 /// One skill between the two requests: what is known of it, and the files that are others here.
@@ -194,8 +191,8 @@ struct Half { stand: Stand, all: Vec<Change>, sure: bool }
 
 fn nothing(why: str) -> Stand { Stand { state: .None, inside_now: .None, edited: .None, why: .Some(why.clone()) } }
 
-/// `base`, `old` and `new` are those of `place`. `same` is whether the folder's hash is still the recorded one, `None` when the record has none.
-fn half(s: Installed, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<Item>, same: Option<bool>) -> Half needs { disk.Read } {
+/// `base`, `old` and `new` are those of `place`, and `left_out` that of `Held`. `same` is whether the folder's hash is still the recorded one, `None` when the record has none.
+fn half(s: Installed, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<Item>, same: Option<bool>, left_out: Vec<str>) -> Half needs { disk.Read } {
     let .Some(inside) = s.inside else { return Half { stand: nothing("The record does not say in which folder of the source it is."), all: [], sure: false } }
     let out = Half { stand: Stand { state: .None, inside_now: place(s, inside, base, old, new), edited: .None, why: .None }, all: [], sure: base is .Some(_) }
     let now = below(new, out.stand.inside_now ?? inside)
@@ -203,7 +200,7 @@ fn half(s: Installed, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<
     let .Some(folders) = s.folders else { out.stand.why = .Some("Whether it has a folder here is not known."); return out }
     if folders.is_empty() { out.stand.why = .Some("It is in no folder Skill Studio looks in."); return out }
     for f in folders {
-        out.all.append_move(changes(f, base ?? now) catch { std.sys.IoError { kind, path } => { out.stand.why = .Some("${path} could not be read: ${kind}."); return out } })
+        out.all.append_move(changes(f, base ?? now, left_out) catch { std.sys.IoError { kind, path } => { out.stand.why = .Some("${path} could not be read: ${kind}."); return out } })
     }
     if may_be_ours(out.all) { out.stand.edited = .Some(false) } else if out.sure { out.stand.edited = .Some(true) }
     out
@@ -237,7 +234,7 @@ fn compared(address: str, held: Vec<Held>, folder: str) -> Vec<Now> needs { tool
                     if s.inside is .Some(at) && skills_in(new).contains(at) { same = .Some(r.told(["rev-parse", "--verify", "${n.commit}:${if at == "." { "" } else { at }}"])?.trim() == t) }
                     if same == .Some(true) { base = .Some(below(new, s.inside ?? ".")) }
                 }
-                of.push(half(s, if base is .Some(b) && !b.is_empty() { base } else { .None }, old, new, same))
+                of.push(half(s, if base is .Some(b) && !b.is_empty() { base } else { .None }, old, new, same, held[i].left_out))
             }
         }
         halves.push(of)

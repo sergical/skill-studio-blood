@@ -95,6 +95,8 @@ What `outdated` leaves as it is:
 - A repo's `skills-lock.json` written by `npx skills` before it kept the commit (1.13 does): a skill whose files are the newest ones is `same`, any other is not known.
 - A skill served by a website (`well-known`) and one from an npm package: not known, since git cannot ask for them.
 - A source pinned to a commit of a side branch: it "moved on" when the default branch stands elsewhere, whichever of the two is newer.
+- A `file:` address in a record with a password in it: shown as it stands, since such an address has none.
+- Text in quotes that starts with a digit, such as `"2FA"`, and that the older Skill Studio wrote without them: called an edit, which loses nothing.
 - An installer's skill folder that is only different in which files may run, or behind a link the source has: no edit.
 - A login that opens a window of its own, such as a key that waits for a touch: git waits for it until its time is over.
 - A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac, which `claude plugin marketplace update` renews (step 24).

@@ -148,9 +148,9 @@ def what_is_an_edit():
     """Edits that look like what a switch leaves, and the lines the Skill Studio before this one wrote, which are none."""
     home = new_home(); box = Path(BASE) / "box"; mine = home / ".agents/skills"
     codex = 'interface:\n  display_name: "Reader"\n  default_prompt: "Say \'done\' and use: it"\n'
-    first = commit(box, {f"skills/{n}/SKILL.md": text_of(n) for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {f"skills/{n}/agents/openai.yaml": codex for n in ("prompt", "wrote")} | {"skills/shut/notes.txt": "x\n", "a/guide/SKILL.md": text_of("guide"), "b/guide/SKILL.md": text_of("guide", "Another.\n"), "x/lamp/SKILL.md": text_of("lamp")})
-    commit(box, {"a/guide/SKILL.md": None, "x/lamp/SKILL.md": None, "y/guide/SKILL.md": text_of("lamp")})
-    rows = [("acme/box", served("box"), first, first, {n: f"skills/{n}" for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {"guide": "a/guide", "lamp": "x/lamp"})]
+    first = commit(box, {f"skills/{n}/SKILL.md": text_of(n) for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {f"skills/{n}/agents/openai.yaml": codex for n in ("prompt", "wrote")} | {"skills/shut/notes.txt": "x\n", "a/guide/SKILL.md": text_of("guide"), "b/guide/SKILL.md": text_of("guide", "Another.\n"), "x/lamp/SKILL.md": text_of("lamp"), "p/fan/SKILL.md": text_of("fan")})
+    commit(box, {"a/guide/SKILL.md": None, "x/lamp/SKILL.md": None, "y/guide/SKILL.md": text_of("lamp"), "p/fan/SKILL.md": None, "a/fan/SKILL.md": text_of("fan", "Another.\n"), "q/fan/SKILL.md": text_of("fan") + "More.\n"})
+    rows = [("acme/box", served("box"), first, first, {n: f"skills/{n}" for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {"guide": "a/guide", "lamp": "x/lamp", "fan": "p/fan"})]
     dotagents(home, rows)
     for n, inside in rows[0][4].items(): install(home, n, box, inside, first)
     write(mine / "body/SKILL.md", text_of("body", "---\n")); write(mine / "head/SKILL.md", text_of("head").replace("About", "All about"))
@@ -165,7 +165,7 @@ def what_is_an_edit():
     # When this fails: `files` and `may_be_ours`.
     case("a link that is only here is an edit", had["tied"] == ("same", True), had)
     # When this fails: `place`.
-    case("a skill that is gone is not said to be in a folder that was there before, or that another skill moved to", {n: (by[n]["state"], by[n]["inside_now"]) for n in ("guide", "lamp")} == {"guide": ("gone", None), "lamp": ("gone", "y/guide")} and "any more: guide, lamp (now in y/guide)" in text, [by, text])
+    case("a skill that is gone is not said to be in a folder that was there before, that another skill moved to, or that is one of two of its name", {n: (by[n]["state"], by[n]["inside_now"]) for n in ("guide", "lamp", "fan")} == {"guide": ("gone", None), "lamp": ("gone", "y/guide"), "fan": ("gone", None)} and "any more: fan, guide, lamp (now in y/guide)" in text, [by, text])
     # When this fails: `aged` in app/outdated.blood.
     line = f"Nothing newer, and not known whether you edited it here: shut. {by['shut']['why']}\n"
     case("a file that cannot be read is named, in the text as in the JSON", had["shut"] == ("same", None) and "shut/notes.txt could not be read" in by["shut"]["why"] and line in text and "The same: tidy, wrote\n" in text, [by["shut"], text])
@@ -205,24 +205,25 @@ def which_addresses():
 
 
 def other_records():
-    """npx skills with its older record and its newer one, and a plugin."""
+    """npx skills with its older record and its newer one, and a plugin of a Claude Code whose folder was moved."""
     home = new_home(); kit = Path(BASE) / "papers"
-    first = commit(kit, {"skills/pdf/SKILL.md": text_of("pdf"), "skills/tax/SKILL.md": text_of("tax"), "skills/tax/metadata.json": "{}\n", "skills/ink/SKILL.md": text_of("ink"), "skills/nib/SKILL.md": text_of("nib"), "plugins/shop/skills/drill/SKILL.md": text_of("drill")})
+    first = commit(kit, {"skills/pdf/SKILL.md": text_of("pdf"), "skills/tax/SKILL.md": text_of("tax"), "skills/tax/metadata.json": "{}\n", "skills/ink/SKILL.md": text_of("ink"), "skills/nib/SKILL.md": text_of("nib"), "plugins/shop/skills/drill/SKILL.md": text_of("drill"), "plugins/shop/skills/saw/SKILL.md": text_of("saw"), "plugins/shop/skills/saw/data/metadata.json": "{}\n"})
     last = commit(kit, {"skills/pdf/SKILL.md": text_of("pdf", "New.\n")})
     tree = lambda n: git(kit, "rev-parse", f"{first}:skills/{n}")
     row = lambda n, **more: {"source": "acme/papers", "sourceType": "github", "sourceUrl": served("papers"), "skillPath": f"skills/{n}/SKILL.md", **more}
     write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"pdf": row("pdf", skillFolderHash=tree("pdf")), "tax": row("tax", skillFolderHash=tree("tax"), commit=first), "ink": row("ink", skillFolderHash=tree("ink")), "nib": row("nib", skillFolderHash="1" * 40)}}))
     for n in ("pdf", "tax", "ink", "nib"): install(home, n, kit, f"skills/{n}", first)
     (home / ".agents/skills/tax/metadata.json").unlink(); write(home / ".agents/skills/nib/SKILL.md", text_of("nib", "As it was long ago.\n"))
-    root = home / ".claude/plugins"; here = root / "cache/market/shop/1.0.0"; write(here / "skills/drill/SKILL.md", text_of("drill"))
+    root = home / "moved/plugins"; here = root / "cache/market/shop/1.0.0"
+    for n in ("drill", "saw"): write(here / f"skills/{n}/SKILL.md", text_of(n))
     write(root / "marketplaces/market/.claude-plugin/marketplace.json", json.dumps({"name": "market", "plugins": [{"name": "shop", "source": "./plugins/shop"}]}))
     write(root / "known_marketplaces.json", json.dumps({"market": {"source": {"source": "git", "url": served("papers")}, "installLocation": str(root / "marketplaces/market")}}))
     write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"shop@market": [{"scope": "user", "installPath": str(here), "version": "1.0.0", "gitCommitSha": first}]}}))
-    a = ask(home); old, new, plugin = (next(s for s in a["data"]["sources"] if s["installer"] == i and (s["commit"] is None) == none) for i, none in (("npx-skills", True), ("npx-skills", False), ("claude-plugin", False)))
-    # When this fails: `tree` in sources/npx_skills.blood, and `left_out`.
+    a = ask(home, more={"CLAUDE_CONFIG_DIR": str(home / "moved")}); old, new, plugin = (next(s for s in a["data"]["sources"] if s["installer"] == i and (s["commit"] is None) == none) for i, none in (("npx-skills", True), ("npx-skills", False), ("claude-plugin", False)))
+    # When this fails: `tree` in sources/npx_skills.blood, and `leaves_out` in sources.blood.
     case("npx skills: compared by the folder's hash when its record has no commit, also when the source has lost the old one, and a file it leaves out is no edit", (old["moved"], stands(old), new["moved"], stands(new)) == (None, {"pdf": ("newer", False), "ink": ("same", False), "nib": ("newer", None)}, True, {"tax": ("same", False)}), a)
     # When this fails: `entries`, or claude_plugins.blood in the package `sources`.
-    case("a plugin's source moved without touching its skill", (plugin["moved"], plugin["newest"]["commit"], stands(plugin)) == (True, last, {"drill": ("same", False)}), a)
+    case("a plugin's source moved without touching its skills, and one that lost a file of its own here is edited", (plugin["moved"], plugin["newest"]["commit"], stands(plugin)) == (True, last, {"drill": ("same", False), "saw": ("same", True)}), a)
 
 
 def not_known():
@@ -297,7 +298,8 @@ def one_address(url, rows, ours, count):
         # Whether it was edited: the installed files from git, without any line a switch writes, beside those here.
         then, now = Path(tempfile.mkdtemp(dir=BASE)), Path(k["folders"][0])
         git(repo, "archive", "-o", str(then / "all.tar"), at, "--", inside); subprocess.run(["tar", "-x", "-f", str(then / "all.tar"), "-C", str(then)], check=True); (then / "all.tar").unlink()
-        sides = [{str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts and p.name not in (".DS_Store", "metadata.json")} for d in (then / inside, now)]
+        sides = [{str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts and p.name != ".DS_Store"} for d in (then / inside, now)]
+        if installer == "npx-skills": sides[0] = {p: had for p, had in sides[0].items() if p in sides[1] or Path(p).name != "metadata.json"}
         case_quiet(k["edited"] == any(differ(f, sides[0].get(f), sides[1].get(f)) for f in {*sides[0], *sides[1]}), "edited or not"); count[f"edited: {k['edited']}"] += 1
 
 

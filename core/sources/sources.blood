@@ -6,6 +6,9 @@ namespace sources
 @std.Json(rename_all: "kebab-case")
 pub enum Installer { Dotagents, NpxSkills, ClaudePlugin }
 
+/// The names of files that are in a source and that this installer never copies, in whatever folder of a skill they are.
+pub fn Installer.leaves_out(i: Installer) -> Vec<str> { if i is .NpxSkills { ["metadata.json"] } else { [] } }
+
 /// What a skill is held at. `pin` is what the record asks for: a commit, a branch or a tag, and `None` for the newest. `commit` is what is installed. `version` is the
 /// number that a plugin or an npm package has.
 @derive(Eq, Show, std.Json)
@@ -234,7 +237,8 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
         }
     }
     let unsure: Vec<str> = []
-    plugins(std.path.join(f.home, ".claude/plugins"), dirs, mut out.sources, mut out.unread, mut unsure)
+    // Beside its settings, wherever the person moved its folder.
+    for a in who { if a.id is .Claude { plugins(std.path.join(std.path.parent(a.switch_file) ?? "/", "plugins"), dirs, mut out.sources, mut out.unread, mut unsure) } }
     let named: Vec<str> = []
     for s in out.sources { for k in s.skills ?? [] { named.append_cloned(k.folders ?? []) } }
     for k in 0..f.skills.len() {
