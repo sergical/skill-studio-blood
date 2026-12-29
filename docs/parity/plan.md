@@ -160,6 +160,7 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 1 | `0a52178` | 30 of 30 cases with five real agents; all of `flow.sh` in 36 minutes on a busy Mac, with 164,367 checks after stops at every write and none failed |
 | 3 | `2143634` | [json_cases.py](../../checks/json_cases.py): 21 of 21; `cuts.py` holds every exit number against the disk, 164,367 checks, none failed |
 | 33 | `bb93789` | [install.py](../../checks/install.py): 5 of 5 on an Apple chip and under Rosetta; one package without a starter, tried with npm, pnpm, Yarn and Bun, and updating the real 0.5.6. Not published: see [ship](../../ship/README.md) |
+| 4 | `414bae3` | [json_cases.py](../../checks/json_cases.py) closes folders, links, settings and files in turn: each is named, and no write goes past it. The real home shows the same 226 skills. `cuts.py`: 164,367 checks after 1,155 stops, none failed |
 
 After both merges, on the program built from `beta`: `flow.sh` 25 of 25 lines, and 30 of 30 cases with five real agents.
 
