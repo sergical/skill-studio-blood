@@ -974,7 +974,11 @@ fn run(home: str, folder: str, given: Vec<str>) -> (u8, str)
         let text = show(look(home, folder), home, args[1])
         return (if text.starts_with("no skill is called") { 1 } else { 0 }, text)
     }
-    if args.len() == 1 && args[0] == "uses" { return (0, count_uses(home, folder)?) }
+    if args.len() == 1 && args[0] == "uses" {
+        // One count at a time reads the record, brings it up to date and saves it. Showing counts does not wait for that.
+        std.sys.Fs.make_dir_all(std.path.join(home, USES))?
+        return (0, std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder)? }?)
+    }
     if args.len() == 1 && args[0] == "hashes" { return (0, hashes(look(home, folder), home)) }
     if args.len() == 1 && args[0] == "history" { return (0, history(home)) }
     if args.len() == 2 && args[0] == "paths" {
