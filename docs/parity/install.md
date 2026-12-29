@@ -99,7 +99,7 @@ What `outdated` leaves as it is:
 - Text in quotes that starts with a digit, such as `"2FA"`, and that the older Skill Studio wrote without them: called an edit, which loses nothing.
 - An installer's skill folder that is only different in which files may run, or behind a link the source has: no edit.
 - A login that opens a window of its own, such as a key that waits for a touch: git waits for it until its time is over.
-- A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac, which `claude plugin marketplace update` renews (step 24).
+- A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac. When that is the installed commit, it says that the list may be old, and `update` asks for it again.
 - A saved login that a server rejects: git forgets it, as with any git command of the person's own.
 - A file that the source's git attributes give Windows line ends when it is checked out: it counts as edited.
 - Files that are those of the newest version while the source has lost the installed one: they count as not edited, since an update would lose nothing.
@@ -107,14 +107,26 @@ What `outdated` leaves as it is:
 - `newer` counts skills, not their copies.
 - An ssh address whose user name is itself a token: the name is shown, as any user name of ssh is. One with a `%` in it is dropped, since a password may stand behind it.
 
+What the commands for plugins leave as they are:
+
+- A plugin that a settings file turns on and that no session here has loaded yet: Claude Code has no record of it, so it is not in the answer.
+- A person's choice for a plugin is not in the wants file: after a plugin is removed and installed again it is on, as `claude plugin install` has it.
+- `managed-settings.d` and settings that a company's server gives Claude Code: not read. `set` then writes a key that does not decide.
+- Settings of Codex for the whole Mac, `/etc/codex`: not read. Codex's documentation has them, and they were not tried.
+- A plugin with a command and a skill of one name: both are named.
+- Codex keeping two versions of one plugin: it is left out, since the files do not say which one it loads.
+- A plugin installed both for the person and for a project, whose key in the person's settings was missing when `set` wrote it: once `remove` took the person's install away, `redo` still writes that key, since it asks only whether the
+  plugin is installed at all. Claude Code then installs it for the person again. After a `set` that found the key there, `redo` is refused, because the key it changed is gone.
+- While `update` runs, which may take minutes, every other command that writes ends as `Busy`.
+
 ### Plugins and served skills
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
-| See the skills plugins bring, by plugin | keep | partly | S | Blood shows what a plugin takes in an agent's own list. Missing: version, scope, update state |
-| Turn a plugin on or off | keep | missing | S | `set PLUGIN off`. It is one key, `enabledPlugins`, in Claude Code's settings, so Blood's normal edit and undo fit. Rust runs `claude plugin` and has no undo |
-| Update a plugin | keep | missing | M | `update PLUGIN` runs `claude plugin marketplace update`, then `claude plugin update --json`. No undo: say so |
-| Remove a plugin | keep | missing | S | Runs `claude plugin uninstall`. No undo: say so. For Codex, name the command to use inside Codex |
+| See the skills plugins bring, by plugin | keep | done | S | `sources` and `show tools@shop`: version, scope, on or off and by which file, skills and commands |
+| Turn a plugin on or off | keep | done | S | `set tools@shop off`. It is one key, `enabledPlugins`, in Claude Code's settings, so Blood's normal edit and undo fit. Rust runs `claude plugin` and has no undo |
+| Update a plugin | keep | done | M | `update tools@shop` runs `claude plugin marketplace update`, then `claude plugin update --json`. No undo: say so |
+| Remove a plugin | keep | done | S | `remove tools@shop` runs `claude plugin uninstall --keep-data`. No undo: say so. For Codex, name the command to use inside Codex |
 | List the skills one local MCP server offers | ask | missing | S | See question 2 |
 
 ### Repair and recovery

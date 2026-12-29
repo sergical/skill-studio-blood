@@ -66,8 +66,10 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         for m in all { if refusal(a, m, i, to)? is .Some(no) { nos.push(no) } }
     }
     if !gone.is_empty() {
+        if typed.len() == 1 { return set_plugin(r, id, a, typed[0], to, key)? }
+        if mixed_in(a, gone, to) is .Some(no) { return no }
         let no: answer.Answer<answer.Changed> = missing(a, r.home, gone)
-        if typed.len() > 1 { no.said = "Nothing was changed. ${no.said}" }
+        no.said = "Nothing was changed. ${no.said}"
         for x in nos { no.said.push("\n${x.why}") }
         no.next.append_cloned(declined(nos).next)
         return no

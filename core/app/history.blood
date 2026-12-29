@@ -35,9 +35,12 @@ fn skills_of(edits: Vec<change.Edit>) -> Vec<str> {
 /// Whether a person who says `name` may mean a skill of change `c`: by the name in its header, or by that of its folder.
 fn is_about(c: change.Change, name: str) -> bool { c.about.contains(name) || c.hopes.any { h => (std.path.file_name(h.folder) ?? "") == name } }
 
+/// Whether change `c` turned a plugin on or off, which is a key of Claude Code's, in its own settings or in a repo's.
+fn turns_plugin(c: change.Change) -> bool { c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place == sources.switch_of(s.skill) } } }
+
 /// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(who: Vec<agents.Agent>, c: change.Change) -> Vec<str> {
-    who.filter { a => (c.hopes.any { h => h.agent == a.key }) || (c.edits.any { e => e is .Keys { at, .. } && a.settings.contains(at.asked) }) }.map { a => a.key.clone() }
+    who.filter { a => (a.id is .Claude && turns_plugin(c)) || (c.hopes.any { h => h.agent == a.key }) || (c.edits.any { e => e is .Keys { at, .. } && a.settings.contains(at.asked) }) }.map { a => a.key.clone() }
 }
 
 const LOST: str = "the records of its turns are missing or damaged"
@@ -48,12 +51,20 @@ const SINCE: str = "It cannot be made again, because a change was made or taken 
 fn refusal_of(who: Vec<agents.Agent>, root: str, x: change.Entry, t: change.Turn, all: Vec<change.Entry>, mut looks: Map<str, facts.Facts>) -> str needs { disk.Read, disk.Database } {
     let no = if t is .Undo { "It cannot be taken back" } else { "It cannot be made again" }
     let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
-    let (done, left): (change.Settled, Vec<str>) = try {
+    let (done, vain): (change.Settled, str) = try {
         let done = change.check(who, root, x.name, c, t, all, mut looks)?
-        (done, if t is .Redo && done.ok() { unheld(look_with(who, c.home, c.from, c.edits)?, c.hopes) } else { [] })
+        (done, if t is .Redo && done.ok() { in_vain(look(who, c.home, c.from), look_with(who, c.home, c.from, c.edits)?, c) } else { "" })
     } catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}." }
-    if !left.is_empty() { return "${no} now, because ${still_decides(left)}" }
+    if !vain.is_empty() { return "${no} now, because ${vain}." }
     std.text.join(reasons(done).map { why => "${no} now, because ${why.trim_end()}" }, "\n")
+}
+
+/// Whether `redo` would make change `id` again now, as the history has it.
+fn redoes(who: Vec<agents.Agent>, root: str, id: str) -> bool needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let all = change.entries(root)?
+    if change.to_redo(root, all)? != .Some(id.clone()) { return false }
+    let looks: Map<str, facts.Facts> = Map.new()
+    all.find({ x => change.id_in(x.name) == id }) is .Some(x) && refusal_of(who, root, x, .Redo, all, mut looks).is_empty()
 }
 
 /// How the change of folder `x` stands, why nothing or not all can be done about it, and what can be. `redo` is the change `redo` makes again.

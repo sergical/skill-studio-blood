@@ -170,7 +170,7 @@ fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> a
     let known = histories(a, fresh, lost, from, to, today)?
 
     let name = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
-    let repo = if asked.here { uses.repo_of(folder) } else { "" }
+    let repo = if asked.here { disk.repo_of(folder) } else { "" }
     let q = Question { from, to, name: name.clone(), meant: plan.named(a.facts, name), only: a.agents.find_index { g => g.key == asked.agent }, here: asked.here, repo: repo.clone(), root: if repo.is_empty() { folder.clone() } else { repo } }
     let about = candidates(a, q)
     let seen = about.len()

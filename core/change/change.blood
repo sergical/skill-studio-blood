@@ -570,10 +570,10 @@ fn says(f: facts.Facts, ws: Vec<facts.Switch>, a: agents.Agent, i: u64, at: u64)
     if facts.decides(f, ws, a, i, at) is .Some(w) && !facts.leaves_on(w.value) { w.value.clone() } else { "" }
 }
 
-/// Why the settings file `file`, in which a change set the keys `sets`, is no agent's in this run, and how to run it again: `None` when it is one, or holds no agent's settings at all.
+/// Why the settings file `file`, in which a change set the keys `sets`, is no agent's in this run, and how to run it again: `None` when it is one, holds no agent's settings at all, or has the key of a plugin, which can stand in a repo's own file.
 fn elsewhere(who: Vec<agents.Agent>, home: str, file: str, sets: Vec<Set>) -> Option<str> {
     if sets.is_empty() || who.any({ a => a.settings.contains(file) }) { return .None }
-    let id: agents.Id = match sets[0].place { .Row { .. } | .NameRow { .. } => .Codex, .TomlItem { .. } => .Grok, .JsonItem { .. } => .Pi, .Rule { .. } => .OpenCode, .Json { .. } => .Claude, _ => return .None }
+    let id: agents.Id = match sets[0].place { .Row { .. } | .NameRow { .. } => .Codex, .TomlItem { .. } => .Grok, .JsonItem { .. } => .Pi, .Rule { .. } => .OpenCode, .Json { at, .. } if at.contains("skillOverrides") => .Claude, _ => return .None }
     let a = who[who.find_index { a => a.id == id }?].clone()
     if agents.here(home, Map.new()).any({ x => x.id == id && x.settings.contains(file) }) {
         let now = std.text.join(a.moved_by, " and ")

@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
-WRITES = {"set", "apply", "away", "undo", "redo"}
+WRITES = {"set", "apply", "away", "undo", "redo", "update", "remove"}
 wrong = []
 
 
@@ -38,7 +38,7 @@ def broken(command, ran):
     if a["undo"] is not None and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"] or a["undo"] == "": return f"undo {a['undo']} and next {a['next']}"
     if command in WRITES and a["data"]:
         d = a["data"]
-        if list(d) != ["agents", "skills", "gone", "left"]: return f"data has {list(d)}"
+        if list(d) != ["agents", "skills", "gone", "plugins", "left"]: return f"data has {list(d)}"
         for s in d["skills"]:
             if [e["agent"] for e in s["each"]] != [g["id"] for g in d["agents"]] or any(e["loads"] != (e["state"] is not None) and not (e["loads"] and e["why"]) for e in s["each"]): return f"rows of {s['each']}"
         if (a["end"] == "Partial") != bool(d["left"]): return f"{a['end']} with left {d['left']}"
@@ -77,7 +77,7 @@ def files(home, tight=False):
 
 
 def every_command(home, skill, file):
-    looks = [["look"], ["show", skill], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"]]
+    looks = [["look"], ["show", skill], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"], ["update", "none@here"], ["remove", "none@here"]]
     with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda args: ask(home, *args), looks))
     ask(home, "uses")
     was = files(home) if home.parent == Path(BASE) else None

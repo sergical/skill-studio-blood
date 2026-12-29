@@ -416,8 +416,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`.
-struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool }
+/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer.
+struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool }
 
 /// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
 fn next_copy(a: Look, i: u64, folder: str) -> Option<str> {
@@ -491,7 +491,7 @@ fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
         if !(at is .Some(j) && before[j] == after[k]) { folders.push(folder.clone()) }
     }
     let gone = was.facts.skills.any { s => !(now.facts.skills.any { n => n.folder == s.folder }) }
-    answer.Changed { agents: answer.agents_of(now.agents), skills: with_can(now, answer.skills(now.facts, now.view, now.agents, folders)), gone: if gone { .None } else { .Some([]) }, left: [] }
+    answer.Changed { agents: answer.agents_of(now.agents), skills: with_can(now, answer.skills(now.facts, now.view, now.agents, folders)), gone: if gone { .None } else { .Some([]) }, plugins: [], left: [] }
 }
 
 /// Names the change, so that it never takes back another one made since.
@@ -538,8 +538,13 @@ fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.E
     provide { Over(texts) } { look(who, home, folder) }
 }
 
-/// Why a change that would leave `left` is not made, by `commit`, `redo` and `history` alike: see `unheld`.
-fn still_decides(left: Vec<str>) -> str { "another setting still decides: ${std.text.join(left, "; ")}." }
+/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change, `redo`, and every offer of `redo` ask this one question: whether
+/// each agent would stand to the skills as hoped, and whether the key of a plugin would count.
+fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read } {
+    let left = unheld(after, c.hopes)
+    if !left.is_empty() { return "another setting still decides: ${std.text.join(left, "; ")}" }
+    if turns_plugin(c) { overruled(a, c) } else { "" }
+}
 
 /// Makes the wanted keys as the change `id`, or with `preview` only says what it would be, and checks what came of it. `a` is the look before.
 /// `who` and `about` say what was chosen, see `change.Change`: with no skill named, it is for those written for. A file of a skill is
@@ -568,12 +573,12 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
         return if left.is_empty() { .Same } else { .Refused { why: "This program has nothing it can change, and still ${std.text.join(left, "; ")}." } }
     }
     let after = look_with(r.who, r.home, r.folder, edits)?
-    let left = unheld(after, hopes)
-    if !left.is_empty() { return .Refused { why: "Nothing was changed, because ${still_decides(left)}" } }
+    let c = change.new(asked, r.home, r.folder, edits, hopes)
+    let vain = in_vain(a, after, c)
+    if !vain.is_empty() { return .Refused { why: "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}." } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
-    let its = hopes.filter { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
-    let c = change.new(asked, r.home, r.folder, edits, its)
+    c.hopes.retain { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
     if r.preview {
