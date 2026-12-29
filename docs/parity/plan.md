@@ -167,7 +167,7 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 17 | `63b0003` | [outdated.py](../../checks/outdated.py): 31 of 31; with `--real` 647 answers about 23 real addresses equal git's own, and of 159 installed skills none is called edited |
 | 14 | `cf12607` | [moved_cases.py](../../checks/uses/moved_cases.py): 33 of 33, five agents in their usual and in a moved folder; [grok.py](../../checks/uses/grok.py): the real Grok Build 1.0.122, 6 of 6, a use and a use in a fork are 2 |
 
-After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 17: 0 wrong, 26 of 26 lines, 51 cases with 0 misses, 5 of 5, and the checks of steps 13, 16 and 17.
+After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 14: 0 wrong, 26 of 26 lines, 51 cases with 0 misses, 5 of 5, and the checks of steps 13, 14, 16 and 17.
 
 **One change of its own, once steps 5 and 8 are both in:** the variables that move an agent's folder get a small service of their own. Step 5 put them in `disk.Database`, because `change` was being rewritten at the same time, and `scan.read` puts the moved paths in the place of those it is given. Then the app works out `scan.here(home)` once and `scan.read` takes the agents as given; `change` uses the same ones in `touched`, `look_once` and `settles`, and compares a file with all of an agent's `settings`, not only its `switch_file`. Check: with `CODEX_HOME` moved, turn a skill off, change the list by hand, undo: every other skill stays as it was.
 
