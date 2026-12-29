@@ -25,10 +25,25 @@ fn made_at(id: str) -> Option<str> needs { std.sys.Clock } {
     } catch { std.Malformed { .. } => .None, std.sys.IoError { .. } => .None }
 }
 
-/// The skills change `c` is about, by the names a person may call each: those it was made for, and for a move what lies at the place.
+/// What change `c` hopes for of the skills its edits are about. An `apply` hopes for every choice there is, also those that held already.
+fn about(c: change.Change) -> Vec<change.Hope> {
+    let (files, named): (Vec<str>, Vec<str>) = ([], [])
+    for e in c.edits { match e {
+        .Swap { at, .. } => files.push(at.real.clone()),
+        .Keys { at, sets, .. } => { files.push(at.real.clone()); for s in sets { let n = facts.at_home(c.home, keys.about(s.place)); named.push(std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) } }
+    } }
+    let out = c.hopes.filter { h =>
+        let paths: Vec<str> = [h.folder.clone()]
+        paths.append_cloned(h.vias)
+        files.any({ f => f.starts_with("${h.folder}/") }) || named.any({ n => n == h.named || h.spelled.contains(n) || paths.any({ p => p == n || (std.path.file_name(p) ?? "") == n }) })
+    }
+    if out.is_empty() { c.hopes.clone() } else { out }
+}
+
+/// The skills change `c` is about, by the names a person may call each, and for a move what lies at the place.
 fn skills_of(c: change.Change, every: bool) -> Vec<str> {
     let out: Vec<str> = []
-    for h in c.hopes {
+    for h in about(c) {
         let folder = std.path.file_name(h.folder) ?? ""
         for name in [h.named.clone(), if every || h.named.is_empty() { folder } else { "" }] { if !name.is_empty() && !out.contains(name) { out.push(name.clone()) } }
     }
@@ -36,9 +51,10 @@ fn skills_of(c: change.Change, every: bool) -> Vec<str> {
     out
 }
 
-/// The agents change `c` was made for: those that loaded a skill of it, and those whose own settings it wrote.
+/// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(c: change.Change) -> Vec<str> {
-    agents.all().filter { a => (c.hopes.any { h => h.agent == a.key }) || (!a.switch_file.is_empty() && (c.edits.any { e => e is .Keys { at, .. } && at.asked == std.path.join(c.home, a.switch_file) })) }.map { a => a.key.clone() }
+    let hopes = about(c)
+    agents.all().filter { a => (hopes.any { h => h.agent == a.key }) || (!a.switch_file.is_empty() && (c.edits.any { e => e is .Keys { at, .. } && at.asked == std.path.join(c.home, a.switch_file) })) }.map { a => a.key.clone() }
 }
 
 const LOST: str = "the records of its turns are missing or damaged"
@@ -46,17 +62,16 @@ const LOST: str = "the records of its turns are missing or damaged"
 /// How the change of folder `x` stands, why nothing or not all can be done about it, and what can be. `redo` is the change `redo` makes again.
 fn stands(root: str, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>, mut looks: Map<str, facts.Facts>) -> (Stands, str, Vec<answer.Next>) needs { disk.Read, disk.Database } {
     let id = change.id_in(x.name)
-    let open = change.is_open(x.name)
-    if x.name.ends_with(".undone") { return if redo == .Some(id.clone()) { (.TakenBack, "", [make_again()]) } else { (.TakenBack, "It cannot be made again, because a change was made or taken back since.", []) } }
-    if x.name.ends_with(".dropped") { return (.TakenBack, "It did not finish, and all it had made was taken back.", []) }
-    if x.name.ends_with(".let-go") { return (.LetGo, "It did not finish, and was let go of: what it had made then was kept.", []) }
+    let open = x.open()
+    if x.ending == ".undone" { return if redo == .Some(id.clone()) { (.TakenBack, "", [make_again()]) } else { (.TakenBack, "It cannot be made again, because a change was made or taken back since.", []) } }
+    if x.ending == ".dropped" { return (.TakenBack, "It did not finish, and all it had made was taken back.", []) }
+    if x.ending == ".let-go" { return (.LetGo, "It did not finish, and was let go of: what it had made then was kept.", []) }
     let go: Vec<answer.Next> = if open { [let_it_go(id, "Let it go, and keep what is on the disk")] } else { [] }
     let state: Stands = if open { .Unfinished } else { .InEffect }
     let .Is { c } = x.kept else { return (state, "It cannot be taken back: ${x.kept.why()}.", go) }
-    if change.all_but_named(root, x.name, c) is .Some(t) { return if t is .Undo { (.TakenBack, "The command that took it back was stopped right after.", []) } else { (.InEffect, "", [take_back(id)]) } }
     let done = change.check(root, x.name, c, .Undo, all, mut looks) catch { std.sys.IoError { kind, path } => return (state, "It cannot be taken back: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}.", go) }
-    if done.back && !open { return (.TakenBack, "Later changes have put back all that it changed.", []) }
-    if !done.ok() && !done.back { return (state, std.text.join(reasons(done).map { why => "It cannot be taken back now, because ${why.trim_end()}" }, "\n"), go) }
+    if done.back && !open { return (.TakenBack, "Something else has put back all that it changed.", []) }
+    if !done.ok() { return (state, std.text.join(reasons(done).map { why => "It cannot be taken back now, because ${why.trim_end()}" }, "\n"), go) }
     let next: Vec<answer.Next> = [take_back(id)]
     if !open { return (state, "", next) }
     next.append_move(go)
@@ -74,11 +89,8 @@ fn history_once(home: str, name: str, most: Option<u64>) -> answer.Answer<Change
     let (out, text, hidden): (Vec<Past>, str, u64) = ([], "", 0)
     for k in 0..all.len() {
         let x = all[all.len() - 1 - k].clone()
-        // A draft was never made: the command stopped while writing it down. A folder with another ending is none of this program's.
-        let endings: Vec<str> = ["", ".undone", ".dropped", ".let-go"]
-        if !endings.contains(x.name[change.id_in(x.name).len()..x.name.len()]) && !change.is_open(x.name) { continue }
-        // Nor was one made that was refused before its first edit.
-        if x.name.ends_with(".dropped") && !change.began(root, x.name) { continue }
+        // A draft was never made: the command stopped while writing it down. Nor was one made that was refused before its first edit.
+        if x.ending == ".draft" || (x.ending == ".dropped" && !change.began(root, x.name)) { continue }
         if most is .Some(n) && out.len() >= n { break }
         if !name.is_empty() && x.kept is .Is { c } && !skills_of(c, true).contains(name) { continue }
         let (state, why, next) = stands(root, x, all, redo, mut looks)

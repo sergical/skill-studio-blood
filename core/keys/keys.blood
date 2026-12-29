@@ -608,7 +608,7 @@ fn way(p: Place) -> Vec<str> {
     }
 }
 
-/// The name or the path by which a key of an agent's settings says which skill it is about, or "" for a place that names none.
+/// The name or the path by which a key of an agent's settings, or of the wants file, says which skill it is about, or "" for a place that names none.
 pub fn about(p: Place) -> str {
     match p {
         .Row { path } => path.clone(),
@@ -617,6 +617,7 @@ pub fn about(p: Place) -> str {
         .TomlItem { item, .. } => item.clone(),
         .JsonItem { item, .. } => item[1..item.len()].clone(),
         .Json { key, .. } => key.clone(),
+        .Toml { at, key } => if at == ["skills"] { key.clone() } else { "" },
         _ => "",
     }
 }
@@ -885,9 +886,6 @@ fn tight(s: str) -> str {
     out
 }
 
-/// Whether `a` and `b`, as `list` gives them, hold the same entries in the same order.
-pub fn same_list(a: Vec<str>, b: Vec<str>) -> bool { a.map { x => tight(x) } == b.map { x => tight(x) } }
-
 /// `text` without the lines `from..end`, and without the empty line above them.
 fn drop_lines(text: str, from: u64, end: u64) -> str {
     let nl = eol(text)
@@ -940,7 +938,7 @@ pub fn relist(text: str, p: Place, to: Vec<str>) -> Option<str> {
         out = cut(out, m.at, m.end)
     }
     let whole = joined(above, key)
-    if !same_list(list(out, p)?, to) || outside_of(read(out, p)?, whole) != outside_of(items, whole) { return .None }
+    if list(out, p)? != to || outside_of(read(out, p)?, whole) != outside_of(items, whole) { return .None }
     .Some(out)
 }
 
@@ -948,8 +946,8 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
     match p {
         .Toml { at, key } => .Some(match (place_of(items, joined(at, key)), to) {
             (.Some(i), .Some(v)) => splice(text, items[i].from, items[i].to, v),
-            // The item goes, in a table in braces with its comma, and elsewhere with the line it stands on when nothing else stands there.
-            (.Some(i), .None) => if items.any({ it => it.kind is .Box && it.path == at }) { cut(text, items[i].at, items[i].to) } else if text[line_start(text, items[i].at)..items[i].at].trim().is_empty() && text[items[i].to..line_end(text, items[i].to)].trim().is_empty() { splice(text, line_start(text, items[i].at), line_end(text, items[i].to), "") } else { splice(text, items[i].at, items[i].to, "") },
+            // The item goes, in a table in braces with its comma, and elsewhere with the line it stands on when nothing else stands there. A comment after it stays there.
+            (.Some(i), .None) => if items.any({ it => it.kind is .Box && it.path == at }) { cut(text, items[i].at, items[i].to) } else if text[line_start(text, items[i].at)..items[i].at].trim().is_empty() && text[items[i].to..line_end(text, items[i].to)].trim().is_empty() { splice(text, line_start(text, items[i].at), line_end(text, items[i].to), "") } else { splice(text, items[i].at, skip(text, items[i].to, false), "") },
             (.None, .Some(v)) => toml_add(text, items, at, "${word(key)} = ${v}"),
             (.None, .None) => text.clone(),
         }),
@@ -1070,11 +1068,21 @@ fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
     .None
 }
 
-/// `content` without `at..end`, one entry of an object or a list, and without the comma that went with it.
+/// Whether a comment starts in `line`, which holds JSON or TOML. Outside quotes nothing else there has a `#` or a slash.
+fn noted(line: str) -> bool { outside(line, '#') < line.len() || outside(line, '/') < line.len() }
+
+/// `content` without `at..end`, one entry of an object or a list, and without the comma that went with it. A comment after it stays, on a line of its own where the entry began one, and nothing is moved up
+/// into the comment before it.
 fn cut(content: str, at: u64, end: u64) -> str {
     let before = at
     while before > 0 && blank(content.byte(before - 1)) { before -= 1 }
     let next = skip_blank(content, end)
+    let comma = next < content.len() && content.byte(next) == ','
+    let rest = skip(content, if comma { next + 1 } else { end }, false)
+    if noted(content[line_start(content, before)..before]) || (content[line_start(content, at)..at].trim().is_empty() && noted(content[rest..line_end(content, rest)])) {
+        let head = if !comma && before > 0 && content.byte(before - 1) == ',' { "${content[0..before - 1]}${content[before..at]}" } else { content[0..at].clone() }
+        return "${head}${content[rest..content.len()]}"
+    }
     if next < content.len() && content.byte(next) == ',' {
         let rest = next + 1
         while before == at && rest < content.len() && content.byte(rest) == ' ' { rest += 1 }
@@ -1265,7 +1273,11 @@ fn spliced(lines: Vec<str>, from: u64, to: u64, with: Vec<str>) -> str {
 /// The lines `from..to` of a YAML mapping with top-level key `key` set to `to_value`, or without it.
 fn yaml_key(lines: Vec<str>, from: u64, to: u64, indent: u64, key: str, value: Option<str>, cr: str) -> str {
     let at = yaml_line(lines, from, to, indent, key)
-    let .Some(v) = value else { return spliced(lines, at, std.num.min(at + 1, to), []) }
+    let .Some(v) = value else {
+        // The comment after the key is a person's: it stays, on a line of its own.
+        let note = if at < to { lines[at][outside(lines[at], '#')..lines[at].len()].clone() } else { "" }
+        return spliced(lines, at, std.num.min(at + 1, to), if note.is_empty() { [] } else { ["${" ".repeat(indent)}${note}"] })
+    }
     let line = if at < to { revalued(lines[at], v) } else { "${" ".repeat(indent)}${key}: ${v}${cr}" }
     spliced(lines, at, if at < to { at + 1 } else { at }, [line])
 }

@@ -47,7 +47,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     let pdf: Place = .Toml { at: ["skills"], key: "pdf" }
     assert get(wants, pdf) == .Some("\"off\"")
     assert put(wants, pdf, .Some("\"ask\"")) == std.text.replace(wants, "\"off\"", "\"ask\"")
-    assert put(wants, pdf, .None) == "[ \"skills\" ] # mine\r\n # quiet\r\nnotes = \"ask\"\r\n"
+    assert put(wants, pdf, .None) == "[ \"skills\" ] # mine\r\n# quiet\r\nnotes = \"ask\"\r\n"
     assert put(wants, .Toml { at: ["skills"], key: "lint" }, .Some("\"ask\"")) == "${wants}lint = \"ask\"\r\n"
     assert under(wants, ["skills"]) == .Some([(["pdf"], "\"off\""), (["notes"], "\"ask\"")])
     // A key written with dots, and a table inside the table, are the same place.
@@ -61,7 +61,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert items(grok, ["skills"], "disabled") == .Some(["pdf", "notes"])
     let item: Place = .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }
     assert get(grok, item) == .Some("")
-    assert put(grok, item, .None) == "[skills]\ndisabled = [ # old\n  \"notes\",\n]\n"
+    assert put(grok, item, .None) == "[skills]\ndisabled = [\n  # old\n  \"notes\",\n]\n"
     // A Codex row with its lines in any order, a single-quoted path, and comments: the value changes in place.
     let row = "[[skills.config]] # mine\nenabled = false # cost\npath = '${FILE}'\n\n# my projects\n[projects]\n"
     assert get(row, .Row { path: FILE }) == .Some("false")
@@ -191,6 +191,9 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
             (toml.clone(), .NameRow { name: name.clone() }, "false"),
             (yaml.clone(), .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false"),
             (md.clone(), .Header { key: "disable-model-invocation" }, "true"),
+            (md.clone(), .Meta { under: "metadata", key: "opencode/autoinvoke" }, "false"),
+            (toml.clone(), .Toml { at: [], key: "form" }, "1"),
+            ("[skills]\npdf = { from = \"o/r\" } # mine\n", .Toml { at: ["skills", "pdf"], key: name.clone() }, "\"off\""),
         ]
         let (text, place, value) = cases[std.rand.splitmix_word(seed, 1) % cases.len()].clone()
         assert get(text, place) is .None
@@ -201,7 +204,7 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
         assert get(back, place) is .None
         // A list put back as it was written leaves the file as it was too.
         if list(text, place) is .Some(was) { assert relist(with, place, was) == .Some(text.clone()) }
-        // An object made on the way for the key stays behind, empty. Everything else is as it was.
-        assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() }
+        // An object made on the way for the key stays behind, empty, and so does a heading. Everything else is as it was.
+        assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() } || (place is .Meta { .. } && std.text.replace(back, "metadata:\n", "") == text)
     }
 }

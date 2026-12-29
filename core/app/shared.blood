@@ -537,9 +537,3 @@ fn commit(r: Run, id: str, a: Look, asked: str, files: Vec<File>, hopes: Vec<cha
     let done = change.begin(r.root, id, change.new(asked, r.home, r.folder, edits, hopes))?
     if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }
-
-fn names_in(root: str) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
-    let names = (disk.items(root)?).map { e => e.name.clone() }
-    names.sort()
-    names
-}

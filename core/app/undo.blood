@@ -29,11 +29,11 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let undo = t is .Undo
     let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
     let all = change.entries(r.root)?
-    let .Some(x) = all.find { x => change.id_in(x.name) == id && !x.name.ends_with(".draft") } else { return no_change(id) }
+    let .Some(x) = all.find { x => change.id_in(x.name) == id && x.ending != ".draft" } else { return no_change(id) }
     let .Is { c } = x.kept else { return unusable(id, x.kept.why()) }
-    if x.name.ends_with(".let-go") { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to take back: what it had made then is as any other setting.") }
+    if x.ending == ".let-go" { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to take back: what it had made then is as any other setting.") }
     let before = look(r.home, c.from)
-    if undo && (x.name.ends_with(".undone") || x.name.ends_with(".dropped")) {
+    if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(before, before, folders_of(c.hopes)))
         if change.to_redo(r.root, all)? == .Some(id.clone()) { out.next.push(make_again()) }
         return out
@@ -47,9 +47,8 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
-    if sure.back { return answer.done("Taken back already: later changes have put back all that ${c.asked} (change ${id}) changed.", changed(before, before, folders_of(c.hopes))) }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    if r.preview { return answer.done("${if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
+    if r.preview { return answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
     change.give_up(r.root, x.name, id)?
     let done = change.go(r.root, id, t, when)?
     if !done.ok() { return in_the_way(done, r.home) }
@@ -65,7 +64,8 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
         }
     }
     change.keep(r.root, id, t)?
-    let out = answer.done("${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id}).\n${standing(now, folders)}", changed(before, now, holding(c.hopes, change.paths(c))))
+    let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
+    let out = answer.done("${did}\n${standing(now, folders)}", changed(before, now, holding(c.hopes, change.paths(c))))
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { out.next.push(make_again()) } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     out
@@ -73,12 +73,12 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
 
 /// `undo ID --let-go`: closes a change that did not finish as it stands, and says what stays. Nothing of an agent is written, and all the change had put aside is kept.
 fn let_go(r: Run, id: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
-    let .Some(x) = change.entries(r.root)?.find { x => change.id_in(x.name) == id && !x.name.ends_with(".draft") } else { return no_change(id) }
+    let .Some(x) = change.entries(r.root)?.find { x => change.id_in(x.name) == id && x.ending != ".draft" } else { return no_change(id) }
     let what = if x.kept is .Is { c } { "${c.asked} (change ${id})" } else { "change ${id}" }
     let now = look(r.home, r.folder)
     let folders = if x.kept is .Is { c } { folders_of(c.hopes) } else { [] }
-    if x.name.ends_with(".let-go") { return answer.done("Let go already: ${what}.", changed(now, now, folders)) }
-    if !change.is_open(x.name) { return answer.refused(.Failed, "Nothing was changed. ${what} is not open, so there is nothing to let go of. --let-go is for a change that did not finish.") }
+    if x.ending == ".let-go" { return answer.done("Let go already: ${what}.", changed(now, now, folders)) }
+    if !x.open() { return answer.refused(.Failed, "Nothing was changed. ${what} is not open, so there is nothing to let go of. --let-go is for a change that did not finish.") }
     let stays = if x.kept is .Is { c } && change.standing(r.root, x.name, c) is .Some(all) {
         listed(all.map { s => "${answer.short(r.home, s.0)}: ${match s.1 { .Some(.After) => "as the change made it", .Some(.Before) => "as it was before the change", .None => "as something else left it since" }}" })
     } else { "  What it had written is not known: ${if x.kept is .Is { .. } { LOST } else { x.kept.why() }}.\n" }

@@ -163,6 +163,8 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - Codex with a hand-written row that says on, by path, after ours: `off` refuses and says so.
 - After an off entry was replaced by `!*`, or one of two was removed by hand, `undo` ends the change or refuses; rows put in another
   order by hand between `undo` and `redo` come back in the first order.
+- Two rows for the same skill in Codex's settings: `undo ID`, after other changes, brings back one of them. The skill is as it was before.
+- Undo out of order can leave an empty list or object in a settings file that did not have one before. No agent reads anything into it.
 - A repo's `SKILL.md` that is itself a link to a global copy's.
 - A Codex rule by path that leads through a closed folder to a skill that lies elsewhere.
 - `agents/openai.yaml` that is closed beside one skill, with its `SKILL.md` open: every write that Codex would read is refused, also about another
