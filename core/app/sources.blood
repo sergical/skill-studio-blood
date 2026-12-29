@@ -97,7 +97,7 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
 
 /// The answer when neither a skill nor a source is called `name`.
 fn no_source<T>(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<T> {
-    if from.unread.is_empty() { return missing(a, home, name) }
+    if from.unread.is_empty() { return missing(a, home, [name.clone()]) }
     // It may stand in a record that cannot be read, as much as in anything else that cannot.
     let lost = a.facts.unread.clone()
     lost.append_cloned(from.unread)

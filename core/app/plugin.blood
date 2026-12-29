@@ -54,7 +54,7 @@ fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, re
     if ids.is_empty() {
         if verb != "set" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
         if !from.unread.is_empty() { return no_source(a, from, home, name) }
-        return if verb == "set" && !name.contains("@") { missing(a, home, name) } else { answer.refused(.Failed, "There is no plugin called ${sources.public(name)}. Nothing was changed.") }
+        return if verb == "set" && !name.contains("@") { missing(a, home, [name.clone()]) } else { answer.refused(.Failed, "There is no plugin called ${sources.public(name)}. Nothing was changed.") }
     }
     let all = std.text.join(ids, " and ")
     let out: answer.Answer<answer.Changed> = answer.refused(.Failed, if part { "${name} belongs to the plugin ${all}, and an agent loads all of a plugin or nothing of it. Nothing was changed." } else { "${name} is a plugin. Say it with its marketplace, as ${all}. Nothing was changed." })
@@ -64,6 +64,20 @@ fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, re
         out.next.push(answer.Next { say: "For the whole plugin", args })
     }
     out
+}
+
+/// The refusal of a `set` of more than one name, some of which are plugins or belong to one, or `None` when none does: a plugin is turned by a command of its own.
+fn mixed_in(a: Look, names: Vec<str>, to: agents.Want) -> Option<answer.Answer<answer.Changed>> needs { disk.Read } {
+    let from = sources.plugins(a.facts, a.agents)
+    let ids: Vec<str> = []
+    for name in names {
+        let found = from.sources.filter { s => s.is_called(name) }
+        for s in if found.is_empty() { from.of_skill("", name).sources } else { found } { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
+    }
+    if ids.is_empty() { return .None }
+    let out: answer.Answer<answer.Changed> = answer.refused(.Failed, "Nothing was changed. A plugin is turned on or off as a whole and by a command of its own, not together with skills or other plugins. This is about ${spoken(ids)}.")
+    for id in ids { out.next.push(answer.Next { say: "For the whole plugin", args: ["set", id.clone(), if to is .Auto { "auto" } else { "off" }] }) }
+    .Some(out)
 }
 
 /// `set NAME auto` or `off` for a plugin: one key in the settings file that decides it now, or when none says a word of it, in the one of its install. No wish is stored, because `apply` puts nothing back that a plugin brought.
@@ -83,7 +97,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     }
     let .Some(p) = s.plugin else { return no_plugin(a, from, r.home, name, "set", []) }
     if p.can.is_empty() { return answer.refused(.Failed, "Nothing was changed. ${std.text.replace(p.why ?? "", "${r.home}/", "~/")}.") }
-    let word = plan.word_of(to)
+    let word = wants.word_of(to)
     let on = if to is .Off { "off" } else { "on" }
     let user = a.agents[a.agents.find_index({ x => x.id is .Claude }) ?? 0].switch_file
     let file = p.by.clone() ?? user
@@ -95,7 +109,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     want(mut files, file, name, sources.switch_of(name), .Some(if to is .Off { "false" } else { "true" }))?
     let whom = if file == user { "in every folder whose own settings do not say otherwise" } else if file.ends_with(sources.SHARED_SETTINGS) { "for sessions that start in ${answer.short(r.home, r.folder)}. All who work in that repo share this setting" } else { "for you, in ${answer.short(r.home, std.text.strip_suffix(file, "/${sources.LOCAL}") ?? file)}" }
     // A plugin that no file names is off already.
-    let made: Made = if p.state == .Some(if to is .Off { .Off } else { .Auto }) { .Same } else { commit(r, id, a, "set ${name} ${word}", files, [])? }
+    let made: Made = if p.state == .Some(if to is .Off { .Off } else { .Auto }) { .Same } else { commit(r, id, a, "set ${name} ${word}", "claude", [name.clone()], files, [])? }
     match made {
         .Refused { why } => answer.refused(.Failed, why),
         .Shown { would } => answer.done("${would}${name} would be ${on} ${whom}.", changed(a, a, [])),

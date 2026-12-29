@@ -128,7 +128,7 @@ fn said(path: str, text: str) -> Option<Vec<Vec<str>>> {
 /// `text` without the settings that `set` writes in the file `path` of a skill.
 fn unset(path: str, text: str) -> str {
     let out = text.clone()
-    let own: Vec<keys.Place> = if path == "SKILL.md" { [plan.ask_key(), plan.hand_key()] } else { [plan.codex_key()] }
+    let own: Vec<keys.Place> = if path == "SKILL.md" { [plan.ask_key(), facts.hand_mark(), facts.hand_key()] } else { [plan.codex_key()] }
     for key in own { out = keys.set(out, key, .None) ?? out }
     out
 }

@@ -1,0 +1,5 @@
+Package {
+    name: "wants"
+    caps: []
+    deps: [Dep { name: "agents" }, Dep { name: "keys" }]
+}

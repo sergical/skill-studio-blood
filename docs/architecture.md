@@ -46,7 +46,7 @@ skill-studio sources              each source with its skills, and those made by
 skill-studio outdated             which skills have a newer version, and which sources moved on past your pin (also: a skill or a source)
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
-skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
+skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
 skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
 skill-studio remove tools@shop    take a plugin away (also: --scope). There is no undo
@@ -76,7 +76,7 @@ These are the 13 things the evidence calls essential, and where each one went.
 | What each agent's skill list shows, and at another limit | The same answer: what was shown, what was cut, and the setting that would show everything |
 | Uses per skill and agent, with "unknown" where history is missing | `skill-studio uses` |
 | Which skills are broken or doubled, and for which agent | In the first answer |
-| Only when I ask | `set pdf ask` |
+| Only when I ask | `set pdf ask`. For one agent `set pdf ask --agent claude`, where it has a setting that no other agent reads |
 | Off for every agent, and on again | `set pdf ask` frees every agent's list. `set pdf off` also hides it from you |
 | Off for one agent | `set pdf off --agent codex`, where the agent has such a setting |
 | Fix a dead link | `away <path>` |
@@ -104,7 +104,7 @@ in its signature.
 | `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, and how an installed skill stands to them | `Read`, `Tools` |
 | `view` | What each agent sees, why, and what is wrong | nothing |
-| `wants` | Reads the wants file | `Read` |
+| `wants` | What the wants file says, and the keys that make it say something else | nothing |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
 | `change` | Saves a change, then settles it | `Read`, `Write` |
 | `answer` | The one frame of every answer, printed as text or as [JSON](json.md) | `Read` |
@@ -350,7 +350,7 @@ something else.
   command such as `cat` or `sed -n`. A command that only names the file, such as `ls` or `git diff`, is not a use.
   Neither is reading a copy in a source repo.
 
-Reading has to count: on this Mac `pstack-harness` was never typed or called in the last 30 days, and it was read in 20
+Reading has to count: on this Mac one skill was never typed or called in the last 30 days, and it was read in 20
 sessions. The rule has to be exact, too. It finds 12 such shared skills. Counting every command that names the file
 finds 26.
 
@@ -421,13 +421,14 @@ once, because a log goes by its session's name and not by its path. Places are c
 
 ```toml
 # ~/.agents/wants.toml
-[sources]
-"sergical/pstack-skills" = "ask"
+form = 1
 
 [skills]
 code-review = "ask"
-pdf = { codex = "off" }
+pdf = { all = "ask", codex = "off" }
 ```
+
+One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one.
 
 | Value | Meaning |
 |---|---|
@@ -435,11 +436,15 @@ pdf = { codex = "off" }
 | `ask` | Only when I ask. Its description leaves every agent's list |
 | `off` | Not even when I ask |
 
-- A skill is named by its folder. Its own line beats its source's line.
+- A skill is named by the name in its header. A line under the name of its folder counts too.
 - A skill without a line is left as its author made it.
 - `set` reaches every global copy, except those inside plugins.
 - If the file is a link, the program edits what it points to. So it can live in a dotfiles repo and reach every Mac.
-- A line for a skill that is not on this Mac is reported and changes nothing.
+- A line for a skill that is not on this Mac is reported and changes nothing. So is a choice for an agent this version does not know: the rest is followed.
+- Each choice is a key of its own in the file, also where one word stands for a table with `all` alone. So `undo ID` takes one agent's choice back while another's, made later, stays.
+- Comments, and keys this version does not know, stay as they are. `from` and `at` are never agents, whatever they hold.
+- `form` is the form the file is written in. A file without it has form 1, as those of earlier versions. The program writes the line into a file it makes. A higher form than it
+  knows is left alone: `set`, `apply`, and an undo of a change that wrote the file are refused, with "Update Skill Studio".
 - It covers global skills. In a repo, `set` edits that repo's copy and stores no wish, because git remembers it.
 
 `set` writes the line and makes the edits, as one change. `apply` compares every line with the disk and makes the
@@ -459,16 +464,29 @@ Here the choice lives in your file. The key in the skill's folder is only its ef
 at any time. The key has to be there, because for `ask` there is no other place: only Claude Code also has a
 setting for it, and the other five read the skill's folder.
 
+### For one agent
+
+`set pdf ask --agent claude` writes only what no other agent reads: a setting of the agent's own, or a key in the skill's folder that it alone knows. Where the header is the only way, `set`
+changes nothing, says which others would change with it, and gives the command for every agent. `can` in the JSON goes by the same function, `refusal` in `core/app/can.blood`, and the
+table of what each agent can have alone is `alone` in `core/agents/agents.blood`.
+
+- **A choice for one agent is stored only when that agent can be kept so**, whatever the author's next version says: by a setting or a key that no other agent reads. For another one, such as `auto` for
+  pi, there is nothing to keep. When the header says so already, `set` says that and stores nothing, and it takes out a choice that agent had of its own, such as its off. Else it refuses.
+- `apply` judges a skill by the header it will have. A header that no agent needs written stays as its author made it, as for a skill in the folder of one agent that has settings of its own.
+- An agent cannot have `ask` alone when the author wrote `user-invocable: false` and the agent obeys that: nobody could start the skill there. `set pdf ask` for every agent makes it `true`.
+- `set` for every agent asks each one for what it would really stand to: with `ask`, one that is off by a choice of its own stays off, and a pattern a person wrote about it is not in the way.
+- Claude Code cannot have `auto` alone while the header says ask: its own setting can only take away (asked, 2.1.358).
+
 ### How each agent is told
 
 | Agent | `ask`, for every agent that reads the copy | For this agent only | Checked |
 |---|---|---|---|
-| Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only`, `off` | live |
-| Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `[[skills.config]]` in `config.toml`, with the path of the `SKILL.md`: off | live |
-| OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `permission.skill` in `opencode.json`: off for the model, you can still type it | live |
-| pi | the same header | `!<name>` in the `skills` list of `settings.json`: off | off live, `ask` from its documents |
-| Cursor | the same header | none known | its documents |
-| Grok Build | the same header | `[skills].disabled` in `config.toml`: off | its source code |
+| Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only` for `ask`, `off` | live |
+| Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `ask` and `auto`: the same key, which no other agent reads. Off: `[[skills.config]]` in `config.toml`, by name | live |
+| OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `ask` and `auto`: that `metadata` key, which no other agent reads. Off: `permission.skill` in `opencode.json`, for the model alone, you can still type it | live |
+| pi | the same header | Off alone: `!<name>` in the `skills` list of `settings.json` | live |
+| Cursor | the same header | None known, so nothing for it alone | its documents |
+| Grok Build | the same header | Off alone: `[skills].disabled` in `config.toml` | live |
 
 Live means this Mac shows it. Of the 89 skills set to `ask` here, none is in the newest lists that Claude Code
 2.1.354 and Codex 0.179.0 wrote down, and all 91 automatic ones are.
@@ -500,6 +518,13 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 - `show`, `set` and the wants file find a skill by the same function, `named`, so a name means one skill everywhere.
 - `auto` is a choice like the others: it is kept in the wants file, so `apply` keeps it after a reinstall, whatever the
   author's header says. `undo` takes that line back.
+- `auto` for every agent gives back what the author wrote for `user-invocable`. `off` writes `false` there, and `ask` writes `true` over an author's `false`. Right above the key the program then leaves a
+  comment line that says what was there before: `# Before Skill Studio, user-invocable was not set`, or `was false`, or `was true`. `auto` puts that back and takes the line out.
+  - The fact stands in the file it is about, so a new edition of the skill takes it away with everything else, and is taken as it is. Another Mac reads it too.
+  - A key without that line is the author's or a person's, and `auto` leaves it. So is a value below the line that the program does not write there: it counts, and the line goes.
+  - The line has no colon, so a reader that goes line by line does not take it for a key. Claude Code, Codex, OpenCode, pi and Grok Build were asked with it in the header, and all read the header as
+    before. Cursor's code (2026.12.23) was read: its YAML library skips comments, and so does each way it falls back on for a header that is not valid YAML.
+  - `outdated` leaves the line out, as it does the settings themselves: it is no edit.
 
 **Undo of a setting** goes by what happened to the file since:
 
@@ -518,6 +543,7 @@ is left alone, and undo says what to take out by hand.
 
 One rule holds this for every format, `keeps` in the package `keys`: a text without one of the comments the old one had is not written. An object or list
 that this program made goes only as a whole and only without a comment, also between its key and its value. Else it stays, and only the entries go.
+The comment line about `user-invocable`, see "Off goes by name", is this program's own and goes with the key. Once a person wrote more in that line, it is theirs and stays.
 
 A JSON object that the change had to make, such as `skillOverrides`, stays there, empty, when the file was written since. No agent reads anything into it.
 
@@ -545,6 +571,8 @@ pub enum Edit {
 | `set pdf ask` | The line in the wants file, the header key, and Codex's key |
 | ... and Codex's file does not exist yet | It is written into the change's folder and swapped in |
 | `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
+| `set pdf ask --agent opencode` | The line in the wants file, and `opencode/autoinvoke` under `metadata` in the header |
+| `set pdf notes lint off` | All of that for each skill, as one change |
 | `away ~/.cursor/skills/pdf` | Swap that path with nothing |
 
 A key edit changes one line and leaves every other byte alone. An undo
@@ -613,13 +641,19 @@ More rules:
 - An `undo` or `redo` that was stopped, and that the clean-up cannot take back because an agent wrote its settings since, is gone on with when the same
   command comes again: in the same record, which keeps the exchanges the stopped run had made and gets the new ones. So a stop in between loses none.
 - A change records what it hopes for only of the skills it writes for. `apply` looks at every choice there is, and one that stood already does not stop its `redo` later.
-- `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
-  later change in effect wrote the same key of the same file and that still holds, or moved a folder that this one is, holds or lies in, and it names
-  that change. What a person wrote there since is never written over either. It is refused also when the disk holds what was there before
-  this change, since the later one put it there: `ask`, `auto`, `ask`, and then an undo of the second. So of the changes to one setting only
-  the newest in effect is ever taken back, and whatever the order, the stored choice and every agent are what the changes in effect add up to.
+- `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay.
+- **One rule says when a later change stands in the way: the name.** Every change records the names of the skills it is about, and for whom it is, one agent or all. A `set` records every skill that was
+  named, also one that stood right already. `apply` is for all, about the skills it wrote for, and `away` for all, about what lay in what it moved. An undo is refused while a later change in effect shares a name
+  with it and is for the same agent, or one of the two is for all, and it names the newest such change. Choices for two different agents, or two different names, do not stand in each other's way.
+  `redo` goes by the same rule, a change that did not finish holds others by it, and a preview and the history ask it too.
+- No path is asked for that. Agents go by a skill's name in every folder, and a folder may be a link, or another one by then. So two repos with a skill of one name get in each other's way now and then.
+  That is safe, and the answer names the newer change.
+- So whatever the order, the newest choice still in effect wins, for every agent and in the choices file. The rule refuses more than it has to: `ask` for all under a later `off --agent claude`
+  could go, but "take the later one back first" is easy to follow, and `set` is always there.
+- What a person wrote since where the change wrote is never written over either.
+- A command that finds everything as asked makes no change, so there is none to name: an undo of an older one is judged by the changes that were made.
 - Each key a change writes is kept with the name of the skill it is for. The history of a skill goes by that.
-- When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
+- When something else has put back all that a change made, the change is still in effect in the history, and the rule above goes by it. `undo` then writes no agent's file, says there
   was nothing to take back, and ends the change, so the next `undo` is about the one before it.
 - `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where
   it began, in whatever order the changes were made, and after a new command there is nothing to redo. Which change `undo` and `redo` are
@@ -628,7 +662,7 @@ More rules:
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
-- An unfinished change that cannot be taken back holds only what it wrote: its keys in a settings file, or its folders.
+- An unfinished change that cannot be taken back holds only what is about the same, by the rule above, and what lies in, at or above a folder it moved.
   Everything else keeps working, and each command that writes names the two ways out:
   - `undo ID` takes it back with less proof than the clean-up asks for: key by key, in the files as they are now.
   - `undo ID --let-go` closes it. This renames the change's folder and does nothing else: no saved byte goes, no file of
@@ -716,7 +750,7 @@ A line in the wants file can also say where a skill comes from and which version
 
 ```toml
 [skills]
-pdf = { from = "anthropics/skills", at = "3f2c9e1", want = "ask" }
+pdf = { from = "anthropics/skills", at = "3f2c9e1", all = "ask" }
 my-pdf = { from = "~/src/my-skills/pdf" }
 ```
 

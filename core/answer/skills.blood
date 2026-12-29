@@ -6,16 +6,18 @@ namespace answer
 @std.Json(rename_all: "kebab-case")
 pub enum State { Auto, Ask, Off, AgentOnly }
 
+pub fn state_of(want: agents.Want) -> State { match want { .Auto => .Auto, .Ask => .Ask, .Off => .Off } }
+
 @derive(Eq, Show, std.Json)
 pub struct Agent { id: str, name: str }
 
 /// How all agents that load a skill stand to it together. `state` is `None` when they differ, or when none loads it.
 @derive(Eq, Show, std.Json)
-pub struct Together { state: Option<State>, why: Option<str>, can: Option<Vec<State>> }
+pub struct Together { state: Option<State>, why: Option<str>, can: Vec<State> }
 
 /// How one agent stands to one copy of a skill. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known.
 @derive(Eq, Show, std.Json)
-pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Option<Vec<State>> }
+pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Vec<State> }
 
 /// One copy of a skill. `mark` changes with any byte of its SKILL.md, and is `None` when that cannot be read, and `text` is there only in the answer of `show`.
 @derive(Eq, Show, std.Json)
@@ -78,7 +80,7 @@ pub fn rules(f: facts.Facts, v: view.View) -> Vec<Vec<Option<view.Rule>>> {
 }
 
 fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
-    let state: Option<State> = if rule is .Some(.AgentOnly { .. }) { .Some(.AgentOnly) } else if rule is .Some(r) && view.state(r) is .Some(want) { .Some(match want { .Auto => .Auto, .Ask => .Ask, .Off => .Off }) } else { .None }
+    let state: Option<State> = if rule is .Some(.AgentOnly { .. }) { .Some(.AgentOnly) } else if rule is .Some(r) && view.state(r) is .Some(want) { .Some(state_of(want)) } else { .None }
     let why: Option<str> = match rule {
         .Some(.Hidden { by }) => .Some("Another skill with this name comes first for it, in ${short(home, by)}."),
         .Some(.Broken { why }) => .Some("It cannot load this copy: ${why}."),
@@ -86,7 +88,7 @@ fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
         .None => .Some("It does not look where this copy is."),
         _ => .None,
     }
-    Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), state, why, can: .None }
+    Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), state, why, can: [] }
 }
 
 /// The skills of `f` that lie in `folders`, by name and then by path. `f` is one look at the disk and `v` what was worked out from it.
@@ -110,7 +112,7 @@ pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec
         } catch { std.sys.IoError { .. } => .None }
         out.push(Skill {
             id: .None, name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if facts.in_repo(f, k) { .Some(f.root.clone()) } else { .None }, mark
-            all: Together { state: if same { states[0] } else { .None }, why, can: .None }, each, text: .None
+            all: Together { state: if same { states[0] } else { .None }, why, can: [] }, each, text: .None
         })
     }
     out.sort_by { a, b => match std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) { .Equal => std.text.cmp(a.path, b.path), other => other } }
