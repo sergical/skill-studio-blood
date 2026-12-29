@@ -109,7 +109,10 @@ What `outdated` leaves as it is:
 
 What `add` and `new` leave as it is, because it is rare:
 
-- A folder's right for others to write follows this Mac's own rule for new folders, and a folder closed to its owner's writes is open to them in the copy. Every other bit stays, and all bits of files do.
+- A folder closed to its owner's writes is open to them in the copy. Every other bit of a file or a folder stays, also others' right to write, whatever this Mac takes from new folders.
+- The person deletes the added skill and puts an own copy there with the same files and bits: `undo` takes that one. It goes into the change's folder and is not lost.
+- A relative link in the skill that stays inside by its text, but passes through a second link on the way: it is judged by its text.
+- A disk without a move that refuses a taken place, such as a USB stick's: a file that comes to a new link's place in the last moment before the move is written over. The home folder's own disk has that move.
 - A run is killed after it made the first shared folder, and another skill is put into that folder before the next command: the change stays open, and `undo ID` takes back the one skill.
 - `redo` after the person moved the added folder away is refused.
 - A run of `new` that is killed leaves its folder in the place for temporary files, which the system empties.
@@ -148,9 +151,11 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | `.git`, `.DS_Store` | Left out at any depth. The answer says so for `.git` at the top | They are no part of the skill, and `.git` may hold a login |
 | A socket or a device is in the folder | Refused | It cannot be copied |
 | The folder holds the place it would be copied to | Refused | Otherwise the whole home folder gets copied |
-| Claude Code's folder, or its skills folder, is a link to elsewhere | The others get the skill. The answer names Claude Code and the link to make, and is `Partial` | Such a folder is often a checkout of settings |
-| `~/.agents/wants.toml` has a choice for the name | The skill is put in place as it is, and `apply` is offered | As after any install |
-| The skill was edited after `add` | `undo` is refused. Once the person has moved the folder away, `undo` takes back the rest | The edit stays where it is |
+| Claude Code's folder, or its skills folder, is a link to elsewhere | The others get the skill. The answer names Claude Code and the link to make, with both paths, and is `Partial`. So are the preview and `redo` | Such a folder is often a checkout of settings |
+| `--here`, and the repo's `.agents/skills` leads out of the repo | Refused, also as a preview, with where it leads | The skill would be there for more than this repo |
+| `--here` in a folder below the repo's top | The skill goes to the top, and the answer names that folder | An agent may see something else from below |
+| `~/.agents/wants.toml` has a choice for the name | The skill is put in place as it is, and `apply` is offered, each time it is found or put there | As after any install |
+| The skill was edited after `add`, or only which of its files may run | `undo` is refused. Once the person has moved the folder away, `undo` takes back the rest | The edit stays where it is |
 | A choice was made for the skill after `add` | `undo` takes back the choice first. `undo ID` of the `add` is refused until then, and names that choice | The rule every change goes by: a later one about the same skill stands in the way |
 | Finder left a `.DS_Store` in it | `undo` works | That is no edit |
 | `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |

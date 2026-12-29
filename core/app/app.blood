@@ -128,11 +128,11 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
     if asked.writes && !asked.preview {
         let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }
-        let code = tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Signal(stop) } { start(asked) })
+        let code = tell(provide { disk.Read.Live, disk.Database.Live, disk.System.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Signal(stop) } { start(asked) })
         std.sys.Signals.close(move stop) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The watch for a stop did not end: ${kind}") }
         return code
     }
-    tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Never } { start(asked) })
+    tell(provide { disk.Read.Live, disk.Database.Live, disk.System.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Never } { start(asked) })
 }
 
 /// Prints an answer. A reader that is gone ends the program quietly, as the system does it. An answer that could not be written is no answer: 74, which no `end` has.

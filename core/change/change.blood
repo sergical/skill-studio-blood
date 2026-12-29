@@ -117,7 +117,7 @@ fn holds(text: str, sets: Vec<Set>, side: Side) -> bool {
 /// refused before by what the look could not read.
 fn id_of(path: str) -> Option<std.sys.FileId> needs { disk.Read } { try { disk.Read.stat(path)?.file_id() } catch { std.sys.IoError { .. } => .None } }
 /// Whether nothing is at `path`, not even a link that leads nowhere. False when it cannot be looked at.
-pub fn nothing(path: str) -> bool needs { disk.Read } { mark(path) == mark("") }
+pub fn nothing(path: str) -> bool needs { disk.Read } { try { let _ = disk.Read.stat(path)?; false } catch { std.sys.IoError { kind, .. } => disk.gone(kind) } }
 fn which(path: str) -> str needs { disk.Read } { if id_of(path) is .Some(id) { "${id.dev}.${id.low}" } else { "" } }
 
 /// What `path` and each folder above it are on the disk. With `follow`, also where each that is a link points, hop by hop.
@@ -379,9 +379,11 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
 /// Whether the file read at `path`, really at `real`, is one the change writes: the path as it is spelled lies at or below a path of an edit or, for a change of keys, its real path below one of `reals`. A path that comes there by a link is not the change's own. Where the change
 /// puts something in place, such a link is one straight to it: a link to the whole folder above leads to whatever is in that.
 fn owns(c: Change, reals: Vec<str>, path: str, real: str) -> bool needs { disk.Read } {
-    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (!c.hopes.is_empty() && (reals.any { r => within(real, r) && (!puts(c) || within(disk.firm(path), r)) }))
+    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (!only_moves(c) && (reals.any { r => within(real, r) && (!puts(c) || within(disk.firm(path), r)) }))
 }
-fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }
+/// Whether `c` only puts things aside, as `away` does. What it puts in place is its own, also when no agent was to have it.
+fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
+pub fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }
 
 /// Whether following `path`, link by link, comes by one of `reals` on the way: where it ends does not matter, nor whether anything is there. `known` keeps the answers of one look:
 /// the paths of all skills in a folder go by the same folders above it.
@@ -397,7 +399,7 @@ fn through(reals: Vec<str>, path: str, hops: u64, mut known: Map<str, bool>) -> 
 }
 
 /// Whether row `t` is the change's own to change: of a skill it was made for, see also `by_name`, or, for a change made for none, `away`, under a name some agent reads at or below a moved path.
-fn mine(c: Change, names: Vec<str>, t: Stand) -> bool { if c.hopes.is_empty() { names.contains(t.who) } else { c.hopes.any { h => t.skill == "${h.folder}\n${h.named}" || (!h.named.is_empty() && t.skill.ends_with("\n${h.named}") && by_name(c)) } } }
+fn mine(c: Change, names: Vec<str>, t: Stand) -> bool { if only_moves(c) { names.contains(t.who) } else { brought(c, t) || c.hopes.any { h => t.skill == "${h.folder}\n${h.named}" || (!h.named.is_empty() && t.skill.ends_with("\n${h.named}") && by_name(c)) } } }
 
 /// Whether `c` writes a setting that goes by a skill's name. Such a setting is about every skill of that name, so also about a repo's own, which is seen only from there.
 fn by_name(c: Change) -> bool {
@@ -427,7 +429,7 @@ fn leans_once(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read
     let known: Map<str, bool> = Map.new()
     for (path, real, file) in s.reads {
         let words = "${path}, which leads to what would be moved"
-        let holds = c.hopes.is_empty() && !real.is_empty() && (reals.any { r => within(r, real) && !within(r, path) })
+        let holds = only_moves(c) && !real.is_empty() && (reals.any { r => within(r, real) && !within(r, path) })
         if !owns(c, reals, path, real) && (holds || (reals.any { r => within(real, r) }) || (file.starts_with("@") && through(reals, path, 0, mut known))) && !out.contains(words) { out.push(words) }
     }
     out
@@ -452,7 +454,7 @@ fn differs(c: Change, reals: Vec<str>, was: Seen, now: Seen, hold: bool) -> Vec<
     for (a, b, forth) in [(was.rows.clone(), now.rows.clone(), true), (now.rows.clone(), was.rows.clone(), false)] {
         for t in a {
             if (b.any { x => x.who == t.who && x.at == t.at && x.state == t.state }) { continue }
-            let kept = !forth || !c.hopes.is_empty() || (b.any { x => x.who == t.who })
+            let kept = !forth || !only_moves(c) || (b.any { x => x.who == t.who })
             // What it reads below a moved path is a skill that lies there, or the one a moved link was recorded to lead to: no other, however it got there.
             let inside = !below(reals, t) || (reals.any { r => t.skill.starts_with("${r}\n") || t.skill.starts_with("${r}/") }) || (c.edits.any { e => e is .Swap { led, .. } && led.starts_with("${t.skill}\n") }) || (puts(c) && c.hopes.any { h => t.skill == "${h.folder}\n${h.named}" })
             if !(mine(c, names, t) && kept && inside) && !out.contains(t.words) { out.push(t.words.clone()) }
@@ -684,11 +686,12 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if after && live.is is .Nothing { out.changed_since.push(at.asked.clone()) }
                 return .None
             }
-            if turned is .Some(_) { return turned }
+            // It is what was put there, by every byte and bit. That Finder looked at it is no edit.
+            let same = match what { .Folder { holds, .. } => live.is is .Folder { .. } && disk.whole(at.real, [".DS_Store"])? == holds, .Link { target } => live.is == .Link { target: target.clone() } }
+            if turned is .Some(_) && (same || side is .After) { return turned }
             // What was put where nothing was, and is gone since, is taken back already.
             if side is .Before && whole && f.live.is is .Nothing && live.is is .Nothing { return .None }
-            // It is still what was put there, but someone put more into the folder made for it, or Finder looked at it: it goes alone, and that folder stays.
-            let same = match what { .Folder { holds, .. } => live.is is .Folder { .. } && disk.whole(at.real, [".DS_Store"])? == holds, .Link { target } => live.is == .Link { target: target.clone() } }
+            // Someone put more into the folder made for it, or Finder looked at it: it goes alone, and that folder stays.
             if side is .Before && whole && same && mark(std.path.join(dir, f.spare)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
             if side is .Before && whole { out.against.push("${at.asked}: it was changed since it was put there, and taking it back would take that along. Move it to another place to keep it, or delete it, and then undo again") } else { out.changed_since.push(at.asked.clone()) }
             .None

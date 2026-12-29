@@ -51,7 +51,10 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     // What was asked for then has to come about with the settings as they are now, as when it was made first.
     let vain = if undo { "" } else { in_vain(before, look_with(r.who, c.home, c.from, c.edits)?, c) }
     if !vain.is_empty() { return answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}.") }
-    if r.preview { return answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
+    if r.preview {
+        let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, []))
+        return if !undo && change.puts(c) { with_reach(r, before, c.from, c.about[0], out)? } else { out }
+    }
     let plugins = if turns_plugin(c) { sources.plugins(before.facts, before.agents).sources } else { [] }
     change.give_up(r.root, x.name, id, t)?
     let done = change.go(r.who, r.root, id, t, when)?
@@ -77,7 +80,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let out = answer.done("${did}\n${standing(now, folders)}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", data)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r.who, r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
-    out
+    if !undo && change.puts(c) { with_reach(r, now, c.from, c.about[0], out)? } else { out }
 }
 
 /// `undo ID --let-go`: closes a change that did not finish as it stands, and says what stays. Nothing of an agent is written, and all the change had put aside is kept.

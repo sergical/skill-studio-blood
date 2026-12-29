@@ -37,6 +37,12 @@ disable-model-invocation: true
 Use pdftotext.
 "
 
+/// The disk of these tests is in memory, has one user and no bits for folders.
+layer InMemory: disk.System needs { std.sys.Fs } {
+    fn move_new(from: str, to: str) fails { std.sys.IoError } { std.sys.Fs.rename(from, to)? }
+    fn set_bits(path: str, mode: u32) fails { std.sys.IoError } {}
+}
+
 layer NoDatabase: disk.Database { fn query(db: str, sql: str) -> str fails { std.sys.IoError } { fail std.sys.io(.NotFound, db) } }
 
 /// The agents in the home folder of these tests, which no variable moves.
@@ -306,7 +312,7 @@ fn survives() -> bool needs { std.sim.Disk, std.sim.CutSweepTarget } fails { std
 }
 
 test "off, ask and away, each undone and made again, put back every byte and keep no other line of a file" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         for (c, made) in [(pdf_off(), 0u64), (pdf_ask(), 1u64), (away(), 2u64)] {
             assert apply(ROOT, "1", c)?.ok()
@@ -324,31 +330,31 @@ test "off, ask and away, each undone and made again, put back every byte and kee
 }
 
 test "losing power at any step of turning a skill off in the agents' settings leaves it wholly on or off" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Cuts([], .Off, nothing_kept()) } { assert survives()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Off, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of making it again leaves it wholly on or off, and still there to redo" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Cuts([.Off, .Undo], .Redo, nothing_kept()) } { assert survives()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([.Off, .Undo], .Redo, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of undoing that leaves it wholly on or off" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Cuts([.Off], .Undo, nothing_kept()) } { assert survives()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([.Off], .Undo, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of set ask leaves the header, Codex's file and the wish wholly before or after" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Cuts([], .Ask, nothing_kept()) } { assert survives()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Ask, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of putting a link aside leaves it wholly there or aside" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Cuts([], .Away, nothing_kept()) } { assert survives()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Away, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of adding a skill to a repo leaves all of it or nothing" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Cuts([], .Add, nothing_kept()) } { assert survives()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Add, nothing_kept()) } { assert survives()? }
 }
 
 test "an added folder is the person's own but for git's, goes and comes back whole, and stays once it was edited" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         source()?
         // The first skill of a repo. Once it is taken back, an installer puts another one there.
@@ -376,7 +382,7 @@ test "an added folder is the person's own but for git's, goes and comes back who
 }
 
 test "a change is made and taken back by its keys, whatever else was written into the files since" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         // The skill's name also stands in another section of Grok Build's settings. That one is not the key.
         let grok = "/h/.grok/config.toml"
@@ -411,7 +417,7 @@ test "a change is made and taken back by its keys, whatever else was written int
 }
 
 test "a change that fails on the way is taken back whole, says where, and leaves the last undo to redo" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         assert apply(ROOT, "1", pdf_off())?.ok() && undo(ROOT, "1")?.ok()
         // The second edit cannot be made: the first has written the file it was planned for.
@@ -427,7 +433,7 @@ test "a change that fails on the way is taken back whole, says where, and leaves
 
 test "a stop before the first edit, and between any two, ends with everything as it was and nothing open" {
     for n in 0..3u64 {
-        provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
+        provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live } {
             start()?
             provide { StopAt(n, std.sync.Shared.new_mutex(0u64)) } {
                 let done = apply(ROOT, "1", pdf_off())?
@@ -438,7 +444,7 @@ test "a stop before the first edit, and between any two, ends with everything as
 }
 
 test "a change stays open while its outcome is looked at, and is then kept or taken back for good" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         assert apply(ROOT, "1", pdf_off())?.ok() && undo(ROOT, "1")?.ok()
         assert begin(usual(), ROOT, "2", pdf_ask())?.ok()
@@ -479,7 +485,7 @@ test "a change stays open while its outcome is looked at, and is then kept or ta
 }
 
 test "a turn takes back only what it did itself, stays within the change's folder, and names a file it cannot read" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         assert apply(ROOT, "1", pdf_off())?.ok() && undo(ROOT, "1")?.ok()
         // The person wrote the wish again by hand. Redo makes the other two edits, and when its outcome is
@@ -509,7 +515,7 @@ test "a turn takes back only what it did itself, stays within the change's folde
 }
 
 test "settling an unfinished turn leaves what it did not make, puts no skill aside, follows no link, and reports a turn it cannot read" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         // A redo that stopped before its first edit made nothing: the wish written by hand since then stays,
         // and the change stays open until the spot is as the record says.
@@ -574,11 +580,11 @@ fn has(middle: bool) -> bool needs { std.sys.Fs } {
 }
 
 test "losing power at any step of undoing a change in the middle leaves the other two, and it wholly there or taken back" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Cuts([.Three], .Middle, nothing_kept()) } { assert survives()? }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([.Three], .Middle, nothing_kept()) } { assert survives()? }
 }
 
 test "redo makes again what was taken back last, in whatever order, and nothing once a new change was made" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         three()?
         let (wants, claude) = (text(WANTS), text(CLAUDE))

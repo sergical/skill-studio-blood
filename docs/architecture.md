@@ -652,7 +652,7 @@ Every writing command follows one recipe:
 3. Look, and plan.
 4. Save the change, with the hash of each folder that will move, which a look does not take. Flush it, and the folder
    it is in.
-5. Settle it. Each flip is one system call: an exchange of two paths, or a rename when one side is empty. So a file is
+5. Settle it. Each flip is one system call: an exchange of two paths, or, when one side is empty, a rename that the system refuses if something came there meanwhile. So a file is
    never half-written or missing.
 6. **Look again, and answer from that.** Ten bugs in Skill Studio had one shape: it reported what it had asked for,
    not what was on the disk.

@@ -17,8 +17,8 @@ def case(what, ok, seen=""):
     if not ok: wrong.append(what); print("       ", str(seen)[:600])
 
 
-def run(home, *args, path="/usr/bin:/bin", given="", more={}):
-    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path, **more}, input=given, capture_output=True, text=True, timeout=120)
+def run(home, *args, path="/usr/bin:/bin", given="", more={}, umask=-1):
+    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path, **more}, input=given, capture_output=True, text=True, timeout=120, umask=umask)
 
 
 def program(at, home, *args): return subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=120)
@@ -631,8 +631,8 @@ def add_and_new():
     (home / "dotfiles").mkdir(); own.symlink_to("../dotfiles"); part = ask(home, "add", "src/pdf-main")
     case("nothing is written through an agent's folder that is a link, and that agent is named", part["end"] == "Partial" and [l["agent"] for l in part["data"]["left"]] == ["claude"] and list((home / "dotfiles").iterdir()) == [] and at.exists(), part)
     # When these fail: `unwritten` or `given_text` in the package `app`.
-    made = ask(home, "new", "csv", given="\n---\nname: csv\ndescription: About csv.\n---\nÜse cut.\n"); file = home / ".agents/skills/csv/SKILL.md"
-    case("new writes the text from standard input as a skill", made["end"] == "Partial" and file.read_text() == "---\nname: csv\ndescription: About csv.\n---\nÜse cut.\n" and oct(file.stat().st_mode & 0o777) == "0o644", made)
+    made = ask(home, "new", "csv", given="\n---\nname: csv\ndescription: About csv.\n---\nÜse cut.  \n\n"); file = home / ".agents/skills/csv/SKILL.md"
+    case("new writes the text from standard input as a skill", made["end"] == "Partial" and file.read_text() == "---\nname: csv\ndescription: About csv.\n---\nÜse cut.  \n\n" and oct(file.stat().st_mode & 0o777) == "0o644", made)
     no = [ask(home, "new", "tab", given=text) for text in ("", "Use cut.\n", "---\nname: other\ndescription: x\n---\n")] + [ask(home, "new", "Not a name", given="x")]
     case("without a text, a header or the same name in it nothing is made", [a["end"] for a in no] == ["Failed"] * 4 and not (home / ".agents/skills/tab").exists(), no)
     # Claude Code's folder is moved by its variable, and pi's settings name a folder with skills. When these fail: `places_of`, or `in_vain` in the package `app`.
@@ -645,6 +645,25 @@ def add_and_new():
     (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills": ["~/mine"]}'); (home / "mine").mkdir(); source.rename(home / "mine/pdf"); source.mkdir(); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: Another.\n---\n")
     no = [ask(home, *args, more=moved) for args in (("add", "src/pdf"), ("redo",))]
     case("a skill of the name in a folder that pi's settings name stands in the way of add and redo", [a["end"] for a in no] == ["Failed"] * 2 and all("~/mine/pdf" in a["said"] for a in no), no)
+    # A Mac with Claude Code alone, whose skills lie in a checkout of settings, and no shared folder yet. When these fail: `with_reach`, or `change.owns` and `change.mine`.
+    home = new_home(("notes",)); (home / ".claude/skills").unlink(); subprocess.run(["rm", "-rf", str(home / ".codex"), str(home / ".agents/skills")], check=True); (home / "dotfiles").mkdir(); (home / ".claude/skills").symlink_to("../dotfiles")
+    source = home / "src/pdf"; (source / "scripts").mkdir(parents=True); script = source / "scripts/run.sh"; script.write_text("true\n"); script.chmod(0o755); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); was = all_of(home)
+    said = {}
+    for step, args in {"preview": ("add", "src/pdf", "--preview"), "add": ("add", "src/pdf"), "undo": ("undo",), "redo preview": ("redo", "--preview"), "redo": ("redo",), "undo again": ("undo",)}.items():
+        said[step] = ask(home, *args)
+        if step.startswith("undo"): case(f"{step}: a skill that no agent here has yet is taken back without a trace", said[step]["end"] == "Done" and all_of(home) == was, [said[step], sorted(set(all_of(home).items()) ^ set(was.items()))])
+    told = {step: (a["end"], [(l["agent"], "~/.claude/skills/pdf -> ~/.agents/skills/pdf" in l["why"]) for l in a["data"]["left"]] if a["data"] else a["said"]) for step, a in said.items() if not step.startswith("undo")}
+    case("add, redo and the preview of each name the agent that cannot get it, with the link to make", all(t == ("Partial", [("claude", True)]) for t in told.values()), told)
+    # When this fails: `disk.copy_in`.
+    done = ask(home, "add", "src/pdf", umask=0o077); bits = [oct((folder / "scripts").stat().st_mode & 0o777) for folder in (source, home / ".agents/skills/pdf") if folder.exists()]
+    case("a Mac that closes new folders to others gets the same bits", done["end"] == "Partial" and bool(done["undo"]) and bits == ["0o755"] * 2, [done, bits])
+    # When this fails: `place`, where `--here` is judged.
+    repo = home / "repo"; (repo / ".git").mkdir(parents=True); (repo / ".agents").mkdir(); (repo / ".agents/skills").symlink_to(home / ".agents/skills"); ask(home, "undo"); was = all_of(home)
+    no = [json.loads(program(repo, home, "add", "../src/pdf", "--here", *more).stdout) for more in (["--preview"], [])]
+    case("--here is refused where the repo's folder of skills leads out of the repo", [a["end"] for a in no] == ["Failed"] * 2 and all("~/.agents/skills" in a["said"] for a in no) and all_of(home) == was, no)
+    # When this fails: `change.planned`, which must ask `disk.whole` before it takes anything back.
+    ask(home, "add", "src/pdf"); script = home / ".agents/skills/pdf/scripts/run.sh"; script.chmod(0o644); no = ask(home, "undo")
+    case("a script that the person made not executable is an edit too, and undo leaves it", no["end"] == "Failed" and "~/.agents/skills/pdf" in no["said"] and script.exists() and oct(script.stat().st_mode & 0o777) == "0o644", no)
 
 
 with tempfile.TemporaryDirectory() as BASE:

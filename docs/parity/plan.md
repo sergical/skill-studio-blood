@@ -180,6 +180,8 @@ After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, 
 
 **Condition for step 7:** in a repo whose `.pi/settings.json` names its own folder of skills, `set x off --agent pi` exits 0 today while pi still offers the repo's copy (found in the review of the moved folders, tried with the real pi). Step 7 is not finished until that case, and the same one for each other agent that reads a repo's settings, is off for real or is refused with the file named. It holds for `apply` and `redo` too.
 
+**Condition for step 7:** pi and Codex leave out a repo's skills until the person trusts the repo, while `show` and `add --here` say they have them (found in the review of step 18: pi's own menu has no skill of a repo, at its top or below it, until the project is trusted). Step 7 is not finished until the answers say so.
+
 **Condition for step 22:** a dotagents source with the name `*` brings every skill it has, and `dotagents install` then writes over a skill of the same name that the person wrote by hand. Put the names of the skills that `agents.lock` does not have into `exclude` of each `*` row for the time of the run, and take them out after it (tried with dotagents 3.5.0: the handwritten one is left alone). `exclude` takes only names that dotagents accepts; any other makes it refuse the whole file. A backup in place of this lost what was saved during the run.
 
 **For step 7, measured while the Rust app got the same** ([PR #1154](https://github.com/sergical/skill-studio/pull/1154), `opencode_config.rs`, checked against OpenCode 2.6.7 in 102 cases):

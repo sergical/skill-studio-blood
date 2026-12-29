@@ -39,6 +39,8 @@ there. What must hold afterwards is one state, not one of several:
 - A link to each skill folder that is there is made just before each call of the command, with no stop,
   and just before each call of the command that takes back after a kill: so also between a look and the
   move that follows it. The links must lead to their skills when the command ends and after two more.
+- A file of the person's comes to the place of a new link just before the move that puts the link there. It must
+  stay, and the command must fail.
 - The command that takes the turn back is itself stopped at each of its calls, once by a kill and once
   by a refused call: after the kill alone, and after each thing a person did above, read-only files included. So it is also stopped
   in the middle of looking at what it took back. Stops after which it makes the very same calls are tried once.
@@ -582,6 +584,25 @@ def raced(case, whole, k, j=0):
     shutil.rmtree(h)
 
 
+def filled():
+    """A file of the person's own comes to the place of a new link just before the move that would put the link there. It must stay, the command must fail, and nothing else may be left."""
+    h, cmd = fresh(plain_add)
+    skill(h / ".claude/skills/own", "own")
+    whole = run(h, cmd)
+    run(h, ["undo"])
+    shutil.rmtree(h)
+    h, cmd = fresh(plain_add)
+    skill(h / ".claude/skills/own", "own")
+    before, place = State(h), h / ".claude/skills/csv"
+    k = next((n for n, line in enumerate(whole.calls, 1) if line.split()[1] == "rename" and line.endswith("/.claude/skills/csv")), 0)
+    r = run(h, cmd, at=k, how="before", then=f"printf mine > '{place}'")
+    check(r.fired and r.code != 0 and place.is_file() and not place.is_symlink() and place.read_text() == "mine", f"a file put at a link's place just before call {k} is not there any more", r.said)
+    place.unlink(missing_ok=True)
+    run(h, NEXT)
+    check(State(h).same(before, True), "after a file came to a link's place, the refused command left something behind", r.said)
+    shutil.rmtree(h)
+
+
 def deep(case, whole, k, j, how):
     """A kill after call `k`, the next command stopped at its call `j`, then two commands."""
     h, cmd = fresh(case)
@@ -788,6 +809,8 @@ def main():
                 # And a link is made just before each call of the taking back, after its look and before its move among them.
                 for j in range(1, len(follows[2]) + 1) if again[0] is deep else ():
                     go(pool, raced, case, whole, again[3], j)
+        if not QUICK or "plain_add" in QUICK:
+            go(pool, filled)
         for way in ([], ["--let-go"]) if not QUICK or "stuck" in QUICK else ():
             for k in range(1, way_out(way, 0, "after") + 1):
                 go(pool, way_out, way, k, "after")
