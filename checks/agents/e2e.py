@@ -22,7 +22,7 @@ In each look a person also starts the skill by hand, and the agent must show tha
 agent says the skill is disabled, or the model gets only what the person typed. A run that hangs or shows none of these is a miss.
 OpenCode's off hides a skill from the model only: its own list still has it and a person can still load it.
 
-Ten more are about what decides in an agent that a person set up another way. In each look, what our program says of every skill there is
+Thirteen more are about what decides in an agent that a person set up another way. In each look, what our program says of every skill there is
 compared with what the agent offers, before a change, after it, and after `undo`:
   moved    the agent's own folder is elsewhere, by its variable, and the skill lies only there
   xdg      the same for OpenCode, by the variable for the settings of every program
@@ -30,6 +30,9 @@ compared with what the agent offers, before a change, after it, and after `undo`
   both     its opencode.json says deny and its opencode.jsonc allow
   pattern  a deny for `zt*`, and `set auto`
   list     its newer list allows every skill, beside an older deny for this one
+  comment  its newer list has a rule for this skill with a comment inside, and the person adds another comment after `set`: undo keeps both
+  action   its newer list has a deny for this skill, and after it an allow for every action
+  glob     pi's list has a pattern our program does not match: it says that the state is not known, and `set` is refused
   cursor   the skill lies only in Cursor's folder, for Grok Build
   below    the same, with Grok Build started two folders below the top of a repo that has a skill of its own
   synced   the skill lies only where Claude Code keeps skills of its own, `~/.claude/skills/synced`; Claude Code does not offer it
@@ -249,8 +252,10 @@ FORMS = {  # what OpenCode's two files hold
     "both": {"opencode.json": DENY, "opencode.jsonc": '{ "permission": { "skill": { "ztest": "allow" } } } // mine\n'},
     "pattern": {"opencode.json": {"permission": {"skill": {"zt*": "deny"}}}},
     "list": {"opencode.json": {**DENY, "permissions": [{"action": "skill", "resource": "*", "effect": "allow"}]}},
+    "comment": {"opencode.jsonc": '{\n  "permissions": [\n    { "action": "skill", /* keep */ "resource": "ztest", "effect": "allow" }\n  ]\n}\n'},
+    "action": {"opencode.json": {"permissions": [{"action": "skill", "resource": "ztest", "effect": "deny"}, {"action": "*", "resource": "*", "effect": "allow"}]}},
 }
-SETUPS = {"moved": list(VARIABLE), "xdg": ["opencode"], **{form: ["opencode"] for form in FORMS}, "cursor": ["grok"], "below": ["grok"], "synced": ["claude", "opencode", "grok"], "author": ["claude", "grok"]}
+SETUPS = {"moved": list(VARIABLE), "xdg": ["opencode"], **{form: ["opencode"] for form in FORMS}, "glob": ["pi"], "cursor": ["grok"], "below": ["grok"], "synced": ["claude", "opencode", "grok"], "author": ["claude", "grok"]}
 
 
 def set_up(name, kind):
@@ -265,13 +270,15 @@ def set_up(name, kind):
         shutil.rmtree(h / ".agents/skills/ztest"); (h / ".claude/skills/ztest").unlink()
         skill(own / "ztest", "ztest")
         if tag == "claude-moved": skill(own / "zkeep", "zkeep")
-    names = ["ztest", "zkeep"]
+    # With a pattern our program does not match, no state is known, so there is nothing to compare for the other skill.
+    names = ["ztest"] if kind == "glob" else ["ztest", "zkeep"]
     if kind == "below":
         names.append("zrepo")
         HERE[h] = h / "w/a/b"
         HERE[h].mkdir(parents=True)
         skill(h / "w/.cursor/skills/zrepo", "zrepo")
     for part, what in FORMS.get(kind, {file.name: ""}).items(): put(file.with_name(part), what or ("{}\n" if file.suffix == ".json" else "# mine\n"))
+    if kind == "glob": put(file, {"skills": ["!**/ztest"]})
     if name == "grok": AGENTS[name].ready(h, tag)
     wrong, seen = [], {}
 
@@ -291,7 +298,7 @@ def set_up(name, kind):
     def all_of(): return {str(p.relative_to(h)): p.read_bytes() for d in (file.parent, h / ".cursor", h / ".agents/skills", h / ".claude/skills") for p in d.rglob("*") if p.is_file() and (p.name == "SKILL.md" or p.stem == file.stem)}
 
     if kind == "author": put(h / ".agents/skills/ztest/SKILL.md", (h / ".agents/skills/ztest/SKILL.md").read_text().replace("---\n", "---\nuser-invocable: false\n", 1))
-    first, turn = (None, None) if tag == "claude-synced" else ("agent-only", "ask") if kind == "author" else ("off", "auto") if kind == "pattern" else ("auto", "off")
+    first, turn = (None, None) if tag == "claude-synced" or kind == "glob" else ("agent-only", "ask") if kind == "author" else ("off", "auto") if kind == "pattern" else ("auto", "off")
     expect("before", first)
     was = all_of()
     if turn:
@@ -299,8 +306,16 @@ def set_up(name, kind):
             code, said = program(h, *command)
             if code: wrong.append(f"{' '.join(command)}: {said}")
             expect(phase, state)
+            if kind == "comment" and phase == "after":
+                part = file.with_name("opencode.jsonc")
+                part.write_text(part.read_text().replace("[", "[ // added", 1).replace("/* keep */", "/* keep */ /* too */"))
+                rel = str(part.relative_to(h))
+                was[rel] = was[rel].replace(b"[", b"[ // added", 1).replace(b"/* keep */", b"/* keep */ /* too */")
         now = all_of()
         wrong.extend(f"after undo {k} is not as it was" for k in sorted({*was, *now}) if was.get(k) != now.get(k))
+    if kind == "glob":
+        code, said = program(h, "set", "ztest", "off", "--agent", name)
+        if not code or "!**/ztest" not in said or ".pi/agent/settings.json" not in said or all_of() != was: wrong.append(f"set was not refused for the pattern: {said}")
     return tag, wrong, seen
 
 

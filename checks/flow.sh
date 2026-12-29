@@ -1645,6 +1645,7 @@ CODEX_HOME="$h/moved" r show own | grep -q '^Codex: on its own' || fail "CODEX_H
 CODEX_HOME="$h/moved" r set pdf off --agent codex >/dev/null || fail "set off should work with a moved folder"
 grep -q 'name = "pdf"' "$h/moved/config.toml" && [ ! -e "$h/.codex" ] || fail "off is written where CODEX_HOME says, and nowhere else"
 CODEX_HOME="$h/moved" r undo >/dev/null && [ ! -s "$h/moved/config.toml" ] || fail "undo takes it out of the moved file"
+unset CODEX_HOME # sh keeps a variable that stands before a function, also after it
 printf '{ "permission": { "skill": { "pdf": "deny" } } }\n' > "$h/.config/opencode/opencode.json"; printf '{\n  // mine\n  "permission": { "skill": { "p*": "allow" } },\n}\n' > "$h/.config/opencode/opencode.jsonc"
 cp "$h/.config/opencode/opencode.jsonc" "$h/was"
 r show pdf | grep -q '^OpenCode: on its own' || fail "an allow in opencode.jsonc goes before a deny in opencode.json"
@@ -1652,6 +1653,7 @@ r set pdf off --agent opencode | grep -q 'OpenCode: off (permission.skill in .co
 r undo >/dev/null && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "undo brings back opencode.jsonc byte for byte"
 printf '{ "permission": { "skill": { "*": "allow" } } }\n' > "$h/more.json"
 OPENCODE_CONFIG="$h/more.json" r set pdf off --agent opencode > "$h/out.txt" && fail "off must be refused while a later file says on"
+unset OPENCODE_CONFIG
 grep -q 'another setting still decides: pdf is on its own .*more.json' "$h/out.txt" && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "the refusal names the setting that decides, and writes nothing"
 r show cur | grep -q '^Grok Build: on its own' || fail "Grok Build reads Cursor's folder"
 printf '[compat.cursor]\nskills = false\n' > "$h/.grok/config.toml"
