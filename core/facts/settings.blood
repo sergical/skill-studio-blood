@@ -9,7 +9,7 @@ pub fn pi_text(home: str, spelled: str) -> str { at_home(home, std.text.strip_pr
 
 /// One setting as its text alone tells it: `switches_in` adds whose it is and where it stands.
 fn by_name(key: str, name: str, value: str) -> Switch {
-    Switch { agent: 0, file: "", key: key.clone(), means: .Name { pattern: name.clone() }, value: if value == "deny" { "off" } else { value.clone() }, repo: "", within: "" }
+    Switch { agent: 0, file: "", key: key.clone(), means: .Name { pattern: name.clone() }, value: value.clone(), repo: "", within: "" }
 }
 
 fn by_path(key: str, path: str, value: str) -> Switch {
@@ -72,13 +72,13 @@ fn fetched(entry: std.json.Value) -> Option<str> {
     about.find { key => entry.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }
 }
 
-/// The paths without a sign that pi's settings file `file`, holding `text`, has in its `skills` list, whole and in its order: folders, or a skill's file. A relative path starts from the file's folder.
-pub fn named_in(home: str, file: str, text: str) -> Vec<str> {
-    let out: Vec<str> = []
+/// The paths, each with the entry as spelled, without a sign that pi's settings file `file`, holding `text`, has in its `skills` list, whole and in its order: folders, or a skill's file. A relative path starts from the file's folder.
+pub fn named_in(home: str, file: str, text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
     for x in unsigned(text) {
         // With a `/` at its end a bare `~` is the home folder too.
         let path = std.path.normalize(std.path.join(std.path.parent(file) ?? "/", at_home(home, "${x.trim()}/")))
-        if !out.contains(path) { out.push(path) }
+        if !(out.any { o => o.0 == path }) { out.push((path, x.clone())) }
     }
     out
 }
@@ -134,44 +134,44 @@ fn settings_in(a: agents.Agent, text: str) -> Option<Vec<Switch>> {
     .Some(out)
 }
 
+/// The rule of OpenCode's under `key` for the skills that `name` fits, `value` as the file has it, or nothing: OpenCode 2.6.7 goes on as if a rule with a word it does not know were not there, and `off` is a word of ours alone.
+fn rule_in(key: str, name: str, value: str) -> Vec<Switch> { if name.is_empty() { [] } else if value == "deny" { [by_name(key, name, "off")] } else if value == "allow" || value == "ask" { [by_name(key, name, value)] } else { [] } }
+
 /// The rules about skills that OpenCode finds under `tools` and `permission` in `entry`, its settings or one agent of its own in them, which stands `at` there. An answer for every tool is one for skills too.
 fn older_rules(entry: std.json.Value, at: str) -> Vec<Switch> {
     let out: Vec<Switch> = []
     if entry.get_view("tools") is .Some(.Object { keys: names, values }) {
-        for i in 0..names.len() { if keys.globs(names[i], "skill") && values[i] is .Bool { value } { out.push(by_name("${at}tools", "*", if value { "allow" } else { "deny" })) } }
+        for i in 0..names.len() { if keys.globs(names[i], "skill") && values[i] is .Bool { value } { out.append_move(rule_in("${at}tools", "*", if value { "allow" } else { "deny" })) } }
     }
     let .Some(all) = entry.get_view("permission") else { return out }
-    if all.as_str() is .Some(value) { out.push(by_name("${at}permission", "*", value)) }
+    if all.as_str() is .Some(value) { out.append_move(rule_in("${at}permission", "*", value)) }
     if all is .Object { keys: names, values } {
         for i in 0..names.len() {
             if !keys.globs(names[i], "skill") { continue }
             let key = "${at}permission.${names[i]}"
-            if values[i].as_str() is .Some(value) { out.push(by_name(key, "*", value)) }
+            if values[i].as_str() is .Some(value) { out.append_move(rule_in(key, "*", value)) }
             if values[i] is .Object { keys: rules, values: says } {
-                for j in 0..rules.len() { if says[j].as_str() is .Some(value) { out.push(by_name(key, rules[j], value)) } }
+                for j in 0..rules.len() { if says[j].as_str() is .Some(value) { out.append_move(rule_in(key, rules[j], value)) } }
             }
         }
     }
-    out.filter { w => is_effect(w.value) }
+    out
 }
 
 /// The same in its newer list, `permissions`.
 fn newer_rules(entry: std.json.Value, at: str) -> Vec<Switch> {
     let out: Vec<Switch> = []
     if entry.get_view("permissions") is .Some(.List { items }) {
-        for i in 0..items.len() { if keys.globs(said(items[i], "action"), "skill") { out.push(by_name("${at}permissions", said(items[i], "resource"), said(items[i], "effect"))) } }
+        for i in 0..items.len() { if keys.globs(said(items[i], "action"), "skill") { out.append_move(rule_in("${at}permissions", said(items[i], "resource"), said(items[i], "effect"))) } }
     }
-    out.filter { w => is_effect(w.value) }
+    out
 }
-
-/// Whether OpenCode 2.6.7 knows the answer that a rule gives. It goes on as if one with another word were not there.
-fn is_effect(value: str) -> bool { value == "off" || value == "allow" || value == "ask" }
 
 /// OpenCode's own agents in its `settings`: the key each stands under, its name, and what is said of it. The last key counts.
 fn own_agents_in(settings: std.json.Value) -> Vec<(str, str, std.json.Value)> {
     let out: Vec<(str, str, std.json.Value)> = []
     let under: Vec<str> = ["agent", "mode", "agents"]
-    for key in under { if settings.get_view(key) is .Some(.Object { keys: names, values }) { for i in 0..names.len() { if values[i] is .Object { .. } { out.push((key.clone(), names[i].clone(), values[i].clone())) } } } }
+    for key in under { if settings.get_view(key) is .Some(.Object { keys: names, values }) { for i in 0..names.len() { if values[i] is .Object { .. } && !names[i].is_empty() { out.push((key.clone(), names[i].clone(), values[i].clone())) } } } }
     out
 }
 

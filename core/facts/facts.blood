@@ -12,9 +12,9 @@ pub struct Place {
 }
 
 /// One path by which an agent reaches a place, in the order it goes by them. Agents whose folders lead to one place each have their own. `project` says that only the current folder leads it there, and
-/// `named` is the settings file that names the folder, empty for a usual one.
+/// `named` is the settings file that names the folder, empty for a usual one, and `entry` how one of a repo's spells it there.
 @derive(Eq, Show, std.Json)
-pub struct Way { agent: u64, place: u64, path: str, project: bool, named: str }
+pub struct Way { agent: u64, place: u64, path: str, project: bool, named: str, entry: str }
 
 @derive(Eq, Show, Copy, std.Json)
 pub enum Kind {
@@ -217,7 +217,7 @@ pub fn about(f: Facts, ws: Vec<Switch>, a: agents.Agent, i: u64, at: u64) -> Vec
     if !(a.id is .Pi) { return ws.filter { w => fits(w, a, f.skills[k], f.names[i][at], []) } }
     let .Some(way) = f.ways.find { w => w.agent == i && w.place == f.entries[at].place } else { return [] }
     let spots = spellings(f, i, at, way)
-    let out: Vec<Switch> = if way.project && !way.named.is_empty() { [Switch { agent: i, file: way.named.clone(), key: "skills", means: .Path { real: .None, spelled: short(f.home, way.path) }, value: "on", repo: f.folder.clone(), within: "" }] } else { [] }
+    let out: Vec<Switch> = if way.project && !way.named.is_empty() { [Switch { agent: i, file: way.named.clone(), key: "skills", means: .Path { real: .None, spelled: way.entry.clone() }, value: "on", repo: f.folder.clone(), within: "" }] } else { [] }
     out.append_move(ws.filter { w => w.repo.is_empty() != way.project && fits(w, a, f.skills[k], f.names[i][at], spots) })
     out
 }
