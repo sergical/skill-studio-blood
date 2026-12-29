@@ -7,7 +7,7 @@ namespace uses
 pub enum Kind { Typed, Called, Read }
 
 /// One recorded use: the skill's name as the agent wrote it, the session, the folder that session was started in, and the time in nanoseconds. The folder is
-/// empty when it is not known: for uses counted before it was stored whose log is gone, and for a Cursor project that is gone.
+/// empty when it is not known: for uses that version 12 counted, which stored none, and whose log is gone, and for a Cursor project that is gone and that no record names.
 @derive(Eq, Show, std.Json)
 pub struct Hit { skill: str, session: str, folder: str = "", at: i64, kind: Kind }
 
@@ -573,6 +573,8 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
     }
     if log.id is .Codex || log.id is .Pi {
         let first = std.json.decode_value_bytes(d[0..std.bytes.find_byte(d, 0, d.len(), '\n')], 64) ?? std.json.Value.Null
+        // Without that line it is not known whose uses these are.
+        if text(first, "type") != (if log.id is .Pi { "session" } else { "session_meta" }) { return out }
         let meta = if log.id is .Pi { first.clone() } else { first.get("payload") ?? std.json.Value.Null }
         s = session_of(meta)
         let (from, first_session) = copied(d, meta)

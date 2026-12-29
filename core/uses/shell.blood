@@ -7,7 +7,7 @@ fn is_word_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z'
 /// with its braces. `unseen`: what it prints goes to a file. `end` is the byte that ended it.
 struct Command { words: Vec<str>, unseen: bool, end: u8 }
 
-/// Where the name that ends at the first byte that is not a letter, digit or `_` ends, from `at`.
+/// Where the letters, digits and `_` that start at `at` end.
 fn name_end(text: str, at: u64) -> u64 {
     let i = at
     while i < text.len() && is_word_byte(text.byte(i)) { i += 1 }
