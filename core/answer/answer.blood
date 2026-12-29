@@ -1,0 +1,62 @@
+/// What every command answers: the frame of docs/json.md, once. A command gives one `Answer`, and the terminal and a program get that same one, printed in two ways.
+namespace answer
+
+/// How a command ended. `Done`: all that was asked holds now. `Failed`: nothing changed. `WrongUse`: the words after the command are wrong. `Busy`: another run holds the
+/// lock, and nothing changed. `Partial`: some of it holds, and some does not.
+@derive(Eq, Show, Copy, std.Json)
+pub enum End { Done, Failed, WrongUse, Busy, Partial }
+
+/// The number the program exits with. It always says the same as `end`.
+pub fn End.exit(e: End) -> u8 { match e { .Done => 0, .Failed => 1, .WrongUse => 2, .Busy => 3, .Partial => 4 } }
+
+/// What the person can do now. `args` run the program, and are empty when a person has to act.
+@derive(Eq, Show, std.Json)
+pub struct Next { say: str, args: Vec<str> }
+
+/// `undo` is the ID of the change the command made. Only an answer that is `Done` or `Partial` has it, and `data`.
+pub struct Answer<T> { end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
+
+pub fn done<T>(said: str, move data: T) -> Answer<T> { Answer { end: .Done, said: said.clone(), next: [], undo: .None, data: .Some(move data) } }
+
+/// The answer of a command after which nothing is otherwise than before.
+pub fn refused<T>(end: End, said: str) -> Answer<T> { Answer { end, said: said.clone(), next: [], undo: .None, data: .None } }
+
+@derive(std.Json)
+struct Frame<T> { form: u64, command: str, end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
+
+/// What a run prints, and the number it exits with.
+@derive(Eq, Show)
+pub struct Printed { out: str, err: str, exit: u8 }
+
+/// The answer of `command` as it is printed: as one JSON document, or as text. The text of an answer that is neither `Done` nor `Partial` is an error, and goes to stderr.
+pub fn print<T: std.Json>(move a: Answer<T>, command: str, json: bool) -> Printed {
+    let exit = a.end.exit()
+    if json {
+        let whole = Frame { form: 1, command: command.clone(), end: a.end, said: a.said.trim_end().clone(), next: a.next, undo: a.undo, data: move a.data }
+        return Printed { out: "${tame(std.json.encode(whole), true)}\n", err: "", exit }
+    }
+    let text = "${a.said.trim_end()}\n"
+    for n in a.next { text.push("${n.say}${if n.args.is_empty() { "" } else { ": skill-studio ${std.text.join(n.args.map { w => typed(w) }, " ")}" }}\n") }
+    let shown = tame(text, false)
+    if a.end is .Done | .Partial { Printed { out: shown, err: "", exit } } else { Printed { out: "", err: shown, exit } }
+}
+
+/// `word` as a person types it in a shell.
+fn typed(word: str) -> str {
+    let plain = !word.is_empty() && (std.bytes.of_str(word).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '/' || b == ':' || b == '~' })
+    if plain { word.clone() } else { "'${std.text.replace(word, "'", "'\\''")}'" }
+}
+
+/// `text` without the codes that steer a terminal, which a name or a text from a file may hold. Line ends and tabs stay. In JSON such a code stands only inside a string,
+/// so it is written as an escape there and nothing is lost.
+fn tame(text: str, json: bool) -> str {
+    let out = ""
+    for c in text.chars() {
+        if (c < 32 && c != 10 && c != 9) || (c >= 127 && c < 160) {
+            out.push(if json { "\\u00${std.enc.hex_str([c.to_u8()])}" } else { "\u{fffd}" })
+        } else {
+            std.text.push_char(mut out, c)
+        }
+    }
+    out
+}

@@ -1,0 +1,94 @@
+/// The skills in an answer: the one shape every command gives them in, as docs/json.md has it. What this program cannot say yet is `None` here and null there.
+namespace answer
+
+/// How an agent stands to a skill now.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum State { Auto, Ask, Off }
+
+@derive(Eq, Show, std.Json)
+pub struct Agent { id: str, name: str }
+
+/// How all agents that load a skill stand to it together. `state` is `None` when they differ, or when none loads it.
+@derive(Eq, Show, std.Json)
+pub struct Together { state: Option<State>, why: Option<str>, can: Option<Vec<State>> }
+
+/// How one agent stands to one copy of a skill. `why` says why it does not load it.
+@derive(Eq, Show, std.Json)
+pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Option<Vec<State>> }
+
+/// One copy of a skill. `mark` changes with any byte of its SKILL.md, and `text` is there only in the answer of `show`.
+@derive(Eq, Show, std.Json)
+pub struct Skill {
+    id: Option<str>
+    name: str
+    about: str
+    folder: str
+    path: str
+    repo: Option<str>
+    mark: str
+    all: Together
+    each: Vec<Stand>
+    @std.Json(omit_empty)
+    text: Option<str>
+}
+
+/// Something a `Partial` did not do. `agent` is `None` when it concerns all of them.
+@derive(Eq, Show, std.Json)
+pub struct Left { id: Option<str>, agent: Option<str>, why: str }
+
+@derive(Eq, Show, std.Json)
+pub struct List { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<facts.Unread> }
+
+/// What a command that writes answers: every skill it changed, whole, as it is now.
+@derive(Eq, Show, std.Json)
+pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Option<Vec<str>>, left: Vec<Left> }
+
+pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { id: a.key.clone(), name: a.name.clone() } } }
+
+/// `path` as a person writes it, with `~` for the home folder.
+pub fn short(home: str, path: str) -> str {
+    try { "~${std.text.strip_prefix(path, home)?}" } catch { std.NotFound {} => path.clone() }
+}
+
+/// For each skill of `f`, the rule of each agent for it, or `None` for an agent that does not reach it.
+pub fn rules(f: facts.Facts, v: view.View) -> Vec<Vec<Option<view.Rule>>> {
+    let out: Vec<Vec<Option<view.Rule>>> = []
+    for _ in f.skills { out.push(f.reads.map { _ => Option<view.Rule>.None }) }
+    for r in v.rows { if r.entry is .Some(e) && f.entries[e].skill is .Some(k) { out[k][r.agent] = r.rule.clone() } }
+    out
+}
+
+fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
+    let state: Option<State> = if rule is .Some(r) && view.state(r) is .Some(want) { .Some(match want { .Auto => .Auto, .Ask => .Ask, .Off => .Off }) } else { .None }
+    let why: Option<str> = match rule {
+        .Some(.Hidden { by }) => .Some("Another skill with this name comes first for it, in ${short(home, by)}."),
+        .Some(.Broken { why }) => .Some("It cannot load this copy: ${why}."),
+        .None => .Some("It does not look where this copy is."),
+        _ => .None,
+    }
+    Stand { agent: agent.clone(), loads: state is .Some(_), state, why, can: .None }
+}
+
+/// The skills of `f` that lie in `folders`, by name and then by path. `f` is one look at the disk and `v` what was worked out from it.
+pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec<str>) -> Vec<Skill> needs { disk.Read } {
+    let all = rules(f, v)
+    let out: Vec<Skill> = []
+    for k in 0..f.skills.len() {
+        let s = f.skills[k]
+        if !folders.contains(s.folder) { continue }
+        let each: Vec<Stand> = []
+        for i in 0..who.len() { each.push(stand(who[i].key, f.home, all[k][i])) }
+        let states = each.filter { x => x.loads }.map { x => x.state }
+        let same = !states.is_empty() && (states.all { x => x == states[0] })
+        let why: Option<str> = if same { .None } else { .Some(if states.is_empty() { "No agent loads it." } else { "The agents differ." }) }
+        let inside = f.folder != f.home && s.folder.starts_with("${f.root}/")
+        let mark = if disk.print(std.path.join(s.folder, "SKILL.md")) is .File { hash } { hash } else { "" }
+        out.push(Skill {
+            id: .None, name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if inside { .Some(f.root.clone()) } else { .None }, mark
+            all: Together { state: if same { states[0] } else { .None }, why, can: .None }, each, text: .None
+        })
+    }
+    out.sort_by { a, b => match std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) { .Equal => std.text.cmp(a.path, b.path), other => other } }
+    out
+}
