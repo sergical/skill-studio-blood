@@ -20,23 +20,27 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 | `end` | Exit | Means | `data` | `undo` |
 |---|---|---|---|---|
-| `Done` | 0 | All of it holds now, also when nothing had to change | yes | if something changed |
+| `Done` | 0 | All of it holds now, also when nothing had to change | yes, or null: see below | if something changed |
 | `Failed` | 1 | Nothing changed, also when `set` asks for what is not in `can`, or `apply` can follow no choice at all. `said` tells why | null | null |
 | `WrongUse` | 2 | The words after the command are wrong. Nothing changed | null | null |
 | `Busy` | 3 | Another run holds the lock, also after a wait of 2 s. Nothing changed | null | null |
-| `Partial` | 4 | Some of it holds, some does not. `said` names both | what holds now | the part that changed |
+| `Partial` | 4 | Some of it holds, some does not. `said` names both | what holds now, or null: see below | the part that changed |
 
 - `end` and the exit number always agree. If they do not, or the exit is another number, or stdout is not one document,
   the program broke. After a command that can change something, or `list`, the reader **does not know** what is on the disk, and
   looks again before it shows any state as true. A broken `show` spoils only its own page.
+- **`data` is null, whatever `end` is, when a command that changes something cannot name everything that changed**: it first settled an earlier
+  change that was left open, it could not take back all it made, or a skill went away that has no ID yet (until step 9). So a reader asks for the
+  whole list again whenever `data` is null, but for `WrongUse` and `Busy`, which change nothing.
 - Stopping a run (Ctrl-C, or SIGTERM from the window) ends it after the edit it is making, never inside one. It then answers
   like any other run: `Failed` when it took back what it had made, `Partial` when it could not, and `Done` when the last edit was
   already made. One that waits for the lock ends at once, as `Failed`. A command that changes nothing about skills simply ends. A run that was killed leaves no answer; the next run settles its change.
 - A reader runs one change at a time. It may kill one that does not end after SIGTERM, and then looks again.
 - `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
-  `Done` with no `undo`: it made no change. `apply` ends as `Partial` in the same way.
+  `Done` with no `undo`: it made no change. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
+  not on this Mac, since it may be meant for another one.
 - `undo ID` takes back that change only when it is the newest one; step 8 adds the others. For one that is taken back already it is
-  `Done`. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
+  `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
 - Without `--json`, `said` and `next` are printed as text: `Done` and `Partial` to stdout, the others to stderr.
@@ -45,7 +49,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 ## Skills
 
 **Null for now:** in the answers of `show`, `set`, `apply`, `away`, `undo` and `redo`, `can` is null until step 6 and `id` until step 9, also in
-`left`; `gone` is null when a skill went away, until step 9. Until step 5, a skill that only the agent may start reads `auto`.
+`left`. Until step 5, a skill that only the agent may start reads `auto`.
 
 `list`, `show` and `set` use the same shape, so a reader has one way to keep it.
 
