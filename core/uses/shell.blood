@@ -1,0 +1,230 @@
+/// Reads a shell command as a shell does, as far as it takes to know which files it prints.
+namespace uses
+
+fn is_word_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' }
+
+/// Where the quote opened at `at` closes, or the end of `text` when it has no partner. Between double quotes a backslash takes the next character with it.
+fn closing(text: str, at: u64) -> u64 {
+    let quote = text.byte(at)
+    let i = at + 1
+    while i < text.len() && text.byte(i) != quote {
+        i += if quote != 39 && text.byte(i) == '\\' { 2 } else { 1 }
+    }
+    std.num.min(i, text.len())
+}
+
+/// The word that ends the text put into a command with `<<`, when that stands at `at`: `EOF` of `<<'EOF'`.
+fn here_text(text: str, at: u64) -> str {
+    let i = at + 2
+    while i < text.len() && (text.byte(i) == '-' || text.byte(i) == ' ' || text.byte(i) == '"' || text.byte(i) == 39) { i += 1 }
+    let start = i
+    while i < text.len() && is_word_byte(text.byte(i)) { i += 1 }
+    text[start..i].clone()
+}
+
+/// Where the line after the one that holds only `word` starts, looked for from `at`, or `at` when there is no such line.
+fn after_line(text: str, word: str, at: u64) -> u64 {
+    let start = at
+    while start < text.len() {
+        let end = text.find_from("\n", start) ?? text.len()
+        if text[start..end].trim() == word { return std.num.min(end + 1, text.len()) }
+        start = end + 1
+    }
+    at
+}
+
+/// The simple commands in `text`, each as its words without their quotes. They end at a line break, `;`, `&` or `|` outside quotes. A quote with no partner, such as an
+/// apostrophe, quotes nothing. Comments and the text of a `<<EOF` are left out. The word `>` stands for output that goes to a file.
+fn simple_commands(text: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let words: Vec<str> = []
+    let word = std.bytes.Bytes.new()
+    let within = false
+    let ending = ""
+    let i: u64 = 0
+    while i <= text.len() {
+        let b: u8 = if i < text.len() { text.byte(i) } else { '\n' }
+        if b == '#' && !within {
+            i = text.find_from("\n", i) ?? text.len()
+            continue
+        }
+        if b == '\\' {
+            // Before a line break it joins the two lines.
+            if i + 1 < text.len() && text.byte(i + 1) != '\n' {
+                word.push_byte(text.byte(i + 1))
+                within = true
+            }
+            i += 2
+            continue
+        }
+        let close = if b == '"' || b == 39 { closing(text, i) } else { text.len() }
+        if close < text.len() {
+            let from = i + 1
+            while from < close {
+                let escaped = b == '"' && text.byte(from) == '\\' && (text.byte(from + 1) == '"' || text.byte(from + 1) == '\\' || text.byte(from + 1) == '$')
+                if escaped { from += 1 }
+                word.push_byte(text.byte(from))
+                from += 1
+            }
+            within = true
+            i = close + 1
+            continue
+        }
+        let ends = b == '\n' || b == ';' || b == '&' || b == '|'
+        if !ends && b != ' ' && b != '\t' && b != '\r' && b != '(' && b != ')' && b != '`' && b != '>' {
+            if b == '<' && i + 2 < text.len() && text.byte(i + 1) == '<' && text.byte(i + 2) != '<' && ending.is_empty() { ending = here_text(text, i) }
+            word.push_byte(b)
+            within = true
+            i += 1
+            continue
+        }
+        if within {
+            let done = word.to_str() ?? ""
+            // `2>` sends only the errors elsewhere.
+            if b == '>' && done == "2" { words.push("2>") } else {
+                words.push(done)
+                if b == '>' { words.push(">") }
+            }
+        } else if b == '>' { words.push(">") }
+        word.clear()
+        within = false
+        i += 1
+        if ends && !words.is_empty() {
+            out.push(words)
+            words = []
+        }
+        if b == '\n' && !ending.is_empty() {
+            i = after_line(text, ending, i)
+            ending = ""
+        }
+    }
+    out
+}
+
+/// The path `path` stands for in a command run in `at`, by a person whose home folder is `home`.
+fn placed(path: str, at: str, home: str) -> str {
+    for start in ["~", "$$HOME", "$${HOME}"] {
+        if path == start || path.starts_with("${start}/") { return "${home}${path[start.len()..path.len()]}" }
+    }
+    if at.is_empty() { path.clone() } else { std.path.join(at, path) }
+}
+
+/// `word` as the shell spells it out: `{pdf,docx}/SKILL.md` is `pdf/SKILL.md` and `docx/SKILL.md`.
+fn spelled(word: str) -> Vec<str> {
+    let open = word.find("{") ?? word.len()
+    while open < word.len() && open > 0 && word.byte(open - 1) == '$' { open = word.find_from("{", open + 1) ?? word.len() }
+    let close = if open < word.len() { word.find_from("}", open) ?? word.len() } else { word.len() }
+    if close == word.len() || !word[open..close].contains(",") { return [word.clone()] }
+    let out: Vec<str> = []
+    for part in word[open + 1..close].clone().split(",") {
+        for w in spelled("${word[0..open]}${part}${word[close + 1..word.len()]}") { out.push(w.clone()) }
+    }
+    out
+}
+
+/// `word` once for each value of every loop whose variable it holds. A loop is its variable and then the values: `for p in pdf docx`.
+fn looped(word: str, loops: Vec<Vec<str>>) -> Vec<str> {
+    let out: Vec<str> = [word.clone()]
+    for l in loops {
+        let next: Vec<str> = []
+        for w in out {
+            let plain = "$$${l[0]}"
+            let braced = "$${${l[0]}}"
+            if !(w.contains(braced) || w.contains("${plain}/") || w.ends_with(plain)) {
+                next.push(w.clone())
+                continue
+            }
+            for v in 1..l.len() {
+                let filled = std.text.replace(std.text.replace(w, braced, l[v]), "${plain}/", "${l[v]}/")
+                next.push(if filled.ends_with(plain) { "${filled[0..filled.len() - plain.len()]}${l[v]}" } else { filled })
+            }
+        }
+        out = next
+    }
+    out
+}
+
+/// The skills whose `SKILL.md` a shell command prints, for a session started in `cwd`. The command itself runs in `at`. `cat`, `head`, `tail`, `nl`, `less`, `more`, `bat`
+/// and `sed -n` print a file. `ls`, `git diff`, `rg`, `find`, `stat` and `wc` only name it.
+pub fn printed(command: str, cwd: str, at: str, r: Roots) -> Vec<str> needs { disk.Read } {
+    let out: Vec<str> = []
+    if !command.contains("SKILL.md") { return out }
+    let here = at.clone()
+    let loops: Vec<Vec<str>> = []
+    let before: Vec<str> = ["do", "then", "else", "{", "!", "time"]
+    let printers: Vec<str> = ["cat", "head", "tail", "nl", "less", "more", "bat"]
+    let quiets: Vec<str> = ["-n", "-nE", "-En", "-nr", "-rn", "--quiet", "--silent"]
+    for all in simple_commands(command) {
+        let first = all.find_index { w => !before.contains(w) } ?? all.len()
+        let words = all.slice(first, all.len())
+        if words.is_empty() { continue }
+        let tool = std.path.file_name(words[0]) ?? words[0].clone()
+        if tool == "for" && words.len() > 3 && words[2] == "in" {
+            let l: Vec<str> = [words[1].clone()]
+            for i in 3..words.len() {
+                for value in spelled(words[i]) { l.push(value.clone()) }
+            }
+            loops.push(l)
+            continue
+        }
+        if tool == "cd" && words.len() > 1 {
+            here = std.path.normalize(placed(words[1], here, r.home))
+            continue
+        }
+        if (tool == "bash" || tool == "sh" || tool == "zsh") && words.len() > 2 && words[1].starts_with("-") && words[1].ends_with("c") {
+            for name in printed(words[2], cwd, here, r) {
+                if !out.contains(name) { out.push(name.clone()) }
+            }
+            continue
+        }
+        let quiet = words.any { w => quiets.contains(w) }
+        let edits = words.any { w => w.starts_with("-i") || w.starts_with("--in-place") }
+        let prints = printers.contains(tool) || (tool == "sed" && quiet && !edits)
+        if !prints || words.contains(">") { continue }
+        for i in 1..words.len() {
+            for word in spelled(words[i]) {
+                for path in looped(word, loops) {
+                    if skill_at(placed(path, here, r.home), cwd, r) is .Some(name) && !out.contains(name) { out.push(name) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every string in a small JavaScript program, such as the ones Codex writes to run commands. Text in comments is left out.
+fn literals(script: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < script.len() {
+        let b = script.byte(i)
+        if b == '/' && i + 1 < script.len() && (script.byte(i + 1) == '/' || script.byte(i + 1) == '*') {
+            let close = if script.byte(i + 1) == '/' { "\n" } else { "*/" }
+            i = (script.find_from(close, i + 2) ?? script.len()) + close.len()
+            continue
+        }
+        if b != '"' && b != 39 && b != '`' {
+            i += 1
+            continue
+        }
+        let word = std.bytes.Bytes.new()
+        let at = i + 1
+        while at < script.len() && script.byte(at) != b && (b == '`' || script.byte(at) != '\n') {
+            let c = script.byte(at)
+            if c == '\\' && at + 1 < script.len() {
+                at += 1
+                c = script.byte(at)
+                if c == 'n' { c = '\n' } else if c == 't' { c = '\t' }
+            }
+            word.push_byte(c)
+            at += 1
+        }
+        // A quote that does not close on its line was no quote.
+        if at < script.len() && script.byte(at) == b {
+            out.push(word.to_str() ?? "")
+            i = at
+        }
+        i += 1
+    }
+    out
+}

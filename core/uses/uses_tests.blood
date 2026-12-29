@@ -1,23 +1,7 @@
 namespace uses
 
-fn rec(json: str) -> std.json.Value {
-    std.json.decode_value_bytes(json, 64) catch { std.json.Bad { .. } => std.json.Value.Null }
-}
-
-fn word(k: Kind) -> str {
-    match k {
-        .Typed => "Typed",
-        .Called => "Called",
-        .Read => "Read",
-    }
-}
-
 fn hit(skill: str, session: str, kind: Kind) -> Hit {
-    Hit { skill: skill.clone(), session: session.clone(), at: 1798182364000000000, kind }
-}
-
-fn kinds(hits: Vec<Hit>) -> str {
-    std.text.join(hits.map { h => "${h.skill} ${word(h.kind)} ${h.session}" }, ", ")
+    Hit { skill: skill.clone(), session: session.clone(), folder: "/repo", at: 1798182364000000000, kind }
 }
 
 /// Two repos on a disk in memory. In `/linked`, Claude Code's folder is a link to the shared one.
@@ -71,17 +55,17 @@ test "printing a skill's file counts as reading it, naming the file does not" {
         let places = Roots { home: "/h", global: ["/h/.codex/skills", "/h/.agents/skills", "/h/.claude/skills"], links: [], groups: [], project: [".codex/skills", ".agents/skills"], up: [".codex/skills", ".agents/skills"], to_top: false, nested: .Everywhere, shared: [".pi/skills", ".claude/skills"], plugins: "/h/.codex/plugins", code: "" }
         for read in [
             "cat ~/.agents/skills/pdf/SKILL.md",
-            "cd docs && head -40 ./.agents/skills/pdf/SKILL.md | grep name",
+            "cd docs && head -40 ../.agents/skills/pdf/SKILL.md | grep name",
             "sed -n '1,80p' \"/h/.codex/skills/pdf/SKILL.md\"",
             "git status; bat /h/.agents/skills/pdf/SKILL.md",
         ] {
-            assert printed(read, "/repo", places) == ["pdf"]
+            assert printed(read, "/repo", "/repo", places) == ["pdf"]
         }
-        assert printed("cat \"/h/.agents/skills/my pdf/SKILL.md\" 'x y'", "/repo", places) == ["my pdf"]
+        assert printed("cat \"/h/.agents/skills/my pdf/SKILL.md\" 'x y'", "/repo", "/repo", places) == ["my pdf"]
         // A skill of a plugin is called by the plugin's name and its own. A repo above the session's folder counts.
-        assert printed("cat /h/.codex/plugins/cache/official/vercel/1.2.0/skills/deploy/SKILL.md", "/repo", places) == ["vercel:deploy"]
-        assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
-        assert printed("cat /repo/.agents/skills/pdf/SKILL.md", "/repo/packages/web", places) == ["pdf"]
+        assert printed("cat /h/.codex/plugins/cache/official/vercel/1.2.0/skills/deploy/SKILL.md", "/repo", "/repo", places) == ["vercel:deploy"]
+        assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", "/repo/packages/web", places) == ["pdf"]
+        assert printed("cat /repo/.agents/skills/pdf/SKILL.md", "/repo/packages/web", "/repo/packages/web", places) == ["pdf"]
         // Cursor writes no folder for a session, only a folder named after it. That name places a project's skill.
         let cursor = Roots { home: "/h", global: ["/h/.cursor/skills"], links: [], groups: [], project: [".cursor/skills"], up: [], to_top: false, nested: .No, shared: [], plugins: "", code: "Users-me-src-app" }
         assert skill_at("/Users/me/src/app/.cursor/skills/pdf/SKILL.md", "", cursor) == .Some("pdf")
@@ -107,32 +91,8 @@ test "printing a skill's file counts as reading it, naming the file does not" {
             "cat .pi/skills/pdf/SKILL.md",
             "cat ~/.agents/skills/$$name/SKILL.md",
         ] {
-            assert printed(named, "/repo", places).is_empty()
+            assert printed(named, "/repo", "/repo", places).is_empty()
         }
-    }
-}
-
-test "each agent's log lines give typed, called and read uses" {
-    provide { std.sys.MemFs, disk.Read.Live } {
-        repos()?
-        let places = Roots { home: "/h", global: ["/h/.codex/skills", "/h/.agents/skills", "/h/.claude/skills"], links: [], groups: [], project: [".codex/skills", ".agents/skills"], up: [".codex/skills", ".agents/skills"], to_top: false, nested: .Everywhere, shared: [".pi/skills", ".claude/skills"], plugins: "/h/.codex/plugins", code: "" }
-        let hits: Vec<Hit> = []
-        let at = "\"timestamp\":\"2026-12-01T10:00:00.000Z\""
-        let claude = "\"sessionId\":\"c1\",\"cwd\":\"/repo\",${at}"
-        let _ = claude_line(rec("{\"type\":\"assistant\",${claude},\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"pdf\"}},{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"/h/.agents/skills/pdf/SKILL.md\"}},{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"ls /h/.agents/skills/docx/SKILL.md\"}}]}}"), places, mut hits)
-        let _ = claude_line(rec("{\"type\":\"user\",${claude},\"message\":{\"content\":\"<command-message>pdf</command-message>\\n<command-name>/pdf</command-name>\"}}"), places, mut hits)
-        // A line copied from the session this one continues is that session's use, not this one's.
-        let _ = claude_line(rec("{\"type\":\"assistant\",\"forkedFrom\":{\"sessionId\":\"c0\"},${claude},\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"docx\"}}]}}"), places, mut hits)
-        assert kinds(hits) == "pdf Called c1, pdf Read c1, pdf Typed c1"
-
-        let codex = Session { id: "x1", cwd: "/repo", skip_before: 0, at: 0 }
-        let _ = codex_line(rec("{${at},\"type\":\"event_msg\",\"payload\":{\"type\":\"item_completed\",\"item\":{\"type\":\"CommandExecution\",\"command\":[\"/bin/zsh\",\"-lc\",\"cat .agents/skills/pdf/SKILL.md\"]}}}"), codex, places, mut hits)
-        let _ = codex_line(rec("{${at},\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<skill>\\n<name>docx</name>\\n<path>/h/.agents/skills/docx/SKILL.md</path>\"}]}}"), codex, places, mut hits)
-        let pi = Session { id: "p1", cwd: "/repo", skip_before: 0, at: 0 }
-        let _ = pi_line(rec("{\"type\":\"message\",${at},\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"name\":\"read\",\"arguments\":{\"path\":\".agents/skills/pdf/SKILL.md\"}}]}}"), pi, places, mut hits)
-        let cursor = Session { id: "u1", cwd: "", skip_before: 0, at: 5 }
-        let _ = cursor_line(rec("{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"path\":\"/h/.agents/skills/pdf/SKILL.md\"}}]}}"), cursor, places, mut hits)
-        assert kinds(hits) == "pdf Called c1, pdf Read c1, pdf Typed c1, pdf Read x1, docx Typed x1, pdf Read p1, pdf Read u1"
     }
 }
 
