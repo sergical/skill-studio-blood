@@ -28,9 +28,11 @@ def broken(command, ran):
     if list(a) != ["form", "command", "end", "said", "next", "undo", "data"]: return f"fields {list(a)}"
     if (a["form"], a["command"], EXIT[a["end"]]) != (1, command, ran.returncode): return f"{a['form']} {a['command']} {a['end']} with exit {ran.returncode}"
     if ran.stderr or not a["said"].strip(): return f"said {a['said']!r}, stderr {ran.stderr!r}"
-    if (a["data"] is not None) != (a["end"] in ("Done", "Partial")): return f"{a['end']} with data {str(a['data'])[:80]}"
+    # An answer that holds something may be without `data` only when its command changes skills. One that holds nothing has neither `data` nor `undo`.
+    holds = a["end"] in ("Done", "Partial")
+    if (holds and a["data"] is None and command not in WRITES) or (not holds and (a["data"], a["undo"]) != (None, None)): return f"{a['end']} with data {str(a['data'])[:80]}"
     if any(set(n) != {"say", "args"} for n in a["next"]): return f"next {a['next']}"
-    if a["undo"] and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"]: return f"undo {a['undo']} and next {a['next']}"
+    if a["undo"] is not None and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"] or a["undo"] == "": return f"undo {a['undo']} and next {a['next']}"
     if command in WRITES and a["data"]:
         d = a["data"]
         if list(d) != ["agents", "skills", "gone", "left"]: return f"data has {list(d)}"
@@ -97,10 +99,16 @@ with tempfile.TemporaryDirectory() as BASE:
 
     # When these fail: `answer.print`, or the reading of the words. As text, what is no success goes to stderr alone.
     before = files(home)
-    for args, number in ((["set", "pdf", "off", "--frob"], 2), (["pdff"], 2), (["set", "pdf", "of"], 2), (["set", "no-such-skill", "off"], 1), (["set", "pdf", "off", "--agent", "cursor"], 1), (["show", "no-such-skill"], 1), (["undo", "20200101T000000-000"], 1)):
+    for args, number in ((["set", "pdf", "off", "--frob"], 2), (["pdff"], 2), (["set", "pdf", "of"], 2), (["set", "no-such-skill", "off"], 1), (["set", "pdf", "off", "--agent", "cursor"], 1), (["show", "no-such-skill"], 1), (["undo", "20200101T000000-000"], 1), (["redo"], 1)):
         asked, text = run(home, *args, "--json"), run(home, *args)
         case(f"{' '.join(args)} exits with {number}, and only the answer is on stdout", asked.returncode == text.returncode == number and not broken(args[0], asked) and not text.stdout and bool(text.stderr), [asked, text])
     case("a refused command changes no file", files(home) == before)
+
+    # A run that was killed right before its change got its last name. When this fails: `write` in the package `app`.
+    made = ask(home, "set", "pdf", "auto")["undo"]; root = home / ".agents/skill-studio-blood/changes"
+    (root / made).rename(root / f"{made}.making")
+    first, second = ask(home, "set", "pdf", "ask"), ask(home, "set", "pdf", "auto")
+    case("a run that settles an earlier change first answers without data, and the next one with it", (first["end"], first["data"]) == ("Done", None) and bool(second["data"]), [first, second])
 
     # When this fails: the wait for the lock.
     with open(home / ".skill-studio-blood.lock", "a") as lock:

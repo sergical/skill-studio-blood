@@ -14,8 +14,9 @@ there. What must hold afterwards is one state, not one of several:
   and its words, every agent stands to both skills as before, the list of changes is as before, and no
   note of an unfinished setup is left. A run stopped after that must leave what the whole command leaves.
 - The command with a refused call may instead say that the change is still open. The command after it
-  must still reach the one state above. One whose turn is kept may say that it worked, and that the change
-  is still open: the next command only gives its folder the last name.
+  must still reach the one state above.
+- How the command with a refused call exits is held against the disk: with 0 exactly when its turn is
+  kept, with 1 only when every file outside the program's own is the one it was, and with 4 otherwise.
 - Then the same command runs again, whole, and must do what it did in a home where nothing was stopped.
   So a failed try leaves the history usable. For some cases the second try is refused too, at each call
   it really makes after the first refusal, and both refusals must have happened.
@@ -118,6 +119,10 @@ class State:
         self.history = [n.partition(".")[2] for n in names if not n.endswith((".dropped", ".draft"))]
         self.open = any(n.endswith(OPEN) for n in names)
         self.left = [n for n in OWN[1:] if (h / n).exists()]
+
+    def files(self):
+        """Every file and link outside the program's own, with what it holds, its bits and which file it is."""
+        return [(line, self.ids[line.rsplit(" ", 2)[0]]) for line in self.shape if not line.endswith(" folder")]
 
     def same(self, other, ids):
         return (self.shape, self.stands, self.history, self.left, self.open) == (other.shape, other.stands, other.history, [], False) and (not ids or self.ids == other.ids)
@@ -308,8 +313,9 @@ def stop(case, whole, k, how):
     check(r.fired and (how == "fail" or r.code == -9), f"{what}: the stop did not happen")
     if how == "fail":
         now = State(h)
-        told = (r.code != 0 or turn_kept) and any(s in r.said for s in SAID_OPEN) and (now.open or now.left)
-        check(r.code != 0 or turn_kept or whole.code != 0, f"{what}: the command said it worked, and its turn is not kept", r.said)
+        told = any(s in r.said for s in SAID_OPEN) and (now.open or now.left)
+        true = 0 if turn_kept else 1 if now.files() == before.files() else 4
+        check(r.code == true, f"{what}: the command exits with {r.code}, and what is on the disk is {true}", r.said)
         check(now.same(whole.after if turn_kept else before, not turn_kept) or told, f"{what}: the home is not as it must be, and the command did not say a change is open", r.said)
     more = run(h, NEXT, cwd=h / "elsewhere")
     landed(whole, f"{what}, right after the next command, run from another folder", h, before, turn_kept)
