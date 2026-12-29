@@ -143,7 +143,7 @@ differs: `data` and `undo` may be null, and `next` holds arguments.
 ## 4. The steps
 
 One step is one branch to review. "Lines" counts code and tests. Scripts named below: `e2e.py`, `two.py` and
-`count_uses.py` are in the git-ignored `research/` folder of the prototype's worktree; the step that uses one copies it to
+`count_uses.py` are in `~/.t3/projects/skill-studio-blood/research/`, which is not in git; the step that uses one copies it to
 `checks/agents/` without personal details and changes it as its row says. They need Grok Build, which is not on this Mac now; the step downloads it to a temporary folder.
 
 Steps with the same **round** number can be built at the same time: they touch no common package or file, apart from the
@@ -209,13 +209,13 @@ The homepage, docs, README and setup prompt describe parking and the MCP server.
 ## 5. Choices made
 
 Sergiy was shown these four on 28 December 2026 and then asked to work through the whole plan and build what is best.
-The steps follow the picks below; he can still change any of them.
+The steps follow the picks below; Sergiy can still change any of them.
 
 1. **The window is Swift.** [The trial](proof-swift.md) did the hard parts: copying text, formatted text, VoiceOver.
 2. **Skill Studio installs new skills itself**, with `git`, and writes where they came from into the choices file. Undo is
    then exact and Node is not needed. Skills that dotagents or `npx skills` installed stay with them (step 22).
-3. **The MCP server stays**, because he asked for feature parity and the homepage, docs and setup prompt offer it. It is step 38.
+3. **The MCP server stays**, because Sergiy asked for feature parity and the homepage, docs and setup prompt offer it. It is step 38.
 4. **Crash reports are off until the person switches them on**, hold only the place in the code where it crashed, and no
    timings.
 
-**Still his alone:** putting this code in a public repo, a release, and any run that costs more than about a dollar.
+**Still for Sergiy alone:** putting this code in a public repo, a release, and any run that costs more than about a dollar.
