@@ -97,6 +97,8 @@ pub struct Facts {
     ways: Vec<Way>
     entries: Vec<Entry>
     skills: Vec<Skill>
+    /// For each agent, the name its settings know each of the `entries` by, `called`. For an item it does not load, the name it would use.
+    names: Vec<Vec<str>>
     switches: Vec<Switch>
     /// For each agent, when its settings file last changed, in nanoseconds. Zero when it has none.
     switch_changed: Vec<i64>
@@ -114,19 +116,45 @@ pub fn name_of(s: Skill) -> str {
     if s.name.is_empty() { std.path.file_name(s.folder) ?? s.folder.clone() } else { s.name.clone() }
 }
 
-/// The name by which agent `a`'s settings turn off skill `s`, which it has as the item `item` in a folder it reads. Codex and Grok Build go by the header.
-pub fn called(a: agents.Agent, s: Skill, item: str) -> str { if a.id is .Codex || a.id is .Grok { name_of(s) } else { item.clone() } }
+/// The name by which the settings of agent `i`, `a`, know each entry. Codex and Grok Build go by the name in the header, the others by the folder's. Of several copies with one name in
+/// their headers Grok Build gives that name to the first it reads, and knows each other one by its folder. Links to one folder are one copy.
+fn called(f: Facts, a: agents.Agent, i: u64) -> Vec<str> {
+    let names = f.entries.map { e => if e.skill is .Some(k) && (a.id is .Codex || a.id is .Grok) { name_of(f.skills[k]) } else { e.name.clone() } }
+    if !(a.id is .Grok) { return names }
+    let first: Map<str, u64> = Map.new()
+    for place in f.reads[i] {
+        for at in 0..f.entries.len() {
+            if f.entries[at].place != place { continue }
+            let e = f.entries[at]
+            if !reaches(a, e) { continue }
+            let .Some(k) = e.skill else { continue }
+            let .Some(other) = first.lookup_str(names[at]) else { first.insert(names[at].clone(), k); continue }
+            if other != k { names[at] = e.name.clone() }
+        }
+    }
+    names
+}
 
 /// Whether agent `a` looks as deep as item `e` lies, in a place it reads.
 pub fn reaches(a: agents.Agent, e: Entry) -> bool { e.nested is .No || a.nested is .Everywhere || (a.nested is .Grouped && e.nested is .Grouped) }
 
-/// Whether setting `w` of agent `a` is about skill `s`, which the agent has as `item`. OpenCode and pi take `*` for every skill.
-pub fn fits(w: Switch, a: agents.Agent, s: Skill, item: str) -> bool {
+/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name`. OpenCode and pi take `*` for every skill.
+pub fn fits(w: Switch, a: agents.Agent, s: Skill, name: str) -> bool {
     match w.means {
-        .Name { pattern } => pattern == called(a, s, item) || (pattern == "*" && (a.id is .OpenCode || a.id is .Pi)),
+        .Name { pattern } => pattern == name || (pattern == "*" && (a.id is .OpenCode || a.id is .Pi)),
         .Path { real, .. } => real == s.folder,
     }
 }
+
+/// The setting among `ws` that decides about skill `s` for agent `a`, whose settings know it as `name`: the last one that fits.
+pub fn decides(ws: Vec<Switch>, a: agents.Agent, s: Skill, name: str) -> Option<Switch> {
+    let last: Option<Switch> = .None
+    for w in ws { if fits(w, a, s, name) { last = .Some(w.clone()) } }
+    last
+}
+
+/// Whether a setting that says `value` leaves the skill as its header has it.
+pub fn leaves_on(value: str) -> bool { value.is_empty() || value == "on" || value == "name-only" || value == "allow" || value == "ask" }
 
 /// Scratch space reused for every file, so reading a library allocates once.
 struct Scratch { data: std.bytes.Bytes, yaml: yaml.ParseScratch, doc: yaml.Doc }
@@ -204,7 +232,7 @@ fn read_skill(folder: str, mut s: Scratch, mut out: Facts) -> Option<Skill> need
 
 /// The name in the header of the skill in `folder`, read as every look reads it: `None` without a skill file, "?" for one that cannot be read.
 pub fn name_in(folder: str) -> Option<str> needs { disk.Read } {
-    let out = Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], entries: [], skills: [], switches: [], switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [] }
+    let out = Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [] }
     let s = Scratch { data: std.bytes.Bytes.new(), yaml: yaml.ParseScratch.new(), doc: yaml.Doc.new() }
     let found = read_skill(folder, mut s, mut out)
     if out.unread.is_empty() { .Some(found?.name) } else { .Some("?") }
@@ -328,6 +356,25 @@ pub fn switches_in(a: agents.Agent, file: str, text: str) -> Option<Vec<Switch>>
     .Some(out)
 }
 
+/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`. An empty text has no settings.
+pub fn switches_of(agent: u64, a: agents.Agent, home: str, file: str, text: str) -> Option<Vec<Switch>> needs { disk.Read } {
+    let out: Vec<Switch> = []
+    for w in if text.trim().is_empty() { [] } else { switches_in(a, file, text)? } {
+        let means = match w.means {
+            .Path { real, spelled } => Means.Path { real: folder_at(home, real), spelled: spelled.clone() },
+            .Name { pattern } => Means.Name { pattern: pattern.clone() },
+        }
+        out.push(Switch { agent, file: w.file.clone(), means, value: w.value.clone(), repo: w.repo.clone() })
+    }
+    .Some(out)
+}
+
+/// The real folder that `path` leads to, as an agent's settings spell it, or `path` itself when nothing is there.
+pub fn folder_at(home: str, path: str) -> str needs { disk.Read } {
+    let at = at_home(home, path)
+    if at.contains("/") { disk.Read.resolve(at) ?? at } else { at }
+}
+
 /// Reads agent `a`'s settings file: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
 fn read_switches(agent: u64, a: agents.Agent, file: str, mut s: Scratch, mut out: Facts) needs { disk.Read } {
     s.data.clear()
@@ -338,18 +385,12 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut s: Scratch, mut out
         }
     }
     let text = std.text.from_utf8_slice(s.data) catch { std.Malformed { .. } => { out.unread.push(Unread { path: file.clone(), why: "not text" }); return } }
-    let .Some(found) = switches_in(a, file, text) else {
+    let .Some(found) = switches_of(agent, a, out.home, file, text) else {
         let why = if a.id is .Codex { "not TOML this program can read, or a row under skills.config does not say enabled = true or false" } else if a.id is .Grok { "not TOML this program can read" } else { "not JSON, or a name stands twice in one object" }
         out.unread.push(Unread { path: file.clone(), why })
         return
     }
-    for w in found {
-        let means = match w.means {
-            .Path { real, spelled } => { let at = at_home(out.home, real); Means.Path { real: if at.contains("/") { disk.Read.resolve(at) ?? at.clone() } else { at.clone() }, spelled: spelled.clone() } }
-            .Name { pattern } => Means.Name { pattern: pattern.clone() },
-        }
-        out.switches.push(Switch { agent, file: w.file.clone(), means, value: w.value.clone(), repo: w.repo.clone() })
-    }
+    out.switches.append_move(found)
     if a.id is .Claude {
         let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return }
         if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
@@ -669,7 +710,7 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> Facts needs { dis
     }
     let repo = above.find_index { dir => changed(std.path.join(dir, ".git")) != 0 } ?? above.len()
     let out = Facts {
-        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], switches: [],
+        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [],
         switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [],
     }
     let s = Scratch { data: std.bytes.Bytes.new(), yaml: yaml.ParseScratch.new(), doc: yaml.Doc.new() }
@@ -709,6 +750,7 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> Facts needs { dis
         if who[a].id is .OpenCode { read_opencode_list(a, home, folder, mut out) }
         if who[a].id is .Pi { read_pi_list(a, home, folder, mut out) }
     }
+    for i in 0..who.len() { let names = called(out, who[i], i); out.names.push(names) }
     let named: Map<str, u64> = Map.new()
     for i in 0..out.skills.len() {
         let name = name_of(out.skills[i])

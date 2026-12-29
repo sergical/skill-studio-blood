@@ -247,12 +247,12 @@ run apply | grep -q '^Applied ~/.agents/wants.toml. Told Codex about 1 skills wh
 run | grep -q 'Not what you wanted' && fail "after apply the disk has what the wants file asks"
 run show notes | grep -q '^Codex: only when asked (allow_implicit_invocation' || fail "apply should tell Codex that notes is only when asked"
 run set fresh ask >/dev/null; run set fresh auto >/dev/null
-[ "$(cat "$home/.agents/wants.toml")" = "$(printf '# my wishes\n[skills]\npdf = "ask" # quiet')" ] || fail "the person's comments in the wants file should stay when the program writes it"
+[ "$(cat "$home/.agents/wants.toml")" = "$(printf '# my wishes\n[skills]\npdf = "ask" # quiet\nfresh = "auto"')" ] || fail "the person's comments in the wants file should stay when the program writes it"
 run apply | grep -q '^Everything already matches' || fail "a second apply should find nothing to do"
 run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "apply should restore disable-model-invocation"
 run set pdf auto | grep -q 'back on its own' || fail "set pdf auto should clear disable-model-invocation"
 run show pdf | grep -q '^Claude Code: on its own' || fail "set pdf auto should restore on its own"
-grep -q 'pdf' "$home/.agents/wants.toml" && fail "set auto should take the wish out of ~/.agents/wants.toml"
+grep -q '^pdf = "auto" # quiet$' "$home/.agents/wants.toml" || fail "set auto should be stored in ~/.agents/wants.toml"
 [ ! -e "$home/.agents/skills/pdf/agents/openai.yaml" ] || grep -q 'allow_implicit_invocation: true' "$home/.agents/skills/pdf/agents/openai.yaml" || fail "set auto should set Codex's key back"
 run show pdf | grep -q '^Codex: on its own' || fail "set auto should give pdf back to Codex"
 run history | grep -q '^[0-9T-]*  set pdf auto  (in effect)$' || fail "history should list each change with whether it is in effect"
@@ -303,9 +303,10 @@ run show pdf | grep -q '^OpenCode: only when asked' || fail "set ask after set o
 run undo >/dev/null
 # set auto turns the skill back on for every agent: it takes each agent's off setting out again.
 run set pdf auto | grep -q 'pdf is back on its own for every agent' || fail "set auto should turn pdf back on for every agent"
-for file in .claude/settings.json .codex/config.toml .config/opencode/opencode.json .pi/agent/settings.json .grok/config.toml .agents/wants.toml; do
+for file in .claude/settings.json .codex/config.toml .config/opencode/opencode.json .pi/agent/settings.json .grok/config.toml; do
     grep -q 'pdf' "$home/$file" && fail "set auto should take pdf out of ~/$file"
 done
+grep -q '^pdf = "auto"' "$home/.agents/wants.toml" || fail "set auto is a choice like the others and should be stored"
 for agent in 'Claude Code' Codex OpenCode Cursor 'Grok Build'; do
     run show pdf | grep -q "^$agent: on its own" || fail "after set auto, $agent should offer pdf on its own"
 done
@@ -320,9 +321,9 @@ printf '[[skills.config]]\npath = "%s/.claude/skills/pdf/SKILL.md"\nenabled = fa
 run show pdf | grep -q '^Codex: off' || fail "an off setting that names the skill through a link should count"
 run set pdf off --agent codex >/dev/null
 grep -q '^name = "pdf"$' "$home/.codex/config.toml" || fail "set off should add a setting by name beside one that names a path"
-grep -q '^pdf = { codex = "off" }$' "$home/.agents/wants.toml" || fail "set off for one agent should store the wish for that agent"
+grep -q '^pdf = { all = "auto", codex = "off" }' "$home/.agents/wants.toml" || fail "set off for one agent should store the wish for that agent"
 run set pdf auto >/dev/null
-grep -q 'pdf' "$home/.codex/config.toml" "$home/.agents/wants.toml" && fail "set auto should take out an off setting that names the skill through a link, and the wish for one agent"
+! grep -q 'pdf' "$home/.codex/config.toml" && grep -q '^pdf = "auto"' "$home/.agents/wants.toml" || fail "set auto should take out an off setting that names the skill through a link, and the wish for one agent"
 run show pdf | grep -q '^Codex: on its own' || fail "after set auto, Codex should offer pdf"
 run undo >/dev/null; run undo >/dev/null; rm "$home/.codex/config.toml"
 run set pdf off --agent codex | grep -q 'off for Codex' || fail "set pdf off --agent codex should succeed"
@@ -821,16 +822,15 @@ def once(pairs):
 d = json.load(open(sys.argv[1]), object_pairs_hook=once); sys.exit(0 if eval(sys.argv[2]) else 1)' "$@"; }
 policy_is() { ruby -ryaml -e 'exit(YAML.load_file(ARGV[0])["policy"]["allow_implicit_invocation"].to_s == ARGV[1] ? 0 : 1)' "$@"; }
 
-# Off for every agent goes by the name in the header and by the folder's name, for each agent on this Mac: also for one whose only copy is in a repo, and
-# after an install under the header's name. set auto clears every copy again, also the one Cursor does not get to see.
-new_home everywhere; mkdir -p "$h/.claude" "$h/work/.git"; skill .agents/skills/paper pdf; skill .codex/skills/paper pdf; skill work/.claude/skills/pdf pdf
+# Off for every agent goes by the name each agent's own settings use, for each agent on this Mac: also for one whose only copy is in a repo.
+# set auto clears every copy again, also the one Cursor does not get to see.
+new_home everywhere; mkdir -p "$h/.claude" "$h/work/.git"; skill .agents/skills/paper pdf; skill .codex/skills/paper pdf; skill work/.claude/skills/paper pdf
 r set pdf off >/dev/null || fail "set off for a skill in a folder of another name should work"
 rin work show pdf | grep -q '^Claude Code: off' || fail "off for every agent should hold for Claude Code, which has the skill only in a repo"
-mv "$h/.agents/skills/paper" "$h/.agents/skills/pdf"
-for agent in pi OpenCode Codex 'Grok Build'; do r show pdf | grep -q "^$agent: off" || fail "off should hold for $agent after an install under the header's name"; done
-r set pdf auto >/dev/null || fail "set auto should work after that install"
+for agent in pi OpenCode Codex 'Grok Build'; do r show pdf | grep -q "^$agent: off" || fail "off should hold for $agent, whatever the folder is called"; done
+r set pdf auto >/dev/null || fail "set auto should work for a skill in a folder of another name"
 rin work show pdf | grep '^Claude Code' | grep -q 'on its own' || fail "set auto should give the repo's copy back to Claude Code"
-grep -q 'user-invocable\|disable-model' "$h/.agents/skills/pdf/SKILL.md" "$h/.codex/skills/paper/SKILL.md" && fail "set auto should clear the header of every copy"
+grep -q 'user-invocable\|disable-model' "$h/.agents/skills/paper/SKILL.md" "$h/.codex/skills/paper/SKILL.md" && fail "set auto should clear the header of every copy"
 
 # Codex's rows written as tables in a list, also an empty one, or without a true or false: no file that
 # TOML refuses is written, and a row is read however it is written.
@@ -1149,8 +1149,8 @@ for agent in codex pi; do for spelled in whole relative; do for to in notes noth
   r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
   grep -q 'alias/pdf' "$file" && fail "set auto should take the setting out ($agent, $spelled)"
   case "$how" in stoppedset) unfinish "$(ls "$(c)")" .making;;
-    # An undo stopped before it exchanged the settings file: the file and its saved copy are traded back.
-    stoppedundo) r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing; copy="$(saved "$(c)/${id%.undone}.undoing")"; mv "$file" "$h/t"; mv "$copy" "$file"; mv "$h/t" "$copy";; esac
+    # An undo stopped before it exchanged a file: the wants file (0.0) and the settings file (1.0) are traded back.
+    stoppedundo) r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing; kept="$(c)/${id%.undone}.undoing"; mv "$file" "$h/t"; mv "$kept/1.0" "$file"; mv "$h/t" "$kept/1.0"; mv "$kept/0.0" "$h/.agents/wants.toml";; esac
   rm "$h/alias/pdf"; if [ "$to" = notes ]; then ln -s "$h/store/notes" "$h/alias/pdf"; else ln -s "$h/nowhere" "$h/alias/pdf"; fi
   if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a setting's path no longer leads to the skill"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped turn stays open once a setting's path no longer leads to the skill"; fi
   grep -q 'alias/pdf' "$file" && fail "a setting whose path no longer leads to the skill must not be put back ($agent, $spelled, $to, $how)"
@@ -1392,30 +1392,10 @@ for how in recovered undo; do
   cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how from home must not write a setting a repo's skill would get"
   rin work show memo | grep -q '^OpenCode: on its own' || fail "the repo's skill must be on ($how)"
 done
-# A copy that shared the name while it was hidden is remembered as the skill it was, not as its folder.
-for how in undo stopped; do
-  new_home "hiddenheir$how"; skill .agents/skills/pdf other; skill store/pdf pdf; mkdir -p "$h/.config/opencode/skills"; ln -s "$h/store/pdf" "$h/.config/opencode/skills/pdf"
-  r set pdf off --agent opencode >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for OpenCode should work beside a hidden copy"
-  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
-  skill .agents/skills/pdf notes; rm "$h/.config/opencode/skills/pdf"; cp "$h/.config/opencode/opencode.json" "$h/was"
-  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a hidden copy became another skill that gets the setting"
-  else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once a hidden copy became another skill that gets the setting"; fi
-  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting that the skill in a once hidden folder would get"
-  r show notes | grep -q '^OpenCode: on its own' || fail "the skill in the once hidden folder must be on ($how)"
-done
-# The rule behind all of these: a turn writes only when complete looks, with nothing unread, find that under the
-# skill's name the agent loads no skill it did not load when the change was made. A copy that was hidden then,
-# and is the same skill still, was never one of them.
-for how in undo stopped; do
-  new_home "hiddensame$how"; skill .agents/skills/pdf other; skill store/pdf pdf; mkdir -p "$h/.config/opencode/skills"; ln -s "$h/store/pdf" "$h/.config/opencode/skills/pdf"
-  r set pdf off --agent opencode >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for OpenCode should work beside a hidden copy"
-  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
-  rm "$h/.config/opencode/skills/pdf"; cp "$h/.config/opencode/opencode.json" "$h/was"
-  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a copy that was hidden is the one the agent loads by the setting's name"
-  else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once a copy that was hidden is the one loaded by the setting's name"; fi
-  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting that a once hidden skill would get"
-  r show other | grep -q '^OpenCode: on its own' || fail "the once hidden skill must be on ($how)"
-done
+# Two skills that OpenCode knows by one folder name cannot be told apart in its settings, also while one hides the other: nothing is written.
+new_home twins; skill .agents/skills/pdf other; skill .config/opencode/skills/pdf pdf
+r set pdf off > "$h/out.txt" && fail "off must be refused where an agent's setting would be about another skill too"
+grep -q 'know two skills as pdf: pdf, .* and other' "$h/out.txt" && [ ! -e "$h/.config/opencode/opencode.json" ] && [ ! -e "$h/.agents/wants.toml" ] || fail "the refusal must name both skills, and nothing may be written"
 # A folder of skills the look cannot read may hold a skill of any name: nothing is written past it.
 for how in undo redo stopped; do for bits in 111 000; do
   new_home "unreadrepo$how$bits"; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"
@@ -1428,7 +1408,7 @@ for how in undo redo stopped; do for bits in 111 000; do
   [ "$how" = stopped ] || grep -q 'cannot be read' "$h/out.txt" || fail "$how must say which folder cannot be read ($bits)"
   cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting while a folder of skills cannot be read ($bits)"
 done; done
-echo "ok: what the second review of 27 December found stays fixed: a relative path that leads elsewhere where undo runs, a header only the look read a name in, a copy that holds a link, a setting by name that another skill would get, also in a repo, in a folder that was hidden or behind a folder that cannot be read"
+echo "ok: what the second review of 27 December found stays fixed: a relative path that leads elsewhere where undo runs, a header only the look read a name in, a copy that holds a link, a setting by name that another skill would get, also in a repo, behind another one of the same folder name or behind a folder that cannot be read"
 
 # What the third review of 27 December found. One rule holds every write: it is made only when two whole looks at
 # the disk, as it is and as the write would leave it, from the home folder, the change's folder and this one,
@@ -1874,6 +1854,7 @@ for set in "off" "auto --agent codex"; do
   cp "$h/.agents/skills/notes/agents/openai.yaml" "$h/key"; rm -r "$h/.agents/skills/notes/agents"; cp "$h/was" "$h/.agents/skills/notes/SKILL.md"
   r apply >/dev/null && cmp -s "$h/.agents/skills/notes/agents/openai.yaml" "$h/key" || fail "apply must put back Codex's file after an install (set notes $set)"
 done
+r set notes auto >/dev/null; cp "$h/was" "$h/.agents/skills/notes/SKILL.md"; r apply >/dev/null; r show notes | grep -q '^pi: on its own' || fail "apply must keep an auto for every agent after an install, though the author's header asks"
 # A skill of pi's with a name and no description, which no agent can load: set says so and stores no wish.
 new_home noload; mkdir -p "$h/.pi/agent/skills/notes"; printf -- '---\nname: notes\n---\n' > "$h/.pi/agent/skills/notes/SKILL.md"
 r set notes ask > "$h/out.txt" 2>&1 && fail "set must not report success for a skill no agent can load"

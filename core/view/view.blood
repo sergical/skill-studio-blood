@@ -95,21 +95,17 @@ fn off_by(f: facts.Facts, a: agents.Agent, w: facts.Switch) -> str {
     "skillOverrides in ${file}"
 }
 
-/// Agent `a`'s rule for skill `s`, which it calls `name` and has as `item` in a folder it reads.
-fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, item: str, first: Map<str, str>) -> Rule {
+/// Agent `a`'s rule for skill `s`, which it calls `name` and its settings know as `known`.
+fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, known: str, first: Map<str, str>) -> Rule {
     if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
     if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
-    // The last setting that fits the skill counts.
-    let last: Option<facts.Switch> = .None
-    for w in f.switches { if w.agent == agent && facts.fits(w, a, s, item) { last = .Some(w.clone()) } }
-    if last is .Some(w) {
+    if facts.decides(f.switches.filter { w => w.agent == agent }, a, s, known) is .Some(w) {
         let by = off_by(f, a, w)
         if w.value == "off" { return .Off { by } }
         if w.value == "user-invocable-only" { return .WhenAsked { by } }
         // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
-        let on: Vec<str> = ["", "on", "name-only", "allow", "ask"]
-        if !on.contains(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
+        if !facts.leaves_on(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
     }
     // With both lines in the header neither the model nor the person can start the skill. These three agents obey both.
     if s.ask_only && s.not_by_hand && (a.id is .Claude || a.id is .Cursor || a.id is .Grok) { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
@@ -140,8 +136,9 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
             if met.contains(skill) { continue }
             met.push(skill)
             let s = f.skills[skill]
-            let name = if a.names_by_folder || s.name.is_empty() { e.name.clone() } else { s.name.clone() }
-            let rule = rule_of(f, agent, a, s, name, e.name, first)
+            let known = f.names[agent][entry]
+            let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() { e.name.clone() } else { s.name.clone() }
+            let rule = rule_of(f, agent, a, s, name, known, first)
             if !(rule is .Broken { .. }) && !(rule is .Hidden { .. }) { first.insert(name.clone(), s.folder.clone()) }
             rows.push(Row { agent, entry: .Some(entry), name, from: from.clone(), rule: .Some(rule), given: .None, differs: .None })
         }

@@ -4,7 +4,7 @@
 namespace change
 
 /// The form of a change's record. A record in another form is one an earlier build wrote: it is not read.
-const FORM: u64 = 10
+const FORM: u64 = 11
 
 /// One way a change goes: it is made, taken back by undo, or made again by redo.
 @derive(Eq, Show, Copy, std.Json)
@@ -22,10 +22,13 @@ fn Turn.side(t: Turn) -> Side { match t { .Make => .After, .Undo => .Before, .Re
 @derive(Eq, Show, std.Json)
 pub struct Hope { agent: str, folder: str, named: str, want: agents.Want, vias: Vec<str>, spelled: Vec<str> }
 
-/// One key of a file: what it held before the change and what it holds after. `None` is no key there. `kept` are the entries the change took from their place in a
-/// list whose order decides.
+/// One key of a file: what it held before the change and what it holds after. `None` is no key there.
 @derive(Eq, Show, std.Json)
-pub struct Set { place: keys.Place, was: Option<str>, now: Option<str>, kept: Vec<keys.Seat> }
+pub struct Set { place: keys.Place, was: Option<str>, now: Option<str> }
+
+/// The list that some of those keys are entries of, before the change and after it, as written: see `keys.list`. `place` is one of those keys.
+@derive(Eq, Show, std.Json)
+pub struct List { place: keys.Place, was: Vec<str>, now: Vec<str> }
 
 /// Where an edit writes: the path the command named, and the real place it must lead to.
 @derive(Eq, Show, std.Json)
@@ -35,8 +38,8 @@ pub struct Spot { asked: str, real: str }
 pub enum Edit {
     /// Move what is at the spot, which holds `was`, into the change's folder. `led` is whom it led to: see `leads`.
     Swap { at: Spot, was: disk.Print, led: str }
-    /// Set keys of a text file, each named by its place. No other line of the file is part of the edit.
-    Keys { at: Spot, sets: Vec<Set> }
+    /// Set keys of a text file, each named by its place. No other line of the file is part of the edit. `lists` are the lists those keys are entries of.
+    Keys { at: Spot, sets: Vec<Set>, lists: Vec<List> }
 }
 
 /// `from` is the folder the command was run in, under the home folder `home`: every turn is looked at from both.
@@ -74,12 +77,12 @@ pub fn text_at(path: str) -> Option<str> needs { disk.Read } fails { std.sys.IoE
     try { .Some(std.text.from_utf8_slice(data)?.clone()) } catch { _ => fail std.sys.io(.Invalid, path) }
 }
 
-/// `text` with every key of `sets` as it is on `side`, or `None` when a key cannot be set at its place. They are taken back last to first, each from the text it was set in.
+/// `text` with every key of `sets` as it is on `side`, or `None` when a key cannot be set at its place. They are taken back last to first.
 fn with_sets(text: str, sets: Vec<Set>, side: Side) -> Option<str> {
     let out = text.clone()
     for k in 0..sets.len() {
         let s = sets[if side is .After { k } else { sets.len() - 1 - k }]
-        out = if side is .After { keys.set(out, s.place, s.now)? } else { keys.back(out, s.place, s.was, s.kept)? }
+        out = keys.set(out, s.place, if side is .After { s.now.clone() } else { s.was.clone() })?
     }
     .Some(out)
 }
@@ -191,12 +194,15 @@ pub fn plan(at: Spot, old: Option<str>, wanted: Vec<(keys.Place, Option<str>)>) 
         let was = keys.get(text, place)
         if keys.meets(place, was, now) { continue }
         let .Some(next) = keys.set(text, place, now) else { return .Unfit { place: place.clone() } }
-        sets.push(Set { place: place.clone(), was, now: keys.get(next, place), kept: keys.seats(text, next, place) })
+        sets.push(Set { place: place.clone(), was, now: keys.get(next, place) })
         text = next
     }
     // A key set early must still stand after the later ones.
     for s in sets { if keys.get(text, s.place) != s.now { return .Unfit { place: s.place.clone() } } }
-    if sets.is_empty() { .Nothing } else { .Edit { edit: .Keys { at: at.clone(), sets } } }
+    let lists: Vec<List> = []
+    let first = old.clone() ?? ""
+    for s in sets { if !(lists.any { l => keys.one_list(l.place, s.place) }) && keys.list(text, s.place) is .Some(now) { lists.push(List { place: s.place.clone(), was: keys.list(first, s.place) ?? [], now }) } }
+    if sets.is_empty() { .Nothing } else { .Edit { edit: .Keys { at: at.clone(), sets, lists } } }
 }
 
 /// What is at a path, for every check of an exchange. A folder is each thing in it, down to the last, by which file or folder it is: an empty one is something. Bits inside are a person's.
@@ -462,10 +468,49 @@ fn newest(p: Past, i: u64) -> Option<(Flip, bool)> {
 /// `name`, with its turn's number, or the first longer one that nothing in `dir` has.
 fn free(dir: str, name: str) -> str needs { disk.Read } { if id_of(std.path.join(dir, name)) is .Some(_) { free(dir, "${name}x") } else { name.clone() } }
 
-/// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. Where the disk holds what `was`, the edit's
-/// newest kept exchange, left, it is that one the other way, the only way a folder or link moves. Keys are otherwise set in the file as it is now, in a new spare.
+/// A settings file that changed since the change was made, with this change's keys as they were before it, and nothing else touched. A list that is still as the change
+/// left it gets back what it held, as written and in its order. Of a list that is not, only this change's entries are taken back, and that counts only when it `settles`. `None` when neither can be.
+fn taken_back(c: Change, file: str, before: str, text: str, sets: Vec<Set>, lists: Vec<List>) -> Option<str> needs { disk.Read, disk.Database } {
+    let whole = lists.filter { l => keys.same_list(keys.list(text, l.place) ?? [], l.now) }
+    let out = with_sets(text, sets.filter { s => !(whole.any { l => keys.one_list(l.place, s.place) }) }, .Before)?
+    for l in whole { out = keys.relist(out, l.place, l.was)? }
+    if whole.len() == lists.len() || settles(c, file, before, text, out, sets) { .Some(out) } else { .None }
+}
+
+/// Whether agent settings `next` say of each skill the keys `sets` are about what `before` said, and of every other skill what `now` says: read as every look reads them.
+fn settles(c: Change, file: str, before: str, now: str, next: str, sets: Vec<Set>) -> bool needs { disk.Read, disk.Database } {
+    let who = agents.all()
+    let .Some(i) = who.find_index { a => !a.switch_file.is_empty() && std.path.join(c.home, a.switch_file) == file } else { return true }
+    let f = facts.read(c.home, c.from, who)
+    let (.Some(old), .Some(as_is), .Some(new)) = (facts.switches_of(i, who[i], c.home, file, before), facts.switches_of(i, who[i], c.home, file, now), facts.switches_of(i, who[i], c.home, file, next)) else { return false }
+    let names = sets.map { s => keys.about(s.place) }
+    let folders = names.map { n => facts.folder_at(c.home, std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) }
+    for at in 0..f.entries.len() {
+        let name = f.names[i][at]
+        let .Some(k) = f.entries[at].skill else { continue }
+        if !f.reads[i].contains(f.entries[at].place) { continue }
+        let s = f.skills[k]
+        let ours = names.contains(name) || folders.contains(s.folder)
+        if says(new, who[i], s, name) != (if ours { says(old, who[i], s, name) } else { says(as_is, who[i], s, name) }) { return false }
+    }
+    true
+}
+fn says(ws: Vec<facts.Switch>, a: agents.Agent, s: facts.Skill, name: str) -> str {
+    if facts.decides(ws, a, s, name) is .Some(w) && !facts.leaves_on(w.value) { w.value.clone() } else { "" }
+}
+
+/// What a person has to do where `taken_back` could not: the entries that stood in the lists before, or the keys to take out.
+fn by_hand(sets: Vec<Set>, lists: Vec<List>) -> str {
+    let gone: Vec<str> = []
+    for l in lists { for x in l.was { if !l.now.contains(x) { gone.push(x.clone()) } } }
+    let added = (sets.filter { s => s.was is .None }).map { s => keys.name(s.place) }
+    "the list this is in was changed since, and taking back only these entries would leave a skill otherwise than it was. Put this back by hand.${if added.is_empty() { "" } else { " Take out ${std.text.join(added, ", ")}." }}${if gone.is_empty() { "" } else { " It held:\n${std.text.join(gone, "\n")}" }}"
+}
+
+/// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. `was` is the edit's newest kept exchange. While the disk
+/// holds what that left, it is that one the other way, or its old bytes written anew: the only way a folder or link moves. Keys of a file that changed since are set in the file as it is now.
 fn planned(dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n: u64, mut out: Settled) -> Option<Flip>
-    needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let e = c.edits[i]
     let at = spot_of(e)
     let live = mark(at.real)
@@ -474,7 +519,6 @@ fn planned(dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n
     let whole = own(e)
     if was is .Some((f, _)) {
         if whole && sits(dir, c, f, true) && (live.mode == f.live.mode || live.mode == 0 || f.live.mode == 0) && (f.top.is_empty() || live.mode != 0 || mark("${std.path.join(dir, f.spare)}${at.real[f.top.len()..at.real.len()]}").mode == f.bits) { turned = .Some(Flip { edit: i, spare: f.spare.clone(), live: mark(at_of(c, f)), new: f.live.clone(), top: f.top.clone(), bits: if live.mode != 0 { live.mode } else { f.bits } }) }
-        whole = whole && (side is .After || mark(std.path.join(dir, f.spare)) == f.live)
         if live.is is .Nothing && f.bits != 0 { bits = f.bits.to_u32() & 0o777u32 }
     }
     match e {
@@ -484,23 +528,36 @@ fn planned(dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n
             if !first && turned is .None { out.changed_since.push(at.asked.clone()) }
             if was is .Some((_, after)) && after != (side is .After) { turned } else { .None }
         }
-        .Keys { sets, .. } => {
-            let text = if whole { text_at(at.real)? ?? "" } else { "" }
+        .Keys { sets, lists, .. } => {
             // A file that is gone, as an old version of a skill is, holds none of the keys that were not there before.
             if side is .Before && live.is is .Nothing && (sets.all { s => s.was is .None }) { return .None }
-            if whole && !(sets.all { s => keys.reads(text, s.place) }) { fail std.sys.io(.Invalid, at.real) }
-            if whole && holds(text, sets, side) { return .None }
-            // The file must still be the one that was read, and on the other side.
+            if !whole { out.changed_since.push(at.asked.clone()); return .None }
+            let text = text_at(at.real)? ?? ""
             let read: disk.Print = if live.is is .Nothing { .Nothing } else { disk.print_of(text) }
-            let across = whole && read == live.is && holds(text, sets, if side is .After { .Before } else { .After })
-            let next: Option<str> = if across { with_sets(text, sets, side) } else { .None }
+            if read != live.is { out.changed_since.push(at.asked.clone()); return .None }
+            let (next, before): (Option<str>, str) = (.None, "")
+            if was is .Some((f, after)) && after != (side is .After) {
+                if turned is .Some(_) { return turned }
+                let kept = std.path.join(dir, f.spare)
+                let safe = mark(kept) == f.live
+                if side is .Before && !safe { out.against.push("${at.asked}: what it held before the change was kept in ${kept}, and is no longer there as this program saved it"); return .None }
+                if safe && !(f.live.is is .Nothing) { before = text_at("${kept}${if f.top.is_empty() { "" } else { at.real[f.top.len()..at.real.len()].clone() }}")? ?? "" }
+                // The file holds what the last turn left in it, though someone wrote or marked it anew: it gets back every byte it had.
+                if safe && (if f.top.is_empty() { read == f.new.is } else { with_sets("", sets, if side is .After { .Before } else { .After }) == .Some(text.clone()) }) {
+                    if f.live.is is .Nothing { return if live.is is .Nothing { .None } else { .Some(Flip { edit: i, spare: free(dir, "${i}.${n}"), bits: live.mode, live, new: mark(""), top: "" }) } }
+                    next = .Some(before.clone())
+                }
+            }
+            if next is .None {
+                if !(sets.all { s => keys.reads(text, s.place) }) { fail std.sys.io(.Invalid, at.real) }
+                if holds(text, sets, side) { return .None }
+                if !holds(text, sets, if side is .After { .Before } else { .After }) { out.changed_since.push(at.asked.clone()); return .None }
+                next = if side is .After { with_sets(text, sets, side) } else { taken_back(c, at.asked, before, text, sets, lists) }
+            }
             let .Some(next) = next else {
-                let kept = if across && side is .Before { sets.filter { s => !s.kept.is_empty() } } else { [] }
-                for s in kept { out.against.push("${at.asked}: ${keys.name(s.place)} stood at a place that is no longer there, and the order decides. Put this back by hand where it belongs: ${std.text.join(s.kept.map { k => k.text.trim().clone() }, "\n")}") }
-                if kept.is_empty() { out.changed_since.push(at.asked.clone()) }
+                if side is .Before && !lists.is_empty() { out.against.push("${at.asked}: ${by_hand(sets, lists)}") } else { out.changed_since.push(at.asked.clone()) }
                 return .None
             }
-            if turned is .Some(_) { return turned }
             let (spare, top) = (free(dir, "${i}.${n}"), at.real.clone())
             while live.is is .Nothing && id_of(std.path.parent(top) ?? "/") is .None { top = std.path.parent(top) ?? "/" }
             let file = "${std.path.join(dir, spare)}${at.real[top.len()..at.real.len()]}"

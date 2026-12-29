@@ -199,6 +199,8 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
         assert put(with, place, .Some(value.clone())) == with
         let back = put(with, place, .None)
         assert get(back, place) is .None
+        // A list put back as it was written leaves the file as it was too.
+        if list(text, place) is .Some(was) { assert relist(with, place, was) == .Some(text.clone()) }
         // An object made on the way for the key stays behind, empty. Everything else is as it was.
         assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() }
     }

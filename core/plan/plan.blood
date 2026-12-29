@@ -1,25 +1,32 @@
 /// Turns what a person asks for into the keys to set, each named by its place in a file.
 namespace plan
 
-/// The `SKILL.md` of every copy of skill `name`: the copies kept inside the current folder when `project` is set, the others otherwise. The name in a header comes
-/// first. Only when no header has the name is it taken as the name of a folder or link. A link in the repo to a skill outside it is a global skill.
-pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
-    let by_header: Vec<str> = []
+/// The skills that `typed` means, by the names in their headers: the one that has it in its header, or else each one in a folder or behind a link of that name.
+/// Every command and every line of the wants file finds its skill by this.
+pub fn named(f: facts.Facts, typed: str) -> Vec<str> {
     let by_folder: Vec<str> = []
+    for e in f.entries {
+        let .Some(k) = e.skill else { continue }
+        let name = facts.name_of(f.skills[k])
+        if name == typed { return [name] }
+        if e.name == typed && !by_folder.contains(name) { by_folder.push(name) }
+    }
+    by_folder
+}
+
+/// The `SKILL.md` of every copy of the skill whose header says `name`: the copies kept inside the current folder when `project` is set, the others otherwise.
+/// A link in the repo to a skill outside it is a global skill.
+pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
+    let out: Vec<str> = []
     for e in f.entries {
         let .Some(skill) = e.skill else { continue }
         let inside = f.folder != f.home && f.skills[skill].folder.starts_with("${f.root}/")
         // A copy in a folder above the repo, which only some agents read, is neither the repo's nor global.
-        if f.places[e.place].project && !inside { continue }
-        if f.places[e.place].project != project { continue }
+        if f.places[e.place].project != project || (project && !inside) || facts.name_of(f.skills[skill]) != name { continue }
         let file = std.path.join(f.skills[skill].folder, "SKILL.md")
-        if facts.name_of(f.skills[skill]) == name {
-            if !by_header.contains(file) { by_header.push(file) }
-        } else if e.name == name && !by_folder.contains(file) {
-            by_folder.push(file)
-        }
+        if !out.contains(file) { out.push(file) }
     }
-    if by_header.is_empty() { by_folder } else { by_header }
+    out
 }
 
 /// The skill a command or a wish about `typed` is for: the name in its header and every copy under that name, so a command and the wish it stores are about
@@ -27,15 +34,10 @@ pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
 pub struct Aim { name: str, files: Vec<str>, mixed: Vec<str> }
 
 pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
-    let first = targets(f, typed, project)
-    let names: Vec<str> = []
-    for file in first {
-        let folder = std.path.parent(file) ?? ""
-        for s in f.skills { if s.folder == folder && !names.contains(facts.name_of(s)) { names.push(facts.name_of(s)) } }
-    }
+    let names = named(f, typed)
     if names.len() > 1 { return Aim { name: typed.clone(), files: [], mixed: names } }
-    if names.is_empty() { return Aim { name: typed.clone(), files: first, mixed: [] } }
-    Aim { name: names[0].clone(), files: targets(f, names[0], project), mixed: [] }
+    let name = if names.is_empty() { typed.clone() } else { names[0].clone() }
+    Aim { files: targets(f, name, project), name, mixed: [] }
 }
 
 /// What the person wants for one skill, as a line under `[skills]` in `~/.agents/wants.toml` says it: `pdf = "ask"`, `pdf = "off"`, `pdf = "auto"`, or
@@ -107,33 +109,37 @@ pub fn can(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool {
 /// Whether a person can ask `to` of agent `a` alone. Cursor has no setting that turns one skill off, whatever the header says today: a choice for it alone could not be kept.
 pub fn can_alone(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool { !(to is .Off && a.switch_file.is_empty()) && can(a, to, header) }
 
-/// Whether a wish of agent `a`'s own is needed for it to stand as `to`, when the wish for every agent is `all` and the author's header says `header`. Codex does not read
-/// the header, and gets an author's "only when I ask" carried over: `auto` for it alone is a choice against that.
-pub fn needs_own(a: agents.Agent, to: agents.Want, all: Option<agents.Want>, header: agents.Want) -> bool {
-    if all is .Some(every) { every != to } else { !(to is .Auto) || (a.asks_by_sidecar && !(header is .Auto)) }
+/// What agent `i`'s settings have to say about the skill kept in `folders`, by name, the settings that are about it now, and whether the agent has a copy.
+pub struct Known { names: Vec<str>, now: Vec<facts.Switch>, has: bool }
+
+/// THE RULE of off by name, see docs/architecture.md: an agent gets exactly the names by which its own settings know the copies it could load, `Facts.names`.
+/// One that has no copy gets the names it would use for the copies that are there.
+pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Known {
+    let (out, others): (Known, Vec<str>) = (Known { names: [], now: [], has: false }, [])
+    for at in 0..f.entries.len() {
+        let .Some(k) = f.entries[at].skill else { continue }
+        if !folders.contains(f.skills[k].folder) { continue }
+        let e = f.entries[at]
+        let s = f.skills[k]
+        let name = f.names[i][at].clone()
+        if !f.reads[i].contains(e.place) || !facts.reaches(a, e) { if !others.contains(name) { others.push(name) }; continue }
+        out.has = true
+        if !out.names.contains(name) { out.names.push(name.clone()) }
+        for w in f.switches { if w.agent == i && facts.fits(w, a, s, name) && !out.now.contains(w) { out.now.push(w.clone()) } }
+    }
+    if !out.has { out.names = others }
+    out
 }
 
-/// What agent `i`'s settings have to say about the skill kept in `folders`, by name, and the settings that are about it now.
-pub struct Known { names: Vec<str>, now: Vec<facts.Switch> }
-
-/// THE RULE of off by name, see docs/architecture.md: the names an agent gets are the skill's header name, plus the folder name of each copy that this agent could load.
-/// So it stays off when it is installed again under either. A name its settings do not need today, and by which they know another skill, is left out.
-pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Known {
-    let out = Known { names: [], now: [] }
-    let (needed, taken): (Vec<str>, Vec<str>) = ([], [])
-    for s in f.skills { if folders.contains(s.folder) && !out.names.contains(facts.name_of(s)) { out.names.push(facts.name_of(s)) } }
-    for e in f.entries {
+/// The folder of another skill than `skill`, which agent `i`'s settings also know as `name`: what they say by that name they say of both.
+pub fn twin(f: facts.Facts, a: agents.Agent, i: u64, skill: str, name: str) -> Option<str> {
+    for at in 0..f.entries.len() {
+        if f.names[i][at] != name { continue }
+        let e = f.entries[at]
         let .Some(k) = e.skill else { continue }
-        let s = f.skills[k]
-        if !f.reads[i].contains(e.place) || !facts.reaches(a, e) { continue }
-        let called = facts.called(a, s, e.name)
-        if !folders.contains(s.folder) { if !out.names.contains(facts.name_of(s)) { taken.push(called) }; continue }
-        needed.push(called)
-        if !out.names.contains(e.name) { out.names.push(e.name.clone()) }
-        for w in f.switches { if w.agent == i && facts.fits(w, a, s, e.name) && !out.now.contains(w) { out.now.push(w.clone()) } }
+        if f.reads[i].contains(e.place) && facts.reaches(a, e) && facts.name_of(f.skills[k]) != skill { return .Some(f.skills[k].folder.clone()) }
     }
-    out.names.retain { name => needed.contains(name) || !taken.contains(name) }
-    out
+    .None
 }
 
 /// Whether what is asked for every agent is written for agent `i` too. Off by name holds for every agent on this Mac, also one that has no copy today and gets one from a
