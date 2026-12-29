@@ -12,7 +12,7 @@ struct SkillPage: View {
             VStack(alignment: .leading, spacing: 24) {
                 header
                 switches
-                SkillFile(skill: skill.id, library: library)
+                SkillFile(skill: skill.id, mark: skill.mark, library: library)
             }
             .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, 32)
@@ -39,7 +39,7 @@ struct SkillPage: View {
             SwitchRow(name: "All agents", logo: nil, stand: skill.all, place: Library.Place(skill: skill.id), library: library)
                 .fontWeight(.semibold)
             Divider().padding(.vertical, 4)
-            ForEach(skill.agents, id: \.agent) { stand in
+            ForEach(skill.each, id: \.agent) { stand in
                 SwitchRow(
                     name: library.agents.first { $0.id == stand.agent }?.name ?? stand.agent, logo: stand.agent, stand: stand,
                     place: Library.Place(skill: skill.id, agent: stand.agent), library: library)
@@ -56,7 +56,7 @@ struct SkillPage: View {
 private struct SwitchRow: View {
     let name: String
     let logo: Agent.ID?
-    let stand: Stand
+    let stand: any Stand
     let place: Library.Place
     let library: Library
 
@@ -70,22 +70,19 @@ private struct SwitchRow: View {
                 Text(name).accessibilityHidden(!stand.can.isEmpty)
                 Spacer(minLength: 8)
                 if isSlow { ProgressView().controlSize(.small).accessibilityLabel("Waiting for \(name)") }
-                if stand.can.isEmpty {
-                    Text(stand.why).font(.callout).foregroundStyle(.secondary).fontWeight(.regular)
-                } else {
-                    if stand.state == nil { Text(stand.why).font(.callout).foregroundStyle(.secondary).fontWeight(.regular) }
-                    WantSwitch(label: name, stand: stand) { library.press($0, at: place) }
-                }
+                if let words { Text(words).font(.callout).foregroundStyle(.secondary).fontWeight(.regular) }
+                if !stand.can.isEmpty { WantSwitch(label: name, stand: stand, isSure: isSure) { library.press($0, at: place) } }
             }
             .frame(minHeight: 24)
-            if let refusal = library.refusals[place] {
-                Label(refusal, systemImage: "exclamationmark.triangle.fill")
+            if let complaint = library.complaints[place] {
+                let words = ([complaint.said] + complaint.left.map(line)).joined(separator: "\n")
+                Label(words, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
                     .fontWeight(.regular)
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .onAppear { AccessibilityNotification.Announcement(refusal).post() }
+                    .onAppear { AccessibilityNotification.Announcement(words).post() }
             }
         }
         .padding(.vertical, 5)
@@ -95,15 +92,32 @@ private struct SwitchRow: View {
             if !Task.isCancelled { isSlow = isWaiting }
         }
     }
+
+    private var isSure: Bool { !library.unsure.contains(place.skill) }
+
+    /// What the switch cannot show by itself.
+    private var words: String? {
+        if !isSure { return "Not known at the moment" }
+        guard let state = stand.state else { return stand.why }
+        return Want.choices.contains(state) ? nil : state.title
+    }
+
+    private func line(_ left: Change.Left) -> String {
+        let agent = library.agents.first { $0.id == left.agent }?.name ?? left.agent
+        return "\(agent): \(left.why)"
+    }
 }
 
 /// The body of SKILL.md.
 private struct SkillFile: View {
     let skill: Skill.ID
+    /// Another one means another text.
+    let mark: String
     let library: Library
 
     private struct Question: Hashable {
         var skill: Skill.ID
+        var mark: String
         var tries = 0
     }
 
@@ -137,7 +151,7 @@ private struct SkillFile: View {
             .accessibilityHidden(reply?.skill != skill)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: Question(skill: skill, tries: tries)) {
+        .task(id: Question(skill: skill, mark: mark, tries: tries)) {
             do {
                 let source = try await library.text(of: skill)
                 let parsed = await Markdown.parse(source)

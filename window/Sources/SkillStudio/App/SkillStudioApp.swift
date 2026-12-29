@@ -25,11 +25,11 @@ struct SkillStudioApp: App {
                 Divider()
             }
             CommandMenu("Skill") {
-                ForEach(Array(Want.allCases.enumerated()), id: \.element) { at, want in
+                ForEach(Array(Want.choices.enumerated()), id: \.element) { at, want in
                     Button("\(want.title), for All Agents") { browser.press(want) }
                         .keyboardShortcut(KeyEquivalent(Character("\(at + 1)")))
+                        .disabled(!browser.canPress(want))
                 }
-                .disabled(browser.chosen == nil)
             }
         }
     }

@@ -8,7 +8,7 @@ final class Browser {
         case all
         /// Skills that at least one agent has in this state.
         case want(Want)
-        /// Skills this agent loads.
+        /// Copies of skills this agent loads.
         case agent(Agent.ID)
     }
 
@@ -51,15 +51,20 @@ final class Browser {
         chosen = rows[min(max(now + by, 0), rows.count - 1)].id
     }
 
+    /// Whether the chosen skill can be set to this for all agents.
+    func canPress(_ want: Want) -> Bool {
+        chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
+    }
+
     func press(_ want: Want) {
-        if let chosen { library.press(want, at: Library.Place(skill: chosen)) }
+        if let chosen, canPress(want) { library.press(want, at: Library.Place(skill: chosen)) }
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
         switch shelf {
         case .all: true
-        case .want(let want): skill.agents.contains { $0.state == want }
-        case .agent(let agent): skill.agents.contains { $0.agent == agent && $0.state != nil }
+        case .want(let want): skill.each.contains { $0.state == want }
+        case .agent(let agent): skill.each.contains { $0.agent == agent && $0.loads }
         }
     }
 

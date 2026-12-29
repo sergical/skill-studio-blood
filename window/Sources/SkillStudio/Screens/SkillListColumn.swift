@@ -12,7 +12,7 @@ struct SkillListColumn: View {
         let shown = browser.shown
         ScrollViewReader { scroll in
             List(shown, selection: $browser.chosen) { skill in
-                SkillRow(skill: skill).listRowSeparator(.hidden)
+                SkillRow(skill: skill, isSure: !library.unsure.contains(skill.id)).listRowSeparator(.hidden)
             }
             .scrollContentBackground(.hidden)
             .accessibilityLabel("Skills")
@@ -34,6 +34,7 @@ struct SkillListColumn: View {
                 if let trouble = library.trouble, let read = library.read {
                     TroubleBar(trouble: trouble, read: read, library: library)
                 }
+                if !library.unread.isEmpty { UnreadBar(unread: library.unread) }
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
@@ -84,6 +85,7 @@ struct SkillListColumn: View {
 
 private struct SkillRow: View {
     let skill: Skill
+    let isSure: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -97,13 +99,17 @@ private struct SkillRow: View {
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
+        // Two folders can hold a skill of one name.
+        .help(skill.folder)
     }
 
     private var mark: (short: String, full: String)? {
-        switch skill.all.state {
+        if !isSure { return nil }
+        return switch skill.all.state {
         case .automatic: nil
         case .ask: ("Ask", "only when I ask")
         case .off: ("Off", "off")
+        case .agentOnly: ("Agent", "only the agent may start it")
         case nil: ("Mixed", "differs by agent")
         }
     }
@@ -151,5 +157,28 @@ private struct TroubleBar: View {
         }
         .padding(10)
         .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
+    }
+}
+
+/// Names the folders whose skills are missing from the list.
+private struct UnreadBar: View {
+    let unread: [SkillList.Unread]
+
+    var body: some View {
+        DisclosureGroup {
+            ForEach(unread, id: \.path) { one in
+                Text("\(one.path): \(one.why)")
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } label: {
+            Text(unread.count == 1 ? "1 folder could not be read" : "\(unread.count) folders could not be read")
+        }
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
     }
 }
