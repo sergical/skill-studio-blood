@@ -334,7 +334,7 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut s: Scratch, mut out
             return
         }
     }
-    let text = std.text.from_utf8_slice(s.data) catch { _ => { out.unread.push(Unread { path: file.clone(), why: "not text" }); return } }
+    let text = std.text.from_utf8_slice(s.data) catch { std.Malformed { .. } => { out.unread.push(Unread { path: file.clone(), why: "not text" }); return } }
     let .Some(found) = switches_in(a, file, text) else {
         let why = if a.id is .Codex { "not TOML this program can read, or a row under skills.config does not say enabled = true or false" } else if a.id is .Grok { "not TOML this program can read" } else { "not JSON, or a name stands twice in one object" }
         out.unread.push(Unread { path: file.clone(), why })

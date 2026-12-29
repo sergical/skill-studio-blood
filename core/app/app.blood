@@ -864,10 +864,12 @@ fn set(r: Run, typed: str, to: agents.Want, agent: str) -> (u8, str)
         " in this folder's copy, ${short(r.home, aim.files[0])}. No wish was stored in ~/${WANTS}: git remembers a repo's skills${also}${off}"
     }
     let whom = if one { "for ${who[i].name}" } else { "for every agent" }
+    let named = if by.any({ j => who[j].key != "cursor" }) { " That goes by name: a skill called ${name} is off in every folder, and stays off after a reinstall." } else { "" }
+    let header = if !one && by.any({ j => who[j].key == "cursor" }) { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
     let msg = match to {
         .Auto => "${name} is back on its own ${whom}${place}.",
         .Ask => if one { "${name} is now only when asked ${whom}." } else { "${name} is now only when asked${place} (disable-model-invocation in SKILL.md, and allow_implicit_invocation in agents/openai.yaml where Codex reads it). No folder moved." },
-        .Off => "${name} is off ${whom}. That goes by name: a skill called ${name} is off in every folder, and stays off after a reinstall. No folder or link moved.",
+        .Off => "${name} is off ${whom}.${named}${header} No folder or link moved.",
     }
     let already = "Nothing to change: ${name} already stands as asked${place}.\n${standing(a, folders)}"
     let made = commit(r, a, "set ${name} ${plan.word_of(to)}${if one { " --agent ${who[i].key}" } else { "" }}", files, hopes, msg, already.trim_end())?
