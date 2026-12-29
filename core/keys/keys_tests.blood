@@ -47,7 +47,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     let pdf: Place = .Toml { at: ["skills"], key: "pdf" }
     assert get(wants, pdf) == .Some("\"off\"")
     assert put(wants, pdf, .Some("\"ask\"")) == std.text.replace(wants, "\"off\"", "\"ask\"")
-    assert put(wants, pdf, .None) == "[ \"skills\" ] # mine\r\n # quiet\r\nnotes = \"ask\"\r\n"
+    assert put(wants, pdf, .None) == "[ \"skills\" ] # mine\r\n# quiet\r\nnotes = \"ask\"\r\n"
     assert put(wants, .Toml { at: ["skills"], key: "lint" }, .Some("\"ask\"")) == "${wants}lint = \"ask\"\r\n"
     assert under(wants, ["skills"]) == .Some([(["pdf"], "\"off\""), (["notes"], "\"ask\"")])
     // A key written with dots, and a table inside the table, are the same place.
@@ -61,7 +61,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert items(grok, ["skills"], "disabled") == .Some(["pdf", "notes"])
     let item: Place = .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }
     assert get(grok, item) == .Some("")
-    assert put(grok, item, .None) == "[skills]\ndisabled = [ # old\n  \"notes\",\n]\n"
+    assert put(grok, item, .None) == "[skills]\ndisabled = [\n  # old\n  \"notes\",\n]\n"
     // A Codex row with its lines in any order, a single-quoted path, and comments: the value changes in place.
     let row = "[[skills.config]] # mine\nenabled = false # cost\npath = '${FILE}'\n\n# my projects\n[projects]\n"
     assert get(row, .Row { path: FILE }) == .Some("false")
@@ -204,4 +204,38 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
         // An object made on the way for the key stays behind, empty. Everything else is as it was.
         assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() }
     }
+}
+
+test "a comment a person wrote anywhere around a setting stays when the setting is taken out" {
+    let rule: Place = .Rule { at: ["permission", "skill"], key: "pdf" }
+    let policy: Place = .Yaml { under: "policy", key: "allow_implicit_invocation" }
+    // A file, a setting in it, and the text of the setting itself: only a comment inside that keeps it from being taken out.
+    let cases: Vec<(str, Place, str, str)> = [
+        ("", rule.clone(), "\"deny\"", "\"pdf\": \"deny\""),
+        ("{\n  \"model\": \"x\",\n  \"permission\": { \"skill\": { \"notes\": \"deny\", \"lint\": \"deny\" } }\n}\n", rule.clone(), "\"deny\"", "\"pdf\": \"deny\""),
+        ("{ \"permissions\": [{ \"action\": \"bash\", \"resource\": \"*\", \"effect\": \"ask\" }] }", .Rule { at: ["permissions"], key: "pdf" }, "\"deny\"", "{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }"),
+        ("model = \"x\"\n", .NameRow { name: "pdf" }, "false", "[[skills.config]]\nname = \"pdf\"\nenabled = false"),
+        ("[skills]\nconfig = [{ name = \"notes\", enabled = false }]\n", .NameRow { name: "pdf" }, "false", "{ name = \"pdf\", enabled = false }"),
+        ("[skills]\nx = 1\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, "", "\"pdf\""),
+        ("[skills]\ndisabled = [\"notes\"]\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, "", "\"pdf\""),
+        ("[skills]\nnotes = \"ask\"\n", .Toml { at: ["skills"], key: "pdf" }, "\"off\"", "pdf = \"off\""),
+        ("interface:\n  short: PDF\n", policy, "false", "allow_implicit_invocation: false"),
+        ("---\nname: pdf\n---\nText\n", .Header { key: "disable-model-invocation" }, "true", "disable-model-invocation: true"),
+    ]
+    let tried: u64 = 0
+    for (text, place, value, own) in cases {
+        let with = put(text, place, .Some(value.clone()))
+        for at in 0..=with.len() {
+            for note in if place is .Rule { .. } { ["/* mine */", "// mine\n"] } else { ["# mine\n", " # mine"] } {
+                let (noted, had) = (splice(with, at, at, note), list(text, place) ?? [])
+                // Only where it is a comment, and the file says what it said.
+                if !comments(noted, place).any({ c => c.contains("mine") }) || get(noted, place) != .Some(value.clone()) || others(read(noted, place) ?? [], place) != others(read(with, place) ?? [], place) { continue }
+                tried += 1
+                let back = set(noted, place, .None)
+                if back is .Some(left) { assert left.contains("mine") && !left.contains(own) } else { assert !noted.contains(own) }
+                if relist(noted, place, had) is .Some(left) { assert left.contains("mine") }
+            }
+        }
+    }
+    assert tried > 300
 }

@@ -37,6 +37,8 @@ compared with what the agent offers, before a change, after it, and after `undo`
   below    the same, with Grok Build started two folders below the top of a repo that has a skill of its own
   synced   the skill lies only where Claude Code keeps skills of its own, `~/.claude/skills/synced`; Claude Code does not offer it
   author   the skill's author wrote `user-invocable: false`, for the two that obey it here, and `set ask`
+
+The last ones, `pi-path NAME`, are the ways to name a skill by its path in pi's list, see PATHS. pi must offer the skill, to the model and in its menu, just when our program says so. Where our program cannot tell, it must say that, and never `off`.
 """
 import base64, concurrent.futures, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
@@ -322,6 +324,51 @@ def set_up(name, kind):
     return tag, wrong, seen
 
 
+HOME_, OWN = "HOME/.agents/skills/ztest", "HOME/.pi/agent/skills/ztest"
+# How pi reaches the skill beside the shared folder, what its list says with HOME for the home folder, and how it then stands by our program.
+PATHS = {
+    "whole": ("", [f"-{HOME_}"], "off"), "file": ("", [f"-{HOME_}/SKILL.md"], "off"), "home": ("", ["-~/.agents/skills/ztest"], "off"), "relative": ("", ["-./skills/ztest"], "off"), "on again": ("", ["!ztest", "+skills/ztest"], "auto"),
+    "slash": ("", ["-skills/ztest/"], "auto"), "whole slash": ("", [f"-{HOME_}/"], "auto"), "up": ("", ["-../../.agents/skills/ztest"], "auto"), "two slashes": ("", ["-~/.agents//skills/ztest"], None), "url": ("", [f"-file://{HOME_}"], None),
+    "more": ("", ["HOME/.agents/skills", "-skills/ztest"], None), "more link": ("more link", ["HOME/more", "!ztest", "+HOME/more/ztest/SKILL.md"], None), "more copy": ("more copy", ["~/more"], None),
+    "more own": ("more copy", ["../../more/ztest", "!ztest"], None), "more other": ("more other", ["HOME/more", f"-{HOME_}"], "off"), "more other on": ("more other", ["HOME/more"], "auto"),
+    "link whole": ("link", [f"-{HOME_}"], "auto"), "link home": ("link", ["-~/.agents/skills/ztest/SKILL.md"], "auto"), "link relative": ("link", ["-skills/ztest"], "off"), "link own": ("link", [f"-{OWN}"], "off"), "link name": ("other name", ["!ztest"], "auto"),
+    "folder whole": ("folder", [f"-{HOME_}"], "auto"), "folder relative": ("folder", ["-skills/ztest"], "off"),
+    "copy own": ("copy", [f"-{OWN}"], "auto"), "copy shared": ("copy", [f"-{HOME_}"], "auto"), "copy relative": ("copy", ["-skills/ztest"], "off"),
+    "repo name": ("repo", ["!ztest"], "auto"), "repo whole": ("repo", ["-HOME/w/.agents/skills/ztest"], "auto"),
+}
+
+
+def by_path(name, kind):
+    way, listed, state = PATHS[kind]
+    tag, wrong = f"{name}-path-{kind.replace(' ', '-')}", []
+    h = new_home(tag); own = h / ".pi/agent/skills"; own.mkdir(parents=True)
+    if way == "link": (own / "ztest").symlink_to("../../../.agents/skills/ztest")
+    if way == "other name": (own / "zother").symlink_to("../../../.agents/skills/ztest")
+    if way == "folder": own.rmdir(); own.symlink_to("../../.agents/skills")
+    if way == "copy": skill(own / "ztest", "ztest")
+    if way == "more link": (h / "more").mkdir(); (h / "more/ztest").symlink_to("../.agents/skills/ztest")
+    if way == "more copy": skill(h / "more/ztest", "ztest")
+    if way == "more other": skill(h / "more/zmore", "zmore")
+    if way == "repo": (h / "w/.agents/skills").mkdir(parents=True); shutil.move(h / ".agents/skills/ztest", h / "w/.agents/skills/ztest")
+    put(config(h, name), {"skills": [x.replace("HOME", str(h)) for x in listed], "defaultProjectTrust": "always"})
+    agent = AGENTS[name]; out = agent.ask(h, tag, "hello")
+    told = "\n".join(f.read_text(errors="replace") for f in (SENT / tag).glob("*.json")); menu = agent.menu(h, out, "ztest")
+    offers = "Zebra helper ztest" in told
+    each = [e for s in json.loads(program(h, "show", "ztest", "--json", at=h / "w")[1])["data"]["skills"] for e in s["each"] if e["agent"] == name and e["loads"]]
+    ours = [e["state"] for e in each]
+    if "Zebra helper zkeep" not in told or menu is None or menu != offers: wrong.append(f"the model gets it: {offers}, the menu has it: {menu}")
+    if state is None:
+        if set(ours) != {None} or not all("not known" in e["why"].lower() for e in each): wrong.append(f"our program should not know, and says {ours}")
+        # Off is never claimed for pi: asked for pi alone it is refused, and asked for every agent pi's list stays and pi is named as left.
+        list_, (code, said) = config(h, name).read_bytes(), program(h, "set", "ztest", "off", "--agent", name)
+        if not code or not re.search("not known|does not know", said): wrong.append(f"set off for pi alone must be refused: {code} {said}")
+        code, said = program(h, "set", "ztest", "off")
+        if way.startswith("more") and (code != 4 or "Not done for pi" not in said or "pi: off" in said): wrong.append(f"set off must do the others and name pi: {code} {said}")
+        if config(h, name).read_bytes() != list_: wrong.append("pi's list was changed")
+    elif offers != ("auto" in ours) or (state not in ours) or (state == "off" and set(ours) != {"off"}): wrong.append(f"it is {ours} by our program, not {state}, and pi {'offers' if offers else 'does not offer'} it")
+    return tag, wrong, {}
+
+
 def settings(h): return {k: (h / v).read_bytes() if (h / v).exists() else None for k, v in CONFIG.items()}
 
 
@@ -406,8 +453,8 @@ def case(name, kind):
 
 
 try:
-    jobs = [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom]
-    jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or f"{job[1]}-{job[2]}" in sys.argv[5:]]
+    jobs = [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS]
+    jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or f"{job[1]}-{job[2]}" in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         for tag, wrong, seen in pool.map(lambda job: job[0](*job[1:]), jobs):

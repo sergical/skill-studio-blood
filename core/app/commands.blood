@@ -17,6 +17,8 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--until", takes: "DAY", about: "up to this day, and with it" }
         Extra { name: "--here", takes: "", about: "only sessions in this repo, with its worktrees, or below this folder" }
         Extra { name: "--agent", takes: "AGENT", about: "for one agent alone: ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}" }
+        Extra { name: "--limit", takes: "N", about: "only the newest N" }
+        Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
         Extra { name: "--json", takes: "", about: "answer as one JSON document, for programs" }
         Extra { name: "--help", takes: "", about: "what a command does and takes" }
@@ -44,9 +46,9 @@ fn commands() -> Vec<Command> {
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "away", words: ["PATH"], about: "put one dead link or one second copy aside", ..write.clone() }
-        Command { name: "undo", words: ["[ID]"], about: "take back the newest change", more: "With an ID it takes back that change, and only when it is the newest.", ..write.clone() }
+        Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
         Command { name: "redo", about: "make the change again that was taken back last", ..write.clone() }
-        Command { name: "history", about: "every change made, and whether it is in effect", ..read.clone() }
+        Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
         Command { name: "hashes", about: "the hash git gives each skill folder", for_checks: true, ..read.clone() }
@@ -63,7 +65,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, period: Period, here: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -72,7 +74,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", period: Period { days: 30, since: .None, until: .None }, here: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -90,6 +92,7 @@ fn read_words(given: Vec<str>) -> Asked {
         }
         added.push(word.clone())
         out.preview = out.preview || word == "--preview"
+        out.let_go = out.let_go || word == "--let-go"
         out.here = out.here || word == "--here"
         if known[at].takes.is_empty() { continue }
         if i == given.len() || given[i].starts_with("-") {
@@ -101,6 +104,10 @@ fn read_words(given: Vec<str>) -> Asked {
         if word == "--agent" {
             out.agent = agent_key(value)
             if out.agent.is_empty() { out.wrong = "There is no agent ${value}. ${known[at].takes} is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }
+        } else if word == "--limit" {
+            let most = std.num.parse_u64(value) ?? 0
+            if most == 0 { out.wrong = "--limit needs a number from 1 up, not ${value}." }
+            out.limit = .Some(most)
         } else if word == "--days" {
             // More days than anyone has are all of them.
             let days = if value == "all" { 0 } else { std.num.parse_u64(value) ?? 0 }
@@ -129,6 +136,7 @@ fn read_words(given: Vec<str>) -> Asked {
         let want = c.words[k]
         if k >= out.words.len() { if !want.starts_with("[") && out.wrong.is_empty() { out.wrong = "${c.name} needs ${want}." } } else if want.contains("|") && !want.split("|").contains(out.words[k]) { out.wrong = "${out.words[k]} is not one of ${want}." }
     }
+    if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
     out.writes = c.writes

@@ -26,7 +26,7 @@ fn turned(agent: str, text: str, off: bool) -> str {
     let all = agents.all()
     let a = all[all.find_index { a => a.name == agent } ?? 0]
     let s = facts.Skill { folder: "/h/.agents/skills/pdf", name: "pdf", description: "", header: .Good, ask_only: false, sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, cut: false, bytes: 0, changed: 0, hash: "" }
-    let now = (facts.switches_in(a, a.switch_file, text) ?? []).filter { w => facts.fits(w, a, s, "pdf") }
+    let now = (facts.switches_in(a, a.switch_file, text) ?? []).filter { w => facts.fits(w, a, s, "pdf", s.folder) }
     let out = text.clone()
     for w in switch(a, a.switch_file, text, ["pdf"], now, if off { .Off } else { .Auto }, false) { out = keys.set(out, w.0, w.1) ?? "<unfit>" }
     out
@@ -116,15 +116,14 @@ test "OpenCode's settings in each form are read as OpenCode reads them, and a sk
     assert turned("OpenCode", turned("OpenCode", list, true), false) == list
 }
 
-test "a rule goes only when no comment goes with it, and a list with a line comment is the same one only as it is written" {
+test "a rule goes only when no comment goes with it" {
     let place: keys.Place = .Rule { at: ["permissions"], key: "pdf" }
     let rule = "{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }"
     assert keys.set("{ \"permissions\": [${rule}] }", place, .None) == .Some("{ \"permissions\": [] }")
     assert keys.set("{ \"permissions\": [${std.text.replace(rule, "\"effect\"", "/* mine */ \"effect\"")}] }", place, .None) == .None
-    // Moving a rule up to the comment turns it off.
-    assert !keys.same_list(["[ // later\n ${rule} ]"], ["[ // later ${rule} ]"])
-    assert keys.same_list(["[ ${rule} ]"], ["[\n${rule}\n]"])
-    assert !keys.same_list(["[ /* gitstatus */ ${rule} ]"], ["[ /* git status */ ${rule} ]"])
+    // One after a rule stays on a line of its own, and what follows is not moved up into the one before.
+    assert keys.set("{ \"permissions\": [\n    ${rule}, // mine\n    1 // his\n  ] }", place, .None) == .Some("{ \"permissions\": [\n    // mine\n    1 // his\n  ] }")
+    assert keys.set("{ \"permissions\": [\n    1, // his\n    ${rule} ] }", place, .None) == .Some("{ \"permissions\": [\n    1, // his\n    ] }")
     // A formatter's comma after the last member is no comment.
     assert keys.set("{ \"permissions\": [${std.text.replace(rule, "\" }", "\", }")},] }", place, .None) == .Some("{ \"permissions\": [] }")
 }

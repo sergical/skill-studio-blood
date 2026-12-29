@@ -49,7 +49,8 @@ skill-studio uses pdf             the same for one skill, with the last sessions
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
 skill-studio apply                make the disk match your wants file
 skill-studio away <path>          put one copy aside: a dead link, a second copy
-skill-studio undo                 take back the last command (also: redo, history)
+skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
+skill-studio undo                 take back the last command, or any one: undo ID (also: redo)
 ```
 
 - The text answer is for people and for agents. It stays under 2 KB however many skills there are: counts, and the
@@ -435,7 +436,7 @@ setting for it, and the other five read the skill's folder.
 | Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only`, `off` | live |
 | Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `[[skills.config]]` in `config.toml`, with the path of the `SKILL.md`: off | live |
 | OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `permission.skill` in `opencode.json`: off for the model, you can still type it | live |
-| pi | the same header | `-<path>` in the `skills` list of `settings.json`: off | off live, `ask` from its documents |
+| pi | the same header | `!<name>` in the `skills` list of `settings.json`: off | off live, `ask` from its documents |
 | Cursor | the same header | none known | its documents |
 | Grok Build | the same header | `[skills].disabled` in `config.toml`: off | its source code |
 
@@ -475,10 +476,20 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 | The settings file | What undo does |
 |---|---|
 | Is as the change left it | Exchanges it with the kept file, so every old byte is back |
-| Changed, but the list the entry is in did not | Puts back the whole list as it was, in the old order. Order counts: Codex goes by the last row, OpenCode by the last rule |
-| Changed, and that list too | Takes back only this change's entries, and reads the new text as every look does. It is written only when this skill is as it was before the change and no other skill differs from now. Else nothing changes, and undo says what to put back by hand |
+| Changed, but the list the entry is in did not, to the byte | Puts back the whole list as it was, in the old order. Order counts: Codex goes by the last row, OpenCode by the last rule |
+| Changed, and that list too, if only its spacing | Takes back only this change's entries, and reads the new text as every look does. It is written only when this skill is as it was before the change and no other skill differs from now. Else nothing changes, and undo says what to put back by hand |
 
-When the kept file cannot be used, undo says why and changes nothing.
+When the kept file cannot be used, undo says why and changes nothing. The same when the path of a settings file leads to another
+file than the one the change wrote, as when a person moved their settings and the link with them: undo names both and writes neither.
+
+**A person's comment** on a line this program takes out is never lost. It stays, on a line of its own where the key or entry
+began one. A row of Codex's that has a comment in it stays and says `enabled = true`. A rule of OpenCode's with a comment inside
+is left alone, and undo says what to take out by hand.
+
+One rule holds this for every format, `keeps` in the package `keys`: a text without one of the comments the old one had is not written. An object or list
+that this program made goes only as a whole and only without a comment, also between its key and its value. Else it stays, and only the entries go.
+
+A JSON object that the change had to make, such as `skillOverrides`, stays there, empty, when the file was written since. No agent reads anything into it.
 
 ### Two edits
 
@@ -533,18 +544,29 @@ out. If that is not what it had read, another program wrote in between, so it sw
 A change is a folder, and its name says how far it got:
 
 ```
-changes/2026-12-25T073102-k3f.open/     being settled right now, or a crash
-changes/2026-12-25T073102-k3f/          done
-changes/2026-12-25T073102-k3f.undone/   undone, can be redone
-    change.json                         who asked, for what, and the edits
-    0/ 1/ 2/                            what was put aside
+changes/20261225T073102-114.making/   being made right now, or stopped there (also: .undoing, .redoing)
+changes/20261225T073102-114/          in effect
+changes/20261225T073102-114.undone/   taken back
+changes/20261225T073102-114.dropped/  did not finish, and was taken back: it did not happen
+changes/20261225T073102-114.let-go/   did not finish, and was closed as it was
+    change.json                       who asked, for what, and the edits
+    turn.0.kept turn.1.kept           one record for each time it was made, undone or redone, with when
+    0.0 1.0                           what was put aside
 ```
+
+A turn is over once its record has its ending, `.kept` or `.back`. A command killed between that and the folder's new name
+finished its work: the change counts as what its record says, and the next command only gives the folder its name.
+
+`history` reads these names and records, and writes nothing. It names the skills a change's edits are about, not every choice an
+`apply` looked at. Whatever else lies in the folder of changes is not looked at. What
+stands in the way of its undo is worked out each time, by the same code `undo` starts with.
 
 Every writing command follows one recipe:
 
 1. Take the lock. There is one, for the whole program. The system frees it if the process dies.
    A command that finds it taken waits 2 s, and then says so.
-2. Take back a change that did not finish. It did not happen.
+2. Take back a change that did not finish. It did not happen. This is done only where the disk is exactly as the change's
+   record says. Else the change stays open, and the command goes on if it writes something else.
 3. Look, and plan.
 4. Save the change, with the hash of each folder that will move, which a look does not take. Flush it, and the folder
    it is in.
@@ -556,12 +578,33 @@ Every writing command follows one recipe:
 More rules:
 
 - One command is one change, however many skills it names. Undo takes back the whole command.
-- `undo` takes back the newest change in effect. `redo` makes the oldest undone change again that is newer than all
-  changes in effect. So undo, undo, redo, redo ends where it began, and after a new command there is nothing to redo.
+- Undo takes back each edit that is in effect by a turn of this change, whichever turn made it. What an undo found taken back already, and somebody
+  put there again, is not this change's.
+- An `undo` or `redo` that was stopped, and that the clean-up cannot take back because an agent wrote its settings since, is gone on with when the same
+  command comes again: in the same record, which keeps the exchanges the stopped run had made and gets the new ones. So a stop in between loses none.
+- A change records what it hopes for only of the skills it writes for. `apply` looks at every choice there is, and one that stood already does not stop its `redo` later.
+- `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
+  later change in effect wrote the same key of the same file and that still holds, or moved a folder that this one is, holds or lies in, and it names
+  that change. What a person wrote there since is never written over either. It is refused also when the disk holds what was there before
+  this change, since the later one put it there: `ask`, `auto`, `ask`, and then an undo of the second. So of the changes to one setting only
+  the newest in effect is ever taken back, and whatever the order, the stored choice and every agent are what the changes in effect add up to.
+- Each key a change writes is kept with the name of the skill it is for. The history of a skill goes by that.
+- When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
+  was nothing to take back, and ends the change, so the next `undo` is about the one before it.
+- `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where
+  it began, in whatever order the changes were made, and after a new command there is nothing to redo. Which change `undo` and `redo` are
+  about is asked in one place, `to_undo` and `to_redo`, by the history, a preview and the command. A change that stopped in the middle of
+  a turn counts there as what it is once that turn is taken back.
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
-- An unfinished change that cannot be taken back blocks only its own paths. Everything else keeps working.
+- An unfinished change that cannot be taken back holds only what it wrote: its keys in a settings file, or its folders.
+  Everything else keeps working, and each command that writes names the two ways out:
+  - `undo ID` takes it back with less proof than the clean-up asks for: key by key, in the files as they are now.
+  - `undo ID --let-go` closes it. This renames the change's folder and does nothing else: no saved byte goes, no file of
+    an agent is written, and the answer says what stays as it is. It asks for no proof, so it works on any stuck change.
+- A change whose record cannot be read is named in the history. It holds nothing, since nobody can say what it wrote. A command
+  that needs that record says so.
 - The program has no code that deletes. Change folders are plain folders. Remove them when you like. You lose
   the undo for those changes and nothing else.
 

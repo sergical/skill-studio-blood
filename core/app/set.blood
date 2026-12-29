@@ -53,6 +53,7 @@ fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<
     let here = "${a.facts.root}/"
     if barred(a.facts.unread.filter({ u => u.bars(by) || (u.of is .Skills && (guessed || (r.folder != r.home && (u.path.starts_with(here) || u.by.starts_with(here))))) }), r.home) is .Some(no) { return no }
     if !(folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }) {
+        for j in by { if unknown(a, j, folders) is .Some(why) { return answer.refused(.Failed, "Nothing was changed, because ${why}.\n") } }
         let why = ""
         for j in by { if why.is_empty() && row_of(a, j, folders[0]) is .Some(row) && row.rule is .Some(rule) { why = ": it is ${say(rule, r.home)}" } }
         return answer.refused(.Failed, if one { "${who[i].name} does not load ${name} from here${why}. So there is nothing to change for it.\n" } else { "No agent can load ${name} from here${why}. Nothing was changed.\n" })
@@ -85,8 +86,8 @@ fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<
         }
         for j in 0..who.len() { each.push(if !one { plan.target(next, who[j].key) } else if i == j { .Some(to) } else { .None }) }
         let wants = std.path.join(r.home, WANTS)
-        want(mut files, wants, .Toml { at: ["skills"], key: name.clone() }, plan.wish_text(next))?
-        for other in others { want(mut files, wants, .Toml { at: ["skills"], key: other.clone() }, .None)? }
+        want(mut files, wants, name, .Toml { at: ["skills"], key: name.clone() }, plan.wish_text(next))?
+        for other in others { want(mut files, wants, name, .Toml { at: ["skills"], key: other.clone() }, .None)? }
     }
     if fulfil(a, Goal { files: aim.files.clone(), head: if one { .None } else { .Some(to) }, each, switches: !own }, mut files, mut hopes)? is .Some(no) { return answer.refused(.Failed, "Nothing was changed. ${no.what}.") }
     let whom = if one { "for ${who[i].name}" } else { "for every agent" }
@@ -117,6 +118,7 @@ fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<
         let why = if own { "your own settings turn off every skill of that name. To take that out: skill-studio set ${name} auto, from your home folder" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${name} ${plan.word_of(to)} --agent ${who[j].key}" }
         data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "It stays off for ${who[j].name}: ${why}." })
     }
+    for j in by { if unknown(now, j, folders) is .Some(why) { data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "Not done for ${who[j].name}: ${why}." }) } }
     for l in data.left { said.push(" ${l.why}") }
     answer.Answer {
         end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${standing(now, folders)}"

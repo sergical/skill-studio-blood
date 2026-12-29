@@ -131,15 +131,13 @@ fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, 
     }
 }
 
-/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`: one setting for each of its `spots`. An empty text has no settings.
+/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`. One of pi is a setting for each of its `pi_spots`. An empty text has no settings.
 pub fn switches_of(agent: u64, a: agents.Agent, home: str, file: str, text: str) -> Option<Vec<facts.Switch>> needs { disk.Read } {
     let out: Vec<facts.Switch> = []
     for w in if text.trim().is_empty() { [] } else { facts.switches_in(a, file, text)? } {
         let .Path { real, spelled } = w.means else { out.push(facts.Switch { agent, ..w.clone() }); continue }
-        for path in facts.spots(home, a, real ?? spelled) {
-            let to: Option<str> = try { .Some(folder_at(home, path)?) } catch { std.sys.IoError { .. } => .None }
-            out.push(facts.Switch { agent, means: .Path { real: to, spelled: spelled.clone() }, ..w.clone() })
-        }
+        let to: Vec<Option<str>> = if a.id is .Pi { facts.pi_spots(home, a.reads, spelled).map { path => Option<str>.Some(path.clone()) } } else { [try { .Some(folder_at(home, real ?? spelled)?) } catch { std.sys.IoError { .. } => .None }] }
+        for path in to { out.push(facts.Switch { agent, means: .Path { real: path.clone(), spelled: spelled.clone() }, ..w.clone() }) }
     }
     .Some(out)
 }
@@ -149,6 +147,21 @@ pub fn folder_at(home: str, path: str) -> str needs { disk.Read } fails { std.sy
     let at = facts.at_home(home, path)
     if !at.contains("/") { return at }
     disk.Read.resolve(at) catch { std.sys.IoError { kind, path: real } => if disk.gone(kind) { at } else { fail std.sys.io(kind, real) } }
+}
+
+/// Notes each skill that pi, agent `agent`, reaches by `spelled`, a folder of more skills in its settings file `file`, or one skill's own. Which copy pi then takes is not worked out: see `view.rule_of`.
+fn read_more(agent: u64, a: agents.Agent, file: str, spelled: str, mut out: facts.Facts) needs { disk.Read } {
+    let at = if spelled.trim() == "~" { out.home.clone() } else { facts.at_home(out.home, spelled.trim().clone()) }
+    let path = if at.starts_with("/") { at } else { std.path.join(std.path.parent(file) ?? "", at) }
+    path = std.text.strip_suffix(path, "/SKILL.md") ?? path
+    let w = Walk.new()
+    let found = facts.Facts { places: [], entries: [], skills: [], unread: [], ..out.clone() }
+    let own = skill_at(disk.Read.resolve(path) ?? path, mut w, mut found) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(path, kind, .Skills, [agent])); return } }
+    if own is .Some(k) { found.entries.push(facts.Entry { place: 0, name: std.path.file_name(path) ?? "", path: path.clone(), kind: .Folder, skill: .Some(k), nested: .No }) } else { let _ = place_at(path, false, mut w, mut found) }
+    for e in found.entries {
+        if e.skill is .Some(k) && facts.reaches(a, e) { out.more.push(facts.More { agent, by: spelled.clone(), folder: found.skills[k].folder.clone(), name: if found.skills[k].name.is_empty() { e.name.clone() } else { found.skills[k].name.clone() } }) }
+    }
+    for (_, nested, u) in w.missed { if facts.looks(a, nested) { add(mut out.unread, .Some(facts.Unread { agents: [agent], ..u.clone() })) } }
 }
 
 /// Reads agent `a`'s settings file: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
@@ -163,13 +176,14 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) n
         return
     }
     if facts.unmatched(a, text) is .Some(item) {
-        out.unread.push(facts.Unread { path: file.clone(), by: "", why: if a.id is .Pi { "Its skills list has \"${item}\", and this program does not know which skills that pattern leaves out" } else { "Its ${item} take a text from elsewhere with {env:} or {file:}, and this program does not follow that" }, privacy: false, of: .Settings, agents: [agent] })
+        out.unread.push(facts.Unread { path: file.clone(), by: "", why: if a.id is .Pi { "Its skills list has \"${item}\", and this program does not know which skills are left out by that" } else { "Its ${item} take a text from elsewhere with {env:} or {file:}, and this program does not follow that" }, privacy: false, of: .Settings, agents: [agent] })
     }
     // A setting about a path that may not be followed is about a skill, and it is not known about which.
     for w in switches {
         if w.means is .Path { real: .None, spelled } { let _ = folder_at(out.home, spelled) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(facts.at_home(out.home, spelled), kind, .Skills, [agent])); "" } } }
     }
     out.switches.append_move(switches)
+    if a.id is .Pi { for spelled in facts.more_folders(text) { read_more(agent, a, file, spelled, mut out) } }
     if a.id is .Claude {
         let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return }
         if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
@@ -228,7 +242,7 @@ pub fn read(home: str, folder: str, of: Vec<agents.Agent>) -> facts.Facts needs 
     }
     let repo = above.find_index { dir => changed(std.path.join(dir, ".git")) != 0 } ?? above.len()
     let out = facts.Facts {
-        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [],
+        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [], more: [],
         switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [],
     }
     let w = Walk.new()
