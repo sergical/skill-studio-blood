@@ -174,11 +174,11 @@ db="$home/.local/share/opencode"
 mkdir -p "$db"
 sqlite3 "$db/opencode.db" "
 create table session_v2 (id text, parent_id text, directory text, version text, time_created integer);
-create table session_message (session_id text, type text, data text, time_created integer);
+create table session_message (session_id text, type text, data text, time_created integer, time_updated integer);
 create table instruction_state (session_id text, current_values text);
 create table instruction_blob (hash text, value text);
 insert into session_v2 values ('o1', '', '$work', '2.6.6', 4070908800000);
-insert into session_message values ('o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', 4070908800000);
+insert into session_message values ('o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', 4070908800000, 4070908800000);
 insert into instruction_state values ('o1', '{\"core/skill-guidance\":\"h1\"}');
 insert into instruction_blob values ('h1', '[{\"id\":\"fresh\",\"name\":\"fresh\",\"description\":\"Made after pi last ran here.\"}]');"
 run uses | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode calling a skill should be counted from its database"
