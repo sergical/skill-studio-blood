@@ -47,7 +47,8 @@ extension Want {
     }
 }
 
-/// The agent's own mark, or a terminal for an agent this window has no picture of.
+/// The agent's own mark, or a terminal for an agent this window has no picture of. The pictures are those of the present
+/// app: from lobe-icons and pi, both under the MIT licence.
 struct AgentLogo: View {
     let agent: Agent.ID
 

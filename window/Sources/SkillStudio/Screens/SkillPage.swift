@@ -4,7 +4,10 @@ struct SkillPage: View {
     let skill: Skill
     let library: Library
 
+    @State private var scroll = ScrollPosition(edge: .top)
+
     var body: some View {
+        // The views stay from skill to skill and only their contents change. Made anew, a page took three times as long.
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 header
@@ -18,8 +21,8 @@ struct SkillPage: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color("Page"))
-        // A new skill starts at its top.
-        .id(skill.id)
+        .scrollPosition($scroll)
+        .onChange(of: skill.id) { scroll.scrollTo(edge: .top) }
     }
 
     private var header: some View {
@@ -70,6 +73,7 @@ private struct SwitchRow: View {
                 if stand.can.isEmpty {
                     Text(stand.why).font(.callout).foregroundStyle(.secondary).fontWeight(.regular)
                 } else {
+                    if stand.state == nil { Text(stand.why).font(.callout).foregroundStyle(.secondary).fontWeight(.regular) }
                     WantSwitch(label: name, stand: stand) { library.press($0, at: place) }
                 }
             }
@@ -98,8 +102,17 @@ private struct SkillFile: View {
     let skill: Skill.ID
     let library: Library
 
-    @State private var text: NSAttributedString?
-    @State private var trouble: Trouble?
+    private struct Question: Hashable {
+        var skill: Skill.ID
+        var tries = 0
+    }
+
+    private enum Reply {
+        case text(NSAttributedString)
+        case trouble(Trouble)
+    }
+
+    @State private var reply: (skill: Skill.ID, Reply)?
     @State private var tries = 0
 
     var body: some View {
@@ -108,24 +121,30 @@ private struct SkillFile: View {
                 Text("SKILL.md").font(.callout.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
                 Divider()
             }
-            if let text {
-                ReadingText(text: text)
-            } else if let trouble {
-                HStack {
-                    Text(trouble.words).foregroundStyle(.secondary)
-                    Button("Try Again") { tries += 1 }
+            Group {
+                switch reply?.1 {
+                case .text(let text): ReadingText(text: text)
+                case .trouble(let trouble):
+                    HStack {
+                        Text(trouble.words).foregroundStyle(.secondary)
+                        Button("Try Again") { tries += 1 }
+                    }
+                case nil: EmptyView()
                 }
             }
+            // The text of the skill before is never shown, or read out, under this one's name.
+            .opacity(reply?.skill == skill ? 1 : 0)
+            .accessibilityHidden(reply?.skill != skill)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: tries) {
+        .task(id: Question(skill: skill, tries: tries)) {
             do {
                 let source = try await library.text(of: skill)
                 let parsed = await Markdown.parse(source)
                 guard !Task.isCancelled else { return }
-                (text, trouble) = (Markdown.draw(parsed), nil)
+                reply = (skill, .text(Markdown.draw(parsed)))
             } catch let error as Trouble {
-                trouble = error
+                if !Task.isCancelled { reply = (skill, .trouble(error)) }
             } catch {}
         }
     }

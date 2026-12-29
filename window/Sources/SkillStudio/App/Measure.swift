@@ -1,0 +1,128 @@
+#if MEASURE
+    import AppKit
+    import SwiftUI
+
+    /// Times the open window from inside, prints it and quits. Only `window/run.sh measure` builds this.
+    @MainActor
+    enum Measure {
+        /// How long the main thread worked in each turn of its loop, in milliseconds. While it works, nothing is drawn.
+        private static var turns: [Double] = []
+        private static var woke = ContinuousClock.now
+
+        static func run(_ browser: Browser) async {
+            report("list read and shown", since: started())
+            if CommandLine.arguments.contains("--theme") {
+                // What the Mac does to an open app when its theme changes, for this app alone.
+                for theme in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    NSApp.appearance = NSAppearance(named: theme)
+                }
+                try? await Task.sleep(for: .seconds(3))
+                return NSApp.terminate(nil)
+            }
+            watchTurns()
+            try? await Task.sleep(for: .seconds(1))
+            report("scroll a whole list of \(browser.shown.count)", await scroll())
+            var typed: [Double] = []
+            for words in ["c", "co", "con", "cont", "con", "co", "c", "", "f", "fi", "fix", "fix l", "fix", "fi", "f", ""] {
+                turns = []
+                browser.filter = words
+                try? await Task.sleep(for: .milliseconds(120))
+                typed.append(turns.max() ?? 0)
+            }
+            report("each key in the filter", typed)
+            var steps: [Double] = []
+            for _ in 0..<40 {
+                turns = []
+                browser.step(1)
+                try? await Task.sleep(for: .milliseconds(60))
+                steps.append(turns.max() ?? 0)
+            }
+            report("each arrow key, with its page", steps)
+            let look = ContinuousClock.now
+            await browser.library.look()
+            print("ask the program and read 438 skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
+            NSApp.terminate(nil)
+        }
+
+        /// One step for each picture the screen asks for.
+        private static func scroll() async -> [Double] {
+            guard let list = scrollViews(NSApp.windows.first?.contentView).max(by: { height($0) < height($1) }) else { return [] }
+            let ticker = Ticker(list: list)
+            turns = []
+            await ticker.finish()
+            let gaps = ticker.gaps.sorted()
+            print("scroll: \(gaps.count) pictures, time between two: half \(gaps[gaps.count / 2]) ms, 99 of 100 under \(gaps[gaps.count * 99 / 100]) ms, longest \(gaps.last!) ms")
+            return turns
+        }
+
+        private static func height(_ view: NSScrollView) -> CGFloat { view.documentView?.frame.height ?? 0 }
+
+        private static func scrollViews(_ view: NSView?) -> [NSScrollView] {
+            guard let view else { return [] }
+            return ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+
+        private static func watchTurns() {
+            let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { _, what in
+                MainActor.assumeIsolated {
+                    if what == .afterWaiting { woke = .now } else { turns.append((ContinuousClock.now - woke) / .milliseconds(1)) }
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+
+        private static func started() -> Date {
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.stride
+            var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+            sysctl(&name, 4, &info, &size, nil, 0)
+            let time = info.kp_proc.p_un.__p_starttime
+            return Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_usec) / 1e6)
+        }
+
+        private static func report(_ what: String, since: Date) {
+            print("\(what): \(Int(Date.now.timeIntervalSince(since) * 1000)) ms after the start")
+        }
+
+        private static func report(_ what: String, _ times: [Double]) {
+            let sorted = times.sorted()
+            guard let last = sorted.last else { return print("\(what): nothing measured") }
+            print("\(what): main thread busy, half under \(sorted[sorted.count / 2]) ms, 99 of 100 under \(sorted[sorted.count * 99 / 100]) ms, longest \(last) ms (\(times.count))")
+        }
+
+        static func windowDrawn() { report("first window drawn", since: started()) }
+    }
+
+    private final class Ticker: NSObject {
+        let list: NSScrollView
+        var gaps: [Double] = []
+        private var last: CFTimeInterval?
+        private var link: CADisplayLink?
+        private var done: CheckedContinuation<Void, Never>?
+
+        init(list: NSScrollView) { self.list = list }
+
+        func finish() async {
+            await withCheckedContinuation { done in
+                self.done = done
+                link = list.displayLink(target: self, selector: #selector(tick))
+                link?.add(to: .main, forMode: .common)
+            }
+        }
+
+        @objc private func tick(_ link: CADisplayLink) {
+            if let last { gaps.append((link.timestamp - last) * 1000) }
+            last = link.timestamp
+            let clip = list.contentView
+            let end = (list.documentView?.frame.height ?? 0) - clip.bounds.height
+            guard clip.bounds.origin.y < end else {
+                link.invalidate()
+                done?.resume()
+                return
+            }
+            clip.scroll(to: NSPoint(x: 0, y: min(clip.bounds.origin.y + 60, end)))
+            list.reflectScrolledClipView(clip)
+        }
+    }
+#endif

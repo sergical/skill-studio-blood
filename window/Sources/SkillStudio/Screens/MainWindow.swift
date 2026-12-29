@@ -19,6 +19,11 @@ struct MainWindow: View {
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 860, minHeight: 480)
-        .task { await browser.start() }
+        .task {
+            await browser.start()
+            #if MEASURE
+                await Measure.run(browser)
+            #endif
+        }
     }
 }

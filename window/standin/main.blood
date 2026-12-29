@@ -5,6 +5,7 @@
 ///   set ID auto|ask|off [--agent A] --json
 ///
 /// It keeps its files in $STANDIN, or in /tmp/skill-studio-standin. Three of them steer it while a window is open:
+///   text    what `show` prints for every skill, to try other Markdown
 ///   count   how many skills there are (438)
 ///   delay   how long each answer waits, in milliseconds
 ///   fault   crash, hang or bad: what happens instead of an answer
@@ -195,7 +196,10 @@ fn run(args: Vec<str>) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
     if args.len() < 3 { return (2, answer("", .WrongUse, "Use list, show ID or set ID auto|ask|off, with --json.", Nothing {})) }
     for (n, a) in all {
         if n != args[1] { continue }
-        if args[0] == "show" { return (0, answer("show", .Done, n, Page { id: n.clone(), text: text_of(n, a) })) }
+        if args[0] == "show" {
+            let other = note("text")
+            return (0, answer("show", .Done, n, Page { id: n.clone(), text: if other.is_empty() { text_of(n, a) } else { other } }))
+        }
         let want: Want = if args[2] == "off" { .Off } else if args[2] == "ask" { .Ask } else { .Auto }
         return set(n, a, want, if args.len() == 6 { args[4].clone() } else { "" })
     }

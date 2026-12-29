@@ -7,6 +7,9 @@ struct SkillStudioApp: App {
     var body: some Scene {
         Window("Skill Studio", id: "main") {
             MainWindow(browser: browser)
+                #if MEASURE
+                    .onAppear { DispatchQueue.main.async { Measure.windowDrawn() } }
+                #endif
         }
         .defaultSize(width: 1180, height: 760)
         .windowToolbarStyle(.unified)

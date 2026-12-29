@@ -142,7 +142,8 @@ private struct TroubleBar: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
             Text("\(trouble.words) This is the list from \(read, format: .dateTime.hour().minute()).")
                 .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+                // Not `fixedSize`: measured at no width it asks for more height than the window has, and all of it slides up.
+                .lineLimit(5)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Try Again") { Task { await library.look() } }
                 .controlSize(.small)

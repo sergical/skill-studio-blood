@@ -108,6 +108,11 @@ private struct Drawing {
         let isRule = blocks.contains { $0 is RuleBlock }
         let words = isRule ? NSMutableAttributedString(string: " ") : inline(text, font: font, color: color)
         while words.string.hasSuffix("\n") { words.deleteCharacters(in: NSRange(location: words.length - 1, length: 1)) }
+        // The parser leaves the boxes of a task list as text.
+        for (box, sign) in [("[ ] ", "☐"), ("[x] ", "☑"), ("[X] ", "☑")] where marker != nil && words.string.hasPrefix(box) {
+            words.deleteCharacters(in: NSRange(location: 0, length: 4))
+            block.replaceCharacters(in: NSRange(location: 0, length: block.length - 1), with: sign)
+        }
         block.append(words)
         put(block, style)
     }
@@ -186,6 +191,7 @@ private struct Drawing {
             if intent.contains(.inlineHTML) || intent.contains(.blockHTML) { attributes[.foregroundColor] = NSColor.secondaryLabelColor }
             if intent.contains(.softBreak) { words = " " }
             if intent.contains(.lineBreak) { words = "\u{2028}" }
+            if intent.contains(.blockHTML) { words = words.trimmingCharacters(in: .newlines).replacing("\n", with: "\u{2028}") }
             if let link = run.link {
                 // Only a web page can open. A link to a file beside SKILL.md shows where it leads.
                 if ["http", "https"].contains(link.scheme) { attributes[.link] = link } else { attributes[.foregroundColor] = NSColor.controlAccentColor }
@@ -201,6 +207,8 @@ private struct Drawing {
 private nonisolated final class CodeBlock: NSTextBlock {
     override init() {
         super.init()
+        // Without a width of its own a block is not laid out at all.
+        setContentWidth(100, type: .percentageValueType)
         for edge in [NSRectEdge.minX, .maxX] { setWidth(12, type: .absoluteValueType, for: .padding, edge: edge) }
         for edge in [NSRectEdge.minY, .maxY] { setWidth(10, type: .absoluteValueType, for: .padding, edge: edge) }
         for edge in [NSRectEdge.minY, .maxY] { setWidth(6, type: .absoluteValueType, for: .margin, edge: edge) }
@@ -217,9 +225,11 @@ private nonisolated final class CodeBlock: NSTextBlock {
 private nonisolated final class QuoteBlock: NSTextBlock {
     override init() {
         super.init()
+        setContentWidth(100, type: .percentageValueType)
         setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
         setBorderColor(.separatorColor)
         setWidth(12, type: .absoluteValueType, for: .padding, edge: .minX)
+        setWidth(6, type: .absoluteValueType, for: .margin, edge: .minY)
         setWidth(10, type: .absoluteValueType, for: .margin, edge: .maxY)
     }
 
@@ -229,6 +239,7 @@ private nonisolated final class QuoteBlock: NSTextBlock {
 private nonisolated final class RuleBlock: NSTextBlock {
     override init() {
         super.init()
+        setContentWidth(100, type: .percentageValueType)
         setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
         setBorderColor(.separatorColor)
         setWidth(14, type: .absoluteValueType, for: .margin, edge: .maxY)
