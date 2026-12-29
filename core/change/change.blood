@@ -493,24 +493,25 @@ fn past(dir: str, c: Change) -> Option<Past> needs { disk.Read } fails { std.sys
     .Some(out)
 }
 
-/// Whether exchange `f`, the newest one with its spare, was made and not taken back: then the spare no longer holds what was made for the spot, whatever became of the spot.
-fn went(dir: str, f: Flip) -> bool needs { disk.Read } { mark(std.path.join(dir, f.spare)) != f.new }
+/// Whether exchange `f`, the newest one with its spare, was made and not taken back: then the spare no longer holds what was made for the spot, whatever became of the spot. One that leaves nothing at
+/// the spot has an empty spare before, and also after when the saved copy is gone: then the spot tells.
+fn went(dir: str, c: Change, f: Flip) -> bool needs { disk.Read } { mark(std.path.join(dir, f.spare)) != f.new || (f.new.is is .Nothing && mark(at_of(c, f)).is is .Nothing) }
 
 /// The newest exchange of edit `i` that was made, and whether its turn put the edit in effect. A turn that was stopped may have left one it never made.
-fn newest(dir: str, p: Past, i: u64) -> Option<(Flip, bool)> needs { disk.Read } {
+fn newest(dir: str, c: Change, p: Past, i: u64) -> Option<(Flip, bool)> needs { disk.Read } {
     for k in 0..p.kept.len() {
         let s = p.kept[p.kept.len() - 1 - k].clone()
-        if (s.flips.find { f => f.edit == i }) is .Some(f) && went(dir, f) { return .Some((f.clone(), !(s.turn is .Undo))) }
+        if (s.flips.find { f => f.edit == i }) is .Some(f) && went(dir, c, f) { return .Some((f.clone(), !(s.turn is .Undo))) }
     }
     .None
 }
 
 /// Whether a turn of this change put edit `i` in effect and none took it back since. What an undo found taken back already, and someone put there again, is not this change's.
-fn ours(dir: str, p: Past, i: u64) -> bool needs { disk.Read } {
+fn ours(dir: str, c: Change, p: Past, i: u64) -> bool needs { disk.Read } {
     for k in 0..p.kept.len() {
         let s = p.kept[p.kept.len() - 1 - k].clone()
         let f = s.flips.find { f => f.edit == i }
-        if if f is .Some(f) { went(dir, f) } else { s.turn is .Undo } { return !(s.turn is .Undo) }
+        if if f is .Some(f) { went(dir, c, f) } else { s.turn is .Undo } { return !(s.turn is .Undo) }
     }
     false
 }
@@ -764,7 +765,7 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
     // A record without an ending is of a try that never began, where the folder never got the turn's name, or of the turn that is gone on with: this turn's record takes its number.
     let n = if (on is .None || resumed) && p.ending.is_empty() && p.count > 0 { p.count - 1 } else { p.count }
     let mine: Vec<bool> = []
-    for i in 0..c.edits.len() { mine.push(ours(from, p, i)) }
+    for i in 0..c.edits.len() { mine.push(ours(from, c, p, i)) }
     if resumed && stopped is .Some(s) { p.kept.push(s.clone()) }
     let clean = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: [], back: false }
     let out = Settled { changed_since: strangers(c, t is .Undo), ..clean.clone() }
@@ -776,13 +777,13 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
         if t is .Undo && !mine[i] { continue }
         asked.push(c.edits[i].clone())
         if !clear || !out.failed.is_empty() { continue }
-        let next = try { planned(from, c, i, newest(from, p, i), t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
+        let next = try { planned(from, c, i, newest(from, c, p, i), t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
         if next is .Some(f) { flips.push(f) }
     }
     // Under a later change nothing is taken back, also when the disk holds what was there before this one: then the later change put it there, and its own undo would bring back what this one wrote.
     let over = if t is .Undo { later(all, id_in(name), asked) } else { [] }
     if !over.is_empty() { out = Settled { later: over, ..clean } }
-    let (held, seen): (Vec<Flip>, Vec<str>) = if resumed && stopped is .Some(s) { (s.flips.filter { f => went(from, f) && !(flips.any { x => x.edit == f.edit }) }, s.seen.clone()) } else { ([], []) }
+    let (held, seen): (Vec<Flip>, Vec<str>) = if resumed && stopped is .Some(s) { (s.flips.filter { f => went(from, c, f) && !(flips.any { x => x.edit == f.edit }) }, s.seen.clone()) } else { ([], []) }
     out.back = t is .Undo && out.ok() && flips.is_empty() && held.is_empty()
     Ready { n, held, seen, flips, out }
 }
