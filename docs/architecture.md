@@ -497,7 +497,7 @@ setting for it, and the other five read the skill's folder.
 `set pdf ask --agent claude` writes only what no other agent reads: a setting of the agent's own, or a key in the skill's folder that it alone knows. Where the header is the only way, `set`
 changes nothing, says which others would change with it, and gives the command for every agent. `can` in the JSON goes by the same function, `refusal` in `core/app/can.blood`, and the
 table of what each agent can have alone is `alone` in `core/agents/agents.blood`. Why `set` is about another copy than the one asked for is `elsewhere`, beside it. A choice for one repo (step 7) opens those two.
-`refusal` runs seven times three for each skill in `list --json`, which is cheap because a look keeps, for each skill, the row of each agent (`Look.rows`): 31 ms for 227 skills.
+`refusal` runs seven times three for each skill in `list --json`, which is cheap because a look keeps, for each skill, the row of each agent (`Look.rows`): 31 ms for 227 skills, with writing the JSON.
 
 - **A choice for one agent is stored only when that agent can be kept so**, whatever the author's next version says: by a setting or a key that no other agent reads. For another one, such as `auto` for
   pi, there is nothing to keep. When the header says so already, `set` says that and stores nothing, and it takes out a choice that agent had of its own, such as its off. Else it refuses.
