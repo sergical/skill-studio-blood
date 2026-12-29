@@ -40,7 +40,7 @@ fn goal_of(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Goal {
 struct No { why: str, next: Vec<answer.Next> }
 
 /// `no` as one text, for an answer that is about more than this.
-fn No.whole(no: No) -> str { "${no.why}${std.text.join(no.next.map { n => " ${n.say}${if n.args.is_empty() { "" } else { ": skill-studio ${std.text.join(n.args, " ")}" }}" }, ".")}" }
+fn No.whole(no: No) -> str { "${no.why}${std.text.join(no.next.map { n => " ${n.say}${n.command()}" }, ".")}" }
 
 fn set_all(say: str, name: str, to: agents.Want) -> answer.Next { answer.Next { say: say.clone(), args: ["set", name.clone(), wants.word_of(to)] } }
 

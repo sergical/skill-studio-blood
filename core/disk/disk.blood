@@ -404,3 +404,9 @@ pub fn repo_of(folder: str) -> str needs { Read } {
     }
     ""
 }
+
+/// `word` as a person types it in a shell. Every name, path and source in a command that a person copies goes through this.
+pub fn typed(word: str) -> str {
+    let plain = !word.is_empty() && (std.bytes.of_str(word).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '/' || b == ':' || b == '~' || b == '@' })
+    if plain { word.clone() } else { "'${std.text.replace(word, "'", "'\\''")}'" }
+}

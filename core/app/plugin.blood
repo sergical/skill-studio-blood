@@ -16,8 +16,9 @@ fn halves(id: str) -> (str, str) {
 
 /// What a person can do with plugin `s`, and with what.
 fn ways(s: sources.Source) -> str {
-    if s.installer is .CodexPlugin { return "On or off: /plugins in Codex. Newer: codex plugin marketplace upgrade ${halves(s.name).1}. Away: codex plugin remove ${s.name}" }
-    "On or off: skill-studio set ${s.name} auto or off. Newer: skill-studio update ${s.name}. Away: skill-studio remove ${s.name}"
+    let name = disk.typed(s.name)
+    if s.installer is .CodexPlugin { return "On or off: /plugins in Codex. Newer: codex plugin marketplace upgrade ${disk.typed(halves(s.name).1)}. Away: codex plugin remove ${name}" }
+    "On or off: skill-studio set ${name} auto or off. Newer: skill-studio update ${name}. Away: skill-studio remove ${name}"
 }
 
 /// Whom an install of a plugin is for.
@@ -200,7 +201,7 @@ fn its_words(t: Told, typed: str) -> str {
 }
 
 /// `claude plugin` with `words` for the install `s`, as a person types it.
-fn typed_for(s: sources.Source, words: str) -> str { "${if s.repo is .Some(repo) { "cd '${repo}' && " } else { "" }}claude plugin ${words} ${s.name} --scope ${s.scope ?? "user"}" }
+fn typed_for(s: sources.Source, words: str) -> str { "${if s.repo is .Some(repo) { "cd ${disk.typed(repo)} && " } else { "" }}claude plugin ${words} ${disk.typed(s.name)} --scope ${s.scope ?? "user"}" }
 
 /// What stands in a plugin's place now, told as what it was updated to.
 fn at_now(s: sources.Source) -> str { if s.at.version is .Some(v) { "version ${v}" } else if s.at.commit is .Some(c) { short_commit(c) } else { "a version it does not name" } }
@@ -260,11 +261,11 @@ fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let from = sources.plugins(a.facts, a.agents)
     let s = match install_of(r, a, from, "update", name, scope) { .Ok(s) => s, .Err(no) => return no }
     let (market, typed, folder) = (halves(s.name).1, typed_for(s, "update"), s.repo.clone() ?? r.home)
-    if r.preview { return answer.done("update ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  claude plugin marketplace update ${market}\n  ${typed}\nWhether there is a version newer than ${at_now(s)} shows only then. ${NO_UNDO} Nothing was changed.", changed(a, a, [])) }
+    if r.preview { return answer.done("update ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  claude plugin marketplace update ${disk.typed(market)}\n  ${typed}\nWhether there is a version newer than ${at_now(s)} shows only then. ${NO_UNDO} Nothing was changed.", changed(a, a, [])) }
     warn(r, "Updating ${name}, for ${whom(s, r.home)}.")
     let was = switches(s, a)
     let asked = claude_plugin(["marketplace", "update", market.clone()], folder, ASKING)
-    if !asked.ok { return not_done(a, after(r, a, from, s, was), s, "update", "Whether ${name} has a newer version is not known, because its marketplace could not be asked. ${its_words(asked, "claude plugin marketplace update ${market}")}") }
+    if !asked.ok { return not_done(a, after(r, a, from, s, was), s, "update", "Whether ${name} has a newer version is not known, because its marketplace could not be asked. ${its_words(asked, "claude plugin marketplace update ${disk.typed(market)}")}") }
     if change.Stop.asked() { return answer.refused(.Failed, "Nothing was changed.") }
     let did = claude_plugin(["update", s.name.clone(), "--scope", s.scope.clone() ?? "user"], folder, FETCHING)
     let x = after(r, a, from, s, was)

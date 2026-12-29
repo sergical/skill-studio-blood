@@ -68,7 +68,7 @@ fn asked_all(all: Vec<Entry>, room: str) -> Vec<answer.Origin> needs { tools.Too
         // That list is as old as the last time Claude Code asked for it.
         if e.held.follow is .Offered { .. } && o.moved == .Some(false) {
             o.moved = .None
-            o.why = .Some("The list of its marketplace on this Mac names the version that is installed, and that list may be old. skill-studio update ${o.name} asks for it again.")
+            o.why = .Some("The list of its marketplace on this Mac names the version that is installed, and that list may be old. skill-studio update ${disk.typed(o.name)} asks for it again.")
         }
         for k in 0..e.held.skills.len() {
             let s = e.held.skills[k]
