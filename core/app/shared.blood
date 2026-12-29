@@ -416,7 +416,7 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
         if rule is .Some(r) && view.state(r) == .Some(h.want) { continue }
         // A setting that leaves the skill on is no part of its rule, so it is named here.
         let known = plan.known(a.facts, a.agents[i], i, [h.folder.clone()])
-        let by = if rule is .Some(.Offered) && !known.now.is_empty() { " (${view.set_by(a.facts, known.now[known.now.len() - 1], known.names[0])})" } else { "" }
+        let by = if rule is .Some(.Offered | .AgentOnly { .. }) && !known.now.is_empty() { " (${view.set_by(a.facts, known.now[known.now.len() - 1], known.names[0])})" } else { "" }
         let line = "${h.named} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }

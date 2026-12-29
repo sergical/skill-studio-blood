@@ -99,7 +99,7 @@ fn disagree(a: Look, wishes: Vec<plan.Wish>) -> str {
     let first = ""
     for r in a.view.rows {
         let .Some(entry) = r.entry else { continue }
-        if !(r.rule is .Some(.Offered)) || names.contains(r.name) { continue }
+        if !(r.rule is .Some(.Offered | .AgentOnly { .. })) || names.contains(r.name) { continue }
         for o in a.view.rows {
             if o.entry is .None || a.facts.entries[o.entry ?? 0].skill != a.facts.entries[entry].skill { continue }
             let held = match o.rule {
