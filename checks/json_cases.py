@@ -77,7 +77,7 @@ def files(home, tight=False):
 
 
 def every_command(home, skill, file):
-    looks = [["look"], ["show", skill], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"], ["update", "none@here"], ["remove", "none@here"]]
+    looks = [["look"], ["list"], ["list", "--not-used"], ["show", skill], ["show", skill, "--diff"], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"], ["update", "none@here"], ["remove", "none@here"]]
     with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda args: ask(home, *args), looks))
     ask(home, "uses")
     was = files(home) if home.parent == Path(BASE) else None
@@ -728,7 +728,51 @@ def add_and_new():
         case(f"a dead link to the shared folder, {to}, comes to life by add and is dead again after undo", (done["end"], there, back["end"]) == ("Done", ["pdf"], "Done") and loads(done, "claude") == {"claude": "auto"} and os.readlink(link) == was and not link.exists(), [done, back])
 
 
+def list_and_show():
+    """What a person asks of a library: which skills there are, where, whether they are used, and all about one."""
+    home = new_home(("pdf", "notes", "slides", "tables")); real = home / ".agents/skills"; shop = home / "shop"
+    (home / ".claude/skills").unlink()
+    skill_at(home, ".claude/skills/pdf", "pdf").write_text("---\nname: pdf\ndescription: About pdf.\n---\nUse the pdf.\nThen stop.\n")
+    (real / "pdf/read.py").write_text("print(1)\n"); (home / ".claude/skills/tables").symlink_to("../../.agents/skills/tables")
+    skill_at(home, ".claude/skills/synced/theirs", "theirs"); skill_at(home, "shop/.agents/skills/till", "till"); (shop / ".git").mkdir()
+    tools = home / ".claude/plugins/cache/shop/tools/1.0.0"; skill_at(home, tools / "skills/lint", "lint"); (tools / ".claude-plugin").mkdir(); (tools / ".claude-plugin/plugin.json").write_text('{"name":"tools"}')
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tools), "version": "1.0.0"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
+    (home / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"slides": {"source": "owner/repo", "sourceType": "github", "sourceUrl": "https://github.com/owner/repo.git", "skillPath": "skills/slides/SKILL.md", "skillFolderHash": "a" * 40}}}))
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    log = home / ".claude/projects/-p/c1.jsonl"; log.parent.mkdir(parents=True); log.write_text(json.dumps({"type": "assistant", "cwd": str(shop), "sessionId": "c1", "timestamp": now, "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "pdf"}}]}}, separators=(",", ":")) + "\n")
+    for name in ("slides", "tables"): ask(home, "set", name, "off", "--agent", "codex")
+    def names(*args): return [s["name"] for s in ask(home, "list", *args)["data"]["skills"]]
+
+    # When this fails: `list`, where it filters, or `of_plugins`.
+    found = {"all": names(), "off for Codex": names("--agent", "codex", "--state", "off"), "Codex and not Claude Code": names("--agent", "codex", "--not", "claude"), "from a repo": names("--source", "owner/repo"), "by hand": names("--source", "by-hand"), "by its description": names("about pdf")}
+    case("list finds skills by agent, state, source and text", found == {"all": ["notes", "pdf", "pdf", "slides", "tables", "theirs", "tools:lint"], "off for Codex": ["slides", "tables"], "Codex and not Claude Code": ["notes"], "from a repo": ["slides"], "by hand": ["notes", "pdf", "pdf", "tables"], "by its description": ["pdf", "pdf"]}, found)
+    here = json.loads(program(shop, home, "list", "--here").stdout)["data"]["skills"]
+    case("list --here has the repo's own skill alone", [(s["name"], s["repo"]) for s in here] == [("till", str(shop))], here)
+
+    # When this fails: `last_count` or `counted`. Before the first count nothing is known, and a skill of an agent without a history never is.
+    first = ask(home, "list", "--not-used")["data"]; counted = {s["name"]: s["used"] and s["used"]["sessions"] for s in ask(home, "uses")["data"]["skills"]}
+    rows = ask(home, "list")["data"]; mine = {s["name"]: s["record"]["used"] and s["record"]["used"]["sessions"] for s in rows["skills"]}
+    case("list has the uses that uses counted, and --not-used leaves out what is not known", (first["skills"], first["counted"]) == ([], None) and mine == {**counted, "tools:lint": 0} and None in counted.values() and set(names("--not-used")) == {n for n in mine if mine[n] == 0} and "pdf" not in names("--not-used"), [counted, mine, names("--not-used")])
+
+    # When this fails: `id` in `answer.skills`, or `by_id`. The page of a skill, its buttons and the list are about the same copy.
+    row = next(s for s in rows["skills"] if s["path"] == str(home / ".claude/skills/pdf")); page = ask(home, "show", row["id"])["data"]["skills"]
+    case("show takes an ID and gives that one copy as list has it, with its text and size", [(s["id"], s["each"], s["all"]) for s in page] == [(row["id"], row["each"], row["all"])] and page[0]["text"] == "Use the pdf.\nThen stop.\n" and page[0]["size"] == {"files": 1, "bytes": len((home / ".claude/skills/pdf/SKILL.md").read_bytes())}, page)
+    done = ask(home, "set", row["id"], "off"); after = ask(home, "undo", done["undo"])
+    case("set takes an ID too, and both copies of the skill are off", done["end"] == after["end"] == "Done" and {s["id"] for s in done["data"]["skills"]} == {str(real / "pdf"), row["id"]} and all(s["all"]["state"] == "off" for s in done["data"]["skills"]), done)
+    (home / "mine").mkdir(); (home / "mine/SKILL.md").write_text("---\nname: mine\ndescription: Mine.\n---\n")
+    new = ask(home, "add", str(home / "mine")); gone = ask(home, "undo", new["undo"])
+    case("undo of add names the skill that is gone by its ID", gone["data"]["gone"] == [new["data"]["skills"][0]["id"]], gone)
+
+    # When this fails: `history` in `show`, `closest`, or `compare`.
+    past = ask(home, "show", "pdf")["data"]
+    case("show has the last changes to the skill, and offers the name closest to a wrong one", [(c["asked"], c["state"]) for c in past["changes"]] == [("set pdf off", "taken-back")] and "Did you mean slides?" in ask(home, "show", "sldies")["said"], [past["changes"], ask(home, "show", "sldies")])
+    both = ask(home, "show", "pdf", "--diff")["data"]; other = both["new"][0]
+    case("show --diff has the lines that differ and the file that only one copy has", (both["old"]["id"], other["id"]) == (str(real / "pdf"), row["id"]) and [(f["path"], f["state"]) for f in other["files"]] == [("SKILL.md", "changed"), ("read.py", "removed")]
+        and [(l["kind"], l["old"], l["new"], l["text"]) for l in other["files"][0]["lines"]][3:] == [("same", 4, 4, "---"), ("removed", 5, None, "Use pdf."), ("added", None, 5, "Use the pdf."), ("added", None, 6, "Then stop.")], both)
+
+
 with tempfile.TemporaryDirectory() as BASE:
+    list_and_show()
     add_and_new()
     what_cannot_be_read()
     one_agent_and_many_skills()

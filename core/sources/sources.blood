@@ -343,23 +343,21 @@ pub fn Origins.of_skill(o: Origins, folder: str, name: str) -> Origins {
     Origins { sources: o.sources.filter { s => (s.skills ?? []).any({ k => is_skill(s, k, folder, name) }) || (folder.is_empty() && s.commands().any({ c => is_command(s, c, name) })) }, by_hand: o.by_hand.filter { x => x.folder == folder }, not_known: o.not_known.filter { x => x.folder == folder }, unread: o.unread.clone() }
 }
 
-/// The text of one skill or command of a plugin, without its header.
+/// The text of a plugin's command, without its header.
 @derive(Eq, Show, std.Json)
 pub struct Text { plugin: str, name: str, file: str, text: str }
 
-/// The texts of the plugins' skills and commands that a person calls `name`, with the plugin's name before it or without: none when no plugin has one, and more than one when several do.
-pub fn Origins.texts(o: Origins, name: str) -> Vec<Text> needs { disk.Read } fails { std.sys.IoError } {
+/// The texts of the plugins' commands that a person calls `name`, with the plugin's name before it or without. One whose file cannot be read is left out.
+pub fn Origins.commands(o: Origins, name: str) -> Vec<Text> needs { disk.Read } {
     let (out, data): (Vec<Text>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
     for s in o.sources {
-        if !s.installer.has_plugins() { continue }
-        let files: Vec<(str, str)> = []
-        for k in s.skills ?? [] { if is_skill(s, k, "", name) { for folder in k.folders ?? [] { files.push((k.name.clone(), std.path.join(folder, "SKILL.md"))) } } }
-        for c in s.commands() { if is_command(s, c, name) && c.file is .Some(file) { files.push((c.name.clone(), file.clone())) } }
-        for (called, file) in files {
-            data.clear()
-            disk.Read.read_start(file, facts.LONGEST, mut data)?
+        for c in s.commands() {
             // One plugin may be installed for the Mac and for a repo, and both read one folder.
-            if !(out.any { t => t.file == file }) { out.push(Text { plugin: s.name.clone(), name: called.clone(), file: file.clone(), text: facts.body(std.text.from_utf8_lossy(data)) }) }
+            let .Some(file) = c.file else { continue }
+            if !is_command(s, c, name) || (out.any { t => t.file == file }) { continue }
+            data.clear()
+            disk.Read.read_start(file, facts.LONGEST, mut data) catch { std.sys.IoError { .. } => continue }
+            out.push(Text { plugin: s.name.clone(), name: c.name.clone(), file: file.clone(), text: facts.body(std.text.from_utf8_lossy(data)) })
         }
     }
     out

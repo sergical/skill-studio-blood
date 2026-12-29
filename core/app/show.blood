@@ -129,6 +129,7 @@ fn show(who: Vec<agents.Agent>, home: str, folder: str, name: str) -> answer.Ans
         copies[i].text = .Some(facts.body(std.text.from_utf8_lossy(start)))
     }
     let next = answer.allow(lost)
+    here.commands = from.commands(name)
     here.changes = if meant.is_empty() { .Some([]) } else { try { if history(who, home, meant[0], .Some(LAST))?.data is .Some(past) { .Some(past.changes) } else { .None } } catch { std.sys.IoError { .. } => .None } }
     if here.changes is .Some(past) { if !past.is_empty() { out.push("Last changes, all in skill-studio history ${meant[0]}:\n${std.text.join(past.map { p => "  ${day(p.at ?? "")}  ${p.asked ?? ""}  (${how(p)})\n" }, "")}") } } else { out.push("What was changed before cannot be read.\n") }
     if copies.len() > 1 && copies.any({ c => c.name == copies[0].name && c.path != copies[0].path && c.mark != copies[0].mark }) { next.push(answer.Next { say: "Its copies differ. To compare them", args: ["show", name.clone(), "--diff"] }) }
