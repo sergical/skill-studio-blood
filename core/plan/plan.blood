@@ -72,10 +72,11 @@ pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Know
     out
 }
 
-/// The setting that keeps a skill in `folders` as it is for agent `i` whatever `switch` writes, or takes out, to make it `off` or on again. A repo's own setting goes after the person's, and so does in OpenCode a file it reads after the one that
+/// The setting that keeps a skill in `folders` as it is for agent `i` whatever `switch` writes, or takes out, to make it stand as `to`. `own` says that "only when I ask" has to come from its settings, since the header does not say it. A repo's own setting goes after the person's, and so does in OpenCode a file it reads after the one that
 /// `switch` writes, and a rule for one of its own agents. Off also stays by a pattern that a person wrote for more than this skill, or by a folder in Grok Build's list. On stays by a path in pi's list, which goes before every name
 /// there. Of each copy only the first item by which the agent reaches it counts, as in `view.rows_on_disk`.
-pub fn stays_by(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>, off: bool) -> Option<facts.Switch> {
+pub fn stays_by(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>, to: agents.Want, own: bool) -> Option<facts.Switch> {
+    let off = to is .Off
     let names = known(f, a, i, folders).names
     let ours = a.settings.find_index { x => x == a.switch_file }
     // What `switch` makes true, and then all that it leaves.
@@ -87,7 +88,11 @@ pub fn stays_by(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>, off:
             let .Some(k) = f.entries[at].skill else { continue }
             if f.entries[at].place != place || !facts.reaches(a, f.entries[at]) || met.contains(k) || !folders.contains(f.skills[k].folder) { continue }
             met.push(k)
-            if facts.decides(f, rest, a, i, at) is .Some(w) && (w.value == "off") != off { return .Some(w) }
+            if facts.decides(f, rest, a, i, at) is .Some(w) {
+                // Claude Code alone has a word of its own for "only when I ask", and a repo's word goes before the one that is written.
+                let asks = w.value == "user-invocable-only"
+                if (w.value == "off") != off || (!w.repo.is_empty() && ((to is .Auto && asks) || (own && !asks))) { return .Some(w) }
+            }
         }
     }
     .None

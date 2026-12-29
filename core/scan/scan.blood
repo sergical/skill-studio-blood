@@ -368,8 +368,10 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
             if folder == home { break }
             for rel in who[a].project_reads {
                 if level > 0 && !who[a].walks_up.contains(rel) { continue }
-                let .Some(at) = place_at(std.path.join(above[level], rel), true, false, mut w, mut out) else { continue }
-                project.push(facts.Way { agent: a, place: at, path: std.path.join(above[level], rel), project: true, named: "" })
+                let path = std.path.join(above[level], rel)
+                let .Some(at) = place_at(path, true, false, mut w, mut out) else { continue }
+                // One that the person's own settings name is reached by those.
+                if !(global.any { g => g.path == path }) { project.push(facts.Way { agent: a, place: at, path, project: true, named: "" }) }
             }
         }
         // What an agent leaves out hides nothing.

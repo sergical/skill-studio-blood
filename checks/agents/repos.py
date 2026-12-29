@@ -33,6 +33,8 @@ CASES = {
     # The file that a repo shares counts at its own folder alone.
     "claude-shared-below": ("claude", "r/a/b", {SHARED: OFF}, ALL, ("off", None)),
     "claude-home": ("claude", ".", {".claude/settings.local.json": {"skillOverrides": {"ztest": "off"}}}, ["zkeep"], ("auto", ".claude/settings.local.json")),
+    # A worktree goes by the settings of the repo's main folder.
+    "claude-worktree": ("claude", "wt", {LOCAL: {"skillOverrides": {"ztest": "off"}}}, ["zkeep", "zrepo"], ("auto", LOCAL)),
     "codex-off": ("codex", "r", {".codex/config.toml": ROW}, GLOBAL, ("off", None)),
     "codex-off-below": ("codex", "r/a/b", {".codex/config.toml": ROW}, GLOBAL, None),
     # Codex goes by no list of a repo's, and offers the skills of one that is not trusted.
@@ -55,6 +57,7 @@ CASES = {
     "grok-off": ("grok", "r", {**trust("r"), GROK_FILE: '[skills]\nignore = ["~/r/.agents/skills/zrepo", "HOME/.agents/skills/ztest"]\n'}, ["zkeep"], ("auto", GROK_FILE)),
     "grok-off-below": ("grok", "r/a/b", {**trust("r"), GROK_FILE: '[skills]\nignore = ["~/r/.agents/skills"]\n'}, GLOBAL, ("off", None)),
     "grok-untrusted": ("grok", "r/a/b", trust("r/a/b"), GLOBAL, None),
+    "grok-worktree": ("grok", "wt", trust("r"), ALL, None),
     "grok-open": ("grok", "r", {}, ALL, None, {"GROK_FOLDER_TRUST": "0"}),
 }
 
@@ -68,6 +71,8 @@ def make(tag, files):
         for name in names:
             skill(at / ".agents/skills" / name, name)
             (at / ".claude/skills" / name).symlink_to(f"../../.agents/skills/{name}")
+    git = ["git", "-C", str(h / "r"), "-c", "user.name=a", "-c", "user.email=a@example.com"]
+    for words in (["add", "-A"], ["commit", "-qm", "x"], ["worktree", "add", "-q", "../wt"]): subprocess.run(git + words, check=True, capture_output=True)
     for file, what in files.items(): put(h / file, (what if isinstance(what, str) else json.dumps(what)).replace("HOME/\"", 'HOME"').replace("HOME", str(h)))
     return h
 
