@@ -690,11 +690,12 @@ def removing_what_leads_elsewhere():
     no = [ask(home, "remove", "pdf", *more) for more in (["--preview"], [])]; case("a link outside the agents' folders that would lead to nothing is named, and nothing moves", [a["end"] for a in no] == ["Failed"] * 2 and "~/mid" in no[1]["said"] and all_of(home) == was, no)
     # Two versions, which differ only in what a look does not show, and one that a link leads to. When these fail: `versions` in `removal`.
     ends = []
-    for how in ("bits", "empty folder", "closed file", "link"):
+    for how in ("bits", "the folder's own bits", "empty folder", "closed file", "link"):
         home = new_home(("pdf",)); copy = home / ".codex/skills/pdf"; skill_at(home, "store/pdf" if how == "link" else ".codex/skills/pdf", "pdf", "Use pdf."); at = home / ".agents/skills/pdf"; (copy.parent).mkdir(parents=True, exist_ok=True)
         if how == "link": copy.symlink_to("../../store/pdf"); (home / "store/pdf/more.md").write_text("x")
         else: (copy / "SKILL.md").write_bytes((at / "SKILL.md").read_bytes()); same = ask(home, "remove", "pdf", "--preview")["end"]
         if how == "bits": (copy / "SKILL.md").chmod(0o600)
+        if how == "the folder's own bits": copy.chmod(0o700)
         if how == "empty folder": (copy / "extra").mkdir()
         if how == "closed file": (copy / "key").write_text("a"); (at / "key").write_text("b"); (copy / "key").chmod(0)
         no = ask(home, "remove", "pdf"); ends.append((how, same, no["end"], len(no["next"]), copy.exists() and at.exists(), how != "closed file" or "~/.codex/skills/pdf" in no["said"].split("can be read")[0]))

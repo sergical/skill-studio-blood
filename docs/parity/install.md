@@ -187,7 +187,7 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | When | Then | Why |
 |---|---|---|
 | The word starts with `/`, `~` or `.`, or has a `/` and something is there | It is a path. Else a plugin, then a skill, then a source | A path can be typed with Tab, and a skill is asked for far more often than a source |
-| Several skills have the name, and they do not hold the same | Refused. Each is named with the command that takes it by its path. Bits and empty folders count, and so does a link that leads to another version | Only the person knows which one is meant. The last one goes by the name |
+| Several skills have the name, and they do not hold the same | Refused. Each is named with the command that takes it by its path. Bits, those of the folder itself too, and empty folders count, and so does a link that leads to another version | Only the person knows which one is meant. The last one goes by the name |
 | ... and one of them cannot be read | The same, and that one is named | Nobody can say that it holds the same |
 | Several copies hold the same | All go, with every link | They are one skill for the person |
 | The command runs in a repo that has a skill of that name too | The home folder's goes. The answer says that the repo has its own, and offers `remove NAME --here` | Without `--here` every command is about the home folder. What a repo holds is shared with others |
