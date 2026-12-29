@@ -105,11 +105,11 @@ fn show(who: Vec<agents.Agent>, home: str, folder: str, name: str) -> answer.Ans
     out = "${titles(a, copies)?}${out}"
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
     let told: Vec<str> = []
-    for folder in folders {
-        if told.contains(folder) { continue }
-        told.push(folder.clone())
-        let of = from.of_skill(folder, "")
-        out.push(origins(of, folder, home))
+    for at in folders {
+        if told.contains(at) { continue }
+        told.push(at.clone())
+        let of = from.of_skill(at, "")
+        out.push(origins(of, at, home))
         for s in of.sources { if !here.sources.contains(s) { here.sources.push(s.clone()) } }
         here.by_hand.append_cloned(of.by_hand)
         here.not_known.append_cloned(of.not_known)

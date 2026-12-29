@@ -87,7 +87,7 @@ for name in ("s1/s1", "s1/subagents/h1"): log(f".cursor/projects/{re.sub('[^A-Za
 log(".pi/agent/sessions/shop/p1.jsonl", {"type": "session", "id": "p1", "cwd": repo, "timestamp": stamp},
     {"type": "message", "timestamp": stamp, "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "read", "arguments": json.dumps({"path": path("astext")})}]}})
 
-SETTING = dict(cwd=home, env={"HOME": home, "PATH": "/usr/bin:/bin"}, text=True)
+SETTING = dict(cwd=home, env={"HOME": home, "PATH": "/usr/bin:/bin", "TZ": "UTC"}, text=True)
 def run(): return subprocess.run([program, "uses"], capture_output=True, check=True, **SETTING).stdout
 def record():
     folder = home + "/.agents/skill-studio-blood/uses"

@@ -61,18 +61,18 @@ try:
     summed = subprocess.run(["shasum", "-a", "256", "-c", "skill-studio-macos.tar.gz.sha256"], cwd=ship, capture_output=True)
     subprocess.run(["tar", "-xzf", ship / "skill-studio-macos.tar.gz", "-C", top], check=True)
     direct = top / "skill-studio"
-    version, look = run(direct, "--version"), run(direct, "look", "--json")
-    check("download: the checksum is right and it runs", summed.returncode == 0 and version[0] == look[0] == 0 and told["version"] in version[1], (version, look))
-    check("look finds the skill in this home", "pdf" in [s["name"] for s in json.loads(look[1])["data"]["facts"]["skills"]], look)
+    version, listed = run(direct, "--version"), run(direct, "list", "--json")
+    check("download: the checksum is right and it runs", summed.returncode == 0 and version[0] == listed[0] == 0 and told["version"] in version[1], (version, listed))
+    check("list finds the skill in this home", ["pdf"] == [s["name"] for s in json.loads(listed[1])["data"]["skills"]], listed)
 
     npx = ("npx", "--yes", "skill-studio")
-    seen = run(*npx, "--version"), run(*npx, "look", "--json")
-    check("npx runs it, with the same answer", seen == (version, look), seen)
+    seen = run(*npx, "--version"), run(*npx, "list", "--json")
+    check("npx runs it, with the same answer", seen == (version, listed), seen)
 
     installed = run("npm", "install", "-g", "--prefix", top / "global", "skill-studio")
     command = top / "global/bin/skill-studio"
-    seen = run(command, "--version"), run(command, "look", "--json")
-    check("npm install -g puts it on the path, with the same answer", seen == (version, look), (installed, seen))
+    seen = run(command, "--version"), run(command, "list", "--json")
+    check("npm install -g puts it on the path, with the same answer", seen == (version, listed), (installed, seen))
     check("npm installs the very file of the download, which is the one Apple checked", command.resolve().read_bytes() == direct.read_bytes())
 finally:
     server.shutdown()
