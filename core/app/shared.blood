@@ -50,6 +50,7 @@ fn say(rule: view.Rule, home: str) -> str {
         .Offered => "on its own",
         .WhenAsked { by } => "only when asked (${by})",
         .Off { by } => "off (${by})",
+        .AgentOnly { by } => "on its own, and not by you (${by})",
         .Hidden { by } => "hidden by ${answer.short(home, by)}",
         .Broken { why } => "broken: ${why}",
         .Unknown { why } => "not known: ${why}",

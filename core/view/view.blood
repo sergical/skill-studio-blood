@@ -9,6 +9,8 @@ pub enum Rule {
     /// Only when the person asks for it. `by` names the setting that says so.
     WhenAsked { by: str }
     Off { by: str }
+    /// The agent may pick the skill by itself, and the person cannot start it.
+    AgentOnly { by: str }
     /// Another skill with the same name comes first for this agent. `by` is that skill's folder.
     Hidden { by: str }
     Broken { why: str }
@@ -20,6 +22,7 @@ pub enum Rule {
 pub fn state(rule: Rule) -> Option<agents.Want> {
     match rule {
         .Offered => .Some(.Auto),
+        .AgentOnly { .. } => .Some(.Auto),
         .WhenAsked { .. } => .Some(.Ask),
         .Off { .. } => .Some(.Off),
         .Hidden { .. } => .None,
@@ -103,7 +106,7 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     if facts.decides(f.switches.filter { w => w.agent == agent }, a, s, known) is .Some(w) {
         let by = set_by(f, w, known)
         if w.value == "off" { return .Off { by } }
-        if w.value == "user-invocable-only" { return .WhenAsked { by } }
+        if w.value == "user-invocable-only" { return if s.not_by_hand { .Off { by: "${by}, and user-invocable in its SKILL.md" } } else { .WhenAsked { by } } }
         // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
         if !facts.leaves_on(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
     }
@@ -116,7 +119,7 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: st
     let asks = if a.asks_by_sidecar { s.sidecar_ask_only == .Some(true) } else if own { s.opencode_auto == "false" } else { s.ask_only }
     let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
     if asks { return .WhenAsked { by } }
-    .Offered
+    if by_agent { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
 }
 
 /// One row per skill the agent reaches on disk, in the order the agent prefers its folders.
@@ -162,7 +165,7 @@ pub fn given_of(given: str, full: str) -> Given {
 /// Which of the three things happened when the rule and the list disagree, or `None` when they agree.
 pub fn differs_of(rule: Rule, given: Given, changed: bool) -> Option<Why> {
     if rule is .Unknown { .. } { return .None }
-    let offered = rule is .Offered
+    let offered = rule is .Offered | .AgentOnly { .. }
     let listed = !(given is .Absent)
     if offered != listed { return .Some(if changed { .ChangedSince } else { .RuleOutOfDate }) }
     if offered && !(given is .Described) { return .Some(.ListFull) }

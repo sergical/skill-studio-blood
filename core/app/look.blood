@@ -134,7 +134,7 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
             if r.agent != agent { continue }
             if r.from is .Project { n[5] += 1 }
             match r.rule {
-                .Some(.Offered) => n[0] += 1,
+                .Some(.Offered | .AgentOnly { .. }) => n[0] += 1,
                 .Some(.WhenAsked { .. }) => n[1] += 1,
                 .Some(.Off { .. }) => n[2] += 1,
                 .Some(.Hidden { .. }) => n[3] += 1,
