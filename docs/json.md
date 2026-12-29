@@ -39,9 +39,13 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
   `Done` with no `undo`: it made no change. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
-- `undo ID` takes back that change only when it is the newest one; step 8 adds the others. For one that is taken back already it is
+- `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. When a later change or a person's own edit
+  wrote the same setting since it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
+- **A change that did not finish** and cannot be settled holds only the settings and folders it wrote: what writes elsewhere goes on. While there is one, `next` of every
+  command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
+  `undo`, and `said` names what stays and how.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
 - Without `--json`, `said` and `next` are printed as text: `Done` and `Partial` to stdout, the others to stderr.
 - `--help` and `--version` answer as the commands `help` and `version`. With no command, the answer is that of `look`.
@@ -96,4 +100,28 @@ What each command adds:
 | `away`, `redo` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
 | `uses` | As below. Its `unread` has the same shape and holds the history that could not be read, so a count may be too low |
-| `uses`, `history`, `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
+| `history` | See [History](#history) |
+| `uses`, `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
+
+## History
+
+`history [NAME]` holds the changes, newest first: with a name those of that skill, with `--limit N` the newest N of them. It reads, and settles nothing.
+Each change takes a few milliseconds to judge, so ask with a limit where only the newest are shown.
+
+```json
+{
+  "changes": [
+    { "id": "20261228T081502-114", "at": "2026-12-28T09:15:02+01:00", "asked": "set pdf ask", "skills": ["pdf"], "agents": ["claude", "codex"], "state": "in-effect", "why": null,
+      "next": [{ "say": "Take it back", "args": ["undo", "20261228T081502-114"] }] }
+  ]
+}
+```
+
+- **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records and the later ones each time.
+- **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
+  as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`.
+- Undo is offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when `undo` runs, so it may still
+  say no. It then changes nothing.
+- **`at`** is when the change was made, in local time with its distance to UTC. It is null when the change's folder has no name of ours.
+- **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
+- **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.
