@@ -11,8 +11,9 @@ pub enum Place {
     Yaml { under: str, key: str }
     /// A member of the JSON object at `at`.
     Json { at: Vec<str>, key: str }
-    /// A rule in the JSON object at `at`, where the last rule that fits wins and `*` fits everything. A
-    /// rule that stands before `*` does nothing, so it reads as not there, and a rule is written last.
+    /// A rule for `key` in the JSON object at `at`, or in the list there, where it is `{ "action": "skill", "resource": key, "effect": ... }`. The file may have comments and a
+    /// comma after a last entry. The last rule that fits wins, and a rule for a pattern fits what `globs` says. A rule that stands before such a one does nothing, so it
+    /// reads as not there, and a rule is written last.
     Rule { at: Vec<str>, key: str }
     /// A string in the JSON list at `at`.
     JsonItem { at: Vec<str>, item: str }
@@ -415,12 +416,91 @@ pub fn twice(v: std.json.Value) -> bool {
     false
 }
 
+/// What the JSON `text` holds, or `None` when it is no JSON, or one object in it has a name twice. With `loose` it may have comments and commas after a last entry.
+pub fn parsed(text: str, loose: bool) -> Option<std.json.Value> {
+    let v = std.json.decode_value_bytes(if loose { bland(text) } else { text.clone() }, 64) catch { std.json.Bad { .. } => return .None }
+    if twice(v) { .None } else { .Some(v) }
+}
+
+/// JSON `text` with blanks in the place of each comment and of each comma after a last entry, so that every other byte stays where it is.
+fn bland(text: str) -> str {
+    let gaps: Vec<(u64, u64)> = []
+    let (i, comma): (u64, Option<u64>) = (0, .None)
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == '/' && i + 1 < text.len() && among("/*", text.byte(i + 1)) {
+            let end = if text.byte(i + 1) == '/' { find_at(text, "\n", i) } else { std.num.min(find_at(text, "*/", i + 2) + 2, text.len()) }
+            gaps.push((i, end))
+            i = end
+            continue
+        }
+        if among("}]", b) && comma is .Some(at) { gaps.push((at, at + 1)) }
+        if !blank(b) { comma = if b == ',' { .Some(i) } else { .None } }
+        i = if b == '"' { json_string_end(text, i) } else { i + 1 }
+    }
+    if gaps.is_empty() { return text.clone() }
+    // A comma is found only after the comments that follow it.
+    gaps.sort_by { x, y => x.0.cmp(y.0) }
+    let (out, from): (str, u64) = ("", 0)
+    for (at, end) in gaps {
+        out.push(text[from..at])
+        out.push(" ".repeat(end - at))
+        from = end
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// Whether `pattern` fits all of `name`: `*` is any text, also none, and `?` one letter.
+pub fn globs(pattern: str, name: str) -> bool {
+    // `star` is the last `*` met, and `held` how much of the name it has taken: on a miss it takes one more.
+    let (p, n, star, held): (u64, u64, Option<u64>, u64) = (0, 0, .None, 0)
+    while n < name.len() {
+        if p < pattern.len() && pattern.byte(p) == '*' {
+            star = .Some(p)
+            held = n
+            p += 1
+        } else if p < pattern.len() && (pattern.byte(p) == '?' || pattern.byte(p) == name.byte(n)) {
+            p += 1
+            n += 1
+        } else if star is .Some(at) {
+            held += 1
+            n = held
+            p = at + 1
+        } else {
+            return false
+        }
+    }
+    while p < pattern.len() && pattern.byte(p) == '*' { p += 1 }
+    p == pattern.len()
+}
+
+/// The rule for skills that `v`, an entry of a list of rules, is: the action it names, which may be a pattern too, the name or pattern it is about, and its answer.
+/// `None` for an entry that is about no skill.
+fn rule_in(v: std.json.Value) -> Option<(str, str, str)> {
+    let (action, about, says) = (v.get_view("action")?.as_str()?, v.get_view("resource")?.as_str()?, v.get_view("effect")?.as_str()?)
+    if globs(action, "skill") { .Some((action, about, says)) } else { .None }
+}
+
+/// Whether the list or object of rules at `at` is there as a list.
+pub fn lists_rules(text: str, at: Vec<str>) -> bool { rules_of(text, at) is .Some(_) }
+
+/// The entries of the list at `at` of a JSON file, or `None` when no list is there.
+fn rules_of(text: str, at: Vec<str>) -> Option<Vec<std.json.Value>> {
+    let v = parsed(text, true)?
+    for key in at { let next = v.get_view(key)?.to_owned(); v = next }
+    let out: Vec<std.json.Value> = []
+    let .List { items } = v else { return .None }
+    for i in 0..items.len() { out.push(items[i].clone()) }
+    .Some(out)
+}
+
 /// Every value of a JSON file, as the library's parser reads it. An empty file holds nothing.
-fn json(text: str) -> Option<Vec<Item>> {
+fn json(text: str, loose: bool) -> Option<Vec<Item>> {
     let out: Vec<Item> = []
     if text.trim().is_empty() { return .Some(out) }
-    let v = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return .None }
-    if !(v is .Object { .. }) || twice(v) { return .None }
+    let v = parsed(text, loose)?
+    if !(v is .Object { .. }) { return .None }
     json_into(v, [], false, mut out)
     .Some(out)
 }
@@ -475,12 +555,23 @@ fn read(text: str, p: Place) -> Option<Vec<Item>> {
             yaml_file("${std.text.join(lines.slice(from, to), "\n")}\n")
         }
         .Yaml { .. } => yaml_file(text),
-        .Json { .. } => json(text),
-        .JsonItem { .. } => json(text),
+        .Json { .. } => json(text, false),
+        .JsonItem { .. } => json(text, false),
         .Rule { at, .. } => {
-            let out = json(text)?
+            let out = json(text, true)?
+            if rules_of(text, at) is .Some(rules) {
+                // Each entry is one item: a rule for a skill under the name it is about, one for more than skills below that, any other one whole.
+                out.retain { it => !starts(it.path, at) }
+                for r in rules {
+                    let .Some((action, about, says)) = rule_in(r) else { out.push(leaf(at, std.json.encode(r), true)); continue }
+                    let to = joined(at, about)
+                    out.push(leaf(if action == "skill" { to } else { joined(to, action) }, quoted(says), true))
+                }
+                return .Some(out)
+            }
+            // One answer in the place of the rules, or of an object they lie in, is the rule for `*` there.
             for i in 0..out.len() {
-                if out[i].path == at { out[i].path.push("*") }
+                if starts(at, out[i].path) { out[i].path.push("*") }
             }
             .Some(out)
         }
@@ -569,6 +660,7 @@ fn marked(items: Vec<Item>, p: Place) -> Vec<bool> {
             .JsonItem { item, .. } => it.path == to && it.text == quoted(item),
             .TomlItem { item, .. } => it.kind is .Elem && it.path == to && bare(it.text) == item,
             .Row { .. } | .NameRow { .. } => in_row,
+            .Rule { .. } => it.path == to,
             _ => starts(it.path, to),
         })
     }
@@ -577,7 +669,6 @@ fn marked(items: Vec<Item>, p: Place) -> Vec<bool> {
 
 fn got(items: Vec<Item>, p: Place) -> Option<str> {
     let on = marked(items, p)
-    let star: Vec<str> = if p is .Rule { at, .. } { joined(at, "*") } else { [] }
     let listed = p is .JsonItem { .. } || p is .TomlItem { .. }
     // Of the rows for one file or one name the last counts.
     let rows = rows_of(items, p)
@@ -587,7 +678,7 @@ fn got(items: Vec<Item>, p: Place) -> Option<str> {
         let it = items[i]
         if on[i] && it.path == to && !(it.kind is .Rows) {
             found = .Some(if listed { "" } else { it.text.clone() })
-        } else if it.path == star {
+        } else if p is .Rule { at, key } && it.path.len() > at.len() && starts(it.path, at) && globs(it.path[at.len()], key) {
             found = .None
         }
     }
@@ -767,9 +858,11 @@ fn pieces(text: str, p: Place) -> Option<Vec<(u64, u64)>> {
 /// Empty when there is no such list, and `None` when the file cannot be read or `p` is no entry of a list.
 pub fn list(text: str, p: Place) -> Option<Vec<str>> { .Some(pieces(text, p)?.map { at => text[at.0..at.1].clone() }) }
 
-/// `s` without the blanks outside quotes: another program may lay the same list out in another way.
+/// `s` without the blanks outside quotes: another program may lay the same list out in another way. In a comment a blank counts, and a line break
+/// may end it, so a text that may have one stays as it is.
 fn tight(s: str) -> str {
     let (out, quote, i): (str, u8, u64) = ("", 0, 0)
+    if s.contains("//") || s.contains("/*") || s.contains("#") { out.push(s); return out }
     while i < s.len() {
         let b = s.byte(i)
         let n: u64 = if b == '\\' && quote == '"' && i + 1 < s.len() { 2 } else { 1 }
@@ -926,8 +1019,9 @@ fn close_of(s: str, open: u64) -> u64 {
 struct Member { at: u64, value: u64, end: u64 }
 
 /// The members of the object whose inside is `from..to`, in file order, each with its name. Members of objects nested in it are not looked at.
-fn members(s: str, from: u64, to: u64) -> Vec<(str, Member)> {
+fn members(raw: str, from: u64, to: u64) -> Vec<(str, Member)> {
     let out: Vec<(str, Member)> = []
+    let s = bland(raw)
     let i = from
     while i < to {
         let b = s.byte(i)
@@ -983,8 +1077,9 @@ fn cut(content: str, at: u64, end: u64) -> str {
 /// The inside of the object at `keys` in a JSON file, or of the list there with `list`: one past its opening bracket, its closing bracket, and how many of
 /// `keys` were found on the way. `None` when a key on the way holds anything but an object, or the last one not what is asked for.
 fn inside(content: str, keys: Vec<str>, list: bool) -> Option<(u64, u64, u64)> {
-    let from = skip_blank(content, 0) + 1
-    let to = close_of(content, from - 1) - 1
+    let s = bland(content)
+    let from = skip_blank(s, 0) + 1
+    let to = close_of(s, from - 1) - 1
     for k in 0..keys.len() {
         let .Some(m) = member(content, keys[k], from, to) else { return .Some((from, to, k)) }
         let needs: u8 = if list && k + 1 == keys.len() { '[' } else { '{' }
@@ -1007,35 +1102,92 @@ fn add(content: str, keys: Vec<str>, entry: str, list: bool) -> Option<str> {
         e = if list && i == keys.len() - 1 { "${quoted(keys[i])}: [${e}]" } else { "${quoted(keys[i])}: { ${e} }" }
     }
     if empty { return .Some("{\n  ${e}\n}\n") }
-    let end = from + content[from..to].trim_end().len()
-    .Some("${content[0..end]}${if end == from { "" } else { "," }}\n${"  ".repeat(found + 1)}${e}${content[end..content.len()]}")
+    let end = from + bland(content)[from..to].trim_end().len()
+    // What stands after the last entry on its line, a comma or a comment, stays with it, down to the end of a comment of several lines.
+    let (line, comma) = (end, end == from)
+    while line < to && content.byte(line) != '\n' {
+        if content[line..to].starts_with("//") { line = std.num.min(find_at(content, "\n", line), to); break }
+        if content[line..to].starts_with("/*") { line = find_at(content, "*/", line + 2) + 2; continue }
+        if content.byte(line) == ',' { comma = true }
+        line += 1
+    }
+    let stop = end + content[end..line].trim_end().len()
+    .Some("${content[0..end]}${if comma { "" } else { "," }}${content[end..stop]}\n${"  ".repeat(found + 1)}${e}${content[stop..content.len()]}")
 }
 
-/// A JSON file where one answer for every rule, `"skill": "deny"`, is written as the rule for `*`.
+/// A JSON file where one answer for every rule, `"skill": "deny"` or `"permission": "deny"`, is written as the rule for `*`.
 fn wide(text: str, at: Vec<str>) -> str {
-    if at.is_empty() || text.trim().is_empty() { return text.clone() }
-    let .Some((from, to, found)) = inside(text, at.slice(0, at.len() - 1), false) else { return text.clone() }
-    if found + 1 < at.len() { return text.clone() }
-    let .Some(m) = member(text, at[at.len() - 1], from, to) else { return text.clone() }
-    if text.byte(m.value) != '"' { return text.clone() }
-    "${text[0..m.value]}{ \"*\": ${text[m.value..m.end]} }${text[m.end..text.len()]}"
+    if text.trim().is_empty() { return text.clone() }
+    let out = text.clone()
+    for n in 0..at.len() {
+        let .Some((from, to, found)) = inside(out, at.slice(0, n), false) else { break }
+        if found < n { break }
+        let .Some(m) = member(out, at[n], from, to) else { break }
+        if out.byte(m.value) == '"' { out = "${out[0..m.value]}{ \"*\": ${out[m.value..m.end]} }${out[m.end..out.len()]}" }
+    }
+    out
 }
 
-fn json_set(text: str, at: Vec<str>, key: str, to: Option<str>, ordered: bool) -> Option<str> {
+/// The rule for skill `key` as this program writes it into a list of rules.
+fn rule_text(key: str, says: str) -> str { "{ \"action\": \"skill\", \"resource\": ${quoted(key)}, \"effect\": ${says} }" }
+
+/// Where the last rule for skill `key` in the list at `at` stands: its opening bracket, and one past its closing one.
+fn rule_at(text: str, at: Vec<str>, key: str) -> Option<(u64, u64)> {
+    let (from, end, _) = inside(text, at, true)?
+    let (s, i, own): (str, u64, Option<(u64, u64)>) = (bland(text), from, .None)
+    while i < end {
+        if s.byte(i) != '{' { i = if s.byte(i) == '"' { json_string_end(s, i) } else { i + 1 }; continue }
+        let stop = close_of(s, i)
+        if parsed(s[i..stop], false) is .Some(v) && rule_in(v) is .Some((action, about, _)) && action == "skill" && about == key { own = .Some((i, stop)) }
+        i = stop
+    }
+    own
+}
+
+/// Whether the rule at place `p` is written as this program writes one, blanks aside: then taking it out loses nothing a person wrote.
+pub fn as_written(text: str, p: Place) -> bool {
+    let .Some(says) = get(text, p) else { return false }
+    let .Rule { at, key } = p else { return false }
+    if lists_rules(text, at) { return rule_at(text, at, key) is .Some((from, end)) && tight(text[from..end]) == tight(rule_text(key, says)) }
+    inside(text, at, false) is .Some((from, to, _)) && member(text, key, from, to) is .Some(m) && tight(text[m.at..m.end]) == tight("${quoted(key)}: ${says}")
+}
+
+/// `text` without the rule at `from..end`, or `None` when a person wrote a comment inside it, which would go with it.
+fn cut_rule(text: str, from: u64, end: u64) -> Option<str> {
+    let i = from
+    // Outside quotes only a comment has a slash.
+    while i < end { if text.byte(i) == '/' { return .None }; i = if text.byte(i) == '"' { json_string_end(text, i) } else { i + 1 } }
+    .Some(cut(text, from, end))
+}
+
+/// A JSON file whose list at `at` has the answer `to` for `key`, or without its rule for `None`. The rule there gets another answer in its place when it `decides`. Where a later one
+/// does, it stays as it is, and a new one comes last.
+fn listed_rule(text: str, at: Vec<str>, key: str, to: Option<str>, decides: bool) -> Option<str> {
+    let own: Option<(u64, u64)> = if decides { rule_at(text, at, key) } else { .None }
+    if own is .Some((from, end)) {
+        let .Some(says) = to else { return cut_rule(text, from, end) }
+        let m = member(text, "effect", from + 1, end - 1)?
+        return .Some(splice(text, m.value, m.end, says))
+    }
+    if to is .Some(says) { add(text, at, rule_text(key, says), true) } else { .Some(text.clone()) }
+}
+
+/// A JSON file with `to` as the value of `key` in the object at `at`, or without the key for `None`. With `last` a key that is there moves to the end, since no key stands twice.
+fn json_set(text: str, at: Vec<str>, key: str, to: Option<str>, last: bool) -> Option<str> {
     let empty = text.trim().is_empty()
     let (from, end, found) = if empty { (0u64, 0u64, 0u64) } else { inside(text, at, false)? }
     let own: Option<Member> = if found == at.len() && !empty { member(text, key, from, end) } else { .None }
     // A key that holds an object or a list is not this program's to replace.
     if own is .Some(m) && (text.byte(m.value) == '{' || text.byte(m.value) == '[') { return .None }
     let .Some(value) = to else {
-        return .Some(match own {
-            .Some(m) => cut(text, m.at, m.end),
-            .None => text.clone(),
-        })
+        return match own {
+            .Some(m) => cut_rule(text, m.at, m.end),
+            .None => .Some(text.clone()),
+        }
     }
     if own is .Some(m) {
-        if !ordered { return .Some("${text[0..m.value]}${value}${text[m.end..text.len()]}") }
-        return add(cut(text, m.at, m.end), at, "${quoted(key)}: ${value}", false)
+        if !last { return .Some("${text[0..m.value]}${value}${text[m.end..text.len()]}") }
+        return add(cut(text, m.at, m.end), at, "${text[m.at..m.value]}${value}", false)
     }
     add(text, at, "${quoted(key)}: ${value}", false)
 }
@@ -1141,7 +1293,11 @@ fn write(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> 
         }
         .Yaml { under, key } => yaml_set(text, under, key, to),
         .Json { at, key } => json_set(text, at, key, to, false),
-        .Rule { at, key } => json_set(wide(text, at), at, key, to, true),
+        .Rule { at, key } => {
+            let decides = got(items, p) is .Some(_)
+            if lists_rules(text, at) { return listed_rule(text, at, key, to, decides) }
+            json_set(wide(text, at), at, key, to, !decides)
+        }
         .JsonItem { at, item } => match (list_find(text, at, item), to) {
             (.Some((from, end)), .None) => .Some(cut(text, from, end)),
             (.None, .Some(_)) => add(text, at, quoted(item), true),

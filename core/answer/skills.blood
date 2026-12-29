@@ -4,7 +4,7 @@ namespace answer
 /// How an agent stands to a skill now.
 @derive(Eq, Show, Copy, std.Json)
 @std.Json(rename_all: "kebab-case")
-pub enum State { Auto, Ask, Off }
+pub enum State { Auto, Ask, Off, AgentOnly }
 
 @derive(Eq, Show, std.Json)
 pub struct Agent { id: str, name: str }
@@ -74,7 +74,7 @@ pub fn rules(f: facts.Facts, v: view.View) -> Vec<Vec<Option<view.Rule>>> {
 }
 
 fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
-    let state: Option<State> = if rule is .Some(r) && view.state(r) is .Some(want) { .Some(match want { .Auto => .Auto, .Ask => .Ask, .Off => .Off }) } else { .None }
+    let state: Option<State> = if rule is .Some(.AgentOnly { .. }) { .Some(.AgentOnly) } else if rule is .Some(r) && view.state(r) is .Some(want) { .Some(match want { .Auto => .Auto, .Ask => .Ask, .Off => .Off }) } else { .None }
     let why: Option<str> = match rule {
         .Some(.Hidden { by }) => .Some("Another skill with this name comes first for it, in ${short(home, by)}."),
         .Some(.Broken { why }) => .Some("It cannot load this copy: ${why}."),

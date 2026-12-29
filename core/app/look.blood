@@ -62,7 +62,7 @@ fn differences(a: Look, agent: u64) -> str {
     let budget = a.view.budgets.find_index { b => b.agent == agent } ?? a.view.budgets.len()
     if budget < a.view.budgets.len() {
         let b = a.view.budgets[budget]
-        let room = if b.setting.is_empty() { "" } else { " Add to ~/${a.agents[agent].switch_file}: ${b.setting}" }
+        let room = if b.setting.is_empty() { "" } else { " Add to ${answer.short(a.facts.home, a.agents[agent].switch_file)}: ${b.setting}" }
         let needs = "The list has ${b.listed} characters and needs ${if b.at_least { "at least " } else { "" }}${b.needed}.${room}"
         let parts: Vec<str> = []
         if !cut.is_empty() { parts.push("${cut.len()} descriptions were cut (${some(cut)})") }
@@ -99,7 +99,7 @@ fn disagree(a: Look, wishes: Vec<plan.Wish>) -> str {
     let first = ""
     for r in a.view.rows {
         let .Some(entry) = r.entry else { continue }
-        if !(r.rule is .Some(.Offered)) || names.contains(r.name) { continue }
+        if !(r.rule is .Some(.Offered | .AgentOnly { .. })) || names.contains(r.name) { continue }
         for o in a.view.rows {
             if o.entry is .None || a.facts.entries[o.entry ?? 0].skill != a.facts.entries[entry].skill { continue }
             let held = match o.rule {
@@ -134,7 +134,7 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
             if r.agent != agent { continue }
             if r.from is .Project { n[5] += 1 }
             match r.rule {
-                .Some(.Offered) => n[0] += 1,
+                .Some(.Offered | .AgentOnly { .. }) => n[0] += 1,
                 .Some(.WhenAsked { .. }) => n[1] += 1,
                 .Some(.Off { .. }) => n[2] += 1,
                 .Some(.Hidden { .. }) => n[3] += 1,

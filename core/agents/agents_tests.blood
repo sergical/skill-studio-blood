@@ -1,0 +1,21 @@
+namespace agents
+
+fn row(variables: Vec<(str, str)>, id: Id) -> Agent {
+    let given: Map<str, str> = Map.new()
+    for (name, value) in variables { given.insert(name.clone(), value.clone()) }
+    let who = here("/h", given)
+    who[who.find_index { a => a.id == id } ?? 0].clone()
+}
+
+test "a variable moves an agent's own folder, and no folder it reads of another agent" {
+    let codex = row([("CODEX_HOME", "/x/codex")], .Codex)
+    assert codex.reads == ["/x/codex/skills", "/h/.agents/skills"] && codex.switch_file == "/x/codex/config.toml" && codex.logs == "/x/codex/sessions"
+    assert row([("CODEX_HOME", "/x/codex"), ("CLAUDE_CONFIG_DIR", "/x/claude")], .Cursor) == row([], .Cursor)
+    assert row([("CODEX_HOME", "")], .Codex) == row([], .Codex)
+    // OpenCode's own variable goes before the one for every program, and one more names a file that is read last.
+    let all: Vec<(str, str)> = [("XDG_CONFIG_HOME", "/x/config"), ("OPENCODE_CONFIG_DIR", "/x/own"), ("OPENCODE_CONFIG", "/x/more.json")]
+    let own = row(all, .OpenCode)
+    assert own.reads == ["/x/own/skills", "/x/own/skill", "/h/.agents/skills", "/h/.claude/skills"]
+    assert own.settings == ["/x/own/opencode.json", "/x/own/opencode.jsonc", "/x/more.json"]
+    assert row([("XDG_CONFIG_HOME", "/x/config")], .OpenCode).switch_file == "/x/config/opencode/opencode.json"
+}

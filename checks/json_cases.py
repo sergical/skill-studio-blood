@@ -176,14 +176,23 @@ def what_cannot_be_read():
     with closed(home / ".claude/projects"): said = ask(home, "show", "sample:alpha")["said"]
     case("with that history closed show names it, and does not say that there is no such skill", "There is no" not in said and "Could not read ~/.claude/projects" in said, said)
 
-    # Claude Code keeps skills of its own in `synced`, and one SKILL.md is longer than 2 MB. When these fail: `facts.vendors`, or `scan.read_skill`.
-    # Where ~/.claude/skills is a link to the shared folder, the other agents load what is in `synced`, as Codex's own list shows.
+    # Claude Code keeps skills of its own in `synced`, and one SKILL.md is longer than 2 MB. When these fail: `Agent.nested`, or `scan.read_skill`.
+    # It does not load them from there, and the agents that look into folders below do, as OpenCode's and Grok Build's own lists show. Where ~/.claude/skills is a link to the shared folder, so do Codex and pi.
     home, shared = new_home(), new_home(); (home / ".claude/skills").unlink()
     for base in (home, shared): vendor = base / ".claude/skills/synced/theirs"; vendor.mkdir(parents=True); (vendor / "SKILL.md").write_text("---\nname: theirs\ndescription: Theirs.\n---\n")
     with (home / ".agents/skills/notes/SKILL.md").open("a") as f: f.write("é" * 1_500_000)
     long = ask(home, "show", "notes")
-    case("a skill Claude Code keeps for itself is not listed, and one in a shared folder is, for Codex", ask(home, "show", "theirs")["end"] == "Failed" and ("codex", True, "auto") in stands(shared, "theirs")[0][1])
+    load = [[agent for agent, loads, _ in stands(h, "theirs")[0][1] if loads] for h in (home, shared)]
+    case("a skill Claude Code keeps for itself is loaded by each other agent that looks that deep in that folder", load == [["opencode", "cursor", "grok"], ["codex", "opencode", "pi", "cursor", "grok"]], load)
+
     case("a SKILL.md of 3 MB is read up to 2 MB, and that is said", long["end"] == "Done" and 1_000_000 < len(long["data"]["skills"][0]["text"]) <= 1_048_576 and "more than 2 MB" in long["said"] and "more than 2 MB" in run(home, "look").stdout, long["said"])
+
+    # An author's `user-invocable: false`. When these fail: `view.rule_of`, or `fulfil` in the package `app`.
+    home = new_home(); own = home / ".agents/skills/pdf/SKILL.md"; own.write_text(own.read_text().replace("---\n", "---\nuser-invocable: false\n", 1)); was = files(home)
+    only = {agent: state for agent, loads, state in stands(home, "pdf")[0][1] if loads}
+    case("a skill its author keeps from the person is agent-only where the agent obeys that", only.get("cursor") == only.get("grok") == "agent-only" and only["codex"] == "auto", only)
+    ask(home, "set", "pdf", "ask"); asked = {state for _, loads, state in stands(home, "pdf")[0][1] if loads}; ask(home, "undo")
+    case("ask leaves the person able to start it, and undo brings the author's line back", asked == {"ask"} and files(home) == was, asked)
 
     # The error macOS gives for a folder it guards, for real: this sandbox answers "not permitted" as the privacy block does. When this fails: `scan.why`, or `answer.allow`.
     home = new_home(); team = home / "Documents/team"; team.mkdir(parents=True); (team / "SKILL.md").write_text("---\nname: team\ndescription: About team.\n---\n"); (home / ".agents/skills/team").symlink_to(team)
