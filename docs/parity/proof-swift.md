@@ -3,7 +3,7 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 1,511 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 1,521 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20). All skills shown are made up.
@@ -32,14 +32,14 @@ window/run.sh test                # 5 tests, 6 s (they wait for programs that ha
 | Quick presses | Five presses in 0.7 s on a program that takes 0.5 s: the switch showed the first answer, then the last wish, and skipped the three between. The program had the same. Also a test |
 | Refusal, or only a part done | The program's own sentence stands in red under the switch, and a line for each entry in `left`; one without an agent reads "All agents". Also a test |
 | Broken answer to `set` and to the next `list` | Rows stay, no switch shows a state, a bar says from when the list is. A press on Automatic was sent though the old list said Automatic, and the program had it. Tested with a crash, a hang, half an answer, and `Done` with exit 101 |
-| Undo | The button under a `Partial` and Cmd+Z both ran `undo ID`, and the program had the old state. With "pdf" typed into the filter, Cmd+Z emptied the field and left the skill alone. Undo is a change too, so a second one brings the change back. It waits its turn like every press, and takes back what is the newest then. Also a test |
+| Undo | The button under a `Partial` and Cmd+Z both ran `undo ID`, and the program had the old state. With "pdf" typed into the filter, Cmd+Z emptied the field and left the skill alone. Undo is a change too, so a second one brings the change back. It waits its turn like every press, takes back what is the newest then, and opens the page of that skill. Pressed during the very first change it took that one back. With nothing to take back, the row says so. Also a test |
 | One change at a time | The same switch pressed twice, the first one slow: the second one held, and Undo took back the second. Another skill changed while the first was slow, then Undo: the other skill went back and the first stayed. The same choice twice, then Undo: the first one went back, as the second had changed nothing. The rows read "Still working" and "Waiting" meanwhile |
 | A change that does not end | A program that ignored SIGTERM was gone 20 s after the press. The window asked for a fresh list, said "did not answer in time" at the switch, and showed the Off that was on the disk. Then the press made meanwhile ran, and Undo took back that one. Also a test |
 | A folder that can no longer be read | Its skills stay at their place, "Not known", and count for no state. Also a test |
 | A list that is only a part | The program's sentence stands where a failed refresh stands |
 | Filter Off, then a broken refresh | 2 skills became none, with "Not known at the moment" in the list |
 | A row without a choice | "Your company turned it off for Grok Build. Off" |
-| Stopping the program | A page's program ends when the page is left. A `set` gets SIGTERM after 10 s and may still answer; 10 s later it is killed with all it started. A program it left behind does not hold the window up. Also a test; besides, 1,000 `list` in a row lost nothing |
+| Stopping the program | A page's program ends when the page is left. A `set` gets SIGTERM after 10 s and may still answer; 10 s later it is killed. When a change has ended, all it started in its process group is killed before the next one starts: a helper that wanted to write 2 s later was gone and wrote nothing. A program it left behind does not hold the window up. Also a test; besides, 1,000 `list` in a row lost nothing |
 | SKILL.md edited, then Look Again | The new text came, because its `mark` was another one |
 | Cmd+1, 2, 3 | Cmd+2 was closed for a skill whose `can` has no `ask` |
 | Theme while open | Changed inside the open app from dark to light and all of it followed. The Mac's own setting was not touched |

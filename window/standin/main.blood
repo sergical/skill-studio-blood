@@ -11,7 +11,8 @@
 ///   delay   how long each answer waits after the work is done, in milliseconds. SIGTERM ends the wait
 ///   unread  a folder that cannot be read, such as /Users/me/src/shop. Its skills are not in the list
 ///   fault   what goes wrong: crash, hang, bad (half an answer), exit (a whole answer, then exit 101), part (only a
-///           part of the list), child (a program it started keeps its stdout open), or
+///           part of the list), child (a program it started keeps its stdout open),
+///           helper (a program it started writes the file `helped` after 12 s; its number is in `helper`), or
 ///           deaf (SIGTERM does not end the wait)
 /// With a delay it also writes its process number into `pid`.
 namespace standin
@@ -216,6 +217,15 @@ fn word(s: State) -> str {
 fn set(s: Source, state: State, agent: str, body: str) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
     let now = kept()
     let before = skill(s, now, body)
+    let who = "every agent"
+    for a in agents() { if a.id == agent { who = a.name.clone() } }
+    // An agent that does not load the skill never counts.
+    let about = before.each.filter { one => one.loads && (agent.is_empty() || one.agent == agent) }
+    let open = about.filter { one => match one.state { .Some(h) => h != state, .None => true } }
+    if !about.is_empty() && open.is_empty() {
+        let data = Changed { agents: agents(), skills: [before], gone: [], left: [] }
+        return answer("set", .Done, "${s.name} is ${word(state)} for ${who} already.", .Some(data), .None)
+    }
     let can = before.all.can.clone()
     let why = before.all.why.clone()
     for one in before.each {
@@ -228,30 +238,19 @@ fn set(s: Source, state: State, agent: str, body: str) -> (u8, str) needs { std.
         return refuse("set", .Failed, "Nothing was changed. ~/.codex/config.toml also names the folder of release-notes, and that row would still decide. Take it out first.")
     }
     let left: Vec<Left> = []
-    let who = "every agent"
     let others = ""
-    let changed = false
-    for a in agents() {
-        if !agent.is_empty() && a.id != agent { continue }
-        if !agent.is_empty() { who = a.name.clone() }
-        let has: Option<State> = .None
-        let locked: Option<str> = .None
-        for one in before.each {
-            if one.agent != a.id { continue }
-            has = one.state
-            if one.loads && one.can.is_empty() { locked = one.why.clone() }
-        }
-        if s.name == "translate" && agent.is_empty() && a.id == "codex" { locked = .Some("~/.codex/config.toml was changed by another program at the same moment.") }
-        if has is .Some(h) { if h == state { continue } }
+    for one in open {
+        let locked: Option<str> = if one.can.is_empty() { one.why.clone() } else { .None }
+        if s.name == "translate" && agent.is_empty() && one.agent == "codex" { locked = .Some("~/.codex/config.toml was changed by another program at the same moment.") }
         if locked is .Some(why) {
-            left.push(Left { id: before.id.clone(), agent: .Some(a.id.clone()), why: why.clone() })
-            others = a.name.clone()
+            left.push(Left { id: before.id.clone(), agent: .Some(one.agent.clone()), why: why.clone() })
+            for a in agents() { if a.id == one.agent { others = a.name.clone() } }
             continue
         }
-        changed = true
-        now = now.filter { k => k.id != before.id || k.agent != a.id }
-        now.push(Kept { id: before.id.clone(), agent: a.id.clone(), state })
+        now = now.filter { k => k.id != before.id || k.agent != one.agent }
+        now.push(Kept { id: before.id.clone(), agent: one.agent.clone(), state })
     }
+    let changed = left.len() < open.len()
     if s.name == "slides" && agent.is_empty() {
         left.push(Left { id: before.id.clone(), agent: .None, why: "Its SKILL.md is locked, so an agent that is installed later will still see it as before." })
     }
@@ -314,9 +313,9 @@ fn run(args: Vec<str>) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
     refuse(args[0], .Failed, "No skill has the ID ${args[1]}.")
 }
 
-/// Leaves a program behind that keeps our stdout open for five seconds.
-fn leave_child() needs { std.sys.Process } {
-    let command = std.sys.Command { program: "/bin/sh", args: ["-c", "/bin/sleep 5 &"], cwd: "/", stdout: .Inherit, stderr: .Null, timeout_ns: 0 }
+/// Leaves programs behind: one that keeps our stdout open for five seconds, or what else `script` starts.
+fn leave_child(script: str) needs { std.sys.Process } {
+    let command = std.sys.Command { program: "/bin/sh", args: ["-c", script.clone()], cwd: "/", stdout: .Inherit, stderr: .Null, timeout_ns: 0 }
     let _ = std.sys.Process.run_status(command) catch { _ => return }
 }
 
@@ -335,6 +334,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     let wait = try { std.num.parse_u64(note("delay"))? } catch { _ => 0 }
     let stop = std.sys.Signals.open([.Term]) catch { _ => return 1 }
     let (code, text) = run(std.os.args())
+    if fault == "helper" { leave_child("cd '${root()}'; (/bin/sleep 12; echo late > helped) > /dev/null 2>&1 & echo $! > helper") }
     if wait > 0 {
         note_pid()
         if fault == "deaf" { std.sys.Clock.sleep(std.time.millis(wait.to_i64())) }
@@ -342,7 +342,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     }
     // Cut in the middle, as when the program is stopped while it writes.
     let shown = if fault == "bad" { text[0..text.floor_char_boundary(text.len() / 2)] } else { text[0..] }
-    if fault == "child" { leave_child() }
+    if fault == "child" { leave_child("/bin/sleep 5 &") }
     std.sys.Stdio.write_out(shown) catch { _ => {} }
     stop.close() catch { _ => {} }
     if fault == "exit" { 101 } else { code }

@@ -50,15 +50,10 @@ nonisolated struct Program: Sendable {
             ending: [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: .milliseconds(200))])
     }
 
-    /// Only the program itself is asked to stop, because the edit it is making may need those it started. A kill is
-    /// allowed after that: the next run settles what it left.
+    /// Only the program itself is asked to stop, because the edit it is making may need those it started. The package
+    /// kills it after that, which is allowed: the next run settles what it left.
     private func changing(_ words: [String]) -> Command {
-        Command(
-            words: words, patience: patience,
-            ending: [
-                .gracefulShutDown(allowedDurationToNextStep: grace),
-                .send(signal: .kill, toProcessGroup: true, allowedDurationToNextStep: .seconds(1)),
-            ])
+        Command(words: words, patience: patience, ending: [.gracefulShutDown(allowedDurationToNextStep: grace)])
     }
 
     @concurrent
@@ -72,6 +67,7 @@ nonisolated struct Program: Sendable {
     }
 
     /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
+    /// When this returns, nothing the program started in its process group is left either.
     private func run(_ command: Command) async throws(Trouble) -> (output: [UInt8], number: Int32) {
         var options = PlatformOptions()
         options.processGroupID = 0
@@ -84,14 +80,17 @@ nonisolated struct Program: Sendable {
             await execution.teardown(using: command.ending)
         }
         let name = command.words[0]
+        var group: pid_t?
         do {
             let ran = try await Subprocess.run(
                 .path(.init(file.path)), arguments: .init(command.words + ["--json"]), environment: environment, platformOptions: options,
                 input: .none, output: .bytes(limit: 1 << 26), error: .string(limit: 1 << 20)
             ) { execution in
-                _ = begin.yield(execution)
+                group = execution.processIdentifier.value
+                begin.yield(execution)
             }
             watch.cancel()
+            await clear(group)
             if case .exited(let number) = ran.terminationStatus, (0...4).contains(number) { return (ran.standardOutput, number) }
             if case .success = await watch.result { throw Trouble.silent }
             if Task.isCancelled { throw Trouble.silent }
@@ -101,10 +100,17 @@ nonisolated struct Program: Sendable {
             throw trouble
         } catch {
             watch.cancel()
+            await clear(group)
             if Task.isCancelled { throw .silent }
             Log.program.error("\(name, privacy: .public) did not run: \(error)")
             throw (error as? SubprocessError)?.code == .executableNotFound ? .missing : .crashed
         }
+    }
+
+    /// Kills what is left of a process group, and waits until it is gone. Nobody waits when the task is cancelled.
+    private func clear(_ group: pid_t?) async {
+        guard let group else { return }
+        while kill(-group, SIGKILL) == 0, (try? await Task.sleep(for: .milliseconds(5))) != nil {}
     }
 }
 

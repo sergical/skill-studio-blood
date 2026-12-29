@@ -132,9 +132,12 @@ final class LibraryTests {
         for _ in 0..<100 where kill(reading, 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(kill(reading, 0) != 0)
 
-        // Slower than patience: it is asked to stop, and still tells what it did.
+        // Slower than patience: it is asked to stop, and still tells what it did. The program it started does not live on.
+        try steer("fault", "helper")
         library.press(.off, at: codex)
         try await settle()
+        let helper = try #require(pid_t(String(contentsOf: folder.appending(path: "helper"), encoding: .utf8).trimmingCharacters(in: .newlines)))
+        #expect(kill(helper, 0) != 0)
         #expect(state(codex) == .off)
         #expect(library.complaints.isEmpty)
 

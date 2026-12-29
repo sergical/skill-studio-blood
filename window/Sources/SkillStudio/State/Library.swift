@@ -46,6 +46,8 @@ final class Library {
         var want: Want?
         /// The switch that shows how it goes.
         var place: Place
+        /// Hears where an undo works, as soon as that is known.
+        var found: (Place) -> Void = { _ in }
     }
 
     private(set) var agents: [Agent] = []
@@ -76,9 +78,7 @@ final class Library {
     var isLooking: Bool { looking != nil }
     /// Whether a press still has no answer.
     var isBusy: Bool { !presses.isEmpty }
-    var canUndo: Bool { newest != nil }
-    /// The switch pressed last, while it has no answer yet.
-    var last: Place? { presses.last?.place }
+    var canUndo: Bool { newest != nil || isBusy }
     var knowsNothing: Bool { !skills.isEmpty && unsure.count == skills.count }
 
     init(program: Program) {
@@ -164,9 +164,10 @@ final class Library {
     }
 
     /// Takes back the newest change, with those that still wait. That is a change too, so a second one brings it back.
-    func undo() {
-        guard let newest else { return }
-        begin(Press(want: nil, place: presses.last?.place ?? newest.place))
+    /// Which one it is, is known only when its turn comes.
+    func undo(found: @escaping (Place) -> Void = { _ in }) {
+        guard let place = presses.last?.place ?? newest?.place else { return }
+        begin(Press(want: nil, place: place, found: found))
     }
 
     private func begin(_ press: Press) {
@@ -195,9 +196,13 @@ final class Library {
             } else if let newest {
                 place = newest.place
                 presses[0].place = place
+                press.found(place)
                 reply = try await program.undo(newest.id)
             } else {
-                complaints[place] = Complaint(said: "Nothing was taken back, because it is not known what the last change did.")
+                press.found(place)
+                // After what the press before it said, which tells why.
+                let before = complaints[place].map { $0.said + " " } ?? ""
+                complaints[place] = Complaint(said: before + "Nothing was taken back, because no change is known to have been made.")
                 return false
             }
             let isBack = take(reply.content)
