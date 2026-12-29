@@ -99,8 +99,6 @@ private struct SkillRow: View {
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
-        // Two folders can hold a skill of one name.
-        .help(skill.folder)
     }
 
     private var mark: (short: String, full: String)? {
