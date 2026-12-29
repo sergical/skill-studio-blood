@@ -39,6 +39,8 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
   `Done` with no `undo`: it made no change. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
+- `add` and `new` are `Failed`, with nothing written, when something else has the name or the place, or the skill is not one every agent would load. `said` gives the reason and what to do. They are `Partial` when an
+  agent's own skills folder is a link to elsewhere: nothing is written through it. `new` reads the text of the skill from standard input. `undo` of either is `Failed` once the skill was edited.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. When a later change or a person's own edit
   wrote the same setting since it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
@@ -52,7 +54,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 ## Skills
 
-**Null for now:** in the answers of `show`, `set`, `apply`, `away`, `undo` and `redo`, `can` is null until step 6 and `id` until step 9, also in
+**Null for now:** in the answers of `show`, `set`, `add`, `new`, `apply`, `away`, `undo` and `redo`, `can` is null until step 6 and `id` until step 9, also in
 `left`.
 
 `list`, `show` and `set` use the same shape, so a reader has one way to keep it.
@@ -100,6 +102,7 @@ What each command adds:
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
+| `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `away`, `redo` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
 | `uses` | See [Uses](#uses) |

@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
-WRITES = {"set", "apply", "away", "undo", "redo"}
+WRITES = {"set", "add", "new", "apply", "away", "undo", "redo"}
 wrong = []
 
 
@@ -17,8 +17,8 @@ def case(what, ok, seen=""):
     if not ok: wrong.append(what); print("       ", str(seen)[:600])
 
 
-def run(home, *args, path="/usr/bin:/bin"):
-    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path}, capture_output=True, text=True, timeout=120)
+def run(home, *args, path="/usr/bin:/bin", given=""):
+    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path}, input=given, capture_output=True, text=True, timeout=120)
 
 
 def broken(command, ran):
@@ -369,7 +369,45 @@ def what_did_not_finish():
     case("a damaged record is named, and stops only its own undo", [(row["asked"], row["state"], "damaged" in row["why"], len(row["next"])) for row in rows] == [(None, "unfinished", True, 1), (None, "in-effect", True, 0)] and ends == ["Failed", "Done", "Done", "Done"], [rows, ends])
 
 
+def add_and_new():
+    # Everything of a folder but what the program keeps for itself: each thing with its bits, what it holds and when it was written.
+    def all_of(folder): return {str(p.relative_to(folder)): (oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.is_file() and (p.read_bytes(), p.stat().st_mtime_ns)) for p in folder.rglob("*") if "skill-studio-blood" not in str(p)}
+    def loads(a, *whom): return {e["agent"]: e["state"] for s in a["data"]["skills"] if s["name"] == "pdf" for e in s["each"] if e["loads"] and e["agent"] in whom}
+    home = new_home(("notes",)); own, at, source = home / ".claude/skills", home / ".agents/skills/pdf", home / "src/pdf-main"
+    own.unlink(); (source / "scripts").mkdir(parents=True); (source / "empty").mkdir(); (source / ".git").mkdir(); (source / ".git/config").write_text("x"); (source / ".DS_Store").write_text("x")
+    (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); (source / "scripts/run.sh").write_text("true\n"); (source / "scripts/run.sh").chmod(0o755); (source / "run").symlink_to("scripts/run.sh")
+    was, ours = all_of(home), {k: v for k, v in all_of(source).items() if not k.startswith((".git", ".DS_Store"))}
+    # When these fail: `place` in the package `app`, `change.planned`, or `disk.copy_in`.
+    done = ask(home, "add", "src/pdf-main", "--preview")
+    case("a preview of add says where it goes and writes nothing", done["end"] == "Done" and "~/.agents/skills/pdf" in done["said"] and all_of(home) == was, done)
+    done = ask(home, "add", "src/pdf-main")
+    case("add gives the skill to each agent, under the name in its header", (done["end"], loads(done, "claude", "codex"), done["data"]["left"]) == ("Done", {"claude": "auto", "codex": "auto"}, []) and bool(done["undo"]) and (own / "pdf/SKILL.md").exists(), done)
+    case("the copy has the same files, bits and links, without what git and Finder keep", {k: (v[0], v[1] and v[1][0]) for k, v in all_of(at).items()} == {k: (v[0], v[1] and v[1][0]) for k, v in ours.items()}, all_of(at))
+    same = ask(home, "add", "src/pdf-main")
+    case("the same add again is Done and makes no change", (same["end"], same["undo"]) == ("Done", None), same)
+    back = ask(home, "undo")
+    case("undo leaves no trace", back["end"] == "Done" and all_of(home) == was, sorted(set(all_of(home).items()) ^ set(was.items())))
+    ask(home, "redo"); (at / "SKILL.md").write_text((at / "SKILL.md").read_text() + "Mine.\n"); edited = all_of(home)
+    ends = [ask(home, "undo"), ask(home, "add", "src/pdf-main")]
+    case("undo and another add leave an edited skill alone and name it", [a["end"] for a in ends] == ["Failed"] * 2 and all("~/.agents/skills/pdf" in a["said"] for a in ends) and all_of(home) == edited, ends)
+    at.rename(home / "mine"); back = ask(home, "undo")
+    case("once it is moved away, undo takes the rest back", back["end"] == "Done" and not own.exists() and "Mine." in (home / "mine/SKILL.md").read_text(), back)
+    # When these fail: `flaw` or `leading_out` in the package `app`.
+    before = all_of(home); (source / "SKILL.md").write_text("---\nname: pdf\n---\n"); no = [ask(home, "add", "src/pdf-main")]
+    (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); (source / "far").symlink_to("../../mine/SKILL.md"); no.append(ask(home, "add", "src/pdf-main")); (source / "far").unlink()
+    case("a skill without a description, and one with a link out of it, are refused with the reason", [a["end"] for a in no] == ["Failed"] * 2 and "no description" in no[0]["said"] and "far -> ../../mine/SKILL.md" in no[1]["said"] and all_of(home).keys() == before.keys(), no)
+    # Claude Code's folder is a link into a checkout of settings. When this fails: `lent` in `place`.
+    (home / "dotfiles").mkdir(); own.symlink_to("../dotfiles"); part = ask(home, "add", "src/pdf-main")
+    case("nothing is written through an agent's folder that is a link, and that agent is named", part["end"] == "Partial" and [l["agent"] for l in part["data"]["left"]] == ["claude"] and list((home / "dotfiles").iterdir()) == [] and at.exists(), part)
+    # When these fail: `unwritten` or `given_text` in the package `app`.
+    made = ask(home, "new", "csv", given="\n---\nname: csv\ndescription: About csv.\n---\nÜse cut.\n"); file = home / ".agents/skills/csv/SKILL.md"
+    case("new writes the text from standard input as a skill", made["end"] == "Partial" and file.read_text() == "---\nname: csv\ndescription: About csv.\n---\nÜse cut.\n" and oct(file.stat().st_mode & 0o777) == "0o644", made)
+    no = [ask(home, "new", "tab", given=text) for text in ("", "Use cut.\n", "---\nname: other\ndescription: x\n---\n")] + [ask(home, "new", "Not a name", given="x")]
+    case("without a text, a header or the same name in it nothing is made", [a["end"] for a in no] == ["Failed"] * 4 and not (home / ".agents/skills/tab").exists(), no)
+
+
 with tempfile.TemporaryDirectory() as BASE:
+    add_and_new()
     what_cannot_be_read()
     any_one_change()
     any_order_of_undo()

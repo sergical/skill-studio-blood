@@ -81,10 +81,10 @@ class Run:
 def run(h, args, cwd=None, at=None, how="after", then=""):
     log = BASE / f"{h.name}.calls"
     log.unlink(missing_ok=True)
-    env = dict(HOME=str(h), PATH="/bin:/usr/bin", DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
+    env = dict(HOME=str(h), PATH="/bin:/usr/bin", TMPDIR=str(BASE), DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
     if at:
         env.update(CUT_AT=str(at), CUT_HOW=how, CUT_RUN=then)
-    r = subprocess.run([BIN, *args], cwd=cwd or h, env=env, capture_output=True, text=True)
+    r = subprocess.run([BIN, *args], cwd=cwd or h, env=env, input=CSV if args[0] == "new" else "", capture_output=True, text=True)
     lines = log.read_text().splitlines() if log.exists() else []
     log.unlink(missing_ok=True)
     return Run(r.returncode, r.stdout + r.stderr, lines)
@@ -260,7 +260,36 @@ def middle_undo(h):
     return f"undo {changes(h)[1]}"
 
 
-CASES = [middle_undo, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
+# A skill from a folder, with a script, a link and a folder of its own, for Claude Code by a link in a new folder too.
+def plain_add(h):
+    home(h)
+    (h / ".claude").mkdir()
+    (skill(h / "src/csv", "csv") / "scripts/more").mkdir(parents=True)
+    (h / "src/csv/SKILL.md").write_text(CSV)
+    (h / "src/csv/scripts/run.sh").write_text("cut -d, -f1\n")
+    os.chmod(h / "src/csv/scripts/run.sh", 0o755)
+    (h / "src/csv/run").symlink_to("scripts/run.sh")
+    return "add src/csv"
+
+
+def undo_add(h):
+    done(h, plain_add(h))
+    return "undo"
+
+
+# The first skill in the shared folder, which is not there yet.
+def first_new(h):
+    no_shared(h)
+    return "new csv"
+
+
+def undo_new(h):
+    done(h, first_new(h))
+    return "undo"
+
+
+CSV = "---\nname: csv\ndescription: About csv.\n---\n"
+CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.
@@ -424,7 +453,9 @@ def unrelated(case, whole, k, j=0, jhow="after"):
     words = notes.read_bytes()
     notes.unlink()
     notes.write_bytes(words)
-    extra = skill(h / ".agents/skills/extra", "extra")
+    # Where the stopped run made the shared folder itself, or took it away, what is put in there keeps the change open: `meddle` asks that.
+    into = ".agents" if (".agents/skills" in before.ids) == (h / ".agents/skills").exists() else ".codex"
+    extra = skill(h / into / "skills/extra", "extra")
     ids = [extra.lstat().st_ino, notes.lstat().st_ino]
     kinds["unrelated changes by hand"] += 1
     what = f"{case.__name__}, killed after call {k} ({named(whole, k)}), then another skill installed and the notes file written again"
@@ -433,7 +464,7 @@ def unrelated(case, whole, k, j=0, jhow="after"):
     check([extra.lstat().st_ino, notes.lstat().st_ino] == ids, f"{what}: what the person did is not as they left it")
     now, want = State(h), whole.after if turn_kept else before
     # The home without the person's skill, and without the folders above it where the person made them.
-    theirs = [f"{rel} " for rel in (".agents", ".agents/skills") if rel not in want.ids] + [".agents/skills/extra"]
+    theirs = [f"{rel} " for rel in (into, f"{into}/skills") if rel not in want.ids] + [f"{into}/skills/extra"]
     now.shape = [line for line in now.shape if not line.startswith(tuple(theirs))]
     for rel in [r for r in now.ids if r not in want.ids or r == str(notes.relative_to(h))]:
         now.ids.pop(rel)
@@ -452,8 +483,8 @@ def closed(case, whole, k, j=0, jhow="after"):
     before, was_kept = State(h, whole.before.stands), kept(h)
     run(h, cmd, at=k)
     now = State(h, "-")
-    # A copy that `away` put aside moves whole, with whatever bits its files have: it is not asked here.
-    mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith(".codex/")] if kept(h) == was_kept else []
+    # A copy that `away` put aside, and a skill that was added, move whole, with whatever bits their files have: they are not asked here.
+    mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith((".codex/", ".agents/skills/csv/"))] if kept(h) == was_kept else []
     for p in mine:
         os.chmod(p, 0o444)
     follows = []
@@ -492,7 +523,8 @@ def leaned(case, whole, k, where, j=0, jhow="after"):
         for above, slot in zip(sorted({f.parent for f in folders}), slots):
             slot.parent.mkdir(parents=True, exist_ok=True)
             slot.symlink_to(os.path.relpath(above, slot.parent))
-            links += [slot / f.name for f in folders if f.parent == above]
+            # A skill that a stopped `add` brought goes again: a link to the whole folder is no link to that skill, and still leads to the folder.
+            links += [slot / f.name for f in folders if f.parent == above and f.name != "csv"]
         folders = []
     for folder in folders:
         link = base / ".claude/skills" / f"{folder.name}-{len(links)}"

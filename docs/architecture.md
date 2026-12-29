@@ -47,6 +47,8 @@ skill-studio outdated             which skills have a newer version, and which s
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
+skill-studio add ./pdf            put a copy of a skill's folder where every agent on this Mac has it (also: --here, for this repo)
+skill-studio new pdf              the same for a new skill, from the text on standard input
 skill-studio apply                make the disk match your wants file
 skill-studio away <path>          put one copy aside: a dead link, a second copy
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
@@ -516,6 +518,11 @@ pub enum Edit {
 | ... and Codex's file does not exist yet | It is written into the change's folder and swapped in |
 | `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
 | `away ~/.cursor/skills/pdf` | Swap that path with nothing |
+| `add ./pdf` | Put a copy of the folder at `~/.agents/skills/pdf`, and a link to it in the skills folder of each agent on this Mac that does not look there |
+
+In the code the kinds are `Keys`, `Swap` for what is put aside, and `Put` for a folder or a link that comes in place of nothing or of what was there. What `Put` places is made in the change's folder first,
+flushed, and compared with what it was made from. Then one move puts it in place, with the folders above it when they are not there yet. So a power cut leaves all of it or nothing, and `undo` takes those
+folders away too.
 
 A key edit changes one line and leaves every other byte alone. An undo
 also works after an agent wrote into its own settings since, and never drops that: see the table above. A header the program cannot edit safely is refused, with the line to add by hand.

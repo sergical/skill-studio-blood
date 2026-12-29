@@ -29,7 +29,7 @@ fn made_at(id: str) -> Option<str> needs { std.sys.Clock } {
 fn skills_of(edits: Vec<change.Edit>) -> Vec<str> {
     let out: Vec<str> = []
     for e in edits {
-        let names: Vec<str> = match e { .Swap { at, .. } => [std.path.file_name(at.real) ?? ""], .Keys { sets, .. } => sets.map { s => s.skill.clone() } }
+        let names: Vec<str> = match e { .Swap { at, .. } | .Put { at, .. } => [std.path.file_name(at.real) ?? ""], .Keys { sets, .. } => sets.map { s => s.skill.clone() } }
         for name in names { if !out.contains(name) { out.push(name.clone()) } }
     }
     out

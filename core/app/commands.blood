@@ -15,7 +15,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--days", takes: "N", about: "the last N days with today, 30 without this, or `all` for all known time" }
         Extra { name: "--since", takes: "DAY", about: "from this day on, such as 2026-12-01" }
         Extra { name: "--until", takes: "DAY", about: "up to this day, and with it" }
-        Extra { name: "--here", takes: "", about: "only sessions in this repo, with its worktrees, or below this folder" }
+        Extra { name: "--here", takes: "", about: "for this repo alone. For uses: only sessions in it, with its worktrees, or below this folder" }
         Extra { name: "--agent", takes: "AGENT", about: "for one agent alone: ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}" }
         Extra { name: "--limit", takes: "N", about: "only the newest N" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
@@ -43,6 +43,14 @@ fn commands() -> Vec<Command> {
         Command {
             name: "set", words: ["NAME", "auto|ask|off"], options: ["--agent", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
             more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo: edits the repo's copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, also after a reinstall", ..write.clone()
+        }
+        Command {
+            name: "add", words: ["PATH"], options: ["--here", "--preview"], about: "put a copy of the skill in the folder PATH where every agent on this Mac has it"
+            more: "The copy goes to ~/${SHARED}, or with --here to ${SHARED} of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. The folder at PATH stays as it is, and its .git is not copied.", ..write.clone()
+        }
+        Command {
+            name: "new", words: ["NAME"], options: ["--here", "--preview"], about: "write a new skill, from the text on standard input, where every agent on this Mac has it"
+            more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "away", words: ["PATH"], about: "put one dead link or one second copy aside", ..write.clone() }

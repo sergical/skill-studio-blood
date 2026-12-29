@@ -29,9 +29,9 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | See and pick the skills of a repo first | keep | missing | S | Falls out of `fetch`. Rust asks GitHub's API and says so when GitHub cut the list short. `git` has no such limit |
 | Choose the method: dotagents, skills.sh or copy | ask | missing | M | See question 1. One way to add is enough for a person |
 | Choose agents, and a link or a copy for each | merge | partly | S | Into `add` and `set`. `add` puts one folder in the shared folder and links it for installed agents that do not read there. `set NAME off --agent X` does the rest. Copies per agent are dropped, as decided |
-| Add to one repo | keep | missing | S | `--here`, as for `set` |
-| Add from a folder on this Mac | keep | missing | S | The same command with a path. It has nothing to update from, unless the folder is itself in git |
-| Write or paste a new skill | keep | missing | S | `new NAME` reads the text from standard input. Rust has it only in the app. Check the header before saving |
+| Add to one repo | keep | done | S | `--here`, as for `set` |
+| Add from a folder on this Mac | keep | done | S | The same command with a path. It has nothing to update from, unless the folder is itself in git |
+| Write or paste a new skill | keep | done | S | `new NAME` reads the text from standard input. Rust has it only in the app. Check the header before saving |
 | Trust question for a repo not used before | keep | missing | S | Once per source, for every method. The answer names the repo; `--trust` agrees. Without it nothing is written |
 | Warning about a script that hides the code it runs | keep | missing | S | Look before the skill is put in place, not only after. Say that no warning does not mean safe |
 | Progress, stop, try again | keep | partly | S | Stop between skills, never inside one. Rust's stored operation states go: one process, one answer |
@@ -106,6 +106,37 @@ What `outdated` leaves as it is:
 - A run that is interrupted: its temporary folder is left for the system to delete.
 - `newer` counts skills, not their copies.
 - An ssh address whose user name is itself a token: the name is shown, as any user name of ssh is. One with a `%` in it is dropped, since a password may stand behind it.
+
+### What `add` and `new` do
+
+`add PATH` puts a copy of a skill's folder at `~/.agents/skills/NAME`, or with `--here` at `.agents/skills/NAME` of the repo. `new NAME` does the same with a text from standard input. An agent on this Mac that does
+not look there, which is Claude Code, gets a relative link in its own skills folder. One command is one change. Decided on 29 December:
+
+| When | Then | Why |
+|---|---|---|
+| The folder has another name than the header | It is put in place under the header's name | OpenCode needs the two to be the same, and a download is often called `pdf-main` |
+| The header is missing, not valid YAML, or without a name or description, or the name is not one by agentskills.io | Refused, with the lines to write | Most agents skip such a skill, each for its own reason |
+| Another skill has the name, or something else is at the place of the folder or of the link | Refused, and named | Nothing of the person's is written over, and most agents take only one of two skills with one name |
+| The same files are there already | `Done`, and no change. A link that is missing is made | `add` twice is no mistake |
+| A dead link stands where Claude Code's link goes, and says the same | It is replaced, and `undo` brings it back | It is what a skill leaves that was deleted by hand |
+| The path is a link to a folder | The folder it leads to is copied | That is what the person means |
+| A link in the folder leads out of it, or is a whole path | Refused, and each such link is named | A copy would lack the file, or go on using the one in the old place |
+| A link in the folder stays inside | Copied as a link | |
+| `.git`, `.DS_Store` | Left out at any depth. The answer says so for `.git` at the top | They are no part of the skill, and `.git` may hold a login |
+| A socket or a device is in the folder | Refused | It cannot be copied |
+| The folder holds the place it would be copied to | Refused | Otherwise the whole home folder gets copied |
+| Claude Code's folder, or its skills folder, is a link to elsewhere | The others get the skill. The answer names Claude Code and the link to make, and is `Partial` | Such a folder is often a checkout of settings |
+| `~/.agents/wants.toml` has a choice for the name | The skill is put in place as it is, and `apply` is offered | As after any install |
+| The skill was edited after `add` | `undo` is refused. Once the person has moved the folder away, `undo` takes back the rest | The edit stays where it is |
+| Finder left a `.DS_Store` in it | `undo` works | That is no edit |
+| `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |
+
+Accepted, because it is rare:
+
+- A folder's right for others to write follows this Mac's own rule for new folders, and a folder closed to its owner's writes is open to them in the copy. Every other bit stays, and all bits of files do.
+- A run is killed after it made the first shared folder, and another skill is put into that folder before the next command: the change stays open, and `undo ID` takes back the one skill.
+- `redo` after the person moved the added folder away is refused.
+- A run of `new` that is killed leaves its folder in the place for temporary files, which the system empties.
 
 ### Plugins and served skills
 

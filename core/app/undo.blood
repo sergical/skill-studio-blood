@@ -52,8 +52,10 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     if !done.ok() { return in_the_way(done, r.home) }
     let now = look(r.home, c.from)
     let folders = folders_of(c.hopes)
+    // A change that only brought a skill asked nothing about how an agent stands to it. `apply` does that afterwards.
+    let chose = folders_of(c.hopes.filter { h => h.want is .Some(_) })
     if !undo {
-        let against = unmet(r, now)?.names.filter { name => plan.aim(now.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
+        let against = unmet(r, now)?.names.filter { name => plan.aim(now.facts, name, false).files.any { file => chose.contains(std.path.parent(file) ?? "") } }
         if !against.is_empty() {
             let back = change.revert(r.root, id, t)?
             let no = answer.refused<answer.Changed>(.Failed, "${head(back)}, because ~/${WANTS} now asks something else for ${std.text.join(against, ", ")}.\n${left_over(back)}")

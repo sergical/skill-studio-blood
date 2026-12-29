@@ -331,7 +331,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
                 for w in plan.known(a.facts, agent, i, [folder.clone()]).now { if w.value == "off" && w.means is .Path { real: .Some(real), spelled: named } { spelled.push(if agent.id is .Pi { real.clone() } else { facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone()) }) } }
             }
             for at in 0..a.facts.entries.len() { if a.facts.entries[at].skill is .Some(s) && a.facts.skills[s].folder == folder { vias.append_move(facts.walked(a.facts, i, at)) } }
-            hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: t, vias, spelled })
+            hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(t), vias, spelled })
         }
     }
     .None
@@ -424,8 +424,11 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk.
-struct Run { home: str, folder: str, root: str, preview: bool }
+/// One command that changes the disk. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files.
+struct Run { home: str, folder: str, root: str, preview: bool, made: str }
+
+/// The path a person typed as `given`, from the folder the command runs in.
+fn typed_path(r: Run, given: str) -> str { if given.starts_with("~/") { std.path.join(r.home, given[2..given.len()].clone()) } else if given.starts_with("/") { given.clone() } else { std.path.join(r.folder, given) } }
 
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
@@ -433,7 +436,7 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
     for h in hopes {
         let i = a.agents.find_index { x => x.key == h.agent } ?? 0
         let rule: Option<view.Rule> = if row_of(a, i, h.folder) is .Some(row) { row.rule } else { .None }
-        if rule is .Some(r) && view.state(r) == .Some(h.want) { continue }
+        if rule is .Some(r) && h.want is .Some(_) && view.state(r) == h.want { continue }
         // A setting that leaves the skill on is no part of its rule, so it is named here.
         let known = plan.known(a.facts, a.agents[i], i, [h.folder.clone()])
         let by = if rule is .Some(.Offered | .AgentOnly { .. }) && !known.now.is_empty() { " (${view.set_by(a.facts, known.now[known.now.len() - 1], known.names[0])})" } else { "" }
