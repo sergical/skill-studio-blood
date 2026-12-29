@@ -256,7 +256,7 @@ run show pdf | grep -q '^Claude Code: on its own' || fail "set pdf auto should r
 grep -q '^pdf = "auto" # quiet$' "$home/.agents/wants.toml" || fail "set auto should be stored in ~/.agents/wants.toml"
 [ ! -e "$home/.agents/skills/pdf/agents/openai.yaml" ] || grep -q 'allow_implicit_invocation: true' "$home/.agents/skills/pdf/agents/openai.yaml" || fail "set auto should set Codex's key back"
 run show pdf | grep -q '^Codex: on its own' || fail "set auto should give pdf back to Codex"
-run history | grep -q '^[0-9T-]*  set pdf auto  (in effect)$' || fail "history should list each change with whether it is in effect"
+run history | grep -q '^[0-9T-]*  [0-9-]* [0-9:]*  set pdf auto  (in effect)$' || fail "history should list each change with whether it is in effect"
 
 # Three changes, then undo, undo, redo, redo: the last one undone is made again first, and all three end in effect.
 run set pdf ask >/dev/null; run set fresh ask >/dev/null; run set fresh off --agent codex >/dev/null
@@ -558,7 +558,7 @@ new_home flush; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex" "$h/.claude/s
 printf 'model = "x"\n' > "$h/.codex/config.toml"; chmod 300 "$h/.codex"
 r set pdf off > "$h/out.txt" && fail "set off should fail when Codex's folder cannot be flushed"
 chmod 700 "$h/.codex"
-grep -q '^Nothing was changed, because this could not be written' "$h/out.txt" || fail "the failed command should say what could not be written"
+grep -q '^Nothing was changed, because this could not be read or written' "$h/out.txt" || fail "the failed command should say what could not be written"
 [ "$(cat "$h/.codex/config.toml")" = 'model = "x"' ] || fail "Codex's settings must be as they were after the failed command"
 [ ! -e "$h/.agents/wants.toml" ] && ! grep -qs pdf "$h/.claude/settings.json" || fail "the failed command must leave no wish and no setting"
 r history | grep -q 'set pdf off  (taken back)' || fail "history should say the failed change was taken back"
@@ -763,13 +763,13 @@ grep -q 'something else changed them' "$h/out.txt" && grep -q 'wants.toml' "$h/o
 [ -d "$(changes)/$id.making" ] || fail "a change that could not be put back stays unfinished"
 chmod 644 "$h/.agents/skills/pdf/SKILL.md"; r undo >/dev/null || true
 [ -d "$(changes)/$id.making" ] && ! grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" || fail "the next command takes back what it can, and the change stays open while a file is left"
-r set pdf ask | grep -q 'an earlier change did not finish' || fail "a change that is still open holds its files"
+r set pdf ask | grep -q 'another change did not finish' || fail "a change that is still open holds its files"
 printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"; r undo >/dev/null || true
 [ -d "$(changes)/$id.making" ] && grep -q 'pdf = "ask"' "$h/.agents/wants.toml" || fail "a file the person wrote again is theirs, even with the same words: it stays, and the change stays open"
-mv "$(changes)/$id.making" "$h/aside"; r set pdf ask >/dev/null || fail "moving the open change's folder out lets go of its files"
+r undo "$id" --let-go >/dev/null && [ -d "$(changes)/$id.let-go" ] && r set pdf auto >/dev/null || fail "letting go of the open change must free its files"
 
 # What an earlier build left: its records are named, not read, and the folder is closed. An unfinished one
-# stops every change until its folder is moved out, because the files it holds are not known.
+# can never be settled: every command that writes names it, and goes on.
 new_home oldbuild; skill .agents/skills/pdf pdf; c="$(changes)"
 mkdir -p "$c/20261201T000000-001" "$c/20261201T000000-002.open" "$c/20261201T000000-003.making"
 printf '{"asked":"set pdf ask","edits":[{"Lines":{"file":"%s","was":[],"now":[]}}]}' "$h/.agents/skills/pdf/SKILL.md" > "$c/20261201T000000-001/change.json"
@@ -779,15 +779,15 @@ f="$h/.agents/skills/pdf/SKILL.md"; cp "$f" "$h/was.md"; cp "$f" "$c/20261201T00
 printf '{"form":5,"asked":"set pdf ask","from":"%s","edits":[{"Keys":{"at":{"asked":"%s","real":"%s","inside":"%s"},"sets":[{"place":{"Header":{"key":"disable-model-invocation"}},"was":null,"now":"true"}]}}],"hopes":[]}' "$h" "$f" "$f" "$h/.agents/skills/pdf" > "$c/20261201T000000-003.making/change.json"
 printf '{"n":0,"turn":"Make","edits":[0]}' > "$c/20261201T000000-003.making/turn.0"
 chmod 755 "$c" "$c"/2*; chmod 644 "$c"/2*/change.json
-r history | grep -q '^20261201T000000-001  written by an earlier build' || fail "history should say which records it cannot read"
-r set pdf ask > "$h/out.txt" && fail "an unfinished change whose paths are not known must stop a new change"
-grep -q 'Unfinished changes this program cannot read' "$h/out.txt" && grep -q '002.open' "$h/out.txt" && grep -q 'Move its folder out of' "$h/out.txt" || fail "an unfinished change of an earlier build should be named, with the way out"
+r history | grep -q '^20261201T000000-001  .*written by an earlier build' || fail "history should say which records it cannot read"
+r set pdf ask --agent codex > "$h/out.txt" || fail "an unfinished change that cannot be read must not stop a new one"
+grep -q 'Unfinished changes this program cannot read' "$h/out.txt" && grep -q '002.open' "$h/out.txt" && grep -q 'undo 20261201T000000-002 --let-go' "$h/out.txt" || fail "an unfinished change of an earlier build should be named, with the way out"
 [ "$(stat -f %Lp "$c")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001")" = 700 ] && [ "$(stat -f %Lp "$c/20261201T000000-001/change.json")" = 600 ] || fail "history an earlier build left open must be closed"
 grep -q '003.making' "$h/out.txt" && cmp -s "$f" "$h/was.md" || fail "an unfinished change of the build before this one is named and its file left as it is"
-mv "$c/20261201T000000-002.open" "$h/aside"; mv "$c/20261201T000000-003.making" "$h/aside5"
-r undo > "$h/out.txt" && fail "undo of a change this build cannot read must be refused"
+r undo 20261201T000000-002 --let-go >/dev/null && r undo 20261201T000000-003 --let-go >/dev/null && [ -d "$c/20261201T000000-002.let-go" ] && [ -d "$c/20261201T000000-003.let-go" ] || fail "a change that cannot be read can be let go of"
+r undo >/dev/null; r undo > "$h/out.txt" && fail "undo of a change this build cannot read must be refused"
 grep -q 'change 20261201T000000-001 cannot be used: written by an earlier build' "$h/out.txt" && ! grep -q 'Invalid' "$h/out.txt" || fail "undo should say why in words"
-r set pdf ask | grep -q 'now only when asked' || fail "with that folder moved out, a new change should work"
+r set pdf ask | grep -q 'now only when asked' || fail "a new change should work"
 [ "$(stat -f %Lp "$(ls "$c"/2*/change.json | tail -1)")" = 600 ] || fail "a new record is for its owner alone"
 
 # A wish for an agent that does not load the skill is said, and is no success.
@@ -963,8 +963,8 @@ r set missing ask >/dev/null 2>&1 || true
 new_home crashredo; skill .agents/skills/pdf pdf
 r set pdf ask >/dev/null; r undo >/dev/null; id="$(ls "$(c)")"
 python3 -c 'import sys, re, hashlib
-flips, seen = re.search(r"\"flips\":(.*),\"seen\":(\[.*?\])", open(sys.argv[1]).read(), re.S).groups(); said = ("2 Turn.Redo %s %s []" % (seen, flips)).encode()
-open(sys.argv[2], "w").write("{\"n\":2,\"turn\":\"Redo\",\"flips\":%s,\"seen\":%s,\"sum\":{\"File\":{\"hash\":\"%s\"}},\"back\":[]}" % (flips, seen, hashlib.sha1(b"blob %d\0" % len(said) + said).hexdigest()))' "$(c)/$id/turn.0.kept" "$(c)/$id/turn.2"
+flips, seen = re.search(r"\"flips\":(.*),\"seen\":(\[.*?\])", open(sys.argv[1]).read(), re.S).groups(); said = ("2 Turn.Redo x %s %s []" % (seen, flips)).encode()
+open(sys.argv[2], "w").write("{\"n\":2,\"turn\":\"Redo\",\"when\":\"x\",\"flips\":%s,\"seen\":%s,\"sum\":{\"File\":{\"hash\":\"%s\"}},\"back\":[]}" % (flips, seen, hashlib.sha1(b"blob %d\0" % len(said) + said).hexdigest()))' "$(c)/$id/turn.0.kept" "$(c)/$id/turn.2"
 mv "$(c)/$id" "$(c)/${id%.undone}.redoing"; printf '[skills]\npdf = "ask"\n' > "$h/.agents/wants.toml"
 r set missing ask >/dev/null 2>&1 || true
 toml "$h/.agents/wants.toml" 'd == {"skills": {"pdf": "ask"}}' || fail "settling a redo that made nothing must leave a wish written by hand"
@@ -1091,7 +1091,7 @@ r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; printf '[sk
 r undo >/dev/null 2>&1 || true
 r history | grep -q '(not finished)' && [ -d "$(c)/$id.making" ] || fail "a change with a file left is not finished, and not called taken back"
 ln -s "$h" "$home/alias-halfback"
-( cd "$home/alias-halfback" && HOME="$home/alias-halfback" "$bin" set pdf auto 2>&1 ) | grep -q 'an earlier change did not finish' || fail "an open change holds its files also when the home folder is reached through a link"
+( cd "$home/alias-halfback" && HOME="$home/alias-halfback" "$bin" set pdf auto 2>&1 ) | grep -q 'another change did not finish' || fail "an open change holds its files also when the home folder is reached through a link"
 
 # A file the change made, made private since, comes back private when the change is made again.
 new_home keepmode; skill .agents/skills/pdf pdf
@@ -1254,14 +1254,14 @@ r set missing ask >/dev/null 2>&1 || true
 new_home savedgone; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
 r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; mkdir "$h/aside"; saved "$(c)/$id.making" | while read -r f; do mv "$f" "$h/aside/"; done
 r set missing ask > "$h/out.txt" 2>&1 || true
-grep -q 'To let go of it, move its folder out of' "$h/out.txt" && asks "$h/.agents/skills/pdf/SKILL.md" && r history | grep -q '(not finished)' || fail "a making that cannot be taken back stays not finished, with the way out said"
+grep -q -- '--let-go$' "$h/out.txt" && asks "$h/.agents/skills/pdf/SKILL.md" && r history | grep -q '(not finished)' || fail "a making that cannot be taken back stays not finished, with the way out said"
 # It holds the folder above each of its files, and the files below a folder it moved.
 r away .codex/skills/pdf > "$h/out.txt" && fail "away of a folder must be refused while an unfinished change holds a file in it"
-grep -q 'an earlier change did not finish' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "the folder must stay, and the answer say why"
+grep -q 'another change did not finish' "$h/out.txt" && [ -d "$h/.codex/skills/pdf" ] || fail "the folder must stay, and the answer say why"
 new_home heldbelow; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
 r away .codex/skills/pdf >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; skill .codex/skills/pdf pdf; cp "$h/.codex/skills/pdf/SKILL.md" "$h/was.md"
 r set pdf ask > "$h/out.txt" && fail "a file must not be written while an unfinished change holds the folder above it"
-grep -q 'an earlier change did not finish' "$h/out.txt" && cmp -s "$h/.codex/skills/pdf/SKILL.md" "$h/was.md" || fail "the file below a held folder must stay"
+grep -q 'another change did not finish' "$h/out.txt" && cmp -s "$h/.codex/skills/pdf/SKILL.md" "$h/was.md" || fail "the file below a held folder must stay"
 # A whole stopped making is taken back, and called so.
 new_home wholeback; skill .agents/skills/pdf pdf; cp "$h/.agents/skills/pdf/SKILL.md" "$h/was.md"
 r set pdf ask >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .making; r set missing ask >/dev/null 2>&1 || true
@@ -1663,7 +1663,7 @@ done
 new_home closedfile; skill .agents/skills/pdf pdf; made="$h/.agents/skills/pdf/agents"
 r set pdf ask >/dev/null; chmod 444 "$made/openai.yaml"
 r undo > "$h/out.txt" && fail "undo must be refused when the file it would take away is closed to writing"
-[ -f "$made/openai.yaml" ] && grep -q 'could not be written' "$h/out.txt" || fail "a file closed to writing must stay, and undo must say so"
+[ -f "$made/openai.yaml" ] && grep -q 'could not be read or written' "$h/out.txt" || fail "a file closed to writing must stay, and undo must say so"
 chmod 644 "$made/openai.yaml"; chmod 555 "$made"; r undo >/dev/null && fail "undo must be refused when the folder it would take away is closed to writing"
 [ -f "$made/openai.yaml" ] || fail "a folder closed to writing must stay with its file"
 chmod 755 "$made"; r undo >/dev/null && [ ! -e "$made" ] || fail "undo should work once the file and folder are open to writing again"
