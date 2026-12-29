@@ -116,7 +116,7 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 
 **Reading folders**
 - A link has three states: works, target missing, cannot be read. Only the second is broken. `core/ops.rs:1831`, `:5127`. **Gap.**
-- `synced` inside Claude Code's skills folder belongs to the vendor. Skip it, even with a `SKILL.md`. `core/ops.rs:1749`. **Gap.**
+- `synced` inside Claude Code's skills folder belongs to the vendor. The Rust app skips it, `core/ops.rs:1749`. Three other agents load it, so Blood lists it for those.
 - One folder that cannot be read never hides the rest. Name it, and say the answer is not complete. A folder that does not exist is not an error. `core/ops.rs:1427`.
 - One real folder read through many links is one copy: read it once, count its problems once. A real folder may hold only a linked `SKILL.md`. `core/ops.rs:1908`.
 - A `SKILL.md` over 2 MB is read up to the cap, with a note. The skill does not vanish. `core/ops.rs:2432`, `:2495`.

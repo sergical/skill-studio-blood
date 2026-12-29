@@ -49,7 +49,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 ## Skills
 
 **Null for now:** in the answers of `show`, `set`, `apply`, `away`, `undo` and `redo`, `can` is null until step 6 and `id` until step 9, also in
-`left`. Until step 5, a skill that only the agent may start reads `auto`.
+`left`.
 
 `list`, `show` and `set` use the same shape, so a reader has one way to keep it.
 

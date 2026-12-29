@@ -95,7 +95,7 @@ pub struct Hit { skill: str, session: str, folder: str, at: i64, kind: Kind }
 pub enum End { Done, Failed, WrongUse, Busy, Partial }                              // exit numbers 0, 1, 2, 3, 4
 pub struct Answer<T> { form: u64, command: str, end: End, said: str, next: Vec<str>, undo: Option<str>, data: T }
 
-// agents (4): every path already worked out; step 5 adds moved folders inside it. No other package puts a home folder before a path.
+// agents (5): every path already worked out, moved folders too. `scan.here` calls it with the variables of the run.
 pub fn here(home: str, variables: Map<str, str>) -> Vec<Agent>
 
 // change (18): `now` is new. A new folder is first put into the change's own folder, then exchanged with what is there.
