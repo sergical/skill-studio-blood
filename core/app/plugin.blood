@@ -89,12 +89,12 @@ fn overruled(a: Look, c: change.Change) -> str needs { disk.Read } {
 /// The settings file of Claude Code itself, among the agents `all`.
 fn claude_settings(all: Vec<agents.Agent>) -> str { all[all.find_index({ x => x.id is .Claude }) ?? 0].switch_file.clone() }
 
-/// The refusal when no plugin is called `name` in full: the plugin it may stand for or belong to, with the command for that one, or that there is none. `verb` is the command, and `rest` what followed the name.
-fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>) -> answer.Answer<answer.Changed> {
+/// The refusal when no plugin is called `name` in full: the plugin it may stand for or belong to, also by the ID of a skill, with the command for that one, or that there is none. `verb` is the command, and `rest` what followed the name.
+fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>) -> answer.Answer<answer.Changed> needs { disk.Read } {
     let ids: Vec<str> = []
     let found = from.sources.filter { s => s.is_called(name) }
     let part = found.is_empty()
-    if part { found = from.of_skill("", name).sources }
+    if part { found = from.of_skill(folder_of(a, name), name).sources }
     for s in found { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
     if ids.is_empty() {
         if verb != "set" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
@@ -117,7 +117,7 @@ fn mixed_in(a: Look, names: Vec<str>, to: agents.Want) -> Option<answer.Answer<a
     let ids: Vec<str> = []
     for name in names {
         let found = from.sources.filter { s => s.is_called(name) }
-        for s in if found.is_empty() { from.of_skill("", name).sources } else { found } { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
+        for s in if found.is_empty() { from.of_skill(folder_of(a, name), name).sources } else { found } { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
     }
     if ids.is_empty() { return .None }
     let out: answer.Answer<answer.Changed> = answer.refused(.Failed, "Nothing was changed. A plugin is turned on or off as a whole and by a command of its own, not together with skills or other plugins. This is about ${spoken(ids)}.")
@@ -173,7 +173,7 @@ fn its_installs(from: sources.Origins, name: str, codex: bool) -> Vec<sources.So
 }
 
 /// The one install of the plugin `name` that `verb` is about, or why there is none: `scope` tells it when it is installed more than once.
-fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> {
+fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> needs { disk.Read } {
     let all = its_installs(from, name, false)
     if all.is_empty() { return .Err(no_plugin(a, from, r.home, name, verb, [])) }
     if all[0].installer is .CodexPlugin { return .Err(answer.refused(.Failed, "${name} is a plugin of Codex, and only Codex can do that. ${ways(all[0])}. Nothing was changed.")) }

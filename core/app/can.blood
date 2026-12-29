@@ -14,7 +14,13 @@ priv fn meant_by(a: Look, aim: plan.Aim, own: bool, global: bool, wishes: Vec<wa
 
 /// Why `set` is not about the copy of `m` in `folder` when it runs here, though it is about others of that name, or empty when it is. A choice for one repo alone opens this, and the top of `refusal`.
 fn elsewhere(a: Look, m: Meant, folder: str) -> str {
-    if !m.own && !plan.targets(a.facts, m.name, true).is_empty() { "This folder has a skill of its own called ${m.name}, and here set is about that one. For this one, run it from your home folder." } else if !m.folders.contains(folder) { "It lies in a folder above this repo. Change it from there." } else { "" }
+    if !m.own && !plan.targets(a.facts, m.name, true).is_empty() { "This folder has a skill of its own called ${m.name}, and here set is about that one. For this one, run it from your home folder." } else if m.folders.contains(folder) { "" } else {
+        // An agent finds it by a folder above this repo, or by a link in this repo to what is not of it.
+        let k = a.at.lookup_str(folder)
+        let by = if a.facts.entries.find({ e => e.skill == k }) is .Some(e) { a.facts.places[e.place].path } else { folder.clone() }
+        let above = std.path.parent(std.path.parent(by) ?? "") ?? ""
+        if within(by, a.facts.root) { "It is only linked to from this repo, and lies in ${answer.short(a.facts.home, folder)}. Change it from the folder it belongs to." } else { "It is a skill of ${answer.short(a.facts.home, above)}, above this repo. Change it from there." }
+    }
 }
 
 /// The wish for `m` once agent `i`, or every agent for `None`, is asked to stand as `to`.

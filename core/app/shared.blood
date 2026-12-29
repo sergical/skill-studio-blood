@@ -362,7 +362,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
             if plan.twin(a.facts, a.agents[i], i, skill, keys.about(w.0)) is .Some(twin) {
                 // An agent without this skill has only the other one: what its settings say by that name now is about that one, and not to be taken out here.
                 if !all.has && !(t is .Off) { continue }
-                return .Some(Unable { agent: a.agents[i].key.clone(), id: .Some(folders[0].clone()), what: "${a.agents[i].name}'s settings know two skills as ${keys.about(w.0)}: ${skill}, in ${answer.short(a.facts.home, folders[0])}, and ${name_at(a, twin)}, in ${answer.short(a.facts.home, twin)}. What they say of one they say of both. Rename one of the folders, or choose for the other agents one by one with --agent" })
+                return .Some(Unable { agent: a.agents[i].key.clone(), ids: folders.clone(), what: "${a.agents[i].name}'s settings know two skills as ${keys.about(w.0)}: ${skill}, in ${answer.short(a.facts.home, folders[0])}, and ${name_at(a, twin)}, in ${answer.short(a.facts.home, twin)}. What they say of one they say of both. Rename one of the folders, or choose for the other agents one by one with --agent" })
             }
             settings.push((path.clone(), w.0.clone(), w.1.clone()))
         }
@@ -415,8 +415,21 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
 /// cannot be followed at all, skills wished otherwise for an agent without them, and wishes an agent has no way to follow.
 struct Unmet { names: Vec<str>, missing: Vec<str>, clash: Vec<str>, no: str, idle: Vec<Unable>, never: Vec<Unable> }
 
-/// Something an agent has no way to do: the short name of the agent, empty for one this program does not know, the ID of the skill when it is on this Mac, and what it is, or why.
-struct Unable { agent: str, id: Option<str>, what: str }
+/// Something an agent has no way to do: the short name of the agent, empty for one this program does not know, the IDs of the copies it is about, none when the skill is not on this Mac, and what it is, or why.
+struct Unable { agent: str, ids: Vec<str>, what: str }
+
+/// `u` in an answer, because of `why`: one entry for each copy.
+fn Unable.left(u: Unable, why: str) -> Vec<answer.Left> {
+    let agent: Option<str> = if u.agent.is_empty() { .None } else { .Some(u.agent.clone()) }
+    if u.ids.is_empty() { [answer.Left { id: .None, agent, why: why.clone() }] } else { u.ids.map { id => answer.Left { id: .Some(id.clone()), agent: agent.clone(), why: why.clone() } } }
+}
+
+/// Why `left` was not done, as text: the copies of one skill have one reason.
+fn whys_of(left: Vec<answer.Left>) -> str {
+    let out: Vec<str> = []
+    for l in left { if !out.contains(l.why) { out.push(l.why.clone()) } }
+    std.text.join(out.map { why => " ${why}" }, "")
+}
 
 fn same_wish(x: wants.Wish, y: wants.Wish, who: Vec<agents.Agent>) -> bool { who.all { agent => wants.target(x, agent.key) == wants.target(y, agent.key) } }
 
@@ -436,8 +449,8 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
     }
     if !out.clash.is_empty() || !out.no.is_empty() { return out }
     for x in 0..wishes.len() {
-        let id: Option<str> = if aims[x].files.is_empty() { .None } else { .Some(std.path.parent(aims[x].files[0]) ?? "") }
-        for key in wishes[x].strange { out.never.push(Unable { agent: "", id: id.clone(), what: "${wishes[x].name} has a choice for ${key}, which is no agent this version of Skill Studio knows. It stays in the file" }) }
+        let ids = aims[x].files.map { file => std.path.parent(file) ?? "" }
+        for key in wishes[x].strange { out.never.push(Unable { agent: "", ids: ids.clone(), what: "${wishes[x].name} has a choice for ${key}, which is no agent this version of Skill Studio knows. It stays in the file" }) }
         if aims[x].files.is_empty() {
             out.missing.push(wishes[x].name.clone())
             continue
@@ -446,11 +459,11 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
         let each: Vec<Option<agents.Want>> = []
         for i in 0..a.agents.len() {
             let t = wants.target(wishes[x], a.agents[i].key)
-            if t is .Some(_) && unknown(a, i, aims[x].files.map { file => std.path.parent(file) ?? "" }) is .Some(why) {
-                out.never.push(Unable { agent: a.agents[i].key.clone(), id: id.clone(), what: why })
+            if t is .Some(_) && unknown(a, i, ids) is .Some(why) {
+                out.never.push(Unable { agent: a.agents[i].key.clone(), ids: ids.filter { folder => unknown(a, i, [folder.clone()]) is .Some(_) }, what: why })
                 t = .None
-            } else if !(aims[x].files.any { file => state_of(a, i, std.path.parent(file) ?? "") is .Some(_) }) && (wishes[x].only.any { own => own.0 == a.agents[i].key }) {
-                out.idle.push(Unable { agent: a.agents[i].key.clone(), id: id.clone(), what: "${wishes[x].name} for ${a.agents[i].name}" })
+            } else if !(ids.any { folder => state_of(a, i, folder) is .Some(_) }) && (wishes[x].only.any { own => own.0 == a.agents[i].key }) {
+                out.idle.push(Unable { agent: a.agents[i].key.clone(), ids: ids.clone(), what: "${wishes[x].name} for ${a.agents[i].name}" })
                 t = .None
             }
             each.push(t)
@@ -458,7 +471,8 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
         let goal = Goal { files: aims[x].files.clone(), head: wishes[x].all, each, switches: true }
         let copies = aims_of(a, goal)
         for i in 0..a.agents.len() {
-            if goal.each[i] is .Some(to) && copies.find({ c => c.loads[i] && c.each[i] is .None }) is .Some(c) { out.never.push(Unable { agent: a.agents[i].key.clone(), id: .Some(c.folder.clone()), what: cannot(a, i, wishes[x].name, c.folder, to).whole() }) }
+            let not = copies.filter { c => c.loads[i] && c.each[i] is .None }.map { c => c.folder.clone() }
+            if goal.each[i] is .Some(to) && !not.is_empty() { out.never.push(Unable { agent: a.agents[i].key.clone(), what: cannot(a, i, wishes[x].name, not[0], to).whole(), ids: not }) }
         }
         if fulfil(a, goal, mut files, mut hopes)? is .Some(why) { out.never.push(why) }
         if pending(files) > before { out.names.push(wishes[x].name.clone()) }
