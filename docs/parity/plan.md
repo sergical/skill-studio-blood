@@ -123,9 +123,9 @@ no_history = ["cursor"]
 trusted_sources = ["owner/repo"]
 ```
 
-**What the window needs from the JSON** ([proof-swift.md](proof-swift.md#what-the-json-must-have-for-steps-3-and-9), 12 points). Step 3
-fixes points 1 to 5, 11 and 12 (the frame, and one state each for "only the agent may start it"); step 6 fixes 9; step 9 fixes
-6 to 8 and 10, and gives `show --diff` as lines that step 37 only draws.
+**The JSON is fixed in [json.md](../json.md)**, from what the Swift trial needed and a review of it. Step 3 builds the frame, the exit
+numbers and stopping between edits; step 6 the answer of `set`; step 9 the skills, `show` and `show --diff`. It wins where the sketch above
+differs: `data` and `undo` may be null, and `next` holds arguments.
 
 **Rules for every step**
 - Read "Behaviour worth keeping" in the file of that area first: [switching.md](switching.md) for steps 1 and 5 to 8, [usage.md](usage.md) for 2 and
