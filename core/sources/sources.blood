@@ -56,7 +56,7 @@ fn there(path: str) -> bool needs { disk.Read } {
 }
 
 /// `address` without a password, a query or a fragment, any of which may hold a token, and without a user, who may be one too. The user of an ssh address is a plain name that
-/// its server needs, and stays. A word that is no address
+/// its server needs, and stays. One with a `%` in it does not: `me%3Asecret` is a user and a password. A word that is no address
 /// stays as it is, and so does a `file://` one: it has none of these, and `#` may be in a folder's name.
 fn no_login(address: str) -> str {
     let word = std.text.strip_prefix(address, "git:") ?? address.clone()
@@ -74,6 +74,7 @@ fn no_login(address: str) -> str {
     let host = head.clone()
     while host.contains("@") { host = cut(host, "@").1 }
     let user = if head.len() == host.len() || !(scheme.is_empty() || std.text.lower(scheme).contains("ssh")) { "" } else { cut(head[0..head.len() - host.len() - 1], ":").0 }
+    if user.contains("%") { user = "" }
     "${address[0..address.len() - word.len()]}${if scheme.is_empty() { "" } else { "${scheme}://" }}${if user.is_empty() { "" } else { "${user}@" }}${rest[head.len() - host.len()..rest.len()]}"
 }
 
