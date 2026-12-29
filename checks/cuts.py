@@ -147,21 +147,21 @@ def done(h, *commands):
 def parent_set(h):
     pdf, settings = home(h)
     settings.symlink_to(f"{pdf}/agents/../rules")
-    return "set pdf ask --global"
+    return "set pdf ask"
 
 
 def parent_undo(h):
     pdf, settings = home(h)
-    done(h, "set pdf ask --global")
+    done(h, "set pdf ask")
     settings.symlink_to(f"{pdf}/agents/../rules")
-    return "undo --global"
+    return "undo"
 
 
 def parent_redo(h):
     pdf, settings = home(h)
-    done(h, "set pdf ask --global", "undo --global")
+    done(h, "set pdf ask", "undo")
     settings.symlink_to(f"{pdf}/agents/../rules")
-    return "redo --global"
+    return "redo"
 
 
 # The settings lead through the second copy of pdf, which is put aside or comes back.
@@ -170,7 +170,7 @@ def copy_undo(h):
     copy = skill(h / ".codex/skills/pdf", "pdf")
     done(h, "away .codex/skills/pdf")
     settings.symlink_to(f"{copy}/../../../.agents/skills/pdf/rules")
-    return "undo --global"
+    return "undo"
 
 
 def copy_away(h):
@@ -185,25 +185,25 @@ def copy_away(h):
 def history(h):
     pdf, settings = home(h)
     settings.symlink_to(f"{h}/.agents/{OURS}/changes/../../skills/pdf/rules")
-    return "set pdf ask --global"
+    return "set pdf ask"
 
 
 # Nothing stands in the way: the command works, and a stopped one is taken back whole.
 def plain_set(h):
     home(h)
-    return "set pdf ask --global"
+    return "set pdf ask"
 
 
 def plain_undo(h):
     home(h)
-    done(h, "set pdf ask --global")
-    return "undo --global"
+    done(h, "set pdf ask")
+    return "undo"
 
 
 def plain_redo(h):
     home(h)
-    done(h, "set pdf ask --global", "undo --global")
-    return "redo --global"
+    done(h, "set pdf ask", "undo")
+    return "redo"
 
 
 def plain_away(h):
@@ -217,9 +217,9 @@ def private_folder(h):
     pdf, settings = home(h)
     (pdf / "agents").mkdir()
     os.chmod(pdf / "agents", 0o700)
-    done(h, "set pdf ask --global")
+    done(h, "set pdf ask")
     settings.symlink_to(f"{pdf}/agents/../rules")
-    return "undo --global"
+    return "undo"
 
 
 # No `.agents` folder yet: only Claude Code has the two skills, and the first writing command makes the folder.
@@ -227,7 +227,7 @@ def no_shared(h):
     skill(h / ".claude/skills/pdf", "pdf")
     skill(h / ".claude/skills/notes", "notes")
     (h / "elsewhere").mkdir()
-    return "set pdf ask --global"
+    return "set pdf ask"
 
 
 # The same, and the settings lead through the `.agents` folder that the command would make.
@@ -236,13 +236,13 @@ def no_shared_link(h):
     (h / ".claude/skills/pdf/rules").write_text('{"permission":{"skill":{"notes":"deny"}}}')
     (h / ".config/opencode").mkdir(parents=True)
     (h / ".config/opencode/opencode.json").symlink_to(f"{h}/.agents/../.claude/skills/pdf/rules")
-    return "set pdf ask --global"
+    return "set pdf ask"
 
 
 CASES = [parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
-NEXT = ["set", "missing", "ask", "--global"]
+NEXT = ["set", "missing", "ask"]
 
 
 def fresh(case):
