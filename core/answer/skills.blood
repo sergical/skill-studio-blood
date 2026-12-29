@@ -19,10 +19,10 @@ pub struct Together { state: Option<State>, why: Option<str>, can: Vec<State> }
 @derive(Eq, Show, std.Json)
 pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Vec<State> }
 
-/// One copy of a skill. `mark` changes with any byte of its SKILL.md, and is `None` when that cannot be read, and `text` is there only in the answer of `show`.
+/// One copy of a skill. `id` is what `show` and `set` take for this copy alone: the real path of its folder, though a reader does not look inside it. `mark` changes with any byte of its SKILL.md, and is `None` when that cannot be read, and `text` is there only in the answer of `show`.
 @derive(Eq, Show, std.Json)
 pub struct Skill {
-    id: Option<str>
+    id: str
     name: str
     about: str
     folder: str
@@ -32,15 +32,32 @@ pub struct Skill {
     all: Together
     each: Vec<Stand>
     @std.Json(omit_empty)
+    record: Option<Record>
+    @std.Json(omit_empty)
+    size: Option<Size>
+    @std.Json(omit_empty)
     text: Option<str>
 }
 
-/// Something a `Partial` did not do. `agent` is `None` when it concerns all of them.
+/// What is on record about a skill, in the answers of `list` and `show` alone. `sources` are the names of those it comes from: none when it was made by hand, `None` when that is not known. `used` is `None` when that is not known.
+@derive(Eq, Show, std.Json)
+pub struct Record { sources: Option<Vec<str>>, used: Option<Count> }
+
+/// The files in a skill's folder, and their bytes together.
+@derive(Eq, Show, Copy, std.Json)
+pub struct Size { files: u64, bytes: u64 }
+
+/// Something a `Partial` did not do. `id` is `None` when it is about no skill on this Mac, and `agent` is `None` when it concerns all of them.
 @derive(Eq, Show, std.Json)
 pub struct Left { id: Option<str>, agent: Option<str>, why: str }
 
+/// What the uses in a `Record` are counted from: the days `from`, `None` for all known time, up to `to`, by the count made `at`. `agents` says from when each one's uses are known.
 @derive(Eq, Show, std.Json)
-pub struct List { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread> }
+pub struct Counted { from: Option<str>, to: str, at: str, agents: Vec<Heard> }
+
+/// What `list` answers. `found` is how many skills there are of those asked for, also when a limit leaves some out, and `counted` is `None` when uses were never counted here.
+@derive(Eq, Show, std.Json)
+pub struct List { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread>, found: u64, counted: Option<Counted> }
 
 /// Something that could not be read, at its real place. `agents` are those for which the answer may leave something out because of it.
 @derive(Eq, Show, std.Json)
@@ -62,7 +79,7 @@ pub struct Turned { before: Option<sources.Source>, after: Option<sources.Source
 
 /// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin.
 @derive(Eq, Show, std.Json)
-pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Option<Vec<str>>, plugins: Vec<Turned>, left: Vec<Left> }
+pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left> }
 
 pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { id: a.key.clone(), name: a.name.clone() } } }
 
@@ -80,17 +97,41 @@ pub fn rules(f: facts.Facts, v: view.View) -> Vec<Vec<Option<view.Rule>>> {
     out
 }
 
-fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
+/// Why an agent that does not look into the folder of a copy does not load it.
+pub const NOT_THERE: str = "It does not look where this copy is."
+
+pub fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
     let state: Option<State> = if rule is .Some(.AgentOnly { .. }) { .Some(.AgentOnly) } else if rule is .Some(r) && view.state(r) is .Some(want) { .Some(state_of(want)) } else { .None }
     let why: Option<str> = match rule {
         .Some(.Hidden { by }) => .Some("Another skill with this name comes first for it, in ${short(home, by)}."),
         .Some(.Broken { why }) => .Some("It cannot load this copy: ${why}."),
         .Some(.Unknown { why }) => .Some("Not known: ${why}."),
-        .None => .Some("It does not look where this copy is."),
+        .None => .Some(NOT_THERE),
         _ => .None,
     }
     Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), state, why, can: [] }
 }
+
+/// How the agents of `each` stand to one skill together.
+pub fn together(each: Vec<Stand>) -> Together {
+    let states = each.filter { x => x.loads }.map { x => x.state }
+    let known = states.all { x => x is .Some(_) }
+    let same = known && !states.is_empty() && (states.all { x => x == states[0] })
+    let why: Option<str> = if same { .None } else { .Some(if states.is_empty() { "No agent loads it." } else if known { "The agents differ." } else { "It is not known for every agent." }) }
+    Together { state: if same { states[0] } else { .None }, why, can: [] }
+}
+
+/// The hash of the SKILL.md in `folder` as an agent reads it, also when that is a link.
+pub fn mark_of(folder: str) -> Option<str> needs { disk.Read } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        disk.Read.read_into(std.path.join(folder, "SKILL.md"), mut bytes)?
+        if disk.print_of(bytes) is .File { hash } { .Some(hash) } else { .None }
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The order of the skills in an answer: by name, whatever the case of its letters, and then by path.
+pub fn in_order(a: Skill, b: Skill) -> std.Ordering { match std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) { .Equal => std.text.cmp(a.path, b.path), other => other } }
 
 /// The skills of `f` that lie in `folders`, by name and then by path. `f` is one look at the disk and `v` what was worked out from it.
 pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec<str>) -> Vec<Skill> needs { disk.Read } {
@@ -101,21 +142,11 @@ pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec
         if !folders.contains(s.folder) { continue }
         let each: Vec<Stand> = []
         for i in 0..who.len() { each.push(stand(who[i].key, f.home, all[k][i])) }
-        let states = each.filter { x => x.loads }.map { x => x.state }
-        let known = states.all { x => x is .Some(_) }
-        let same = known && !states.is_empty() && (states.all { x => x == states[0] })
-        let why: Option<str> = if same { .None } else { .Some(if states.is_empty() { "No agent loads it." } else if known { "The agents differ." } else { "It is not known for every agent." }) }
-        // The bytes that an agent reads, also when SKILL.md is a link.
-        let bytes = std.bytes.Bytes.new()
-        let mark: Option<str> = try {
-            disk.Read.read_into(std.path.join(s.folder, "SKILL.md"), mut bytes)?
-            if disk.print_of(bytes) is .File { hash } { .Some(hash) } else { .None }
-        } catch { std.sys.IoError { .. } => .None }
         out.push(Skill {
-            id: .None, name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if facts.in_repo(f, k) { .Some(f.root.clone()) } else { .None }, mark
-            all: Together { state: if same { states[0] } else { .None }, why, can: [] }, each, text: .None
+            id: s.folder.clone(), name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if facts.in_repo(f, k) { .Some(f.root.clone()) } else { .None }, mark: mark_of(s.folder)
+            all: together(each), each, record: .None, size: .None, text: .None
         })
     }
-    out.sort_by { a, b => match std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) { .Equal => std.text.cmp(a.path, b.path), other => other } }
+    out.sort_by { a, b => in_order(a, b) }
     out
 }

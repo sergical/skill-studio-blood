@@ -4,20 +4,61 @@ namespace app
 /// A skill whose file is longer than what is read of one.
 fn long(s: facts.Skill, home: str) -> str { "${facts.name_of(s)} has a SKILL.md of more than ${facts.LONGEST / 1024 / 1024} MB, and only that much of it was read (${answer.short(home, s.folder)})" }
 
-/// Everything known about the skill called `name`: each agent's rule for each copy, what the agent was given, its uses, and where it comes from. Or about the source `name`. With each copy, its SKILL.md without the header.
-fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> needs { disk.Read } fails { std.sys.IoError } {
+/// Every file below `folder` with its size, by its path from there. A link counts as a file, and is not followed. What git and Finder keep is no part of a skill.
+fn files_in(folder: str, under: str, mut out: Vec<(str, u64)>) needs { disk.Read } fails { std.sys.IoError } {
+    for e in disk.items(std.path.join(folder, under))? {
+        if disk.litter().contains(e.name) { continue }
+        let path = if under.is_empty() { e.name.clone() } else { std.path.join(under, e.name) }
+        if e.kind is .Dir { files_in(folder, path, mut out)? } else { out.push((path.clone(), if e.kind is .File { disk.Read.stat(std.path.join(folder, path))?.len } else { 0 })) }
+    }
+}
+
+fn size_of(folder: str) -> Option<answer.Size> needs { disk.Read } {
+    let all: Vec<(str, u64)> = []
+    files_in(folder, "", mut all) catch { std.sys.IoError { .. } => return .None }
+    let bytes: u64 = 0
+    for f in all { bytes += f.1 }
+    .Some(answer.Size { files: all.len(), bytes })
+}
+
+/// How many bytes, as people say it.
+fn sized(bytes: u64) -> str { if bytes < 1024 { "${bytes} bytes" } else if bytes < 1024 * 1024 { "${(bytes + 512) / 1024} KB" } else { "${(bytes + 512 * 1024) / 1024 / 1024} MB" } }
+
+/// The copies of a skill as a person first wants to see them: what it is for, and then each folder with its size.
+fn titles(a: Look, copies: Vec<answer.Skill>) -> str needs { std.sys.Clock } fails { std.sys.IoError } {
+    let out = ""
+    for i in 0..copies.len() {
+        let c = copies[i]
+        if i == 0 || copies[i - 1].name != c.name || copies[i - 1].about != c.about { out.push("${c.name}: ${if c.about.is_empty() { "its header has no description" } else { c.about }}\n") }
+        let changed = if a.at.lookup_str(c.path) is .Some(k) { ", SKILL.md changed ${day(local_time(a.facts.skills[k].changed)?)}" } else { "" }
+        out.push("  ${c.folder}: ${if c.size is .Some(s) { "${plural(s.files, "file")}, ${sized(s.bytes)}" } else { "its size is not known" }}${changed}\n")
+    }
+    out
+}
+
+/// How often a skill was used in all known time, by the last count. With `lost` that count cannot be read.
+fn used_line(count: Option<(answer.Counted, Map<str, Option<answer.Count>>)>, used: Option<answer.Count>, who: Vec<agents.Agent>, lost: bool) -> str {
+    let .Some((c, _)) = count else { return if lost { "Whether it was used is not known: what was counted cannot be read.\n" } else { "Uses are not counted yet. Run: skill-studio uses\n" } }
+    let .Some(u) = used else { return "Whether it was used is not known: no agent that can load it left a history, or some of it could not be read. Counted ${day(c.at)}.\n" }
+    if u.sessions == 0 { return "No use is recorded on this Mac${if u.since is .Some(d) { " since ${d}" } else { "" }}. Count again with: skill-studio uses\n" }
+    "Used in ${u.sessions} sessions on this Mac (typed in ${u.typed}, called in ${u.called}, read as a file in ${u.read}) by ${std.text.join(who.filter { a => u.agents.contains(a.key) }.map { a => a.name.clone() }, ", ")}, last on ${day(u.last ?? "")}. Counted ${day(c.at)}.\n"
+}
+
+/// Everything known about the skill called `name`, or about its one copy with that ID: each agent's rule for each copy, what the agent was given, its uses, where it comes from and its last changes. Or about the source `name`. With each copy, its SKILL.md without the header.
+fn show(who: Vec<agents.Agent>, home: str, folder: str, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let (a, all) = look_with_uses(who, home, folder)
+    let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
     let (out, blocked) = ("", false)
-    let folders: Vec<str> = []
-    let names: Vec<str> = [name.clone()]
-    let meant = plan.named(a.facts, name)
+    let brought = of_plugins(a, mut from)
+    let count = last_count(a, all, 0, .None, brought)?
+    let one = copy_at(a, brought, name)
+    let meant: Vec<str> = if one is .Some(at) { [at.clone()] } else { copies_named(a, brought, name) }
     for r in a.view.rows {
         let skill: Option<u64> = if r.entry is .Some(e) { a.facts.entries[e].skill } else { .None }
         // A dead link and a skill known from an agent's list alone have no header to go by.
-        let is_meant = if skill is .Some(k) { meant.contains(facts.name_of(a.facts.skills[k])) } else { r.name == name || meant.contains(r.name) || (r.entry is .Some(e) && a.facts.entries[e].name == name) }
+        let is_meant = if skill is .Some(k) { meant.contains(a.facts.skills[k].folder) } else { one is .None && (r.name == name || (r.entry is .Some(e) && a.facts.entries[e].name == name)) }
         if !is_meant { continue }
-        names.append_move(names_of(a, r))
         if r.entry is .Some(e) && a.facts.entries[e].kind is .Blocked { blocked = true }
-        if skill is .Some(k) { folders.push(a.facts.skills[k].folder.clone()) }
         let rule = match r.rule {
             .Some(rule) => say(rule, home),
             .None => "known from its list alone (${say_from(r.from)})",
@@ -32,37 +73,45 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
         }
         out.push("${a.agents[r.agent].name}: ${rule}; ${say_given(r.given)}${why}${at}\n")
     }
-    // What the records alone know of that name: a plugin's skill, or one without a folder. The other copies stand beside it.
-    let named = from.of_skill("", name).sources
-    if out.is_empty() && named.is_empty() { return show_source(a, from, home, name) }
-    if folders.is_empty() && blocked && named.is_empty() { return missing(a, home, [name.clone()]) }
-    let lost = hiding(a.facts.unread)
-    lost.append_cloned(from.unread)
+    // What the records alone know of that name: a plugin's command, or a skill without a folder. The other copies stand beside it.
+    let named = if one is .Some(_) { [] } else { from.of_skill("", name).sources }
+    if out.is_empty() && named.is_empty() && meant.is_empty() { return show_source(a, from, home, name) }
+    if meant.is_empty() && blocked && named.is_empty() { return missing(a, home, [name.clone()]) }
+    let lost = not_read(a, from)
     if !lost.is_empty() { out.push("This may not be the whole answer.\n") }
     for u in lost { out.push("${closed(u, home)}\n") }
-    for k in 0..a.facts.skills.len() { if a.facts.skills[k].cut && folders.contains(a.facts.skills[k].folder) { out.push("${long(a.facts.skills[k], home)}\n") } }
-    let used = a.uses.find_index { c => names.contains(c.skill) || c.skill.ends_with(":${name}") } ?? a.uses.len()
-    if a.counted.is_empty() {
-        out.push("Uses are not counted yet. Run: skill-studio uses\n")
-    } else if used == a.uses.len() {
-        out.push("No use is recorded on this Mac. Count again with: skill-studio uses\n")
-    } else {
-        let c = a.uses[used]
-        out.push("Used in ${c.sessions} sessions on this Mac (typed in ${c.typed}, called in ${c.called}, read as a file in ${c.read}) by ${std.text.join(c.agents, ", ")}, last on ${day(c.last)}.\n")
+    for k in 0..a.facts.skills.len() { if a.facts.skills[k].cut && meant.contains(a.facts.skills[k].folder) { out.push("${long(a.facts.skills[k], home)}\n") } }
+    let copies = with_can(a, answer.skills(a.facts, a.view, a.agents, meant))
+    brought.retain { b => meant.contains(b.path) }
+    for b in brought {
+        let i = a.agents.find_index { g => b.each.any { e => e.agent == g.key && e.loads } } ?? 0
+        if !(a.view.rows.any { r => r.agent == i && r.name == b.name }) { out.push("${a.agents[i].name}: ${match b.each[i].state { .Some(.Auto) => "on its own", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "on its own, and not by you", .None => "not known" }}, at ${b.folder}\n") }
     }
+    copies.append_move(brought)
+    let apart = a.agents.filter { g => !copies.is_empty() && copies.all { c => c.each.any { e => e.agent == g.key && e.why == .Some(answer.NOT_THERE) } } }.map { g => g.name.clone() }
+    if !apart.is_empty() && !blocked { out.push("Not where ${spoken(apart)} ${if apart.len() == 1 { "looks" } else { "look" }}.\n") }
+    for c in mut copies { c.record = .Some(record_of(from, count, c)); c.size = size_of(c.path) }
+    // Two copies of one name share their uses.
+    let told_uses: Vec<str> = []
+    for c in copies {
+        if told_uses.contains(c.name) { continue }
+        told_uses.push(c.name.clone())
+        out.push(used_line(count, if c.record is .Some(r) { r.used } else { .None }, a.agents, !uses_lost(a).is_empty()))
+    }
+    out = "${titles(a, copies)?}${out}"
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
     let told: Vec<str> = []
-    for folder in folders {
-        if told.contains(folder) { continue }
-        told.push(folder.clone())
-        let of = from.of_skill(folder, "")
-        out.push(origins(of, folder, home))
+    for c in copies {
+        let at = c.path.clone()
+        told.push(at.clone())
+        let of = from.of_skill(at, "")
+        out.push(origins(of, at, home))
         for s in of.sources { if !here.sources.contains(s) { here.sources.push(s.clone()) } }
         here.by_hand.append_cloned(of.by_hand)
         here.not_known.append_cloned(of.not_known)
     }
     for s in named {
-        for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => folders.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
+        for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => told.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
         // Installs for the Mac and for a repo may read one file.
         for c in s.commands() {
             let line = "Of plugin ${s.name}${stands_as(s)}: ${command_line(c, home)}"
@@ -70,11 +119,22 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
         }
         if !here.sources.contains(s) { here.sources.push(s.clone()) }
     }
-    let copies = with_can(a, answer.skills(a.facts, a.view, a.agents, folders))
     for i in 0..copies.len() {
         let start = std.bytes.Bytes.new()
         disk.Read.read_start(std.path.join(copies[i].path, "SKILL.md"), facts.LONGEST, mut start)?
         copies[i].text = .Some(facts.body(std.text.from_utf8_lossy(start)))
     }
-    answer.Answer { next: answer.allow(lost), ..answer.done(out, answer.Shown { skills: copies, ..here }) }
+    let next = answer.allow(lost)
+    here.commands = from.commands(name)
+    // A change to a plugin is one to each of its skills. This program changes none of Codex's, so what is in the history under that name is about another agent's.
+    let about: Vec<str> = []
+    for c in copies { if a.at.contains_str(c.path) && !about.contains(c.name) { about.push(c.name.clone()) } }
+    for s in here.sources { if s.installer is .ClaudePlugin && !about.contains(s.name) { about.push(s.name.clone()) } }
+    here.changes = if about.is_empty() { .Some([]) } else { try { if history(who, home, about, .Some(LAST))?.data is .Some(past) { .Some(past.changes) } else { .None } } catch { std.sys.IoError { .. } => .None } }
+    if here.changes is .Some(past) { if !past.is_empty() { out.push("Last changes, all in ${std.text.join(about.map { n => "skill-studio history ${n}" }, " and ")}:\n${std.text.join(past.map { p => "  ${day(p.at ?? "")}  ${p.asked ?? ""}  (${how(p)})\n" }, "")}") } } else { out.push("What was changed before cannot be read.\n") }
+    if copies.len() > 1 && copies.any({ c => c.name == copies[0].name && c.path != copies[0].path && c.mark != copies[0].mark }) { next.push(answer.Next { say: "Its copies differ. To compare them", args: ["show", name.clone(), "--diff"] }) }
+    answer.Answer { next, ..answer.done(out, answer.Shown { skills: copies, ..here }) }
 }
+
+/// How many of the newest changes `show` names.
+const LAST: u64 = 3

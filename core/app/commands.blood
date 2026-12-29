@@ -15,10 +15,16 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--days", takes: "N", about: "the last N days with today, 30 without this, or `all` for all known time" }
         Extra { name: "--since", takes: "DAY", about: "from this day on, such as 2026-12-01" }
         Extra { name: "--until", takes: "DAY", about: "up to this day, and with it" }
-        Extra { name: "--here", takes: "", about: "for this repo alone. For uses: only sessions in it, with its worktrees, or below this folder" }
+        Extra { name: "--here", takes: "", about: "for this repo alone. For list: only its own skills. For uses: only sessions in it, with its worktrees, or below this folder" }
         Extra { name: "--agent", takes: "AGENT", about: "for one agent alone: ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}" }
+        Extra { name: "--not", takes: "AGENT", about: "without the skills that this agent has too" }
+        Extra { name: "--state", takes: "STATE", about: "only those that are ${STATES} for the agent, or for any" }
+        Extra { name: "--not-used", takes: "", about: "only those without a use in that time. One of which that is not known is left out" }
+        Extra { name: "--source", takes: "NAME", about: "only those from this source, or ${BY_HAND}" }
+        Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
+        Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }
         Extra { name: "--scope", takes: "SCOPE", about: "which install of a plugin, when it has more than one: user, project or local" }
-        Extra { name: "--limit", takes: "N", about: "only the newest N" }
+        Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
         Extra { name: "--json", takes: "", about: "answer as one JSON document, for programs" }
@@ -31,7 +37,14 @@ fn commands() -> Vec<Command> {
     let write = Command { options: ["--preview"], writes: true, ..read.clone() }
     [
         read.clone()
-        Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, its uses, and where it comes from. Or one source", ..read.clone() }
+        Command {
+            name: "show", words: ["NAME"], options: ["--diff"], about: "one skill: each agent's rule, what it was given, its uses, where it comes from and its last changes. Or one source"
+            more: "NAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.", ..read.clone()
+        }
+        Command {
+            name: "list", words: ["[TEXT]"], options: ["--agent", "--not", "--state", "--not-used", "--days", "--source", "--here", "--sort", "--limit"], about: "every skill agents see from here, with its state, uses and source"
+            more: "TEXT is looked for in the name and the description. With --agent only the skills that agent has: it loads them, and they are not off.\nUses are those of the last count. skill-studio uses counts again.", ..read.clone()
+        }
         Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
         Command {
             name: "outdated", words: ["[NAME]"], about: "which skills have a newer version, and which sources have moved on past your pin"
@@ -73,6 +86,8 @@ fn commands() -> Vec<Command> {
     ]
 }
 
+const STATES: str = "auto, ask, off, agent-only or unknown"
+
 /// How command `c` is written, with all it takes.
 fn usage(c: Command) -> str {
     let out = "skill-studio ${c.name}"
@@ -82,7 +97,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, scope: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, state: str, not_used: bool, diff: bool, source: str, sort: str, scope: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -91,7 +106,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", scope: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", without: "", state: "", not_used: false, diff: false, source: "", sort: "name", scope: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -111,6 +126,8 @@ fn read_words(given: Vec<str>) -> Asked {
         out.preview = out.preview || word == "--preview"
         out.let_go = out.let_go || word == "--let-go"
         out.here = out.here || word == "--here"
+        out.not_used = out.not_used || word == "--not-used"
+        out.diff = out.diff || word == "--diff"
         if known[at].takes.is_empty() { continue }
         if i == given.len() || given[i].starts_with("-") {
             out.wrong = "${word} needs ${known[at].takes}."
@@ -118,9 +135,18 @@ fn read_words(given: Vec<str>) -> Asked {
         }
         let value = given[i].clone()
         i += 1
-        if word == "--agent" {
-            out.agent = agent_key(value)
-            if out.agent.is_empty() { out.wrong = "There is no agent ${value}. ${known[at].takes} is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }
+        if word == "--agent" || word == "--not" {
+            let key = agent_key(value)
+            if word == "--agent" { out.agent = key.clone() } else { out.without = key.clone() }
+            if key.is_empty() { out.wrong = "There is no agent ${value}. ${known[at].takes} is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }
+        } else if word == "--state" {
+            if !"auto ask off agent-only unknown".split(" ").contains(value) { out.wrong = "--state is ${STATES}, not ${value}." }
+            out.state = value
+        } else if word == "--sort" {
+            if value != "name" && value != "uses" { out.wrong = "--sort is name or uses, not ${value}." }
+            out.sort = value
+        } else if word == "--source" {
+            out.source = value
         } else if word == "--scope" {
             if value != "user" && value != "project" && value != "local" { out.wrong = "--scope is user, project or local, not ${value}." }
             out.scope = value
@@ -187,7 +213,8 @@ fn help(name: str) -> answer.Answer<Vec<Command>> {
     let whole = name.is_empty()
     let shown = commands().filter { c => if whole { !c.for_checks } else { c.name == name } }
     let width: u64 = 0
-    for c in shown { width = std.num.max(width, usage(c).len()) }
+    // One that takes much more than the others does not move them all to the right.
+    for c in shown { width = std.num.max(width, std.num.min(usage(c).len(), 90)) }
     let out = if whole { "Usage:\n" } else { "" }
     for c in shown { out.push(if whole { "  ${padded(usage(c), width)}  ${c.about}\n" } else { "${usage(c)}\n${c.about}.\n${if c.more.is_empty() { "" } else { "${c.more}\n" }}" }) }
     out.push(if whole { "Every command also takes:\n" } else { "It takes:\n" })

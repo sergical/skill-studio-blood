@@ -1,7 +1,7 @@
 /// Where skills come from.
 namespace app
 
-fn installer(i: sources.Installer) -> str { match i { .Dotagents => "dotagents", .NpxSkills => "npx skills", .ClaudePlugin => "Claude Code's plugins", .CodexPlugin => "Codex's plugins" } }
+fn installer(i: sources.Installer) -> str { match i { .Dotagents => "dotagents", .NpxSkills => "npx skills", .ClaudePlugin => "Claude Code's plugins", .CodexPlugin => "Codex's plugins", .ClaudeCode => "Claude Code itself" } }
 
 /// A commit as people write it: its first seven signs.
 fn short_commit(c: str) -> str { if c.len() == 40 { c[0..7].clone() } else { c.clone() } }
@@ -40,6 +40,7 @@ fn titled(s: sources.Source, home: str) -> str {
 
 /// Where skill `k` of source `s` comes from, which others came with it, and where it lies.
 fn origin(s: sources.Source, k: sources.Skill, home: str) -> str {
+    if s.installer is .ClaudeCode { return "${std.text.join((k.folders ?? []).map { p => answer.short(home, p) }, " and ")}: Claude Code's own, which it brings itself.\n" }
     let others = (s.skills ?? []).filter { o => o.name != k.name }.map { o => o.name.clone() }
     let with = if others.is_empty() { "" } else { ", with ${others.len()} ${if others.len() == 1 { "other" } else { "others" }}: ${some(others)}" }
     let at = if k.inside is .Some(p) { ", from its folder ${p}" } else { "" }
@@ -69,7 +70,7 @@ fn plural(n: u64, one: str) -> str { "${n} ${one}${if n == 1 { "" } else { "s" }
 /// What `sources` answers: each source with its skills, by the record that names it, then what no record names.
 fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answer.Sources> {
     let totals: Vec<str> = []
-    for i in [sources.Installer.Dotagents, sources.Installer.NpxSkills, sources.Installer.ClaudePlugin, sources.Installer.CodexPlugin] {
+    for i in [sources.Installer.Dotagents, sources.Installer.NpxSkills, sources.Installer.ClaudePlugin, sources.Installer.CodexPlugin, sources.Installer.ClaudeCode] {
         let of = from.sources.filter { s => s.installer == i }
         let (n, more): (u64, u64) = (0, 0)
         for s in of { n += (s.skills ?? []).len(); more += s.commands().len() }
@@ -84,7 +85,7 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
     for u in lost { out.push("  ${closed(u, home)}\n") }
     let last: Vec<str> = []
     for s in from.sources {
-        if s.records != last { out.push("From ${installer(s.installer)}, by ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n") }
+        if s.records != last { out.push("From ${installer(s.installer)}${if s.records.is_empty() { "" } else { ", by ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}" }}\n") }
         last = s.records.clone()
         let there = (s.skills ?? []).filter { k => k.folders is .Some(f) && !f.is_empty() }.map { k => k.name.clone() }
         out.push("  ${titled(s, home)}${if !there.is_empty() { ": ${std.text.join(there, ", ")}" } else if (s.skills ?? []).is_empty() { ": ${no_skill(s)}" } else { "" }}\n${without_folder(s)}")
@@ -97,7 +98,11 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
 
 /// The answer when neither a skill nor a source is called `name`.
 fn no_source<T>(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<T> {
-    if from.unread.is_empty() { return missing(a, home, [name.clone()]) }
+    if from.unread.is_empty() {
+        let more = from.sources.map { s => s.name.clone() }
+        for s in from.sources { if s.installer.has_plugins() { for k in s.skills ?? [] { more.push("${s.short()}:${k.name}") } } }
+        return missing_of(a, home, [name.clone()], more)
+    }
     // It may stand in a record that cannot be read, as much as in anything else that cannot.
     let lost = a.facts.unread.clone()
     lost.append_cloned(from.unread)
@@ -115,7 +120,7 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
     for s in found {
         out.push("${titled(s, home)}, by ${installer(s.installer)}\n")
         if s.address is .Some(address) { out.push("  Address: ${answer.short(home, address)}\n") }
-        out.push("  Record: ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n")
+        if !s.records.is_empty() { out.push("  Record: ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n") }
         if s.plugin is .Some(p) {
             out.push("  ${if p.state is .None { "Not known whether it is on" } else if p.state is .Some(.Auto) { "On" } else { "Off" }}${if p.state is .Some(_) && p.by is .Some(by) { ", by ${answer.short(home, by)}" } else { "" }}${if p.why is .Some(why) { ". ${std.text.replace(why, "${home}/", "~/")}" } else { "" }}\n  ${ways(s)}\n")
         }

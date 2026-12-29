@@ -106,7 +106,7 @@ fn reach_of(r: Run, a: Look, base: str, name: str) -> Reach needs { disk.Read } 
         let own: Vec<str> = [dir.clone(), std.path.parent(dir) ?? ""]
         let lent = own.find { d => (disk.Read.read_link(d) ?? "") != "" }
         let why = if lent is .Some(d) { "${answer.short(r.home, d)} is a link to ${answer.short(r.home, disk.Read.resolve(d) ?? d)}, and nothing is written there" } else { "it does not look in ${answer.short(r.home, std.path.join(base, SHARED))}, and this change has no link for it" }
-        let lacks = answer.Left { id: .None, agent: .Some(agent.key.clone()), why: "${agent.name} does not have it: ${why}. To give it the skill, make this link: ${answer.short(r.home, link)} -> ${answer.short(r.home, at)}" }
+        let lacks = answer.Left { id: .Some(lies.clone()), agent: .Some(agent.key.clone()), why: "${agent.name} does not have it: ${why}. To give it the skill, make this link: ${answer.short(r.home, link)} -> ${answer.short(r.home, at)}" }
         if !looks_there && !(leads && (there || lent is .Some(_))) {
             if lent is .Some(_) { out.left.push(lacks); continue }
             let real = disk.firm(link)

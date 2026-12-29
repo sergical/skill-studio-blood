@@ -123,29 +123,49 @@ fn disagree(a: Look, wishes: Vec<wants.Wish>) -> str {
     "  Agents disagree about ${names.len()} ${if names.len() == 1 { "skill" } else { "skills" }}: ${first}${if names.len() > 1 { " All: ${some(names)}." } else { "" }}\n"
 }
 
-fn summary(a: Look, home: str) -> str needs { disk.Read } {
+/// How many skills one agent has in each state. `here` are those of them that lie in this folder.
+@derive(std.Json)
+struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, broken: u64, unknown: u64, here: u64 }
+
+/// What `look` answers a program: the counts, and every line of what needs the person. The skills themselves are in `list`.
+@derive(std.Json)
+struct Seen { agents: Vec<Tally>, needs: Vec<str>, unread: Vec<answer.Unread> }
+
+fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
     let local = a.facts.folder != home
+    let from = sources.plugins(a.facts, a.agents)
+    let brought = of_plugins(a, mut from)
+    let unread = a.facts.unread.clone()
+    unread.append_cloned(from.unread)
     let out = if local { "What each agent sees from ${answer.short(home, a.facts.folder)}\n" } else { "What each agent sees from your home folder (global skills only)\n" }
     let (unknown, kept): (Vec<str>, Vec<str>) = ([], [])
-    let lost = hiding(a.facts.unread)
+    let lost = hiding(unread)
+    let counts: Vec<Tally> = []
     for agent in 0..a.agents.len() {
-        let n: Vec<u64> = [0, 0, 0, 0, 0, 0, 0]
+        let n = Tally { id: a.agents[agent].key.clone(), name: a.agents[agent].name.clone(), auto: 0, ask: 0, off: 0, hidden: 0, broken: 0, unknown: 0, here: 0 }
         for r in a.view.rows {
             if r.agent != agent { continue }
-            if r.from is .Project { n[5] += 1 }
+            if r.from is .Project { n.here += 1 }
             match r.rule {
-                .Some(.Offered | .AgentOnly { .. }) => n[0] += 1,
-                .Some(.WhenAsked { .. }) => n[1] += 1,
-                .Some(.Off { .. }) => n[2] += 1,
-                .Some(.Hidden { .. }) => n[3] += 1,
-                .Some(.Broken { .. }) => n[4] += 1,
-                .Some(.Unknown { .. }) => n[6] += 1,
+                .Some(.Offered | .AgentOnly { .. }) => n.auto += 1,
+                .Some(.WhenAsked { .. }) => n.ask += 1,
+                .Some(.Off { .. }) => n.off += 1,
+                .Some(.Hidden { .. }) => n.hidden += 1,
+                .Some(.Broken { .. }) => n.broken += 1,
+                .Some(.Unknown { .. }) => n.unknown += 1,
                 .None => {},
             }
         }
-        let here = if local { " ${n[5]} of them from this folder." } else { "" }
-        out.push("  ${a.agents[agent].name}: ${n[0]} on their own, ${n[1]} only when asked, ${n[2]} off, ${n[3]} hidden, ${n[4]} broken${if n[6] == 0 { "" } else { ", ${n[6]} not known" }}.${here}\n")
+        // A plugin's skills count as in `list`.
+        for s in brought {
+            if !s.each[agent].loads { continue }
+            if s.repo is .Some(_) { n.here += 1 }
+            match s.each[agent].state { .Some(.Auto | .AgentOnly) => n.auto += 1, .Some(.Ask) => n.ask += 1, .Some(.Off) => n.off += 1, .None => n.unknown += 1 }
+        }
+        let here = if local { " ${n.here} of them from this folder." } else { "" }
+        out.push("  ${a.agents[agent].name}: ${n.auto} on their own, ${n.ask} only when asked, ${n.off} off, ${n.hidden} hidden, ${n.broken} broken${if n.unknown == 0 { "" } else { ", ${n.unknown} not known" }}.${here}\n")
         out.push(list_line(a, agent))
+        counts.push(n)
         let told = a.facts.told.any { t => t.agent == agent }
         if !told { if a.facts.unread.any({ u => u.of is .History && u.agents.contains(agent) }) { kept.push(a.agents[agent].name.clone()) } else { unknown.push(a.agents[agent].name.clone()) } }
     }
@@ -154,14 +174,11 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
     out.push("Needs you\n")
     let needs = if lost.is_empty() { "" } else { "  This is not the whole answer. ${lost.len()} ${if lost.len() == 1 { "thing" } else { "things" }} could not be read, so a skill may be missing or a state not known:\n" }
     for u in lost { needs.push("  ${closed(u, home)}\n") }
-    let broken: u64 = 0
     for r in a.view.rows {
         if r.rule is .Some(.Broken { why }) {
-            broken += 1
-            if broken <= 5 { needs.push("  Broken for ${a.agents[r.agent].name}: ${r.name}, ${why} (${answer.short(home, a.facts.entries[r.entry ?? 0].path)})\n") }
+            needs.push("  Broken for ${a.agents[r.agent].name}: ${r.name}, ${why} (${answer.short(home, a.facts.entries[r.entry ?? 0].path)})\n")
         }
     }
-    if broken > 5 { needs.push("  and ${broken - 5} more broken. See them with --json.\n") }
     let none = wants.read("")
     let w = try { load_wishes(home)? } catch {
         e => {
@@ -172,7 +189,7 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
     needs.push(unmet_line(a, w))
     needs.push(disagree(a, w.wishes))
     for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
-    for u in a.facts.unread { if !u.hides() { needs.push("  ${closed(u, home)}\n") } }
+    for u in unread { if !u.hides() { needs.push("  ${closed(u, home)}\n") } }
     for s in a.facts.skills { if s.cut { needs.push("  ${long(s, home)}\n") } }
     for c in a.view.duplicated {
         needs.push("  Doubled: ${c.name}, ${if c.same is .Some(same) { if same { "same content" } else { "different content" } } else { "not known whether they are the same" }}:")
@@ -181,15 +198,17 @@ fn summary(a: Look, home: str) -> str needs { disk.Read } {
     }
     // The whole answer stays under 2 KB. The lines that do not fit are counted, and --json has them all.
     let last = uses_line(a)
-    let lines = needs.trim_end().split("\n")
-    let left: u64 = 0
+    let lines = needs.trim_end().split("\n").filter { line => !line.is_empty() }
+    let (left, broken, full): (u64, u64, bool) = (0, 0, false)
     for line in lines {
-        if line.is_empty() { continue }
-        if left == 0 && out.len() + line.len() + last.len() + 80 < 2048 { out.push("${line}\n") } else { left += 1 }
+        let is_broken = line.starts_with("  Broken for ")
+        if is_broken { broken += 1 }
+        full = full || out.len() + line.len() + last.len() + 80 >= 2048
+        if full || (is_broken && broken > 5) { left += 1 } else { out.push("${line}\n") }
     }
     if left > 0 { out.push("  and ${left} more ${if left == 1 { "line" } else { "lines" }}. See all of it with: skill-studio look --json\n") }
     out.push(last)
-    out
+    answer.Answer { next: answer.allow(unread), ..answer.done(out, Seen { agents: counts, needs: lines.map { line => line.trim().clone() }, unread: answer.unread(home, a.agents, unread) }) }
 }
 
 /// The lines for what the wants file asks that the disk does not have.

@@ -51,9 +51,16 @@ CASES = [
     ("a call by OpenCode and by the helper of its helper", "by-helpers", (0, 1, 0), "OpenCode"),
     ("a call OpenCode keeps in a row of its own", "own-row", (0, 1, 0), "OpenCode"),
     ("a call of a Codex session that a later fork holds a copy of", "forked", (0, 0, 1), "Codex"),
+    ("two calls of a plugin's skill without the plugin's name, of which the first loads it", "tools:count", (0, 1, 0), "Claude Code"),
+    ("a plugin's skill typed with the plugin's name, and then called without it", "typed:count", (1, 1, 0), "Claude Code"),
+    ("a plugin's skill called with the plugin's name, and then without it", "whole:count", (0, 1, 0), "Claude Code"),
+    ("another skill called as those", "count", None, ""),
+    ("a skill of a plugin that is read where its marketplace is", "live:tidy", (0, 1, 0), "Claude Code"),
 ]
-for _, skill, _, _ in CASES: write(f".agents/skills/{skill}/SKILL.md", f"---\nname: {skill}\ndescription: A sample.\n---\n")
-os.makedirs(home + "/.claude"); os.symlink("../.agents/skills", home + "/.claude/skills"); os.makedirs(repo + "/web")
+PLUGINS = {**{f"{name}:count": f".claude/plugins/cache/yard/{name}/1.0.0/skills/count" for name in ("tools", "typed", "whole")}, "live:tidy": "market/live/skills/tidy"}
+for _, skill, _, _ in CASES: write(f"{PLUGINS.get(skill, f'.agents/skills/{skill}')}/SKILL.md", f"---\nname: {skill.split(':')[-1]}\ndescription: A sample.\n---\n")
+write("market/live/.claude-plugin/plugin.json", '{"name":"live"}')
+os.makedirs(home + "/.claude", exist_ok=True); os.symlink("../.agents/skills", home + "/.claude/skills"); os.makedirs(repo + "/web")
 
 claude("c1", tool("Bash", command=f"sed -n '1,9p;20,30p' {path('sed')}"), tool("Bash", command=f'bash -c "cd /tmp && cat {path("inner")}"'),
     tool("Bash", command="cd ~/.agents/skills && cat after-cd/SKILL.md"), tool("Bash", command='cat "$HOME/.agents/skills/from-home/SKILL.md"'),
@@ -64,6 +71,12 @@ claude("c2", {"type": "user", "uuid": "u1", "message": {"content": "<command-nam
     {"type": "user", "uuid": "u2", "message": {"content": "<command-name>/status</command-name>"}},
     {"type": "system", "subtype": "local_command", "parentUuid": "u2", "commandRun": {"command": "status"}, "content": ""})
 claude("c4", called("trimmed"), called("none"))
+# As Claude Code 2.1.358 writes it: only the first call of a skill in a session is followed by its text, with its folder.
+def call_of(id, name, at=stamp): return {"type": "assistant", "timestamp": at, "message": {"content": [{"type": "tool_use", "id": id, "name": "Skill", "input": {"skill": name}}]}}
+def loads(id, skill): return {"type": "user", "isMeta": True, "sourceToolUseID": id, "message": {"content": [{"type": "text", "text": f"Base directory for this skill: {home}/{PLUGINS[skill]}\n\nA sample."}]}}
+claude("c6", call_of("t1", "count", earlier), loads("t1", "tools:count"), call_of("t2", "count"), call_of("t3", "tidy"), loads("t3", "live:tidy"))
+claude("c7", {"type": "user", "uuid": "u7", "message": {"content": "<command-name>/typed:count</command-name>"}}, {**loads("", "typed:count"), "parentUuid": "u7"}, call_of("t4", "count"))
+claude("c8", call_of("t5", "whole:count", earlier), loads("t5", "whole:count"), call_of("t6", "count"))
 # The agent is writing the last line of this log right now.
 log(".claude/projects/-shop/c3.jsonl", {"type": "user", "cwd": repo, "message": {"content": "hello"}}, end='\n{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","inp')
 codex("x1", {"type": "custom_tool_call", "name": "exec", "input": f'const r = await tools.exec_command({{cmd: "cat {path("script")}"}}); text(r.output);'})
@@ -87,7 +100,7 @@ for name in ("s1/s1", "s1/subagents/h1"): log(f".cursor/projects/{re.sub('[^A-Za
 log(".pi/agent/sessions/shop/p1.jsonl", {"type": "session", "id": "p1", "cwd": repo, "timestamp": stamp},
     {"type": "message", "timestamp": stamp, "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "read", "arguments": json.dumps({"path": path("astext")})}]}})
 
-SETTING = dict(cwd=home, env={"HOME": home, "PATH": "/usr/bin:/bin"}, text=True)
+SETTING = dict(cwd=home, env={"HOME": home, "PATH": "/usr/bin:/bin", "TZ": "UTC"}, text=True)
 def run(): return subprocess.run([program, "uses"], capture_output=True, check=True, **SETTING).stdout
 def record():
     folder = home + "/.agents/skill-studio-blood/uses"
@@ -126,6 +139,11 @@ claude("c5", called("at-once"))
 run()
 first.wait()
 os.remove(home + "/.claude/projects/-shop/c5.jsonl")
+# The count of an older version, which had saved the name as the model wrote it.
+with open(record()) as file: old = json.load(file)
+old["reader"] = 20
+for hit in (h for s in old["seen"] for h in s["hits"]): hit["skill"] = {"tools:count": "count", "live:tidy": "tidy"}.get(hit["skill"], hit["skill"])
+with open(record(), "w") as file: json.dump(old, file)
 printed = run()
 
 folders = {h["skill"]: h["folder"] for s in json.load(open(record()))["seen"] for h in s["hits"]}

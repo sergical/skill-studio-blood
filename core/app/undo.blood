@@ -79,8 +79,8 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
     let data = changed(before, now, holding(c.hopes, change.paths(c)))
     let after = if turns_plugin(c) { sources.plugins(now.facts, now.agents).sources } else { [] }
-    data.plugins = turned(plugins, after)
     let out = answer.done("${did}\n${if !undo && change.puts(c) { standing_at(r, now, folders) } else { standing(now, folders) }}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", data)
+    add_turned(now, turned(plugins, after), mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r.who, r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     if !undo && change.puts(c) { with_reach(r, now, c, out)? } else { out }

@@ -45,16 +45,25 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let who = a.agents
     let i = who.find_index { a => a.key == key }
     let (all, gone, nos): (Vec<Meant>, Vec<str>, Vec<No>) = ([], [], [])
+    // An ID means the skill whose copy that is: a choice goes by name, for all its copies. But it can ask only what `can` has for that one copy.
+    let ids = typed.map { word => by_id(a, word) }
+    let names: Vec<str> = []
+    for x in 0..typed.len() { names.push(if ids[x] is .Some(k) { facts.name_of(a.facts.skills[k]) } else { typed[x].clone() }) }
     // Which skill is meant is known by the name in a header.
     let guessed = false
     // A repo's skill has no line in the choices file.
-    let choices = if typed.all({ name => !plan.aim(a.facts, name, true).files.is_empty() }) { wants.read("") } else { load_wishes(r.home)? }
-    for name in typed {
+    let choices = if names.all({ name => !plan.aim(a.facts, name, true).files.is_empty() }) { wants.read("") } else { load_wishes(r.home)? }
+    for x in 0..typed.len() {
+        let (one, name) = (ids[x], names[x].clone())
         let repo = plan.aim(a.facts, name, true)
         let global = plan.aim(a.facts, name, false)
         if !global.mixed.is_empty() { nos.push(No { why: "${name} is the folder of more than one skill: ${std.text.join(global.mixed, ", ")}. Say which one by the name in its header.", next: [] }); continue }
-        let own = !repo.files.is_empty()
+        let own = if one is .Some(k) { facts.in_repo(a.facts, k) } else { !repo.files.is_empty() }
         let m = meant_by(a, if own { repo } else { global }, own, !global.files.is_empty(), choices.wishes)
+        // One that agents see from here, and that a command run here cannot change, is not gone.
+        let k = if one is .None && m.files.is_empty() { a.facts.skills.find_index { s => facts.name_of(s) == m.name } } else { one }
+        let other = if k is .Some(seen) { elsewhere(a, m, a.facts.skills[seen].folder) } else { "" }
+        if !other.is_empty() { nos.push(No { why: "${typed[x]}: ${other}", next: [] }); continue }
         if m.files.is_empty() { if !gone.contains(name) { gone.push(name.clone()) }; continue }
         guessed = guessed || m.name != name
         if !(all.any { x => x.name == m.name }) { all.push(m) }
@@ -63,11 +72,20 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     for j in 0..who.len() { if i is .None || i == .Some(j) { by.push(j) } }
     // What each skill can do is known only when all of it could be read. Then every reason is said at once.
     if barred(stops(a, by, guessed), r.home) is .Some(no) { if gone.is_empty() && nos.is_empty() { return no } } else {
-        for m in all { if refusal(a, m, i, to)? is .Some(no) { nos.push(no) } }
+        for m in all {
+            if refusal(a, m, i, to)? is .Some(no) { nos.push(no); continue }
+            for x in 0..typed.len() {
+                let .Some(k) = ids[x] else { continue }
+                if names[x] != m.name { continue }
+                let row = with_can(a, answer.skills(a.facts, a.view, who, [a.facts.skills[k].folder.clone()]))[0].clone()
+                let (can, why) = if i is .Some(j) { (row.each[j].can.clone(), row.each[j].why.clone()) } else { (row.all.can.clone(), row.all.why.clone()) }
+                if !can.contains(answer.state_of(to)) { nos.push(No { why: "${row.folder}${if i is .Some(j) { ", for ${who[j].name}" } else { "" }}: ${why ?? ""}", next: [] }) }
+            }
+        }
     }
     if !gone.is_empty() {
         if typed.len() == 1 { return set_plugin(r, id, a, typed[0], to, key)? }
-        if mixed_in(a, gone, to) is .Some(no) { return no }
+        if mixed_in(a, gone, to, key) is .Some(no) { return no }
         let no: answer.Answer<answer.Changed> = missing(a, r.home, gone)
         no.said = "Nothing was changed. ${no.said}"
         for x in nos { no.said.push("\n${x.why}") }
@@ -117,12 +135,11 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let data = changed(a, now, folders)
     for m in all {
         for j in by {
-            if !(m.folders.any({ folder => state_of(now, j, folder) is .Some(has) && has != to })) { continue }
             let why = if m.own { "your own settings turn off every skill of that name. To take that out: skill-studio set ${m.name} auto, from your home folder" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${m.name} ${wants.word_of(to)} --agent ${who[j].key}" }
-            data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." })
+            for folder in m.folders { if state_of(now, j, folder) is .Some(has) && has != to { data.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." }) } }
         }
     }
-    for l in data.left { said.push(" ${l.why}") }
+    said.push(whys_of(data.left))
     answer.Answer {
         end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${standing(now, folders)}"
         next: if made is .Some(_) { [take_back(id)] } else { [] }, undo: made, data: .Some(data)
