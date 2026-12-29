@@ -1455,15 +1455,19 @@ for how in set undo redo; do
   grep -q 'would stand otherwise to notes' "$h/out.txt" || fail "$how must name the other skill that reads the file"
   cmp -s "$file" "$h/was" && r show notes | grep '^Codex' | cmp -s - "$h/was.txt" || fail "$how must leave the shared file and the other skill as they were"
 done
-# away, and a file of Codex's beside another skill, are held to the same rule: nothing is written past what cannot be read.
+# away, and a file of Codex's beside the skill, are held to the same rule: nothing is written past what cannot be read and may decide.
 new_home awayunread; skill .agents/skills/pdf pdf; ln -s nowhere "$h/.agents/skills/dead"; mkdir -p "$h/.codex/skills"; chmod 000 "$h/.codex/skills"
 r away .agents/skills/dead > "$h/out.txt" && { chmod 755 "$h/.codex/skills"; fail "away must be refused while a folder of skills cannot be read"; }
 chmod 755 "$h/.codex/skills"; grep -q 'cannot be read' "$h/out.txt" && [ -L "$h/.agents/skills/dead" ] || fail "away must say what cannot be read, and leave the link"
-new_home fileunread; skill .agents/skills/pdf pdf; r set pdf off --agent codex >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for Codex should work"
-skill .agents/skills/notes notes; mkdir -p "$h/.agents/skills/notes/agents"; file="$h/.agents/skills/notes/agents/openai.yaml"
-printf 'policy:\n  allow_implicit_invocation: false\n' > "$file"; chmod 000 "$file"; snap > "$h/was"
-r undo > "$h/out.txt" && { chmod 644 "$file"; fail "undo must be refused while a file of Codex's beside a skill cannot be read"; }
-chmod 644 "$file"; grep -q 'cannot be read' "$h/out.txt" && snap | cmp -s - "$h/was" || fail "undo must say what cannot be read, and write nothing"
+new_home fileunread; policy='policy:\n  allow_implicit_invocation: true\n'
+for name in pdf notes; do skill .agents/skills/$name $name; mkdir -p "$h/.agents/skills/$name/agents"; printf "$policy" > "$h/.agents/skills/$name/agents/openai.yaml"; done
+r set pdf off --agent codex >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for Codex should work"
+file="$h/.agents/skills/pdf/agents/openai.yaml"; chmod 000 "$file"
+r undo > "$h/out.txt" && { chmod 644 "$file"; fail "undo must be refused while the file of Codex's beside its skill cannot be read"; }
+chmod 644 "$file"; grep -q 'cannot be read' "$h/out.txt" && r show pdf | grep -q '^Codex: on its own' || fail "undo must say what cannot be read, and write nothing"
+file="$h/.agents/skills/notes/agents/openai.yaml"; chmod 000 "$file"
+r undo >/dev/null || { chmod 644 "$file"; fail "undo must not be stopped by a closed file beside another skill"; }
+chmod 644 "$file"; r show pdf | grep -q '^Codex: off' || fail "undo must bring the off for Codex back"
 # What the fourth review of 27 December found.
 # A link that spells a folder's name in other letters leads to the same file where the disk takes both spellings.
 mkdir -p "$home/CaseProbe"
