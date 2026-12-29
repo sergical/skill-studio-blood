@@ -96,7 +96,8 @@ in its signature.
 | `wants` | Reads the wants file | `Read` |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
 | `change` | Saves a change, then settles it | `Read`, `Write` |
-| `app` | Commands, text and JSON | all of the above |
+| `answer` | The one frame of every answer, printed as text or as [JSON](json.md) | `Read` |
+| `app` | One file for each command, and the table they are read by | all of the above |
 
 The hard rules live in `view` and `plan`. Both are plain functions from values to values, so they can be tested
 without a disk:
@@ -416,6 +417,7 @@ changes/2026-12-25T073102-k3f.undone/   undone, can be redone
 Every writing command follows one recipe:
 
 1. Take the lock. There is one, for the whole program. The system frees it if the process dies.
+   A command that finds it taken waits 2 s, and then says so.
 2. Take back a change that did not finish. It did not happen.
 3. Look, and plan.
 4. Save the change, with the hash of each folder that will move, which a look does not take. Flush it, and the folder
@@ -430,6 +432,7 @@ More rules:
 - One command is one change, however many skills it names. Undo takes back the whole command.
 - `undo` takes back the newest change in effect. `redo` makes the oldest undone change again that is newer than all
   changes in effect. So undo, undo, redo, redo ends where it began, and after a new command there is nothing to redo.
+- Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
 - An unfinished change that cannot be taken back blocks only its own paths. Everything else keeps working.
