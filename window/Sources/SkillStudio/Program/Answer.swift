@@ -70,7 +70,7 @@ nonisolated enum Want: String, Decodable, Sendable {
         case .automatic: "Automatic"
         case .ask: "Only when I ask"
         case .off: "Off"
-        case .agentOnly: "Only the agent may start it"
+        case .agentOnly: "Agent only"
         }
     }
 }

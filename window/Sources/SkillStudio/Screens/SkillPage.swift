@@ -99,7 +99,7 @@ private struct SwitchRow: View {
     private var words: String? {
         if !isSure { return "Not known at the moment" }
         guard let state = stand.state else { return stand.why }
-        return Want.choices.contains(state) ? nil : state.title
+        return state == .agentOnly ? "Only the agent may start it" : nil
     }
 
     private func line(_ left: Change.Left) -> String {

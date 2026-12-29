@@ -1,5 +1,10 @@
 import AppKit
 
+extension NSAttributedString.Key {
+    /// Marks the words of a heading, so that VoiceOver can go from one to the next.
+    static let heading = Self("SkillStudioHeading")
+}
+
 /// SKILL.md as formatted text. Apple's parser in Foundation reads it; this file draws what it found.
 enum Markdown {
     @concurrent
@@ -41,10 +46,12 @@ private struct Drawing {
         var marker: String?
         var level = 0
         var cell: (row: Int, column: Int)?
+        var isHeading = false
 
         for (at, part) in parts.enumerated() {
             switch part.kind {
             case .header(let rank):
+                isHeading = true
                 font = .systemFont(ofSize: Self.size + [5, 3, 1][min(rank, 3) - 1], weight: .semibold)
                 style.lineSpacing = 0
                 style.paragraphSpacing = 6
@@ -113,6 +120,7 @@ private struct Drawing {
             words.deleteCharacters(in: NSRange(location: 0, length: 4))
             block.replaceCharacters(in: NSRange(location: 0, length: block.length - 1), with: sign)
         }
+        if isHeading { words.addAttribute(.heading, value: true, range: NSRange(location: 0, length: words.length)) }
         block.append(words)
         put(block, style)
     }
