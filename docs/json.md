@@ -31,6 +31,9 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   looks again before it shows any state as true. A broken `show` spoils only its own page.
 - Stopping a run (Ctrl-C, or SIGTERM from the window) ends it after the edit it is making, never inside one. It then answers
   `Failed` or `Partial` like any other run. A run that was killed leaves no answer; the next run settles its change.
+- A reader runs one change at a time. It may kill one that does not end after SIGTERM, and then looks again.
+- `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
+  `Done` with no `undo`: it made no change.
 
 ## Skills
 
