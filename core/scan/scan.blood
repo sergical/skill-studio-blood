@@ -88,19 +88,26 @@ fn follow(path: str) -> Lead needs { disk.Read } {
     } catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .Nowhere } else { .Blocked { kind } } }
 }
 
-/// Every agent as it is set up on this Mac, `agents.here` with the variables of this run. OpenCode's settings are written to the last of its own two files that is there, which
-/// goes before the other one and is the one OpenCode itself writes to.
-pub fn here(home: str) -> Vec<agents.Agent> needs { disk.Read, disk.Database } {
-    let variables: Map<str, str> = Map.new()
-    for name in agents.variables() { if disk.Database.variable(name) is .Some(value) { variables.insert(name.clone(), value) } }
+/// Every agent as it is set up on this Mac: `agents.here` with the environment `variables`, and what the agents' own settings say about where they look. A run works this out
+/// once, and every part of it goes by the same answer. OpenCode's settings are written to the last of its own two files that is there, which goes before the other one and is the
+/// one OpenCode itself writes to.
+pub fn here(home: str, variables: Map<str, str>) -> Vec<agents.Agent> needs { disk.Read } {
     let out = agents.here(home, variables)
-    for a in mut out { if a.id is .OpenCode && changed(a.settings[1]) != 0 { a.switch_file = a.settings[1].clone() } }
+    for a in mut out {
+        if a.id is .OpenCode && changed(a.settings[1]) != 0 { a.switch_file = a.settings[1].clone() }
+        if !(a.id is .Grok) { continue }
+        for vendor in ["claude", "cursor"] {
+            if reads_of(vendor, a.switch_file, variables) { continue }
+            a.reads.retain { p => !p.ends_with(".${vendor}/skills") }
+            a.project_reads.retain { p => !p.ends_with(".${vendor}/skills") }
+        }
+    }
     out
 }
 
 /// Whether Grok Build reads the folders of `vendor`, `claude` or `cursor`. A variable decides it, or else `[compat.cursor] skills = false` in its settings `file`.
-fn reads_of(vendor: str, file: str) -> bool needs { disk.Read, disk.Database } {
-    let said = std.text.lower(disk.Database.variable("GROK_${std.text.upper(vendor)}_SKILLS_ENABLED") ?? "")
+fn reads_of(vendor: str, file: str, variables: Map<str, str>) -> bool needs { disk.Read } {
+    let said = std.text.lower(variables.lookup_str("GROK_${std.text.upper(vendor)}_SKILLS_ENABLED") ?? "")
     if said == "1" || said == "true" || said == "yes" || said == "on" { return true }
     if said == "0" || said == "false" || said == "no" || said == "off" { return false }
     let data = std.bytes.Bytes.new()
@@ -221,18 +228,8 @@ fn settle(who: Vec<agents.Agent>, w: Walk, mut out: facts.Facts) {
 
 /// Everything that decides which agent sees which skill from `folder`: the global skills under `home`, the
 /// skills of `folder` itself, each agent's settings, and the newest list each agent wrote down for `folder`.
-/// `of` says about which agents, in that order. Where each one looks is always worked out anew.
-pub fn read(home: str, folder: str, of: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
-    let set_up = here(home)
-    let who = of.map { a => (set_up.find({ x => x.id == a.id }) ?? a).clone() }
-    for a in mut who {
-        if !(a.id is .Grok) { continue }
-        for vendor in ["claude", "cursor"] {
-            if reads_of(vendor, a.switch_file) { continue }
-            a.reads.retain { p => !p.ends_with(".${vendor}/skills") }
-            a.project_reads.retain { p => !p.ends_with(".${vendor}/skills") }
-        }
-    }
+/// `who` says about which agents, in that order, and where each one looks: see `here`.
+pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
     // `folder` and every folder above it. `repo` is the index of the first one that holds `.git`.
     let above: Vec<str> = [folder.clone()]
     loop {

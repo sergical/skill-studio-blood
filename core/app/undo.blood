@@ -32,30 +32,30 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let .Some(x) = all.find { x => change.id_in(x.name) == id && x.ending != ".draft" } else { return no_change(id) }
     let .Is { c } = x.kept else { return unusable(id, x.kept.why()) }
     if x.ending == ".let-go" { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to take back: what it had made then is as any other setting.") }
-    let before = look(r.home, c.from)
+    let before = look(r.who, r.home, c.from)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(before, before, folders_of(c.hopes)))
         if change.to_redo(r.root, all)? == .Some(id.clone()) { out.next.push(make_again()) }
         return out
     }
-    let lost = before.facts.unread.filter { u => change.bars(c, u) }
+    let lost = before.facts.unread.filter { u => change.bars(r.who, c, u) }
     for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
     if barred(lost, r.home) is .Some(no) { return no }
     let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
     if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }
     let looks: Map<str, facts.Facts> = Map.new()
-    let sure = change.check(r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
+    let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
     if r.preview { return answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
     change.give_up(r.root, x.name, id, t)?
-    let done = change.go(r.root, id, t, when)?
+    let done = change.go(r.who, r.root, id, t, when)?
     if !done.ok() { return in_the_way(done, r.home) }
-    let now = look(r.home, c.from)
+    let now = look(r.who, r.home, c.from)
     let folders = folders_of(c.hopes)
     if !undo {
         let against = unmet(r, now)?.names.filter { name => plan.aim(now.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
         if !against.is_empty() {
-            let back = change.revert(r.root, id, t)?
+            let back = change.revert(r.who, r.root, id, t)?
             let no = answer.refused<answer.Changed>(.Failed, "${head(back)}, because ~/${WANTS} now asks something else for ${std.text.join(against, ", ")}.\n${left_over(back)}")
             no.next.push(answer.Next { say: "Make the disk match it", args: ["apply"] })
             return no
@@ -73,7 +73,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
 fn let_go(r: Run, id: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let .Some(x) = change.entries(r.root)?.find { x => change.id_in(x.name) == id && x.ending != ".draft" } else { return no_change(id) }
     let what = if x.kept is .Is { c } { "${c.asked} (change ${id})" } else { "change ${id}" }
-    let now = look(r.home, r.folder)
+    let now = look(r.who, r.home, r.folder)
     let folders = if x.kept is .Is { c } { folders_of(c.hopes) } else { [] }
     if x.ending == ".let-go" { return answer.done("Let go already: ${what}.", changed(now, now, folders)) }
     if !x.open() { return answer.refused(.Failed, "Nothing was changed. ${what} is not open, so there is nothing to let go of. --let-go is for a change that did not finish.") }

@@ -27,7 +27,7 @@ fn wish_of(a: Look, aim: plan.Aim, wishes: Vec<plan.Wish>, mut others: Vec<str>)
 /// repo's skills. A global skill also gets a line in the wants file. Off goes by name, in each agent's own settings, and in the header for an agent without them.
 fn set(r: Run, id: str, typed: str, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
-    let a = look(r.home, r.folder)
+    let a = look(r.who, r.home, r.folder)
     let who = a.agents
     let i = who.find_index { a => a.key == key } ?? who.len()
     let one = i < who.len()

@@ -103,9 +103,6 @@ pub fn firm(path: str) -> str needs { Read } {
 pub shareable service Database {
     /// What the system's `sqlite3` prints for `sql`, as JSON.
     fn query(db: str, sql: str) -> str fails { std.sys.IoError };
-    /// The environment variable `name` of this run, or `None` when it is not set: some say where an agent keeps its folder. It is asked here and not in `Read`, since each
-    /// look goes through a disk of its own, and all of them must find the same folders.
-    fn variable(name: str) -> Option<str> { .None }
 }
 
 pub layer Database.Live: Database needs { std.sys.Fs, std.sys.Process } {

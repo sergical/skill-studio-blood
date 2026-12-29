@@ -151,7 +151,9 @@ and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude
 | Grok Build | `GROK_HOME` |
 | Cursor | Nothing |
 
-Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. The program knows the variables of the terminal it
+Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. A run reads the variables once, and `scan.here(home, variables)`
+works out from them, and from what the agents' own settings say about where they look, how every agent is set up. That one list is passed on as `who`: the look, a change, its undo and
+the history all go by it. So a file is an agent's settings when it is one of its `settings`, moved or not, and undo asks what all of them say together. The program knows the variables of the terminal it
 is started in. The window gets none from a shell's settings, so it has to ask for them (step 27).
 
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list

@@ -1647,6 +1647,13 @@ CODEX_HOME="$h/moved" r show own | grep -q '^Codex: on its own' || fail "CODEX_H
 CODEX_HOME="$h/moved" r set pdf off --agent codex >/dev/null || fail "set off should work with a moved folder"
 grep -q 'name = "pdf"' "$h/moved/config.toml" && [ ! -e "$h/.codex" ] || fail "off is written where CODEX_HOME says, and nowhere else"
 CODEX_HOME="$h/moved" r undo >/dev/null && [ ! -s "$h/moved/config.toml" ] || fail "undo takes it out of the moved file"
+# The list changed by hand since, and Claude Code's settings closed, which are nothing to Codex's: only pdf is taken back, and what the person wrote stays.
+skill .agents/skills/notes notes; skill .agents/skills/lint lint; mkdir -p "$h/.claude"; echo '{}' > "$h/.claude/settings.json"; chmod 000 "$h/.claude/settings.json"
+for name in notes pdf; do CODEX_HOME="$h/moved" r set "$name" off --agent codex >/dev/null || fail "set $name off with a moved folder goes by Codex's settings alone"; done
+printf '\n[[skills.config]]\nname = "lint"\nenabled = false\n' >> "$h/moved/config.toml"
+CODEX_HOME="$h/moved" r undo >/dev/null || fail "undo in a moved file whose list was changed by hand"
+for name in pdf:on notes:off lint:off; do CODEX_HOME="$h/moved" r show "${name%:*}" | grep -q "^Codex: ${name#*:}" || fail "after undo in a moved file Codex must have ${name%:*} ${name#*:}"; done
+chmod 644 "$h/.claude/settings.json"; rm "$h/moved/config.toml"; rm -r "$h/.agents/skills/notes" "$h/.agents/skills/lint"
 unset CODEX_HOME # sh keeps a variable that stands before a function, also after it
 printf '{ "permission": { "skill": { "pdf": "deny" } } }\n' > "$h/.config/opencode/opencode.json"; printf '{\n  // mine\n  "permission": { "skill": { "p*": "allow" } },\n}\n' > "$h/.config/opencode/opencode.jsonc"
 cp "$h/.config/opencode/opencode.jsonc" "$h/was"

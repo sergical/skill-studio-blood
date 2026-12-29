@@ -17,11 +17,10 @@ struct Look {
     counted: Vec<uses.Index>
 }
 
-fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } { look_with_uses(home, folder).0 }
+fn look(who: Vec<agents.Agent>, home: str, folder: str) -> Look needs { disk.Read, disk.Database } { look_with_uses(who, home, folder).0 }
 
 /// A look, and every use its counts are made from.
-fn look_with_uses(home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
-    let who = scan.here(home)
+fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
     let counted = uses.load(std.path.join(home, USES), mut found.unread)
@@ -40,7 +39,7 @@ fn look_with_uses(home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.
     let all = uses.all_uses(counted, home, alias)
     // The index itself is long. What a program needs from it here is when it was made and what is unknown.
     for i in 0..counted.len() { counted[i].seen.clear() }
-    (Look { agents: who, facts: found, view: worked, uses: uses.tally(all), counted }, all)
+    (Look { agents: who.clone(), facts: found, view: worked, uses: uses.tally(all), counted }, all)
 }
 
 fn day(time: str) -> str {
@@ -424,8 +423,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk.
-struct Run { home: str, folder: str, root: str, preview: bool }
+/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`.
+struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool }
 
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
@@ -498,12 +497,6 @@ fn ways_out(all: Vec<change.Entry>) -> Vec<answer.Next> {
 }
 fn let_it_go(id: str, say: str) -> answer.Next { answer.Next { say: say.clone(), args: ["undo", id.clone(), "--let-go"] } }
 
-/// The databases, and with them the `variables` this run was started with.
-layer Here(move variables: Map<str, str>): disk.Database needs { disk.Database } {
-    fn query(db: str, sql: str) -> str fails { std.sys.IoError } { disk.Database.query(db, sql)? }
-    fn variable(name: str) -> Option<str> { if variables.lookup_str(name) is .Some(value) { .Some(value.clone()) } else { .None } }
-}
-
 /// The disk as it would be once the files at the paths of `texts` held those texts.
 layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
     fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { disk.Read.list(dir)? }
@@ -551,13 +544,13 @@ fn commit(r: Run, id: str, a: Look, asked: str, files: Vec<File>, hopes: Vec<cha
         return if left.is_empty() { .Same } else { .Refused { why: "This program has nothing it can change, and still ${std.text.join(left, "; ")}." } }
     }
     // The new texts are read as every look reads them, before one is written: another setting may still decide.
-    let after = provide { Over(texts) } { look(r.home, r.folder) }
+    let after = provide { Over(texts) } { look(r.who, r.home, r.folder) }
     let left = unheld(after, hopes)
     if !left.is_empty() { return .Refused { why: "Nothing was changed, because another setting still decides: ${std.text.join(left, "; ")}." } }
     if r.preview { return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
     let its = hopes.filter { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
-    let done = change.begin(r.root, id, change.new(asked, r.home, r.folder, edits, its))?
+    let done = change.begin(r.who, r.root, id, change.new(asked, r.home, r.folder, edits, its))?
     if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }

@@ -1007,14 +1007,13 @@ const LOST: str = "its history cannot be read"
 /// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
 const KEPT: i64 = 30 * 86400 * 1000000000
 
-/// Brings `index` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
+/// Brings `index` up to date for the agents `who`, as they are set up now: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
 /// could not be read.
-pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
+pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
     let out = Index {
         reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(),
     }
-    let who = scan.here(home)
     // How each agent is set up now, and how it is without any variable: the app has none, and the terminal can have some.
     let usual = places_of(agents.here(home, Map.new()))
     for set_up in [places_of(who), usual.clone()] {
