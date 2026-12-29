@@ -419,6 +419,8 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
 fn owns(c: Change, reals: Vec<str>, path: str, real: str) -> bool needs { disk.Read } {
     (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (reals.any { r => (only_moves(c) && within(disk.firm(path), r)) || (within(real, r) && ((!only_moves(c) && !puts(c)) || within(disk.firm(path), r) || (c.edits.any { e => e is .Put { at, .. } && at.real.starts_with("${real}/") }))) })
 }
+/// Whether `c` took away a skill that an agent had: a folder, or a link that led to one, and not only a dead link.
+pub fn takes(c: Change) -> bool { only_moves(c) && c.edits.any { e => e is .Swap { was, led, .. } && (!(was is .Link { .. }) || !led.trim().is_empty()) } }
 /// Whether `c` only puts things aside, as `remove` does. What it puts in place is its own, also when no agent was to have it.
 fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
 pub fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }

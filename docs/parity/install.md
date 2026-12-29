@@ -96,6 +96,7 @@ What `remove` leaves as it is, because it is rare:
 - A skill that another program writes into the home folder, such as chezmoi: `remove` takes it, and that program may write it again.
 - Another skill that has a link into the removed one: the link leads to nothing until `undo`. Row 11 of [plan.md](plan.md) reads what skills need of each other.
 - Bits or empty folders that someone changed by hand in the saved copy, or in the skill between `undo` and `redo`: they are not noticed, and stay as they are.
+- A SKILL.md that is reached over two relative links: the preview says `Done`, and the real `remove` is rolled back. The files stay as they were.
 
 What `redo` leaves as it is:
 
@@ -190,9 +191,10 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | Several skills have the name, and they do not hold the same | Refused. Each is named with the command that takes it by its path. Bits, those of the folder itself too, and empty folders count, and so does a link that leads to another version | Only the person knows which one is meant. The last one goes by the name |
 | ... and one of them cannot be read | The same, and that one is named | Nobody can say that it holds the same |
 | Several copies hold the same | All go, with every link | They are one skill for the person |
-| The command runs in a repo that has a skill of that name too | The home folder's goes. The answer says that the repo has its own, and offers `remove NAME --here` | Without `--here` every command is about the home folder. What a repo holds is shared with others |
+| The command runs in a repo that has a skill of that name too | The home folder's goes. The answer says which agents still have the repo's, and offers `remove NAME --here` | Without `--here` every command is about the home folder. What a repo holds is shared with others |
 | Only the other of the two has it: a skill, a source or a plugin, or a path outside the repo with `--here` | Refused, with the command for that one | A person who says "for everywhere" may not mean this repo, and `--here` never reaches outside it |
 | `--here` in a folder below the repo's top | It is about what agents find in the repo from there: that folder's own skills and those above it, up to the top | An agent that runs there sees the same |
+| `--here`, and a link outside the repo leads to the repo's folder | Refused, and that link is named | It would be dead, and `--here` takes nothing outside the repo |
 | `--here`, and the top of the repo is the home folder | Refused | As with `add` |
 | The skill lies in a repo's own `skills/` folder | It stays, by its name and with `--here`. A link that led to it goes, and the answer says where the original is | That is where a repo writes it. No agent looks there by itself |
 | The skill lies in a folder that pi's settings name, in a repo or not | The same, also by its path. pi still has it, so the answer is `Partial`, or refused when no link is there to take | A person names such a folder because the originals are in it |
@@ -205,6 +207,7 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | A skill of a plugin, by its name or its ID | Refused, with `remove tools@shop`, or for Codex with its own command | Claude Code would load it again |
 | ... and the path or the name is that of a link the person made to it | The link goes, and the answer says that the plugin still has the skill | The link is the person's, the folder is the plugin's |
 | An ID | As its path. For a folder that agents have by links alone, those links go | |
+| Any other path that leads to a skill, such as a person's own link | Refused, and the skill's folder is named | What is behind it was not said |
 | A name nobody has | Refused, and the closest name is told | It is most often a slip |
 | A path, and it is the only one of that name | Refused. `remove NAME` is offered | By a path a person takes one of several, and seldom means the whole skill |
 | A path to a folder that links lead to | The links go with it | They would be dead |

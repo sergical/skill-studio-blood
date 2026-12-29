@@ -134,7 +134,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 - **`record`** is never in the answer of a command that writes. A reader keeps the one it has. For an ID in `skills` that it did not have, it asks `list` again.
 - **`gone`** has a skill also when only links went and its folder stays, as in a repo's own `skills/`: no agent finds it any more. The skill of a plugin, to which a person's own link went, is not gone: it is in `skills` as `tools:lint`, with the same ID.
 - **`left`** has each agent that still has the skill from a folder `remove` does not touch, and `end` is `Partial`. The preview, `redo` and the preview of `redo` say the same.
-- `show NAME` of a skill that is gone is `Failed`. When `remove` took it and nothing was done to it since, `said` tells when, and `next` holds the `undo`.
+- `show NAME` of a skill that is gone is `Failed`. When a `remove` in effect took it from an agent, `said` tells when, and `next` holds the `undo`, or `said` why it cannot be taken back.
 
 ## List
 

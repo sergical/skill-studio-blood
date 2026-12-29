@@ -44,13 +44,20 @@ fn used_line(count: Option<(answer.Counted, Map<str, Option<answer.Count>>)>, us
     "Used in ${u.sessions} sessions on this Mac (typed in ${u.typed}, called in ${u.called}, read as a file in ${u.read}) by ${std.text.join(who.filter { a => u.agents.contains(a.key) }.map { a => a.name.clone() }, ", ")}, last on ${day(u.last ?? "")}. Counted ${day(c.at)}.\n"
 }
 
-/// The answer `no`, that there is no skill `name`, with the change that took it away when that is the last thing done to it, and the way back.
+/// The answer `no`, that there is no skill `name`, with the newest change in effect that took one away from an agent, and the way back.
 fn taken_away(r: Run, name: str, move no: answer.Answer<answer.Shown>) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database, std.sys.Clock } {
     if no.end is .Done { return no }
-    let past = try { history(r, [name.clone()], .Some(1))?.data } catch { std.sys.IoError { .. } => .None }
-    if past is .Some(p) && !p.changes.is_empty() && p.changes[0].state is .InEffect && (p.changes[0].asked ?? "").starts_with("remove ") {
-        no.said = "${no.said.trim_end()}\nIt was taken away on ${day(p.changes[0].at ?? "")}, by ${p.changes[0].asked ?? ""}."
-        no.next.append_cloned(p.changes[0].next)
+    let all = change.entries(r.root) catch { std.sys.IoError { .. } => return no }
+    let looks: Map<str, facts.Facts> = Map.new()
+    for k in 0..all.len() {
+        let x = all[all.len() - 1 - k].clone()
+        let .Is { c } = x.kept else { continue }
+        if x.ending == ".draft" || !change.takes(c) || !is_about(c, name) { continue }
+        let (state, why, next) = stands(r, x, all, .None, mut looks)
+        if !(state is .InEffect) { continue }
+        no.said = "${no.said.trim_end()}\nIt was taken away on ${day(made_at(change.id_in(x.name)) ?? "")}, by ${c.asked}.${if why.is_empty() { "" } else { " ${why}" }}"
+        no.next.append_cloned(next)
+        break
     }
     no
 }
