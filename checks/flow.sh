@@ -641,7 +641,7 @@ done
 printf '[skills]\npdf = { codxe = "off" }\n' > "$h/.agents/wants.toml"
 r apply | grep -q '^Applied.* Told Codex .* pdf has a choice for codxe, which is no agent' || fail "apply should name a wish for an agent it does not know, and still tell Codex what the author wrote"
 [ ! -e "$h/.claude/settings.json" ] && [ ! -e "$h/.codex/config.toml" ] || fail "a wish for an agent it does not know must reach no other one"
-printf '[skills]\npdf = "auto"\n' > "$h/.agents/wants.toml"
+rm -r "$h/.agents/skills/pdf/agents"; printf '[skills]\npdf = "auto"\n' > "$h/.agents/wants.toml"
 r apply | grep -q '^Applied' || fail "apply should honour an explicit auto"
 grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "an explicit auto should take the author's ask out"
 [ ! -e "$h/.agents/skills/pdf/agents/openai.yaml" ] || fail "an explicit auto must not carry the author's ask to Codex"
