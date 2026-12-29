@@ -98,6 +98,11 @@ What `outdated` leaves as it is:
 - An installer's skill folder that is only different in which files may run, or behind a link the source has: no edit.
 - A login that opens a window of its own, such as a key that waits for a touch: git waits for it until its time is over.
 - A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac, which `claude plugin marketplace update` renews (step 24).
+- A saved login that a server rejects: git forgets it, as with any git command of the person's own.
+- A file that the source's git attributes give Windows line ends when it is checked out: it counts as edited.
+- Files that are those of the newest version while the source has lost the installed one: they count as not edited, since an update would lose nothing.
+- A run that is interrupted: its temporary folder is left for the system to delete.
+- `newer` counts skills, not their copies.
 
 ### Plugins and served skills
 

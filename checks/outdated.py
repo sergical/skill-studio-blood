@@ -1,6 +1,7 @@
 """Asks the built program which skills have a newer version, and holds the answer against git repos made here.
 
-Usage: outdated.py PROGRAM [--real]. It works in temporary homes, without a network and without the logins of whoever runs it. One case waits the 30 seconds after which a source
+Usage: outdated.py PROGRAM [--real]. It works in temporary homes, without a network and without the logins of whoever runs it. The program asks no
+address that is a folder, so git's own server, `git daemon`, gives out the repos made here on 127.0.0.1 while this runs. One case waits the 30 seconds after which a source
 that does not answer is given up. With --real it does another part instead: it reads the records of this Mac, which it does not change, asks the real sources without a login, and
 holds each answer against `git ls-remote` and `git diff`. It prints counts, and no name. Beside each check stands what to change in the program when it fails.
 """
@@ -31,6 +32,7 @@ def run(home, *args, more={}):
 
 def ask(home, *args, **more): return json.loads(run(home, "outdated", *args, "--json", **more).stdout)
 def write(path, text): path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+def served(name): return f"git://127.0.0.1:{PORT}/{name}"
 def new_home(): return Path(tempfile.mkdtemp(dir=BASE)).resolve()
 def text_of(name, more=""): return f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n{more}"
 
@@ -74,11 +76,11 @@ def what_changed():
     one = commit(tools, {"skills/glue/SKILL.md": text_of("glue")}, "v1.2.0"); commit(tools, {"skills/glue/SKILL.md": text_of("glue", "Wait.\n")}, "v1.9.0")
     ten = commit(tools, {"README.md": "Tools\n"}, "v1.10.0"); commit(tools, {"README.md": "More\n"})
     same = commit(still, {"skills/nail/SKILL.md": text_of("nail")})
-    rows = [("acme/kit", f"file://{kit}", first, first, {n: f"skills/{n}" for n in names if n != "level"}), ("acme/kit", f"file://{kit}", "stable", first, {"level": "skills/level"}),
-            ("acme/tools", f"file://{tools}", "v1.2.0", one, {"glue": "skills/glue"}), ("acme/still", f"file://{still}", "main", same, {"nail": "skills/nail"})]
+    rows = [("acme/kit", served("kit"), first, first, {n: f"skills/{n}" for n in names if n != "level"}), ("acme/kit", served("kit"), "stable", first, {"level": "skills/level"}),
+            ("acme/tools", served("tools"), "v1.2.0", one, {"glue": "skills/glue"}), ("acme/still", served("still"), "main", same, {"nail": "skills/nail"})]
     dotagents(home, rows)
     for _, address, _, at, skills in rows:
-        for n, inside in skills.items(): install(home, n, Path(address[7:]), inside, at)
+        for n, inside in skills.items(): install(home, n, Path(BASE) / address.rpartition("/")[2], inside, at)
     shared = home / ".agents/skills"
     write(shared / "notes/SKILL.md", text_of("notes"))
     write(shared / "drill/SKILL.md", text_of("drill", "My own line.\n")); write(shared / "file/mine.txt", "mine\n")
@@ -101,7 +103,7 @@ def what_changed():
     case("the counts are those of the entries", (a["end"], a["data"]["newer"], a["data"]["moved"], a["data"]["unread"]) == ("Done", 3, 2, []), a["said"])
     # When this fails: `asked_all`, or the second request in `compared`.
     calls = [l for l in log.read_text().splitlines() if " fetch " in l and l.endswith(tuple("0123456789abcdef"))]
-    case("a source is asked once however many skills it has, and once more only for the text of files a setting may be in", sum(f"file://{kit} " in c for c in calls) == 2 and sum(f"file://{still} " in c for c in calls) == 1, log.read_text())
+    case("a source is asked once however many skills it has, and once more only for the text of files a setting may be in", sum(served("kit") + " " in c for c in calls) == 2 and sum(served("still") + " " in c for c in calls) == 1, log.read_text())
     # When this fails: `drop_scratch` and where it is called.
     log.unlink(); (home / "bin/git").unlink()
     case("nothing is left of what was fetched, and no file of the home changed", not any((Path(BASE) / "room").iterdir()) and before == {p: p.read_bytes() for p in home.rglob("*") if p.is_file()})
@@ -115,23 +117,67 @@ def what_changed():
     show_text(text)
 
 
+def what_is_an_edit():
+    """Edits that look like what a switch leaves, and the lines the Skill Studio before this one wrote, which are none."""
+    home = new_home(); box = Path(BASE) / "box"; mine = home / ".agents/skills"
+    codex = 'interface:\n  display_name: "Reader"\n  default_prompt: "Say \'done\' and use: it"\n'
+    first = commit(box, {f"skills/{n}/SKILL.md": text_of(n) for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {f"skills/{n}/agents/openai.yaml": codex for n in ("prompt", "wrote")} | {"skills/shut/notes.txt": "x\n", "a/guide/SKILL.md": text_of("guide"), "b/guide/SKILL.md": text_of("guide", "Another.\n")})
+    commit(box, {"a/guide/SKILL.md": None})
+    rows = [("acme/box", served("box"), first, first, {n: f"skills/{n}" for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {"guide": "a/guide"})]
+    dotagents(home, rows)
+    for n, inside in rows[0][4].items(): install(home, n, box, inside, first)
+    write(mine / "body/SKILL.md", text_of("body", "---\n")); write(mine / "head/SKILL.md", text_of("head").replace("About", "All about"))
+    write(mine / "prompt/agents/openai.yaml", codex.replace("'done'", "done"))
+    write(mine / "wrote/SKILL.md", text_of("wrote").replace("---\nUse", 'metadata:\n  opencode/autoinvoke: "false"\n---\nUse'))
+    write(mine / "wrote/agents/openai.yaml", "---\n" + codex.replace('"Reader"', "Reader") + "policy:\n  allow_implicit_invocation: false\n")
+    (mine / "tied/more.md").symlink_to("SKILL.md"); (mine / "shut/notes.txt").chmod(0)
+    a, text = ask(home), run(home, "outdated").stdout; (mine / "shut/notes.txt").chmod(0o644); s = source(a, "acme/box"); had = stands(s); by = {k["name"]: k for k in s["skills"]}
+    # When this fails: `plain` and `unquoted` in fetch/compare.blood.
+    case("a line of dashes in the text, a word of the header and quotes inside a prompt are edits", [had[n] for n in ("body", "head", "prompt")] == [("same", True)] * 3, had)
+    case("what the older Skill Studio wrote in a header and in Codex's file is none", (had["wrote"], had["tidy"]) == (("same", False),) * 2, had)
+    # When this fails: `files` and `may_be_ours`.
+    case("a link that is only here is an edit", had["tied"] == ("same", True), had)
+    # When this fails: `place`.
+    case("a skill that is gone is not said to be in a folder that was there before", (by["guide"]["state"], by["guide"]["inside_now"]) == ("gone", None) and "now in" not in text, [by["guide"], text])
+    # When this fails: `aged` in app/outdated.blood.
+    line = f"Nothing newer, and not known whether you edited it here: shut. {by['shut']['why']}\n"
+    case("a file that cannot be read is named, in the text as in the JSON", had["shut"] == ("same", None) and "shut/notes.txt could not be read" in by["shut"]["why"] and line in text and "The same: tidy, wrote\n" in text, [by["shut"], text])
+    show_text(text)
+
+
+def which_addresses():
+    """What git is started with for an address, and what of it is shown."""
+    home = new_home(); at = "3f2c9e1" + "0" * 33; log = home / "log"
+    for name, code in (("git-remote-odd", 1), ("ssh", 255)): write(home / "bin" / name, f'#!/bin/sh\necho "{name} $@" >> "{log}"\nexit {code}\n'); (home / "bin" / name).chmod(0o755)
+    dotagents(home, [("acme/odd", "odd://git.example.org/odd", None, at, {"a": "a"}), ("acme/ext", f"ext::{home}/bin/git-remote-odd", None, at, {"b": "b"}), ("acme/here", f"file://{BASE}/kit", None, at, {"c": "c"}), ("acme/url", "ssh://reader:secret@git.example.org/kit.git", None, at, {"d": "d"}),
+        ("acme/short", "writer@git.example.org:pen.git", None, at, {"e": "e"}), ("acme/web", "https://holder:secret@nohost.invalid/kit.git?token=secret", None, at, {"f": "f"}), ("acme/token", "https://holder@nohost.invalid/more.git", None, at, {"g": "g"})])
+    more = {"PATH": f"{home}/bin:{PATH}"}; a, text = ask(home, more=more), run(home, "outdated", more=more).stdout; started = log.read_text(); of = {s["name"]: s for s in a["data"]["sources"]}
+    # When this fails: GIT_ALLOW_PROTOCOL in tools/tools.blood.
+    case("an address of an unknown kind starts no program", "git-remote-odd" not in started and all("is of a kind that is not asked" in of[n]["why"] for n in ("acme/odd", "acme/ext")), [started, of])
+    # When this fails: `unasked` in app/outdated.blood.
+    case("a file: address is a folder on this Mac and is not asked", "folder on this Mac" in of["acme/here"]["why"], of["acme/here"])
+    # When these fail: `no_login` in sources/sources.blood.
+    case("ssh gets the user of an address, and the answer shows it", all(f"{u}@git.example.org" in started for u in ("reader", "writer")) and (of["acme/url"]["address"], of["acme/short"]["address"]) == ("ssh://reader@git.example.org/kit.git", "writer@git.example.org:pen.git"), [started, of])
+    case("no password, and nothing before the @ of a web address, is given to ssh or shown", not any(w in t for w in ("secret", "holder") for t in (started, text, json.dumps(a))), [started, text])
+
+
 def other_records():
     """npx skills with its older record and its newer one, and a plugin."""
     home = new_home(); kit = Path(BASE) / "papers"
-    first = commit(kit, {"skills/pdf/SKILL.md": text_of("pdf"), "skills/tax/SKILL.md": text_of("tax"), "skills/tax/metadata.json": "{}\n", "plugins/shop/skills/drill/SKILL.md": text_of("drill")})
+    first = commit(kit, {"skills/pdf/SKILL.md": text_of("pdf"), "skills/tax/SKILL.md": text_of("tax"), "skills/tax/metadata.json": "{}\n", "skills/ink/SKILL.md": text_of("ink"), "skills/nib/SKILL.md": text_of("nib"), "plugins/shop/skills/drill/SKILL.md": text_of("drill")})
     last = commit(kit, {"skills/pdf/SKILL.md": text_of("pdf", "New.\n")})
     tree = lambda n: git(kit, "rev-parse", f"{first}:skills/{n}")
-    row = lambda n, **more: {"source": "acme/papers", "sourceType": "github", "sourceUrl": f"file://{kit}", "skillPath": f"skills/{n}/SKILL.md", **more}
-    write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"pdf": row("pdf", skillFolderHash=tree("pdf")), "tax": row("tax", skillFolderHash=tree("tax"), commit=first)}}))
-    for n in ("pdf", "tax"): install(home, n, kit, f"skills/{n}", first)
-    (home / ".agents/skills/tax/metadata.json").unlink()
+    row = lambda n, **more: {"source": "acme/papers", "sourceType": "github", "sourceUrl": served("papers"), "skillPath": f"skills/{n}/SKILL.md", **more}
+    write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"pdf": row("pdf", skillFolderHash=tree("pdf")), "tax": row("tax", skillFolderHash=tree("tax"), commit=first), "ink": row("ink", skillFolderHash=tree("ink")), "nib": row("nib", skillFolderHash="1" * 40)}}))
+    for n in ("pdf", "tax", "ink", "nib"): install(home, n, kit, f"skills/{n}", first)
+    (home / ".agents/skills/tax/metadata.json").unlink(); write(home / ".agents/skills/nib/SKILL.md", text_of("nib", "As it was long ago.\n"))
     root = home / ".claude/plugins"; here = root / "cache/market/shop/1.0.0"; write(here / "skills/drill/SKILL.md", text_of("drill"))
     write(root / "marketplaces/market/.claude-plugin/marketplace.json", json.dumps({"name": "market", "plugins": [{"name": "shop", "source": "./plugins/shop"}]}))
-    write(root / "known_marketplaces.json", json.dumps({"market": {"source": {"source": "git", "url": f"file://{kit}"}, "installLocation": str(root / "marketplaces/market")}}))
+    write(root / "known_marketplaces.json", json.dumps({"market": {"source": {"source": "git", "url": served("papers")}, "installLocation": str(root / "marketplaces/market")}}))
     write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"shop@market": [{"scope": "user", "installPath": str(here), "version": "1.0.0", "gitCommitSha": first}]}}))
     a = ask(home); old, new, plugin = (next(s for s in a["data"]["sources"] if s["installer"] == i and (s["commit"] is None) == none) for i, none in (("npx-skills", True), ("npx-skills", False), ("claude-plugin", False)))
     # When this fails: `tree` in sources/npx_skills.blood, and `left_out`.
-    case("npx skills: compared by the folder's hash when its record has no commit, and a file it leaves out is no edit", (old["moved"], stands(old), new["moved"], stands(new)) == (None, {"pdf": ("newer", False)}, True, {"tax": ("same", False)}), a)
+    case("npx skills: compared by the folder's hash when its record has no commit, also when the source has lost the old one, and a file it leaves out is no edit", (old["moved"], stands(old), new["moved"], stands(new)) == (None, {"pdf": ("newer", False), "ink": ("same", False), "nib": ("newer", None)}, True, {"tax": ("same", False)}), a)
     # When this fails: `entries`, or claude_plugins.blood in the package `sources`.
     case("a plugin's source moved without touching its skill", (plugin["moved"], plugin["newest"]["commit"], stands(plugin)) == (True, last, {"drill": ("same", False)}), a)
 
@@ -145,8 +191,8 @@ def not_known():
     silent = socket.create_server(("127.0.0.1", 0))
     home = new_home(); good = Path(BASE) / "good"; at = commit(good, {"skills/pdf/SKILL.md": text_of("pdf")}); commit(good, {"README.md": "x\n"})
     for name in ("branch", "forced"): commit(Path(BASE) / name, {"skills/pdf/SKILL.md": text_of("pdf")})
-    rows = [("acme/good", f"file://{good}", at, at, {"pdf": "skills/pdf"}), ("acme/locked", f"http://127.0.0.1:{locked.server_port}/locked", None, at, {"a": "a"}), ("acme/silent", f"http://127.0.0.1:{silent.getsockname()[1]}/silent", None, at, {"b": "b"}),
-            ("acme/away", "https://nohost.invalid/away", None, at, {"c": "c"}), ("acme/lost", f"file://{BASE}/lost", None, at, {"d": "d"}), ("acme/branch", f"file://{BASE}/branch", "nobranch", at, {"e": "e"}), ("acme/forced", f"file://{BASE}/forced", None, "3f2c9e1" + "0" * 33, {"f": "skills/pdf"})]
+    rows = [("acme/good", served("good"), at, at, {"pdf": "skills/pdf"}), ("acme/locked", f"http://127.0.0.1:{locked.server_port}/locked", None, at, {"a": "a"}), ("acme/silent", f"http://127.0.0.1:{silent.getsockname()[1]}/silent", None, at, {"b": "b"}),
+            ("acme/away", "https://nohost.invalid/away", None, at, {"c": "c"}), ("acme/lost", served("lost"), None, at, {"d": "d"}), ("acme/branch", served("branch"), "nobranch", at, {"e": "e"}), ("acme/forced", served("forced"), None, "3f2c9e1" + "0" * 33, {"f": "skills/pdf"})]
     dotagents(home, rows); install(home, "pdf", good, "skills/pdf", at); write(home / ".agents/skills/f/SKILL.md", text_of("pdf"))
     start = time.time(); a = ask(home); took = time.time() - start
     why = {s["name"]: s["why"] for s in a["data"]["sources"]}
@@ -169,19 +215,40 @@ def show_text(text):
     if "--text" in sys.argv: print(text)
 
 
+def bare(path, raw):
+    """A file without any line a switch writes, and without the quotes the older Skill Studio took from around a value."""
+    if path not in ("SKILL.md", "agents/openai.yaml"): return raw
+    lines = raw.decode(errors="replace").splitlines(); headed = bool(lines) and lines[0].strip() == "---"
+    if path == "SKILL.md":
+        end = next((i for i, l in enumerate(lines) if i and l.strip() == "---"), 0) if headed else 0
+        return [l for l in lines[:end] if not re.match(r"\s*(disable-model-invocation:|user-invocable:|opencode/(autoinvoke|slash):|metadata:\s*$)", l)] + lines[end:]
+    return [re.sub(r"""^(\s*(?:- )?(?:[\w-]+: )?)(["'])(.*)\2\s*$""", r"\1\3", l) for l in lines[headed:] if not re.match(r"\s*(policy:\s*$|allow_implicit_invocation:)", l)]
+
+
+def leads_to(url, pin):
+    """The commit a pin leads to, by `git ls-remote`: None when the source cannot be read."""
+    done = subprocess.run(["git", "ls-remote", url, "HEAD", *([f"refs/heads/{pin}", "refs/tags/*"] if pin else [])], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if done.returncode: return None
+    refs = {ref: at for at, ref in (l.split("\t") for l in done.stdout.splitlines())}
+    number = lambda tag: re.fullmatch(r"(.*?)(\d+(?:\.\d+)*)", tag)
+    if pin and f"refs/tags/{pin}" in refs and number(pin):
+        same = [m for m in (number(r[10:]) for r in refs if r.startswith("refs/tags/")) if m and m[1] == number(pin)[1]]
+        pin = max(same, key=lambda m: [int(n) for n in m[2].split(".")])[0]
+    return next((refs[r] for r in (f"refs/heads/{pin}", f"refs/tags/{pin}^{{}}", f"refs/tags/{pin}") if r in refs), refs["HEAD"])
+
+
 def one_address(url, rows, ours, count):
     """Holds every answer about the source at `url` against a repo fetched here, with its files."""
     repo = Path(tempfile.mkdtemp(dir=BASE)); git(repo, "init", "-q")
-    head = subprocess.run(["git", "ls-remote", url, "HEAD"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    fetched = set()
+    fetched, leads = set(), {}
     def fetch(at): at in fetched or (fetched.add(at), git(repo, "fetch", "-q", "--depth=1", url, at))
-    words = re.compile(r"^\s*(disable-model-invocation|user-invocable|opencode/|metadata:$|policy:|allow_implicit_invocation|---)")
-    bare = lambda raw: [l.replace('"', "").replace("'", "") for l in raw.decode(errors="replace").splitlines() if l.strip() and not words.match(l)]
     for installer, name, url, inside, at, tree, *given in rows:
         s, k = given or ours[(installer, name)]; count[f"{installer}: skills"] += 1
-        if head.returncode: count["not to be read without a login"] += 1; case_quiet(k["state"] is None and s["newest"] is None and s["why"], "a source that cannot be read is not known"); continue
-        new = s["pin"] if installer == "claude-plugin" and len(s["pin"] or "") == 40 else head.stdout.split("\t")[0]
-        fetch(new); case_quiet(s["newest"]["commit"] == new, "the newest commit is that of git ls-remote")
+        named = None if len(s["pin"] or "") == 40 else s["pin"]
+        if named not in leads: leads[named] = leads_to(url, named)
+        if not leads[named]: count["not to be read without a login"] += 1; case_quiet(k["state"] is None and s["newest"] is None and s["why"], "a source that cannot be read is not known"); continue
+        new = s["pin"] if installer == "claude-plugin" and len(s["pin"] or "") == 40 else leads[named]
+        fetch(new); case_quiet(s["newest"]["commit"] == new, "the newest commit is the one git ls-remote gives for the pin")
         if at: fetch(at); case_quiet(s["moved"] == (at != new), "moved on")
         there = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{new}:{'' if inside == '.' else inside + '/'}SKILL.md"], capture_output=True).returncode == 0
         if not there: want = "gone"
@@ -191,8 +258,8 @@ def one_address(url, rows, ours, count):
         if not at or not k["folders"]: continue
         # Whether it was edited: the installed files from git, without any line a switch writes, beside those here.
         then, now = Path(tempfile.mkdtemp(dir=BASE)), Path(k["folders"][0])
-        subprocess.run(f'git -C "{repo}" archive {at} -- "{inside}" | tar -x -C "{then}"', shell=True, env={"PATH": PATH, **CLEAN}, check=True)
-        sides = [{str(p.relative_to(d)): bare(p.read_bytes()) for p in d.rglob("*") if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts and p.name not in (".DS_Store", "metadata.json")} for d in (then / inside, now)]
+        git(repo, "archive", "-o", str(then / "all.tar"), at, "--", inside); subprocess.run(["tar", "-x", "-f", str(then / "all.tar"), "-C", str(then)], check=True); (then / "all.tar").unlink()
+        sides = [{str(p.relative_to(d)): bare(str(p.relative_to(d)), p.read_bytes()) for p in d.rglob("*") if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts and p.name not in (".DS_Store", "metadata.json")} for d in (then / inside, now)]
         case_quiet(k["edited"] == any(sides[0].get(f, []) != sides[1].get(f, []) for f in {*sides[0], *sides[1]}), "edited or not"); count[f"edited: {k['edited']}"] += 1
 
 
@@ -223,7 +290,11 @@ def case_quiet(ok, what): checked[what] += 1; missed.update([] if ok else [what]
 with tempfile.TemporaryDirectory() as BASE:
     BASE = os.path.realpath(BASE)
     if "--real" in sys.argv: the_real_sources()
-    else: what_changed(); other_records(); not_known()
+    else:
+        with socket.create_server(("127.0.0.1", 0)) as s: PORT = s.getsockname()[1]
+        daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": BASE, **CLEAN}, stderr=subprocess.DEVNULL)
+        try: what_changed(); what_is_an_edit(); which_addresses(); other_records(); not_known()
+        finally: daemon.terminate(); daemon.wait()
 
 print(f"{len(wrong)} wrong")
 sys.exit(1 if wrong else 0)

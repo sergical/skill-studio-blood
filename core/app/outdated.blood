@@ -39,7 +39,7 @@ fn entry(s: sources.Source, at: sources.At) -> Entry {
 
 /// Why a source is not one to ask, or `None` for one that is.
 fn unasked(o: answer.Origin) -> Option<str> {
-    if o.address is .Some(a) { return if a.starts_with("/") { .Some("It is a folder on this Mac, so there is nothing to fetch.") } else { .None } }
+    if o.address is .Some(a) { return if a.starts_with("/") || a.starts_with("file:") { .Some("It is a folder on this Mac, so there is nothing to fetch.") } else { .None } }
     .Some(if o.installer is .ClaudePlugin { "Its marketplace's list on this Mac does not say where it is." } else { "The record gives no git address for it. A skill from an npm package is updated with that package." })
 }
 
@@ -74,9 +74,12 @@ fn asked_all(all: Vec<Entry>, room: str) -> Vec<answer.Origin> needs { tools.Too
     out
 }
 
-/// The line for the skills of `o` that are `state`, edited here or not. Empty when there is none.
+/// A skill of a source, and where it is now when that is another place.
+fn called(k: answer.Aged) -> str { "${k.name}${if k.state == .Some(.Gone) && k.inside_now is .Some(p) { " (now in ${p})" } else { "" }}" }
+
+/// The line for the skills of `o` that are `state`, edited here or not. Empty when there is none. One for which either is not known is in no such line.
 fn group(o: answer.Origin, label: str, state: fetch.State, edited: bool) -> str {
-    let which = o.skills.filter { k => k.state == .Some(state) && (k.edited == .Some(true)) == edited }.map { k => "${k.name}${if state is .Gone && k.inside_now is .Some(p) { " (now in ${p})" } else { "" }}" }
+    let which = o.skills.filter { k => k.state == .Some(state) && k.edited == .Some(edited) }.map { k => called(k) }
     if which.is_empty() { return "" }
     "    ${label}: ${if state is .Same && !edited { some(which) } else { std.text.join(which, ", ") }}\n"
 }
@@ -94,7 +97,10 @@ fn aged(o: answer.Origin, home: str) -> str {
     out.push(group(o, "Not at its place in the source any more", .Gone, false))
     out.push(group(o, "Not at its place in the source any more, and you edited it here", .Gone, true))
     out.push(group(o, "The same", .Same, false))
-    for k in o.skills { if k.state is .None { out.push("    Not known: ${k.name}. ${k.why ?? ""}\n") } }
+    for k in o.skills {
+        if k.state is .None { out.push("    Not known: ${k.name}. ${k.why ?? ""}\n"); continue }
+        if k.edited is .None { out.push("    ${if k.state == .Some(.Same) { "Nothing newer" } else if k.state == .Some(.Newer) { "Newer" } else { "Not at its place in the source any more" }}, and not known whether you edited it here: ${called(k)}. ${k.why ?? ""}\n") }
+    }
     out
 }
 
