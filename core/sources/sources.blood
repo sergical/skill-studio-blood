@@ -57,8 +57,8 @@ fn no_login(url: str) -> str {
 
 fn clean(address: Option<str>) -> Option<str> { if address is .Some(a) { .Some(no_login(a)) } else { .None } }
 
-/// Whether `s` is a repo by its owner and name alone, as in `owner/repo` or `owner/repo@v1`.
-fn is_short(s: str) -> bool { s.split("/").len() == 2 && !s.contains(":") && !s.starts_with(".") && !s.starts_with("/") && !s.starts_with("~") }
+/// Whether `s` is a repo by its owner and name alone, as in `owner/repo` or `owner/repo@v1`. `@owner/name` is an npm package.
+fn is_short(s: str) -> bool { s.split("/").len() == 2 && !s.contains(":") && !s.starts_with("@") && !s.starts_with(".") && !s.starts_with("/") && !s.starts_with("~") }
 
 /// One spelling for the many of one source: `owner/repo`, its address with https or ssh, with `.git` or without. Letter case counts, except on GitHub.
 pub fn key_of(source: str) -> str {

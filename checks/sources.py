@@ -84,7 +84,8 @@ def npx_lock(home): return json.dumps({"dismissed": {}, "skills": {
     "Tax Forms": {"commit": A, "ref": "main", "skillPath": "SKILL.md", "source": "https://me:secret@git.example.org/tax.git", "sourceType": "git", "sourceUrl": "https://me:secret@git.example.org/tax.git"},
     "local": {"source": str(home / "src/local"), "sourceType": "local", "sourceUrl": str(home / "src/local")}}, "version": 3})
 REPO_LOCK = json.dumps({"skills": {"deploy": {"commit": B, "computedHash": "5994", "skillPath": "skills/deploy/SKILL.md", "source": "acme/ops", "sourceType": "github"},
-    "fromnpm": {"computedHash": "ce73", "skillPath": "skills/fromnpm/SKILL.md", "source": "kitpkg", "sourceType": "node_modules", "version": "1.2.3"}}, "version": 2})
+    "fromnpm": {"computedHash": "ce73", "skillPath": "skills/fromnpm/SKILL.md", "source": "@acme/kitpkg", "sourceType": "node_modules", "version": "1.2.3"},
+    "other": {"computedHash": "ce74", "skillPath": "skills/other/SKILL.md", "source": "@acme/otherpkg", "sourceType": "node_modules", "version": "2.0.0"}}, "version": 2})
 
 
 def a_mac():
@@ -123,7 +124,7 @@ def what_the_records_say():
     case("only what no record names is by hand", names(a["by_hand"]) == ["notes"] and a["not_known"] == a["unread"] == [], a)
     # From a folder below the repo's root. When this fails: the walk over `dirs` in `sources.read`.
     b = ask(home, "sources", at=repo / "packages/web")
-    case("in a repo its own records are there too, beside those of the Mac", lies(by(b, "npx-skills", repo)["acme/ops"]) == {"deploy": [str(repo / ".agents/skills/deploy")]} and by(b, "npx-skills", repo)["kitpkg"]["at"]["version"] == "1.2.3" and list(by(b, "dotagents", repo)) == ["acme/kit"] and len(by(b, "dotagents")) == 3 and names(b["by_hand"]) == ["lint", "notes"], b)
+    case("in a repo its own records are there too, beside those of the Mac", lies(by(b, "npx-skills", repo)["acme/ops"]) == {"deploy": [str(repo / ".agents/skills/deploy")]} and [by(b, "npx-skills", repo)[f"@acme/{p}pkg"]["at"]["version"] for p in ("kit", "other")] == ["1.2.3", "2.0.0"] and list(by(b, "dotagents", repo)) == ["acme/kit"] and len(by(b, "dotagents")) == 3 and names(b["by_hand"]) == ["lint", "notes"], b)
     # When these fail: `show` or `show_source` in the package `app`.
     s = ask(home, "show", "hammer"); text = run(home, "show", "hammer").stdout
     case("show SKILL says who installed it, from where, and what came with it", list(by(s, "dotagents")) == ["acme/kit"] and s["skills"][0]["name"] == "hammer" and "by dotagents from acme/kit, held at main, installed 3f2c9e1" in text and "with 1 other: saw" in text, text)
