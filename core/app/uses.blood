@@ -189,7 +189,7 @@ fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> a
         let on = date_of(u.at)?
         if on <= to && !(from is .Some(f) && on < f) { picked.push(u.clone()) }
     }
-    if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, Question { only: .None, ..q.clone() }).is_empty()) { return missing(a, home, name) }
+    if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, Question { only: .None, ..q.clone() }).is_empty()) { return missing(a, home, [name.clone()]) }
     picked.sort_by { x, y => y.at.cmp(x.at) }
 
     let rows = rows_of(a, picked)?

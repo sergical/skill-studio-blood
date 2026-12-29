@@ -1,7 +1,7 @@
 /// The one table of commands. Reading the words a person typed, the help, and what is said about wrong words all come from it.
 namespace app
 
-/// One command. Of its `words`, one in capitals stands for what a person fills in, `auto|ask|off` for a choice, and one in brackets may be left out.
+/// One command. Of its `words`, one in capitals stands for what a person fills in, one with dots after it for one or more, which only the first can be, `auto|ask|off` for a choice, and one in brackets may be left out.
 /// `writes` says that it changes something about skills: such a command takes the lock, and ends between two edits when it is asked to stop.
 /// `for_checks` marks one that only the checks of this program use: the help for all commands leaves it out.
 @derive(std.Json)
@@ -41,8 +41,8 @@ fn commands() -> Vec<Command> {
             more: "With a NAME it also names the last sessions that used that skill. Days are those of this Mac's clock.\nSessions started in a temporary folder are test runs, and left out.", ..read.clone()
         }
         Command {
-            name: "set", words: ["NAME", "auto|ask|off"], options: ["--agent", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
-            more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo: edits the repo's copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, also after a reinstall", ..write.clone()
+            name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
+            more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo: edits the repo's copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, also after a reinstall\nSeveral skills are one change, which one undo takes back. When one name is wrong nothing is changed.\nWith --agent the choice is for that agent alone, where it has a setting that no other agent reads. Else the answer says who would change with it.", ..write.clone()
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "away", words: ["PATH"], about: "put one dead link or one second copy aside", ..write.clone() }
@@ -132,15 +132,18 @@ fn read_words(given: Vec<str>) -> Asked {
     let at = all.find_index { c => c.name == out.command } ?? all.len()
     let c = all[at]
     for name in added { if !c.options.contains(name) { out.wrong = "${c.name} does not take ${name}." } }
+    // The words after one that stands for several are the last ones.
+    let more = if !c.words.is_empty() && c.words[0].ends_with("...") && out.words.len() > c.words.len() { out.words.len() - c.words.len() } else { 0 }
     for k in 0..c.words.len() {
         let want = c.words[k]
-        if k >= out.words.len() { if !want.starts_with("[") && out.wrong.is_empty() { out.wrong = "${c.name} needs ${want}." } } else if want.contains("|") && !want.split("|").contains(out.words[k]) { out.wrong = "${out.words[k]} is not one of ${want}." }
+        let at = if k == 0 { 0 } else { k + more }
+        if at >= out.words.len() { if !want.starts_with("[") && out.wrong.is_empty() { out.wrong = "${c.name} needs ${std.text.strip_suffix(want, "...") ?? want}." } } else if want.contains("|") && !want.split("|").contains(out.words[at]) { out.wrong = "${out.words[at]} is not one of ${want}." }
     }
     if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
     out.writes = c.writes
-    if out.words.len() > c.words.len() { out.wrong = "${c.name} does not take the word ${out.words[c.words.len()]}." }
+    if out.words.len() > c.words.len() + more { out.wrong = "${c.name} does not take the word ${out.words[c.words.len()]}." }
     out
 }
 

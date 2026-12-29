@@ -137,6 +137,8 @@ differs: `data` and `undo` may be null, and `next` holds arguments.
   shared: its row in the table of commands, a new package's line in `core/app/package.blood` and `core/answer/package.blood`, its line in the window's
   sidebar and, for a new package of Blood's, `package.lock`. Who merges second adds them again.
 - A program we start (`git`, `curl`, an installer) stays in our process group. The window ends that whole group when a change hangs.
+- Who builds a step runs the package tests and the cases for what it changes, one check at a time. The whole `checks/flow.sh` with `cuts.py` takes half an hour and several cores: who merges runs it, once
+  for a step that changes what is written, and never two at a time on one Mac.
 - Checks run in a temporary home with an empty environment. An inherited `CODEX_HOME` would lead a test to real settings.
 - Blood's own advice, from [proof-services.md](proof-services.md#good-practice-and-where-core-breaks-it): step 3 splits
   files and names results; step 4 handles read errors, gives `keys` its `caps` line and fixes the compiler version.
@@ -167,12 +169,17 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 17 | `63b0003` | [outdated.py](../../checks/outdated.py): 31 of 31; with `--real` 647 answers about 23 real addresses equal git's own, and of 159 installed skills none is called edited |
 | 14 | `cf12607` | [moved_cases.py](../../checks/uses/moved_cases.py): 33 of 33, five agents in their usual and in a moved folder; [grok.py](../../checks/uses/grok.py): the real Grok Build 1.0.122, 6 of 6, a use and a use in a fork are 2 |
 | 8 | `83c0644` | `cuts.py`: 169,778 checks after 1,538 stops, none failed, among them stops of `undo` and `redo` followed by an edit of the person's; every order of undoing three choices of one skill equals a fresh home with what is left |
+| 6 | `f3f2790` | All of `flow.sh`: 26 of 26, and `cuts.py` with 189,837 checks after 1,708 stops, none failed; [json_cases.py](../../checks/json_cases.py): 94 of 94; 68 orders of undoing changes of one skill for one agent and for all, each equal to what is left |
 
-After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 14: 0 wrong, 26 of 26 lines, 51 cases with 0 misses, 5 of 5, and the checks of steps 13, 14, 16 and 17.
+After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 6: 0 wrong, 26 of 26 lines, 89 cases with 0 misses, 5 of 5, and the checks of steps 13, 14, 16 and 17.
 
 **One change of its own, after steps 5 and 8. Built:** a run reads the variables that move an agent's folder once, `scan.here(home, variables)` works out every agent, and that list is passed on as `who` to `scan.read`, to `change`, to the history and to the count of uses. It is a value and not the service first planned: nothing asks for it a second time, and a test gives a list. `change` compares a file with all of an agent's `settings`, and undo asks what all of them say together. Checked: with `CODEX_HOME` moved, a skill turned off, the list changed by hand and undone, every other skill stays as it was.
 
 **Then, on top of that. Built:** the extra folders that pi's own settings name (`skills` with a path that has no sign), of skills or one skill's own, are folders pi reads, before its usual ones as in pi itself. Checked with the real pi 1.12.0: with such folders `look` has every skill it lists and no other, `uses` counts them, `set x off --agent pi` is off there, `auto` brings it back, and undo is to the byte. Still "not known", with the reason: a list that also picks from those folders by a pattern, and an entry that starts with `file://`.
+
+**Condition for step 7:** in a repo whose `.pi/settings.json` names its own folder of skills, `set x off --agent pi` exits 0 today while pi still offers the repo's copy (found in the review of the moved folders, tried with the real pi). Step 7 is not finished until that case, and the same one for each other agent that reads a repo's settings, is off for real or is refused with the file named. It holds for `apply` and `redo` too.
+
+**Condition for step 22:** a dotagents source with the name `*` brings every skill it has, and `dotagents install` then writes over a skill of the same name that the person wrote by hand. Put the names of the skills that `agents.lock` does not have into `exclude` of each `*` row for the time of the run, and take them out after it (tried with dotagents 3.5.0: the handwritten one is left alone). `exclude` takes only names that dotagents accepts; any other makes it refuse the whole file. A backup in place of this lost what was saved during the run.
 
 **For step 7, measured while the Rust app got the same** ([PR #1154](https://github.com/sergical/skill-studio/pull/1154), `opencode_config.rs`, checked against OpenCode 2.6.7 in 102 cases):
 - OpenCode's own agents (`build`, `plan`, `general`, `explore`, and any the person adds) can each have rules about skills: under `agent`, `mode` or `agents` in a settings file, or in the header of a Markdown file in `agent/`, `agents/`, `mode/` or `modes/`. An agent's own rule goes before the general one, also one in the user's file. A skill is off for OpenCode only when none of them loads it; otherwise say which one does. `explore` has no skills until a rule gives it some. We do not read these yet, not for a global skill either.
@@ -230,8 +237,8 @@ After round 6 the Blood version can replace the Rust command for looking and swi
 own versions, sharing, crash reports, and adding, updating and fixing by mouse are missing.
 
 **On shipping.** Releases have to come from [sergical/skill-studio](https://github.com/sergical/skill-studio), because 0.5.6
-reads its update list (`latest.json`) there and the signing secrets are there. That repo is public, and step 33 is the first
-to put this code there, so the agent on that step asks you before it pushes. Step 34 also needs one last small release of
+reads its update list (`latest.json`) there and the signing secrets are there. This code
+has its own public repo until then, so the agent that first puts it there asks you before it pushes. Step 34 also needs one last small release of
 the Rust app, which checks for macOS 15 and then reads a new list. Every later release carries that old list unchanged.
 The homepage, docs, README and setup prompt describe parking and the MCP server. They must change with the first release, and no step here does it.
 

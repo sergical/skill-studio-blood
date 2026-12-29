@@ -39,74 +39,17 @@ pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
     Aim { files: targets(f, name, project), name, mixed: [] }
 }
 
-/// What the person wants for one skill, as a line under `[skills]` in `~/.agents/wants.toml` says it: `pdf = "ask"`, `pdf = "off"`, `pdf = "auto"`, or
-/// `pdf = { all = "ask", codex = "off" }`. `all` is for every agent, and `only` holds the keys of agents with a wish of their own. A skill without a line is
-/// left as its author made it. A value stands in quotes. `bad` marks a line that says none of this.
-@derive(Eq, Show)
-pub struct Wish { name: str, all: Option<agents.Want>, only: Vec<(str, agents.Want)>, bad: bool }
-
-pub fn want_of(word: str) -> Option<agents.Want> {
-    if word == "auto" { .Some(.Auto) } else if word == "ask" { .Some(.Ask) } else if word == "off" { .Some(.Off) } else { .None }
+/// Skill `s` once its header says `to`. With `auto` the person's side is as the author wrote it.
+pub fn headed(s: facts.Skill, to: agents.Want) -> facts.Skill {
+    facts.Skill { ask_only: !(to is .Auto), not_by_hand: to is .Off || (to is .Auto && s.never_by_hand), ..s.clone() }
 }
 
-pub fn word_of(want: agents.Want) -> str { match want { .Auto => "auto", .Ask => "ask", .Off => "off" } }
+/// Whether agent `a` alone can be kept standing as `to` to skill `s`: by a setting that no other agent reads, so whatever its author's next version says. Asking for it only by hand leaves nobody able
+/// to start a skill that the agent keeps from the person's hand.
+pub fn can_alone(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { a.alone.contains(to) && !(to is .Ask && s.not_by_hand && a.obeys_hand) }
 
-pub fn read_wishes(text: str) -> Vec<Wish> {
-    let out: Vec<Wish> = []
-    // A file that is not TOML is one wish without a name that cannot be read.
-    let .Some(found) = keys.under(text, ["skills"]) else { return [Wish { name: "", all: .None, only: [], bad: true }] }
-    for (path, value) in found {
-        let at = out.find_index { w => w.name == path[0] } ?? out.len()
-        if at == out.len() { out.push(Wish { name: path[0].clone(), all: .None, only: [], bad: false }) }
-        let want: Option<agents.Want> = if value.starts_with("\"") || value.starts_with("'") { want_of(keys.bare(value)) } else { .None }
-        let who = if path.len() == 1 { "all" } else { path[1].clone() }
-        if path.len() < 3 && who == "all" && want is .Some(_) {
-            out[at].all = want
-        } else if path.len() < 3 && want is .Some(own) {
-            out[at].only.push((who, own))
-        } else {
-            out[at].bad = true
-        }
-    }
-    out
-}
-
-/// The names of the lines that cannot be read, also one that names an agent this program does not know.
-pub fn unread(wishes: Vec<Wish>, who: Vec<agents.Agent>) -> Vec<str> {
-    wishes.filter { w => w.bad || (w.only.any { x => !(who.any { a => a.key == x.0 }) }) }.map { w => w.name.clone() }
-}
-
-/// The value of the line that says `w`, or `None` when it wishes nothing.
-pub fn wish_text(w: Wish) -> Option<str> {
-    let parts: Vec<str> = []
-    if w.all is .Some(all) { parts.push("all = \"${word_of(all)}\"") }
-    for (key, own) in w.only { parts.push("${key} = \"${word_of(own)}\"") }
-    if parts.is_empty() { return .None }
-    .Some(if parts.len() == 1 && w.all is .Some(_) { parts[0][6..parts[0].len()].clone() } else { "{ ${std.text.join(parts, ", ")} }" })
-}
-
-/// How `w` wants agent `key` to stand to the skill, or `None` when it says nothing for that agent.
-pub fn target(w: Wish, key: str) -> Option<agents.Want> {
-    for (who, own) in w.only { if who == key { return .Some(own) } }
-    w.all
-}
-
-/// What the header of skill `s` says to every agent that reads it. `off` is both lines: neither the model nor the person can start it.
-pub fn header_of(s: facts.Skill) -> agents.Want { if !s.ask_only { .Auto } else if s.not_by_hand { .Off } else { .Ask } }
-
-/// Whether agent `a` can stand as `to` to a skill whose header says `header`. All but Codex read the one header, so for one of them alone there is only what its own
-/// settings can say: off for all but Cursor, which has none, and "only when I ask" for Claude Code. No setting gives back what the header takes away.
-pub fn can(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool {
-    if a.asks_by_sidecar { return true }
-    match to {
-        .Off => !a.switch_file.is_empty() || header is .Off,
-        .Ask => header is .Ask || (header is .Auto && a.id is .Claude),
-        .Auto => header is .Auto,
-    }
-}
-
-/// Whether a person can ask `to` of agent `a` alone. Cursor has no setting that turns one skill off, whatever the header says today: a choice for it alone could not be kept.
-pub fn can_alone(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool { !(to is .Off && a.switch_file.is_empty()) && can(a, to, header) }
+/// Whether agent `a` can stand as `to` to skill `s` as its header is now: because the header makes it so, or by such a setting.
+pub fn can(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { facts.by_header(a, s) == to || can_alone(a, to, s) }
 
 /// What agent `i`'s settings have to say about the skill kept in `folders`, by name, the settings that are about it now, and whether the agent has a copy.
 pub struct Known { names: Vec<str>, now: Vec<facts.Switch>, has: bool }
@@ -129,6 +72,18 @@ pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Know
     out
 }
 
+/// The setting that keeps a skill in `folders` as it is for agent `i` whatever `switch` writes, or takes out, to make it `off` or on again. Off stays by a pattern that a person wrote for more than this skill. Only
+/// OpenCode has a way to say otherwise after such a one. On stays by a path in pi's list, which goes before every name there.
+pub fn stays_by(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>, off: bool) -> Option<facts.Switch> {
+    if a.id is .OpenCode { return .None }
+    let names = known(f, a, i, folders).names
+    let rest = f.switches.filter { w => w.agent == i && if off { a.id is .Pi && w.means is .Path { .. } } else { !(w.value == "off" && (w.means is .Path { .. } || (w.means is .Name { pattern } && names.contains(pattern)))) } }
+    for at in 0..f.entries.len() {
+        if f.entries[at].skill is .Some(k) && folders.contains(f.skills[k].folder) && f.reads[i].contains(f.entries[at].place) && facts.reaches(a, f.entries[at]) && facts.decides(f, rest, a, i, at) is .Some(w) && w.value == (if off { "on" } else { "off" }) { return .Some(w) }
+    }
+    .None
+}
+
 /// The folder of another skill than `skill`, which agent `i`'s settings also know as `name`: what they say by that name they say of both.
 pub fn twin(f: facts.Facts, a: agents.Agent, i: u64, skill: str, name: str) -> Option<str> {
     for at in 0..f.entries.len() {
@@ -149,8 +104,14 @@ pub fn concerns(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> b
 /// The key in a skill's header that makes it "only when I ask" for the agents that read the header.
 pub fn ask_key() -> keys.Place { .Header { key: "disable-model-invocation" } }
 
-/// The key in the header that keeps the person from starting it. With `ask_key` the skill is off for Cursor, which has no setting of its own for that.
-pub fn hand_key() -> keys.Place { .Header { key: "user-invocable" } }
+/// The key in the header that only OpenCode reads, and puts above `ask_key`: whether it may pick the skill by itself.
+pub fn opencode_key() -> keys.Place { .Meta { under: "metadata", key: "opencode/autoinvoke" } }
+
+/// What `opencode_key` of skill `s` has to say so that OpenCode stands to it as `to`, or `None` when the header says that already.
+pub fn opencode_says(s: facts.Skill, to: agents.Want) -> Option<str> {
+    let now: agents.Want = if s.opencode_auto.is_empty() { if s.ask_only { .Ask } else { .Auto } } else if s.opencode_auto == "true" { .Auto } else { .Ask }
+    if now == to || to is .Off { .None } else { .Some(if to is .Auto { "true" } else { "false" }) }
+}
 
 /// The key in a skill's `agents/openai.yaml` that says the same to Codex, with `false`.
 pub fn codex_key() -> keys.Place { .Yaml { under: "policy", key: "allow_implicit_invocation" } }

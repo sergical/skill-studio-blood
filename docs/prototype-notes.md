@@ -1129,10 +1129,10 @@ code that already existed, so I fixed them:
 
 | The review said | Now |
 |---|---|
-| A helper agent counted as a session of its own: `emil-ui-review` showed 30, the design says 23 | It counts with its parent. The program now says 23 |
+| A helper agent counted as a session of its own: one skill showed 30, the design says 23 | It counts with its parent. The program now says 23 |
 | 178 of 522 logs were left out, those of agents started by a workflow, and the answer did not say so | Logs are read at any depth: 520 logs on my copy |
 | `/usage`, `/compact` and `/context` were listed as skills | A typed name counts only if a skill has that name |
-| `dev-servers` and `full-send` were one too high, because one session was continued from another and carries its lines along | A copied line is skipped. The program now says 17 and 2 |
+| Two skills were one too high, because one session was continued from another and carries its lines along | A copied line is skipped. The program now says 17 and 2 |
 
 Three differences remain:
 
@@ -1169,7 +1169,7 @@ agents on the machine.
 | Skill Studio `usage`, 343 logs, 1.57 GB | 1,104.4 | 1,186.3 | 1,108.2 | 287.4 |
 | Prototype `uses`, 520 logs, 1.87 GB | 165.5 | 174.9 | 675.4 | 264.0 |
 
-Turning a real skill off and on again, on the same copy, on a real disk with every flush: `set cua-driver off` moves
+Turning a real skill off and on again, on the same copy, on a real disk with every flush: `set NAME off` moves
 three paths in 47.2 ms (middle of 7 runs), and `undo` takes 33.9 ms. After 7 rounds, all 15,278 files and links were
 as before in type, permission bits, size, time and link target.
 
@@ -1195,15 +1195,14 @@ Size on disk: Skill Studio's command-line program is 40,581,296 bytes. The proto
 - Folders: Skill Studio lists 390 copies, the prototype 210. Skill Studio counts the 180 folders behind the
   `~/.claude/skills` link twice. All 210 are in its list.
 - Doubled names: Skill Studio reports one conflict, `frontend-design`. That is the prototype's one name with
-  different content. Two more names, `ardia` and `cua-driver`, have two identical copies.
+  different content. Two more names have two identical copies.
 - Uses, by Skill Studio's own rule: an earlier build counted like Skill Studio, and all 205 counts were equal.
 - Uses, by the design's rule: the final build differs from Skill Studio for 12 of 205 skills. Eleven are lower,
   because a helper agent is no longer a session of its own and a copied line is no longer counted. One is higher,
-  `testing` with 29 against 28, from a log Skill Studio does not read. A second program, written in Python, gives the
+  29 against 28, from a log Skill Studio does not read. A second program, written in Python, gives the
   same number as the final build for all 36 skills that have a use. It reads the logs in its own way and finds a
   copied call by the call's id, not by the mark the program uses. The review names four of these numbers, and the
-  program gives each: 29 for `testing`, 23 for `emil-ui-review`, and one less than before for `dev-servers` (17) and
-  `full-send` (2).
+  program gives each: 29, 23, and one less than before for the other two (17 and 2).
 - Not used: Skill Studio lists 133 skills, the prototype 147. The 14 extra are exactly the skills whose only use was
   being read as a file.
 - Skill Studio also reports 12 issues that have no counterpart here: 6 notes about the format that are switched off,

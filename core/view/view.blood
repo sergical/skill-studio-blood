@@ -91,14 +91,14 @@ pub struct Budget { agent: u64, listed: u64, needed: u64, at_least: bool, settin
 @derive(Eq, Show, std.Json)
 pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, budgets: Vec<Budget> }
 
-/// The setting `w` that decides about a skill its agent knows as `known`: the key, the pattern when it is about more than this skill, and the file.
+/// The setting `w` that decides about a skill its agent knows as `known`: the key, the pattern when it is about more than this skill or the path that keeps it on, and the file.
 pub fn set_by(f: facts.Facts, w: facts.Switch, known: str) -> str {
-    let wide = if w.means is .Name { pattern } && pattern != known { " \"${pattern}\"" } else { "" }
+    let wide = if w.means is .Name { pattern } && pattern != known { " \"${pattern}\"" } else if w.means is .Path { spelled, .. } && w.value == "on" { " \"${if w.key == "skills list" { "+" } else { "" }}${spelled}\"" } else { "" }
     "${w.key}${wide} in ${std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone()}"
 }
 
-/// Agent `a`'s rule for skill `s`, entry `at`, which it calls `name`.
-fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: u64, name: str, first: Map<str, str>) -> Rule {
+/// Agent `a`'s rule for skill `s`, entry `at`, which it calls `name`. `first` holds the skills it met before, by name.
+pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: u64, name: str, first: Map<str, str>) -> Rule {
     let known = f.names[agent][at].clone()
     if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
     if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
@@ -111,16 +111,15 @@ fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: u64,
         // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
         if !facts.leaves_on(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
     }
-    // With both lines in the header neither the model nor the person can start the skill. These three agents obey both.
-    let by_agent = s.not_by_hand && (a.id is .Claude || a.id is .Cursor || a.id is .Grok)
-    if s.ask_only && by_agent { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
+    let says = facts.by_header(a, s)
+    if says is .Off { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
     // OpenCode puts its own key in the header's metadata above the header's key. Codex reads neither.
     let own = a.id is .OpenCode && !s.opencode_auto.is_empty()
     if a.asks_by_sidecar && s.sidecar_ask_only is .None { return .Unknown { why: "its ${facts.SIDECAR} cannot be read" } }
-    let asks = if a.asks_by_sidecar { s.sidecar_ask_only == .Some(true) } else if own { s.opencode_auto == "false" } else { s.ask_only }
+    let asks = if a.asks_by_sidecar { s.sidecar_ask_only == .Some(true) } else if own { s.opencode_auto == "false" } else { says is .Ask }
     let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
     if asks { return .WhenAsked { by } }
-    if by_agent { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
+    if s.not_by_hand && a.obeys_hand { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
 }
 
 /// One row per skill the agent reaches on disk, in the order the agent prefers its folders.

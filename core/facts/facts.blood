@@ -49,6 +49,8 @@ pub struct Skill {
     opencode_auto: str
     /// The header says that a person cannot start it: `user-invocable: false`.
     not_by_hand: bool
+    /// The same of its author's own header, as `hand_before` tells it.
+    never_by_hand: bool
     /// Its `SKILL.md` is longer than `LONGEST`, and only that much of it was read.
     cut: bool
     /// How much of `SKILL.md` was read, in bytes, and when it last changed, in nanoseconds.

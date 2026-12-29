@@ -28,14 +28,14 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | --- | --- | --- | --- | --- |
 | See how each agent stands to a skill, and why | One answer per agent, naming the setting that decides | Keep | Partly. `look` and `show` work, but miss name rows, patterns, second config files and repo settings (list below) | M |
 | Find skills whose agents disagree (`invocation --mismatches`) | Lists skills that start by themselves in one agent and not in another | Merge into `look` | Done | S |
-| Only when I ask, or automatic, for all agents | Edits the header and Codex's `agents/openai.yaml` | Keep | Partly. Leaves `opencode/autoinvoke` and an author's `user-invocable: false` alone | S |
-| Ask or automatic for one agent | Same, for one agent | Keep as `--agent` | Missing. Only Claude Code and Codex have a place of their own for "ask"; the others share the header, so refuse and say who else would change | S |
+| Only when I ask, or automatic, for all agents | Edits the header and Codex's `agents/openai.yaml` | Keep | Done | S |
+| Ask or automatic for one agent | Same, for one agent | Keep as `--agent` | Done where the agent has a place of its own: ask for Claude Code, Codex and OpenCode, automatic for Codex and OpenCode. The others share the header: refused, with who else would change and the command for all | S |
 | Ask or automatic for one copy | A menu per copy in the app | Merge into all, `--agent` and `--here` | Not offered | S |
 | "The model may use it, I cannot type it" | A fourth state | Drop. Show it if an author set it; do not offer it | Not offered | S |
 | Off for all agents, and on again | A line in each agent's settings | Keep | Partly. Codex and pi by path, Grok by one name | M |
-| Off for one agent, and on again | Same, for one agent | Keep | Partly. `off --agent` works, `auto --agent` is refused | S |
+| Off for one agent, and on again | Same, for one agent | Keep | Done | S |
 | Off, ask or automatic in one repo (`--here`) | A line only that repo sees | Keep | Missing. Off in a repo is refused; ask and auto edit the repo's copy and are not remembered | L |
-| Several skills in one command, one undo | Up to 100 names today | Keep, no limit of 100 | Missing. One skill per command | S |
+| Several skills in one command, one undo | Up to 100 names today | Keep, no limit of 100 | Done | S |
 | Choices come back after an update | Puts the choices file back into force | Keep | Done as `apply`; must also run by itself after our own add and update | S |
 | See what would change first (`--check`, `dry_run`) | Changes nothing, not even history | Keep | Done as `--preview` | S |
 | Allow a by-name off (`--global`) | Extra consent flag, new in Blood | Drop. By name is now the rule; the answer says so | Done, remove it | S |
@@ -57,7 +57,7 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | What you can do | What it does | Decision | Blood today | Size |
 | --- | --- | --- | --- | --- |
 | Undo the last change | Gives the settings file its old bytes back; if the file changed since, only what the change wrote | Keep | Done | S |
-| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused where a later change or your own edit wrote the same setting, and it says which | S |
+| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused under a later change for a skill of the same name and the same agent, or where one of the two is for all, and where your own edit wrote the same setting. It says which | S |
 | Redo | Makes the edit again | Keep | Done | S |
 | Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since and it cannot be taken back cleanly, stop and say what to put back by hand | Done | S |
 | List past changes, by skill, with a limit, "changed since" | The history list | Keep | Done: `history pdf --limit 5`, also as `--json`. "Changed since" shows as the reason in the place of Undo | S |
@@ -136,6 +136,22 @@ OpenCode 2.6.7, checked for this page in throw-away homes: a deny in
 An old-style deny next to a newer list works only while no rule in that list fits
 the skill, so Blood writes into the list where there is one (step 5).
 
+## Ask and automatic for one agent
+
+Asked of the real agents on 29 December 2026 in throw-away homes, with a stand-in for the model: whether the model gets the skill, and whether a person can still start it.
+
+| Agent | Ask alone | Automatic alone, when the header says ask |
+| --- | --- | --- |
+| Claude Code 2.1.358 | `skillOverrides.x = "user-invocable-only"`. Not with an author's `user-invocable: false`: then nobody can start it | No: `"on"` and `"name-only"` leave it hidden |
+| Codex 0.180.0 | `allow_implicit_invocation: false` in `agents/openai.yaml` | Yes: it does not read the header key |
+| OpenCode 2.6.7 | `metadata: opencode/autoinvoke: false` in the header. `permission.skill.x = "ask"` does not hide it | `opencode/autoinvoke: true` beats the header |
+| pi 1.11 | No setting of its own | No |
+| Grok Build 1.0.122 | No setting of its own | No |
+| Cursor | None in its documents. It needs an account, so it was not asked | No |
+
+Claude Code, Codex, pi and Grok Build ignore OpenCode's key. After `auto` it stays and says `true`, as Codex's file does.
+"No" means that nothing can keep it so. Where the header says it anyway, `set` answers that and stores nothing.
+
 ## Accepted for now
 
 A review on 29 December 2026 found these. They need two different skills whose folder and header names cross, or settings changed
@@ -150,11 +166,27 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
   order by hand between `undo` and `redo` come back in the first order.
 - Two rows for the same skill in Codex's settings: `undo ID`, after other changes, brings back one of them. The skill is as it was before.
 - Undo out of order can leave an empty list or object in a settings file that did not have one before. No agent reads anything into it.
+- It can leave an empty `metadata:` in a skill's header too. Claude Code, Codex and OpenCode load such a skill as any other. Pi and Grok Build were not asked.
 - A repo's `SKILL.md` that is itself a link to a global copy's.
 - A Codex rule by path that leads through a closed folder to a skill that lies elsewhere.
 - `agents/openai.yaml` that is closed beside one skill, with its `SKILL.md` open: every write that Codex would read is refused, also about another
   skill, and the answer names the file. Counting it for its own skill alone let four writes through that had to be refused.
 - A copy that vanishes while `show` reads it: asking again gives the right answer.
+
+From step 6, only for the change that made the choices file, since `form = 1` is one of the lines it wrote:
+
+- When it was taken back and a person then wrote the file by hand without that line, `redo` is refused.
+- When it is taken back and later choices stay, the file goes on without that line. A file that names no form is read as form 1.
+
+Also from step 6, about the comment line that says what `user-invocable` was, see "Off goes by name" in [architecture.md](../architecture.md):
+
+- A `user-invocable: false` without that line, which an earlier program wrote for `off`, stays after `auto`: it is taken for the author's.
+- A person who writes the very value that stands below the line changes nothing, so `auto` still puts the author's back.
+- An author's key without a value, or with quotes around it, comes back as no key, or without the quotes.
+
+Also from step 6: history that `beta` wrote before this step is not read, so those changes cannot be taken back. No Blood version was released, so nobody has such a history.
+
+And from step 6: when something puts a second copy back that `away` had moved, that `away` stays in effect, and its undo is refused, since its place is taken.
 
 Left out of step 5, since nobody was seen to have them:
 

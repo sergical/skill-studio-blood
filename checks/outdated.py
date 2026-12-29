@@ -44,7 +44,7 @@ print h.inspect"""
 
 
 def means(path, raw):
-    """What a file of a skill says without the settings of a switch: for YAML what Ruby's parser reads and its comments, and for any other text the text."""
+    """What a file of a skill says without the settings of a switch: for YAML what Ruby's parser reads and its comments, but for the one a switch writes, and for any other text the text."""
     text = raw.decode(errors="replace"); head, body = text, ""
     if path == "SKILL.md":
         parts = re.match(r"---[ \t]*\r?\n(.*?)^---[ \t]*\r?$(.*)", text, re.S | re.M)
@@ -52,7 +52,7 @@ def means(path, raw):
         head, body = parts.groups()
     elif path != "agents/openai.yaml": return raw
     done = subprocess.run(["ruby", "-ryaml", "-e", RUBY], input=head, capture_output=True, text=True)
-    return raw if done.returncode else (done.stdout, [l.strip() for l in head.splitlines() if l.lstrip().startswith("#")], body)
+    return raw if done.returncode else (done.stdout, [l.strip() for l in head.splitlines() if l.lstrip().startswith("#") and not l.startswith("# Before Skill Studio, user-invocable was ")], body)
 
 
 def differ(path, was, now):
@@ -96,8 +96,8 @@ def stands(source): return {k["name"]: (k["state"], k["edited"]) for k in source
 
 def what_changed():
     home = new_home(); kit, tools, still = (Path(BASE) / n for n in ("kit", "tools", "still"))
-    names = ("hammer", "saw", "drill", "file", "old", "plane", "asks", "level")
-    first = commit(kit, {f"skills/{n}/SKILL.md": text_of(n) for n in names} | {"skills/saw/teeth.txt": "20\n", "skills/asks/SKILL.md": text_of("asks").replace("---\nUse", "disable-model-invocation: true\n---\nUse")}, "v1.2.0")
+    names = ("hammer", "saw", "drill", "file", "old", "plane", "asks", "level", "lamp")
+    first = commit(kit, {f"skills/{n}/SKILL.md": text_of(n) for n in names} | {"skills/saw/teeth.txt": "20\n", "skills/asks/SKILL.md": text_of("asks").replace("---\nUse", "disable-model-invocation: true\n---\nUse"), "skills/lamp/SKILL.md": text_of("lamp").replace("---\nUse", "user-invocable: false\n---\nUse")}, "v1.2.0")
     git(kit, "branch", "stable")
     last = commit(kit, {"skills/saw/teeth.txt": "24\n", "skills/drill/SKILL.md": text_of("drill", "Slowly.\n"), "skills/old/SKILL.md": None, "skills/plane/SKILL.md": None, "tools/plane/SKILL.md": text_of("plane")})
     one = commit(tools, {"skills/glue/SKILL.md": text_of("glue")}, "v1.2.0"); commit(tools, {"skills/glue/SKILL.md": text_of("glue", "Wait.\n")}, "v1.9.0")
@@ -111,7 +111,7 @@ def what_changed():
     shared = home / ".agents/skills"
     write(shared / "notes/SKILL.md", text_of("notes"))
     write(shared / "drill/SKILL.md", text_of("drill", "My own line.\n")); write(shared / "file/mine.txt", "mine\n")
-    for name, to in (("hammer", "ask"), ("saw", "off"), ("asks", "auto")): assert run(home, "set", name, to).returncode == 0
+    for name, to in (("hammer", "ask"), ("saw", "off"), ("asks", "auto"), ("lamp", "ask")): assert run(home, "set", name, to).returncode == 0
     before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
     # Counts how often git is started for the network.
     log, git_at = home / "git.log", subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()
@@ -121,7 +121,7 @@ def what_changed():
     case("a source pinned to a commit moved on, with the newest one", (s["moved"], s["pin"], s["newest"]) == (True, first, {"commit": last, "tag": None}), s)
     case("only a skill whose own folder changed is newer", {n: had[n][0] for n in ("hammer", "saw", "drill", "file", "asks")} == {"hammer": "same", "saw": "newer", "drill": "newer", "file": "same", "asks": "same"}, had)
     # When this fails: `changes` for a real edit, `plain` for a setting.
-    case("an edit is told, also a new file, and what `set` wrote for ask, off and auto is none", {n: had[n][1] for n in ("hammer", "saw", "drill", "file", "asks")} == {"hammer": False, "saw": False, "drill": True, "file": True, "asks": False}, had)
+    case("an edit is told, also a new file, and what `set` wrote for ask, off and auto is none", {n: had[n][1] for n in ("hammer", "saw", "drill", "file", "asks", "lamp")} == {"hammer": False, "saw": False, "drill": True, "file": True, "asks": False, "lamp": False}, had)
     # When this fails: `place`.
     case("a skill that is gone from its place says so, and where it is now", [(k["state"], k["inside_now"]) for k in s["skills"] if k["name"] in ("old", "plane")] == [("gone", None), ("gone", "tools/plane")], s)
     # When this fails: `Repo.look` and `highest`.
