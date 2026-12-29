@@ -1,6 +1,6 @@
 # The build order
 
-How the Blood version gets to everything Skill Studio does today, in 37 steps. Made on 28 December 2026 from the seven
+How the Blood version gets to everything Skill Studio does today, in 38 steps. Made on 28 December 2026 from the seven
 files in this folder, [architecture.md](../architecture.md) and the code of branch `beta` at commit `9be0e0f`. Where the
 files disagreed, the code or a test on this Mac decided; see [the list](#where-the-files-disagreed). It also
 replaces "Order of work" and "Left out for now" in architecture.md.
@@ -18,8 +18,8 @@ Every rule about skills stays in Blood.**
   [#2249](https://github.com/anomalyco/blood/issues/2249)).
 - **Why not today's React screens.** They would come fastest, but they keep 36,800 lines and three languages. Many of
   those screens show parking and splitting, which are gone.
-- **What is not proven.** Nobody built the Swift window yet. So step 27 is a small one, and its check is exactly what
-  the Blood window failed. If it fails, `explore/ui` is the way back. Until then nobody works on a second window.
+- **It is proven.** [A real Swift window](proof-swift.md) does each thing the Blood window failed at, and stays right when the
+  program crashes, hangs or prints half an answer. Step 27 grows it into the app. `explore/ui` is no longer needed.
 - **All other work stays in Blood.** [The nine trials behind the window](proof-services.md) all ran: git, watching
   files, large logs, settings edits, and packing, signing and updating a Mac app. For web requests we use the Mac's
   `curl`, because Blood's own encryption is not audited.
@@ -52,7 +52,7 @@ Every rule about skills stays in Blood.**
 | Turning a skill off for Cursor | architecture: not possible | switching: possible for all agents at once | Possible as off for all: both header lines hid it in real Cursor. For Cursor alone we offer `ask` |
 | Choices in one repo | architecture: not stored | switching: stored | Stored, because two agents keep them by path |
 | List of hooks and MCP servers | [library.md](library.md): drop | usage: keep, late | Drop |
-| Connect agents over MCP | shell: keep | usage: no server at first | No server in the first version (question 3) |
+| Connect agents over MCP | shell: keep | usage: no server at first | Keep, as step 38, over the same answers as the commands |
 | Updating the app | shell: Sparkle, a common Swift tool | proof-services: our own 92 lines | Our own. It reads the update list that 0.5.6 already reads |
 | Macs below macOS 15 | proof-services: they stay on the old app | the code of 0.5.6: no check for the macOS version found in its updater | They would be offered an app that cannot start. See the note on shipping |
 | Our own TOML editor | proof-services: use Blood's `toml` package | | Keep ours in this plan. It refuses an edit that changes anything else, and has checks for that. Look again when it next needs work |
@@ -123,6 +123,10 @@ no_history = ["cursor"]
 trusted_sources = ["owner/repo"]
 ```
 
+**The JSON is fixed in [json.md](../json.md)**, from what the Swift trial needed and a review of it. Step 3 builds the frame, the exit
+numbers and stopping between edits; step 6 the answer of `set`; step 9 the skills, `show` and `show --diff`. It wins where the sketch above
+differs: `data` and `undo` may be null, and `next` holds arguments.
+
 **Rules for every step**
 - Read "Behaviour worth keeping" in the file of that area first: [switching.md](switching.md) for steps 1 and 5 to 8, [usage.md](usage.md) for 2 and
   13 to 15, [library.md](library.md) for 4, 9 to 12, 28 and 37, [install.md](install.md) for 16 to 26 and 31, [shell.md](shell.md) for 3 and 27 to 36.
@@ -139,7 +143,7 @@ trusted_sources = ["owner/repo"]
 ## 4. The steps
 
 One step is one branch to review. "Lines" counts code and tests. Scripts named below: `e2e.py`, `two.py` and
-`count_uses.py` are in the git-ignored `research/` folder of the prototype's worktree; the step that uses one copies it to
+`count_uses.py` are in `~/.t3/projects/skill-studio-blood/research/`, which is not in git; the step that uses one copies it to
 `checks/agents/` without personal details and changes it as its row says. They need Grok Build, which is not on this Mac now; the step downloads it to a temporary folder.
 
 Steps with the same **round** number can be built at the same time: they touch no common package or file, apart from the
@@ -154,7 +158,7 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 3 | 2 | **Every answer as JSON**, `--help`, `--version`, exit numbers 0 to 4, errors on stderr, control codes in names replaced. Split `app` into one file per command | `app`, `answer`, `checks` | 1 | Every command with `--json` in a copy of the real home parses in Python; one wrong option and one failed change each give their exit number, with nothing on stdout but the answer; the text of `look` and `show` is the same as before the split | L 700, plus moved lines |
 | 4 | 3 | **A look that never says "nothing there" when it may not read.** Links that work, are dead, or cannot be read; macOS privacy blocks named; Claude Code's own `synced` folder skipped | `agents`, `disk`, `facts`, `scan`, `view`, `plan`, `change`, `uses`, `keys`, `app` | 2, 3 | A home with a locked folder, a dead link and a blocked link: each is named, no other skill vanishes, and no `set` goes ahead. The real home's copy shows the same skills as before | L 800 |
 | | | **Switching** | | | | |
-| 5 | 4 | **The state each agent really has**: moved agent folders (`CODEX_HOME` and the like), `opencode.jsonc`, OpenCode's patterns and newer list, an author's `user-invocable: false` | `agents`, `scan`, `facts`, `keys`, `view`, `plan`, `answer/look` | 4 | Real Codex, Claude Code and OpenCode started with moved folders and with each OpenCode form: our state equals what the agent offers. Includes deny in `.json` with allow in `.jsonc` | L 800 |
+| 5 | 4 | **The state each agent really has**: moved agent folders (`CODEX_HOME` and the like), `opencode.jsonc`, OpenCode's patterns and newer list, an author's `user-invocable: false`; all folders Grok Build reads: Cursor's too (`~/.cursor/skills` and in repos, unless `[compat.cursor] skills = false`), and each folder up to the top of the repo ([xAI's guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/08-skills.md)), checked with `grok inspect --json` | `agents`, `scan`, `facts`, `keys`, `view`, `plan`, `answer/look` | 4 | Real Codex, Claude Code and OpenCode started with moved folders and with each OpenCode form: our state equals what the agent offers. Includes deny in `.json` with allow in `.jsonc` | L 800 |
 | 6 | 5 | **Ask or automatic for one agent, and several skills at once**: `set a b ask --agent codex`, one undo. Refuse where agents share the header, and name who else would change | `wants`, `plan`, `keys`, `app/set`, `app/apply` | 5 | Real Claude Code asks, real Codex still picks the skill by itself; one wrong name among three changes nothing; one `undo` brings back all bytes | M 600 |
 | 7 | 6 | **A choice for one repo**: `set pdf off --here`, remembered in the choices file and put back by `apply` | `agents`, `scan`, `facts`, `view`, `plan`, `wants`, `app/set`, `app/apply`, `answer/look` | 6 | `two.py`, and `two_grok.py` for Grok Build: off in repo A, on in repo B, for five real agents. Both write the settings themselves today, so first they are changed to call `set --here`. Delete the lines, run `apply`, they are back; `undo` leaves both repos clean | L 850 |
 | 8 | 4 | **History, and undo of any one change**: `history pdf --limit 5`, `undo ID`, let go of a stuck change | `change`, `app/history`, `app/undo`, `answer/history` | 4 | Three changes, undo the middle one: the other two stay. Stop the program at every write (`checks/cuts.py`): the next command settles it or `history` offers to let go | M 500 |
@@ -190,6 +194,7 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 33 | 3 | **Install the command**: `npx skill-studio` and a plain download, one signed file for both kinds of Mac | `ship` | 3 | From a stand-in package registry, `npx` runs it on an Apple chip and on the real Intel runner; a missing part repairs itself; Apple accepts the signature | M 500 |
 | 34 | 8 | **Install the app, and let it update itself**, also from today's 0.5.6: it looks at start, every four hours and when I press, and installs only on a click; a Homebrew entry | `ship`, `window/update` | 27, 33 | An app with 0.5.6's updater and a test address installs our build with one click. A changed archive, an older version and a Mac below macOS 15 are refused and the old app still opens | L 800 |
 | 35 | 9 | **Agents can do all of this**: the program installs one short skill that names the commands. The names come from the table of commands, so later steps are in it by themselves | `skill`, `app/skill` | 8, 9, 10, 13, 20 | The five jobs of the Rust repo's `tools/agent-bench` with Claude Code and Codex: at least as many right as with the released command. Its score counts parked folders and its texts say "park", so a right `off` fails today; first it is changed to ask the agents for their lists. It uses paid models (stops at $15), so ask before it runs | M 450 |
+| 38 | 10 | **Agents can use Skill Studio as tools**: an MCP server over the same answers as the commands, `skill-studio mcp`. Tools to look, count and set; a change names its undo | `mcp` (new), `app/mcp` | 9, 13, 21, 35 | Real Claude Code and Codex, each with only this server, list the skills, turn one off and undo it; the answers equal the commands' `--json` | M 350 |
 | 36 | 12 | **Crash reports**, only if you say yes (section 5) | `report`, `app/report`, `window/report`, `window/settings` | 32, 34 | A test build whose window crashes, and one whose Blood program crashes, each sends one report to a test Sentry project, also with the switch set in the terminal; it holds no path, no skill name; with the switch off nothing leaves the Mac | M 400 |
 
 After round 6 the Blood version can replace the Rust command for looking and switching, and there is a first window. After round 10 only
@@ -201,17 +206,16 @@ to put this code there, so the agent on that step asks you before it pushes. Ste
 the Rust app, which checks for macOS 15 and then reads a new list. Every later release carries that old list unchanged.
 The homepage, docs, README and setup prompt describe parking and the MCP server. They must change with the first release, and no step here does it.
 
-## 5. What only you can decide
+## 5. Choices made
 
-1. **May the window be Swift?** It puts a second language into a rewrite meant for Blood. Needed before step 27.
-   Pick: yes, for the reasons in section 1. The other way is the Blood window, without copying text and with a poor
-   VoiceOver, until Blood closes those four issues.
-2. **Who installs a new skill?** Either Skill Studio itself, with `git`, and writes where it came from into your choices
-   file; or it runs dotagents or `npx skills` for you. Needed before step 19. Pick: itself. Undo is then exact and Node is
-   not needed. The 110 skills those two installed here stay with them, and step 22 updates them through their installer.
-3. **May the first version ship without an MCP server?** Your homepage, docs and setup prompt offer one today. Needed
-   before step 35. Pick: yes. All six agents can run a command, no agent checked on this Mac is connected, and the shipped
-   skill does the same. If you say no, it is one more step of about 300 lines over the same answers.
-4. **May the app send us crash reports?** Today it sends crashes and timings unless switched off. Needed before step 36.
-   Pick: only the place in the code where it crashed, off until the person switches it on, and no timings. Until you answer,
-   nothing is sent, and feedback opens a GitHub page.
+Sergiy was shown these four on 28 December 2026 and then asked to work through the whole plan and build what is best.
+The steps follow the picks below; Sergiy can still change any of them.
+
+1. **The window is Swift.** [The trial](proof-swift.md) did the hard parts: copying text, formatted text, VoiceOver.
+2. **Skill Studio installs new skills itself**, with `git`, and writes where they came from into the choices file. Undo is
+   then exact and Node is not needed. Skills that dotagents or `npx skills` installed stay with them (step 22).
+3. **The MCP server stays**, because Sergiy asked for feature parity and the homepage, docs and setup prompt offer it. It is step 38.
+4. **Crash reports are off until the person switches them on**, hold only the place in the code where it crashed, and no
+   timings.
+
+**Still for Sergiy alone:** putting this code in a public repo, a release, and any run that costs more than about a dollar.
