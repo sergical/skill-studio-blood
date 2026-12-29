@@ -88,13 +88,14 @@ fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
 /// Why `set` does not make agent `i`, or every agent for `None`, stand as `to` to the skill `m`, or `None` when it does. What could not be read is not asked here, see `stops`. A file
 /// that turns out not to be written in a way this program can change shows only once `set` tries.
 fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> needs { disk.Read } fails { std.sys.IoError } {
-    if m.own && (to is .Off || i is .Some(_)) {
-        let no = No { why: "${m.name} is a skill of this folder. Off, and a choice for one agent, are kept in your own settings by name, so they would hold in every folder and not only here.", next: [set_all("For this folder alone", m.name, .Ask)] }
-        if m.global { no.next.push(answer.Next { say: "Run from your home folder, the same command is about every skill called ${m.name}, this one too.", args: [] }) }
-        return .Some(no)
-    }
     let by: Vec<u64> = []
     for j in 0..a.agents.len() { if i == .None || i == .Some(j) { by.push(j) } }
+    if m.own && (to is .Off || i is .Some(_)) {
+        let no = No { why: "${m.name} is a skill of this folder. Off, and a choice for one agent, are kept in your own settings by name, so they would hold in every folder and not only here.", next: [set_all("For this folder alone", m.name, .Ask)] }
+        // What the repo itself has set goes before that.
+        for j in by { for folder in m.folders { if setting_of(a, j, folder) is .Some(w) && !w.repo.is_empty() { no.why.push(" For ${a.agents[j].name} ${view.set_by(a.facts, w, m.name)} decides here."); break } } }
+        return .Some(no)
+    }
     let reached = m.folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }
     if !reached {
         let why = ""
@@ -117,8 +118,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
             if !(m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) { continue }
             let own = aims.any { x => x.each[j] is .Some(.Ask) && !(facts.by_header(a.agents[j], x.after) is .Ask) }
             let .Some(w) = plan.stays_by(a.facts, a.agents[j], j, m.folders, t, own) else { continue }
-            let next: Vec<answer.Next> = if w.repo.starts_with("${a.facts.home}/") { [answer.Next { say: "That holds in ${answer.short(a.facts.home, w.repo)}. For every other folder, run the same from your home folder.", args: [] }] } else { [] }
-            return .Some(No { why: "Another setting still decides: ${m.name} is ${if w.value == "off" { "off" } else if w.value == "user-invocable-only" { "only when asked" } else { "on" }} (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next })
+            return .Some(No { why: "Another setting still decides: ${m.name} is ${if w.value == "off" { "off" } else if w.value == "user-invocable-only" { "only when asked" } else { "on" }} (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: [] })
         }
     }
     // Two skills of one name in an agent's settings are rare. Whether that stands in the way depends on what is written there, so the whole plan is made and thrown away.
@@ -128,6 +128,18 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
         return if fulfil(a, goal, mut files, mut hopes)? is .Some(no) { .Some(No { why: "${no.what}.", next: [] }) } else { .None }
     }
     .None
+}
+
+/// The same `set` from the home folder, as what can be done after a refusal in the folder of look `a`, when it would be done there.
+fn from_home(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.Next> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let home = a.facts.home
+    if a.facts.folder == home { return [] }
+    let there = look(a.agents, home, home)
+    let (aim, choices): (plan.Aim, wants.Choices) = (plan.aim(there.facts, m.name, false), load_wishes(home)?)
+    let by: Vec<u64> = []
+    for j in 0..a.agents.len() { if i == .None || i == .Some(j) { by.push(j) } }
+    if aim.files.is_empty() || !choices.no.is_empty() || !stops(there, by, false).is_empty() || refusal(there, meant_by(there, aim, false, false, choices.wishes), i, to)? is .Some(_) { return [] }
+    [answer.Next { say: "Run from your home folder, the same command is about the global ${m.name}, for every folder whose own settings do not say otherwise.", args: [] }]
 }
 
 const NO_HEADER: str = " A SKILL.md without a header is not edited. To make it only when asked, start it with three lines: ---, disable-model-invocation: true, ---."

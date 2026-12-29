@@ -73,7 +73,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     // What each skill can do is known only when all of it could be read. Then every reason is said at once.
     if barred(stops(a, by, guessed), r.home) is .Some(no) { if gone.is_empty() && nos.is_empty() { return no } } else {
         for m in all {
-            if refusal(a, m, i, to)? is .Some(no) { nos.push(no); continue }
+            if refusal(a, m, i, to)? is .Some(no) { no.next.append_move(from_home(a, m, i, to)?); nos.push(no); continue }
             for x in 0..typed.len() {
                 let .Some(k) = ids[x] else { continue }
                 if names[x] != m.name { continue }
@@ -113,7 +113,8 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let whom = if i is .Some(j) { "for ${who[j].name}" } else { "for every agent" }
     let place = if own.len() == 1 && !many { " in this folder's copy, ${answer.short(r.home, own[0].files[0])}" } else { "" }
     let asked = "set ${std.text.join(names, " ")} ${wants.word_of(to)}${if i is .Some(j) { " --agent ${who[j].key}" } else { "" }}"
-    let named = if by.any({ j => who[j].key != "cursor" }) { if many { " That goes by name: skills of these names are off in every folder, and stay off when they are installed again." } else { " That goes by name: a skill called ${called} is off in every folder, and stays off when it is installed again." } } else { "" }
+    let but = if by.any({ j => !who[j].repo_settings.is_empty() }) { " unless a repo's own settings turn it on," } else { "" }
+    let named = if by.any({ j => who[j].key != "cursor" }) { " That is your own setting and goes by name: ${if many { "each skill of these names" } else { "a skill called ${called}" }} is off in every folder,${but} and stays off when it is installed again." } else { "" }
     let header = if i is .None { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
     let made = commit(r, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, files, hopes)?
     let (now, said, made): (Look, str, Option<str>) = match made {
