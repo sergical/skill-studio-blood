@@ -148,9 +148,9 @@ def what_is_an_edit():
     """Edits that look like what a switch leaves, and the lines the Skill Studio before this one wrote, which are none."""
     home = new_home(); box = Path(BASE) / "box"; mine = home / ".agents/skills"
     codex = 'interface:\n  display_name: "Reader"\n  default_prompt: "Say \'done\' and use: it"\n'
-    first = commit(box, {f"skills/{n}/SKILL.md": text_of(n) for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {f"skills/{n}/agents/openai.yaml": codex for n in ("prompt", "wrote")} | {"skills/shut/notes.txt": "x\n", "a/guide/SKILL.md": text_of("guide"), "b/guide/SKILL.md": text_of("guide", "Another.\n"), "x/lamp/SKILL.md": text_of("lamp"), "p/fan/SKILL.md": text_of("fan")})
-    commit(box, {"a/guide/SKILL.md": None, "x/lamp/SKILL.md": None, "y/guide/SKILL.md": text_of("lamp"), "p/fan/SKILL.md": None, "a/fan/SKILL.md": text_of("fan", "Another.\n"), "q/fan/SKILL.md": text_of("fan") + "More.\n"})
-    rows = [("acme/box", served("box"), first, first, {n: f"skills/{n}" for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {"guide": "a/guide", "lamp": "x/lamp", "fan": "p/fan"})]
+    first = commit(box, {f"skills/{n}/SKILL.md": text_of(n) for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {f"skills/{n}/agents/openai.yaml": codex for n in ("prompt", "wrote")} | {"skills/shut/notes.txt": "x\n", "a/guide/SKILL.md": text_of("guide"), "b/guide/SKILL.md": text_of("guide", "Another.\n"), "x/lamp/SKILL.md": text_of("lamp"), "p/fan/SKILL.md": text_of("fan"), "p/twin/SKILL.md": text_of("twin")})
+    commit(box, {"a/guide/SKILL.md": None, "x/lamp/SKILL.md": None, "y/guide/SKILL.md": text_of("lamp"), "p/fan/SKILL.md": None, "p/twin/SKILL.md": None, "a/twin/SKILL.md": text_of("twin"), "q/twin/SKILL.md": text_of("twin"), "a/fan/SKILL.md": text_of("fan", "Another.\n"), "q/fan/SKILL.md": text_of("fan") + "More.\n"})
+    rows = [("acme/box", served("box"), first, first, {n: f"skills/{n}" for n in ("shut", "body", "head", "prompt", "wrote", "tied", "tidy")} | {"guide": "a/guide", "lamp": "x/lamp", "fan": "p/fan", "twin": "p/twin"})]
     dotagents(home, rows)
     for n, inside in rows[0][4].items(): install(home, n, box, inside, first)
     write(mine / "body/SKILL.md", text_of("body", "---\n")); write(mine / "head/SKILL.md", text_of("head").replace("About", "All about"))
@@ -165,7 +165,7 @@ def what_is_an_edit():
     # When this fails: `files` and `may_be_ours`.
     case("a link that is only here is an edit", had["tied"] == ("same", True), had)
     # When this fails: `place`.
-    case("a skill that is gone is not said to be in a folder that was there before, that another skill moved to, or that is one of two of its name", {n: (by[n]["state"], by[n]["inside_now"]) for n in ("guide", "lamp", "fan")} == {"guide": ("gone", None), "lamp": ("gone", "y/guide"), "fan": ("gone", None)} and "any more: fan, guide, lamp (now in y/guide)" in text, [by, text])
+    case("a skill that is gone is not said to be in a folder that was there before, that another skill moved to, or that is one of two of its name", {n: (by[n]["state"], by[n]["inside_now"]) for n in ("guide", "lamp", "fan", "twin")} == {"guide": ("gone", None), "lamp": ("gone", "y/guide"), "fan": ("gone", None), "twin": ("gone", None)} and "any more: fan, guide, lamp (now in y/guide), twin" in text, [by, text])
     # When this fails: `aged` in app/outdated.blood.
     line = f"Nothing newer, and not known whether you edited it here: shut. {by['shut']['why']}\n"
     case("a file that cannot be read is named, in the text as in the JSON", had["shut"] == ("same", None) and "shut/notes.txt could not be read" in by["shut"]["why"] and line in text and "The same: tidy, wrote\n" in text, [by["shut"], text])
