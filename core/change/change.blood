@@ -4,7 +4,7 @@
 namespace change
 
 /// The form of a change's record. A record in another form is one an earlier build wrote: it is not read.
-const FORM: u64 = 12
+const FORM: u64 = 13
 
 /// One way a change goes: it is made, taken back by undo, or made again by redo.
 @derive(Eq, Show, Copy, std.Json)
@@ -22,9 +22,9 @@ fn Turn.side(t: Turn) -> Side { match t { .Make => .After, .Undo => .Before, .Re
 @derive(Eq, Show, std.Json)
 pub struct Hope { agent: str, folder: str, named: str, want: agents.Want, vias: Vec<str>, spelled: Vec<str> }
 
-/// One key of a file: what it held before the change and what it holds after. `None` is no key there.
+/// One key of a file: what it held before the change and what it holds after. `None` is no key there. `skill` is the name of the skill it was written for.
 @derive(Eq, Show, std.Json)
-pub struct Set { place: keys.Place, was: Option<str>, now: Option<str> }
+pub struct Set { place: keys.Place, was: Option<str>, now: Option<str>, skill: str }
 
 /// The list that some of those keys are entries of, before the change and after it, as written: see `keys.list`. `place` is one of those keys.
 @derive(Eq, Show, std.Json)
@@ -185,6 +185,9 @@ pub fn swap_of(asked: str) -> Edit needs { disk.Read } {
     .Swap { at: spot_of(e), was: mark(disk.firm(asked)).is, led: leads(e, disk.firm(asked)) }
 }
 
+/// One key that a command wants in a file, and the name of the skill it is for.
+pub struct Wanted { place: keys.Place, value: Option<str>, skill: str }
+
 /// What it takes to give the keys of one file the values `wanted`, when the file holds `old`.
 pub enum Planned {
     Nothing
@@ -192,14 +195,14 @@ pub enum Planned {
     Unfit { place: keys.Place }
 }
 
-pub fn plan(at: Spot, old: Option<str>, wanted: Vec<(keys.Place, Option<str>)>) -> Planned {
+pub fn plan(at: Spot, old: Option<str>, wanted: Vec<Wanted>) -> Planned {
     let text = old.clone() ?? ""
     let sets: Vec<Set> = []
-    for (place, now) in wanted {
+    for Wanted { place, value: now, skill } in wanted {
         let was = keys.get(text, place)
         if keys.meets(place, was, now) { continue }
         let .Some(next) = keys.set(text, place, now) else { return .Unfit { place: place.clone() } }
-        sets.push(Set { place: place.clone(), was, now: keys.get(next, place) })
+        sets.push(Set { place: place.clone(), was, now: keys.get(next, place), skill: skill.clone() })
         text = next
     }
     // A key set early must still stand after the later ones.
@@ -733,8 +736,8 @@ fn later(all: Vec<Entry>, id: str, edits: Vec<Edit>) -> Vec<(str, str)> needs { 
 struct Ready { n: u64, flips: Vec<Flip>, out: Settled }
 
 /// Works out turn `t` of change `c`, kept in the folder `name`. Undo takes back the edits the last kept turn made, and no other. Fails unless the records fit the folder's name. Every edit must be
-/// on one of its two sides, every skill the one the change was made for, and no unfinished change may hold a path of this one, or one above or below it. A turn that did not finish counts here as one that did,
-/// but for an undo: what it left unmade is on its side already.
+/// on one of its two sides, every skill the one the change was made for, and no unfinished change may hold a path of this one, or one above or below it. A turn that did not finish counts here as one that did
+/// when it is to be taken back. When the same turn is asked for again, what it left made is on its side already.
 fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: Map<str, facts.Facts>) -> Ready needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let from = std.path.join(root, name)
     let .Some(p) = past(from, c)? else { fail std.sys.io(.Invalid, turn_file(from, 0)) }

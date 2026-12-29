@@ -580,7 +580,10 @@ More rules:
 - One command is one change, however many skills it names. Undo takes back the whole command.
 - `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
   later change in effect wrote the same key of the same file and that still holds, or moved a folder that this one is, holds or lies in, and it names
-  that change. What a person wrote there since is never written over either.
+  that change. What a person wrote there since is never written over either. It is refused also when the disk holds what was there before
+  this change, since the later one put it there: `ask`, `auto`, `ask`, and then an undo of the second. So of the changes to one setting only
+  the newest in effect is ever taken back, and whatever the order, the stored choice and every agent are what the changes in effect add up to.
+- Each key a change writes is kept with the name of the skill it is for. The history of a skill goes by that.
 - When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
   was nothing to take back, and ends the change, so the next `undo` is about the one before it.
 - `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where

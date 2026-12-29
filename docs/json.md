@@ -232,5 +232,5 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
-- **`skills`** are those the change wrote something about, also for an `apply`, which looks at every choice.
+- **`skills`** are those the change wrote something for, also for an `apply`, which looks at every choice. The change keeps that itself, key by key.
 - **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.

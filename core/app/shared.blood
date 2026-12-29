@@ -171,7 +171,7 @@ fn load_wishes(home: str) -> Vec<plan.Wish> needs { disk.Read } fails { std.sys.
 
 /// One file a command has read, as it was then, `None` for a file that was not there, and the keys the command wants set in it,
 /// with how many of them it does not have.
-struct File { asked: str, live: str, old: Option<str>, wanted: Vec<(keys.Place, Option<str>)>, open: u64 }
+struct File { asked: str, live: str, old: Option<str>, wanted: Vec<change.Wanted>, open: u64 }
 
 /// Where `path` is in `files`. The first time, the file behind any link is read from the disk. Two paths
 /// that lead to one file stay two: what is asked of one is not asked of the other.
@@ -182,15 +182,15 @@ fn current(mut files: Vec<File>, path: str) -> u64 needs { disk.Read } fails { s
     files.len() - 1
 }
 
-/// Asks for `value` at `place` in the file at `path`. The last word about a place counts.
-fn want(mut files: Vec<File>, path: str, place: keys.Place, value: Option<str>) needs { disk.Read } fails { std.sys.IoError } {
+/// Asks for `value` at `place` in the file at `path`, for the skill called `skill`. The last word about a place counts.
+fn want(mut files: Vec<File>, path: str, skill: str, place: keys.Place, value: Option<str>) needs { disk.Read } fails { std.sys.IoError } {
     let at = current(mut files, path)?
     let has = keys.get(files[at].old.clone() ?? "", place)
-    let had = files[at].wanted.find_index { w => w.0 == place } ?? files[at].wanted.len()
-    if had == files[at].wanted.len() { files[at].wanted.push((place.clone(), has.clone())) }
-    if files[at].wanted[had].1 != has { files[at].open -= 1 }
+    let had = files[at].wanted.find_index { w => w.place == place } ?? files[at].wanted.len()
+    if had == files[at].wanted.len() { files[at].wanted.push(change.Wanted { place: place.clone(), value: has.clone(), skill: "" }) }
+    if files[at].wanted[had].value != has { files[at].open -= 1 }
     if value != has { files[at].open += 1 }
-    files[at].wanted[had] = (place.clone(), value.clone())
+    files[at].wanted[had] = change.Wanted { place: place.clone(), value: value.clone(), skill: skill.clone() }
 }
 
 fn pending(files: Vec<File>) -> u64 {
@@ -249,6 +249,7 @@ fn header_after(a: Look, folder: str, head: Option<agents.Want>) -> agents.Want 
 /// Asks for nothing, and says why, when the settings of an agent cannot tell this skill from another.
 fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Option<Unable> needs { disk.Read } fails { std.sys.IoError } {
     let folders = goal.files.map { file => std.path.parent(file) ?? "" }
+    let skill = if folders.is_empty() { "" } else { name_at(a, folders[0]) }
     let (loads, meets, own): (Vec<bool>, Vec<bool>, Vec<bool>) = ([], [], [])
     for _ in a.agents { loads.push(false); meets.push(false); own.push(false) }
     // For each folder, how each agent is to stand to the copy in it, and whether its header has to be written.
@@ -282,7 +283,6 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
         let all = plan.known(a.facts, a.agents[i], i, folders)
         for w in plan.switch(a.agents[i], path, text, all.names, all.now, t, own[i]) {
             if keys.meets(w.0, keys.get(text, w.0), w.1) { continue }
-            let skill = name_at(a, folders[0])
             if plan.twin(a.facts, a.agents[i], i, skill, keys.about(w.0)) is .Some(twin) {
                 // An agent without this skill has only the other one: what its settings say by that name now is about that one, and not to be taken out here.
                 if !all.has && !(t is .Off) { continue }
@@ -291,7 +291,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
             settings.push((path.clone(), w.0.clone(), w.1.clone()))
         }
     }
-    for (path, place, value) in settings { want(mut files, path, place, value)? }
+    for (path, place, value) in settings { want(mut files, path, skill, place, value)? }
     for x in 0..folders.len() {
         let folder = folders[x]
         let (each, write) = aims[x].clone()
@@ -300,9 +300,9 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
         let was = header_after(a, folder, .None)
         if write {
             let by_hand = !(a.facts.skills.any { s => s.folder == folder && s.not_by_hand })
-            want(mut files, file, plan.ask_key(), if header is .Auto { .None } else { .Some("true") })?
+            want(mut files, file, skill, plan.ask_key(), if header is .Auto { .None } else { .Some("true") })?
             // The line an author wrote for the person's side stays, unless it would keep the skill off.
-            if header is .Off { want(mut files, file, plan.hand_key(), .Some("false"))? } else if !by_hand && (header is .Ask || was is .Off) { want(mut files, file, plan.hand_key(), .None)? }
+            if header is .Off { want(mut files, file, skill, plan.hand_key(), .Some("false"))? } else if !by_hand && (header is .Ask || was is .Off) { want(mut files, file, skill, plan.hand_key(), .None)? }
         }
         for i in 0..a.agents.len() {
             let .Some(t) = each[i] else { continue }
@@ -312,12 +312,12 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
                 let at = current(mut files, side)?
                 let says = keys.get(files[at].old.clone() ?? "", plan.codex_key())
                 if t is .Ask {
-                    want(mut files, side, plan.codex_key(), .Some("false"))?
+                    want(mut files, side, skill, plan.codex_key(), .Some("false"))?
                 } else if t is .Auto && (says == .Some("false") || (!write && was != .Auto)) {
-                    want(mut files, side, plan.codex_key(), .Some("true"))?
+                    want(mut files, side, skill, plan.codex_key(), .Some("true"))?
                 } else if t is .Off && keys.set(files[at].old.clone() ?? "", plan.codex_key(), .Some("false")) is .Some(_) {
                     // A conversation that is open keeps to its settings, but reads this file again and drops the skill.
-                    want(mut files, side, plan.codex_key(), .Some("false"))?
+                    want(mut files, side, skill, plan.codex_key(), .Some("false"))?
                 }
             }
             let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])

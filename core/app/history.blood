@@ -25,31 +25,24 @@ fn made_at(id: str) -> Option<str> needs { std.sys.Clock } {
     } catch { std.Malformed { .. } => .None, std.sys.IoError { .. } => .None }
 }
 
-/// What change `c` hopes for of the skills its edits are about. An `apply` hopes for every choice there is, also those that held already.
-fn about(c: change.Change) -> Vec<change.Hope> {
-    let (files, named): (Vec<str>, Vec<str>) = ([], [])
-    for e in c.edits { match e {
-        .Swap { at, .. } => files.push(at.real.clone()),
-        .Keys { at, sets, .. } => { files.push(at.real.clone()); for s in sets { let n = facts.at_home(c.home, keys.about(s.place)); named.push(std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) } }
-    } }
-    let out = c.hopes.filter { h =>
-        let paths: Vec<str> = [h.folder.clone()]
-        paths.append_cloned(h.vias)
-        files.any({ f => f.starts_with("${h.folder}/") }) || named.any({ n => n == h.named || h.spelled.contains(n) || paths.any({ p => p == n || (std.path.file_name(p) ?? "") == n }) })
-    }
-    if out.is_empty() { c.hopes.clone() } else { out }
-}
-
-/// The skills change `c` is about, by the names a person may call each, and for a move what lies at the place.
-fn skills_of(c: change.Change, every: bool) -> Vec<str> {
+/// The skills change `c` wrote something for, each by its name, or for a move what lay at the place. Every key it wrote says which one it is for: an `apply` looks at every choice there is, and writes for a few.
+fn skills_of(c: change.Change) -> Vec<str> {
     let out: Vec<str> = []
-    for h in about(c) {
-        let folder = std.path.file_name(h.folder) ?? ""
-        for name in [h.named.clone(), if every || h.named.is_empty() { folder } else { "" }] { if !name.is_empty() && !out.contains(name) { out.push(name.clone()) } }
+    for e in c.edits {
+        let names: Vec<str> = match e { .Swap { at, .. } => [std.path.file_name(at.real) ?? ""], .Keys { sets, .. } => sets.map { s => s.skill.clone() } }
+        for name in names { if !out.contains(name) { out.push(name.clone()) } }
     }
-    for e in c.edits { if e is .Swap { at, .. } && c.hopes.is_empty() { out.push(std.path.file_name(at.real) ?? "") } }
     out
 }
+
+/// What change `c` hopes for of those skills.
+fn about(c: change.Change) -> Vec<change.Hope> {
+    let skills = skills_of(c)
+    c.hopes.filter { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
+}
+
+/// Whether a person who says `name` may mean a skill of change `c`: by the name in its header, or by that of its folder.
+fn is_about(c: change.Change, name: str) -> bool { skills_of(c).contains(name) || about(c).any { h => (std.path.file_name(h.folder) ?? "") == name } }
 
 /// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(c: change.Change) -> Vec<str> {
@@ -92,10 +85,10 @@ fn history_once(home: str, name: str, most: Option<u64>) -> answer.Answer<Change
         // A draft was never made: the command stopped while writing it down. Nor was one made that was refused before its first edit.
         if x.ending == ".draft" || (x.ending == ".dropped" && !change.began(root, x.name)) { continue }
         if most is .Some(n) && out.len() >= n { break }
-        if !name.is_empty() && x.kept is .Is { c } && !skills_of(c, true).contains(name) { continue }
+        if !name.is_empty() && x.kept is .Is { c } && !is_about(c, name) { continue }
         let (state, why, next) = stands(root, x, all, redo, mut looks)
         let id = change.id_in(x.name)
-        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), skills_of(c, false), agents_for(c)) } else { (.None, [], []) }
+        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), skills_of(c), agents_for(c)) } else { (.None, [], []) }
         let row = Past { id, at: made_at(id), asked, skills: about, agents: whom, state, why: if why.is_empty() { .None } else { .Some(std.text.replace(why, "${home}/", "~/")) }, next }
         if most is .Some(_) || out.len() < SHOWN || state is .Unfinished { text.push(line_of(row, x.kept)) } else { hidden += 1 }
         out.push(row)
