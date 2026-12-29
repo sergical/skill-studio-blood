@@ -39,7 +39,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         let ways = if r.preview { [] } else { ways_out(change.open_entries(r.root)?) }
         // What an earlier change left is said while one is open: `undo` with its ID may just have ended it.
         if !ways.is_empty() { out.said = "${left_over(left)}${out.said}" }
-        if !ways.is_empty() { for n in ways { if !(out.next.any { x => x.args == n.args }) { out.next.push(n.clone()) } } }
+        for n in ways { if !(out.next.any { x => x.args == n.args }) { out.next.push(n.clone()) } }
         out
     } catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed, because an earlier change or the folder for changes could not be settled. ${path}: ${kind}. What is unfinished stays open, and the next command that writes tries again.") }
 }
