@@ -7,8 +7,13 @@ fn right(n: u64, width: u64) -> str {
     out
 }
 
-/// Reads the logs that are new or changed, saves this machine's index, and prints the counts of every machine that keeps its index in the same folder.
-fn count_uses(home: str, folder: str) -> str
+/// What `uses` answers. `since` is the day of the first use found, `unused` the skills an agent sees from here that no use was found of, `unknown` the agents whose uses
+/// are not known, and `unread` and `undecoded` the logs and the lines in them that may hold more uses.
+@derive(std.Json)
+struct Counted { counted: str, since: Option<str>, skills: Vec<uses.Count>, unused: Vec<str>, unknown: Vec<uses.Unknown>, unread: Vec<str>, undecoded: u64 }
+
+/// Reads the logs that are new or changed, saves this machine's index, and gives the counts of every machine that keeps its index in the same folder.
+fn count_uses(home: str, folder: str) -> answer.Answer<Counted>
     needs { disk.Read, disk.Database, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     let dir = std.path.join(home, USES)
     let machine = std.text.replace(std.sys.Env.hostname() ?? "this-mac", "/", "-")
@@ -21,8 +26,8 @@ fn count_uses(home: str, folder: str) -> str
     let fresh = uses.refresh(home, old, std.sys.Clock.wall())
     uses.Record.save(file, std.json.encode(fresh))?
     let a = look(home, folder)
-    let since = if fresh.since == 0 { "" } else { ", the first on ${std.time.format_rfc3339(std.time.Timestamp { ns: fresh.since })[0..10]}" }
-    let out = "Uses on this Mac${since}, counted ${day(fresh.ran)}. One use is one session in which the skill was typed, called or read as a file.\n  total  typed called   read  skill (agents)\n"
+    let since: Option<str> = if fresh.since == 0 { .None } else { .Some(std.time.format_rfc3339(std.time.Timestamp { ns: fresh.since })[0..10].clone()) }
+    let out = "Uses on this Mac${if since is .Some(first) { ", the first on ${first}" } else { "" }}, counted ${day(fresh.ran)}. One use is one session in which the skill was typed, called or read as a file.\n  total  typed called   read  skill (agents)\n"
     for c in a.uses {
         out.push("  ${right(c.sessions, 5)} ${right(c.typed, 6)} ${right(c.called, 6)} ${right(c.read, 6)}  ${c.skill} (${std.text.join(c.agents, ", ")})\n")
     }
@@ -44,18 +49,19 @@ fn count_uses(home: str, folder: str) -> str
     for i in 0..names.len() { out.push(" ${names[i]} ${logs[i]} ${if names[i] == "OpenCode" { "database" } else { "logs" }};") }
     out.push(" ${bytes / 1000000} MB.\n")
     for u in fresh.unknown { out.push("Unknown for ${u.agent}: ${u.why}.\n") }
-    for path in fresh.unread { out.push("Could not read ${short(home, path)}\n") }
+    for path in fresh.unread { out.push("Could not read ${answer.short(home, path)}\n") }
     if undecoded > 0 { out.push("Could not decode ${undecoded} lines that may record a use\n") }
     let whole = fresh.unread.is_empty() && undecoded == 0 && !fresh.seen.is_empty()
     out.push(if whole { "Seen by an agent from here, with no use in the history kept on this Mac\n" } else if fresh.seen.is_empty() { "Seen by an agent from here. No agent left a history on this Mac, so whether they were used is not known\n" } else { "Seen by an agent from here with no use found, but not every log could be read\n" })
-    let said: Vec<str> = []
+    let (said, unused): (Vec<str>, Vec<str>) = ([], [])
     for r in a.view.rows {
         if r.entry is .None || r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || said.contains(r.name) { continue }
         let names = names_of(a, r)
         let plugin = ":${r.name}"
         let was_used = a.uses.any { c => names.contains(c.skill) || c.skill.ends_with(plugin) }
-        if !was_used { out.push("  ${r.name}\n") }
+        if !was_used { unused.push(r.name.clone()) }
         said.push(r.name.clone())
     }
-    out
+    for name in unused { out.push("  ${name}\n") }
+    answer.done(out, Counted { counted: fresh.ran.clone(), since, skills: a.uses.clone(), unused, unknown: fresh.unknown.clone(), unread: fresh.unread.clone(), undecoded })
 }

@@ -1,94 +1,104 @@
 /// The terminal commands. Each run answers one question and exits.
 namespace app
 
-const USAGE: str = """
-usage:
-  skill-studio [look] [--json]  what each agent sees from this folder, and what needs you
-  skill-studio show NAME        one skill: each agent's rule, what it was given, and its uses
-  skill-studio uses             count how often each skill was typed, called or read, by every agent
-  skill-studio hashes           the hash git gives each skill folder
-  skill-studio paths FILE       the keys this program reads in a TOML file, for checking it against another parser
-  skill-studio set NAME auto    the agents may start it by themselves again
-  skill-studio set NAME ask     only when I ask (in a repo: edits the repo's copy and stores no wish)
-  skill-studio set NAME off     not even when I ask. It goes by name: in every folder, also after a reinstall
-                                add --agent AGENT for one agent: claude, codex, opencode, pi, cursor or grok
-  skill-studio apply            make the disk match ~/.agents/wants.toml again, after an install
-  skill-studio away PATH        put one dead link or one second copy aside
-  skill-studio undo             take back the newest change (also: redo)
-  skill-studio history          every change made, and whether it is in effect
-  add --preview to set, apply, away, undo or redo to print the change without making it
-"""
+/// Goes up with a release, together with the version of the window.
+const VERSION: str = "0.0.1"
+
+/// How long a command that writes waits for another one to end.
+const WAIT: i64 = 2
+
+@derive(std.Json)
+struct Version { version: str }
+
+/// The changes that count: each by the name of its folder, which says whether it is in effect, undone or not finished. One that was never made is not among them.
+fn counting(root: str) -> Vec<str> needs { disk.Read } { names_in(root).filter { n => !n.ends_with(".draft") && !n.ends_with(".dropped") } }
 
 /// Runs one command that changes the disk. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
-fn write(r: Run, args: Vec<str>) -> (u8, str) needs { disk.Read, disk.Database, disk.Change, std.sys.Clock } {
+fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } {
     // A preview writes nothing, so it also sends nothing back.
     try {
-        if !r.preview && !change.found(r.root, change.new("", r.home, r.folder, [], []))? { return (1, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.\n") }
+        if !r.preview && !change.found(r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
         let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.root)? }
-        if change.held(r.root) is .None { return (1, "${left_over(left)}Nothing was changed, because the paths of an unfinished change are not known. Move its folder out of ~/${CHANGES} to go on.\n") }
-        // A command that fails still says what was left over before it.
-        let (code, text) = try {
-            match (args[0], plan.want_of(if args.len() > 2 { args[2] } else { "" })) {
-                ("undo", _) => again(r, .Undo)?,
-                ("redo", _) => again(r, .Redo)?,
-                ("apply", _) => apply_wants(r)?,
-                ("away", _) => put_away(r, args[1])?,
-                (_, .Some(to)) => set(r, args[1], to, if args.len() == 5 { args[4].clone() } else { "" })?,
-                (_, .None) => (2u8, "${USAGE}\n"),
-            }
-        } catch { std.sys.IoError { kind, path } => (1u8, "${kind}: ${path}\n${HALF}") }
-        (code, "${left_over(left)}${text}")
-    } catch { std.sys.IoError { kind, path } => (1u8, "${kind}: ${path}\n${HALF}") }
+        if change.held(r.root) is .None { return answer.refused(.Failed, "${left_over(left)}Nothing was changed, because the paths of an unfinished change are not known. Move its folder out of ~/${CHANGES} to go on.") }
+        let before = counting(r.root)
+        let word = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
+        let out = try {
+            if asked.command == "undo" { again(r, .Undo, word)? } else if asked.command == "redo" { again(r, .Redo, "")? } else if asked.command == "apply" { apply_wants(r)? } else if asked.command == "away" { put_away(r, word)? } else { set(r, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
+        } catch { std.sys.IoError { kind, path } => answer.refused(.Failed, if counting(r.root) == before { "Nothing was changed. ${path}: ${kind}." } else { "${path}: ${kind}.\n${HALF}" }) }
+        if out.end is .Failed && counting(r.root) != before { out = unfinished(r, out.said) } else if out.end is .Failed && change.Stop.asked() { out.said = "The command was asked to stop. ${out.said}" }
+        out.said = "${left_over(left)}${out.said}"
+        out
+    } catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "${path}: ${kind}.\n${HALF}") }
 }
 
-fn run(home: str, folder: str, given: Vec<str>) -> (u8, str)
-    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
-    let args = if !given.is_empty() && given[0] == "look" { given.slice(1, given.len()) } else { given.clone() }
+/// The answer of a command that failed and could not put everything back: `why`, and how the skills of the change that stays open are now.
+fn unfinished(r: Run, why: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database } {
+    let now = look(r.home, r.folder)
+    let folders: Vec<str> = []
+    for name in names_in(r.root) { if change.turning(name) is .Some(_) && change.read(r.root, name) is .Is { c } { folders.append_move(folders_of(c.hopes)) } }
+    let data = changed(now, now, folders)
+    data.left.push(answer.Left { id: .None, agent: .None, why: why.clone() })
+    answer.Answer { end: .Partial, said: why.clone(), next: [], undo: .None, data: .Some(data) }
+}
+
+fn run(home: str, folder: str, asked: Asked) -> answer.Printed
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    let (name, json) = (asked.command.clone(), asked.json)
+    if name == "help" { return answer.print(help(if asked.words.is_empty() { "" } else { asked.words[0] }), name, json) }
+    if name == "version" { return answer.print(answer.done("skill-studio ${VERSION}", Version { version: VERSION }), name, json) }
     disk.close(std.path.join(home, CHANGES))?
-    if args.is_empty() { return (0, summary(look(home, folder), home)) }
-    if args.len() == 1 && args[0] == "--json" { return (0, std.json.encode(look(home, folder))) }
-    if given[0] == "look" { return (2, "${USAGE}\n") }
-    if args.len() == 2 && args[0] == "show" {
-        let text = show(look(home, folder), home, args[1])
-        return (if text.starts_with("no skill is called") { 1 } else { 0 }, text)
+    if name == "look" {
+        let a = look(home, folder)
+        return answer.print(answer.done(summary(a, home), a), name, json)
     }
-    if args.len() == 1 && args[0] == "uses" {
-        // One count at a time reads the record, brings it up to date and saves it. Showing counts does not wait for that.
+    if name == "show" { return answer.print(show(look(home, folder), home, asked.words[0])?, name, json) }
+    if name == "history" { return answer.print(history(home), name, json) }
+    if name == "hashes" { return answer.print(hashes(look(home, folder), home), name, json) }
+    if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
+    if name == "uses" {
+        // One count at a time reads the record, brings it up to date and saves it. A second one waits as long as that takes. Showing counts does not wait for that.
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
-        return (0, std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder)? }?)
+        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder)? }?, name, json)
     }
-    if args.len() == 1 && args[0] == "hashes" { return (0, hashes(look(home, folder), home)) }
-    if args.len() == 1 && args[0] == "history" { return (0, history(home)) }
-    if args.len() == 2 && args[0] == "paths" {
-        return match keys.paths(change.text_at(args[1])? ?? "") {
-            .Some(found) => (0, "${std.json.encode(found)}\n"),
-            .None => (1, "not TOML this program can read\n"),
-        }
+    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview }
+    if r.preview { return answer.print(write(r, asked), name, json) }
+    // The lock is the file ~/.skill-studio-blood.lock.
+    let lock = std.sys.Fs.lock_path_within(std.path.join(home, "skill-studio-blood"), std.time.seconds(WAIT)) catch {
+        std.sys.IoError { kind, path } => if kind is .TimedOut { return answer.print(answer.refused<answer.Changed>(.Busy, "Nothing was changed, because another run of this program is still changing something. Try again in a moment."), name, json) } else { fail std.sys.io(kind, path) }
     }
-    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: args.contains("--preview") }
-    let args = args.filter { a => a != "--preview" }
-    let changes = (args.len() == 1 && (args[0] == "undo" || args[0] == "redo" || args[0] == "apply"))
-        || (args.len() == 2 && args[0] == "away")
-        || (args.len() == 3 && args[0] == "set" && plan.want_of(args[2]) is .Some(_))
-        || (args.len() == 5 && args[0] == "set" && plan.want_of(args[2]) is .Some(_) && args[3] == "--agent")
-    if !changes { return (2, "${USAGE}\n") }
-    if r.preview { return write(r, args) }
-    std.sys.Fs.with_lock(std.path.join(home, ".skill-studio-blood.lock"), .Exclusive) { write(r, args) }?
+    defer std.sys.Fs.Lock.release(move lock)
+    answer.print(write(r, asked), name, json)
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+fn start(asked: Asked) -> answer.Printed
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } {
+    if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), asked.command, asked.json) }
     let home = std.sys.Env.var("HOME") ?? ""
-    if home.is_empty() {
-        std.sys.Stdio.eprintln("HOME is not set")
-        return 2
-    }
+    if home.is_empty() { return answer.print(answer.refused<bool>(.Failed, "HOME is not set, so this program does not know whose skills to look at."), asked.command, asked.json) }
     // The question is about the folder the program was started in. Started in the home folder itself, it
     // is about the global skills only.
     let here = std.sys.Fs.resolve(".") ?? home.clone()
     let folder = if here == (std.sys.Fs.resolve(home) ?? home.clone()) { home.clone() } else { here }
-    let (code, text) = provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks } {
-        try { run(home, folder, std.os.args())? } catch { e => (1u8, "${e.kind}: ${e.path}\n") }
+    try { run(home, folder, asked)? } catch { e => answer.print(answer.refused<bool>(.Failed, "${e.path}: ${e.kind}."), asked.command, asked.json) }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Signals } {
+    let asked = read_words(std.os.args())
+    // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
+    if asked.writes && !asked.preview {
+        let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }
+        let code = tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, change.Stop.Signal(stop) } { start(asked) })
+        std.sys.Signals.close(move stop) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The watch for a stop did not end: ${kind}") }
+        return code
     }
-    std.sys.Stdio.write_out(text) catch { std.sys.IoError { .. } => return 1 }
-    code
+    tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, change.Stop.Never } { start(asked) })
+}
+
+/// Prints an answer. A reader that is gone ends the program quietly, as the system does it. An answer that could not be written is no answer: 74, which no `end` has.
+fn tell(p: answer.Printed) -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(p.out)?
+        std.sys.Stdio.write_err_bytes(p.err)?
+        p.exit
+    } catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("The answer could not be written: ${kind}"); 74 } }
 }

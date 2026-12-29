@@ -1,10 +1,14 @@
 /// Every change this program made.
 namespace app
 
+/// One change: the command that made it, and whether it is in effect, in words.
+@derive(std.Json)
+struct Past { id: str, asked: str, state: str }
+
 /// Every change this program made, oldest first, with whether it is in effect.
-fn history(home: str) -> str needs { disk.Read } {
+fn history(home: str) -> answer.Answer<Vec<Past>> needs { disk.Read } {
     let root = std.path.join(home, CHANGES)
-    let out = ""
+    let out: Vec<Past> = []
     for name in names_in(root) {
         // A draft is a change that was never made: the command stopped while writing it down.
         if name.ends_with(".draft") { continue }
@@ -12,7 +16,7 @@ fn history(home: str) -> str needs { disk.Read } {
         let state = if dot == name.len() { "in effect" } else if name.ends_with(".undone") { "taken back, redo makes it again" } else if name.ends_with(".dropped") { "taken back" } else if change.turning(name) is .Some(_) { "not finished" } else { "not a folder this build names: left alone" }
         let kept = change.read(root, name)
         let asked = if kept is .Is { c } { c.asked } else { kept.why() }
-        out.push("${name[0..dot]}  ${asked}  (${state})\n")
+        out.push(Past { id: name[0..dot].clone(), asked: asked.clone(), state: state.clone() })
     }
-    if out.is_empty() { "No change was made yet.\n" } else { out }
+    answer.done(if out.is_empty() { "No change was made yet." } else { std.text.join(out.map { c => "${c.id}  ${c.asked}  (${c.state})" }, "\n") }, out)
 }

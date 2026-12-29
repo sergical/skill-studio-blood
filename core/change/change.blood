@@ -63,10 +63,18 @@ pub struct Mark { is: disk.Print, mode: u16, inode: u64, time: i64 }
 pub struct Flip { edit: u64, spare: str, live: Mark, new: Mark, top: str, bits: u16 }
 fn at_of(c: Change, f: Flip) -> str { if f.top.is_empty() { spot_of(c.edits[f.edit]).real } else { f.top.clone() } }
 
-/// What came of a turn. Nothing was touched for `changed_since`, paths on neither side, `held`, paths an unfinished change holds, or, once all was exchanged back, `against`, what `differs` says. Where an edit `failed`, the others were put back, but for those `stuck`.
+/// Whether the person, or the window, has asked this run to stop. A turn asks before each edit, and never inside one: an edit is one exchange.
+pub service Stop { fn asked() -> bool; }
+pub layer Stop.Never: Stop { fn asked() -> bool { false } }
+/// Ctrl-C and SIGTERM, which `w` watches. Each one answers once.
+pub layer Stop.Signal(w: view std.sys.SignalWatcher): Stop needs { std.sys.Signals } {
+    fn asked() -> bool { (try { std.sys.Signals.try_recv(w)? } catch { std.sys.IoError { .. } => .None }) is .Some(_) }
+}
+
+/// What came of a turn. Nothing was touched for `changed_since`, paths on neither side, `held`, paths an unfinished change holds, or, once all was exchanged back, `against`, what `differs` says. Where an edit `failed`, or the turn was `stopped` before the next one, the others were put back, but for those `stuck`.
 @derive(Eq, Show)
-pub struct Settled { changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str> }
-pub fn Settled.ok(s: Settled) -> bool { s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
+pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str> }
+pub fn Settled.ok(s: Settled) -> bool { !s.stopped && s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
 
 /// The text of the file at `path`, or `None` when no file is there. A file that is there and cannot be read, or is no text, fails: it is never taken for an empty one.
 pub fn text_at(path: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
@@ -605,7 +613,7 @@ fn close(root: str, id: str, t: Turn, kept: bool) needs { disk.Read, disk.Change
 
 /// Sends change `id` on turn `t`. Undo takes back the edits the last kept turn made, and no other. Nothing is touched unless the records fit the folder's name, every edit
 /// is on one of its two sides, every skill is the one the change was made for, and no unfinished change holds a path of this one, or one above or below it.
-pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
+pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
     let c = load(root, id, t.from())?
     let from = at(root, id, t.from())
     let .Some(p) = past(from, c) else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
@@ -613,7 +621,7 @@ pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Databa
     if (t is .Make) != p.kept.is_empty() || (t is .Undo) != made { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
     // A record without an ending here is of a try that never began, since the folder never got the turn's name: this turn's record takes its number.
     let n = if p.ending.is_empty() && p.count > 0 { p.count - 1 } else { p.count }
-    let out = Settled { changed_since: strangers(c, t is .Undo), failed: [], stuck: [], held: [], against: [] }
+    let out = Settled { stopped: false, changed_since: strangers(c, t is .Undo), failed: [], stuck: [], held: [], against: [] }
     let .Some(busy) = held(root) else { fail std.sys.io(.Invalid, root) }
     for path in paths(c) { if (busy.any { b => meets(b, path) }) && !out.held.contains(path) { out.held.push(path.clone()) } }
     let flips: Vec<Flip> = []
@@ -626,6 +634,7 @@ pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Databa
     let reals = reals_of(c, flips)
     let was = if out.ok() && !flips.is_empty() { look(c) } else { Seen { rows: [], reads: [], missed: [] } }
     out.against.append_move(leans(c, reals, was))
+    out.stopped = out.ok() && Stop.asked()
     if !out.ok() {
         if t is .Make { disk.Change.swap(from, at(root, id, t.back()))? }
         return out
@@ -633,7 +642,9 @@ pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Databa
     note(from, n, t, flips, rest(c, reals, was), [])?
     let dir = at(root, id, t.during())
     disk.Change.swap(from, dir)?
-    for f in flips {
+    for k in 0..flips.len() {
+        let f = flips[k]
+        out.stopped = out.stopped || (k > 0 && out.ok() && Stop.asked())
         if !out.ok() { continue }
         let went = try { step(dir, c, f, true, true)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); false } }
         if !went && out.failed.is_empty() { out.changed_since.push(path_of(c.edits[f.edit])) }
@@ -675,7 +686,7 @@ pub fn found(root: str, c: Change) -> bool needs { disk.Read, disk.Database, dis
 }
 
 /// Saves `c` as change `id` and makes it. See `go`.
-pub fn begin(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
+pub fn begin(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
     disk.Change.private_folder(at(root, id, ".draft"))?
     disk.Change.stage(std.path.join(at(root, id, ".draft"), "change.json"), std.json.encode(c), "", 0o600u32)?
     disk.Change.stage(count_file(at(root, id, ".draft"), 0), "", "", 0o600u32)?

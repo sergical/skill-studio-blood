@@ -1,11 +1,14 @@
 /// The hash git gives each skill folder.
 namespace app
 
+@derive(std.Json)
+struct Hashed { path: str, hash: str }
+
 /// The hash git gives each skill folder, worked out on every core.
-fn hashes(a: Answer, home: str) -> str needs { disk.Read, std.tasks.Tasks } {
+fn hashes(a: Look, home: str) -> answer.Answer<Vec<Hashed>> needs { disk.Read, std.tasks.Tasks } {
     let folders = a.facts.skills.map { s => s.folder.clone() }
     let prints = std.tasks.par_map(folders) { folder => disk.print(folder) }
-    let out = ""
-    for i in 0..folders.len() { if prints[i] is .Folder { hash } { out.push("${hash}  ${short(home, folders[i])}\n") } }
-    out
+    let out: Vec<Hashed> = []
+    for i in 0..folders.len() { if prints[i] is .Folder { hash } { out.push(Hashed { path: folders[i].clone(), hash: hash.clone() }) } }
+    answer.done(std.text.join(out.map { h => "${h.hash}  ${answer.short(home, h.path)}" }, "\n"), out)
 }

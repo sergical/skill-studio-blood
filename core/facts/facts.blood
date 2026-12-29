@@ -167,6 +167,13 @@ fn front(src: [u8]) -> Option<[u8]> from { src } {
     .Some(src[start..end + 1])
 }
 
+/// The text of a SKILL.md without its header.
+pub fn body(text: str) -> str {
+    if front(std.bytes.of_str(text)) is .None { return text.clone() }
+    let next = text.find_from("\n", (text.find_from("\n---", 3) ?? 0) + 1) ?? text.len()
+    text[std.num.min(next + 1, text.len())..text.len()].clone()
+}
+
 fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
     match doc.get_with(src, root, key) {
         .Some(id) => doc.as_str_with(src, id) ?? "",
