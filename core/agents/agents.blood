@@ -116,7 +116,7 @@ pub fn all() -> Vec<Agent> {
             id: .Grok, name: "Grok Build", key: "grok", reads: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"],
             project_reads: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"],
             walks_up: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"], to_top: false, nested: .Everywhere, project_first: true, switch_file: ".grok/config.toml",
-            settings: [".grok/config.toml"], logs: "",
+            settings: [".grok/config.toml"], logs: ".grok/sessions",
             names_by_folder: false, needs_description: false, needs_valid_header: false,
             asks_by_sidecar: false, keeps_same_name: false,
             checked: checked("1.0.122", "asked: `grok inspect --json` in throwaway homes, two folders below the top of a repo it trusts. In a folder it does not trust yet it leaves out the skills of the repo"),
@@ -126,7 +126,7 @@ pub fn all() -> Vec<Agent> {
 
 /// The environment variables that move an agent's own folder, name one more settings file, or say whether Grok Build reads the folders of another agent, by each agent's documents or code. Agents that read another's folder read the usual
 /// one all the same.
-pub fn variables() -> Vec<str> { ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_SKILLS_ENABLED", "GROK_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] }
+pub fn variables() -> Vec<str> { ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_SKILLS_ENABLED", "GROK_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_DB", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] }
 
 /// `path`, with folder `to` in the place of folder `from`. An empty `to` moves nothing.
 fn swapped(path: str, from: str, to: str) -> str { if to.is_empty() || !path.starts_with("${from}/") { path.clone() } else { std.path.join(to, path[from.len() + 1..path.len()].clone()) } }
@@ -134,6 +134,9 @@ fn swapped(path: str, from: str, to: str) -> str { if to.is_empty() || !path.sta
 fn Agent.moved(a: Agent, from: str, to: str) -> Agent {
     Agent { reads: a.reads.map { p => swapped(p, from, to) }, switch_file: swapped(a.switch_file, from, to), settings: a.settings.map { p => swapped(p, from, to) }, logs: swapped(a.logs, from, to), ..a.clone() }
 }
+
+/// The row `a` as it was when this agent kept its sessions at `logs`: its own folder was the one that holds them.
+pub fn Agent.writing_to(a: Agent, logs: str) -> Agent { Agent { logs: logs.clone(), ..a.moved(std.path.parent(a.logs) ?? "", std.path.parent(logs) ?? "") } }
 
 /// The rows `who` with whole paths: what is relative is in the folder `home`. A whole path stays.
 fn at(home: str, who: Vec<Agent>) -> Vec<Agent> {
@@ -157,6 +160,9 @@ pub fn here(home: str, variables: Map<str, str>) -> Vec<Agent> {
             let out = a.moved(".config/opencode", said(variables, "OPENCODE_CONFIG_DIR")).moved(".config", said(variables, "XDG_CONFIG_HOME")).moved(".local/share", said(variables, "XDG_DATA_HOME"))
             let more = said(variables, "OPENCODE_CONFIG")
             if !more.is_empty() { out.settings.push(more) }
+            // A name, which starts from the folder of its database, or a whole path.
+            let db = said(variables, "OPENCODE_DB")
+            if !db.is_empty() && db != ":memory:" { out.logs = std.path.join(std.path.parent(out.logs) ?? "", db) }
             out
         }
         .Cursor => a.clone(),

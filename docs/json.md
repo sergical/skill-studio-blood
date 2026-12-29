@@ -157,13 +157,14 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 ```
 
 - **Days and times are local**, each time with its own distance to UTC, also over a change of the clock. The first ten characters of a time are its day. `from` and `to` are both
-  counted. `from` is null for all known time.
+  counted. `from` is null for all known time. The last row of `uses` then has the day of the first use.
 - **`used` is null when it is not known**, never 0: no agent that can load the skill left a history for that time, or some of one could not be read. With 0 sessions
   no use was found. A number above 0 may be too low while an agent has a `why` or `unread` is not empty.
 - **`since`** of a skill is the first day from which its number is whole for every agent that can load it or used it and left a history, or null when that is not known. Agents keep logs for different times,
   so it can be later than `from`. `since` of an agent is the first whole day from which all its uses are known, by its logs and our own record, and null when that is none.
   It is never later than 29 days ago for an agent with a log. A use from before it is still shown.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
+  An agent whose folder was moved by a variable such as `CODEX_HOME` is one agent here, with the sessions of both folders.
   A log that the agent deleted or moved to its archive after it was counted changes none of this.
 - **`skills`** are those used in that time, and those an agent sees from this folder. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
 - **`uses`** has one row for each skill, session and local day, newest first, so a day's number is its count of rows, and a session that used a skill on two days has two rows. `sessions` counts it once. `at`

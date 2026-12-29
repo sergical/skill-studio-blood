@@ -142,7 +142,7 @@ and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude
 |---|---|
 | Claude Code | `CLAUDE_CONFIG_DIR` |
 | Codex | `CODEX_HOME` |
-| OpenCode | `OPENCODE_CONFIG_DIR`, else `XDG_CONFIG_HOME`. Its sessions: `XDG_DATA_HOME`. `OPENCODE_CONFIG` names one more settings file |
+| OpenCode | `OPENCODE_CONFIG_DIR`, else `XDG_CONFIG_HOME`. Its sessions: `XDG_DATA_HOME`, and `OPENCODE_DB` for the name or path of the database. `OPENCODE_CONFIG` names one more settings file |
 | pi | `PI_CODING_AGENT_DIR` |
 | Grok Build | `GROK_HOME` |
 | Cursor | Nothing |
@@ -356,6 +356,18 @@ that folder in a synced place and the counts cover all your Macs. Only one count
 it cannot save an older result over a newer one. Showing the counts does not wait.
 
 OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-only.
+
+**Agents whose folder moved.** Three kinds of places are read for each agent: where it writes now, as `scan.here` says, its usual folder, and every place that held sessions in an earlier count. The
+record keeps these (`places`), so sessions from before a move count, and so does a moved folder when the app is started without the terminal's variable. A session that lies in two places counts
+once, because a log goes by its session's name and not by its path. A log from before the move names a skill's file by the usual folder, which is taken as the new one. An agent cleans up only the place it writes to now. So it is known only from the day from which each of its places is.
+
+**Grok Build** keeps a folder for each session, `sessions/<working folder>/<session>`, with `summary.json` and the log `updates.jsonl`. This is what versions 0.1.220 and 1.0.122 write:
+
+- Each line has an `eventId`, the session's id and a number. A fork starts with a copy of the lines of the session it was made from. The copies keep that session's id and time there, while the
+  line's own `timestamp` is that of the fork. So a copied line counts for the session it came from, also when that one is gone.
+- One tool call is on three lines. Only the second has its whole input, with a `variant` such as `ReadFile` or `Bash`, and only that one is read.
+- A message that starts with `/` can name several skills. `chat_history.jsonl` names the file of each skill that was loaded for one. A line with `hostTurn` is an echo or a command of Grok Build.
+- The folder `subagents` of a session names its helpers. Their sessions lie beside it, and count for it.
 
 ## Changing
 

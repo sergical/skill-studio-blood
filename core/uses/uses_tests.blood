@@ -45,7 +45,7 @@ test "a skill inside a linked skill is read only by an agent that looks inside s
         assert skill_at("/h/packs/team/a/b/c/d/e/SKILL.md", "/repo", pi) == .Some("e")
         assert skill_at("/h/packs/team/a/b/c/d/e/f/SKILL.md", "/repo", pi) == .None
         let all = agents.all()
-        assert roots_of(all[all.find_index { a => a.name == "pi" } ?? 0], "/h").links == ["/h/packs/outer", "/h/packs/team"]
+        assert roots_of(all[all.find_index { a => a.name == "pi" } ?? 0], all, "/h").links == ["/h/packs/outer", "/h/packs/team"]
     }
 }
 
