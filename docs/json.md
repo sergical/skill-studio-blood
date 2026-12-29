@@ -30,7 +30,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   the program broke. After a command that can change something, or `list`, the reader **does not know** what is on the disk, and
   looks again before it shows any state as true. A broken `show` spoils only its own page.
 - **`data` is null, whatever `end` is, when a command that changes something cannot name everything that changed**: it first settled an earlier
-  change that was left open, or it could not take back all it made. So a reader asks for the
+  change that was left open, it could not take back all it made, or it turned a plugin of which a skill cannot be read. So a reader asks for the
   whole list again whenever `data` is null, but for `WrongUse` and `Busy`, which change nothing.
 - Stopping a run (Ctrl-C, or SIGTERM from the window) ends it after the edit it is making, never inside one. It then answers
   like any other run: `Failed` when it took back what it had made, `Partial` when it could not, and `Done` when the last edit was
@@ -158,7 +158,7 @@ that first one all the others.
 - **`files`** are those that differ, SKILL.md first. Two copies with none are the same. `new` is empty when there is one copy, or when no other could be read.
 - **`state`** is `changed`, `added` for a file that only the new copy has, or `removed` for one that only the old copy has.
 - **`lines`** are all lines of a changed file, `kind` being `same`, `added` or `removed`. It is null for the other two states, and where there is no text to compare. A link is compared by where it leads.
-- **`why`** says what no line shows, and calls `old` the first and `new` the other: the file is not text or longer than 2 MB, only one of the two may be run as a program, only one has the line ends of Windows, or only one has a line end after its last line. With one of the last two all `lines` can be `same`.
+- **`why`** says what no line shows, and calls `old` the first and `new` the other: the file is not text or longer than 2 MB, only one of the two may be run as a program, only one has the line ends of Windows, only one has a line end after its last line, or the line ends differ in another way. With one of the last three all `lines` can be `same`.
 - **`unread`** has the shape it has above: another copy may be there, and `said` never says that there is only one while it is not empty.
 - When a file in a copy cannot be read the command is `Failed`: it never calls two copies the same that it did not read.
 
@@ -282,7 +282,7 @@ name it asks only for that skill or that source.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
   An agent whose folder was moved by a variable such as `CODEX_HOME` is one agent here, with the sessions of both folders.
   A log that the agent deleted or moved to its archive after it was counted changes none of this.
-- **`skills`** are those used in that time, and those an agent sees from this folder, a plugin's as `tools:lint`. A use of `tools:lint` is never one of another skill called `lint`. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
+- **`skills`** are those used in that time, and those an agent sees from this folder, a plugin's as `tools:lint`. A use of `tools:lint` is never one of another skill called `lint`, also when the model left out the name of the plugin. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
 - **`uses`** has one row for each skill, session and local day, newest first, so a day's number is its count of rows, and a session that used a skill on two days has two rows. `sessions` counts it once. `at`
   is the last use on that day. A session of a helper counts as the one that started it.
 - **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.

@@ -269,10 +269,10 @@ fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> a
     let q = Question { from, to, name: name.clone(), meant: plan.named(a.facts, name), only: a.agents.find_index { g => g.key == asked.agent }, here: asked.here, repo: repo.clone(), root: if repo.is_empty() { folder.clone() } else { repo } }
     let plugins = sources.plugins(a.facts, a.agents)
     let brought = of_plugins(a, mut plugins)
-    lost.append_move(hiding(plugins.unread))
+    lost.append_cloned(plugins.unread)
     let about = candidates(a, brought, q)
     let (rows, skills) = counted(a, all, q, mut about, known)?
-    if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, brought, Question { only: .None, ..q.clone() }).is_empty()) { return missing(a, home, [name.clone()]) }
+    if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, brought, Question { only: .None, ..q.clone() }).is_empty()) { return no_source(a, plugins, home, name) }
     let heard = heard_of(a, known)
     let out = answer.Uses { from: written(from), to: std.time.format_date(to), here: if q.here { .Some(q.root.clone()) } else { .None }, counted: local_time(now.ns)?, agents: heard, skills, uses: rows, unread: answer.unread(home, a.agents, lost) }
 

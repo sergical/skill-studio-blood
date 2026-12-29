@@ -40,6 +40,7 @@ fn differing(old: str, new: str) -> Vec<answer.File> needs { disk.Read } fails {
             let (x, y) = (text_in(a)?, text_in(b)?)
             let why = if x.1.is_empty() { y.1 } else { x.1 }
             if why.is_empty() { why = ends(x.0, y.0); lines = .Some(answer.lines_of(x.0, y.0)) }
+            if why.is_empty() && (lines ?? []).all({ l => l.kind is .Same }) { why = "Their line ends differ." }
             if !why.is_empty() { whys.push(why) }
         } else if whys.is_empty() { continue }
         out.push(answer.File { path: path.clone(), state: .Changed, lines, why: some_text(std.text.join(whys, " ")) })

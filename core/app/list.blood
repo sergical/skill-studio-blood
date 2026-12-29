@@ -9,7 +9,7 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
     let (out, lost): (Vec<answer.Skill>, Vec<facts.Unread>) = ([], [])
     for s in from.sources {
         let .Some(p) = s.plugin else { continue }
-        let of: agents.Id = if s.installer is .ClaudePlugin { .Claude } else { .Codex }
+        let .Some(of) = s.installer.agent() else { continue }
         let whose = a.agents.find_index { g => g.id == of } ?? 0
         for k in s.skills ?? [] {
             for folder in k.folders ?? [] {
@@ -18,11 +18,15 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
                 if a.at.contains_str(folder) { continue }
                 let found = scan.skill_of(folder) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Skills, [whose]) is .Some(u) && !lost.contains(u) { lost.push(u) }; .None } }
                 let .Some(skill) = found else { continue }
+                if a.agents[whose].asks_by_sidecar && skill.sidecar_ask_only is .None {
+                    let (side, data) = (std.path.join(folder, facts.SIDECAR), std.bytes.Bytes.new())
+                    disk.Read.read_into(side, mut data) catch { std.sys.IoError { kind, .. } => { if scan.unread(side, kind, .Sidecar, [whose]) is .Some(u) { lost.push(u) } } }
+                }
                 let rule: view.Rule = match p.state { .Some(.Auto) => view.by_files(a.agents[whose], skill), .Some(.Off) => .Off { by: s.name.clone() }, .None => .Unknown { why: "whether its plugin ${s.name} is on" } }
                 let each: Vec<answer.Stand> = []
                 for i in 0..a.agents.len() {
                     let x = answer.stand(a.agents[i].key, a.facts.home, if i == whose { .Some(rule.clone()) } else { .None })
-                    x.why = .Some(if i != whose { "It is part of a plugin of ${a.agents[whose].name}." } else if p.state is .None { x.why ?? "" } else { "It is part of the plugin ${s.name}, which is on or off as a whole." })
+                    x.why = .Some(if i != whose { "It is part of a plugin of ${a.agents[whose].name}." } else if x.state is .None { x.why ?? "" } else { "It is part of the plugin ${s.name}, which is on or off as a whole." })
                     each.push(x)
                 }
                 out.push(answer.Skill {

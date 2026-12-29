@@ -9,8 +9,9 @@ pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin, ClaudeCode
 /// The name of the one source of `ClaudeCode`: the skills it brings itself and keeps in the folder `synced` of its own skills. No record names them.
 const CLAUDE_CODE: str = "Claude Code"
 
-/// Whether its sources are plugins, which an agent installs itself, whole.
-pub fn Installer.has_plugins(i: Installer) -> bool { i is .ClaudePlugin || i is .CodexPlugin }
+/// The one agent that installs and loads its sources, which are plugins, whole. Two agents may each have a plugin of one name, and those are two plugins. `None` when they are no plugins.
+pub fn Installer.agent(i: Installer) -> Option<agents.Id> { match i { .ClaudePlugin => .Some(.Claude), .CodexPlugin => .Some(.Codex), _ => .None } }
+pub fn Installer.has_plugins(i: Installer) -> bool { i.agent() is .Some(_) }
 
 /// The names of files that are in a source and that this installer never copies, in whatever folder of a skill they are.
 pub fn Installer.leaves_out(i: Installer) -> Vec<str> { if i is .NpxSkills { ["metadata.json"] } else { [] } }

@@ -776,7 +776,7 @@ def copies_repos_and_plugins():
     home = new_home(("pdf", "lint")); real, shop = home / ".agents/skills", home / "shop"; (home / ".claude/skills").unlink(); (shop / ".git").mkdir(parents=True)
     copy = skill_at(home, ".claude/skills/pdf", "pdf"); copy.write_text((real / "pdf/SKILL.md").read_text().replace("\n", "\r\n")); own = str(copy.parent)
     for folder, text, bits in ((real / "pdf", "echo a\n", 0o755), (copy.parent, "echo a\n", 0o644)): (folder / "run.sh").write_text(text); (folder / "run.sh").chmod(bits)
-    (real / "pdf/end.md").write_text("one\n"); (copy.parent / "end.md").write_text("one")
+    (real / "pdf/end.md").write_text("one\n"); (copy.parent / "end.md").write_text("one"); (real / "pdf/mixed.md").write_bytes(b"a\r\nb\nc\r\n"); (copy.parent / "mixed.md").write_bytes(b"a\nb\r\nc\r\n")
     plugins, installed = home / ".claude/plugins/cache/shop", {}
     for name, skill, install in (("tools", "lint", {"scope": "user"}), ("till", "count", {"scope": "project", "projectPath": str(shop)})):
         at = plugins / name / "1.0.0"; skill_at(home, at / "skills" / skill, skill); (at / ".claude-plugin").mkdir(); (at / ".claude-plugin/plugin.json").write_text(json.dumps({"name": name}))
@@ -799,7 +799,7 @@ def copies_repos_and_plugins():
 
     # When this fails: `differing`, `ends` or `copies_named`.
     apart = ask(home, "show", "pdf", "--diff"); told = {f["path"]: f["why"] for f in apart["data"]["new"][0]["files"]}
-    case("show --diff tells of the right to run, of Windows line ends and of a missing last one", list(told) == ["SKILL.md", "end.md", "run.sh"] and "other has the line ends of Windows" in told["SKILL.md"] and "first has a line end after" in told["end.md"] and "first may be run" in told["run.sh"] and all(w in apart["said"] for w in told.values()), apart)
+    case("show --diff tells of the right to run, of Windows line ends and of a missing last one", list(told) == ["SKILL.md", "end.md", "mixed.md", "run.sh"] and told["mixed.md"] == "Their line ends differ." and "other has the line ends of Windows" in told["SKILL.md"] and "first has a line end after" in told["end.md"] and "first may be run" in told["run.sh"] and all(w in apart["said"] for w in told.values()), apart)
     pair = [[c["id"] for c in ask(home, "show", name, "--diff")["data"]["new"]] for name in ("lint", str(lint), "tools:lint")]
     case("show --diff compares the copies that show has, a plugin's too", pair == [[str(lint)], [], []], pair)
 
@@ -830,7 +830,34 @@ def copies_repos_and_plugins():
         case("a count that cannot be read is not known, and not called missing", rows["data"]["counted"] is None and all(s["record"]["used"] is None for s in rows["data"]["skills"]) and not rows["next"] and "not counted yet" not in rows["said"] + page["said"] + seen["said"], [rows["next"], page["said"]])
 
 
+def one_plugin_of_two_agents():
+    """Claude Code and Codex each have a plugin of the same name. What is asked of one is never done to, or told of, the other."""
+    home = new_home(("pdf",)); lints = {}
+    for agent, own in (("claude", ".claude-plugin"), ("codex", ".codex-plugin")):
+        at = home / f".{agent}/plugins/cache/shop/tools/1.0.0"; lints[agent] = skill_at(home, at / "skills/lint", "lint"); (at / own).mkdir(); (at / own / "plugin.json").write_text('{"name":"tools","version":"1.0.0"}')
+    claude, codex = (str(lints[agent].parent) for agent in ("claude", "codex")); side = lints["codex"].parent / "agents/openai.yaml"; side.parent.mkdir(); side.write_text("policy:\n  allow_implicit_invocation: true\n")
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(lints["claude"].parents[2]), "version": "1.0.0"}]}}))
+    (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}'); (home / ".codex/config.toml").write_text('[plugins."tools@shop"]\nenabled = true\n')
+
+    # When this fails: `offer`.
+    before = files(home); asked = [ask(home, "set", codex, "off", "--agent", "codex"), ask(home, "set", codex, "off"), ask(home, "set", codex, "pdf", "off", "--agent", "codex")]
+    case("a plugin's skill of Codex leads to Codex, never to Claude Code's plugin of that name", all(a["end"] == "Failed" and a["next"] == [] and "/plugins in Codex" in a["said"] for a in asked) and files(home) == before, asked)
+
+    # When this fails: `about` in `show`.
+    done = ask(home, "set", "tools@shop", "off"); past = [[c["asked"] for c in ask(home, "show", one)["data"]["changes"]] for one in (claude, codex)]
+    case("a change to Claude Code's plugin is none to Codex's of that name", past == [["set tools@shop off"], []] and [s["id"] for s in done["data"]["skills"]] == [claude], [past, done])
+
+    # When this fails: `add_turned`, `not_read`, or `of_plugins`.
+    with closed(lints["claude"], side):
+        turned, rows, uses, no = ask(home, "set", "tools@shop", "auto"), ask(home, "list"), ask(home, "uses"), ask(home, "uses", "tools:count")
+        case("a plugin that is turned on while a skill of it cannot be read gives no data", (turned["end"], turned["data"]) == ("Done", None), turned)
+        case("list and uses name the same that cannot be read, and a name that is not there may be in it", {u["path"] for u in rows["data"]["unread"]} == {u["path"] for u in uses["data"]["unread"]} == {str(lints["claude"]), str(side)} and str(lints["claude"].relative_to(home)) in no["said"] and "no skill" not in no["said"], [rows["data"]["unread"], uses["data"]["unread"], no])
+        stand = next(e for s in rows["data"]["skills"] if s["id"] == codex for e in s["each"] if e["agent"] == "codex")
+        case("a state that is not known has its own why", stand["state"] is None and "openai.yaml" in stand["why"], stand)
+
+
 with tempfile.TemporaryDirectory() as BASE:
+    one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
     add_and_new()
