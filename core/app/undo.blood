@@ -35,8 +35,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let before = look(r.home, c.from)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(before, before, folders_of(c.hopes)))
-        let looks: Map<str, facts.Facts> = Map.new()
-        if change.to_redo(r.root, all)? == .Some(id.clone()) && refusal_of(r.root, x, .Redo, all, mut looks).is_empty() { out.next.push(make_again()) }
+        if redoes(r.root, id)? { out.next.push(make_again()) }
         return out
     }
     let lost = before.facts.unread.filter { u => change.bars(c, u) }
@@ -49,7 +48,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    let no = if !undo && turns_plugin(c) { overruled(c) } else { "" }
+    let no = if !undo && turns_plugin(c) { overruled(before, c) } else { "" }
     if !no.is_empty() { return answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(no, "${r.home}/", "~/")}.") }
     if r.preview { return answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
     let plugins = if turns_plugin(c) { sources.plugins(before.facts, before.agents).sources } else { [] }
@@ -74,7 +73,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     data.plugins = turned(plugins, after)
     let out = answer.done("${did}\n${standing(now, folders)}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", data)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
-    if undo { out.next.push(make_again()) } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
+    if undo { if redoes(r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     out
 }
 

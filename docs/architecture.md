@@ -213,7 +213,8 @@ A plugin is meant by its full name, `tools@shop`, which no skill has. Its short 
 
 - **On or off** is an edit like any other, of the file that decides it now, as `claude plugin` does it too. When no file has the key, it is the one of the plugin's scope. In a repo that may be the file all who work in it share, and the answer says so.
   No wish is stored for it, so `apply` does not put it back. One `set` takes one plugin and no skill with it: each has an undo of its own.
-- **`set`, `redo` and the offer of `redo`** ask the same before anything is written: with the key in its file, would the plugin stand as asked in the folder of the change? When another file has the last word, that one is named and nothing is changed.
+- **`set`, `redo` and the offer of `redo`** ask the same before anything is written. Is the plugin installed in Claude Code? The key of one that was taken away would make Claude Code install it again. And is the file with the key the one that decides in the folder
+  of the change? If another one does, that one is named and nothing is changed, also when it says the same already: the key would do nothing there and turn the plugin on or off in every other folder.
 - **`update` and `remove`** run `claude plugin`, in the folder and for the scope of that one install: elsewhere it takes another one. `update` first asks the marketplace again. If that fails, nothing is called up to date. What came of it is
   read from Claude Code's record and its settings, both before and after, and not from what the program said: it writes the settings first and may stop before the record. `remove` keeps the plugin's data, `~/.claude/plugins/data/tools-shop`.
 - A marketplace may want to run a command on this Mac to make a plugin. `claude plugin` runs it again by itself while it is the one the person agreed to. A new or changed one it refuses, and this program never agrees: the answer shows it and what to type in a terminal,

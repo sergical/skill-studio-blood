@@ -42,7 +42,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   not on this Mac, since it may be meant for another one.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
   a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
-  `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
+  `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo` when the [history](#history) offers it too.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
 - **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `apply` or `away` is `Failed` where the command would be for that reason. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
@@ -253,7 +253,7 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 - **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
-- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin would not stand as the change asks because another settings file decides it now, and `why` then says why.
+- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin is not installed any more or another settings file decides it now, and `why` then says why.
 - Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.

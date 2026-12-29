@@ -53,10 +53,18 @@ fn refusal_of(root: str, x: change.Entry, t: change.Turn, all: Vec<change.Entry>
     let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
     let done = change.check(root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}." }
     if done.ok() && t is .Redo && turns_plugin(c) {
-        let why = overruled(c)
+        let why = overruled(look(c.home, c.from), c)
         return if why.is_empty() { "" } else { "${no} now, because ${why}." }
     }
     std.text.join(reasons(done).map { why => "${no} now, because ${why.trim_end()}" }, "\n")
+}
+
+/// Whether `redo` would make change `id` again now, as the history has it.
+fn redoes(root: str, id: str) -> bool needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let all = change.entries(root)?
+    if change.to_redo(root, all)? != .Some(id.clone()) { return false }
+    let looks: Map<str, facts.Facts> = Map.new()
+    all.find({ x => change.id_in(x.name) == id }) is .Some(x) && refusal_of(root, x, .Redo, all, mut looks).is_empty()
 }
 
 /// How the change of folder `x` stands, why nothing or not all can be done about it, and what can be. `redo` is the change `redo` makes again.

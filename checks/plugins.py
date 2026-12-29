@@ -89,10 +89,12 @@ case("a plugin's short name, skill or command changes nothing, and the answer ha
 write(HOME / ".claude/skills/notes/SKILL.md", "---\nname: notes\ndescription: Notes.\n---\nNotes.\n"); mix = ask("set", "tools@shop", "notes", "off")
 case("a plugin together with a skill changes nothing, and the answer has the command for the plugin", mix["end"] == "Failed" and [n["args"] for n in mix["next"]] == [["set", "tools@shop", "off"]] and SETTINGS.read_text() == before and len(ask("history")["data"]["changes"]) == 1, mix)
 
-# When this fails: `overruled`, which `commit`, `again` and `refusal_of` ask.
-TEAM = BASE / "team"; TEAM.mkdir(); must("git", "init", "-q", TEAM); ask("set", "tools@shop", "off", at=TEAM); ask("undo", at=TEAM); write(TEAM / ".claude/settings.json", '{"enabledPlugins":{"tools@shop":true}}')
-past = ask("history", at=TEAM)["data"]["changes"][0]; no = [ask("redo", *more, at=TEAM) for more in (["--preview"], [])]
-case("redo is refused, and not offered, once a teammate's shared setting keeps the plugin on in the folder of the change", all(a["end"] == "Failed" and str(TEAM / ".claude/settings.json") in a["said"] for a in no) and past["next"] == [] and SETTINGS.read_text() == before and session(TEAM) == ALL, (no, past))
+# When these fail: `overruled`, which `commit`, `again` and `refusal_of` ask, or `redoes`.
+TEAM = BASE / "team"; TEAM.mkdir(); must("git", "init", "-q", TEAM); shared = TEAM / ".claude/settings.json"
+for says in (True, False):
+    ask("set", "tools@shop", "off", at=TEAM); write(shared, json.dumps({"enabledPlugins": {"tools@shop": says}})); offers = [ask("undo", at=TEAM), ask("history", at=TEAM)["data"]["changes"][0]]; no = [ask("redo", *more, at=TEAM) for more in (["--preview"], [])]
+    case(f"redo is refused, and not offered, once the repo's own setting decides, {says}: the change was made in the person's own", all(a["end"] == "Failed" and str(shared) in a["said"] for a in no) and [o["next"] for o in offers] == [[], []] and SETTINGS.read_text() == before and session(TEAM) == (ALL if says else []) and session() == ALL, (no, offers))
+    shared.unlink()
 
 # From here on Codex has a plugin of the same name, which only Codex can change. When these fail: `update_plugin`, `install_of` or `after`.
 write(HOME / ".codex/plugins/cache/shop/tools/1.0.0/.codex-plugin/plugin.json", '{"name":"tools","version":"1.0.0"}'); write(HOME / ".codex/config.toml", '[plugins."tools@shop"]\nenabled = true\n')
@@ -114,9 +116,12 @@ case("a command that the marketplace changed is shown and not run", wants["end"]
 RECORDS = HOME / ".claude/plugins"; RECORDS.chmod(0o555); half = ask("remove", "tools@shop"); RECORDS.chmod(0o755)
 case("a remove that stops halfway is Partial, and says what is otherwise, what is left and how to go on", half["end"] == "Partial" and all(t in half["said"] for t in ("~/.claude/settings.json said true of it", "installed_plugins.json still names it")) and half["next"][0]["args"] == ["remove", "tools@shop", "--scope", "user"] and [t["after"]["plugin"]["state"] for t in half["data"]["plugins"]] == ["off"] and "tools@shop" not in SETTINGS.read_text(), half)
 
-# When these fail: `remove_plugin`.
+# When these fail: `remove_plugin`, or for redo `overruled`. The stopped remove took the key away and left the plugin, so this `set auto` writes a new one.
+ask("set", "tools@shop", "auto"); back = ask("undo")
 write(HOME / ".claude/plugins/data/tools-shop/kept", "mine"); gone = start(PROGRAM, "remove", "tools@shop"); left = installs(REPO)
 case("remove takes that install away, keeps its data, and says before and after that there is no undo", gone.returncode == 0 and "no undo" in gone.stderr and "no undo" in gone.stdout and (HOME / ".claude/plugins/data/tools-shop/kept").exists() and ("tools@shop", "user") not in left and ("tools@shop", "project") in left, (gone, list(left)))
+kept = SETTINGS.read_text(); past = ask("history")["data"]["changes"][0]; no = ask("redo")
+case("redo does not bring back a plugin that was taken away since, and is offered only until then", [n["args"] for n in back["next"]] == [["redo"]] and past["next"] == [] and no["end"] == "Failed" and "not installed" in no["said"] and SETTINGS.read_text() == kept, (back, past, no))
 case("the next session has nothing of it", [c for c in session() if c.startswith("tools:")] == [])
 
 print(f"\n{len(wrong)} wrong" if wrong else "\nall right")

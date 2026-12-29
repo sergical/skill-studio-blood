@@ -552,7 +552,7 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
     let c = change.new(asked, r.home, r.folder, edits, its)
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
-    let no = if turns_plugin(c) { overruled(c) } else { "" }
+    let no = if turns_plugin(c) { overruled(a, c) } else { "" }
     if !no.is_empty() { return .Refused { why: "Nothing was changed, because ${std.text.replace(no, "${r.home}/", "~/")}." } }
     if r.preview {
         let no = change.foreseen(r.root, c)?
