@@ -393,8 +393,8 @@ def by_path(name, kind):
         if config(h, name).read_bytes() != list_: wrong.append("pi's list was changed")
     elif offers != ("auto" in ours) or (state not in ours) or (state == "off" and set(ours) != {"off"}): wrong.append(f"it is {ours} by our program, not {state}, and pi {'offers' if offers else 'does not offer'} it")
     if state is not None:
-        # Every skill the model gets, and no other, is one our look says pi offers.
-        found = json.loads(program(h, "look", "--json", at=h / "w")[1])["data"]; ours = {row["name"] for row in found["view"]["rows"] if found["agents"][row["agent"]]["key"] == name and row["rule"] == "Offered"}
+        # Every skill the model gets, and no other, is one our list says pi offers.
+        found = json.loads(program(h, "list", "--agent", name, "--state", "auto", "--json", at=h / "w")[1])["data"]; ours = {s["name"] for s in found["skills"]}
         if ours != (theirs := set(re.findall(r"Zebra helper (\w+)", told))): wrong.append(f"our program says pi has {sorted(ours)}, and it has {sorted(theirs)}")
     if kind in ("more only", "more one", "more first"):
         # Off, on again and back, for a skill that is only where pi's list says.

@@ -34,6 +34,26 @@ fn turned(was: Vec<sources.Source>, now: Vec<sources.Source>) -> Vec<answer.Turn
     out
 }
 
+/// Puts the plugins that were `turned` into the data of `out`, with the skills of each as they are by the look `now`, and the IDs of those that went away with a plugin or with its older version. When the skills of one, or one of them, cannot be read, not all that
+/// changed can be named, and `out` has no data: see docs/json.md.
+fn add_turned(now: Look, turned: Vec<answer.Turned>, mut out: answer.Answer<answer.Changed>) needs { disk.Read } {
+    let .Some(data) = out.data.clone() else { return }
+    if turned.is_empty() { return }
+    let still: Vec<str> = []
+    for s in sources.plugins(now.facts, now.agents).sources { for k in s.skills ?? [] { still.append_cloned(k.folders ?? []) } }
+    let after: Vec<sources.Source> = []
+    for t in turned {
+        if t.after is .Some(s) { after.push(s.clone()) }
+        let .Some(s) = t.before else { continue }
+        for k in s.skills ?? [] { for folder in k.folders ?? [] { if !still.contains(folder) && !now.at.contains_str(folder) && !data.gone.contains(folder) { data.gone.push(folder.clone()) } } }
+    }
+    let from = sources.Origins { sources: after, by_hand: [], not_known: [], unread: [] }
+    data.skills.append_move(of_plugins(now, mut from))
+    data.skills.sort_by { a, b => answer.in_order(a, b) }
+    data.plugins = turned.clone()
+    out.data = if from.unread.any({ u => u.of is .Skills }) || turned.any({ t => (t.before is .Some(s) && s.skills is .None) || (t.after is .Some(n) && n.skills is .None) }) { .None } else { .Some(data) }
+}
+
 /// How each of the plugins `all` stands. The settings say the same of every install of one.
 fn plugin_lines(all: Vec<sources.Source>, home: str) -> str {
     let out: Vec<str> = []
@@ -73,39 +93,61 @@ fn overruled(a: Look, c: change.Change) -> str needs { disk.Read } {
 /// The settings file of Claude Code itself, among the agents `all`.
 fn claude_settings(all: Vec<agents.Agent>) -> str { all[all.find_index({ x => x.id is .Claude }) ?? 0].switch_file.clone() }
 
-/// The refusal when no plugin is called `name` in full: the plugin it may stand for or belong to, with the command for that one, or that there is none. `verb` is the command, and `rest` what followed the name.
-fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>) -> answer.Answer<answer.Changed> {
-    let ids: Vec<str> = []
+/// The plugins that a person means by `name`, and else those of which it is a skill or a command, also by the ID of a skill: then the second is true.
+fn plugins_of(a: Look, from: sources.Origins, name: str) -> (Vec<sources.Source>, bool) needs { disk.Read } {
     let found = from.sources.filter { s => s.is_called(name) }
-    let part = found.is_empty()
-    if part { found = from.of_skill("", name).sources }
-    for s in found { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
-    if ids.is_empty() {
+    if found.is_empty() { (from.of_skill(folder_of(a, name), name).sources, true) } else { (found, false) }
+}
+
+/// The agent that has plugin `s`, by its short name and by its name.
+fn owner(s: sources.Source) -> (str, str) { if s.installer is .CodexPlugin { ("codex", "Codex") } else { ("claude", "Claude Code") } }
+
+/// Adds to the refusal `out` what can be done with each of the plugins `found`, for the agent `key` or, when it is empty, for any: `verb` with `rest` for one of Claude Code, and in Codex itself for one of Codex. Nothing is offered that
+/// is about another agent than the one asked for, also when that one has a plugin of the same name.
+fn offer(found: Vec<sources.Source>, key: str, verb: str, rest: Vec<str>, mut out: answer.Answer<answer.Changed>) {
+    let told: Vec<(sources.Installer, str)> = []
+    for s in found {
+        if told.contains((s.installer, s.name.clone())) { continue }
+        told.push((s.installer, s.name.clone()))
+        let (own, whom) = owner(s)
+        if !key.is_empty() && key != own {
+            if !(found.any { x => x.name == s.name && owner(x).0 == key }) { out.said.push(" ${s.name} is a plugin of ${whom}, and --agent ${key} asks for another agent.") }
+        } else if s.installer is .CodexPlugin { out.said.push(" Codex alone changes its plugins. ${ways(s)}.") } else {
+            let args: Vec<str> = [verb.clone(), s.name.clone()]
+            args.append_cloned(rest)
+            out.next.push(answer.Next { say: if found.any({ x => x.installer is .CodexPlugin }) { "For the whole plugin of Claude Code" } else { "For the whole plugin" }, args })
+        }
+    }
+}
+
+fn named_once(found: Vec<sources.Source>) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in found { if !out.contains(s.name) { out.push(s.name.clone()) } }
+    out
+}
+
+/// The refusal when no plugin is called `name` in full: the plugin it may stand for or belong to, with what can be done with that one, or that there is none. `verb` is the command, `rest` what followed the name, and `key` the agent it is for.
+fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>, key: str) -> answer.Answer<answer.Changed> needs { disk.Read } {
+    let (found, part) = plugins_of(a, from, name)
+    if found.is_empty() {
         if verb == "update" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
         if !from.unread.is_empty() { return no_source(a, from, home, name) }
         return if verb == "set" && !name.contains("@") { missing(a, home, [name.clone()]) } else { answer.refused(.Failed, "There is no plugin called ${sources.public(name)}. Nothing was changed.") }
     }
-    let all = std.text.join(ids, " and ")
+    let all = std.text.join(named_once(found), " and ")
     let out: answer.Answer<answer.Changed> = answer.refused(.Failed, if part { "${name} belongs to the plugin ${all}, and an agent loads all of a plugin or nothing of it. Nothing was changed." } else { "${name} is a plugin. Say it with its marketplace, as ${all}. Nothing was changed." })
-    for id in ids {
-        let args: Vec<str> = [verb.clone(), id.clone()]
-        args.append_cloned(rest)
-        out.next.push(answer.Next { say: "For the whole plugin", args })
-    }
+    offer(found, key, verb, rest, mut out)
     out
 }
 
 /// The refusal of a `set` of more than one name, some of which are plugins or belong to one, or `None` when none does: a plugin is turned by a command of its own.
-fn mixed_in(a: Look, names: Vec<str>, to: agents.Want) -> Option<answer.Answer<answer.Changed>> needs { disk.Read } {
+fn mixed_in(a: Look, names: Vec<str>, to: agents.Want, key: str) -> Option<answer.Answer<answer.Changed>> needs { disk.Read } {
     let from = sources.plugins(a.facts, a.agents)
-    let ids: Vec<str> = []
-    for name in names {
-        let found = from.sources.filter { s => s.is_called(name) }
-        for s in if found.is_empty() { from.of_skill("", name).sources } else { found } { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
-    }
-    if ids.is_empty() { return .None }
-    let out: answer.Answer<answer.Changed> = answer.refused(.Failed, "Nothing was changed. A plugin is turned on or off as a whole and by a command of its own, not together with skills or other plugins. This is about ${spoken(ids)}.")
-    for id in ids { out.next.push(answer.Next { say: "For the whole plugin", args: ["set", id.clone(), if to is .Auto { "auto" } else { "off" }] }) }
+    let found: Vec<sources.Source> = []
+    for name in names { found.append_cloned(plugins_of(a, from, name).0) }
+    if found.is_empty() { return .None }
+    let out: answer.Answer<answer.Changed> = answer.refused(.Failed, "Nothing was changed. A plugin is turned on or off as a whole and by a command of its own, not together with skills or other plugins. This is about ${spoken(named_once(found))}.")
+    offer(found, key, "set", [if to is .Auto { "auto" } else { "off" }], mut out)
     .Some(out)
 }
 
@@ -114,17 +156,21 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let from = sources.plugins(a.facts, a.agents)
     let all = its_installs(from, name, key == "codex")
-    if all.is_empty() { return no_plugin(a, from, r.home, name, "set", [if to is .Auto { "auto" } else { "off" }]) }
+    if all.is_empty() { return no_plugin(a, from, r.home, name, "set", [if to is .Auto { "auto" } else { "off" }], key) }
+    if !key.is_empty() && !(all.any { s => owner(s).0 == key }) {
+        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed.")
+        offer(all, key, "set", [], mut no)
+        return no
+    }
     // Its settings say the same of each install, so it is on or off for all of them.
     let s = all.find({ s => s.repo is .None }) ?? all[0].clone()
     if s.installer is .CodexPlugin { return answer.refused(.Failed, "Codex alone turns its plugins on and off. ${ways(s)}. Nothing was changed.") }
-    if !key.is_empty() && key != "claude" { return answer.refused(.Failed, "${name} is a plugin of Claude Code, and no other agent loads it. Nothing was changed.") }
     if to is .Ask {
         let no = answer.refused<answer.Changed>(.Failed, "A plugin is on or off as a whole: Claude Code has no setting that keeps one until you ask. Nothing was changed.")
         no.next.push(answer.Next { say: "Off", args: ["set", name.clone(), "off"] })
         return no
     }
-    let .Some(p) = s.plugin else { return no_plugin(a, from, r.home, name, "set", []) }
+    let .Some(p) = s.plugin else { return no_plugin(a, from, r.home, name, "set", [], key) }
     let power: sources.Power = if to is .Off { .Off } else { .Auto }
     if !p.can.contains(power) { return answer.refused(.Failed, "Nothing was changed. ${std.text.replace(p.why ?? "", "${r.home}/", "~/")}.") }
     let word = wants.word_of(to)
@@ -142,9 +188,10 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
         .Same => answer.done("Nothing to change: ${name} is ${on} already${if p.by is .Some(by) { ", by ${answer.short(r.home, by)}" } else { ". No settings file turns it on" }}.", changed(a, a, [])),
         .Open { now } => {
             change.keep(r.root, id, .Make)?
-            let data = changed(a, now, [])
-            data.plugins = turned(from.sources, sources.plugins(now.facts, now.agents).sources)
-            answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("${name} is ${on} ${whom}. It is one key in ${answer.short(r.home, file)}. ${NEXT_SESSION}", data) }
+            let other = if key.is_empty() && from.sources.any({ x => x.installer is .CodexPlugin && x.name == name }) { " Codex has a plugin of that name too, and it stays as it was." } else { "" }
+            let out = answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("${name} is ${on} ${whom}. It is one key in ${answer.short(r.home, file)}.${other} ${NEXT_SESSION}", changed(a, now, [])) }
+            add_turned(now, turned(from.sources, sources.plugins(now.facts, now.agents).sources), mut out)
+            out
         }
     }
 }
@@ -157,9 +204,9 @@ fn its_installs(from: sources.Origins, name: str, codex: bool) -> Vec<sources.So
 }
 
 /// The one install of the plugin `name` that `verb` is about, or why there is none: `scope` tells it when it is installed more than once.
-fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> {
+fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> needs { disk.Read } {
     let all = its_installs(from, name, false)
-    if all.is_empty() { return .Err(no_plugin(a, from, r.home, name, verb, [])) }
+    if all.is_empty() { return .Err(no_plugin(a, from, r.home, name, verb, [], "")) }
     if all[0].installer is .CodexPlugin { return .Err(answer.refused(.Failed, "${name} is a plugin of Codex, and only Codex can do that. ${ways(all[0])}. Nothing was changed.")) }
     let meant = all.filter { s => scope.is_empty() || (s.scope ?? "user") == scope }
     if meant.is_empty() { return .Err(answer.refused(.Failed, "${name} is not installed with the scope ${scope} here. It is installed for ${std.text.join(all.map { s => whom(s, r.home) }, " and ")}. Nothing was changed.")) }
@@ -240,10 +287,10 @@ fn after(r: Run, a: Look, from: sources.Origins, s: sources.Source, was: Vec<(st
 fn not_done(a: Look, x: After, s: sources.Source, verb: str, said: str) -> answer.Answer<answer.Changed> needs { disk.Read } {
     if x.moved.is_empty() { return answer.refused(.Failed, "Nothing was changed. ${said}") }
     let data = changed(a, x.now, [])
-    data.plugins = x.plugins.clone()
     data.left.push(answer.Left { id: .None, agent: .Some("claude"), why: said.clone() })
     let rest = if x.left.is_empty() { "" } else { "This is as it was:\n${listed(x.left)}" }
     let out = answer.Answer { end: .Partial, ..answer.done("Not all of it was done. ${NO_UNDO} ${said}\nThis is otherwise now:\n${listed(x.moved)}${rest}", data) }
+    add_turned(x.now, x.plugins, mut out)
     if x.install is .Some(n) {
         out.next.push(answer.Next { say: "Try again", args: [verb.clone(), s.name.clone(), "--scope", s.scope.clone() ?? "user"] })
         // It lost its switch and not its place, so it is off.
@@ -272,9 +319,10 @@ fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     if !did.ok { return not_done(a, x, s, "update", its_words(did, typed)) }
     let .Some(n) = x.install else { return not_done(a, x, s, "update", "Claude Code says: ${did.said} But its record does not name the plugin any more.") }
     let data = changed(a, x.now, [])
-    data.plugins = x.plugins.clone()
     if x.moved.is_empty() { return answer.done("${name} is up to date for ${whom(s, r.home)}: ${at_now(n)}. Its marketplace was asked just now.", data) }
-    answer.done("${name} went from ${at_now(s)} to ${if at_now(n) == at_now(s) { "newer files of the same version" } else { at_now(n) }} for ${whom(s, r.home)}. ${NEXT_SESSION} ${NO_UNDO}", data)
+    let out = answer.done("${name} went from ${at_now(s)} to ${if at_now(n) == at_now(s) { "newer files of the same version" } else { at_now(n) }} for ${whom(s, r.home)}. ${NEXT_SESSION} ${NO_UNDO}", data)
+    add_turned(x.now, x.plugins, mut out)
+    out
 }
 
 /// `remove NAME`: has Claude Code take that one install of the plugin away. Its data stays, as nothing here deletes what a person may still want.
@@ -293,7 +341,7 @@ fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let x = after(r, a, from, s, was)
     if !did.ok { return not_done(a, x, s, "remove", its_words(did, typed)) }
     if x.install is .Some(_) { return not_done(a, x, s, "remove", "Claude Code says: ${did.said} But its record still names the plugin.") }
-    let data = changed(a, x.now, [])
-    data.plugins = x.plugins
-    answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}.${shared} What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", data)
+    let out = answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}.${shared} What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", changed(a, x.now, []))
+    add_turned(x.now, x.plugins, mut out)
+    out
 }

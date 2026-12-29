@@ -16,7 +16,7 @@ fn entries(from: sources.Origins, name: str, folders: Vec<str>) -> Vec<Entry> {
     let out: Vec<Entry> = []
     for s in from.sources {
         // Codex does not write down which commit a plugin of its own is at.
-        if s.installer is .CodexPlugin || (!name.is_empty() && !one && !s.is_called(name) && !s.brings(name)) { continue }
+        if s.installer is .CodexPlugin | .ClaudeCode || (!name.is_empty() && !one && !s.is_called(name) && !s.brings(name)) { continue }
         let own: Vec<Entry> = []
         // A plugin may bring no skill and still be installed at a commit.
         if !one && s.installer is .ClaudePlugin { own.push(entry(s, s.at)) }
@@ -125,6 +125,7 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
     if all.is_empty() && !name.is_empty() {
         if from.by_hand.any({ x => x.name == name || folders.contains(x.folder) }) { return answer.refused(.Failed, "${name} was made by hand: no installer's record says where it is from, so there is no source to ask.") }
         if from.sources.find({ s => s.installer is .CodexPlugin && (s.is_called(name) || s.brings(name)) }) is .Some(s) { return answer.refused(.Failed, "Whether ${s.name} has a newer version is not known: Codex does not write down which commit it is at. ${ways(s)}") }
+        if from.sources.any({ s => s.installer is .ClaudeCode && (s.skills ?? []).any({ k => sources.is_skill(s, k, "", name) }) }) { return answer.refused(.Failed, "${name} is Claude Code's own: it brings the newest one itself.") }
         if !(from.sources.any { s => s.is_called(name) }) { return no_source(a, from, home, name) }
     }
     let found = asked_all(all, room)

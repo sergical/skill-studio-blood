@@ -96,7 +96,6 @@ What `remove` leaves as it is, because it is rare:
 - A skill that another program writes into the home folder, such as chezmoi: `remove` takes it, and that program may write it again.
 - Another skill that has a link into the removed one: the link leads to nothing until `undo`. Row 11 of [plan.md](plan.md) reads what skills need of each other.
 - Bits or empty folders that someone changed by hand in the saved copy, or in the skill between `undo` and `redo`: they are not noticed, and stay as they are.
-- A link the person made to a skill of a plugin: the link goes, and the answer says that no agent has the skill, though the plugin still brings it.
 
 What `redo` leaves as it is:
 
@@ -203,7 +202,10 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | ... in a repo that has `skills/NAME`, `agent/skills/NAME` or `data/skills/NAME`, and the tool is `npx skills` | The answer warns about that folder | The tool may delete it, see below |
 | ... and the path is a link the person made to a skill of dotagents | The link goes | dotagents has no record of it |
 | An installer's record cannot be read | Refused, and named | The skill may be the installer's |
-| A skill of a plugin | It goes with the plugin, `remove tools@shop` | Claude Code would load it again |
+| A skill of a plugin, by its name or its ID | Refused, with `remove tools@shop`, or for Codex with its own command | Claude Code would load it again |
+| ... and the path or the name is that of a link the person made to it | The link goes, and the answer says that the plugin still has the skill | The link is the person's, the folder is the plugin's |
+| An ID | As its path. For a folder that agents have by links alone, those links go | |
+| A name nobody has | Refused, and the closest name is told | It is most often a slip |
 | A path, and it is the only one of that name | Refused. `remove NAME` is offered | By a path a person takes one of several, and seldom means the whole skill |
 | A path to a folder that links lead to | The links go with it | They would be dead |
 | After a path went, an agent has no skill of that name any more, or takes another copy | The answer says which agent, and where the other copy is | It is what a person wants to know before the choice between two copies |

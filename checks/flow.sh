@@ -143,7 +143,7 @@ run_in "$work" show vercel:deploy | grep -q '^Claude Code: known from its list a
 run_in "$work" show init | grep -q '^Claude Code: known from its list alone (built in); given by name only' || fail "a built-in skill should have a row from the list alone"
 run_in "$work" show imagegen | grep -q '^Codex: known from its list alone (built in)' || fail "Codex's built-in skill should have a row from its list alone"
 run_in "$work" show pdf | grep -q '^Claude Code: on its own; given with the first 8 characters of its description: the list was full' || fail "show should keep the rule and what was given apart"
-run_in "$work" look --json | python3 -c 'import json,sys; v=json.load(sys.stdin)["data"]["view"]; assert any(r["rule"] is None and r["given"] is not None for r in v["rows"]); assert v["budgets"]' || fail "look --json should hold list-only rows and the budget"
+run_in "$work" look --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; assert [(a["id"], a["here"]) for a in d["agents"] if a["here"]][0][0] == "claude"; assert any(n.startswith("Did not fit for Claude Code") for n in d["needs"])' || fail "look --json should hold each agent's counts and every line of what needs you"
 
 # A repo's skills: seen only from the repo, each agent with its own order, and Codex keeps both of one name.
 [ "$(run_in "$work" show pdf | grep -c '^Codex: on its own')" = 2 ] || fail "Codex should offer both skills called pdf"
@@ -409,7 +409,7 @@ mkdir -p "$h/.claude/projects/-w"
 printf '{"type":"assistant","sessionId":"n1","cwd":"%s","timestamp":"2026-12-01T12:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\n' "$h/work" "$h/.agents/skills/pdf/SKILL.md" > "$h/.claude/projects/-w/n1.jsonl"
 printf '{"type":"assistant","sessionId":"n1","cwd":"%s","timestamp":"2026-12-01T15:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\n' "$h/work" "$h/.agents/skills/pdf/SKILL.md" >> "$h/.claude/projects/-w/n1.jsonl"
 r uses --days all | grep -q '^  short$' && fail "a skill read under its real folder's name is not unused under its link's name"
-r show short | grep -q '^Used in 1 sessions .* last on 2026-12-01 15:00' || fail "show should give the uses under the link's name, with the time of the last one"
+TZ=UTC r show short | grep -q '^Used in 1 sessions .* last on 2026-12-01 15:00' || fail "show should give the uses under the link's name, with the time of the last one"
 # A log that cannot be read for a while keeps what was counted in it.
 echo >> "$h/.claude/projects/-w/n1.jsonl"; chmod 000 "$h/.claude/projects/-w/n1.jsonl"
 r uses --days all | grep -q '^ *1 *0 *0 *1  pdf ' || fail "a log that cannot be read should keep its counted uses"

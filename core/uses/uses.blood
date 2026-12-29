@@ -58,7 +58,7 @@ pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64
 
 /// Raised when the way logs are read changes. Then every log and every row of a database is read again, and what is found is added to what is saved. No saved use goes: a
 /// version that has to correct a count brings the step for that itself.
-const READER: u64 = 20
+const READER: u64 = 21
 
 /// The first reader whose index is kept. What the trials before it wrote counts as not there.
 const FIRST: u64 = 19
@@ -212,6 +212,21 @@ fn coded(path: str) -> str {
     out.to_str() ?? ""
 }
 
+/// The plugin that `folder` is in, or empty for none. It is a copy, `<plugins>/cache/<source>/<plugin>/<version>`, or lies in a marketplace on this Mac, and then holds the plugin's own file.
+fn plugin_of(folder: str, r: Roots) -> str needs { disk.Read } {
+    for plugins in r.plugins {
+        let parts = (std.text.strip_prefix(folder, "${plugins}/cache/") ?? "").split("/")
+        if parts.len() > 2 { return parts[1].clone() }
+    }
+    let at = folder.clone()
+    while at.len() > 1 {
+        let name = text(std.json.decode_value_bytes(contents("${at}/.claude-plugin/plugin.json") ?? std.bytes.Bytes.new(), 64) ?? std.json.Value.Null, "name")
+        if !name.is_empty() { return name }
+        at = std.path.parent(at) ?? ""
+    }
+    ""
+}
+
 /// The skill whose `SKILL.md` is at `path`, when the agent of a session started in `cwd` can load that file: it lies in one of the agent's global skill folders, in a project
 /// folder at or above `cwd`, or in one of its plugins. A copy in a source repo, another repo or a folder only another agent reads is not one, nor is a path with a pattern.
 pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read } {
@@ -235,12 +250,13 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         if part == ".." { let _ = kept.pop() ?? "" } else if part != "." && !part.is_empty() { kept.push(part.clone()) }
     }
     let folder = "/${std.text.join(kept, "/")}"
-    // A plugin's skill: `<plugins>/cache/<source>/<plugin>/<version>/skills/<name>`.
+    // A plugin's skill, `tools:lint`, and none of another one called `lint`.
     for plugins in r.plugins {
         if !folder.starts_with("${plugins}/") { continue }
         let parts = folder[plugins.len() + 1..folder.len()].clone().split("/")
         if parts.len() < 2 || parts[parts.len() - 2] != "skills" { return .None }
-        return .Some(if parts.len() == 6 && parts[0] == "cache" { "${parts[2]}:${name}" } else { name })
+        let plugin = plugin_of(folder, r)
+        return .Some(if plugin.is_empty() { name } else { "${plugin}:${name}" })
     }
     if r.links.contains(folder) { return .Some(name) }
     for i in 0..r.global.len() + r.groups.len() {
@@ -350,13 +366,13 @@ fn named(typed: str, open: str, close: str) -> str {
 /// How the text starts that Claude Code adds when it loads a skill.
 const LOADED: str = "Base directory for this skill:"
 
-/// A name the person typed after a slash, and the id of the line that says so. For Grok Build, a whole prompt and its number.
+/// A name the person typed after a slash, and the id of the line that says so, or one the model called, and the id of the call. For Grok Build, a whole prompt and its number.
 struct Typed { line: str, name: str, session: Session }
 
 /// Claude Code: the model calls its `Skill` tool, opens a file with `Read` or runs a command with `Bash`, or the person types `/name`. A session continued
 /// from another starts with a copy of the other's lines, each marked `forkedFrom`. Those uses belong to the session they were copied from.
-/// A typed name goes to `typed`. A later line, put in `ran`, may say that it ran as a command of Claude Code itself, and one put in `loaded`, that a skill was loaded for it.
-fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mut typed: Vec<Typed>, mut ran: Vec<str>, mut loaded: Vec<str>) -> bool needs { disk.Read } {
+/// A typed name goes to `typed`, and the name in a call to `calls`. A later line, put in `ran`, may say that a typed one ran as a command of Claude Code itself, and one put in `loaded`, from which folder a skill was loaded for either.
+fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, mut typed: Vec<Typed>, mut calls: Vec<Typed>, mut ran: Vec<str>, mut loaded: Vec<(str, str)>) -> bool needs { disk.Read } {
     if rec.get_view("forkedFrom") is .Some(_) { return true }
     let kind = text(rec, "type")
     let own = if rec.get_view("message") is .Some(message) { text(message, "content") } else { text(rec, "content") }
@@ -373,14 +389,17 @@ fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, 
                 if text(items[i], "type") != "tool_use" { continue }
                 let .Some(input) = items[i].get_view("input") else { continue }
                 let tool = text(items[i], "name")
-                if tool == "Skill" { add(mut hits, text(input, "skill"), s, at, .Called) }
+                if tool == "Skill" { calls.push(Typed { line: text(items[i], "id"), name: text(input, "skill"), session: s.clone() }) }
                 if tool == "Read" { add_opened(mut hits, text(input, "file_path"), s, at, r) }
                 if tool == "Bash" { add_printed_by(mut hits, text(input, "command"), s, "", at, r) }
             }
         }
     } else if rec.get_view("isMeta") is .Some(.Bool { value: true }) {
         let first = if content is .List { items } { if items.len() > 0 { text(items[0], "text") } else { "" } } else { own }
-        if first.starts_with(LOADED) { loaded.push(text(rec, "parentUuid")) }
+        if first.starts_with(LOADED) {
+            let folder = first[LOADED.len()..first.find("\n") ?? first.len()].trim().clone()
+            for by in [text(rec, "parentUuid"), text(rec, "sourceToolUseID")] { if !by.is_empty() { loaded.push((by.clone(), folder.clone())) } }
+        }
     } else {
         let line = (content.as_str() ?? "").trim()
         if line.starts_with("<command-message>") || line.starts_with("<command-name>") {
@@ -390,6 +409,16 @@ fn claude_line(rec: std.json.Value, log: Session, r: Roots, mut hits: Vec<Hit>, 
         }
     }
     true
+}
+
+/// The name of a skill without its plugin: `lint` for `tools:lint`.
+fn bare(name: str) -> str { std.path.file_name(std.text.replace(name, ":", "/")) ?? name }
+
+/// The whole name of the skill that Claude Code loaded from `folder` when the model called it `name`: `tools:lint`, when the model left out the name of the plugin it is from.
+fn called_whole(name: str, folder: str, cwd: str, r: Roots) -> str needs { disk.Read } {
+    if name.contains(":") || (!(r.plugins.any { p => folder.starts_with("${p}/") }) && skill_at("${folder}/SKILL.md", cwd, r) is .Some(_)) { return name.clone() }
+    let plugin = plugin_of(folder, r)
+    if plugin.is_empty() { name.clone() } else { "${plugin}:${name}" }
 }
 
 /// A command as Codex records it: one string, a list that starts a shell such as `["/bin/zsh", "-lc", "cat x"]`, or a list of a program and what it is given.
@@ -789,7 +818,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.Io
         s = Session { source: s.source.clone(), ..session_of(meta) }
     }
     let typed: Vec<Typed> = []
-    let (ran, loaded): (Vec<str>, Vec<str>) = ([], [])
+    let (calls, ran, loaded): (Vec<Typed>, Vec<str>, Vec<(str, str)>) = ([], [], [])
     let (marks, needs) = markers(log.id)
     let next: Vec<u64> = []
     for m in marks { next.push(std.bytes.find(d, 0, d.len(), m)) }
@@ -802,7 +831,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.Io
             let ok = match std.json.decode_value_bytes(line, 64) ?? std.json.Value.Null {
                 .Null => false,
                 rec => match log.id {
-                    .Claude => claude_line(rec, s, r, mut out.hits, mut typed, mut ran, mut loaded),
+                    .Claude => claude_line(rec, s, r, mut out.hits, mut typed, mut calls, mut ran, mut loaded),
                     .Codex => codex_line(rec, if start < own_from { parent } else { s }, r, mut out.hits),
                     .Pi => pi_line(rec, s, r, mut out.hits),
                     .Cursor => cursor_line(rec, s, r, mut out.hits),
@@ -821,7 +850,19 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.Io
     // `/compact` is no skill. Whether a name is one is told by the log, or by the disk where the session ran, never by where the uses are asked for.
     if log.id is .Grok { add_typed_in_grok(mut out.hits, typed, std.path.parent(log.path) ?? "", r)?; typed.clear() }
     for t in typed {
-        if ran.contains(t.line) { out.ran.push(t.clone()) } else if loaded.contains(t.line) || on_disk(t.name, t.session.cwd, r) { add(mut out.hits, t.name, t.session, t.session.at, .Typed) }
+        if ran.contains(t.line) { out.ran.push(t.clone()) } else if loaded.any({ l => l.0 == t.line }) || on_disk(t.name, t.session.cwd, r) { add(mut out.hits, t.name, t.session, t.session.at, .Typed) }
+    }
+    // A skill that is loaded already is not loaded again: then its name, with the plugin or without, means what it did before in this log.
+    let whole: Map<str, str> = Map.new()
+    for t in typed { if loaded.any({ l => l.0 == t.line }) { whole.insert(bare(t.name), t.name.clone()) } }
+    for c in calls {
+        if loaded.find({ l => l.0 == c.line }) is .Some(l) {
+            let name = called_whole(c.name, l.1, c.session.cwd, r)
+            whole.insert(bare(c.name), name.clone())
+            whole.insert(c.name.clone(), name)
+        }
+        let name = whole.lookup_str(c.name) ?? c.name.clone()
+        add(mut out.hits, name, c.session, c.session.at, .Called)
     }
     place(mut out.hits)
     out
@@ -838,11 +879,12 @@ fn place(mut hits: Vec<Hit>) needs { disk.Read } {
 }
 
 /// What was saved, with what was found now. A saved use stays, also when what it was read from is gone, got shorter or was written again. Only a typed name goes that is now
-/// known to have run as a command of the agent itself. A log without times of its own, `untimed`, gives its uses the time of its last change, so one that is found again moves there.
+/// known to have run as a command of the agent itself, and a name that is found now, at the same moment, to be a plugin's: up to reader 20 the use of `tools:lint` was saved as one of `lint` when the model left out the plugin. A log without times of its own, `untimed`, gives its uses the time of its last change, so one that is found again moves there.
 /// A session keeps the repo it was first counted in.
 fn joined(saved: Vec<Hit>, found: Vec<Hit>, ran: Vec<Typed>, untimed: bool) -> Vec<Hit> {
     let out = saved.clone()
     out.retain { h => !(h.kind is .Typed && ran.any { t => t.name == h.skill && t.session.id == h.session }) }
+    out.retain { h => found.any({ f => f.at == h.at && alike(f, h) }) || !(found.any { f => f.at == h.at && f.skill.ends_with(":${h.skill}") && alike(Hit { skill: h.skill.clone(), ..f.clone() }, h) }) }
     for h in found {
         if untimed && out.find_index({ o => alike(o, h) }) is .Some(i) { out[i].at = h.at }
         let repo = if saved.find({ o => o.session == h.session && o.folder == h.folder }) is .Some(o) { o.repo } else { h.repo }

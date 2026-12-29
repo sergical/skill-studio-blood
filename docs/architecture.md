@@ -41,7 +41,8 @@ Seven decisions carry the design:
 
 ```
 skill-studio                      what each agent sees from this folder, and what needs you
-skill-studio pdf                  one skill: who sees it and why, uses, source, copies, who names it, changes
+skill-studio list                 every skill with its state, uses and source (also: --agent codex --state off, --agent codex --not claude, --not-used, --source, --here)
+skill-studio show pdf             one skill: what it is for, its size, each agent's state and why, uses, source, last changes (also: --diff, to compare its copies)
 skill-studio sources              each source with its skills, and those made by hand
 skill-studio outdated             which skills have a newer version, and which sources moved on past your pin (also: a skill or a source)
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
@@ -59,8 +60,8 @@ skill-studio history              what was changed, newest first (also: history 
 skill-studio undo                 take back the last command, or any one: undo ID (also: redo)
 ```
 
-- The text answer is for people and for agents. It stays under 2 KB however many skills there are: counts, and the
-  lines that need you. `--json` prints every row, for programs. `--preview` prints a change without making it.
+- The text answer is for people and for agents. That of `look` stays under 2 KB however many skills there are: counts, and the
+  lines that need you. `list` has a row for each skill, and `--json` prints every answer for programs. `--preview` prints a change without making it.
 - A word or option the program does not know is an error, and nothing runs. It never does more than was asked.
 - Agents use the same commands. All six can run a command and read a skill, so the program ships with one short
   skill that names the commands. There is no server to connect.
@@ -144,7 +145,8 @@ An **entry** and a **skill** are different things. On the owner's Mac `~/.claude
 compared by real path. That single rule removes the special cases for linked folders.
 
 Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`. It does not load them from there, since it looks no deeper than one folder. OpenCode, Grok Build
-and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude/skills` is a link to the shared folder. So `synced` is a folder like any other.
+and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude/skills` is a link to the shared folder. So `synced` is a folder like any other,
+but for where its skills come from: `sources` says that Claude Code brings them itself, and not that they are made by hand.
 
 **An agent's own folder can be somewhere else.** `agents.here(home, variables)` is the one place that knows it:
 
@@ -414,6 +416,9 @@ first answer shows the counts of the last run, with their date.
 year the program can say "none in a year". A newer version that reads logs in a new way reads all of them again, and
 only **adds** what it finds. It never takes a saved use away, because the line it came from may be gone: the log was
 deleted, cut or written again. A version that must correct a count that was too high brings a step of its own for that.
+Reader 21 has one: when the model leaves out the name of a plugin, Claude Code's log has the call as `lint`, and only the line with the skill's text, which names the
+call (`sourceToolUseID`) and the skill's folder, tells that it was `tools:lint`. Up to reader 20 that was saved as a use of `lint`. When the log is read again and has a use of `tools:lint` at that same moment, the
+saved one goes. Without the log nobody can tell, so there it stays a use of `lint`.
 What the trials before the first release wrote counts as not there.
 
 The index is one small file per machine in one folder, and the program adds up every file it finds there. Put
@@ -495,7 +500,8 @@ setting for it, and the other five read the skill's folder.
 
 `set pdf ask --agent claude` writes only what no other agent reads: a setting of the agent's own, or a key in the skill's folder that it alone knows. Where the header is the only way, `set`
 changes nothing, says which others would change with it, and gives the command for every agent. `can` in the JSON goes by the same function, `refusal` in `core/app/can.blood`, and the
-table of what each agent can have alone is `alone` in `core/agents/agents.blood`.
+table of what each agent can have alone is `alone` in `core/agents/agents.blood`. Why `set` is about another copy than the one asked for is `elsewhere`, beside it. A choice for one repo (step 7) opens those two.
+`refusal` runs seven times three for each skill in `list --json`, which is cheap because a look keeps, for each skill, the row of each agent (`Look.rows`): 31 ms for 227 skills, with writing the JSON.
 
 - **A choice for one agent is stored only when that agent can be kept so**, whatever the author's next version says: by a setting or a key that no other agent reads. For another one, such as `auto` for
   pi, there is nothing to keep. When the header says so already, `set` says that and stores nothing, and it takes out a choice that agent had of its own, such as its off. Else it refuses.

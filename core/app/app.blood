@@ -35,7 +35,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         if out.end is .Failed && change.Stop.asked() { out.said = "The command was asked to stop. ${out.said}" }
         // It failed and could not put everything back: `undo` with the ID of the change, which stays open, does.
         if id is .Some(x) && out.end is .Failed && !(came.made is .Nothing) { out = answer.Answer { end: .Partial, said: out.said.clone(), next: [take_back(x)], undo: .Some(x.clone()), data: .None } }
-        if settles || (out.data is .Some(d) && d.gone is .None) { out.data = .None }
+        if settles { out.data = .None }
         let ways = if r.preview && !(out.end is .Failed) { [] } else { ways_out(change.open_entries(r.root)?) }
         // What an earlier change left is said while one is open: `undo` with its ID may just have ended it.
         if !ways.is_empty() { out.said = "${left_over(left)}${out.said}" }
@@ -63,22 +63,24 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     let who = scan.here(home, told)
     if name == "look" {
         let a = look(who, home, folder)
-        return answer.print(answer.Answer { next: answer.allow(a.facts.unread), ..answer.done(summary(a, home), a) }, name, json)
+        return answer.print(summary(a, home), name, json)
     }
-    if name == "show" || name == "sources" {
+    if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
+    if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
+    let r = Run { who: who.clone(), home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
+    if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }
+    if name == "sources" {
         let a = look(who, home, folder)
-        let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
-        return if name == "show" { answer.print(show(a, from, home, asked.words[0])?, name, json) } else { answer.print(list_sources(a, from, home), name, json) }
+        return answer.print(list_sources(a, sources.read(a.facts, a.agents, r.state), home), name, json)
     }
     if name == "outdated" {
         let a = look(who, home, folder)
-        let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
+        let from = sources.read(a.facts, a.agents, r.state)
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
-    let r = Run { who: who.clone(), home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
-    if name == "history" { return answer.print(history(r, if asked.words.is_empty() { "" } else { asked.words[0] }, asked.limit)?, name, json) }
+    if name == "history" { return answer.print(history(r, asked.words, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
     if name == "uses" {

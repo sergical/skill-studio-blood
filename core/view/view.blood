@@ -111,6 +111,11 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
         // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
         if !facts.leaves_on(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
     }
+    by_files(a, s)
+}
+
+/// Agent `a`'s rule for skill `s` by what stands in the skill's own folder, when no setting is about it: always so for a plugin's skill.
+pub fn by_files(a: agents.Agent, s: facts.Skill) -> Rule {
     let says = facts.by_header(a, s)
     if says is .Off { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
     // OpenCode puts its own key in the header's metadata above the header's key. Codex reads neither.
