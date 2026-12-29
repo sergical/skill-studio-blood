@@ -84,7 +84,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
 
 fn start(asked: Asked) -> answer.Printed
     needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } {
-    if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), asked.command, asked.json) }
+    if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), sources.public(asked.command), asked.json) }
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return answer.print(answer.refused<bool>(.Failed, "HOME is not set, so this program does not know whose skills to look at."), asked.command, asked.json) }
     // The question is about the folder the program was started in. Started in the home folder itself, it

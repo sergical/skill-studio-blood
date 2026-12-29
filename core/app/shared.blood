@@ -116,9 +116,10 @@ fn closed(u: facts.Unread, home: str) -> str {
 /// known from an agent's own list alone, so a closed history of an agent counts too.
 fn missing<T>(a: Look, home: str, name: str) -> answer.Answer<T> {
     let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings || (u.of is .History && !u.agents.is_empty()) }
-    if lost.is_empty() { return answer.refused(.Failed, "There is no skill called ${name}.") }
+    let said = sources.public(name)
+    if lost.is_empty() { return answer.refused(.Failed, "There is no skill called ${said}.") }
     let there = a.facts.entries.any { e => e.kind is .Blocked && e.name == name }
-    let out: answer.Answer<T> = answer.refused(.Failed, "${if there { "${name} is there, but it cannot be read" } else { "No skill called ${name} is among those that could be read. It may be in what could not be read" }}.\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}")
+    let out: answer.Answer<T> = answer.refused(.Failed, "${if there { "${said} is there, but it cannot be read" } else { "No skill called ${said} is among those that could be read. It may be in what could not be read" }}.\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}")
     out.next = answer.allow(lost)
     out
 }

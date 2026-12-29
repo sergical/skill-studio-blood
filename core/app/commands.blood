@@ -116,7 +116,7 @@ fn agent_key(word: str) -> str {
 fn wrong_use(a: Asked) -> answer.Answer<bool> {
     let all = commands()
     let at = all.find_index { c => c.name == a.command } ?? all.len()
-    let out: answer.Answer<bool> = answer.refused(.WrongUse, if at == all.len() { a.wrong } else { "${a.wrong} Usage: ${usage(all[at])}" })
+    let out: answer.Answer<bool> = answer.refused(.WrongUse, if at == all.len() { sources.public(a.wrong) } else { "${sources.public(a.wrong)} Usage: ${usage(all[at])}" })
     out.next.push(answer.Next { say: "Help", args: if at == all.len() { ["--help"] } else { [all[at].name.clone(), "--help"] } })
     out
 }
