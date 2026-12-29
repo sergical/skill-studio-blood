@@ -1020,13 +1020,14 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     for set_up in [places_of(who), usual.clone()] {
         for p in set_up { if !out.places.any({ o => o.agent == p.agent && o.logs == p.logs && o.reads == p.reads }) { out.places.push(p.clone()) } }
     }
+    // The reader before this one kept no places. It read the usual ones, and what it knew of an agent still holds.
+    if old.places.is_empty() { for p in mut out.places { p.counted = usual.contains(p) && old.known.any({ k => k.agent == p.agent }) } }
     if old.reader != READER || out.places.len() > old.places.len() {
         // Without a time, each log and the whole database is read again: by a new reader, or once for a new folder of skills, which a log that was read before can name.
         for i in 0..old.seen.len() { old.seen[i].modified = 0 }
     }
     let rows = out.places.map { p => agents.Agent { logs: p.logs.clone(), reads: p.reads.clone(), ..who[number_of(p, who)].clone() } }
     let roots = who.map { a => roots_of(rows.filter { row => row.id == a.id }, rows, home) }
-    // The reader before this one kept no places. It read the usual ones.
     let places = sites(out.places, if old.places.is_empty() { usual } else { old.places.filter { p => p.counted } }, who, home)
     let logs: Vec<Log> = []
     let parents: Map<str, str> = Map.new()
