@@ -684,6 +684,12 @@ def removing_from_a_repo():
     # Codex has the repo's copy by a link in the home folder. When this fails: the first lines of `removal`.
     skill_at(home, "my shop/.claude/skills/pdf", "pdf"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to(repo / ".agents/skills/pdf"); was = all_of(home); no = of(repo, "remove", str(repo / ".agents/skills/pdf"), "--here"); same = all_of(home) == was
     case("with --here a link in the home folder is not taken, and named when it would lead to nothing", no["end"] == "Failed" and "~/.codex/skills/pdf is a link to it" in no["said"] and same, no); (home / ".codex/skills/pdf").unlink(missing_ok=True); shutil.rmtree(repo / ".claude")
+    # The repo's original has a link in the repo and one in the home folder. When this fails: the look for an ID in `by_path`.
+    skill_at(home, "my shop/skills/build", "build"); skill_at(home, "my shop/.agents/skills/build", "build"); links = [repo / ".claude/skills/build", home / ".codex/skills/build", home / ".claude/skills/build"]; (home / ".claude/skills").unlink(); (home / ".claude/skills").mkdir()
+    for link in links: link.parent.mkdir(parents=True, exist_ok=True); link.symlink_to(repo / "skills/build")
+    done = of(repo, "remove", str(repo / "skills/build"), "--here"); case("by the ID of a repo's original, --here takes the repo's link alone", done["end"] == "Done" and [link.is_symlink() for link in links] == [False, True, True], done)
+    for link in links[1:]: link.unlink()
+    shutil.rmtree(repo / ".claude"); shutil.rmtree(repo / "skills"); shutil.rmtree(repo / ".agents/skills/build"); (home / ".claude/skills").rmdir(); (home / ".claude/skills").symlink_to("../.agents/skills")
     # A command in a refusal is one to paste, with the whole path. When this fails: a sentence that is shortened after it was made.
     of(repo, "remove", "pdf", "--here"); of(repo, "undo"); lock(repo / "skills-lock.json", "acme/kit", "pdf"); no = [of(repo, "redo")["said"], next(c["why"] for c in of(repo, "history")["data"]["changes"] if c["why"])]; (repo / "skills-lock.json").unlink()
     case("the command in a refused redo, and in the history, can be pasted", [shlex.split(line)[1] for said in no for line in said.split("\n") if line.startswith("  cd ")] == [str(repo)] * 2, no)
