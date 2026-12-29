@@ -162,6 +162,7 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 33 | `bb93789` | [install.py](../../checks/install.py): 5 of 5 on an Apple chip and under Rosetta; one package without a starter, tried with npm, pnpm, Yarn and Bun, and updating the real 0.5.6. Not published: see [ship](../../ship/README.md) |
 | 4 | `414bae3` | [json_cases.py](../../checks/json_cases.py) closes folders, links, settings and files in turn: each is named, and no write goes past it. The real home shows the same 226 skills. `cuts.py`: 164,367 checks after 1,155 stops, none failed |
 | 13 | `337502c` | A second counter in Python gives the same numbers on a copy of the real logs, 0 differences over 1,252 logs; [period_cases.py](../../checks/uses/period_cases.py): 22 of 22 |
+| 16 | `290da2f` | [sources.py](../../checks/sources.py): 35 of 35, and with `--tools` 8 of 8 against the real dotagents, `npx skills` and Claude Code; on the owner's Mac the same numbers as a count by hand: 104 skills from dotagents, 6 from `npx skills`, 55 from plugins, 121 by hand |
 
 After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 4: 0 wrong, 25 of 25 lines, 30 cases with 0 misses, 5 of 5.
 
