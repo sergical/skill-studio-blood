@@ -63,10 +63,10 @@ pub struct Skill {
 @derive(Eq, Show, std.Json)
 pub enum Means { Name { pattern: str }, Path { real: Option<str>, spelled: str } }
 
-/// One setting about a skill, in the settings file `file` of agent `agent`. `value` is `off`, or another word as the agent has it. `repo` is the repo it holds in,
+/// One setting about a skill, in the settings file `file` of agent `agent`, under `key` there. `value` is `off`, or another word as the agent has it. `repo` is the repo it holds in,
 /// and empty when it holds on the whole Mac. The last one that fits a skill counts.
 @derive(Eq, Show, std.Json)
-pub struct Switch { agent: u64, file: str, means: Means, value: str, repo: str }
+pub struct Switch { agent: u64, file: str, key: str, means: Means, value: str, repo: str }
 
 /// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the description as given (empty when it gave
 /// the name alone), the skill's file when the list names it, and the number of characters the whole entry takes in the list.
@@ -175,19 +175,29 @@ pub fn in_repo(f: Facts, k: u64) -> bool { f.folder != f.home && f.skills[k].fol
 pub fn reaches(a: agents.Agent, e: Entry) -> bool { looks(a, e.nested) }
 pub fn looks(a: agents.Agent, nested: agents.Nested) -> bool { nested is .No || a.nested is .Everywhere || (a.nested is .Grouped && nested is .Grouped) }
 
-/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name`. OpenCode and pi take `*` for every skill.
+/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name`. OpenCode and pi take a pattern, where `*` is any text and `?` one letter,
+/// and pi holds it against the file `SKILL.md` too.
 pub fn fits(w: Switch, a: agents.Agent, s: Skill, name: str) -> bool {
     match w.means {
-        .Name { pattern } => pattern == name || (pattern == "*" && (a.id is .OpenCode || a.id is .Pi)),
+        .Name { pattern } => by_pattern(a, pattern, name),
         .Path { real, .. } => real == .Some(s.folder.clone()),
     }
 }
+
+fn by_pattern(a: agents.Agent, pattern: str, name: str) -> bool { pattern == name || ((a.id is .OpenCode || a.id is .Pi) && keys.globs(pattern, name)) || (a.id is .Pi && keys.globs(pattern, "SKILL.md")) }
 
 /// The setting among `ws` that decides about skill `s` for agent `a`, whose settings know it as `name`: the last one that fits.
 pub fn decides(ws: Vec<Switch>, a: agents.Agent, s: Skill, name: str) -> Option<Switch> {
     let last: Option<Switch> = .None
     for w in ws { if fits(w, a, s, name) { last = .Some(w.clone()) } }
     last
+}
+
+/// What the settings `ws` of agent `a` say of a skill they know as `name`, by the last one that fits. Empty when none does.
+pub fn said_of(ws: Vec<Switch>, a: agents.Agent, name: str) -> str {
+    let out = ""
+    for w in ws { if w.means is .Name { pattern } && by_pattern(a, pattern, name) { out = w.value.clone() } }
+    out
 }
 
 /// Whether a setting that says `value` leaves the skill as its header has it.
@@ -198,10 +208,6 @@ pub const DEEPEST: u64 = 6
 
 /// A folder no agent looks into for skills: a hidden one, or `node_modules`.
 pub fn skipped(name: str) -> bool { name.starts_with(".") || name == "node_modules" }
-
-/// Whether item `name` of the real folder `real` is the one where Claude Code keeps skills of its own. In a folder that `~/.claude/skills` is only a link to it is none:
-/// the other agents that read that folder do load what is in it, by their own lists.
-pub fn vendors(real: str, name: str) -> bool { name == "synced" && real.ends_with("/.claude/skills") }
 
 /// How much of a `SKILL.md` is read, in bytes.
 pub const LONGEST: u64 = 2 * 1024 * 1024

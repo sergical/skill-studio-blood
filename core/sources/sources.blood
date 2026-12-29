@@ -141,7 +141,7 @@ fn places_at(f: facts.Facts, who: Vec<agents.Agent>, dir: str, shared: bool) -> 
     let out: Vec<u64> = []
     for w in f.ways {
         let rel = std.text.strip_prefix(w.path, "${dir}/") ?? ""
-        let reads = if dir == f.home { who[w.agent].reads.contains(rel) } else { who[w.agent].project_reads.contains(rel) }
+        let reads = if dir == f.home { who[w.agent].reads.contains(w.path) } else { who[w.agent].project_reads.contains(rel) }
         if reads && (!shared || rel == SHARED) && !out.contains(w.place) { out.push(w.place) }
     }
     out

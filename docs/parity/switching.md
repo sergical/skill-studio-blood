@@ -125,16 +125,16 @@ Rules for all of them:
   conversation drops the skill in about 11 seconds; pi needs a reload.
 - OpenCode off hides the skill from the model; it can still be loaded by hand.
 - Settings folders can be moved by `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
-  `XDG_CONFIG_HOME` and `OPENCODE_CONFIG_DIR`. Blood reads only the usual place.
+  `XDG_CONFIG_HOME` and `OPENCODE_CONFIG_DIR`, and so by `PI_CODING_AGENT_DIR` and `GROK_HOME`. Blood follows them since step 5.
 - A settings file that chezmoi builds is overwritten at the next
   `chezmoi apply`. Pick: write it, say so and name the source file, and put the
   choice back later. The Rust app refused, which leaves the skill on.
 
 OpenCode 2.6.7, checked for this page in throw-away homes: a deny in
-`opencode.json` **loses** to an allow in `opencode.jsonc` beside it (Blood would
-say off; the skill is on). A deny only in `opencode.jsonc`, a pattern such as
-`zt*`, and a deny in the newer list all work (Blood would say on). An old-style
-deny next to a newer list also works, so Blood may keep writing the old style.
+`opencode.json` **loses** to an allow in `opencode.jsonc` beside it. A deny only in
+`opencode.jsonc`, a pattern such as `zt*`, and a deny in the newer list all work.
+An old-style deny next to a newer list works only while no rule in that list fits
+the skill, so Blood writes into the list where there is one (step 5).
 
 ## Accepted for now
 
@@ -154,7 +154,17 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
   skill, and the answer names the file. Counting it for its own skill alone let four writes through that had to be refused.
 - A copy that vanishes while `show` reads it: asking again gives the right answer.
 
-Not accepted, and part of step 5: Grok Build also reads Cursor's folders, so a copy that lies only there stays on.
+Left out of step 5, since nobody was seen to have them:
+
+- Grok Build leaves out a repo's skills until the person trusts the repo. The state is what it offers once that is done.
+- Grok Build looks into hidden folders inside a folder of skills too. No other agent does, and Blood does not.
+- `[skills] paths` of Grok Build, OpenCode's rules for one of its own agents, its settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
+- A variable that holds a relative path.
+- A rule of OpenCode with `{env:NAME}` or `{file:PATH}`, and a pattern of pi with `/`, brackets, `**` or `!!`: the state is "not known" and names the entry. `undo` leaves a rule alone once a person wrote a comment inside it, and says what to take out.
+- Cursor also picks up `.cursor/skills` in folders below the one it is started in.
+- pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
+
+Left to step 7, since that reads a repo's settings: a repo's own settings that win over the user's, such as `permission.skill.x = "allow"` in its `opencode.json`.
 
 ## Behaviour worth keeping
 
@@ -170,7 +180,7 @@ Rust files are under `crates/skill-studio-core/src/` in the Skill Studio repo.
 - A read-only or linked settings file is refused with the exact line to add. `ops_agent_switch.rs:246-275`
 - A chezmoi `modify_` script keeps our line; a whole-file template does not. `ops_agent_switch.rs:393-401`
 - A repo's shared settings are not written, only personal ones. `listing_setting_edit.rs:42-52`
-- `~/.claude/skills/synced` belongs to Claude Code and is never a skill. `harness.rs:1437-1451`
+- `~/.claude/skills/synced` belongs to Claude Code. `harness.rs:1437-1451` never counts it as a skill; OpenCode, Grok Build and Cursor load it, so Blood does.
 
 **The header and Codex's file**
 - Read, edit the text, read again, refuse if anything else changed. Keep line endings. `invocation.rs:129-144`

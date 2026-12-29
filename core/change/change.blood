@@ -520,7 +520,8 @@ fn settles(c: Change, file: str, before: str, now: str, next: str, sets: Vec<Set
     let names = sets.map { s => keys.about(s.place) }
     // A setting about a path that may not be followed is about a skill, and it is not known about which.
     for ws in [old.clone(), as_is.clone(), new.clone()] { if ws.any({ w => w.means is .Path { real: .None, .. } }) { return false } }
-    let folders = names.map { n => scan.folder_at(c.home, std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) ?? "" }
+    let folders: Vec<str> = []
+    for ws in [old.clone(), as_is.clone(), new.clone()] { for w in ws { if w.means is .Path { real: .Some(real), spelled } && names.contains(spelled) { folders.push(real.clone()) } } }
     for at in 0..f.entries.len() {
         let name = f.names[i][at]
         let .Some(k) = f.entries[at].skill else { continue }

@@ -157,7 +157,7 @@ run_in "$web" show deploy | grep -q '^Cursor' && fail "Cursor is not known to lo
 [ "$(run_in "$web" show pdf | grep -c '^Codex: on its own')" = 2 ] || fail "Codex reads .agents/skills in every folder up to the repo's root"
 # A skill one folder deeper is seen by the agents that look inside grouping folders.
 run show lint | grep -q '^Codex: on its own' || fail "Codex finds a skill inside a folder that groups skills"
-run show lint | grep -q '^Cursor' && fail "Cursor is not known to find a skill one folder deeper"
+run show lint | grep -q '^Cursor: on its own' || fail "Cursor finds a skill one folder deeper"
 run_in "$work" set deploy ask | grep -q "only when asked in this folder's copy" || fail "set ask on a repo's skill should edit the repo's copy"
 grep -q 'disable-model-invocation: true' "$work/.claude/skills/deploy/SKILL.md" || fail "the repo's SKILL.md should hold the ask setting"
 [ ! -e "$home/.agents/wants.toml" ] || fail "a repo's skill must store no wish in ~/.agents/wants.toml"
@@ -1147,18 +1147,18 @@ done
 # skill, or to nothing, where another skill may be put later, taking the setting out is not undone: a finished
 # undo is refused, and a stopped set and a stopped undo stay open. The other skill stays on.
 for agent in codex pi; do for spelled in whole relative; do for to in notes nothing; do for how in undo stoppedset stoppedundo; do
-  new_home "named$agent$spelled$to$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
-  if [ "$spelled" = whole ]; then path="$h/alias/pdf"; else path="alias/pdf"; fi
+  new_home "named$agent$spelled$to$how"; a="$h/alias"; [ "$agent$spelled" != pirelative ] || a="$h/.pi/agent/alias"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$a" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
+  if [ "$spelled" = whole ]; then path="$a/pdf"; else path="alias/pdf"; fi
   if [ "$agent" = codex ]; then file="$h/.codex/config.toml"; printf '[[skills.config]]\npath = "%s/SKILL.md"\nenabled = false\n' "$path" > "$file"; else file="$h/.pi/agent/settings.json"; printf '{"skills": ["-%s"]}' "$path" > "$file"; fi
   r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
   grep -q 'alias/pdf' "$file" && fail "set auto should take the setting out ($agent, $spelled)"
   case "$how" in stoppedset) unfinish "$(ls "$(c)")" .making;;
     # An undo stopped before it exchanged a file: the wants file (0.0) and the settings file (1.0) are traded back.
     stoppedundo) r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing; kept="$(c)/${id%.undone}.undoing"; mv "$file" "$h/t"; mv "$kept/1.0" "$file"; mv "$h/t" "$kept/1.0"; mv "$kept/0.0" "$h/.agents/wants.toml";; esac
-  rm "$h/alias/pdf"; if [ "$to" = notes ]; then ln -s "$h/store/notes" "$h/alias/pdf"; else ln -s "$h/nowhere" "$h/alias/pdf"; fi
+  rm "$a/pdf"; if [ "$to" = notes ]; then ln -s "$h/store/notes" "$a/pdf"; else ln -s "$h/nowhere" "$a/pdf"; fi
   if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a setting's path no longer leads to the skill"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped turn stays open once a setting's path no longer leads to the skill"; fi
   grep -q 'alias/pdf' "$file" && fail "a setting whose path no longer leads to the skill must not be put back ($agent, $spelled, $to, $how)"
-  rm "$h/alias/pdf"; ln -s "$h/store/notes" "$h/alias/pdf"; ln -s "$h/alias/pdf" "$h/.agents/skills/notes"
+  rm "$a/pdf"; ln -s "$h/store/notes" "$a/pdf"; ln -s "$a/pdf" "$h/.agents/skills/notes"
   r show notes | grep -q '^Codex: on its own' && r show notes | grep -q '^pi: on its own' || fail "another skill at that path must be on ($agent, $spelled, $to, $how)"
 done; done; done; done
 # A repo's path that leads to the global folder is not the repo's to move, however the path is spelled.
@@ -1295,8 +1295,8 @@ echo "ok: what the seventh review found stays fixed: a skill's link that leads t
 # file of the same name, looked at from the folder the change was made in. Nothing is written once that differs.
 setting() { if [ "$1" = codex ]; then file="$h/.codex/config.toml"; printf '[[skills.config]]\npath = "%s/SKILL.md"\nenabled = false\n' "$2" > "$file"; else file="$h/.pi/agent/settings.json"; printf '{"skills": ["-%s"]}' "$2" > "$file"; fi; }
 notes_on() { r show notes | grep -q '^Codex: on its own' && r show notes | grep -q '^pi: on its own'; }
-# A relative path in a setting is read from the folder the change was made in, not the one undo runs in.
-for agent in codex pi; do for how in undo redo stopped; do
+# A relative path in Codex's settings is read from the folder the change was made in, not the one undo runs in. pi reads one from its own folders.
+for agent in codex; do for how in undo redo stopped; do
   new_home "otherfolder$agent$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/other/alias" "$h/.codex" "$h/.pi/agent"
   ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"; ln -s "$h/.agents/skills/pdf" "$h/other/alias/pdf"; setting "$agent" alias/pdf
   r set pdf auto >/dev/null || fail "set auto should take out an off setting with a relative path"
@@ -1325,13 +1325,13 @@ skill store/notes notes; r undo >/dev/null && fail "undo of away must be refused
 [ -L "$h/.codex/skills/pdf" ] && fail "that dead link must stay aside"
 # A turn whose record is marked ended, but whose folder still has the turn's name, is closed only for the same skill.
 for agent in codex pi; do for spelled in whole relative; do for how in set undo; do
-  new_home "ended$agent$spelled$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
-  if [ "$spelled" = whole ]; then setting "$agent" "$h/alias/pdf"; else setting "$agent" alias/pdf; fi
+  new_home "ended$agent$spelled$how"; a="$h/alias"; [ "$agent$spelled" != pirelative ] || a="$h/.pi/agent/alias"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$a" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
+  if [ "$spelled" = whole ]; then setting "$agent" "$a/pdf"; else setting "$agent" alias/pdf; fi
   r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
   if [ "$how" = undo ]; then r undo >/dev/null || fail "undo should work"; id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/${id%.undone}.undoing"; else id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/$id.making"; fi
-  rm "$h/alias/pdf"; ln -s "$h/store/notes" "$h/alias/pdf"
+  rm "$a/pdf"; ln -s "$h/store/notes" "$a/pdf"
   r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a turn that ended on the disk but not by name stays open once its setting's path leads to another skill ($agent, $spelled, $how)"
-  rm "$h/alias/pdf"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
+  rm "$a/pdf"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
   r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' && fail "that turn is closed once the path leads to the skill again ($agent, $spelled, $how)"
 done; done; done
 echo "ok: what the review of 27 December found stays fixed: undo, redo and recovery from another folder, a link put aside that leads elsewhere, and a turn that ended on the disk but not by name"
@@ -1339,7 +1339,7 @@ echo "ok: what the review of 27 December found stays fixed: undo, redo and recov
 # What the second review of 27 December found. Who gets a setting is asked of the look at the disk, from the
 # folder the change was made in and from the one the command runs in, and the look reads every skill's name.
 # A relative path that leads to the skill where the change was made, and to another skill where undo runs.
-for agent in codex pi; do for how in undo redo stopped; do
+for agent in codex; do for how in undo redo stopped; do
   new_home "otherleads$agent$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/other/alias" "$h/.codex" "$h/.pi/agent"
   ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"; ln -s "$h/store/notes" "$h/other/alias/pdf"; setting "$agent" alias/pdf
   r set pdf auto >/dev/null || fail "set auto should take out an off setting with a relative path"
@@ -1639,6 +1639,27 @@ r history | grep -q '(not finished)' && fail "a stopped set must not stay open b
 new_home strangenote; skill .agents/skills/pdf pdf; mkdir "$h/precious"; printf '%s\n%s' "$h/precious" "$h/precious" > "$h/.skill-studio-blood.setup"
 r set pdf ask >/dev/null || fail "set beside a note this program did not write should work"
 [ -d "$h/precious" ] || fail "a folder named in a note must stay"
+# What decides in each agent when a person set it up another way. e2e.py asks the real agents the same.
+new_home setup; skill .agents/skills/pdf pdf; skill moved/skills/own own; skill .cursor/skills/cur cur; mkdir -p "$h/.grok" "$h/.config/opencode"
+CODEX_HOME="$h/moved" r show own | grep -q '^Codex: on its own' || fail "CODEX_HOME moves the folder Codex reads"
+CODEX_HOME="$h/moved" r set pdf off --agent codex >/dev/null || fail "set off should work with a moved folder"
+grep -q 'name = "pdf"' "$h/moved/config.toml" && [ ! -e "$h/.codex" ] || fail "off is written where CODEX_HOME says, and nowhere else"
+CODEX_HOME="$h/moved" r undo >/dev/null && [ ! -s "$h/moved/config.toml" ] || fail "undo takes it out of the moved file"
+unset CODEX_HOME # sh keeps a variable that stands before a function, also after it
+printf '{ "permission": { "skill": { "pdf": "deny" } } }\n' > "$h/.config/opencode/opencode.json"; printf '{\n  // mine\n  "permission": { "skill": { "p*": "allow" } },\n}\n' > "$h/.config/opencode/opencode.jsonc"
+cp "$h/.config/opencode/opencode.jsonc" "$h/was"
+r show pdf | grep -q '^OpenCode: on its own' || fail "an allow in opencode.jsonc goes before a deny in opencode.json"
+r set pdf off --agent opencode | grep -q 'OpenCode: off (permission.skill in .config/opencode/opencode.jsonc)' && grep -q '// mine' "$h/.config/opencode/opencode.jsonc" || fail "off goes into the file that decides, with its comments kept"
+r undo >/dev/null && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "undo brings back opencode.jsonc byte for byte"
+printf '{ "permission": { "skill": { "*": "allow" } } }\n' > "$h/more.json"
+OPENCODE_CONFIG="$h/more.json" r set pdf off --agent opencode > "$h/out.txt" && fail "off must be refused while a later file says on"
+unset OPENCODE_CONFIG
+grep -q 'another setting still decides: pdf is on its own .*more.json' "$h/out.txt" && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "the refusal names the setting that decides, and writes nothing"
+r show cur | grep -q '^Grok Build: on its own' || fail "Grok Build reads Cursor's folder"
+printf '[compat.cursor]\nskills = false\n' > "$h/.grok/config.toml"
+r show cur | grep -q '^Grok Build' && fail "Grok Build does not read Cursor's folder once it is told so"
+echo "ok: moved folders, OpenCode's two files, and Cursor's folder for Grok Build"
+
 # Every writing command stopped at every call that changes the disk, and the commands that follow: see cuts.py. It fails when no stop happens.
 cc -dynamiclib -o "$home/cut.dylib" "$(dirname "$0")/cut.c" || fail "the cut library must build: the stops at every call need a C compiler"
 mkdir "$home/cuts"; python3 "$(dirname "$0")/cuts.py" "$bin" "$home/cut.dylib" "$home/cuts" || fail "a command stopped at one of its calls did not end as it must"
