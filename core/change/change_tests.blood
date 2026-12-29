@@ -76,15 +76,26 @@ fn apply(root: str, id: str, c: Change) -> Settled needs { disk.Read, disk.Datab
     out
 }
 
-fn turn(id: str, t: Turn) -> Settled needs { disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
-    let out = go(ROOT, id, t)?
+/// A moment after every change and every undo there is: IDs here are `c1` to `c9`, and `c3+` is after `c3`.
+fn moment() -> str needs { std.sys.Fs } {
+    let (last, undone) = ("", "+")
+    for name in names() { last = id_in(name); if name.ends_with(".undone") { undone.push("+") } }
+    "${last}${undone}"
+}
+
+/// What redo would make again, and what of `set pdf ask` an unfinished change holds.
+fn next_redo() -> Option<str> needs { disk.Read } fails { std.sys.IoError } { to_redo(ROOT, entries(ROOT)?)? }
+fn held_now() -> Vec<str> needs { disk.Read } fails { std.sys.IoError } { held(entries(ROOT)?, pdf_ask()) }
+
+fn turn(id: str, t: Turn) -> Settled needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
+    let out = go(ROOT, id, t, moment())?
     if out.ok() { keep(ROOT, id, t)? }
     out
 }
 
-fn undo(_: str, id: str) -> Settled needs { disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } { turn(id, .Undo)? }
+fn undo(_: str, id: str) -> Settled needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } { turn(id, .Undo)? }
 
-fn redo(_: str, id: str) -> Settled needs { disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } { turn(id, .Redo)? }
+fn redo(_: str, id: str) -> Settled needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } { turn(id, .Redo)? }
 
 /// Asks to stop at question `n`, counted from 0, and not before.
 layer StopAt(n: u64, move asks: std.sync.Shared<std.sync.Mutex<u64>>): Stop { fn asked() -> bool { asks.with_mutex { k => k += 1; k == n + 1 } } }
@@ -136,7 +147,7 @@ fn rests(made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Da
     let now = names()
     if made { return now == ["c1"] && undo(ROOT, "c1")?.ok() && names() == ["c1.undone"] }
     if now == ["c1.undone"] { return redo(ROOT, "c1")?.ok() && names() == ["c1"] }
-    fresh && to_undo(now) is .None && to_redo(now) is .None
+    fresh && to_undo(now) is .None && next_redo()? is .None
 }
 
 /// After the next start cleaned up, the change is wholly made or wholly not, and the history agrees.
@@ -274,7 +285,7 @@ test "a change is made and taken back by its keys, whatever else was written int
         // Someone gives the very key another value. Undo names the file and touches nothing.
         std.sys.write_text(WANTS, "[skills]\nlint = \"off\"\npdf = \"ask\"\n")?
         let late = undo(ROOT, "c1")?
-        assert late.changed_since == [WANTS]
+        assert late.against == ["${WANTS}: skills.pdf was changed since: it is \"ask\" now, and was \"off\". Make it that again to go on, or leave it as it is"]
         assert keys.get(text(CODEX), .Row { path: FILE }) == .Some("false") && names() == ["c1"]
     }
 }
@@ -290,7 +301,7 @@ test "a change that fails on the way is taken back whole, says where, and leaves
         let failed = apply(ROOT, "c4", c)?
         assert failed.changed_since == [FILE] && failed.stuck.is_empty()
         assert is_before()
-        assert names() == ["c1.undone", "c4.dropped"] && to_redo(names()) == .Some("c1")
+        assert names() == ["c1.undone", "c4.dropped"] && next_redo()? == .Some("c1")
     }
 }
 
@@ -324,25 +335,22 @@ test "a change stays open while its outcome is looked at, and is then kept or ta
         assert text(WANTS).contains("notes") && text(FILE) == BODY
         // The change is not called taken back: it stays open and holds its files, also for the next start,
         // until its folder is moved out.
-        assert recover(ROOT)?.changed_since == [WANTS] && names().contains("c4.making") && held(ROOT)? == .Some(paths(pdf_ask()))
+        assert recover(ROOT)?.changed_since == [WANTS] && names().contains("c4.making") && held_now()? == [FILE, POLICY, WANTS]
         std.sys.Fs.rename("${ROOT}/c4.making", "/h/c4.aside")?
         std.sys.Fs.remove(WANTS)?
-        assert held(ROOT)? == .Some([])
+        assert held_now()?.is_empty()
         // Kept: only now is the earlier undo no longer offered for redo.
-        assert to_redo(names()) == .Some("c1")
+        assert next_redo()? == .Some("c1")
         assert begin(ROOT, "c6", pdf_off())?.ok()
         keep(ROOT, "c6", .Make)?
-        assert to_redo(names()) == .None && to_undo(names()) == .Some("c6")
-        // A crash right after a new change was kept, before the undone one was set aside: the next start does it.
-        std.sys.Fs.rename("${ROOT}/c1.dropped", "${ROOT}/c1.undone")?
-        assert recover(ROOT)?.none() && !names().contains("c1.undone")
+        assert next_redo()? == .None && to_undo(names()) == .Some("c6")
         // A crash in the middle of a redo: the change is taken back and is still there to redo.
-        assert undo(ROOT, "c6")?.ok() && go(ROOT, "c6", .Redo)?.ok() && is_off()
-        assert recover(ROOT)?.none() && !is_off() && to_redo(names()) == .Some("c6")
-        // What a build before this one left unfinished is named, not read, and holds every path: its own are not known.
+        assert undo(ROOT, "c6")?.ok() && go(ROOT, "c6", .Redo, moment())?.ok() && is_off()
+        assert recover(ROOT)?.none() && !is_off() && next_redo()? == .Some("c6")
+        // What a build before this one left unfinished is named, not read, and holds nothing: its paths are not known.
         std.sys.Fs.make_dir_all("${ROOT}/c0.open")?
         std.sys.write_text("${ROOT}/c0.open/change.json", "{\"asked\":\"set pdf ask\",\"edits\":[{\"Lines\":{\"file\":\"${FILE}\"}}]}")?
-        assert recover(ROOT)?.unread == ["${ROOT}/c0.open: ${Kept.Old.why()}"] && read(ROOT, "c0.open") is .Old && held(ROOT)? is .None
+        assert recover(ROOT)?.unread == ["${ROOT}/c0.open: ${Kept.Old.why()}"] && read(ROOT, "c0.open") is .Old && held_now()?.is_empty()
         // A record cut short is damaged, which is said in other words than old.
         std.sys.Fs.make_dir_all("${ROOT}/c7.making")?
         std.sys.write_text("${ROOT}/c7.making/change.json", "{")?
@@ -358,9 +366,9 @@ test "a turn takes back only what it did itself, stays within the change's folde
         // refused, or the program stops there, only those two are taken back.
         let wish = "[skills]\npdf = \"off\"\n"
         std.sys.write_text(WANTS, wish)?
-        assert go(ROOT, "c1", .Redo)?.ok() && is_off()
+        assert go(ROOT, "c1", .Redo, moment())?.ok() && is_off()
         assert revert(ROOT, "c1", .Redo)?.none() && text(WANTS) == wish && text(CLAUDE) == CLAUDE_WAS && !there(CODEX)
-        assert go(ROOT, "c1", .Redo)?.ok() && recover(ROOT)?.none() && text(WANTS) == wish && names() == ["c1.undone"]
+        assert go(ROOT, "c1", .Redo, moment())?.ok() && recover(ROOT)?.none() && text(WANTS) == wish && names() == ["c1.undone"]
         // A file that is no longer TOML is not one without the key: undo names it and changes nothing.
         assert redo(ROOT, "c1")?.ok()
         std.sys.write_text(CODEX, "bad syntax!\n")?
@@ -389,7 +397,7 @@ test "settling an unfinished turn leaves what it did not make, puts no skill asi
         // Its record and its spare are written, and the wish is not exchanged yet.
         let wish = "[skills]\npdf = \"off\"\n"
         std.sys.write_text("${ROOT}/c1.undone/2.9", wish)?
-        std.sys.write_text("${ROOT}/c1.undone/turn.2", std.json.encode(step_of(2, .Redo, [Flip { edit: 2, spare: "2.9", live: mark(""), new: mark("${ROOT}/c1.undone/2.9"), top: "", bits: 0u16 }], rest(pdf_off(), [WANTS], look(pdf_off())), [])))?
+        std.sys.write_text("${ROOT}/c1.undone/turn.2", std.json.encode(step_of(2, .Redo, "c1++", [Flip { edit: 2, spare: "2.9", live: mark(""), new: mark("${ROOT}/c1.undone/2.9"), top: "", bits: 0u16 }], rest(pdf_off(), [WANTS], look(pdf_off())), [])))?
         std.sys.Fs.rename("${ROOT}/c1.undone", "${ROOT}/c1.redoing")?
         std.sys.write_text(WANTS, wish)?
         assert recover(ROOT)?.changed_since == [WANTS] && text(WANTS) == wish && names() == ["c1.redoing"]
@@ -410,29 +418,70 @@ test "settling an unfinished turn leaves what it did not make, puts no skill asi
         assert begin(ROOT, "c3", pdf_ask())?.ok()
         std.sys.Fs.rename("${ROOT}/c3.making/turn.0", "${ROOT}/c3.making/was")?
         let lost = recover(ROOT)?
-        assert lost.unread == ["${ROOT}/c3.making: the records of its turns are missing or damaged"] && held(ROOT)? == .Some(paths(pdf_ask())) && is_ask()
-        std.sys.write_text("${ROOT}/c3.making/turn.0", std.json.encode(step_of(0, .Make, [Flip { edit: 100, spare: "x", live: mark(""), new: mark(""), top: "", bits: 0u16 }], [], [])))?
+        assert lost.unread == ["${ROOT}/c3.making: the records of its turns are missing or damaged"] && held_now()? == [FILE, POLICY, WANTS] && is_ask()
+        std.sys.write_text("${ROOT}/c3.making/turn.0", std.json.encode(step_of(0, .Make, "c3", [Flip { edit: 100, spare: "x", live: mark(""), new: mark(""), top: "", bits: 0u16 }], [], [])))?
         assert recover(ROOT)?.unread == lost.unread && is_ask() && names().contains("c3.making")
         // A change whose last kept record is gone is not where its records say: redo fails and touches nothing.
         std.sys.Fs.rename("${ROOT}/c2.undone/turn.1.kept", "${ROOT}/c2.undone/was")?
-        assert (try { let _ = go(ROOT, "c2", .Redo)?; false } catch { std.sys.IoError { .. } => true }) && names().contains("c2.undone")
+        assert (try { let _ = go(ROOT, "c2", .Redo, moment())?; false } catch { std.sys.IoError { .. } => true }) && names().contains("c2.undone")
         // A record in this build's form that is no change is damaged, not old, and its paths are not known.
         std.sys.write_text("${ROOT}/c3.making/change.json", "{\"form\":${FORM}}")?
-        assert read(ROOT, "c3.making") is .Damaged && held(ROOT)? is .None
+        assert read(ROOT, "c3.making") is .Damaged && held_now()?.is_empty()
     }
 }
 
-test "undo takes back the newest change and redo makes again the one undone last" {
+test "undo takes back the newest change in effect" {
     assert id_at(1798182364009000000).ends_with("04-009")
     assert id_at(1798182364047000000).ends_with("04-047")
     assert id_at(1798182364120000000).ends_with("04-120")
     assert to_undo(["t-047", "t-009", "t-120"]) == .Some("t-120")
     assert to_undo(["t-009", "t-047.undone", "t-120.undone"]) == .Some("t-009")
-    assert to_redo(["t-009", "t-047.undone", "t-120.undone"]) == .Some("t-047")
-    assert to_redo(["t-009", "t-047", "t-120.undone"]) == .Some("t-120")
-    assert to_redo(["t-009", "t-047", "t-120"]) == .None
-    // A new command after an undo leaves nothing to redo.
-    assert to_redo(["t-009", "t-047.undone", "t-120"]) == .None
     // A change that was only being written down when the command stopped was never made.
-    assert to_redo(["t-009", "t-120.draft"]) == .None && to_undo(["t-009", "t-120.draft"]) == .Some("t-009")
+    assert to_undo(["t-009", "t-120.draft"]) == .Some("t-009")
+}
+
+/// Three changes that write the same two files. Each has a key of its own there.
+fn three() needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
+    start()?
+    for (id, name) in [("c1", "pdf"), ("c2", "notes"), ("c3", "lint")] {
+        let _ = apply(ROOT, id, new("set ${name} off", "/h", "/h", [key(CLAUDE, .Json { at: ["skillOverrides"], key: name.clone() }, "\"off\""), key(WANTS, .Toml { at: ["skills"], key: name.clone() }, "\"off\"")], [hope("codex", .Auto)]))?
+    }
+}
+/// Both files with the three keys, or without the one in the middle.
+fn has(middle: bool) -> bool needs { std.sys.Fs } {
+    text(WANTS) == "[skills]\npdf = \"off\"\n${if middle { "notes = \"off\"\n" } else { "" }}lint = \"off\"\n" && text(CLAUDE).contains("\"pdf\": \"off\"") && text(CLAUDE).contains("\"lint\": \"off\"") && text(CLAUDE).contains("notes") == middle && text(CLAUDE).contains("s3cret")
+}
+
+layer MiddleBack: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
+    fn setup() fails { std.sys.IoError } { three()? }
+    fn run() fails { std.sys.IoError } { let _ = undo(ROOT, "c2")? }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let clean = recover(ROOT)?.none()
+        let back = names() == ["c1", "c2.undone", "c3"]
+        clean && has(!back) && (back || names() == ["c1", "c2", "c3"]) && (if back { redo(ROOT, "c2")? } else { undo(ROOT, "c2")? }).ok() && has(back)
+    }
+}
+
+test "losing power at any step of undoing a change in the middle leaves the other two, and it wholly there or taken back" {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, MiddleBack } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
+        assert sweep.baseline()
+        assert sweep.passed()
+    }
+}
+
+test "redo makes again what was taken back last, in whatever order, and nothing once a new change was made" {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+        three()?
+        let (wants, claude) = (text(WANTS), text(CLAUDE))
+        for (first, second) in [("c2", "c3"), ("c3", "c1"), ("c1", "c2")] {
+            assert undo(ROOT, first)?.ok() && undo(ROOT, second)?.ok() && next_redo()? == .Some(second.clone())
+            assert redo(ROOT, second)?.ok() && next_redo()? == .Some(first.clone()) && redo(ROOT, first)?.ok() && next_redo()? is .None
+            assert text(WANTS) == wants && text(CLAUDE) == claude
+        }
+        // A command that failed made no change, so it takes nothing from redo.
+        assert undo(ROOT, "c2")?.ok() && !apply(ROOT, "c4", pdf_ask())?.ok() && next_redo()? == .Some("c2")
+        assert apply(ROOT, "c5", new("set own off", "/h", "/h", [key(WANTS, .Toml { at: ["skills"], key: "own" }, "\"off\"")], [hope("codex", .Auto)]))?.ok() && next_redo()? is .None
+    }
 }

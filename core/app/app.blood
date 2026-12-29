@@ -12,31 +12,34 @@ struct Version { version: str }
 
 /// Runs one command that changes the disk. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
 fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } {
+    // Letting go is about one change that did not finish, and settles no other.
+    if asked.let_go { return let_go(r, asked.words[0]) catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed. ${path}: ${kind}.") } }
     // A preview writes nothing, so it also sends nothing back.
     try {
         if !r.preview && !change.found(r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
         // What an earlier change does to the skills when it is settled here is in no list of this run.
-        let settles = !r.preview && names_in(r.root)?.any({ n => change.turning(n) is .Some(_) })
+        let settles = !r.preview && names_in(r.root)?.any({ n => change.is_open(n) })
         let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.root)? }
-        if change.held(r.root)? is .None { return answer.refused(.Failed, "${left_over(left)}Nothing was changed, because the paths of an unfinished change are not known. Move its folder out of ~/${CHANGES} to go on.") }
         // The change this run is about, if there is one, is known before anything is made, so what came of it can be asked however the command ends.
-        let names = names_in(r.root)?
         let turn: change.Turn = if asked.command == "undo" { .Undo } else if asked.command == "redo" { .Redo } else { .Make }
         let new = change.id_at(std.sys.Clock.wall().ns)
-        let id: Option<str> = match turn { .Undo => change.to_undo(names), .Redo => change.to_redo(names), .Make => .Some(new.clone()) }
         let word = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
+        let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(names_in(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if turn is .Undo { again(r, id, turn, word)? } else if turn is .Redo { again(r, id, turn, "")? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else { set(r, new, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else { set(r, new, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
-        let came = if id is .Some(x) && !r.preview { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
+        let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
         if came.open && (out.end is .Done | .Partial || !broke.is_empty()) { out.said = "${out.said.trim_end()}\n${OPEN}" }
         if out.end is .Failed && change.Stop.asked() { out.said = "The command was asked to stop. ${out.said}" }
         // It failed and could not put everything back: `undo` with the ID of the change, which stays open, does.
         if id is .Some(x) && out.end is .Failed && !(came.made is .Nothing) { out = answer.Answer { end: .Partial, said: out.said.clone(), next: [take_back(x)], undo: .Some(x.clone()), data: .None } }
         if settles || (out.data is .Some(d) && d.gone is .None) { out.data = .None }
-        out.said = "${left_over(left)}${out.said}"
+        let ways = if r.preview { [] } else { ways_out(change.open_entries(r.root)?) }
+        // What an earlier change left is said while one is open: `undo` with its ID may just have ended it.
+        if !ways.is_empty() { out.said = "${left_over(left)}${out.said}" }
+        if !ways.is_empty() { for n in ways { if !(out.next.any { x => x.args == n.args }) { out.next.push(n.clone()) } } }
         out
     } catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed, because an earlier change or the folder for changes could not be settled. ${path}: ${kind}. What is unfinished stays open, and the next command that writes tries again.") }
 }
@@ -59,7 +62,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         return answer.print(answer.Answer { next: answer.allow(a.facts.unread), ..answer.done(summary(a, home), a) }, name, json)
     }
     if name == "show" { return answer.print(show(look(home, folder), home, asked.words[0])?, name, json) }
-    if name == "history" { return answer.print(history(home)?, name, json) }
+    if name == "history" { return answer.print(history(home, if asked.words.is_empty() { "" } else { asked.words[0] }, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
     if name == "uses" {
