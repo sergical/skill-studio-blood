@@ -161,7 +161,7 @@ from **one of those agents**, and by nothing else. The refusal names the path. T
 |---|---|---|
 | A folder of skills, a link in it, or a `SKILL.md` | Skills of any name, so it counts for every name | The agents that look there |
 | A settings file | How its agent stands to every skill | That agent |
-| `agents/openai.yaml` beside a skill | How Codex stands to that skill: it stops only a write about that skill | Codex |
+| `agents/openai.yaml` beside a skill | How Codex stands to that skill. A setting goes by name and a policy can be shared through a link, so it stops every write that Codex would read | Codex |
 | Any other file of a skill | Whether two copies are the same | None: never stops a write |
 | A history or a log | What a model was given, and uses | None: never stops a write |
 

@@ -101,13 +101,6 @@ fn names_of(a: Look, row: view.Row) -> Vec<str> {
 /// What of `all` may hide a skill or a state: with any of it, an answer about skills is not the whole one.
 fn hiding(all: Vec<facts.Unread>) -> Vec<facts.Unread> { all.filter { u => u.hides() } }
 
-/// What of it stops a command that decides about every agent, and about the skills in `folders`.
-fn stopping(a: Look, folders: Vec<str>) -> Vec<facts.Unread> {
-    let every: Vec<u64> = []
-    for i in 0..a.agents.len() { every.push(i) }
-    a.facts.unread.filter { u => u.bars(every, folders) }
-}
-
 /// One thing that could not be read: its real place, how it was reached, why, and which agents would have been told something by it.
 fn closed(u: facts.Unread, home: str) -> str {
     let whom = agents.all()
