@@ -256,7 +256,16 @@ def middle_undo(h):
     return f"undo {changes(h)[1]}"
 
 
-CASES = [middle_undo, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
+# Two skills in one change, and in one of them the key that only OpenCode reads.
+def many_set(h):
+    pdf, _ = home(h)
+    file = pdf / "SKILL.md"
+    file.write_text(file.read_text().replace("---\n", "---\nmetadata:\n  opencode/autoinvoke: true\n", 1))
+    skill(h / ".agents/skills/lint", "lint")
+    return "set pdf lint ask"
+
+
+CASES = [middle_undo, many_set, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 NEXT = ["set", "missing", "ask"]

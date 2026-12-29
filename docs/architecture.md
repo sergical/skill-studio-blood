@@ -46,7 +46,7 @@ skill-studio sources              each source with its skills, and those made by
 skill-studio outdated             which skills have a newer version, and which sources moved on past your pin (also: a skill or a source)
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
-skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
+skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
 skill-studio apply                make the disk match your wants file
 skill-studio away <path>          put one copy aside: a dead link, a second copy
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
@@ -73,7 +73,7 @@ These are the 13 things the evidence calls essential, and where each one went.
 | What each agent's skill list shows, and at another limit | The same answer: what was shown, what was cut, and the setting that would show everything |
 | Uses per skill and agent, with "unknown" where history is missing | `skill-studio uses` |
 | Which skills are broken or doubled, and for which agent | In the first answer |
-| Only when I ask | `set pdf ask` |
+| Only when I ask | `set pdf ask`. For one agent `set pdf ask --agent claude`, where it has a setting that no other agent reads |
 | Off for every agent, and on again | `set pdf ask` frees every agent's list. `set pdf off` also hides it from you |
 | Off for one agent | `set pdf off --agent codex`, where the agent has such a setting |
 | Fix a dead link | `away <path>` |
@@ -101,7 +101,7 @@ in its signature.
 | `tools` | Starts the person's own programs, `git` for now: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, and how an installed skill stands to them | `Read`, `Tools` |
 | `view` | What each agent sees, why, and what is wrong | nothing |
-| `wants` | Reads the wants file | `Read` |
+| `wants` | What the wants file says, and the keys that make it say something else | nothing |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
 | `change` | Saves a change, then settles it | `Read`, `Write` |
 | `answer` | The one frame of every answer, printed as text or as [JSON](json.md) | `Read` |
@@ -371,13 +371,14 @@ OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-
 
 ```toml
 # ~/.agents/wants.toml
-[sources]
-"sergical/pstack-skills" = "ask"
+form = 1
 
 [skills]
 code-review = "ask"
-pdf = { codex = "off" }
+pdf = { all = "ask", codex = "off" }
 ```
+
+One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one.
 
 | Value | Meaning |
 |---|---|
@@ -385,11 +386,14 @@ pdf = { codex = "off" }
 | `ask` | Only when I ask. Its description leaves every agent's list |
 | `off` | Not even when I ask |
 
-- A skill is named by its folder. Its own line beats its source's line.
+- A skill is named by the name in its header. A line under the name of its folder counts too.
 - A skill without a line is left as its author made it.
 - `set` reaches every global copy, except those inside plugins.
 - If the file is a link, the program edits what it points to. So it can live in a dotfiles repo and reach every Mac.
-- A line for a skill that is not on this Mac is reported and changes nothing.
+- A line for a skill that is not on this Mac is reported and changes nothing. So is a choice for an agent this version does not know: the rest is followed.
+- Comments, and keys this version does not know, stay as they are.
+- `form` is the form the file is written in. A file without it has form 1, as those of earlier versions. The program writes the line into a file it makes. A higher form than it
+  knows is left alone: `set`, `apply`, and an undo of a change that wrote the file are refused, with "Update Skill Studio".
 - It covers global skills. In a repo, `set` edits that repo's copy and stores no wish, because git remembers it.
 
 `set` writes the line and makes the edits, as one change. `apply` compares every line with the disk and makes the
@@ -409,16 +413,25 @@ Here the choice lives in your file. The key in the skill's folder is only its ef
 at any time. The key has to be there, because for `ask` there is no other place: only Claude Code also has a
 setting for it, and the other five read the skill's folder.
 
+### For one agent
+
+`set pdf ask --agent claude` writes only what no other agent reads: a setting of the agent's own, or a key in the skill's folder that it alone knows. Where the header is the only way, `set`
+changes nothing, says which others would change with it, and gives the command for every agent. `can` in the JSON goes by the same function, `refusal` in `core/app/can.blood`, and the
+table of what each agent can have alone is `alone` in `core/agents/agents.blood`.
+
+- An agent cannot have `ask` alone when the author wrote `user-invocable: false` and the agent obeys that: nobody could start the skill there. `set pdf ask` for every agent takes that line out.
+- Claude Code cannot have `auto` alone while the header says ask: its own setting can only take away (asked, 2.1.358).
+
 ### How each agent is told
 
 | Agent | `ask`, for every agent that reads the copy | For this agent only | Checked |
 |---|---|---|---|
-| Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only`, `off` | live |
-| Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `[[skills.config]]` in `config.toml`, with the path of the `SKILL.md`: off | live |
-| OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `permission.skill` in `opencode.json`: off for the model, you can still type it | live |
-| pi | the same header | `-<path>` in the `skills` list of `settings.json`: off | off live, `ask` from its documents |
-| Cursor | the same header | none known | its documents |
-| Grok Build | the same header | `[skills].disabled` in `config.toml`: off | its source code |
+| Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only` for `ask`, `off` | live |
+| Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `ask` and `auto`: the same key, which no other agent reads. Off: `[[skills.config]]` in `config.toml`, by name | live |
+| OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `ask` and `auto`: that `metadata` key, which no other agent reads. Off: `permission.skill` in `opencode.json`, for the model alone, you can still type it | live |
+| pi | the same header | Off alone: `!<name>` in the `skills` list of `settings.json` | live |
+| Cursor | the same header | None known, so nothing for it alone | its documents |
+| Grok Build | the same header | Off alone: `[skills].disabled` in `config.toml` | live |
 
 Live means this Mac shows it. Of the 89 skills set to `ask` here, none is in the newest lists that Claude Code
 2.1.354 and Codex 0.179.0 wrote down, and all 91 automatic ones are.
@@ -487,6 +500,8 @@ pub enum Edit {
 | `set pdf ask` | The line in the wants file, the header key, and Codex's key |
 | ... and Codex's file does not exist yet | It is written into the change's folder and swapped in |
 | `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
+| `set pdf ask --agent opencode` | The line in the wants file, and `opencode/autoinvoke` under `metadata` in the header |
+| `set pdf notes lint off` | All of that for each skill, as one change |
 | `away ~/.cursor/skills/pdf` | Swap that path with nothing |
 
 A key edit changes one line and leaves every other byte alone. An undo
@@ -642,7 +657,7 @@ A line in the wants file can also say where a skill comes from and which version
 
 ```toml
 [skills]
-pdf = { from = "anthropics/skills", at = "3f2c9e1", want = "ask" }
+pdf = { from = "anthropics/skills", at = "3f2c9e1", all = "ask" }
 my-pdf = { from = "~/src/my-skills/pdf" }
 ```
 

@@ -1,7 +1,7 @@
 # What a command answers as JSON
 
 The contract between the Blood program and everything that reads it: the window, the MCP server, scripts. Step 3 of the
-[build order](parity/plan.md) builds the frame, steps 6 and 9 the skills in it, and the window already reads it.
+[build order](parity/plan.md) builds the frame, step 9 finishes the skills in it, and the window already reads it.
 It may change freely until the first release. After that, `form` goes up when a field changes its meaning or goes away.
 
 ## The frame
@@ -37,7 +37,8 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   already made. One that waits for the lock ends at once, as `Failed`. A command that changes nothing about skills simply ends. A run that was killed leaves no answer; the next run settles its change.
 - A reader runs one change at a time. It may kill one that does not end after SIGTERM, and then looks again.
 - `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
-  `Done` with no `undo`: it made no change. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
+  `Done` with no `undo`: it made no change. `set` takes several names, as in `["set", "pdf", "notes", "off"]`, and makes one change of them with one `undo`. When one of
+  them is wrong or cannot stand so it is `Failed`, `said` names each such one, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. When a later change or a person's own edit
   wrote the same setting since it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already it is
@@ -52,8 +53,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 ## Skills
 
-**Null for now:** in the answers of `show`, `set`, `apply`, `away`, `undo` and `redo`, `can` is null until step 6 and `id` until step 9, also in
-`left`.
+**Null for now:** in the answers of `show`, `set`, `apply`, `away`, `undo` and `redo`, `id` is null until step 9, also in `left`.
 
 `list`, `show` and `set` use the same shape, so a reader has one way to keep it.
 
@@ -79,7 +79,9 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
   when it does not load it or, under `all`, when the agents differ. With `loads` true it is null when it is not known, because the agent's
   settings cannot be read, or hold a pattern this program does not match: a reader then shows `why`, and no state.
-- **`can`** is exactly what `set` accepts for that row. A button, a menu and a shortcut use it alike.
+- **`can`** is exactly what `set` accepts for that row: under `all` for every agent, in `each` with `--agent`. A button, a menu and a shortcut use it alike. It is always a list, and
+  empty where nothing can be chosen: the agent does not load the skill, something it depends on cannot be read, the choices file cannot be followed, or, for one agent, the skill is a repo's own (until step 7).
+  Whether a file can be written shows only when `set` tries: one that is read-only, or in a form this program does not edit, is still `Failed`.
 - **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
 - **`unread`** holds what could not be read and may hide a skill or a state. **The answer is complete exactly when it is empty.** A reader does not
@@ -94,7 +96,7 @@ What each command adds:
 | Command | `data` |
 |---|---|
 | `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
-| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them |
+| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know |
 | `show` | One skill, with `text`: SKILL.md without its header, and where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources) |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
