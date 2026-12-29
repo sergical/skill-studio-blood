@@ -787,6 +787,9 @@ pub fn set(text: str, p: Place, to: Option<str>) -> Option<str> {
     .Some(next)
 }
 
+/// Whether a TOML file has the table `at`, also when the table holds nothing.
+pub fn has_table(text: str, at: Vec<str>) -> bool { (toml(text) ?? []).any { it => it.path == at && (it.kind is .Head | .Box) } }
+
 /// The keys of the TOML table `at` and of the tables inside it, each with the keys that lead to it from there and its value as written.
 /// `None` when the file cannot be read, or `at` or what it holds by one name is no table: a value, a list, or a list of rows. A list further in is one value.
 pub fn under(text: str, at: Vec<str>) -> Option<Vec<(Vec<str>, str)>> {

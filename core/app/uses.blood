@@ -139,7 +139,7 @@ fn rows_of(a: Look, picked: Vec<uses.Use>) -> Vec<answer.Use> needs { std.sys.Cl
 fn key_of(a: Look, name: str) -> str { if a.agents.find({ g => g.name == name }) is .Some(g) { g.key } else { name.clone() } }
 
 /// Reads the logs that are new or changed, saves this machine's index, and gives the uses that were asked for, of every machine that keeps its index in the same folder.
-fn count_uses(home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
+fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
     needs { disk.Read, disk.Database, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     let now = std.sys.Clock.wall()
     let today = date_of(now.ns)?
@@ -156,9 +156,9 @@ fn count_uses(home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses
         .None => uses.empty(machine),
     }
     let lost: Vec<facts.Unread> = []
-    let fresh = uses.refresh(home, old, now, mut lost)
+    let fresh = uses.refresh(who, home, old, now, mut lost)
     uses.Record.save(file, std.json.encode(fresh))?
-    let (a, all) = look_with_uses(home, folder)
+    let (a, all) = look_with_uses(who, home, folder)
     // A log that ends before it says whose it is can be read, and still tells nothing.
     for s in fresh.seen {
         if !fresh.unread.contains(s.path) || lost.any({ u => u.path == s.path || u.by == s.path }) { continue }
@@ -170,7 +170,7 @@ fn count_uses(home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses
     let known = histories(a, fresh, lost, from, to, today)?
 
     let name = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
-    let repo = if asked.here { uses.repo_of(folder) } else { "" }
+    let repo = if asked.here { disk.repo_of(folder) } else { "" }
     let q = Question { from, to, name: name.clone(), meant: plan.named(a.facts, name), only: a.agents.find_index { g => g.key == asked.agent }, here: asked.here, repo: repo.clone(), root: if repo.is_empty() { folder.clone() } else { repo } }
     let about = candidates(a, q)
     let seen = about.len()

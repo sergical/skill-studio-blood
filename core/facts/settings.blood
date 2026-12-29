@@ -4,13 +4,8 @@ namespace facts
 /// `path` with a `~` before it read as the home folder, as Codex and pi read the paths in their settings.
 pub fn at_home(home: str, path: str) -> str { if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() } }
 
-/// The skills that pi's `+path` and `-path` are about, each by the path pi walks to it. pi 1.12.0 (`matchesAnyExactPattern` in core/package-manager.js) holds the text, letter for letter, against the path of each skill it finds, whole
-/// and from the folder above that folder of skills, which is how its own `pi config` writes one. It follows no link, and with a `/` at its end or a `..` in it a text fits nothing. The user's file is about the user's folders alone, `reads`.
-pub fn pi_spots(home: str, reads: Vec<str>, spelled: str) -> Vec<str> {
-    let text = at_home(home, std.text.strip_prefix(spelled, "./") ?? spelled.clone())
-    let path = std.text.strip_suffix(text, "/SKILL.md") ?? text.clone()
-    reads.map { dir => (dir.clone(), if path.starts_with("/") { path.clone() } else { "${std.path.parent(dir) ?? ""}/${path}" }) }.filter { x => x.1.starts_with("${x.0}/") }.map { x => x.1.clone() }
-}
+/// The text of pi's `+path` or `-path` as pi 1.12.0 holds it against the paths of its skills, letter for letter (`matchesAnyExactPattern` in core/package-manager.js): see `spellings`.
+pub fn pi_text(home: str, spelled: str) -> str { at_home(home, std.text.strip_prefix(spelled, "./") ?? spelled.clone()) }
 
 /// One setting as its text alone tells it: `switches_in` adds whose it is and where it stands.
 fn by_name(key: str, name: str, value: str) -> Switch {
@@ -41,15 +36,28 @@ pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
         return about.find { key => settings.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }
     }
     if !(a.id is .Pi) { return .None }
+    // Beside a folder it names, an entry with `*` or `?` says which of the skills there count.
+    let picks = !unsigned(text).is_empty()
     strings(keys.parsed(text, false)?, "skills").find { x =>
         if x.starts_with("!") { return x.starts_with("!!") || x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**") }
         if x.starts_with("+") || x.starts_with("-") { return x[1..x.len()].starts_with("file://") || (x.contains("~/") && (x.contains("//") || x.contains("/./") || x.contains("/../"))) }
-        x.trim().starts_with("file://")
+        x.trim().starts_with("file://") || (picks && (x.contains("*") || x.contains("?")))
     }
 }
 
-/// The folders of more skills that pi's settings `text` name, as spelled there: the entries of its `skills` list without a sign or a pattern.
-pub fn more_folders(text: str) -> Vec<str> {
+/// The paths without a sign that pi's settings file `file`, holding `text`, has in its `skills` list, whole and in its order: folders, or a skill's file. A relative path starts from the file's folder.
+pub fn named_in(home: str, file: str, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in unsigned(text) {
+        // With a `/` at its end a bare `~` is the home folder too.
+        let path = std.path.normalize(std.path.join(std.path.parent(file) ?? "/", at_home(home, "${x.trim()}/")))
+        if !out.contains(path) { out.push(path) }
+    }
+    out
+}
+
+/// The entries of pi's `skills` list without a sign or a pattern, as spelled in `text`.
+fn unsigned(text: str) -> Vec<str> {
     let .Some(settings) = keys.parsed(text, false) else { return [] }
     strings(settings, "skills").filter { x => !(x.starts_with("!") || x.starts_with("+") || x.starts_with("-") || x.contains("*") || x.contains("?") || x.trim().starts_with("file://")) }
 }

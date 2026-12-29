@@ -91,9 +91,9 @@ pub struct Budget { agent: u64, listed: u64, needed: u64, at_least: bool, settin
 @derive(Eq, Show, std.Json)
 pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, budgets: Vec<Budget> }
 
-/// The setting `w` that decides about a skill its agent knows as `known`: the key, the pattern when it is about more than this skill, and the file.
+/// The setting `w` that decides about a skill its agent knows as `known`: the key, the pattern when it is about more than this skill or the path that keeps it on, and the file.
 pub fn set_by(f: facts.Facts, w: facts.Switch, known: str) -> str {
-    let wide = if w.means is .Name { pattern } && pattern != known { " \"${pattern}\"" } else { "" }
+    let wide = if w.means is .Name { pattern } && pattern != known { " \"${pattern}\"" } else if w.means is .Path { spelled, .. } && w.value == "on" { " \"${if w.key == "skills list" { "+" } else { "" }}${spelled}\"" } else { "" }
     "${w.key}${wide} in ${std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone()}"
 }
 
@@ -102,7 +102,6 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
     let known = f.names[agent][at].clone()
     if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
     if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
-    if f.more.find({ m => m.agent == agent && (m.folder == s.folder || m.name == name) }) is .Some(m) { return .Unknown { why: "its settings name ${std.text.replace(m.by, "${f.home}/", "~/")}, a folder of more skills with this one or one of its name in it, and this program does not work out yet which of them ${a.name} takes" } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     if f.unread.find({ u => u.of is .Settings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${std.text.replace(if u.by.is_empty() { u.path } else { u.by }, "${f.home}/", "~/")}, cannot be read: ${u.why}" } }
     if facts.decides(f, f.switches.filter { w => w.agent == agent }, a, agent, at) is .Some(w) {

@@ -72,14 +72,20 @@ pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Know
     out
 }
 
-/// The setting that keeps a skill in `folders` off for agent `i` once `switch` took out all that names it: a pattern that a person wrote for more than this skill. Only OpenCode has a way to say otherwise
-/// after such a one.
-pub fn off_by_pattern(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Option<facts.Switch> {
+/// The setting that keeps a skill in `folders` as it is for agent `i` whatever `switch` writes, or takes out, to make it `off` or on again. Off stays by a pattern that a person wrote for more than this skill. Only
+/// OpenCode has a way to say otherwise after such a one. On stays by a path in pi's list, which goes before every name there. Of each copy only the first item by which the agent reaches it counts, as in `view.rows_on_disk`.
+pub fn stays_by(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>, off: bool) -> Option<facts.Switch> {
     if a.id is .OpenCode { return .None }
     let names = known(f, a, i, folders).names
-    let rest = f.switches.filter { w => w.agent == i && !(w.value == "off" && (w.means is .Path { .. } || (w.means is .Name { pattern } && names.contains(pattern)))) }
-    for at in 0..f.entries.len() {
-        if f.entries[at].skill is .Some(k) && folders.contains(f.skills[k].folder) && f.reads[i].contains(f.entries[at].place) && facts.reaches(a, f.entries[at]) && facts.decides(f, rest, a, i, at) is .Some(w) && w.value == "off" { return .Some(w) }
+    let rest = f.switches.filter { w => w.agent == i && if off { a.id is .Pi && w.means is .Path { .. } } else { !(w.value == "off" && (w.means is .Path { .. } || (w.means is .Name { pattern } && names.contains(pattern)))) } }
+    let met: Vec<u64> = []
+    for place in f.reads[i] {
+        for at in 0..f.entries.len() {
+            let .Some(k) = f.entries[at].skill else { continue }
+            if f.entries[at].place != place || !facts.reaches(a, f.entries[at]) || met.contains(k) || !folders.contains(f.skills[k].folder) { continue }
+            met.push(k)
+            if facts.decides(f, rest, a, i, at) is .Some(w) && w.value == (if off { "on" } else { "off" }) { return .Some(w) }
+        }
     }
     .None
 }

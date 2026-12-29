@@ -99,7 +99,7 @@ What `outdated` leaves as it is:
 - Text in quotes that starts with a digit, such as `"2FA"`, and that the older Skill Studio wrote without them: called an edit, which loses nothing.
 - An installer's skill folder that is only different in which files may run, or behind a link the source has: no edit.
 - A login that opens a window of its own, such as a key that waits for a touch: git waits for it until its time is over.
-- A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac, which `claude plugin marketplace update` renews (step 24).
+- A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac. When that is the installed commit, it says that the list may be old, and `update` asks for it again.
 - A saved login that a server rejects: git forgets it, as with any git command of the person's own.
 - A file that the source's git attributes give Windows line ends when it is checked out: it counts as edited.
 - Files that are those of the newest version while the source has lost the installed one: they count as not edited, since an update would lose nothing.
@@ -114,16 +114,31 @@ What `add` and `new` leave as it is, because it is rare:
 - `redo` after the person moved the added folder away is refused.
 - A run of `new` that is killed leaves its folder in the place for temporary files, which the system empties.
 
+What the commands for plugins leave as they are:
+
+- A plugin that a settings file turns on and that no session here has loaded yet: Claude Code has no record of it, so it is not in the answer.
+- A person's choice for a plugin is not in the wants file: after a plugin is removed and installed again it is on, as `claude plugin install` has it.
+- `managed-settings.d` and settings that a company's server gives Claude Code: not read. `set` then writes a key that does not decide.
+- Settings of Codex for the whole Mac, `/etc/codex`: not read. Codex's documentation has them, and they were not tried.
+- A plugin with a command and a skill of one name: both are named.
+- Codex keeping two versions of one plugin: it is left out, since the files do not say which one it loads.
+- A plugin installed both for the person and for a project, whose key in the person's settings was missing when `set` wrote it: once `remove` took the person's install away, `redo` still writes that key, since it asks only whether the
+  plugin is installed at all. Claude Code then installs it for the person again. After a `set` that found the key there, `redo` is refused, because the key it changed is gone.
+- While `update` runs, which may take minutes, every other command that writes ends as `Busy`.
+
 ### What `add` and `new` do
 
 `add PATH` puts a copy of a skill's folder at `~/.agents/skills/NAME`, or with `--here` at `.agents/skills/NAME` of the repo. `new NAME` does the same with a text from standard input. An agent on this Mac that does
-not look there, which is Claude Code, gets a relative link in its own skills folder. One command is one change. Decided on 29 December. What is rare is under "Accepted for now" above:
+not look there, which is Claude Code, gets a link in its own skills folder, a relative one inside the home folder or the repo. One command is one change. Decided on 29 December. What is rare is under "Accepted for now" above:
 
 | When | Then | Why |
 |---|---|---|
 | The folder has another name than the header | It is put in place under the header's name | OpenCode needs the two to be the same, and a download is often called `pdf-main` |
 | The header is missing, not valid YAML, or without a name or description, or the name is not one by agentskills.io | Refused, with the lines to write | Most agents skip such a skill, each for its own reason |
-| Another skill has the name, or something else is at the place of the folder or of the link | Refused, and named | Nothing of the person's is written over, and most agents take only one of two skills with one name |
+| Another skill has the name, or something else is at the place of the folder or of the link | Refused, and named. `redo` too | Nothing of the person's is written over, and most agents take only one of two skills with one name |
+| That other skill is in a folder that pi's settings name | The same | pi reads such a folder before the shared one, so it would never load the new skill |
+| A plugin's skill has the name | It does not stand in the way | It is called `plugin:skill`, and a session of Claude Code lists both |
+| A variable such as `CLAUDE_CONFIG_DIR` moved Claude Code's folder | The link goes where it looks in this run. `redo` is refused, and not offered, in a run where it would not find the link | A link in the usual folder would do nothing |
 | The same files are there already | `Done`, and no change. A link that is missing is made | `add` twice is no mistake |
 | A dead link stands where Claude Code's link goes, and says the same | It is replaced, and `undo` brings it back | It is what a skill leaves that was deleted by hand |
 | The path is a link to a folder | The folder it leads to is copied | That is what the person means |
@@ -143,10 +158,10 @@ not look there, which is Claude Code, gets a relative link in its own skills fol
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
-| See the skills plugins bring, by plugin | keep | partly | S | Blood shows what a plugin takes in an agent's own list. Missing: version, scope, update state |
-| Turn a plugin on or off | keep | missing | S | `set PLUGIN off`. It is one key, `enabledPlugins`, in Claude Code's settings, so Blood's normal edit and undo fit. Rust runs `claude plugin` and has no undo |
-| Update a plugin | keep | missing | M | `update PLUGIN` runs `claude plugin marketplace update`, then `claude plugin update --json`. No undo: say so |
-| Remove a plugin | keep | missing | S | Runs `claude plugin uninstall`. No undo: say so. For Codex, name the command to use inside Codex |
+| See the skills plugins bring, by plugin | keep | done | S | `sources` and `show tools@shop`: version, scope, on or off and by which file, skills and commands |
+| Turn a plugin on or off | keep | done | S | `set tools@shop off`. It is one key, `enabledPlugins`, in Claude Code's settings, so Blood's normal edit and undo fit. Rust runs `claude plugin` and has no undo |
+| Update a plugin | keep | done | M | `update tools@shop` runs `claude plugin marketplace update`, then `claude plugin update --json`. No undo: say so |
+| Remove a plugin | keep | done | S | `remove tools@shop` runs `claude plugin uninstall --keep-data`. No undo: say so. For Codex, name the command to use inside Codex |
 | List the skills one local MCP server offers | ask | missing | S | See question 2 |
 
 ### Repair and recovery

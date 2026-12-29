@@ -88,25 +88,44 @@ fn follow(path: str) -> Lead needs { disk.Read } {
     } catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .Nowhere } else { .Blocked { kind } } }
 }
 
-/// Every agent as it is set up on this Mac, `agents.here` with the variables of this run. OpenCode's settings are written to the last of its own two files that is there, which
-/// goes before the other one and is the one OpenCode itself writes to.
-pub fn here(home: str) -> Vec<agents.Agent> needs { disk.Read, disk.Database } {
-    let variables: Map<str, str> = Map.new()
-    for name in agents.variables() { if disk.Database.variable(name) is .Some(value) { variables.insert(name.clone(), value) } }
+/// Every agent as it is set up on this Mac: `agents.here` with the environment `variables`, and what the agents' own settings say about where they look. A run works this out
+/// once, and every part of it goes by the same answer. OpenCode's settings are written to the last of its own two files that is there, which goes before the other one and is the
+/// one OpenCode itself writes to.
+pub fn here(home: str, variables: Map<str, str>) -> Vec<agents.Agent> needs { disk.Read } {
     let out = agents.here(home, variables)
-    for a in mut out { if a.id is .OpenCode && changed(a.settings[1]) != 0 { a.switch_file = a.settings[1].clone() } }
+    for a in mut out {
+        if a.id is .OpenCode && changed(a.settings[1]) != 0 { a.switch_file = a.settings[1].clone() }
+        if a.id is .Pi { for path in facts.named_in(home, a.switch_file, text_in(a.switch_file)) { if named_folder(path) is .Some(folder) && !a.named.contains(folder) { a.named.push(folder.clone()) } } }
+        if !(a.id is .Grok) { continue }
+        for vendor in ["claude", "cursor"] {
+            if reads_of(vendor, a.switch_file, variables) { continue }
+            a.reads.retain { p => !p.ends_with(".${vendor}/skills") }
+            a.project_reads.retain { p => !p.ends_with(".${vendor}/skills") }
+        }
+    }
     out
 }
 
+/// The folder that `path`, an entry of pi's list, stands for: itself, or, for a skill's file, the folder of that one skill. A file that is not there names nothing, whatever else its folder holds.
+fn named_folder(path: str) -> Option<str> needs { disk.Read } {
+    if !path.ends_with("/SKILL.md") { return .Some(path.clone()) }
+    let folder = std.path.parent(path) ?? "/"
+    try { .Some(if disk.Read.stat(path)?.kind is .Dir { path.clone() } else { folder }) } catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .None } else { .Some(folder) } }
+}
+
+/// What the settings file `file` holds, and nothing for one that cannot be read: that one is named where the settings are read.
+fn text_in(file: str) -> str needs { disk.Read } {
+    let data = std.bytes.Bytes.new()
+    disk.Read.read_into(file, mut data) catch { std.sys.IoError { .. } => return "" }
+    std.text.from_utf8_slice(data) ?? ""
+}
+
 /// Whether Grok Build reads the folders of `vendor`, `claude` or `cursor`. A variable decides it, or else `[compat.cursor] skills = false` in its settings `file`.
-fn reads_of(vendor: str, file: str) -> bool needs { disk.Read, disk.Database } {
-    let said = std.text.lower(disk.Database.variable("GROK_${std.text.upper(vendor)}_SKILLS_ENABLED") ?? "")
+fn reads_of(vendor: str, file: str, variables: Map<str, str>) -> bool needs { disk.Read } {
+    let said = std.text.lower(variables.lookup_str("GROK_${std.text.upper(vendor)}_SKILLS_ENABLED") ?? "")
     if said == "1" || said == "true" || said == "yes" || said == "on" { return true }
     if said == "0" || said == "false" || said == "no" || said == "off" { return false }
-    let data = std.bytes.Bytes.new()
-    // A file that cannot be read is named where its settings are read.
-    disk.Read.read_into(file, mut data) catch { std.sys.IoError { .. } => return true }
-    keys.get(std.text.from_utf8_slice(data) ?? "", .Toml { at: ["compat", vendor.clone()], key: "skills" }) != .Some("false")
+    keys.get(text_in(file), .Toml { at: ["compat", vendor.clone()], key: "skills" }) != .Some("false")
 }
 
 /// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders deep at most. What a link leads to is looked into as
@@ -131,13 +150,13 @@ fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, 
     }
 }
 
-/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`. One of pi is a setting for each of its `pi_spots`. An empty text has no settings.
+/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`. One of pi is held against the paths as text, see `facts.pi_text`. An empty text has no settings.
 pub fn switches_of(agent: u64, a: agents.Agent, home: str, file: str, text: str) -> Option<Vec<facts.Switch>> needs { disk.Read } {
     let out: Vec<facts.Switch> = []
     for w in if text.trim().is_empty() { [] } else { facts.switches_in(a, file, text)? } {
         let .Path { real, spelled } = w.means else { out.push(facts.Switch { agent, ..w.clone() }); continue }
-        let to: Vec<Option<str>> = if a.id is .Pi { facts.pi_spots(home, a.reads, spelled).map { path => Option<str>.Some(path.clone()) } } else { [try { .Some(folder_at(home, real ?? spelled)?) } catch { std.sys.IoError { .. } => .None }] }
-        for path in to { out.push(facts.Switch { agent, means: .Path { real: path.clone(), spelled: spelled.clone() }, ..w.clone() }) }
+        let to: Option<str> = if a.id is .Pi { .Some(facts.pi_text(home, spelled)) } else { try { .Some(folder_at(home, real ?? spelled)?) } catch { std.sys.IoError { .. } => .None } }
+        out.push(facts.Switch { agent, means: .Path { real: to, spelled: spelled.clone() }, ..w.clone() })
     }
     .Some(out)
 }
@@ -147,21 +166,6 @@ pub fn folder_at(home: str, path: str) -> str needs { disk.Read } fails { std.sy
     let at = facts.at_home(home, path)
     if !at.contains("/") { return at }
     disk.Read.resolve(at) catch { std.sys.IoError { kind, path: real } => if disk.gone(kind) { at } else { fail std.sys.io(kind, real) } }
-}
-
-/// Notes each skill that pi, agent `agent`, reaches by `spelled`, a folder of more skills in its settings file `file`, or one skill's own. Which copy pi then takes is not worked out: see `view.rule_of`.
-fn read_more(agent: u64, a: agents.Agent, file: str, spelled: str, mut out: facts.Facts) needs { disk.Read } {
-    let at = if spelled.trim() == "~" { out.home.clone() } else { facts.at_home(out.home, spelled.trim().clone()) }
-    let path = if at.starts_with("/") { at } else { std.path.join(std.path.parent(file) ?? "", at) }
-    path = std.text.strip_suffix(path, "/SKILL.md") ?? path
-    let w = Walk.new()
-    let found = facts.Facts { places: [], entries: [], skills: [], unread: [], ..out.clone() }
-    let own = skill_at(disk.Read.resolve(path) ?? path, mut w, mut found) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(path, kind, .Skills, [agent])); return } }
-    if own is .Some(k) { found.entries.push(facts.Entry { place: 0, name: std.path.file_name(path) ?? "", path: path.clone(), kind: .Folder, skill: .Some(k), nested: .No }) } else { let _ = place_at(path, false, mut w, mut found) }
-    for e in found.entries {
-        if e.skill is .Some(k) && facts.reaches(a, e) { out.more.push(facts.More { agent, by: spelled.clone(), folder: found.skills[k].folder.clone(), name: if found.skills[k].name.is_empty() { e.name.clone() } else { found.skills[k].name.clone() } }) }
-    }
-    for (_, nested, u) in w.missed { if facts.looks(a, nested) { add(mut out.unread, .Some(facts.Unread { agents: [agent], ..u.clone() })) } }
 }
 
 /// Reads agent `a`'s settings file: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
@@ -183,7 +187,6 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) n
         if w.means is .Path { real: .None, spelled } { let _ = folder_at(out.home, spelled) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(facts.at_home(out.home, spelled), kind, .Skills, [agent])); "" } } }
     }
     out.switches.append_move(switches)
-    if a.id is .Pi { for spelled in facts.more_folders(text) { read_more(agent, a, file, spelled, mut out) } }
     if a.id is .Claude {
         let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return }
         if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
@@ -192,7 +195,8 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) n
 
 /// The index of the place at `path`, reading it the first time it is seen, or `None` when no folder is there. Two paths with one real path
 /// are one place, and the first one seen says whether it is a project's. A folder that may not be reached is a place too, with nothing known to be in it.
-fn place_at(path: str, project: bool, mut w: Walk, mut out: facts.Facts) -> Option<u64> needs { disk.Read } {
+/// One that an agent's settings name, `named`, can be a skill itself: then that skill is all there is in the place, also when its file cannot be read. And it is the current repo's when it lies in there, whoever names it.
+fn place_at(path: str, project: bool, named: bool, mut w: Walk, mut out: facts.Facts) -> Option<u64> needs { disk.Read } {
     let (real, blocked): (str, Option<std.sys.IoKind>) = match follow(path) {
         .To { to, folder } => if folder { (to, .None) } else { return .None },
         .Nowhere => return .None,
@@ -200,8 +204,12 @@ fn place_at(path: str, project: bool, mut w: Walk, mut out: facts.Facts) -> Opti
     }
     let at = out.places.find_index { p => p.real == real } ?? out.places.len()
     if at == out.places.len() {
-        out.places.push(facts.Place { path: path.clone(), real: real.clone(), project })
-        if blocked is .Some(kind) { w.miss(at, .No, path, kind) } else { read_dir(at, path, real, .No, 0, mut w, mut out) }
+        let repo = if out.root == out.home { out.folder.clone() } else { out.root.clone() }
+        out.places.push(facts.Place { path: path.clone(), real: real.clone(), project: project || (named && out.folder != out.home && (real == repo || real.starts_with("${repo}/"))) })
+        if blocked is .Some(kind) { w.miss(at, .No, path, kind); return .Some(at) }
+        let shape: facts.Kind = .Folder
+        let own: Option<u64> = if named { skill_at(real, mut w, mut out) catch { std.sys.IoError { kind, .. } => { w.miss(at, .No, std.path.join(real, "SKILL.md"), kind); shape = .Blocked; .None } } } else { .None }
+        if own is .Some(_) || shape is .Blocked { out.entries.push(facts.Entry { place: at, name: std.path.file_name(path) ?? "", path: path.clone(), kind: shape, skill: own, nested: .No }) } else { read_dir(at, path, real, .No, 0, mut w, mut out) }
     }
     .Some(at)
 }
@@ -221,18 +229,8 @@ fn settle(who: Vec<agents.Agent>, w: Walk, mut out: facts.Facts) {
 
 /// Everything that decides which agent sees which skill from `folder`: the global skills under `home`, the
 /// skills of `folder` itself, each agent's settings, and the newest list each agent wrote down for `folder`.
-/// `of` says about which agents, in that order. Where each one looks is always worked out anew.
-pub fn read(home: str, folder: str, of: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
-    let set_up = here(home)
-    let who = of.map { a => (set_up.find({ x => x.id == a.id }) ?? a).clone() }
-    for a in mut who {
-        if !(a.id is .Grok) { continue }
-        for vendor in ["claude", "cursor"] {
-            if reads_of(vendor, a.switch_file) { continue }
-            a.reads.retain { p => !p.ends_with(".${vendor}/skills") }
-            a.project_reads.retain { p => !p.ends_with(".${vendor}/skills") }
-        }
-    }
+/// `who` says about which agents, in that order, and where each one looks: see `here`.
+pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
     // `folder` and every folder above it. `repo` is the index of the first one that holds `.git`.
     let above: Vec<str> = [folder.clone()]
     loop {
@@ -242,7 +240,7 @@ pub fn read(home: str, folder: str, of: Vec<agents.Agent>) -> facts.Facts needs 
     }
     let repo = above.find_index { dir => changed(std.path.join(dir, ".git")) != 0 } ?? above.len()
     let out = facts.Facts {
-        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [], more: [],
+        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [],
         switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [],
     }
     let w = Walk.new()
@@ -250,14 +248,12 @@ pub fn read(home: str, folder: str, of: Vec<agents.Agent>) -> facts.Facts needs 
     let up: Vec<u64> = []
     for a in 0..who.len() { if !who[a].walks_up.is_empty() { up.push(a) } }
     for dir in if folder == home { [] } else { above.slice(0, std.num.min(repo + 1, above.len())) } { let _ = disk.Read.stat(std.path.join(dir, ".git")) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(std.path.join(dir, ".git"), kind, .Skills, up)); continue } } }
-    // Global places first, so a folder that both the home and the project reach counts as global.
-    for a in who {
-        for path in a.reads { let _ = place_at(path, false, mut w, mut out) }
-    }
+    // The usual global places first, so a folder that both the home and the project reach counts as global.
+    for a in who { for path in a.reads { let _ = place_at(path, false, false, mut w, mut out) } }
     for a in 0..who.len() {
         let global: Vec<u64> = []
-        for path in who[a].reads {
-            let .Some(at) = place_at(path, false, mut w, mut out) else { continue }
+        for path in who[a].folders() {
+            let .Some(at) = place_at(path, false, who[a].named.contains(path), mut w, mut out) else { continue }
             out.ways.push(facts.Way { agent: a, place: at, path: path.clone() })
             if !global.contains(at) { global.push(at) }
         }
@@ -269,7 +265,7 @@ pub fn read(home: str, folder: str, of: Vec<agents.Agent>) -> facts.Facts needs 
             if folder == home { break }
             for rel in who[a].project_reads {
                 if level > 0 && !who[a].walks_up.contains(rel) { continue }
-                let .Some(at) = place_at(std.path.join(above[level], rel), true, mut w, mut out) else { continue }
+                let .Some(at) = place_at(std.path.join(above[level], rel), true, false, mut w, mut out) else { continue }
                 out.ways.push(facts.Way { agent: a, place: at, path: std.path.join(above[level], rel) })
                 if !mine.contains(at) && !global.contains(at) { mine.push(at) }
             }

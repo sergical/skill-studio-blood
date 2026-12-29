@@ -4,7 +4,10 @@ namespace sources
 
 @derive(Eq, Show, Copy, std.Json)
 @std.Json(rename_all: "kebab-case")
-pub enum Installer { Dotagents, NpxSkills, ClaudePlugin }
+pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin }
+
+/// Whether its sources are plugins, which an agent installs itself, whole.
+pub fn Installer.has_plugins(i: Installer) -> bool { i is .ClaudePlugin || i is .CodexPlugin }
 
 /// The names of files that are in a source and that this installer never copies, in whatever folder of a skill they are.
 pub fn Installer.leaves_out(i: Installer) -> Vec<str> { if i is .NpxSkills { ["metadata.json"] } else { [] } }
@@ -24,11 +27,25 @@ pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<boo
 @derive(Eq, Show, std.Json)
 pub struct Takes { inside: Option<str>, but: Vec<str> }
 
+/// A command of a plugin, which the agent lists among its skills as `plugin:name`. `file` is `None` when its text stands in the plugin's own list.
+@derive(Eq, Show, std.Json)
+pub struct Command { name: str, file: Option<str> }
+
+/// Whether a plugin is on. `Auto` is the word for on that `set` takes.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Power { Auto, Off }
+
+/// How a plugin stands in the folder this was asked from. Its agent loads all that it brings or nothing of it, so it is `Auto` or `Off`, and `None` when that is not known. `by` is the settings file that decides it, `None`
+/// when none says a word of it, and `why` what else there is to say. `can` is what `set` can make it. `commands` is `None` when it is not known which it has.
+@derive(Eq, Show, std.Json)
+pub struct Plugin { state: Option<Power>, can: Vec<Power>, by: Option<str>, why: Option<str>, commands: Option<Vec<Command>> }
+
 /// One source in the records of one installer. `repo` is the folder whose record it is, `None` for the whole Mac. `takes` is `None` when only the named skills are asked
-/// for. `scope` and `folder` are a plugin's: whom it was installed for, and where its files lie. `skills` is `None` when it is not known which it has. docs/json.md says it
+/// for. `scope`, `folder` and `plugin` are a plugin's: whom it was installed for, where its files lie, and how it stands. `skills` is `None` when it is not known which it has. docs/json.md says it
 /// field by field.
 @derive(Eq, Show, std.Json)
-pub struct Source { installer: Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, records: Vec<str>, takes: Option<Takes>, folder: Option<str>, at: At, skills: Option<Vec<Skill>> }
+pub struct Source { installer: Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, records: Vec<str>, takes: Option<Takes>, folder: Option<str>, at: At, plugin: Option<Plugin>, skills: Option<Vec<Skill>> }
 
 /// A skill that no record names.
 @derive(Eq, Show, std.Json)
@@ -116,7 +133,7 @@ pub fn key_of(source: str) -> str {
 /// Whether a person who types `word` means source `s`: by its name or address in any spelling, or a plugin by its name without the marketplace.
 pub fn Source.is_called(s: Source, word: str) -> bool {
     let key = key_of(no_at(word))
-    key == key_of(s.name) || (s.address is .Some(a) && key == key_of(a)) || (s.installer is .ClaudePlugin && s.name.starts_with("${word}@"))
+    key == key_of(s.name) || (s.address is .Some(a) && key == key_of(a)) || (s.installer.has_plugins() && s.name.starts_with("${word}@"))
 }
 
 /// The text of the record at `path`, or `None` when there is none. One that is there and cannot be read is added to `lost`, and gives `None` too.
@@ -139,7 +156,7 @@ fn newer(path: str, has: u64, known: u64, mut lost: Vec<facts.Unread>) -> bool {
 
 fn version_in(v: std.json.Value) -> u64 { if v.get_view("version") is .Some(n) { n.as_u64() ?? 0 } else { 0 } }
 
-/// The places in which the agents look for skills right below `dir`, the home folder or a repo's, or only the shared one.
+/// The places in which the agents look for skills right below `dir`, the home folder or a repo's, or only the shared one. No installer knows what else an agent's own settings name.
 fn places_at(f: facts.Facts, who: Vec<agents.Agent>, dir: str, shared: bool) -> Vec<u64> {
     let out: Vec<u64> = []
     for w in f.ways {
@@ -184,7 +201,7 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
         let key = key_of(row.address ?? row.from)
         let at = mine.find_index { s => key_of(s.address ?? s.name) == key } ?? mine.len()
         if at == mine.len() {
-            mine.push(Source { installer: r.installer, name: row.from.clone(), address: row.address.clone(), repo: r.repo.clone(), scope: .None, records: r.files.clone(), takes: .None, folder: .None, at: row.at.clone(), skills: .None })
+            mine.push(Source { installer: r.installer, name: row.from.clone(), address: row.address.clone(), repo: r.repo.clone(), scope: .None, records: r.files.clone(), takes: .None, folder: .None, at: row.at.clone(), plugin: .None, skills: .None })
             has.push([])
         }
         if mine[at].takes is .None { mine[at].takes = row.takes.clone() }
@@ -201,11 +218,8 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
     out.append_move(mine)
 }
 
-/// Where every skill in `f`, a look at the disk for the agents `who`, comes from. `state` is the folder `XDG_STATE_HOME` names, or empty: `npx skills` then keeps its
-/// record for the Mac there. A damaged or closed record is in `unread`, and what it may name is not called made by hand.
-pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs { disk.Read } {
-    let out = Origins { sources: [], by_hand: [], not_known: [], unread: [] }
-    // The Mac first, then the current folder and each one above it up to the repo's root: agents look for skills in all of them.
+/// The folders whose records count for `f`: the home folder first, then the current folder and each one above it up to the repo's root. Agents look for skills in all of them.
+fn dirs_of(f: facts.Facts) -> Vec<str> {
     let dirs: Vec<str> = [f.home.clone()]
     let dir = f.folder.clone()
     while dir != f.home {
@@ -213,6 +227,31 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
         if dir == f.root { break }
         dir = std.path.parent(dir) ?? f.root.clone()
     }
+    dirs
+}
+
+/// Adds the plugins of every agent that `sources` can read some of. What an agent keeps of them lies beside its settings, wherever the person moved its folder.
+fn add_plugins(f: facts.Facts, who: Vec<agents.Agent>, mut out: Origins, mut unsure: Vec<str>) needs { disk.Read } {
+    for a in who {
+        if a.id is .Claude { claude_plugins(f, a.switch_file, mut out.sources, mut out.unread, mut unsure) }
+        if a.id is .Codex { codex_plugins(f, a.switch_file, mut out.sources, mut out.unread) }
+    }
+}
+
+/// The agents' plugins alone, for a command that is about one of them.
+pub fn plugins(f: facts.Facts, who: Vec<agents.Agent>) -> Origins needs { disk.Read } {
+    let out = Origins { sources: [], by_hand: [], not_known: [], unread: [] }
+    let unsure: Vec<str> = []
+    add_plugins(f, who, mut out, mut unsure)
+    out.make_public()
+    out
+}
+
+/// Where every skill in `f`, a look at the disk for the agents `who`, comes from. `state` is the folder `XDG_STATE_HOME` names, or empty: `npx skills` then keeps its
+/// record for the Mac there. A damaged or closed record is in `unread`, and what it may name is not called made by hand.
+pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs { disk.Read } {
+    let out = Origins { sources: [], by_hand: [], not_known: [], unread: [] }
+    let dirs = dirs_of(f)
     // The places where a record that cannot be read may name any skill.
     let open: Vec<u64> = []
     for dir in dirs {
@@ -237,8 +276,7 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
         }
     }
     let unsure: Vec<str> = []
-    // Beside its settings, wherever the person moved its folder.
-    for a in who { if a.id is .Claude { plugins(std.path.join(std.path.parent(a.switch_file) ?? "/", "plugins"), dirs, mut out.sources, mut out.unread, mut unsure) } }
+    add_plugins(f, who, mut out, mut unsure)
     let named: Vec<str> = []
     for s in out.sources { for k in s.skills ?? [] { named.append_cloned(k.folders ?? []) } }
     for k in 0..f.skills.len() {
@@ -249,13 +287,18 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
     }
     out.by_hand.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
     out.not_known.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    out.make_public()
+    out
+}
+
+/// Takes what may be secret out of every address.
+fn Origins.make_public(mut out: Origins) {
     for i in 0..out.sources.len() {
         out.sources[i].name = public(out.sources[i].name)
         out.sources[i].address = if out.sources[i].address is .Some(a) { .Some(public(a)) } else { .None }
         out.sources[i].skills = if out.sources[i].skills is .Some(all) { .Some(all.map { k => Skill { name: public(k.name), ..k.clone() } }) } else { .None }
     }
     for i in 0..out.unread.len() { out.unread[i].why = public(out.unread[i].why) }
-    out
 }
 
 /// Whether `folder` is `path` or lies in it. A skill inside the folder of another one came with it.
@@ -264,10 +307,41 @@ pub fn within(folder: str, path: str) -> bool { folder == path || folder.starts_
 /// Whether `k` of source `s` is the skill in `folder`, or without a folder the one called `name`: a plugin's skill is also called `plugin:skill`.
 pub fn is_skill(s: Source, k: Skill, folder: str, name: str) -> bool {
     if !folder.is_empty() { return (k.folders ?? []).any({ p => within(folder, p) }) }
-    k.name == name || (s.installer is .ClaudePlugin && name == "${cut(s.name, "@").0}:${k.name}")
+    k.name == name || (s.installer.has_plugins() && name == "${cut(s.name, "@").0}:${k.name}")
 }
 
-/// What of `o` is about the skill in `folder`: the sources that name it, or that it is by hand or not known. With an empty `folder`, the sources of a skill called `name`.
+/// Whether plugin `s` has a command that a person calls `name`, with the plugin's name before it or without.
+pub fn is_command(s: Source, c: Command, name: str) -> bool { c.name == name || name == "${cut(s.name, "@").0}:${c.name}" }
+
+/// Whether the skill or the command that a person calls `name` is one of plugin `s`.
+pub fn Source.brings(s: Source, name: str) -> bool { s.installer.has_plugins() && ((s.skills ?? []).any({ k => is_skill(s, k, "", name) }) || s.commands().any({ c => is_command(s, c, name) })) }
+
+/// The commands of a plugin that are known.
+pub fn Source.commands(s: Source) -> Vec<Command> { if s.plugin is .Some(p) { p.commands.clone() ?? [] } else { [] } }
+
+/// What of `o` is about the skill in `folder`: the sources that name it, or that it is by hand or not known. With an empty `folder`, the sources of a skill or a plugin's command called `name`.
 pub fn Origins.of_skill(o: Origins, folder: str, name: str) -> Origins {
-    Origins { sources: o.sources.filter { s => (s.skills ?? []).any { k => is_skill(s, k, folder, name) } }, by_hand: o.by_hand.filter { x => x.folder == folder }, not_known: o.not_known.filter { x => x.folder == folder }, unread: o.unread.clone() }
+    Origins { sources: o.sources.filter { s => (s.skills ?? []).any({ k => is_skill(s, k, folder, name) }) || (folder.is_empty() && s.commands().any({ c => is_command(s, c, name) })) }, by_hand: o.by_hand.filter { x => x.folder == folder }, not_known: o.not_known.filter { x => x.folder == folder }, unread: o.unread.clone() }
+}
+
+/// The text of one skill or command of a plugin, without its header.
+@derive(Eq, Show, std.Json)
+pub struct Text { plugin: str, name: str, file: str, text: str }
+
+/// The texts of the plugins' skills and commands that a person calls `name`, with the plugin's name before it or without: none when no plugin has one, and more than one when several do.
+pub fn Origins.texts(o: Origins, name: str) -> Vec<Text> needs { disk.Read } fails { std.sys.IoError } {
+    let (out, data): (Vec<Text>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
+    for s in o.sources {
+        if !s.installer.has_plugins() { continue }
+        let files: Vec<(str, str)> = []
+        for k in s.skills ?? [] { if is_skill(s, k, "", name) { for folder in k.folders ?? [] { files.push((k.name.clone(), std.path.join(folder, "SKILL.md"))) } } }
+        for c in s.commands() { if is_command(s, c, name) && c.file is .Some(file) { files.push((c.name.clone(), file.clone())) } }
+        for (called, file) in files {
+            data.clear()
+            disk.Read.read_start(file, facts.LONGEST, mut data)?
+            // One plugin may be installed for the Mac and for a repo, and both read one folder.
+            if !(out.any { t => t.file == file }) { out.push(Text { plugin: s.name.clone(), name: called.clone(), file: file.clone(), text: facts.body(std.text.from_utf8_lossy(data)) }) }
+        }
+    }
+    out
 }

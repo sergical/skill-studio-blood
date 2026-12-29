@@ -41,7 +41,7 @@ fn spoken(names: Vec<str>) -> str {
 /// header for an agent without them.
 fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
-    let a = look(r.home, r.folder)
+    let a = look(r.who, r.home, r.folder)
     let who = a.agents
     let i = who.find_index { a => a.key == key }
     let (all, gone, nos): (Vec<Meant>, Vec<str>, Vec<No>) = ([], [], [])
@@ -66,8 +66,10 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         for m in all { if refusal(a, m, i, to)? is .Some(no) { nos.push(no) } }
     }
     if !gone.is_empty() {
+        if typed.len() == 1 { return set_plugin(r, id, a, typed[0], to, key)? }
+        if mixed_in(a, gone, to) is .Some(no) { return no }
         let no: answer.Answer<answer.Changed> = missing(a, r.home, gone)
-        if typed.len() > 1 { no.said = "Nothing was changed. ${no.said}" }
+        no.said = "Nothing was changed. ${no.said}"
         for x in nos { no.said.push("\n${x.why}") }
         no.next.append_cloned(declined(nos).next)
         return no
@@ -120,7 +122,6 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
             data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." })
         }
     }
-    for m in all { for j in by { if unknown(now, j, m.folders) is .Some(why) { data.left.push(answer.Left { id: .None, agent: .Some(who[j].key.clone()), why: "Not done for ${who[j].name}: ${why}." }) } } }
     for l in data.left { said.push(" ${l.why}") }
     answer.Answer {
         end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${standing(now, folders)}"

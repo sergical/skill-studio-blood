@@ -11,15 +11,15 @@ const WAIT: i64 = 2
 struct Version { version: str }
 
 /// Runs one command that changes the disk. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
-fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } {
+fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, tools.Tools } {
     // Letting go is about one change that did not finish, and settles no other.
     if asked.let_go { return let_go(r, asked.words[0]) catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed. ${path}: ${kind}.") } }
     // A preview writes nothing, so it also sends nothing back.
     try {
-        if !r.preview && !change.found(r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
+        if !r.preview && !change.found(r.who, r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
         // What an earlier change does to the skills when it is settled here is in no list of this run.
         let settles = !r.preview && !change.open_entries(r.root)?.is_empty()
-        let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.root)? }
+        let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.who, r.root)? }
         // The change this run is about, if there is one, is known before anything is made, so what came of it can be asked however the command ends.
         let turn: change.Turn = if asked.command == "undo" { .Undo } else if asked.command == "redo" { .Redo } else { .Make }
         let new = change.id_at(std.sys.Clock.wall().ns)
@@ -27,7 +27,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else if asked.command == "add" { add(r, new, word, asked.here)? } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else if asked.command == "add" { add(r, new, word, asked.here)? } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "remove" { remove_plugin(r, word, asked.scope) } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
@@ -57,31 +57,35 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "help" { return answer.print(help(if asked.words.is_empty() { "" } else { asked.words[0] }), name, json) }
     if name == "version" { return answer.print(answer.done("skill-studio ${VERSION}", Version { version: VERSION }), name, json) }
     disk.close(std.path.join(home, CHANGES))?
+    // Where every agent looks and keeps its settings, worked out once for the whole run.
+    let told: Map<str, str> = Map.new()
+    for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
+    let who = scan.here(home, told)
     if name == "look" {
-        let a = look(home, folder)
+        let a = look(who, home, folder)
         return answer.print(answer.Answer { next: answer.allow(a.facts.unread), ..answer.done(summary(a, home), a) }, name, json)
     }
     if name == "show" || name == "sources" {
-        let a = look(home, folder)
+        let a = look(who, home, folder)
         let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
         return if name == "show" { answer.print(show(a, from, home, asked.words[0])?, name, json) } else { answer.print(list_sources(a, from, home), name, json) }
     }
     if name == "outdated" {
-        let a = look(home, folder)
+        let a = look(who, home, folder)
         let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
-    if name == "history" { return answer.print(history(home, if asked.words.is_empty() { "" } else { asked.words[0] }, asked.limit)?, name, json) }
-    if name == "hashes" { return answer.print(hashes(look(home, folder), home), name, json) }
+    if name == "history" { return answer.print(history(who, home, if asked.words.is_empty() { "" } else { asked.words[0] }, asked.limit)?, name, json) }
+    if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
     if name == "uses" {
         // One count at a time reads the record, brings it up to date and saves it. A second one waits as long as that takes. Showing counts does not wait for that.
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
-        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder, asked)? }?, name, json)
+        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(who, home, folder, asked)? }?, name, json)
     }
-    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, made: "" }
+    let r = Run { who, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "" }
     if name == "new" {
         let text = given_text()?
         if unwritten(asked.words[0], text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }
@@ -95,7 +99,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
 }
 
 /// Runs a command that writes, while no other run does.
-fn locked(r: Run, asked: Asked) -> answer.Printed needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } fails { std.sys.IoError } {
+fn locked(r: Run, asked: Asked) -> answer.Printed needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, tools.Tools } fails { std.sys.IoError } {
     let (name, json) = (asked.command.clone(), asked.json)
     if r.preview { return answer.print(write(r, asked), name, json) }
     // The lock is the file ~/.skill-studio-blood.lock.
@@ -121,16 +125,14 @@ fn start(asked: Asked) -> answer.Printed
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Signals } {
     let asked = read_words(std.os.args())
-    let told: Map<str, str> = Map.new()
-    for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
     if asked.writes && !asked.preview {
         let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }
-        let code = tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Signal(stop) } { provide { Here(told) } { start(asked) } })
+        let code = tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Signal(stop) } { start(asked) })
         std.sys.Signals.close(move stop) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The watch for a stop did not end: ${kind}") }
         return code
     }
-    tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Never } { provide { Here(told) } { start(asked) } })
+    tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Never } { start(asked) })
 }
 
 /// Prints an answer. A reader that is gone ends the program quietly, as the system does it. An answer that could not be written is no answer: 74, which no `end` has.

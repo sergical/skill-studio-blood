@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
-WRITES = {"set", "add", "new", "apply", "away", "undo", "redo"}
+WRITES = {"set", "add", "new", "apply", "away", "undo", "redo", "update", "remove"}
 wrong = []
 
 
@@ -17,8 +17,8 @@ def case(what, ok, seen=""):
     if not ok: wrong.append(what); print("       ", str(seen)[:600])
 
 
-def run(home, *args, path="/usr/bin:/bin", given=""):
-    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path}, input=given, capture_output=True, text=True, timeout=120)
+def run(home, *args, path="/usr/bin:/bin", given="", more={}):
+    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path, **more}, input=given, capture_output=True, text=True, timeout=120)
 
 
 def program(at, home, *args): return subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=120)
@@ -38,7 +38,7 @@ def broken(command, ran):
     if a["undo"] is not None and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"] or a["undo"] == "": return f"undo {a['undo']} and next {a['next']}"
     if command in WRITES and a["data"]:
         d = a["data"]
-        if list(d) != ["agents", "skills", "gone", "left"]: return f"data has {list(d)}"
+        if list(d) != ["agents", "skills", "gone", "plugins", "left"]: return f"data has {list(d)}"
         for s in d["skills"]:
             if [e["agent"] for e in s["each"]] != [g["id"] for g in d["agents"]] or any(e["loads"] != (e["state"] is not None) and not (e["loads"] and e["why"]) for e in s["each"]): return f"rows of {s['each']}"
         if (a["end"] == "Partial") != bool(d["left"]): return f"{a['end']} with left {d['left']}"
@@ -77,7 +77,7 @@ def files(home, tight=False):
 
 
 def every_command(home, skill, file):
-    looks = [["look"], ["show", skill], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"]]
+    looks = [["look"], ["show", skill], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"], ["update", "none@here"], ["remove", "none@here"]]
     with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda args: ask(home, *args), looks))
     ask(home, "uses")
     was = files(home) if home.parent == Path(BASE) else None
@@ -328,21 +328,23 @@ def one_agent_and_many_skills():
     with concurrent.futures.ThreadPoolExecutor(6) as pool: list(pool.map(lambda job: again(*job), some))
     case(f"apply gives back every choice after an install, and then rests (seed {seed})", not lost, [len(lost), lost[:6]])
 
-    # A repo's own copy, and a pattern a person wrote. When these fail: `with_can`, or `plan.off_by_pattern`.
+    # A repo's own copy, and a pattern a person wrote. When these fail: `with_can`, or `plan.stays_by`.
     home = new_home(); repo = home / "work"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/pdf", "pdf")
     rows = {s["repo"] is None: s for s in json.loads(program(repo, home, "show", "pdf").stdout)["data"]["skills"]}
     case("beside a repo's own copy, the global one of that name has no choice there, and says where to run it", [e["can"] for e in [rows[True]["all"]] + rows[True]["each"]] == [[]] * 7 and "home folder" in rows[True]["all"]["why"] and rows[False]["all"]["can"] == ["auto", "ask"], rows)
     skill_at(home, ".agents/skills/sample-one", "sample-one"); (home / ".pi/agent").mkdir(parents=True, exist_ok=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
     row = next(e for e in ask(home, "show", "sample-one")["data"]["skills"][0]["each"] if e["agent"] == "pi"); no = ask(home, "set", "sample-one", "auto", "--agent", "pi")
     case("a pattern that keeps a skill off leaves only off, and both answers name it", (row["can"], no["end"]) == (["off"], "Failed") and "sample-*" in row["why"] and "sample-*" in no["said"], [row, no])
-    # An extra folder of skills in pi's list has pdf too: how pi stands to it is not known. For pi alone nothing can be chosen, and for every agent all can, done for the others. When this fails: `with_can`, `refusal`, or `unknown`.
-    skill_at(home, "more/pdf", "pdf"); unlike = []; (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": ["~/more", "-skills/pdf"]})); was = files(home); row = ask(home, "show", "pdf")["data"]["skills"][0]
-    for agent, stand in [(None, row["all"])] + [(e["agent"], e) for e in row["each"]]:
+    (home / ".pi/agent/settings.json").write_text('{"skills":["+~/.agents/skills/sample-one"]}\n')
+    row = next(e for e in ask(home, "show", "sample-one")["data"]["skills"][0]["each"] if e["agent"] == "pi"); no = ask(home, "set", "sample-one", "off", "--agent", "pi")
+    case("a path in pi's list that keeps a skill on leaves only auto, and both answers name it", (row["can"], no["end"]) == (["auto"], "Failed") and "+~/.agents" in row["why"] and "+~/.agents" in no["said"], [row, no])
+    # A pattern picks from the folder that pi's list names: how pi stands is not known. When this fails: `with_can`, or `stops`.
+    skill_at(home, "more/pdf", "pdf"); unlike = []; (home / ".pi/agent/settings.json").write_text('{"skills":["~/more","p*"]}'); was = files(home); row = next(s for s in ask(home, "show", "pdf")["data"]["skills"] if "/more/" in s["path"])
+    for agent, stand in [(None, row["all"])] + [(e["agent"], e) for e in row["each"] if e["loads"]]:
         for to in ("auto", "ask", "off"):
-            if (to in stand["can"]) != (ask(home, "set", "pdf", to, *(["--agent", agent] if agent else []), "--preview")["end"] == "Done"): unlike.append([agent, to, stand])
-    pi = next(e for e in row["each"] if e["agent"] == "pi")
-    no = ask(home, "set", "pdf", "off", "--agent", "pi"); same = files(home) == was; done = ask(home, "set", "notes", "pdf", "off"); left = [x["why"] for x in done["data"]["left"]]; listed = json.loads((home / ".pi/agent/settings.json").read_text())["skills"]; ask(home, "undo", done["undo"] or "none")
-    case("where it is not known how pi stands, can and set say the same: nothing for pi alone, and partly done for every agent", not unlike and (pi["state"], pi["can"], row["all"]["can"]) == (None, [], ["auto", "ask", "off"]) and "more" in pi["why"] and (no["end"], same) == ("Failed", True) and "not known" in no["said"] and (done["end"], len(left)) == ("Partial", 1) and "pdf" in left[0] and "!notes" in listed and "!pdf" not in listed and files(home) == was, [unlike, pi, no["said"], done["said"], listed])
+            no = ask(home, "set", "pdf", to, *(["--agent", agent] if agent else []))
+            if stand["can"] or no["end"] != "Failed" or '"p*"' not in no["said"]: unlike.append([agent, to, stand, no])
+    case("where it is not known how pi stands, show gives no choice, set refuses and names the entry, and nothing is written", not unlike and files(home) == was, unlike)
     (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
     # The agent's own choice counts first: it is off for pi by that choice, whatever the pattern says. When this fails: `goal_of`.
     ask(home, "set", "sample-one", "off", "--agent", "pi"); can = ask(home, "show", "sample-one")["data"]["skills"][0]["all"]["can"]; done = ask(home, "set", "sample-one", "ask"); now = stands(home, "sample-one")[0][1]
@@ -459,11 +461,6 @@ def any_one_change():
     settings.write_text('{"skillOverrides": {"lint": "off"}}'); id = ask(home, "apply")["undo"]; ask(home, "set", "lint", "auto", "--agent", "claude"); ask(home, "undo", id)
     offered = ask(home, "redo", "--preview"); again = ask(home, "redo")
     case("redo makes an apply again though another choice, which it wrote nothing for, was changed since", (offered["end"], again["end"], json.loads(settings.read_text())["skillOverrides"]) == ("Done", "Done", {"pdf": "off", "notes": "off"}), [offered["said"], again["said"], settings.read_text()])
-
-    # An extra folder of skills in pi's settings leads to pdf too. When this fails: `scan.read_more`, `view.rule_of`, or `unknown` in the package `app`. Real pi is asked in checks/agents/e2e.py.
-    home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); ask(home, "set", "pdf", "off", "--agent", "pi"); ask(home, "set", "notes", "off", "--agent", "pi")
-    (home / "more").mkdir(); (home / "more/pdf").symlink_to("../.agents/skills/pdf"); pi.write_text(json.dumps({"skills": ["~/more"]})); done = ask(home, "apply"); states = {name: [e["state"] for e in ask(home, "show", name)["data"]["skills"][0]["each"] if e["agent"] == "pi"] for name in ("pdf", "notes")}
-    case("apply leaves pi alone where its extra folder has the skill, names it, and does the other", (done["end"], [left["agent"] for left in done["data"]["left"]], json.loads(pi.read_text())["skills"], states) == ("Partial", ["pi"], ["~/more", "!notes"], {"pdf": [None], "notes": ["off"]}), [done, pi.read_text(), states])
 
     # pi's own switch names a skill by its path. When this fails: as above.
     home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); [ask(home, "set", name, "auto") for name in ("pdf", "notes")]; rows = []
@@ -630,7 +627,7 @@ def add_and_new():
     before = all_of(home); (source / "SKILL.md").write_text("---\nname: pdf\n---\n"); no = [ask(home, "add", "src/pdf-main")]
     (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); (source / "far").symlink_to("../../mine/SKILL.md"); no.append(ask(home, "add", "src/pdf-main")); (source / "far").unlink()
     case("a skill without a description, and one with a link out of it, are refused with the reason", [a["end"] for a in no] == ["Failed"] * 2 and "no description" in no[0]["said"] and "far -> ../../mine/SKILL.md" in no[1]["said"] and all_of(home).keys() == before.keys(), no)
-    # Claude Code's folder is a link into a checkout of settings. When this fails: `lent` in `place`.
+    # Claude Code's folder is a link into a checkout of settings. When this fails: `lent` in `reach_of`.
     (home / "dotfiles").mkdir(); own.symlink_to("../dotfiles"); part = ask(home, "add", "src/pdf-main")
     case("nothing is written through an agent's folder that is a link, and that agent is named", part["end"] == "Partial" and [l["agent"] for l in part["data"]["left"]] == ["claude"] and list((home / "dotfiles").iterdir()) == [] and at.exists(), part)
     # When these fail: `unwritten` or `given_text` in the package `app`.
@@ -638,6 +635,16 @@ def add_and_new():
     case("new writes the text from standard input as a skill", made["end"] == "Partial" and file.read_text() == "---\nname: csv\ndescription: About csv.\n---\nÜse cut.\n" and oct(file.stat().st_mode & 0o777) == "0o644", made)
     no = [ask(home, "new", "tab", given=text) for text in ("", "Use cut.\n", "---\nname: other\ndescription: x\n---\n")] + [ask(home, "new", "Not a name", given="x")]
     case("without a text, a header or the same name in it nothing is made", [a["end"] for a in no] == ["Failed"] * 4 and not (home / ".agents/skills/tab").exists(), no)
+    # Claude Code's folder is moved by its variable, and pi's settings name a folder with skills. When these fail: `places_of`, or `in_vain` in the package `app`.
+    home = new_home(("notes",)); (home / ".claude/skills").unlink(); (home / "claude").mkdir(); moved = {"CLAUDE_CONFIG_DIR": str(home / "claude")}
+    source = home / "src/pdf"; source.mkdir(parents=True); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n")
+    done = ask(home, "add", "src/pdf", more=moved)
+    case("the link goes where Claude Code looks in this run", done["end"] == "Done" and loads(done, "claude") == {"claude": "auto"} and os.readlink(home / "claude/skills/pdf") == "../../.agents/skills/pdf" and not (home / ".claude/skills").exists(), done)
+    ask(home, "undo", more=moved); was = all_of(home); no = [past(home)[0], ask(home, "redo", "--preview"), ask(home, "redo")]
+    case("redo is refused, and not offered, where Claude Code would not find the link", no[0]["next"] == [] and [a["end"] for a in no[1:]] == ["Failed"] * 2 and all_of(home) == was, no)
+    (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills": ["~/mine"]}'); (home / "mine").mkdir(); source.rename(home / "mine/pdf"); source.mkdir(); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: Another.\n---\n")
+    no = [ask(home, *args, more=moved) for args in (("add", "src/pdf"), ("redo",))]
+    case("a skill of the name in a folder that pi's settings name stands in the way of add and redo", [a["end"] for a in no] == ["Failed"] * 2 and all("~/mine/pdf" in a["said"] for a in no), no)
 
 
 with tempfile.TemporaryDirectory() as BASE:
@@ -703,6 +710,12 @@ with tempfile.TemporaryDirectory() as BASE:
     blob = lambda path: hashlib.sha1(b"blob %d\0" % len(path.read_bytes()) + path.read_bytes()).hexdigest()
     case("a skill reached by a link has the mark of the text that is shown", shown["dev"]["mark"] == blob(repo / "skills/dev/SKILL.md") and shown["own"]["mark"] == blob(repo / "own.md"), shown)
     case("a skill linked into the home folder is global in its repo too, and the repo's own is not", (shown["dev"]["repo"], shown["own"]["repo"]) == (None, str(repo)), shown)
+    # pi's settings for the whole Mac name the repo's folder, and the home folder holds a skill of the same name. When this fails: `scan.place_at`.
+    copies = [folder / ".agents/skills/both/SKILL.md" for folder in (home, repo)]
+    for file in copies: file.parent.mkdir(); file.write_text("---\nname: both\ndescription: About both.\n---\nUse both.\n")
+    (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["~/work/.agents/skills"]}')
+    ran = subprocess.run([PROGRAM, "set", "both", "ask"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    case("set in a repo whose folder pi's own settings name changes the repo's copy alone, and stores no wish", ran.returncode == 0 and ["disable-model-invocation: true" in file.read_text() for file in copies] == [False, True] and not (home / ".agents/wants.toml").exists(), ran.stdout)
 
     # A person presses Ctrl-C, or the window sends SIGTERM, while `set` looks at the disk before its first edit: the stand-in for sqlite3 sends it. When this fails: `change.go`, or the watch in `main`. A stop between two edits is a test of the package `change`.
     for signal in ("TERM", "INT"):

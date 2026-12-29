@@ -49,6 +49,9 @@ skill-studio uses pdf             the same for one skill, with the last sessions
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
 skill-studio add ./pdf            put a copy of a skill's folder where every agent on this Mac has it (also: --here, for this repo)
 skill-studio new pdf              the same for a new skill, from the text on standard input
+skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
+skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
+skill-studio remove tools@shop    take a plugin away (also: --scope). There is no undo
 skill-studio apply                make the disk match your wants file
 skill-studio away <path>          put one copy aside: a dead link, a second copy
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
@@ -100,7 +103,7 @@ in its signature.
 | `scan` | Fills those tables from the disk, and names what cannot be read | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
-| `tools` | Starts the person's own programs, `git` for now: no question, no input, always a time limit | processes |
+| `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, and how an installed skill stands to them | `Read`, `Tools` |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | What the wants file says, and the keys that make it say something else | nothing |
@@ -153,7 +156,10 @@ and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude
 | Grok Build | `GROK_HOME` |
 | Cursor | Nothing |
 
-Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. The program knows the variables of the terminal it
+Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. A run reads the variables once, and `scan.here(home, variables)`
+works out from them, and from what the agents' own settings say about where they look, how every agent is set up. That one list is passed on as `who`: the look, a change, its undo and
+the history all go by it. So a file is an agent's settings when it is one of its `settings`, moved or not, and undo asks what all of them say together. When a change wrote a file that is no agent's in
+this run and it was edited since, `undo`, `redo` and `history` say which variable to set, with its value, or which one to leave out. The program knows the variables of the terminal it
 is started in. The window gets none from a shell's settings, so it has to ask for them (step 27).
 
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
@@ -165,6 +171,16 @@ Comments stay.
 **pi's `skills` list** leaves skills out by patterns, which pi also holds against whole paths. This program matches names with `*` and `?`. For a pattern with `/`, `[`, `{`, `(` or `**`
 pi's state is not known: `show` names the entry and the file, and a write for pi is refused.
 
+An entry there without a sign names a folder: one of skills, or one skill's own, also by its `SKILL.md`, and one whose file is gone names nothing. `scan.here` puts those in `Agent.named`, and `Agent.folders()`
+gives them before pi's usual `reads`, as pi goes through them. `look`, a change and the count of uses go by all of them. That pi's settings name a folder says who can reach it, never whose it is: one that lies
+in the repo is the repo's, and one of pi's usual folders stays that. pi takes the first copy of a name, so one in such a folder goes before one in `~/.pi/agent/skills` or `~/.agents/skills`, and after one of the repo.
+A `+path` or `-path` can be written from a folder: for a skill in a folder the list names that is the folder of the settings file, for any other the one above its folder of skills. So once
+`~/.agents/skills` is named too, `-skills/x` no longer fits a skill in it, for pi and for this program. With `*` or `?` in an entry without a sign, pi picks from the folders it names, and its state is not known.
+
+**Off has to come about.** With one copy of a skill off, pi takes the next one, and a `+path` keeps a copy on whatever `!name` says. So off for pi is held only when no copy is left, `can` leaves it out where such an
+entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write and name the entry. Every command that makes a change, `redo` and the offer of `redo` in the history ask one function, `in_vain` in
+`core/app/shared.blood`: whether the agents would stand as hoped, and for a plugin whether its key would count.
+
 **The installers' records** are read by `sources`, `show` and `outdated` alone, into tables of their own, see [json.md](json.md#sources).
 
 | Installer | Its records | Where it puts a skill |
@@ -172,8 +188,9 @@ pi's state is not known: `show` names the entry and the file, and a write for pi
 | dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them. Only what `agents.lock` has is its own: a folder that `agents.toml` alone names is by hand |
 | `npx skills` | `~/.agents/.skill-lock.json`, or `skills/.skill-lock.json` in `$XDG_STATE_HOME`; in a repo `skills-lock.json` | The shared folder, agents' own folders, or both. The record does not say which, so every folder with the skill's name counts, as it does for the tool itself |
 | Claude Code | `~/.claude/plugins/installed_plugins.json`, or the same beside its settings where `CLAUDE_CONFIG_DIR` moved them, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
+| Codex | `plugins/cache/MARKETPLACE/NAME/VERSION` in `~/.codex`, or where `CODEX_HOME` says, and `[plugins."name@marketplace"]` in its `config.toml` | The plugin's own folder |
 
-**The network** is used by `outdated` alone, and only through the person's own `git`. One request for each source brings the newest commit and the installed one without the files in them; a second one brings
+**The network** is used by `outdated`, through the person's own `git`, and by `update` for a plugin, through `claude`. For `outdated`: one request for each source brings the newest commit and the installed one without the files in them; a second one brings
 the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23
 addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves.
 
@@ -187,6 +204,36 @@ Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 
 | Has a `plugin.json`, while the entry says `strict: false` and names `skills`, `commands`, `agents`, `hooks`, `outputStyles` or `themes` | Not known: Claude Code reports a conflict and does not load it | Not known |
 
 `strict` changes nothing else.
+
+**Its commands** Claude Code lists among the skills, as `plugin:abc`. They are the `.md` files in `commands/`, at any depth, with `:` for each folder. A folder there with a `SKILL.md` is one command, and a file with a space in its name is none. `commands` in
+`plugin.json` stands in the place of that folder: a path, a list of paths, or an object from each name to its file. `commands` in the entry adds to either. The model gets no command whose header says `disable-model-invocation`.
+
+**Whether it is on** is one key, `enabledPlugins["name@marketplace"]`, in the last of these files that has it, for a session that starts in one folder:
+
+1. `~/.claude/settings.json`, or the one in `CLAUDE_CONFIG_DIR`.
+2. `.claude/settings.json` in the folder itself. The one at the top of the repo does not count for a folder below it.
+3. `.claude/settings.local.json` in the folder itself, and then the one at the top of the repo. For a worktree that is the top of the main checkout.
+4. The administrator's `managed-settings.json` in `/Library/Application Support/ClaudeCode`. This one is from Claude Code's documentation and was not tried.
+
+`true` is on. `false` and a list of versions are off, also an empty list, and a plugin that no file names is off. When any value in `enabledPlugins` is something else, such as the text `"false"`, `null` or an object, Claude Code ignores every plugin
+in that file, and the files before it decide. This program then says so and writes no plugin's key there, because a write that mends the value could turn on its neighbours. All of this but the last file was asked of Claude Code 2.1.358 itself.
+
+**Codex's plugins** (0.180.0) are on or off by the last `enabled` in their table, on when the table has none, and off without a table. The files are the person's own `config.toml`, and then `.codex/config.toml` in each folder from the top of the repo
+down to the one the session starts in. Codex reads such a file only with `trust_level = "trusted"` in the person's own: for that folder, or else for the top of the repo, or else for the main checkout of a worktree. All of this was asked of `codex plugin list`. One that the person's account installed has a file `.codex-remote-plugin-install.json` beside its version, and only Codex knows whether it is on. Codex has no
+command that turns a plugin on or off, so this program names what to do: `/plugins` inside Codex, `codex plugin marketplace upgrade` and `codex plugin remove`. The plugins of the other agents are not read.
+
+### Changing a plugin
+
+A plugin is meant by its full name, `tools@shop`, which no skill has. Its short name, or a skill or command of it, changes nothing, and the answer has the command for the whole plugin.
+
+- **On or off** is an edit like any other, of the file that decides it now, as `claude plugin` does it too. When no file has the key, it is the one of the plugin's scope. In a repo that may be the file all who work in it share, and the answer says so.
+  No wish is stored for it, so `apply` does not put it back. One `set` takes one plugin and no skill with it: each has an undo of its own.
+- **`set`, `redo` and the offer of `redo`** ask the same before anything is written. Is the plugin installed in Claude Code? The key of one that was taken away would make Claude Code install it again. And is the file with the key the one that decides in the folder
+  of the change? If another one does, that one is named and nothing is changed, also when it says the same already: the key would do nothing there and turn the plugin on or off in every other folder.
+- **`update` and `remove`** run `claude plugin`, in the folder and for the scope of that one install: elsewhere it takes another one. `update` first asks the marketplace again. If that fails, nothing is called up to date. What came of it is
+  read from Claude Code's record and its settings, both before and after, and not from what the program said: it writes the settings first and may stop before the record. `remove` keeps the plugin's data, `~/.claude/plugins/data/tools-shop`.
+- A marketplace may want to run a command on this Mac to make a plugin. `claude plugin` runs it again by itself while it is the one the person agreed to. A new or changed one it refuses, and this program never agrees: the answer shows it and what to type in a terminal,
+  where Claude Code asks.
 
 A record that is damaged, closed or of a newer version than this program knows is named. A skill that lies where its installer puts skills, and that no other record names, is then "not known" and not "by hand". The same holds for one in the folder of a marketplace, when its list or `installed_plugins.json` is the record.
 
@@ -656,7 +703,7 @@ More rules:
 | The file is generated by chezmoi | The exact line, and the source file it belongs in. One call lists every such file, in 14 ms |
 | A settings file is read-only or has comments the program would lose | The exact line to add by hand |
 | `off` for Cursor | It has no such setting and shares the folder with others. `set pdf off` hides the skill by two header lines, and `--agent cursor off` is refused, because Claude Code and Grok Build obey those lines too |
-| A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off |
+| A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off, `set tools@shop off` |
 | A name that means two different skills | Both paths, and the command with a path |
 | Two disks | The swap needs both paths on one disk. The answer says which folder is on another |
 
@@ -690,7 +737,7 @@ The budgets are part of the design, because being fast is what removes code. Ski
 exist because one look there also finds every project, locks each one, hashes every file and counts tokens, which
 takes 1.3 to 1.8 seconds. This design asks for less, so it needs none.
 
-No budget covers the network, because the program does not use it.
+No budget covers the network. `outdated` gives each source 30 seconds, and `claude plugin` has 180 to ask a marketplace and 300 for the rest.
 
 ## How we know it works
 

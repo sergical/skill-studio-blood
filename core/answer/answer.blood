@@ -44,7 +44,7 @@ pub fn print<T: std.Json>(move a: Answer<T>, command: str, json: bool) -> Printe
 
 /// `word` as a person types it in a shell.
 fn typed(word: str) -> str {
-    let plain = !word.is_empty() && (std.bytes.of_str(word).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '/' || b == ':' || b == '~' })
+    let plain = !word.is_empty() && (std.bytes.of_str(word).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '/' || b == ':' || b == '~' || b == '@' })
     if plain { word.clone() } else { "'${std.text.replace(word, "'", "'\\''")}'" }
 }
 

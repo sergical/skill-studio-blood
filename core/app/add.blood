@@ -55,36 +55,66 @@ fn add(r: Run, id: str, given: str, here: bool) -> answer.Answer<answer.Changed>
     place(r, id, "add ${answer.short(r.home, from)}", from, here)?
 }
 
-/// How the agents on this Mac get a skill from the shared folder: the links to make for it, each with its line in `links`, who has it then, and who cannot get it. `taken` is where something else is in a link's place.
-struct Reach { edits: Vec<change.Edit>, links: Vec<str>, hopes: Vec<change.Hope>, left: Vec<answer.Left>, taken: Option<str> }
+/// The folder that is copied: the name in its header and what it holds, see `disk.whole`, or `no`, why it cannot be.
+struct Source { name: str, holds: str, no: str }
 
-/// The `Reach` of the skill `name` that is or will be in the shared folder of `base`, really at `lies`. `there` says that it is there already.
-fn reach_of(r: Run, a: Look, base: str, name: str, lies: str, there: bool) -> Reach needs { disk.Read } {
-    let out = Reach { edits: [], links: [], hopes: [], left: [], taken: .None }
+/// The `Source` in the folder `from`, for the shared folder of `base`.
+fn source_of(r: Run, base: str, from: str) -> Source needs { disk.Read } fails { std.sys.IoError } {
+    let out = Source { name: "", holds: "", no: "" }
+    // The folder of a text that `new` read is no one's to know.
+    let what = if r.made.is_empty() { answer.short(r.home, from) } else { "the new skill" }
+    let file = std.path.join(from, "SKILL.md")
+    let text = change.text_at(file) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .None } else { fail std.sys.io(kind, file) } }
+    let .Some(text) = text else { out.no = "${what} holds no SKILL.md, so it is not the folder of a skill."; return out }
+    let yaml = facts.Yaml.new()
+    let skill = facts.skill_in(from, std.bytes.of_str(text), mut yaml)
+    if flaw(skill) is .Some(why) { out.no = "${what} ${why}"; return out }
+    out.name = skill.name
+    let shared = std.path.join(base, SHARED)
+    // Asked before all of it is read: it may be the whole home folder.
+    if change.under(disk.Read.resolve(shared) ?? disk.firm(shared), from, true) || change.under(r.root, from, true) { out.no = "${what} holds the folder the skill would be copied to. Put the skill in a folder of its own first."; return out }
+    let far = leading_out(from, 0)?
+    if !far.is_empty() { out.no = "links in ${what} lead out of it, and a copy would not have what is behind them. Put the files themselves there instead:\n${listed(far.map { l => answer.short(r.home, l) })}"; return out }
+    out.holds = disk.whole(from, disk.litter()) catch { std.sys.IoError { kind, path } => if kind is .Invalid { out.no = "${answer.short(r.home, path)} is no file, folder or link, so it cannot be copied."; "" } else { fail std.sys.io(kind, path) } }
+    out
+}
+
+/// Every path at which agent `who` finds a skill in a folder called `name`, for the home folder or a repo, `base`, by where it looks now.
+fn places_of(who: agents.Agent, home: str, base: str, name: str) -> Vec<str> needs { disk.Read } {
+    (if base == home { who.folders() } else { who.project_reads.map { rel => std.path.join(base, rel) } }).map { dir => disk.firm(std.path.join(dir, name)) }
+}
+
+/// How the agents on this Mac get a skill from the shared folder: the links to make for it, who has it then, and who cannot get it. `taken` is where something else is in a link's place.
+struct Reach { links: Vec<change.Edit>, hopes: Vec<change.Hope>, left: Vec<answer.Left>, taken: Option<str> }
+
+/// The `Reach` of the skill `name` that is or will be in the shared folder of `base`, and is really at `lies`.
+fn reach_of(r: Run, a: Look, base: str, name: str, lies: str) -> Reach needs { disk.Read } {
+    let out = Reach { links: [], hopes: [], left: [], taken: .None }
     let at = std.path.join(std.path.join(base, SHARED), name)
-    let shared = disk.Read.resolve(std.path.join(base, SHARED)) ?? disk.firm(std.path.join(base, SHARED))
+    let there = !change.nothing(at)
     let on_mac = a.facts.here.any { h => h }
+    let root = "${disk.Read.resolve(base) ?? base}/"
     for i in 0..a.agents.len() {
         let agent = a.agents[i]
-        let dirs = if base == r.home { agent.reads.clone() } else { agent.project_reads.map { rel => std.path.join(base, rel) } }
-        let looks_there = dirs.any { d => (disk.Read.resolve(d) ?? disk.firm(d)) == shared }
+        let looks_there = places_of(agent, r.home, base, name).contains(disk.firm(at))
         // With no agent on this Mac the skill waits for the first one that looks in the shared folder.
         if !(if on_mac { a.facts.here[i] } else { looks_there }) { continue }
-        let link = std.path.join(dirs[0], name)
+        let dir = if base == r.home { agent.reads[0].clone() } else { std.path.join(base, agent.project_reads[0]) }
+        let link = std.path.join(dir, name)
         let leads = (disk.Read.resolve(link) ?? "") == lies
         // A folder that is itself a link is another's, such as a checkout of settings: nothing is written through it.
-        let own: Vec<str> = [dirs[0].clone(), std.path.parent(dirs[0]) ?? ""]
+        let own: Vec<str> = [dir.clone(), std.path.parent(dir) ?? ""]
         let lent = own.find { d => (disk.Read.read_link(d) ?? "") != "" }
         if !looks_there && !(leads && (there || lent is .Some(_))) {
             if lent is .Some(d) {
                 out.left.push(answer.Left { id: .None, agent: .Some(agent.key.clone()), why: "${agent.name} does not have it: ${answer.short(r.home, d)} is a link to ${answer.short(r.home, disk.Read.resolve(d) ?? d)}, and nothing is written there. To give it the skill, make a link called ${name} there that leads to ${answer.short(r.home, at)}" })
                 continue
             }
-            let to = if link.starts_with("${base}/") { let up = ""; for _ in 0..std.text.count(link[base.len() + 1..link.len()], "/") { up.push("../") }; "${up}${SHARED}/${name}" } else { at.clone() }
+            let real = disk.firm(link)
+            let to = if real.starts_with(root) { "${std.text.repeat("../", std.text.count(real[root.len()..real.len()], "/"))}${SHARED}/${name}" } else { at.clone() }
             // A link that says the same and led to nothing is made anew, so that undo brings the dead one back.
             if !change.nothing(link) && (disk.Read.read_link(link) ?? "") != to { out.taken = .Some(link); return out }
-            out.edits.push(change.put_of(link, .Link { target: to }))
-            out.links.push("${answer.short(r.home, link)}, for ${agent.name}")
+            out.links.push(change.put_of(link, .Link { target: to }))
         }
         out.hopes.push(change.Hope { agent: agent.key.clone(), folder: lies.clone(), named: name.clone(), want: .None, vias: [], spelled: [] })
     }
@@ -94,52 +124,43 @@ fn reach_of(r: Run, a: Look, base: str, name: str, lies: str, there: bool) -> Re
 /// Puts the skill in the folder `from` in the shared folder of the home folder, or with `here` in that of the repo, under the name in its header, and links to it from the folder of each agent on this Mac that does not look there.
 fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     if here && r.folder == r.home { return answer.refused(.Failed, "Nothing was changed. --here is for a repo, and this is your home folder. Without it the skill is there for every folder.") }
-    // The folder of a text that `new` read is no one's to know.
-    let what = if r.made.is_empty() { answer.short(r.home, from) } else { "the new skill" }
     // The skill is looked at from where it will be: the own skills of the repo a person stands in have no say in it.
-    let base = if here { look(r.home, r.folder).facts.root } else { r.home.clone() }
-    let a = look(r.home, base)
+    let base = if here { look(r.who, r.home, r.folder).facts.root } else { r.home.clone() }
+    let a = look(r.who, r.home, base)
     if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
-    let text = change.text_at(std.path.join(from, "SKILL.md")) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { .None } else { fail std.sys.io(kind, std.path.join(from, "SKILL.md")) } }
-    let .Some(text) = text else { return answer.refused(.Failed, "Nothing was changed, because ${what} holds no SKILL.md, so it is not the folder of a skill.") }
-    let yaml = facts.Yaml.new()
-    let skill = facts.skill_in(from, std.bytes.of_str(text), mut yaml)
-    if flaw(skill) is .Some(why) { return answer.refused(.Failed, "Nothing was changed, because ${what} ${why}") }
-    let name = skill.name
+    let source = source_of(r, base, from)?
+    if !source.no.is_empty() { return answer.refused(.Failed, "Nothing was changed, because ${source.no}") }
+    let (name, holds) = (source.name, source.holds)
     let at = std.path.join(std.path.join(base, SHARED), name)
     let lies = disk.Read.resolve(at) ?? disk.firm(at)
-    if lies != from && (change.under(lies, from, true) || change.under(r.root, from, true)) { return answer.refused(.Failed, "Nothing was changed, because ${what} holds the folder the skill would be copied to. Put the skill in a folder of its own first.") }
-    let out_of = leading_out(from, 0)?
-    if !out_of.is_empty() { return answer.refused(.Failed, "Nothing was changed, because links in ${what} lead out of it, and a copy would not have what is behind them. Put the files themselves there instead:\n${listed(out_of.map { l => answer.short(r.home, l) })}") }
-    for k in a.facts.skills {
-        if facts.name_of(k) != name || k.folder == lies { continue }
-        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because there is a skill called ${name} already, at ${answer.short(r.home, k.folder)}, and most agents take only one of the two. Move that one to another place first, or give the new skill another name in its header.")
-        no.next.push(answer.Next { say: "See it", args: ["show", name.clone()] })
+    let edits: Vec<change.Edit> = []
+    let there = !change.nothing(at)
+    if !there { edits.push(change.put_of(at, .Folder { from: from.clone(), holds })) } else if lies != from && (disk.whole(lies, disk.litter()) ?? "") != holds { return in_use(r, at, name) }
+    let reach = reach_of(r, a, base, name, lies)
+    if reach.taken is .Some(path) { return in_use(r, path, name) }
+    edits.append_move(reach.links.clone())
+    let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
+    c.about.push(name.clone())
+    let vain = in_vain(a, a, c)
+    if !vain.is_empty() {
+        let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}.")
+        no.next.push(answer.Next { say: "See what is called ${name}", args: ["show", name.clone()] })
         return no
     }
-    let holds = disk.whole(from, disk.litter()) catch { std.sys.IoError { kind, path } => if kind is .Invalid { return answer.refused(.Failed, "Nothing was changed, because ${answer.short(r.home, path)} is no file, folder or link, so it cannot be copied.") } else { fail std.sys.io(kind, path) } }
-    let edits: Vec<change.Edit> = []
-    let there = !(change.nothing(at))
-    if !there { edits.push(change.put_of(at, .Folder { from: from.clone(), holds: holds.clone() })) } else if lies != from && (disk.whole(lies, disk.litter()) ?? "") != holds { return in_use(r, at, name) }
-    let reach = reach_of(r, a, base, name, lies, there)
-    if reach.taken is .Some(path) { return in_use(r, path, name) }
-    let (left, links) = (reach.left.clone(), reach.links.clone())
-    edits.append_move(reach.edits)
-    let place = answer.short(r.home, at)
+    let (left, place) = (reach.left, answer.short(r.home, at))
+    let links = reach.links.map { e => answer.short(r.home, change.path_of(e)) }
     let more = "${if links.is_empty() { "" } else { " With a link at ${std.text.join(links, " and ")}." }}${std.text.join(left.map { l => " ${l.why}." }, "")}"
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
-    if edits.is_empty() {
+    if c.edits.is_empty() {
         let data = changed(a, a, [lies.clone()])
         data.left = left
         return answer.Answer { end, ..answer.done("Nothing to change: ${name} is at ${place} already, with the same files.${more}\n${standing(a, [lies.clone()])}", data) }
     }
-    let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
-    c.about.push(name.clone())
-    let no = if r.preview { change.foreseen(r.root, c)? } else { change.begin(r.root, id, c)? }
+    let no = if r.preview { change.foreseen(r.root, c)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no)) }
     if r.preview { return answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", changed(a, a, [])) }
     change.keep(r.root, id, .Make)?
-    let now = look(r.home, base)
+    let now = look(r.who, r.home, base)
     let data = changed(a, now, [lies.clone()])
     data.left = left
     let git = if there || change.nothing(std.path.join(from, ".git")) { "" } else { " Its .git was not copied." }
