@@ -11,13 +11,53 @@ fn folders_in(dir: str, mut lost: Vec<facts.Unread>) -> Vec<str> needs { disk.Re
     out
 }
 
+/// One settings file of Codex that counts, with its text, `None` when it cannot be read.
+struct Layer { path: str, text: Option<str> }
+
+/// The settings files that say whether a plugin of Codex is on in the folder of `f`, the one that has the last word last: the person's own, `config`, and that of each folder from the top of the repo down to this one. Of those Codex reads only the
+/// ones it is told to trust: by the folder's own entry in `config`, else by that of the top, else by that of the main checkout.
+fn codex_layers(f: facts.Facts, config: str, mut lost: Vec<facts.Unread>) -> Vec<Layer> needs { disk.Read } {
+    let mine = layer(config, mut lost)
+    let text = mine.text.clone() ?? ""
+    let (out, dirs): (Vec<Layer>, Vec<str>) = ([mine], dirs_of(f))
+    let main = disk.repo_of(f.folder)
+    for i in 1..dirs.len() {
+        let dir = dirs[dirs.len() - i]
+        let path = std.path.join(dir, ".codex/config.toml")
+        if path == config || !there(path) { continue }
+        let word: Option<str> = .None
+        for at in [dir.clone(), f.root.clone(), main.clone()] { if word is .None { word = keys.get(text, .Toml { at: ["projects", at.clone()], key: "trust_level" }) } }
+        if word is .Some(w) && keys.bare(w) == "trusted" { out.push(layer(path, mut lost)) }
+    }
+    out
+}
+
+fn layer(path: str, mut lost: Vec<facts.Unread>) -> Layer needs { disk.Read } {
+    let before = lost.len()
+    let text = text_of(path, mut lost) ?? ""
+    Layer { path: path.clone(), text: if lost.len() == before && keys.paths(text) is .Some(_) { .Some(text) } else { .None } }
+}
+
+/// Whether the plugin `id` is on by `layers`: by the last `enabled` in its table, and on when it has a table without one.
+fn codex_stands(id: str, layers: Vec<Layer>) -> Plugin {
+    let out = Plugin { state: .Some(.Off), can: [], by: .None, why: .Some("Codex's settings do not name it"), commands: .None }
+    let said = false
+    for l in layers {
+        let .Some(text) = l.text else { return Plugin { state: .None, by: .Some(l.path.clone()), why: .Some("${l.path} may decide it and cannot be read"), ..out } }
+        let at: Vec<str> = ["plugins", id.clone()]
+        if keys.get(text, .Toml { at: at.clone(), key: "enabled" }) is .Some(v) { said = true; out.state = .Some(if v == "true" { .Auto } else { .Off }) } else if said || !keys.has_table(text, at) { continue } else { out.state = .Some(.Auto) }
+        out.by = .Some(l.path.clone())
+        out.why = .None
+    }
+    out
+}
+
 /// Adds every plugin of the Codex whose settings are the file `config`. Its commands are not looked for, and Codex has no command that turns a plugin on or off, so `set` can do nothing with it.
-fn codex_plugins(config: str, mut out: Vec<Source>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+fn codex_plugins(f: facts.Facts, config: str, mut out: Vec<Source>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
     let cache = std.path.join(std.path.parent(config) ?? "/", "plugins/cache")
     if !there(cache) { return }
-    let before = lost.len()
-    let text = text_of(config, mut lost) ?? ""
-    let read = lost.len() == before && keys.paths(text) is .Some(_)
+    let layers = codex_layers(f, config, mut lost)
+    let text = layers[0].text.clone() ?? ""
     for market in folders_in(cache, mut lost) {
         let address = keys.get(text, .Toml { at: ["marketplaces", market.clone()], key: "source" })
         for name in folders_in(std.path.join(cache, market), mut lost) {
@@ -26,15 +66,13 @@ fn codex_plugins(config: str, mut out: Vec<Source>, mut lost: Vec<facts.Unread>)
             // It keeps one version. With more, which one it loads is not known.
             if versions.len() != 1 { continue }
             let (dir, id) = (std.path.join(home, versions[0]), "${name}@${market}")
-            let table = keys.under(text, ["plugins", id.clone()]) ?? []
-            let enabled = keys.get(text, .Toml { at: ["plugins", id.clone()], key: "enabled" })
-            let (state, why): (Option<Power>, Option<str>) = if there(std.path.join(home, BY_ACCOUNT)) { (.None, .Some("The person's account installed it, and only Codex knows whether it is on")) } else if !read { (.None, .Some("${config} cannot be read")) } else if enabled is .Some(v) { (.Some(if v == "true" { .Auto } else { .Off }), .None) } else if table.is_empty() { (.Some(.Off), .Some("Codex's settings do not name it")) } else { (.Some(.Auto), .None) }
+            let stands = if there(std.path.join(home, BY_ACCOUNT)) { Plugin { state: .None, can: [], by: .None, why: .Some("The person's account installed it, and only Codex knows whether it is on"), commands: .None } } else { codex_stands(id, layers) }
             let own = json_at(std.path.join(dir, ".codex-plugin/plugin.json"), mut lost) ?? .Null
             let at = At { pin: .None, commit: .None, version: .Some(versions[0].clone()) }
             let (skills, takes) = plugin_skills(name, dir, .None, at, .Null, own, mut lost)
             out.push(Source {
                 installer: .CodexPlugin, name: id, address: if address is .Some(a) { .Some(keys.bare(a)) } else { .None }, repo: .None, scope: .None, records: [config.clone()], takes, folder: .Some(dir), at
-                plugin: .Some(Plugin { state, can: [], by: if state is .Some(_) { .Some(config.clone()) } else { .None }, why, commands: .None }), skills: .Some(skills)
+                plugin: .Some(stands), skills: .Some(skills)
             })
         }
     }

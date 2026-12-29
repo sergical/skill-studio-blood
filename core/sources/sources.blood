@@ -234,7 +234,7 @@ fn dirs_of(f: facts.Facts) -> Vec<str> {
 fn add_plugins(f: facts.Facts, who: Vec<agents.Agent>, mut out: Origins, mut unsure: Vec<str>) needs { disk.Read } {
     for a in who {
         if a.id is .Claude { claude_plugins(f, a.switch_file, mut out.sources, mut out.unread, mut unsure) }
-        if a.id is .Codex { codex_plugins(a.switch_file, mut out.sources, mut out.unread) }
+        if a.id is .Codex { codex_plugins(f, a.switch_file, mut out.sources, mut out.unread) }
     }
 }
 
@@ -312,6 +312,9 @@ pub fn is_skill(s: Source, k: Skill, folder: str, name: str) -> bool {
 
 /// Whether plugin `s` has a command that a person calls `name`, with the plugin's name before it or without.
 pub fn is_command(s: Source, c: Command, name: str) -> bool { c.name == name || name == "${cut(s.name, "@").0}:${c.name}" }
+
+/// Whether the skill or the command that a person calls `name` is one of plugin `s`.
+pub fn Source.brings(s: Source, name: str) -> bool { s.installer.has_plugins() && ((s.skills ?? []).any({ k => is_skill(s, k, "", name) }) || s.commands().any({ c => is_command(s, c, name) })) }
 
 /// The commands of a plugin that are known.
 pub fn Source.commands(s: Source) -> Vec<Command> { if s.plugin is .Some(p) { p.commands.clone() ?? [] } else { [] } }
