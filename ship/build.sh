@@ -24,8 +24,7 @@ COPYFILE_DISABLE=1 tar --no-mac-metadata --uid 0 --gid 0 --uname "" --gname "" -
 (cd "$out" && shasum -a 256 skill-studio-macos.tar.gz > skill-studio-macos.tar.gz.sha256)
 
 cp -R ship/npm "$stage/npm"
-sed -i '' "s/\"0\.0\.0\"/\"$version\"/" "$stage"/npm/*/package.json
-mkdir "$stage/npm/cli-darwin-arm64/bin"
-cp "$out/skill-studio" "$stage/npm/cli-darwin-arm64/bin/"
-npm pack "$stage/npm/skill-studio" "$stage/npm/cli-darwin-arm64" --pack-destination "$out" --cache "$stage/cache" --silent > /dev/null
+sed -i '' "s/\"0\.0\.0\"/\"$version\"/" "$stage/npm/package.json"
+mkdir "$stage/npm/bin"; cp "$out/skill-studio" "$stage/npm/bin/"
+npm pack "$stage/npm" --pack-destination "$out" --cache "$stage/cache" --silent > /dev/null
 echo "skill-studio $version"; ls -l "$out"

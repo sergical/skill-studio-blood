@@ -153,7 +153,7 @@ jobs:
           kind=--latest; case $TAG in *-*) kind=--prerelease ;; esac
           gh release edit "$TAG" --draft=false "$kind"
 
-  # No token is stored: npm trusts this workflow, once Sergiy has said so on npmjs.com for both packages. ACCOUNT
+  # No token is stored: npm trusts this workflow, once Sergiy has said so on npmjs.com for `skill-studio`. ACCOUNT
   npm:
     needs: publish
     runs-on: ubuntu-latest
@@ -161,9 +161,6 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -174,4 +171,6 @@ jobs:
           name: ship
           path: files
       - run: npm install -g "npm@^11.5.1" # the first that can publish without a token
-      - run: ship/publish-npm.sh files
+      - run: |
+          tag=latest; case $TAG in *-*) tag=next ;; esac
+          npm publish ./files/skill-studio-*.tgz --access public --provenance --tag "$tag"

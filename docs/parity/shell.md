@@ -80,7 +80,7 @@ use, and this repo has no git remote to release from.
 | `npx skill-studio` and `npm install -g skill-studio` | keep: same names, new program inside | built, not published: [ship](../../ship/README.md) | M |
 | Plain download of the command | merge: the same file is attached to the release | built, not published: [ship](../../ship/README.md) | S |
 | Run on Intel Macs | keep: one file holds both kinds | done, run under Rosetta only, not yet on a real Intel Mac | S |
-| Run on macOS 13 and 14 | drop: Blood's program needs macOS 15 | the npm starter says so | S |
+| Run on macOS 13 and 14 | drop: Blood's program needs macOS 15, which the npm page says | none: older ones show the system's own message | S |
 
 ### What the command prints, and work for us
 
