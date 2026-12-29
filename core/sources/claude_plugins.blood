@@ -36,8 +36,8 @@ fn offer_of(market: std.json.Value, name: str, mut lost: Vec<facts.Unread>, mut 
             let live: Option<str> = if facts.text(from, "source") == "directory" { some(std.path.normalize(std.path.join(dir, path))) } else { .None }
             return Offer { address: address_in(from), inside: .Some(std.path.normalize(path)), pin: some(facts.text(from, "ref")), live, entry: items[i].clone() }
         }
-        // Of a plugin in another repo, `path` is its folder there. A commit goes before a branch or tag.
-        let inside: Option<str> = if s.get_view("url") is .Some(_) { some(facts.text(s, "path")) } else { .None }
+        // Of a plugin in another repo, `path` is its folder there, and without one it is the whole repo. A commit goes before a branch or tag.
+        let inside: Option<str> = if facts.text(s, "source") == "npm" { .None } else { .Some(some(facts.text(s, "path")) ?? ".") }
         return Offer { address: address_in(s), inside, pin: some(some(facts.text(s, "sha")) ?? facts.text(s, "ref")), live: .None, entry: items[i].clone() }
     }
     none
@@ -89,7 +89,7 @@ fn plugin_skills(name: str, dir: str, inside: Option<str>, at: At, entry: std.js
             let y = facts.Yaml.new()
             called = some(facts.skill_in(folder, std.bytes.of_str(text_of(std.path.join(folder, "SKILL.md"), mut lost) ?? ""), mut y).name) ?? name.clone()
         }
-        out.push(Skill { name: called, inside: if inside is .Some(base) { .Some(std.path.normalize(std.path.join(base, r))) } else { .None }, at: at.clone(), installed: .Some(true), folders: .Some([folder]) })
+        out.push(Skill { name: called, inside: if inside is .Some(base) { .Some(std.path.normalize(std.path.join(base, r))) } else { .None }, at: at.clone(), installed: .Some(true), folders: .Some([folder]), tree: .None })
     }
     out.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
     (out, takes)

@@ -1,0 +1,12 @@
+Package {
+    name: "fetch"
+    caps: [.Fs, .Process]
+    deps: [
+        Dep { name: "disk", caps: [.Fs, .Process] }
+        Dep { name: "tools", caps: [.Fs, .Process] }
+        Dep { name: "facts" }
+        Dep { name: "keys" }
+        Dep { name: "plan" }
+        Dep { name: "yaml", source: .Blood }
+    ]
+}

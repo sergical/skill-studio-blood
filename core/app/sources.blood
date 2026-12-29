@@ -91,16 +91,19 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
     answer.Answer { next: answer.allow(lost), ..answer.done(out, answer.Sources { sources: from.sources.clone(), by_hand: from.by_hand.clone(), not_known: from.not_known.clone(), unread: answer.unread(home, a.agents, lost) }) }
 }
 
+/// The answer when neither a skill nor a source is called `name`.
+fn no_source<T>(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<T> {
+    if from.unread.is_empty() { return missing(a, home, [name.clone()]) }
+    // It may stand in a record that cannot be read, as much as in anything else that cannot.
+    let lost = a.facts.unread.clone()
+    lost.append_cloned(from.unread)
+    answer.Answer { next: answer.allow(lost), ..answer.refused(.Failed, "No skill or source called ${sources.public(name)} is among those that could be read. It may be in what could not be read:\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}") }
+}
+
 /// Everything about the source a person calls `name`, or that there is neither a skill nor a source of that name.
 fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> {
     let found = from.sources.filter { s => s.is_called(name) }
-    if found.is_empty() {
-        if from.unread.is_empty() { return missing(a, home, [name.clone()]) }
-        // It may stand in a record that cannot be read, as much as in anything else that cannot.
-        let lost = a.facts.unread.clone()
-        lost.append_cloned(from.unread)
-        return answer.Answer { next: answer.allow(lost), ..answer.refused(.Failed, "No skill or source called ${sources.public(name)} is among those that could be read. It may be in what could not be read:\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}") }
-    }
+    if found.is_empty() { return no_source(a, from, home, name) }
     let out = ""
     for s in found {
         out.push("${titled(s, home)}, by ${installer(s.installer)}\n")
