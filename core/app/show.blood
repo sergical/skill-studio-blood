@@ -4,8 +4,8 @@ namespace app
 /// A skill whose file is longer than what is read of one.
 fn long(s: facts.Skill, home: str) -> str { "${facts.name_of(s)} has a SKILL.md of more than ${facts.LONGEST / 1024 / 1024} MB, and only that much of it was read (${answer.short(home, s.folder)})" }
 
-/// Everything known about the skill called `name`: each agent's rule for each copy, what the agent was given, and its uses. With each copy, its SKILL.md without the header.
-fn show(a: Look, home: str, name: str) -> answer.Answer<answer.List> needs { disk.Read } fails { std.sys.IoError } {
+/// Everything known about the skill called `name`: each agent's rule for each copy, what the agent was given, its uses, and where it comes from. Or about the source `name`. With each copy, its SKILL.md without the header.
+fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> needs { disk.Read } fails { std.sys.IoError } {
     let (out, blocked) = ("", false)
     let folders: Vec<str> = []
     let names: Vec<str> = [name.clone()]
@@ -32,8 +32,12 @@ fn show(a: Look, home: str, name: str) -> answer.Answer<answer.List> needs { dis
         }
         out.push("${a.agents[r.agent].name}: ${rule}; ${say_given(r.given)}${why}${at}\n")
     }
-    if out.is_empty() || (folders.is_empty() && blocked) { return missing(a, home, name) }
+    // What the records alone know of that name: a plugin's skill, or one without a folder. The other copies stand beside it.
+    let named = from.of_skill("", name).sources
+    if out.is_empty() && named.is_empty() { return show_source(a, from, home, name) }
+    if folders.is_empty() && blocked && named.is_empty() { return missing(a, home, name) }
     let lost = hiding(a.facts.unread)
+    lost.append_cloned(from.unread)
     if !lost.is_empty() { out.push("This may not be the whole answer.\n") }
     for u in lost { out.push("${closed(u, home)}\n") }
     for k in 0..a.facts.skills.len() { if a.facts.skills[k].cut && folders.contains(a.facts.skills[k].folder) { out.push("${long(a.facts.skills[k], home)}\n") } }
@@ -46,11 +50,26 @@ fn show(a: Look, home: str, name: str) -> answer.Answer<answer.List> needs { dis
         let c = a.uses[used]
         out.push("Used in ${c.sessions} sessions on this Mac (typed in ${c.typed}, called in ${c.called}, read as a file in ${c.read}) by ${std.text.join(c.agents, ", ")}, last on ${day(c.last)}.\n")
     }
+    let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
+    let told: Vec<str> = []
+    for folder in folders {
+        if told.contains(folder) { continue }
+        told.push(folder.clone())
+        let of = from.of_skill(folder, "")
+        out.push(origins(of, folder, home))
+        for s in of.sources { if !here.sources.contains(s) { here.sources.push(s.clone()) } }
+        here.by_hand.append_cloned(of.by_hand)
+        here.not_known.append_cloned(of.not_known)
+    }
+    for s in named {
+        for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => folders.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
+        if !here.sources.contains(s) { here.sources.push(s.clone()) }
+    }
     let copies = answer.skills(a.facts, a.view, a.agents, folders)
     for i in 0..copies.len() {
         let start = std.bytes.Bytes.new()
         disk.Read.read_start(std.path.join(copies[i].path, "SKILL.md"), facts.LONGEST, mut start)?
         copies[i].text = .Some(facts.body(std.text.from_utf8_lossy(start)))
     }
-    answer.Answer { next: answer.allow(lost), ..answer.done(out, answer.List { agents: answer.agents_of(a.agents), skills: copies, unread: answer.unread(home, a.agents, lost) }) }
+    answer.Answer { next: answer.allow(lost), ..answer.done(out, answer.Shown { skills: copies, ..here }) }
 }

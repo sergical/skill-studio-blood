@@ -28,7 +28,8 @@ fn commands() -> Vec<Command> {
     let write = Command { options: ["--preview"], writes: true, ..read.clone() }
     [
         read.clone()
-        Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, and its uses", ..read.clone() }
+        Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, its uses, and where it comes from. Or one source", ..read.clone() }
+        Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
         Command {
             name: "uses", words: ["[NAME]"], options: ["--days", "--since", "--until", "--here", "--agent"], about: "how often each skill was typed, called or read in the last 30 days"
             more: "With a NAME it also names the last sessions that used that skill. Days are those of this Mac's clock.\nSessions started in a temporary folder are test runs, and left out.", ..read.clone()
@@ -141,7 +142,7 @@ fn agent_key(word: str) -> str {
 fn wrong_use(a: Asked) -> answer.Answer<bool> {
     let all = commands()
     let at = all.find_index { c => c.name == a.command } ?? all.len()
-    let out: answer.Answer<bool> = answer.refused(.WrongUse, if at == all.len() { a.wrong } else { "${a.wrong} Usage: ${usage(all[at])}" })
+    let out: answer.Answer<bool> = answer.refused(.WrongUse, if at == all.len() { sources.public(a.wrong) } else { "${sources.public(a.wrong)} Usage: ${usage(all[at])}" })
     out.next.push(answer.Next { say: "Help", args: if at == all.len() { ["--help"] } else { [all[at].name.clone(), "--help"] } })
     out
 }

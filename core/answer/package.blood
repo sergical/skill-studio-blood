@@ -6,5 +6,6 @@ Package {
         Dep { name: "agents" }
         Dep { name: "facts" }
         Dep { name: "view" }
+        Dep { name: "sources", caps: [.Fs, .Process] }
     ]
 }

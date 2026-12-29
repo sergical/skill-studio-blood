@@ -1,0 +1,267 @@
+/// Who installed each skill, from where, and which others came with it, as the installers wrote it down. This only reads. Each installer has a reader of its own that
+/// turns the text of its records into `Row`s; what follows from a row is worked out here, once for all of them.
+namespace sources
+
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Installer { Dotagents, NpxSkills, ClaudePlugin }
+
+/// What a skill is held at. `pin` is what the record asks for: a commit, a branch or a tag, and `None` for the newest. `commit` is what is installed. `version` is the
+/// number that a plugin or an npm package has.
+@derive(Eq, Show, std.Json)
+pub struct At { pin: Option<str>, commit: Option<str>, version: Option<str> }
+
+/// One skill that a record names. `inside` is its folder in the source, `.` for the top one. `folders` are the real folders where it lies: none when the record names a
+/// skill that is not there, and `None` when a folder that could hold it cannot be read. `installed` is false when the record only asks for it, and `None` when the record that
+/// would tell cannot be read.
+@derive(Eq, Show, std.Json)
+pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>> }
+
+/// What comes along with the next install though no record names it: each skill that is new below `inside`, or in the whole source, except those named in `but`.
+@derive(Eq, Show, std.Json)
+pub struct Takes { inside: Option<str>, but: Vec<str> }
+
+/// One source in the records of one installer. `repo` is the folder whose record it is, `None` for the whole Mac. `takes` is `None` when only the named skills are asked
+/// for. `scope` and `folder` are a plugin's: whom it was installed for, and where its files lie. `skills` is `None` when it is not known which it has. docs/json.md says it
+/// field by field.
+@derive(Eq, Show, std.Json)
+pub struct Source { installer: Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, records: Vec<str>, takes: Option<Takes>, folder: Option<str>, at: At, skills: Option<Vec<Skill>> }
+
+/// A skill that no record names.
+@derive(Eq, Show, std.Json)
+pub struct Found { name: str, folder: str }
+
+/// Where all skills of one look come from. `not_known` are those that a record in `unread` may name. A later step that writes a record first asks whether it is in `unread`.
+@derive(Eq, Show)
+pub struct Origins { sources: Vec<Source>, by_hand: Vec<Found>, not_known: Vec<Found>, unread: Vec<facts.Unread> }
+
+/// One line of a record: a skill of the source `from`, or with `skill` empty the source itself, which may have no skill here. `installed` is false for a skill that is only
+/// asked for, whatever lies under its name, and `None` when the record that would tell cannot be read.
+struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool> }
+
+/// The folder that every installer puts skills in, below the home folder or a repo.
+const SHARED: str = ".agents/skills"
+
+fn some(s: str) -> Option<str> { if s.is_empty() { .None } else { .Some(s.clone()) } }
+
+/// What stands before the first `mark` in `s`, and what after it: nothing when `s` has none.
+fn cut(s: str, mark: str) -> (str, str) {
+    let at = s.find(mark) ?? s.len()
+    (s[0..at].clone(), s[std.num.min(at + mark.len(), s.len())..s.len()].clone())
+}
+
+/// Whether something is at `path`, also when it may not be looked at.
+fn there(path: str) -> bool needs { disk.Read } {
+    try { let _ = disk.Read.stat(path)?; true } catch { std.sys.IoError { kind, .. } => !disk.gone(kind) }
+}
+
+/// `address` without a user, a password, a query or a fragment, any of which may hold a token. The user `git` of ssh is everybody's and stays. A word that is no address
+/// stays as it is, and so does a `file://` one: it has none of these, and `#` may be in a folder's name.
+fn no_login(address: str) -> str {
+    let word = std.text.strip_prefix(address, "git:") ?? address.clone()
+    let (scheme, full) = cut(word, "://")
+    if scheme == "file" { return address.clone() }
+    if full.is_empty() {
+        // git also takes user@host:owner/repo.
+        if !cut(cut(word, "/").0, "@").1.contains(":") { return address.clone() }
+        scheme = ""
+        full = word.clone()
+    }
+    let rest = cut(cut(full, "?").0, "#").0
+    let head = cut(rest, "/").0
+    let host = head.clone()
+    while host.contains("@") { host = cut(host, "@").1 }
+    let user = cut(head[0..head.len() - host.len()], "@").0
+    let git = cut(user, ":").0 == "git" && scheme != "https" && scheme != "http"
+    "${address[0..address.len() - word.len()]}${if scheme.is_empty() { "" } else { "${scheme}://" }}${if git { "git@" } else { "" }}${rest[head.len() - host.len()..rest.len()]}"
+}
+
+/// `text` as it may leave the program: each address in it without what may be secret. `read` puts all it gives through this, whichever reader it comes from, and so does a
+/// command that repeats what a person typed.
+pub fn public(text: str) -> str { std.text.join(text.split(" ").map { word => no_login(word) }, " ") }
+
+/// Whether `s` is a repo by its owner and name alone, as in `owner/repo` or `owner/repo@release/v1`. `@owner/name` is an npm package.
+fn is_short(s: str) -> bool { cut(s, "@").0.split("/").len() == 2 && !s.contains(":") && !s.starts_with("@") && !s.starts_with(".") && !s.starts_with("/") && !s.starts_with("~") }
+
+/// `source` without the pin that may stand behind it, and that pin. As dotagents has it, only a short name and a repo on GitHub or GitLab can have one.
+fn pinned(source: str) -> (str, str) {
+    let from: u64 = if is_short(source) { 1 } else { 0 }
+    for host in ["https://github.com/", "http://github.com/", "git@github.com:", "https://gitlab.com/", "http://gitlab.com/", "git@gitlab.com:"] { if source.starts_with(host) { from = host.len() } }
+    if from == 0 { return (source.clone(), "") }
+    let (before, pin) = cut(source[from..source.len()], "@")
+    // What a person left of an address behind the pin may hold a token.
+    ("${source[0..from]}${before}", cut(cut(pin, "?").0, "#").0)
+}
+
+/// One spelling for the many of one source: `owner/repo`, its address with https or ssh, with `.git` or without. Letter case counts, except on GitHub. A plugin's
+/// `name@marketplace` stays as it is.
+pub fn key_of(source: str) -> str {
+    let s = pinned(no_login(std.text.strip_prefix(source.trim(), "git:") ?? source.trim())).0
+    if is_short(s) { s = "github.com/${s}" }
+    let web = s.contains("://")
+    if web { s = cut(s, "://").1 }
+    // The user of ssh, as in ssh://git@host/repo and git@host:owner/repo. Without `://` the path starts at a colon.
+    if (web || cut(s, "/").0.contains(":")) && cut(s, "/").0.contains("@") { s = cut(s, "@").1 }
+    if !web && cut(s, "/").0.contains(":") { s = "${cut(s, ":").0}/${cut(s, ":").1}" }
+    while s.len() > 1 && s.ends_with("/") { s = s[0..s.len() - 1].clone() }
+    s = std.text.strip_suffix(s, ".git") ?? s
+    if std.text.lower(s).starts_with("github.com/") { std.text.lower(s) } else { s }
+}
+
+/// Whether a person who types `word` means source `s`: by its name or address in any spelling, or a plugin by its name without the marketplace.
+pub fn Source.is_called(s: Source, word: str) -> bool {
+    let key = key_of(no_at(word))
+    key == key_of(s.name) || (s.address is .Some(a) && key == key_of(a)) || (s.installer is .ClaudePlugin && s.name.starts_with("${word}@"))
+}
+
+/// The text of the record at `path`, or `None` when there is none. One that is there and cannot be read is added to `lost`, and gives `None` too.
+fn text_of(path: str, mut lost: Vec<facts.Unread>) -> Option<str> needs { disk.Read } {
+    let data = std.bytes.Bytes.new()
+    disk.Read.read_into(path, mut data) catch { std.sys.IoError { kind, .. } => { if scan.unread(path, kind, .Content, []) is .Some(u) { lose(mut lost, u) }; return .None } }
+    try { .Some(std.text.from_utf8_slice(data)?.clone()) } catch { std.Malformed { .. } => { lose(mut lost, damaged(path, "It is not text")); .None } }
+}
+
+fn damaged(path: str, why: str) -> facts.Unread { facts.Unread { path: path.clone(), by: "", why: why.clone(), privacy: false, of: .Content, agents: [] } }
+
+/// Adds `u` once: the list of one marketplace is read for each of its plugins.
+fn lose(mut lost: Vec<facts.Unread>, u: facts.Unread) { if !lost.contains(u) { lost.push(u.clone()) } }
+
+/// Whether the record at `path`, with the version number `has`, is newer than `known`, the last one this program can read. It is then added to `lost`.
+fn newer(path: str, has: u64, known: u64, mut lost: Vec<facts.Unread>) -> bool {
+    if has > known { lose(mut lost, damaged(path, "It has version ${has}, and this version of Skill Studio knows it up to ${known}")) }
+    has > known
+}
+
+fn version_in(v: std.json.Value) -> u64 { if v.get_view("version") is .Some(n) { n.as_u64() ?? 0 } else { 0 } }
+
+/// The places in which the agents look for skills right below `dir`, the home folder or a repo's, or only the shared one.
+fn places_at(f: facts.Facts, who: Vec<agents.Agent>, dir: str, shared: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for w in f.ways {
+        let rel = std.text.strip_prefix(w.path, "${dir}/") ?? ""
+        let reads = if dir == f.home { who[w.agent].reads.contains(rel) } else { who[w.agent].project_reads.contains(rel) }
+        if reads && (!shared || rel == SHARED) && !out.contains(w.place) { out.push(w.place) }
+    }
+    out
+}
+
+/// The real folders of the skill that a record calls `name`, in the places `at`. `None` when there is none and something there cannot be read. A folder without a
+/// SKILL.md is not the skill, and what lies deeper in it did not come with it.
+fn folders(f: facts.Facts, at: Vec<u64>, name: str, installer: Installer) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    let sure = !(f.unread.any { u => u.of is .Skills && at.any { p => f.places[p].real == u.path || f.places[p].real.starts_with("${u.path}/") } })
+    for e in f.entries {
+        if !(e.nested is .No) || !at.contains(e.place) || !(e.name == name || (installer is .NpxSkills && npx_folder(e.name) == npx_folder(name))) { continue }
+        if e.kind is .Blocked { sure = false }
+        if e.kind is .Blocked | .DeadLink { continue }
+        if e.skill is .Some(k) && !out.contains(f.skills[k].folder) { out.push(f.skills[k].folder.clone()) }
+    }
+    if out.is_empty() && !sure { .None } else { .Some(out) }
+}
+
+/// What all of `all` have in common.
+fn common(all: Vec<At>) -> At {
+    let first = all[0].clone()
+    At {
+        pin: if all.all({ a => a.pin == first.pin }) { first.pin } else { .None }
+        commit: if all.all({ a => a.commit == first.commit }) { first.commit } else { .None }
+        version: if all.all({ a => a.version == first.version }) { first.version } else { .None }
+    }
+}
+
+/// One record as it is gathered: whose it is, its files, and the places its installer puts skills in.
+struct Record { installer: Installer, repo: Option<str>, files: Vec<str>, places: Vec<u64> }
+
+/// Adds the sources that the rows of one record name, one for each source however it is spelled, with the folders of their skills.
+fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
+    let (mine, has): (Vec<Source>, Vec<Vec<Skill>>) = ([], [])
+    for row in rows {
+        let key = key_of(row.address ?? row.from)
+        let at = mine.find_index { s => key_of(s.address ?? s.name) == key } ?? mine.len()
+        if at == mine.len() {
+            mine.push(Source { installer: r.installer, name: row.from.clone(), address: row.address.clone(), repo: r.repo.clone(), scope: .None, records: r.files.clone(), takes: .None, folder: .None, at: row.at.clone(), skills: .None })
+            has.push([])
+        }
+        if mine[at].takes is .None { mine[at].takes = row.takes.clone() }
+        if row.skill.is_empty() { continue }
+        let lies: Option<Vec<str>> = match row.installed { .Some(true) => folders(f, r.places, row.skill, r.installer), .Some(false) => .Some([]), .None => .None }
+        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed: row.installed, folders: lies })
+    }
+    for i in 0..mine.len() {
+        if !has[i].is_empty() { mine[i].at = common(has[i].map { s => s.at.clone() }) }
+        has[i].sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+        mine[i].skills = .Some(has[i].clone())
+    }
+    mine.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    out.append_move(mine)
+}
+
+/// Where every skill in `f`, a look at the disk for the agents `who`, comes from. `state` is the folder `XDG_STATE_HOME` names, or empty: `npx skills` then keeps its
+/// record for the Mac there. A damaged or closed record is in `unread`, and what it may name is not called made by hand.
+pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs { disk.Read } {
+    let out = Origins { sources: [], by_hand: [], not_known: [], unread: [] }
+    // The Mac first, then the current folder and each one above it up to the repo's root: agents look for skills in all of them.
+    let dirs: Vec<str> = [f.home.clone()]
+    let dir = f.folder.clone()
+    while dir != f.home {
+        dirs.push(dir.clone())
+        if dir == f.root { break }
+        dir = std.path.parent(dir) ?? f.root.clone()
+    }
+    // The places where a record that cannot be read may name any skill.
+    let open: Vec<u64> = []
+    for dir in dirs {
+        let mac = dir == f.home
+        let repo: Option<str> = if mac { .None } else { .Some(dir.clone()) }
+        let (shared, all) = (places_at(f, who, dir, true), places_at(f, who, dir, false))
+        let base = if mac { std.path.join(dir, ".agents") } else { dir.clone() }
+        let before = out.unread.len()
+        let rows = dotagents_rows(base, mut out.unread)
+        let files: Vec<str> = []
+        for name in ["agents.toml", "agents.lock"] { if there(std.path.join(base, name)) { files.push(std.path.join(base, name)) } }
+        gather(f, Record { installer: .Dotagents, repo: repo.clone(), files, places: shared.clone() }, rows, mut out.sources)
+        if out.unread.len() > before { open.append_cloned(shared) }
+        // Started in the home folder without `--global`, `npx skills` writes the record of a repo there.
+        let locks: Vec<str> = [std.path.join(dir, "skills-lock.json")]
+        if mac { locks.push(if state.is_empty() { std.path.join(base, ".skill-lock.json") } else { std.path.join(state, "skills/.skill-lock.json") }) }
+        for file in locks {
+            let before = out.unread.len()
+            let rows = npx_rows(file, mut out.unread)
+            gather(f, Record { installer: .NpxSkills, repo: repo.clone(), files: [file.clone()], places: all.clone() }, rows, mut out.sources)
+            if out.unread.len() > before { open.append_cloned(all) }
+        }
+    }
+    let unsure: Vec<str> = []
+    plugins(std.path.join(f.home, ".claude/plugins"), dirs, mut out.sources, mut out.unread, mut unsure)
+    let named: Vec<str> = []
+    for s in out.sources { for k in s.skills ?? [] { named.append_cloned(k.folders ?? []) } }
+    for k in 0..f.skills.len() {
+        let folder = f.skills[k].folder
+        if named.any({ n => within(folder, n) }) { continue }
+        let found = Found { name: facts.name_of(f.skills[k]), folder: folder.clone() }
+        if unsure.any({ u => within(folder, u) }) || f.entries.any({ e => e.skill == .Some(k) && open.contains(e.place) }) { out.not_known.push(found) } else { out.by_hand.push(found) }
+    }
+    out.by_hand.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    out.not_known.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    for i in 0..out.sources.len() {
+        out.sources[i].name = public(out.sources[i].name)
+        out.sources[i].address = if out.sources[i].address is .Some(a) { .Some(public(a)) } else { .None }
+        out.sources[i].skills = if out.sources[i].skills is .Some(all) { .Some(all.map { k => Skill { name: public(k.name), ..k.clone() } }) } else { .None }
+    }
+    for i in 0..out.unread.len() { out.unread[i].why = public(out.unread[i].why) }
+    out
+}
+
+/// Whether `folder` is `path` or lies in it. A skill inside the folder of another one came with it.
+pub fn within(folder: str, path: str) -> bool { folder == path || folder.starts_with("${path}/") }
+
+/// Whether `k` of source `s` is the skill in `folder`, or without a folder the one called `name`: a plugin's skill is also called `plugin:skill`.
+pub fn is_skill(s: Source, k: Skill, folder: str, name: str) -> bool {
+    if !folder.is_empty() { return (k.folders ?? []).any({ p => within(folder, p) }) }
+    k.name == name || (s.installer is .ClaudePlugin && name == "${cut(s.name, "@").0}:${k.name}")
+}
+
+/// What of `o` is about the skill in `folder`: the sources that name it, or that it is by hand or not known. With an empty `folder`, the sources of a skill called `name`.
+pub fn Origins.of_skill(o: Origins, folder: str, name: str) -> Origins {
+    Origins { sources: o.sources.filter { s => (s.skills ?? []).any { k => is_skill(s, k, folder, name) } }, by_hand: o.by_hand.filter { x => x.folder == folder }, not_known: o.not_known.filter { x => x.folder == folder }, unread: o.unread.clone() }
+}
