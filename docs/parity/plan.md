@@ -18,8 +18,8 @@ Every rule about skills stays in Blood.**
   [#2249](https://github.com/anomalyco/blood/issues/2249)).
 - **Why not today's React screens.** They would come fastest, but they keep 36,800 lines and three languages. Many of
   those screens show parking and splitting, which are gone.
-- **What is not proven.** Nobody built the Swift window yet. So step 27 is a small one, and its check is exactly what
-  the Blood window failed. If it fails, `explore/ui` is the way back. Until then nobody works on a second window.
+- **It is proven.** [A real Swift window](proof-swift.md) does each thing the Blood window failed at, and stays right when the
+  program crashes, hangs or prints half an answer. Step 27 grows it into the app. `explore/ui` is no longer needed.
 - **All other work stays in Blood.** [The nine trials behind the window](proof-services.md) all ran: git, watching
   files, large logs, settings edits, and packing, signing and updating a Mac app. For web requests we use the Mac's
   `curl`, because Blood's own encryption is not audited.
@@ -123,6 +123,10 @@ no_history = ["cursor"]
 trusted_sources = ["owner/repo"]
 ```
 
+**What the window needs from the JSON** ([proof-swift.md](proof-swift.md#what-the-json-must-have-for-steps-3-and-9), 12 points). Step 3
+fixes points 1 to 5, 11 and 12 (the frame, and one state each for "only the agent may start it"); step 6 fixes 9; step 9 fixes
+6 to 8 and 10, and gives `show --diff` as lines that step 37 only draws.
+
 **Rules for every step**
 - Read "Behaviour worth keeping" in the file of that area first: [switching.md](switching.md) for steps 1 and 5 to 8, [usage.md](usage.md) for 2 and
   13 to 15, [library.md](library.md) for 4, 9 to 12, 28 and 37, [install.md](install.md) for 16 to 26 and 31, [shell.md](shell.md) for 3 and 27 to 36.
@@ -207,8 +211,7 @@ The homepage, docs, README and setup prompt describe parking and the MCP server.
 Sergiy was shown these four on 28 December 2026 and then asked to work through the whole plan and build what is best.
 The steps follow the picks below; he can still change any of them.
 
-1. **The window is Swift.** `explore/swift` tries the hard parts first: copying text, formatted text, VoiceOver. If they
-   fail there, the Blood window in `explore/ui` is the way back.
+1. **The window is Swift.** [The trial](proof-swift.md) did the hard parts: copying text, formatted text, VoiceOver.
 2. **Skill Studio installs new skills itself**, with `git`, and writes where they came from into the choices file. Undo is
    then exact and Node is not needed. Skills that dotagents or `npx skills` installed stay with them (step 22).
 3. **The MCP server stays**, because he asked for feature parity and the homepage, docs and setup prompt offer it. It is step 38.
