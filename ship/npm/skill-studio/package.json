@@ -1,0 +1,14 @@
+{
+  "name": "skill-studio",
+  "version": "0.0.0",
+  "description": "See the skills your coding agents load, and turn each one on, off or to ask, from the terminal.",
+  "keywords": ["agent-skills", "claude-code", "codex", "cursor", "opencode", "skills"],
+  "homepage": "https://github.com/sergical/skill-studio#readme",
+  "bugs": "https://github.com/sergical/skill-studio/issues",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/sergical/skill-studio.git" },
+  "bin": { "skill-studio": "bin/skill-studio.js" },
+  "files": ["bin/skill-studio.js"],
+  "optionalDependencies": { "@skill-studio/cli-darwin-arm64": "0.0.0" },
+  "engines": { "node": ">=18" }
+}
