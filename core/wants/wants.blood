@@ -72,7 +72,7 @@ fn said(want: Option<agents.Want>) -> Option<str> { if want is .Some(to) { .Some
 /// The keys that make the file, which holds `text`, wish `w`: one for every agent, and one for each agent alone. All else in the file stays.
 pub fn edits(text: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = []
-    if text.trim().is_empty() { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
+    if text.trim().is_empty() && (w.all is .Some(_) || !w.only.is_empty()) { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
     out.push((.Choice { skill: w.name.clone(), who: "all" }, said(w.all)))
     for a in agents.all() { out.push((.Choice { skill: w.name.clone(), who: a.key.clone() }, said(if w.only.find({ x => x.0 == a.key }) is .Some(own) { .Some(own.1) } else { .None }))) }
     out

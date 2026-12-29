@@ -266,7 +266,8 @@ def one_agent_and_many_skills():
         if ends != ["Done", "Done"] or files(home) != was: lost.append([first, ends])
     case("the choice of one agent is taken back by its ID beside another agent's, in either order, to the byte", not lost, lost)
     # pi can be kept off, and not asked or automatic. When this fails: `stands_so`, and `set`.
-    same = ask(home, "set", "pdf", "auto", "--agent", "pi"); kept = files(home) == was
+    # In a home without a choices file, too, none is made for it.
+    new = new_home(); first = files(new); same = ask(new, "set", "pdf", "auto", "--agent", "pi"); kept = files(new) == first and ask(home, "set", "pdf", "auto", "--agent", "pi")["undo"] is None and files(home) == was
     ends = [ask(home, "set", "pdf", to, "--agent", "pi")["end"] for to in ("off", "auto")]
     case("a choice that nothing could keep is not stored: it stands so already, or it takes the agent's own off back", (same["end"], same["undo"], kept, ends) == ("Done", None, True, ["Done", "Done"]) and "pdf" not in (home / ".agents/wants.toml").read_text() and "off" not in str(stands(home, "pdf")), [same["said"], ends])
     # Whom a refusal names would change with the header. When this fails: `state_with`.
