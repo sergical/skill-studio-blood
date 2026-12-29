@@ -115,6 +115,8 @@ What the commands for plugins leave as they are:
 - Settings of Codex for the whole Mac, `/etc/codex`: not read. Codex's documentation has them, and they were not tried.
 - A plugin with a command and a skill of one name: both are named.
 - Codex keeping two versions of one plugin: it is left out, since the files do not say which one it loads.
+- A plugin installed both for the person and for a project, whose key in the person's settings was missing when `set` wrote it: once `remove` took the person's install away, `redo` still writes that key, since it asks only whether the
+  plugin is installed at all. Claude Code then installs it for the person again. After a `set` that found the key there, `redo` is refused, because the key it changed is gone.
 - While `update` runs, which may take minutes, every other command that writes ends as `Busy`.
 
 ### Plugins and served skills
