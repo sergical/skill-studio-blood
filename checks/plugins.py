@@ -110,6 +110,12 @@ did = [ask("set", "tools@shop", "off", "--preview", at=TEAM), ask("set", "tools@
 case("a filter of pi that is not known keeps no plugin of a repo from off, undo and redo, and preview and history say the same", [a["end"] for a in did] == ["Done"] * 4 and [[n["args"][0] for n in c["next"]] for c in past] == [["undo"], ["redo"]] and past[0]["agents"] == ["claude"] and again == on and off == shared.read_text() != on, (did, past))
 FILTER.unlink(); shared.unlink()
 
+# Nor is a word that Claude Code does not know in the person's own settings, when the repo's turn the plugin on: it goes by those. When this fails: `touched` in the package `change`.
+SETTINGS.write_text('{"skillOverrides":{"notes":"custom"}}'); write(shared, on); typo = SETTINGS.read_text(); had = session(TEAM)
+did = [ask("set", "tools@shop", "off", "--preview", at=TEAM), ask("set", "tools@shop", "off", at=TEAM)]; has = [session(TEAM)]; past = [ask("history", at=TEAM)["data"]["changes"][0]]; did.append(ask("undo", at=TEAM)); has.append(session(TEAM)); past.append(ask("history", at=TEAM)["data"]["changes"][0]); did.append(ask("redo", at=TEAM)); has.append(session(TEAM))
+case("a plugin that a repo turns on goes off, back on and off again though Claude Code skips the person's own settings, and preview and history say the same", had == ALL and [a["end"] for a in did] == ["Done"] * 4 and has == [[], ALL, []] and [[n["args"][0] for n in c["next"]] for c in past] == [["undo"], ["redo"]] and SETTINGS.read_text() == typo, (had, did, has, past))
+SETTINGS.write_text(before); shared.unlink()
+
 # From here on Codex has a plugin of the same name, which only Codex can change. When these fail: `update_plugin`, `install_of` or `after`.
 write(HOME / ".codex/plugins/cache/shop/tools/1.0.0/.codex-plugin/plugin.json", '{"name":"tools","version":"1.0.0"}'); write(HOME / ".codex/config.toml", '[plugins."tools@shop"]\nenabled = true\n')
 must("claude", "plugin", "install", "tools@shop", "--scope", "project", at=REPO); release("1.1.0", "drill", "saw")

@@ -1842,6 +1842,7 @@ echo "ok: what the twenty-sixth review found stays fixed: nothing a link leads i
 # Claude Code reads pdf by a link to Codex's link, which leads outside: away of Codex's link is refused, and both links work.
 new_home chain; skill .agents/skills/pdf pdf; skill outside/pdf pdf; mkdir -p "$h/.codex/skills" "$h/.claude/skills"
 ln -s ../../outside/pdf "$h/.codex/skills/pdf"; ln -s ../../.codex/skills/pdf "$h/.claude/skills/pdf"
+r away .codex/skills/pdf --preview > "$h/out.txt" 2>&1 && fail "the preview of an away that is refused must refuse too"
 r away .codex/skills/pdf > "$h/out.txt" 2>&1 && fail "away of a link that another link leads through must be refused"
 grep -q '^Nothing was changed' "$h/out.txt" && grep -q 'which leads to what would be moved' "$h/out.txt" || fail "the refusal must name the link that leads through what would be moved"
 r set missing ask >/dev/null 2>&1 || true; r set missing ask >/dev/null 2>&1 || true

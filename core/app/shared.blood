@@ -589,7 +589,7 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
     if r.preview {
-        let no = change.foreseen(r.root, c)?
+        let no = change.foreseen(r.who, r.root, c)?
         if !no.ok() { return .Refused { why: trouble(no) } }
         return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" }
     }

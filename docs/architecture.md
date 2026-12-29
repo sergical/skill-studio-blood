@@ -260,7 +260,7 @@ from **one of those agents**, and by nothing else. The refusal names the path. T
 |---|---|
 | `set --agent codex` | Codex |
 | `set`, `apply`, `away` | All |
-| `undo`, `redo`, and settling a change that did not finish | Those that read a file the change wrote: one agent for its settings file, Codex for its file beside a skill, all for a `SKILL.md` or a moved folder |
+| A preview, `undo`, `redo`, and settling a change that did not finish | Those that go by what the change writes: one agent for its settings file, Codex for its file beside a skill, OpenCode for its own key in a header, all for any other key there or a moved folder, and none for a plugin's key |
 
 `undo`, `redo` and settling are also stopped by any file the change wrote that cannot be read now, the wants file included.
 

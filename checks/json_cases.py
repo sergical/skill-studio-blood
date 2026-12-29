@@ -350,6 +350,12 @@ def one_agent_and_many_skills():
     settings.write_text('{"skillOverrides":{"notes":"off","pdf":"custom"}}'); was = files(home); row = ask(home, "show", "notes")["data"]["skills"][0]; mine = next(e for e in row["each"] if e["agent"] == "claude"); offered = past(home)[0]["next"]
     no = [ask(home, *args) for args in (["set", "pdf", "off"], ["set", "pdf", "auto"], ["set", "notes", "auto", "--agent", "claude"], ["apply"], ["undo"])]
     case("where Claude Code skips its settings, nothing is offered, and every write is refused with the file and the entry", (mine["state"], mine["can"], row["all"]["can"], offered) == (None, [], [], []) and all(a["end"] == "Failed" and "~/.claude/settings.json" in a["said"] and 'pdf is "custom"' in a["said"] for a in no) and files(home) == was, [mine, offered, no])
+    # OpenCode alone goes by the key that `ask` writes for it into the header, so another agent's settings are nothing to it. When this fails: `touched` or `foreseen` in the package `change`.
+    seen = []
+    for file, text in ((".claude/settings.json", '{"skillOverrides":{"notes":"custom"}}'), (".pi/agent/settings.json", '{"skills":["!a/b"]}'), (".codex/config.toml", "bad syntax!\n")):
+        home = new_home(); (home / file).parent.mkdir(parents=True, exist_ok=True); (home / file).write_text(text); was = files(home); can = next(e for e in ask(home, "show", "pdf")["data"]["skills"][0]["each"] if e["agent"] == "opencode")["can"]
+        ends = [ask(home, *args)["end"] for args in (["set", "pdf", "ask", "--agent", "opencode", "--preview"], ["set", "pdf", "ask", "--agent", "opencode"], ["undo"])]; seen.append((can, ends, files(home) == was))
+    case("ask for OpenCode alone does what its preview says, whatever is wrong with another agent's settings", seen == [(["auto", "ask", "off"], ["Done"] * 3, True)] * 3, seen)
     # OpenCode reads the file in OPENCODE_CONFIG after the one this program writes. When this fails: `plan.stays_by`.
     home = new_home(); more = home / "more.json"; env = {"OPENCODE_CONFIG": str(more)}; seen = []
     for rule in ("allow", "deny"):
