@@ -12,13 +12,11 @@ pub struct Wish {
     all: Option<agents.Want>
     /// The agents with a choice of their own, by their short names.
     only: Vec<(str, agents.Want)>
-    /// Its table holds keys that are no choice, or none this program knows. They stay.
-    more: bool
-    /// Those of them that are given a choice as an agent is, so that this program cannot follow it.
+    /// Keys of its table that are given a choice as an agent is, and are none this program knows, so that it cannot follow them.
     strange: Vec<str>
 }
 
-pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: [], more: false, strange: [] } }
+pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: [], strange: [] } }
 
 /// What the file asks for. `no` says why nothing may be done by it and nothing written into it, as words to put after its name, and is empty otherwise.
 /// `later` says that it is because a later version of this program wrote the file.
@@ -49,8 +47,8 @@ pub fn read(text: str) -> Choices {
         let want: Option<agents.Want> = if path.len() < 3 && (value.starts_with("\"") || value.starts_with("'")) { want_of(keys.bare(value)) } else { .None }
         let who = if path.len() == 1 { "all" } else { path[1].clone() }
         if who != "all" && !known.contains(who) {
-            out.wishes[at].more = true
-            if want is .Some(_) { out.wishes[at].strange.push(who) }
+            // Where a skill comes from and its version are never agents, whatever they are called.
+            if want is .Some(_) && who != "from" && who != "at" { out.wishes[at].strange.push(who) }
         } else if want is .None {
             if !bad.contains(path[0]) { bad.push(path[0].clone()) }
         } else if who == "all" {
@@ -69,27 +67,13 @@ pub fn target(w: Wish, key: str) -> Option<agents.Want> {
     w.all
 }
 
-/// What the line that says `w` holds, or `None` when it wishes nothing.
-fn line_of(w: Wish) -> Option<str> {
-    if w.only.is_empty() { return if w.all is .Some(all) { .Some(keys.quoted(word_of(all))) } else { .None } }
-    let parts: Vec<str> = []
-    if w.all is .Some(all) { parts.push("all = \"${word_of(all)}\"") }
-    for (key, own) in w.only { parts.push("${key} = \"${word_of(own)}\"") }
-    .Some("{ ${std.text.join(parts, ", ")} }")
-}
+fn said(want: Option<agents.Want>) -> Option<str> { if want is .Some(to) { .Some(keys.quoted(word_of(to))) } else { .None } }
 
-/// The keys that make the file, which holds `text`, wish `w`. A table that holds more than choices, or has a heading of its own, keeps the rest: only the choices in it are written.
+/// The keys that make the file, which holds `text`, wish `w`: one for every agent, and one for each agent alone. All else in the file stays.
 pub fn edits(text: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
-    let line: keys.Place = .Toml { at: ["skills"], key: w.name.clone() }
     let out: Vec<(keys.Place, Option<str>)> = []
     if text.trim().is_empty() { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
-    if !w.more && keys.get(text, line) != .Some("") { out.push((line, line_of(w))); return out }
-    let whom: Vec<str> = ["all"]
-    whom.append_move(agents.all().map { a => a.key.clone() })
-    for who in whom {
-        let to: Option<agents.Want> = if who == "all" { w.all } else if w.only.find({ x => x.0 == who }) is .Some(own) { .Some(own.1) } else { .None }
-        let value: Option<str> = if to is .Some(t) { .Some(keys.quoted(word_of(t))) } else { .None }
-        out.push((.Toml { at: ["skills", w.name.clone()], key: who.clone() }, value))
-    }
+    out.push((.Choice { skill: w.name.clone(), who: "all" }, said(w.all)))
+    for a in agents.all() { out.push((.Choice { skill: w.name.clone(), who: a.key.clone() }, said(if w.only.find({ x => x.0 == a.key }) is .Some(own) { .Some(own.1) } else { .None }))) }
     out
 }

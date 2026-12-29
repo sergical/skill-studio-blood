@@ -97,8 +97,8 @@ pub fn set_by(f: facts.Facts, w: facts.Switch, known: str) -> str {
     "${w.key}${wide} in ${std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone()}"
 }
 
-/// Agent `a`'s rule for skill `s`, which it calls `name` and its settings know as `known`.
-fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, known: str, first: Map<str, str>) -> Rule {
+/// Agent `a`'s rule for skill `s`, which it calls `name` and its settings know as `known`. `first` holds the skills it met before, by name.
+pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, name: str, known: str, first: Map<str, str>) -> Rule {
     if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
     if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }

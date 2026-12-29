@@ -21,6 +21,9 @@ pub enum Place {
     JsonItem { at: Vec<str>, item: str }
     /// A key of the table `at` of a TOML file.
     Toml { at: Vec<str>, key: str }
+    /// What the wants file says of `skill` for `who`, an agent's short name or `all`. A word in the place of the table is what it says for `all`, and with that alone it is written so. Each choice is a
+    /// place of its own, so one can go while another stays, whichever came first.
+    Choice { skill: str, who: str }
     /// A string in the list `key` of that table.
     TomlItem { at: Vec<str>, key: str, item: str }
     /// `enabled` in Codex's rows under `skills.config` for the file `path`. Of the rows for one file the last counts, so that one is
@@ -581,6 +584,11 @@ fn read(text: str, p: Place) -> Option<Vec<Item>> {
             let _ = rows(text)?
             toml(text)
         }
+        .Choice { skill, .. } => {
+            let (out, line): (Vec<Item>, Vec<str>) = (toml(text)?, ["skills", skill.clone()])
+            for i in 0..out.len() { if out[i].kind is .Key && out[i].path == line { out[i].path.push("all") } }
+            .Some(out)
+        }
         _ => toml(text),
     }
     let out = found?
@@ -603,6 +611,7 @@ fn way(p: Place) -> Vec<str> {
         .Rule { at, key } => joined(at, key),
         .JsonItem { at, .. } => at.clone(),
         .Toml { at, key } => joined(at, key),
+        .Choice { skill, who } => ["skills", skill.clone(), who.clone()],
         .TomlItem { at, key, .. } => joined(at, key),
         .Row { .. } | .NameRow { .. } => ["skills", "config", "enabled"],
     }
@@ -618,6 +627,7 @@ pub fn about(p: Place) -> str {
         .JsonItem { item, .. } => item[1..item.len()].clone(),
         .Json { key, .. } => key.clone(),
         .Toml { at, key } => if at == ["skills"] { key.clone() } else { "" },
+        .Choice { skill, .. } => skill.clone(),
         _ => "",
     }
 }
@@ -942,8 +952,35 @@ pub fn relist(text: str, p: Place, to: Vec<str>) -> Option<str> {
     .Some(out)
 }
 
+/// The wants file with `to` as what it says of `skill` for `who`. `all` comes first in a table.
+fn choice_set(text: str, skill: str, who: str, to: Option<str>) -> Option<str> {
+    let items = toml(text)?
+    let table: Vec<str> = ["skills", skill.clone()]
+    let line: Place = .Toml { at: ["skills"], key: skill.clone() }
+    if items.find({ it => it.kind is .Key && it.path == table }) is .Some(said) {
+        if who == "all" { return toml_set(text, items, line, to) }
+        return .Some(if to is .Some(v) { splice(text, said.from, said.to, "{ all = ${said.text}, ${who} = ${v} }") } else { text.clone() })
+    }
+    let own: Place = .Toml { at: table.clone(), key: who.clone() }
+    let braces = items.find { it => it.kind is .Box && it.path == table }
+    match to {
+        .Some(v) => {
+            if !(items.any { it => starts(it.path, table) }) { return toml_set(text, items, line, .Some(if who == "all" { v.clone() } else { "{ ${who} = ${v} }" })) }
+            if who == "all" && place_of(items, joined(table, who)) is .None && braces is .Some(box) { return .Some(splice(text, box.from + 1, box.from + 1, " all = ${v}${if box.text[1..box.text.len() - 1].trim().is_empty() { " " } else { "," }}")) }
+            toml_set(text, items, own, to)
+        }
+        .None => {
+            let rest = items.filter { it => (it.kind is .Key || it.kind is .Box) && it.path.len() == 3 && starts(it.path, table) && it.path[2] != who }
+            if braces is .Some(_) && rest.is_empty() { return toml_set(text, items, line, .None) }
+            if braces is .Some(_) && rest.len() == 1 && rest[0].path[2] == "all" { return toml_set(text, items, line, .Some(rest[0].text.clone())) }
+            toml_set(text, items, own, .None)
+        }
+    }
+}
+
 fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> {
     match p {
+        .Choice { skill, who } => choice_set(text, skill, who, to),
         .Toml { at, key } => .Some(match (place_of(items, joined(at, key)), to) {
             (.Some(i), .Some(v)) => splice(text, items[i].from, items[i].to, v),
             // The item goes, in a table in braces with its comma, and elsewhere with the line it stands on when nothing else stands there. A comment after it stays there.

@@ -391,7 +391,8 @@ One word is for every agent. In a table `all` is for every agent, and an agent's
 - `set` reaches every global copy, except those inside plugins.
 - If the file is a link, the program edits what it points to. So it can live in a dotfiles repo and reach every Mac.
 - A line for a skill that is not on this Mac is reported and changes nothing. So is a choice for an agent this version does not know: the rest is followed.
-- Comments, and keys this version does not know, stay as they are.
+- Each choice is a key of its own in the file, also where one word stands for a table with `all` alone. So `undo ID` takes one agent's choice back while another's, made later, stays.
+- Comments, and keys this version does not know, stay as they are. `from` and `at` are never agents, whatever they hold.
 - `form` is the form the file is written in. A file without it has form 1, as those of earlier versions. The program writes the line into a file it makes. A higher form than it
   knows is left alone: `set`, `apply`, and an undo of a change that wrote the file are refused, with "Update Skill Studio".
 - It covers global skills. In a repo, `set` edits that repo's copy and stores no wish, because git remembers it.
@@ -419,6 +420,9 @@ setting for it, and the other five read the skill's folder.
 changes nothing, says which others would change with it, and gives the command for every agent. `can` in the JSON goes by the same function, `refusal` in `core/app/can.blood`, and the
 table of what each agent can have alone is `alone` in `core/agents/agents.blood`.
 
+- **A choice for one agent is stored only when that agent can be kept so**, whatever the author's next version says: by a setting or a key that no other agent reads. For another one, such as `auto` for
+  pi, there is nothing to keep. When the header says so already, `set` says that and stores nothing, and it takes out a choice that agent had of its own, such as its off. Else it refuses.
+- `apply` judges a skill by the header it will have. A header that no agent needs written stays as its author made it, as for a skill in the folder of one agent that has settings of its own.
 - An agent cannot have `ask` alone when the author wrote `user-invocable: false` and the agent obeys that: nobody could start the skill there. `set pdf ask` for every agent takes that line out.
 - Claude Code cannot have `auto` alone while the header says ask: its own setting can only take away (asked, 2.1.358).
 
@@ -463,6 +467,8 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 - `show`, `set` and the wants file find a skill by the same function, `named`, so a name means one skill everywhere.
 - `auto` is a choice like the others: it is kept in the wants file, so `apply` keeps it after a reinstall, whatever the
   author's header says. `undo` takes that line back.
+- `auto` for every agent gives back an author's `user-invocable: false`, which `ask` takes out and `off` may stand beside. What the author wrote is worked out from the saved changes, newest first, for as
+  long as the file holds what each of them left. Nothing new is stored for it, and a file that was installed again since is not mixed up with the one before.
 
 **Undo of a setting** goes by what happened to the file since:
 

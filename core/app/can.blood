@@ -2,10 +2,14 @@
 namespace app
 
 /// A skill that `set` is about: its name in the header, and the copies under it. `own` says that they are the current repo's, and `global` that others of that name are not.
-struct Meant { name: str, files: Vec<str>, folders: Vec<str>, own: bool, global: bool }
+/// `all` is what the wants file asks for every agent.
+struct Meant { name: str, files: Vec<str>, folders: Vec<str>, own: bool, global: bool, all: Option<agents.Want> }
 
-priv fn meant_by(aim: plan.Aim, own: bool, global: bool) -> Meant {
-    Meant { name: aim.name.clone(), files: aim.files.clone(), folders: aim.files.map { file => std.path.parent(file) ?? "" }, own, global }
+priv fn meant_by(a: Look, aim: plan.Aim, own: bool, global: bool, wishes: Vec<wants.Wish>) -> Meant {
+    let m = Meant { name: aim.name.clone(), files: aim.files.clone(), folders: aim.files.map { file => std.path.parent(file) ?? "" }, own, global, all: .None }
+    let others: Vec<wants.Wish> = []
+    if !own { m.all = wish_of(a, m, wishes, mut others).all }
+    m
 }
 
 /// Why something cannot be, in a whole sentence, and what can be done instead.
@@ -23,6 +27,15 @@ fn stops(a: Look, by: Vec<u64>, guessed: bool) -> Vec<facts.Unread> {
     a.facts.unread.filter { u => u.bars(by) || (u.of is .Skills && (guessed || (a.facts.folder != a.facts.home && (u.path.starts_with(here) || u.by.starts_with(here))))) }
 }
 
+/// Whether agent `i` alone, which cannot be kept so, stands as `to` to the copy of `m` in `folder` once no choice is its own: then there is nothing to keep, and the choice it had goes.
+fn stands_so(a: Look, i: u64, m: Meant, folder: str, to: agents.Want) -> bool { (m.all is .None || m.all == .Some(to)) && facts.by_header(a.agents[i], skill_at(a, folder)) == to }
+
+/// How agent `j` would stand to the skill in `folder` with `to` in its header.
+fn state_with(a: Look, j: u64, folder: str, to: agents.Want) -> Option<agents.Want> {
+    let known = a.facts.names[j][row_of(a, j, folder)?.entry?].clone()
+    view.state(view.rule_of(a.facts, j, a.agents[j], plan.headed(skill_at(a, folder), to), "", known, Map.new()))
+}
+
 /// Why agent `i` alone cannot stand as `to` to the skill `name` in `folder`: what it goes by, and who else goes by that.
 fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
     let agent = a.agents[i]
@@ -33,7 +46,7 @@ fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
         return No { why: "The author of ${name} keeps a person from starting it in ${agent.name}, by user-invocable: false in its SKILL.md. Only when you ask would leave nobody able to start it there.", next: [set_all("For every agent, which takes that line out", name, .Ask)] }
     }
     let others: Vec<str> = []
-    for j in 0..a.agents.len() { if j != i && !a.agents[j].asks_by_sidecar && state_of(a, j, folder) is .Some(has) && has != to && !off_there(a, j, folder) { others.push(a.agents[j].name.clone()) } }
+    for j in 0..a.agents.len() { if j != i && state_of(a, j, folder) is .Some(has) && state_with(a, j, folder, to) != .Some(has) { others.push(a.agents[j].name.clone()) } }
     let whom = if others.is_empty() { "No other agent would change with it." } else { "${spoken(others)} ${if others.len() == 1 { "goes" } else { "go" }} by the same header and would change too." }
     No { why: "${agent.name} has no setting of its own that makes a skill start ${if to is .Ask { "only when you ask" } else { "by itself" }}. It goes by the header of ${name}. ${whom}", next: [set_all("For every agent", name, to)] }
 }
@@ -54,20 +67,23 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
         return .Some(No { why: if i is .Some(j) { "${a.agents[j].name} does not load ${m.name} from here${why}. So there is nothing to change for it." } else { "No agent can load ${m.name} from here${why}." }, next: [] })
     }
     if i is .Some(j) {
-        for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !plan.can_alone(a.agents[j], to, skill_after(a, folder, .None)) { return .Some(cannot(a, j, m.name, folder, to)) } }
+        for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !plan.can_alone(a.agents[j], to, skill_at(a, folder)) && !stands_so(a, j, m, folder, to) { return .Some(cannot(a, j, m.name, folder, to)) } }
     }
     let goal = Goal { files: m.files.clone(), head: if i is .None { .Some(to) } else { .None }, each: a.agents.map { _ => Option<agents.Want>.None }, switches: !m.own }
     for j in by { goal.each[j] = .Some(to) }
     for x in aims_of(a, goal) {
-        let s = skill_after(a, x.folder, .None)
+        let s = skill_at(a, x.folder)
         let writes = (x.write && x.after != s) || (a.agents.find_index({ g => g.id is .OpenCode }) is .Some(j) && x.each[j] is .Some(t) && plan.opencode_says(x.after, t) is .Some(_))
         if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely.${NO_HEADER}", next: [] }) }
+    }
+    if !m.own && !(to is .Off) {
+        for j in by { if (m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) && plan.off_by_pattern(a.facts, a.agents[j], j, m.folders) is .Some(w) { return .Some(No { why: "Another setting still decides: ${m.name} is off (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: [] }) } }
     }
     // Two skills of one name in an agent's settings are rare. Whether that stands in the way depends on what is written there, so the whole plan is made and thrown away.
     for j in by {
         if !(plan.known(a.facts, a.agents[j], j, m.folders).names.any { name => plan.twin(a.facts, a.agents[j], j, m.name, name) is .Some(_) }) { continue }
         let (files, hopes): (Vec<File>, Vec<change.Hope>) = ([], [])
-        return if fulfil(a, goal, mut files, mut hopes)? is .Some(no) { .Some(No { why: "${no.what}.", next: [] }) } else { .None }
+        return if fulfil(a, goal, [], mut files, mut hopes)? is .Some(no) { .Some(No { why: "${no.what}.", next: [] }) } else { .None }
     }
     .None
 }
@@ -92,15 +108,15 @@ fn declined(nos: Vec<No>) -> answer.Answer<answer.Changed> {
 
 /// `skills`, as `answer.skills` gives them for look `a`, with what `set` accepts for each row, and why not the rest.
 fn with_can(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read } {
-    let file = try { load_wishes(a.facts.home)?.no } catch { std.sys.IoError { kind, .. } => "cannot be read: ${kind}." }
+    let choices = try { load_wishes(a.facts.home)? } catch { std.sys.IoError { kind, .. } => wants.Choices { wishes: [], no: "cannot be read: ${kind}.", later: false } }
     let all: Vec<u64> = []
     for i in 0..a.agents.len() { all.push(i) }
     for x in 0..skills.len() {
         let k = a.facts.skills.find_index { s => s.folder == skills[x].path } ?? 0
         let (name, own) = (facts.name_of(a.facts.skills[k]), facts.in_repo(a.facts, k))
-        let m = meant_by(plan.Aim { name, files: plan.targets(a.facts, name, own), mixed: [] }, own, false)
+        let m = meant_by(a, plan.Aim { name: name.clone(), files: plan.targets(a.facts, name, own), mixed: [] }, own, false, choices.wishes)
         // Why nothing can be chosen, whichever agent it is for.
-        let shut = if !own && !file.is_empty() { "~/${WANTS} ${file}" } else if !m.folders.contains(skills[x].path) { "It lies in a folder above this repo. Change it from there." } else { "" }
+        let shut = if !own && !plan.targets(a.facts, name, true).is_empty() { "This folder has a skill of its own called ${name}, and here set is about that one. For this one, run it from your home folder." } else if !own && !choices.no.is_empty() { "~/${WANTS} ${choices.no}" } else if !m.folders.contains(skills[x].path) { "It lies in a folder above this repo. Change it from there." } else { "" }
         for row in 0..a.agents.len() + 1 {
             let i: Option<u64> = if row < a.agents.len() { .Some(row) } else { .None }
             let loads = if i is .Some(j) { skills[x].each[j].loads } else { skills[x].each.any { e => e.loads } }

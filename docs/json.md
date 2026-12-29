@@ -38,7 +38,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - A reader runs one change at a time. It may kill one that does not end after SIGTERM, and then looks again.
 - `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
   `Done` with no `undo`: it made no change. `set` takes several names, as in `["set", "pdf", "notes", "off"]`, and makes one change of them with one `undo`. When one of
-  them is wrong or cannot stand so it is `Failed`, `said` names each such one, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
+  them is wrong or cannot stand so it is `Failed`, `said` names each such one with its reason, all at once, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. When a later change or a person's own edit
   wrote the same setting since it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already, or that something else has put back, it is
@@ -80,7 +80,8 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   when it does not load it or, under `all`, when the agents differ. With `loads` true it is null when it is not known, because the agent's
   settings cannot be read, or hold a pattern this program does not match: a reader then shows `why`, and no state.
 - **`can`** is exactly what `set` accepts for that row: under `all` for every agent, in `each` with `--agent`. A button, a menu and a shortcut use it alike. It is always a list, and
-  empty where nothing can be chosen: the agent does not load the skill, something it depends on cannot be read, the choices file cannot be followed, or, for one agent, the skill is a repo's own (until step 7).
+  empty where nothing can be chosen: the agent does not load the skill, something it depends on cannot be read, the choices file cannot be followed, a repo's own copy
+  goes before this global one here, or, for one agent, the skill is a repo's own (until step 7).
   Whether a file can be written shows only when `set` tries: one that is read-only, or in a form this program does not edit, is still `Failed`.
 - **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.

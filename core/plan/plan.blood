@@ -44,12 +44,12 @@ pub fn headed(s: facts.Skill, to: agents.Want) -> facts.Skill {
     facts.Skill { ask_only: !(to is .Auto), not_by_hand: to is .Off || (to is .Auto && s.not_by_hand && !s.ask_only), ..s.clone() }
 }
 
-/// Whether agent `a` can stand as `to` to skill `s` as its header is: because the header makes it so, or by a setting that no other agent reads. Asking for it only by hand leaves nobody able to start
-/// a skill that the agent keeps from the person's hand.
-pub fn can(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { facts.by_header(a, s) == to || (a.alone.contains(to) && !(to is .Ask && s.not_by_hand && a.obeys_hand)) }
+/// Whether agent `a` alone can be kept standing as `to` to skill `s`: by a setting that no other agent reads, so whatever its author's next version says. Asking for it only by hand leaves nobody able
+/// to start a skill that the agent keeps from the person's hand.
+pub fn can_alone(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { a.alone.contains(to) && !(to is .Ask && s.not_by_hand && a.obeys_hand) }
 
-/// Whether a person can ask `to` of agent `a` alone. Off by the header is off for every agent that reads it, whatever it says today: a choice for one alone could not be kept.
-pub fn can_alone(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { (!(to is .Off) || a.alone.contains(.Off)) && can(a, to, s) }
+/// Whether agent `a` can stand as `to` to skill `s` as its header is now: because the header makes it so, or by such a setting.
+pub fn can(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { facts.by_header(a, s) == to || can_alone(a, to, s) }
 
 /// What agent `i`'s settings have to say about the skill kept in `folders`, by name, the settings that are about it now, and whether the agent has a copy.
 pub struct Known { names: Vec<str>, now: Vec<facts.Switch>, has: bool }
@@ -71,6 +71,16 @@ pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Know
     }
     if !out.has { out.names = others }
     out
+}
+
+/// The setting that keeps a skill in `folders` off for agent `i` once `switch` took out all that names it: a pattern that a person wrote for more than this skill. Only OpenCode has a way to say otherwise
+/// after such a one.
+pub fn off_by_pattern(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Option<facts.Switch> {
+    if a.id is .OpenCode { return .None }
+    let names = known(f, a, i, folders).names
+    let rest = f.switches.filter { w => w.agent == i && !(w.value == "off" && (w.means is .Path { .. } || (w.means is .Name { pattern } && names.contains(pattern)))) }
+    for s in f.skills { if folders.contains(s.folder) { for name in names { if facts.decides(rest, a, s, name) is .Some(w) && w.value == "off" { return .Some(w) } } } }
+    .None
 }
 
 /// The folder of another skill than `skill`, which agent `i`'s settings also know as `name`: what they say by that name they say of both.

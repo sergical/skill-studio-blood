@@ -1,13 +1,13 @@
 /// The disk brought back to what the wants file asks.
 namespace app
 
-/// Carries an author's "only when I ask" to Codex, which does not read the header key. A skill the wants file has a line for is left to that line, and
+/// Carries an author's "only when I ask" to Codex, which does not read the header key. A skill for which the wants file asks something of Codex is left to that, and
 /// one whose Codex file already says either way is left as it says: `set auto` writes it. Returns how many skills it asked that for.
 fn carry(a: Look, wishes: Vec<wants.Wish>, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> u64
     needs { disk.Read } fails { std.sys.IoError } {
     let codex = a.agents.find_index { x => x.asks_by_sidecar } ?? a.agents.len()
     let wished: Vec<str> = []
-    for w in wishes { wished.append_cloned(plan.aim(a.facts, w.name, false).files) }
+    for w in wishes { if wants.target(w, "codex") is .Some(_) { wished.append_cloned(plan.aim(a.facts, w.name, false).files) } }
     let carried: u64 = 0
     for s in a.facts.skills {
         let file = std.path.join(s.folder, "SKILL.md")
@@ -15,7 +15,7 @@ fn carry(a: Look, wishes: Vec<wants.Wish>, mut files: Vec<File>, mut hopes: Vec<
         if codex == a.agents.len() || state_of(a, codex, s.folder) != .Some(.Auto) { continue }
         let each: Vec<Option<agents.Want>> = []
         for i in 0..a.agents.len() { each.push(if i == codex { .Some(.Ask) } else { .None }) }
-        if fulfil(a, Goal { files: [file], head: .None, each, switches: true }, mut files, mut hopes)? is .None { carried += 1 }
+        if fulfil(a, Goal { files: [file], head: .None, each, switches: true }, [], mut files, mut hopes)? is .None { carried += 1 }
     }
     carried
 }

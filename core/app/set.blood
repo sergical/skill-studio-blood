@@ -14,7 +14,7 @@ fn wish_of(a: Look, m: Meant, wishes: Vec<wants.Wish>, mut others: Vec<wants.Wis
                 let files = plan.aim(a.facts, w.name, false).files
                 if files.len() != m.files.len() || !(files.all { file => m.files.contains(file) }) { continue }
                 others.push(w.clone())
-            } else { out.more = w.more }
+            }
             if out.all is .None { out.all = w.all }
             for own in w.only { if !(out.only.any { x => x.0 == own.0 }) { out.only.push(own.clone()) } }
         }
@@ -47,34 +47,38 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let (all, gone, nos): (Vec<Meant>, Vec<str>, Vec<No>) = ([], [], [])
     // Which skill is meant is known by the name in a header.
     let guessed = false
+    // A repo's skill has no line in the choices file.
+    let choices = if typed.all({ name => !plan.aim(a.facts, name, true).files.is_empty() }) { wants.read("") } else { load_wishes(r.home)? }
     for name in typed {
         let repo = plan.aim(a.facts, name, true)
         let global = plan.aim(a.facts, name, false)
         if !global.mixed.is_empty() { nos.push(No { why: "${name} is the folder of more than one skill: ${std.text.join(global.mixed, ", ")}. Say which one by the name in its header.", next: [] }); continue }
         let own = !repo.files.is_empty()
-        let m = meant_by(if own { repo } else { global }, own, !global.files.is_empty())
+        let m = meant_by(a, if own { repo } else { global }, own, !global.files.is_empty(), choices.wishes)
         if m.files.is_empty() { if !gone.contains(name) { gone.push(name.clone()) }; continue }
         guessed = guessed || m.name != name
         if !(all.any { x => x.name == m.name }) { all.push(m) }
+    }
+    let by: Vec<u64> = []
+    for j in 0..who.len() { if i is .None || i == .Some(j) { by.push(j) } }
+    // What each skill can do is known only when all of it could be read. Then every reason is said at once.
+    if barred(stops(a, by, guessed), r.home) is .Some(no) { if gone.is_empty() && nos.is_empty() { return no } } else {
+        for m in all { if refusal(a, m, i, to)? is .Some(no) { nos.push(no) } }
     }
     if !gone.is_empty() {
         let no: answer.Answer<answer.Changed> = missing(a, r.home, gone)
         if typed.len() > 1 { no.said = "Nothing was changed. ${no.said}" }
         for x in nos { no.said.push("\n${x.why}") }
+        no.next.append_cloned(declined(nos).next)
         return no
     }
-    if !nos.is_empty() { return declined(nos) }
-    let by: Vec<u64> = []
-    for j in 0..who.len() { if i is .None || i == .Some(j) { by.push(j) } }
-    if barred(stops(a, by, guessed), r.home) is .Some(no) { return no }
-    for m in all { if refusal(a, m, i, to)? is .Some(no) { nos.push(no) } }
     if !nos.is_empty() { return declined(nos) }
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
     let own = all.filter { m => m.own }
     // A choices file that cannot be followed is not written into: what it meant could be lost.
-    let choices = if own.len() == all.len() { wants.read("") } else { load_wishes(r.home)? }
-    if !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
+    if own.len() < all.len() && !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
+    let past = if i is .None && to is .Auto { change.entries(r.root)? } else { [] }
     for m in all {
         let each: Vec<Option<agents.Want>> = []
         if m.own { for _ in who { each.push(.Some(to)) } } else {
@@ -82,7 +86,8 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
             let next = wish_of(a, m, choices.wishes, mut others)
             if i is .Some(j) {
                 next.only.retain { x => x.0 != who[j].key }
-                if next.all != .Some(to) { next.only.push((who[j].key.clone(), to)) }
+                // What only the shared header can say is no choice of this agent's own: an author's next version may say otherwise, and nothing could hold against that.
+                if next.all != .Some(to) && who[j].alone.contains(to) { next.only.push((who[j].key.clone(), to)) }
             } else {
                 next.all = .Some(to)
                 // Off for one agent stays when the others are to wait until asked.
@@ -92,7 +97,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
             want_wish(mut files, r.home, next)?
             for other in others { want_wish(mut files, r.home, wants.Wish { all: .None, only: [], ..other.clone() })? }
         }
-        if fulfil(a, Goal { files: m.files.clone(), head: if i is .None { .Some(to) } else { .None }, each, switches: !m.own }, mut files, mut hopes)? is .Some(no) { return answer.refused(.Failed, "Nothing was changed. ${no.what}.") }
+        if fulfil(a, Goal { files: m.files.clone(), head: if i is .None { .Some(to) } else { .None }, each, switches: !m.own }, past, mut files, mut hopes)? is .Some(no) { return answer.refused(.Failed, "Nothing was changed. ${no.what}.") }
     }
     let folders: Vec<str> = []
     for m in all { folders.append_cloned(m.folders) }

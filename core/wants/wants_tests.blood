@@ -15,7 +15,7 @@ test "a wish reads back as it was written, in a file of each shape, and all else
         ("[sync]\nremote = \"x\"\n[skills]\nnotes = \"ask\" # mine\n", ["remote = \"x\"", "notes = \"ask\" # mine"]),
         ("form = 1\n[skills]\n\"lint rules\" = { all = \"ask\", from = \"owner/repo\", at = \"3f2c9e1\" }\n", ["from = \"owner/repo\", at = \"3f2c9e1\""]),
         ("form = 1\n[skills.\"lint rules\"] # why\ncodex = \"off\" # too long\nfrom = \"owner/repo\"\n[repos.\"~/src/shop\"]\ndeploy = \"off\"\n", ["# why\n", "from = \"owner/repo\"\n", "[repos.\"~/src/shop\"]\ndeploy = \"off\"\n"]),
-        ("[skills]\n\"lint rules\" = { tags = [\"a\", \"b\"], deep = { x = 1 }, zed = \"off\" }\n[options]\nhidden_agents = [\"grok\"]\n", ["tags = [\"a\", \"b\"], deep = { x = 1 }, zed = \"off\"", "[options]\nhidden_agents = [\"grok\"]\n"]),
+        ("[skills]\n\"lint rules\" = { tags = [\"a\", \"b\"], deep = {}, zed = \"off\" }\n[options]\nhidden_agents = [\"grok\"]\n", ["tags = [\"a\", \"b\"], deep = {}, zed = \"off\"", "[options]\nhidden_agents = [\"grok\"]\n"]),
     ]
     for seed in 0..200 {
         let pick = std.rand.splitmix_word(seed, 0) % 64
@@ -25,10 +25,10 @@ test "a wish reads back as it was written, in a file of each shape, and all else
             let was = read(text)
             assert was.no.is_empty()
             let old = was.wishes.find { x => x.name == w.name } ?? wish("lint rules")
-            let now = with(text, Wish { more: old.more, strange: old.strange.clone(), ..w.clone() })
+            let now = with(text, w)
             for part in stays { assert now.contains(part) }
             let back = read(now).wishes.find { x => x.name == w.name } ?? wish("lint rules")
-            assert (back.all, back.only, back.more, back.strange) == (w.all, w.only.clone(), old.more, old.strange.clone())
+            assert (back.all, back.only, back.strange) == (w.all, w.only.clone(), old.strange.clone())
         }
     }
 }

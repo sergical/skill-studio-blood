@@ -216,6 +216,11 @@ def skill_at(home, folder, name, more=""):
     return path
 
 
+def own_text(home, name, more):
+    # The text of a skill, once `more` stands in its header.
+    path = home / f".agents/skills/{name}/SKILL.md"; was = path.read_text(); path.write_text(was.replace("---\n", f"---\n{more}", 1)); return was
+
+
 def one_agent_and_many_skills():
     # `can` says for each row exactly what `set` accepts. When this fails: `refusal` in the package `app`, by which both go.
     home = new_home()
@@ -251,9 +256,65 @@ def one_agent_and_many_skills():
     done = ask(home, "set", "pdf", "asked", "hand", "off"); back = ask(home, "undo", done["undo"] or "none")
     case("three skills are one change, all of them in the answer, and one undo brings back every byte", done["end"] == back["end"] == "Done" and {s["name"] for s in done["data"]["skills"]} >= {"pdf", "asked", "hand"} and files(home) == was, [done["said"], back["said"]])
 
+    no = ask(home, "set", "pdf", "nope", "bare", "hand", "ask", "--agent", "claude")
+    case("a wrong name and a skill that cannot are both named at once, and nothing changes", no["end"] == "Failed" and all(part in no["said"] for part in ("called nope", "user-invocable: false")) and files(home) == was, no)
+    # Each agent's choice is a key of its own in the choices file, so either can be taken back first. When this fails: `keys.choice_set`.
+    lost = []
+    for first in (0, 1):
+        ids = [ask(home, "set", "pdf", "ask", "--agent", agent)["undo"] for agent in ("codex", "opencode")]
+        ends = [ask(home, "undo", ids[k] or "none")["end"] for k in (first, 1 - first)]
+        if ends != ["Done", "Done"] or files(home) != was: lost.append([first, ends])
+    case("the choice of one agent is taken back by its ID beside another agent's, in either order, to the byte", not lost, lost)
+    # pi can be kept off, and not asked or automatic. When this fails: `stands_so`, and `set`.
+    same = ask(home, "set", "pdf", "auto", "--agent", "pi"); kept = files(home) == was
+    ends = [ask(home, "set", "pdf", to, "--agent", "pi")["end"] for to in ("off", "auto")]
+    case("a choice that nothing could keep is not stored: it stands so already, or it takes the agent's own off back", (same["end"], same["undo"], kept, ends) == ("Done", None, True, ["Done", "Done"]) and "pdf" not in (home / ".agents/wants.toml").read_text() and "off" not in str(stands(home, "pdf")), [same["said"], ends])
+    # Whom a refusal names would change with the header. When this fails: `state_with`.
+    text = own_text(home, "pdf", "metadata:\n  opencode/autoinvoke: true\n"); no = ask(home, "set", "pdf", "ask", "--agent", "pi")
+    case("a refusal does not name an agent whose own key stands above the header", "Claude Code, Cursor and Grok Build go by" in no["said"] and "OpenCode" not in no["said"], no)
+    (home / ".agents/skills/pdf/SKILL.md").write_text(text)
+    # What `off` or `ask` for every agent wrote over is known from the changes. When this fails: `change.before_ours`.
+    text = own_text(home, "pdf", "user-invocable: false\n"); lost = []
+    for turns in (["off"], ["ask"], ["off", "ask"], ["off", "reinstall", "apply"], ["ask", "reinstall", "apply"]):
+        for author in ("user-invocable: false\n", ""):
+            (home / ".agents/skills/pdf/SKILL.md").write_text(text); want = own_text(home, "pdf", author)
+            made = (home / ".agents/skills/pdf/SKILL.md").read_text()
+            for turn in turns:
+                if turn == "reinstall": (home / ".agents/skills/pdf/SKILL.md").write_text(made)
+                else: ask(home, *(["apply"] if turn == "apply" else ["set", "pdf", turn]))
+            ask(home, "set", "pdf", "auto")
+            # A line that comes back stands at the end of the header.
+            if sorted((home / ".agents/skills/pdf/SKILL.md").read_text().split("\n")) != sorted(made.split("\n")): lost.append([turns, author])
+    case("auto for every agent gives the header back as its author wrote it", not lost, lost)
+
+    # Whatever was chosen, for every agent and then for one, `apply` gives it back after the skill is installed again, and has nothing left to do. The next version may also say only when asked. When
+    # this fails: `aims_of` and `wanted`, or `plan.can_alone`.
+    seed = random.randrange(10**6); pick = random.Random(seed); lost = []
+    hand, asks = "user-invocable: false\n", "disable-model-invocation: true\n"
+    every = [(folder, author, newer, first, agent, to) for folder in (".agents/skills", ".config/opencode/skills", ".pi/agent/skills", ".claude/skills") for author in ("", asks, hand, asks + hand) for newer in (author, asks)
+             for first in (None, "auto", "ask", "off") for agent in ("claude", "codex", "opencode", "pi", "cursor", "grok") for to in ("auto", "ask", "off")]
+    def again(folder, author, newer, first, agent, to):
+        home = new_home(()); (home / ".claude/skills").unlink(); skill_at(home, folder + "/pdf", "pdf", author)
+        if first: ask(home, "set", "pdf", first)
+        ask(home, "set", "pdf", to, "--agent", agent); ask(home, "apply"); stood = stands(home, "pdf")
+        skill_at(home, folder + "/pdf", "pdf", newer); ends = [ask(home, "apply")["end"], ask(home, "apply")["undo"]]
+        # Only when asked, for an agent that keeps the person from starting it, is nothing any agent can do.
+        if ends != ["Done", None] or newer == author and stands(home, "pdf") != stood: lost.append([folder, author, newer, first, agent, to, ends, stood, stands(home, "pdf")])
+    some = every if os.environ.get("EVERY") else pick.sample(every, 60)
+    with concurrent.futures.ThreadPoolExecutor(6) as pool: list(pool.map(lambda job: again(*job), some))
+    case(f"apply gives back every choice after an install, and then rests (seed {seed})", not lost, [len(lost), lost[:6]])
+
+    # A repo's own copy, and a pattern a person wrote. When these fail: `with_can`, or `plan.off_by_pattern`.
+    home = new_home(); repo = home / "work"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/pdf", "pdf")
+    rows = {s["repo"] is None: s for s in json.loads(program(repo, home, "show", "pdf").stdout)["data"]["skills"]}
+    case("beside a repo's own copy, the global one of that name has no choice there, and says where to run it", [e["can"] for e in [rows[True]["all"]] + rows[True]["each"]] == [[]] * 7 and "home folder" in rows[True]["all"]["why"] and rows[False]["all"]["can"] == ["auto", "ask"], rows)
+    skill_at(home, ".agents/skills/sample-one", "sample-one"); (home / ".pi/agent").mkdir(parents=True, exist_ok=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
+    row = next(e for e in ask(home, "show", "sample-one")["data"]["skills"][0]["each"] if e["agent"] == "pi"); no = ask(home, "set", "sample-one", "auto", "--agent", "pi")
+    case("a pattern that keeps a skill off leaves only off, and both answers name it", (row["can"], no["end"]) == (["off"], "Failed") and "sample-*" in row["why"] and "sample-*" in no["said"], [row, no])
+
     # An installer writes the skills as their authors made them. When this fails: `wanted` in the package `app`, or the package `wants`.
     home = new_home(); wants = home / ".agents/wants.toml"
-    wants.write_text('# mine\n[skills]\nnotes = "ask" # quiet\npdf = { from = "owner/repo", at = "3f2c9e1" }\n\n[repos."~/src/shop"]\ndeploy = "off"\n')
+    wants.write_text('# mine\n[skills]\nnotes = "ask" # quiet\npdf = { from = "owner/repo", at = "auto", future = {} }\n\n[repos."~/src/shop"]\ndeploy = "off"\n')
     made = {name: (home / f".agents/skills/{name}/SKILL.md").read_text() for name in ("pdf", "notes")}
     for args in (("pdf", "ask", "--agent", "claude"), ("pdf", "ask", "--agent", "opencode"), ("pdf", "ask", "--agent", "codex")): ask(home, "set", *args)
     ask(home, "apply"); text, stood = wants.read_text(), {name: stands(home, name) for name in made}
@@ -261,7 +322,7 @@ def one_agent_and_many_skills():
         subprocess.run(["rm", "-r", str(home / f".agents/skills/{name}")], check=True); skill_at(home, f".agents/skills/{name}", name).write_text(what)
     (home / ".claude/settings.json").unlink()
     fresh = {name: stands(home, name) for name in made}; ends = [ask(home, "apply")["end"], ask(home, "apply")["undo"]]
-    case("apply puts back a choice for one agent, and a file of before the form had a number keeps its comments and other keys", ends == ["Done", None] and fresh != stood == {name: stands(home, name) for name in made} and wants.read_text() == text and text.startswith('# mine\n[skills]\nnotes = "ask" # quiet\npdf = { from = "owner/repo", at = "3f2c9e1", claude = "ask"') and text.endswith('[repos."~/src/shop"]\ndeploy = "off"\n'), [ends, text])
+    case("apply puts back a choice for one agent, and a file of before the form had a number keeps its comments and other keys", ends == ["Done", None] and fresh != stood == {name: stands(home, name) for name in made} and wants.read_text() == text and text.startswith('# mine\n[skills]\nnotes = "ask" # quiet\npdf = { from = "owner/repo", at = "auto", future = {}, claude = "ask"') and text.endswith('[repos."~/src/shop"]\ndeploy = "off"\n'), [ends, text])
     ask(home, "set", "pdf", "off"); wants.write_text("form = 2\n" + wants.read_text()); was = files(home)
     said = [ask(home, *args) for args in (("set", "pdf", "auto"), ("apply",), ("undo",))]
     case("a choices file of a later form is left alone, and the answer says to update", all(a["end"] == "Failed" and "Update Skill Studio" in a["said"] for a in said) and files(home) == was and ask(home, "show", "pdf")["data"]["skills"][0]["all"]["can"] == [], said)

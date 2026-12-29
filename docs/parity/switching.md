@@ -150,6 +150,7 @@ Asked of the real agents on 29 December 2026 in throw-away homes, with a stand-i
 | Cursor | None in its documents. It needs an account, so it was not asked | No |
 
 Claude Code, Codex, pi and Grok Build ignore OpenCode's key. After `auto` it stays and says `true`, as Codex's file does.
+"No" means that nothing can keep it so. Where the header says it anyway, `set` answers that and stores nothing.
 
 ## Accepted for now
 
@@ -175,6 +176,9 @@ From step 6, both only for the change that made the choices file, since `form = 
 
 - When that change did not finish and is stuck, the next `set` is refused until it is taken back or let go of. The answer offers both.
 - When it was taken back and a person then wrote the file by hand without that line, `redo` is refused.
+
+Also from step 6: a skill that another Mac or program turned `off`, with the changes not saved here, keeps `user-invocable: false` after `auto`, since that line is then taken for the author's. A line that
+`auto` gives back stands at the end of the header.
 
 Left out of step 5, since nobody was seen to have them:
 

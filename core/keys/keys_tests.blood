@@ -193,6 +193,9 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
             (md.clone(), .Header { key: "disable-model-invocation" }, "true"),
             (md.clone(), .Meta { under: "metadata", key: "opencode/autoinvoke" }, "false"),
             (toml.clone(), .Toml { at: [], key: "form" }, "1"),
+            (toml.clone(), .Choice { skill: name.clone(), who: "codex" }, "\"off\""),
+            (toml.clone(), .Choice { skill: "notes", who: "codex" }, "\"off\""),
+            ("[skills]\npdf = { codex = \"off\", future = {} } # mine\n", .Choice { skill: "pdf", who: "all" }, "\"ask\""),
             ("[skills]\npdf = { from = \"o/r\" } # mine\n", .Toml { at: ["skills", "pdf"], key: name.clone() }, "\"off\""),
         ]
         let (text, place, value) = cases[std.rand.splitmix_word(seed, 1) % cases.len()].clone()
