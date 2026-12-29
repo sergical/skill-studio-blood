@@ -230,10 +230,11 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 
 - **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records and the files each time: `taken-back` also when something else put back all that the change made, and `why` says so.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
-  as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`.
+  as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
+- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished.
 - Undo is offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when `undo` runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
-- **`skills`** are those the change wrote something about, also for an `apply`, which looks at every choice.
+- **`skills`** are those the change wrote something for, also for an `apply`, which looks at every choice. The change keeps that itself, key by key.
 - **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.

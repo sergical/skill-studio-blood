@@ -62,12 +62,11 @@ pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Know
         let .Some(k) = f.entries[at].skill else { continue }
         if !folders.contains(f.skills[k].folder) { continue }
         let e = f.entries[at]
-        let s = f.skills[k]
         let name = f.names[i][at].clone()
         if !f.reads[i].contains(e.place) || !facts.reaches(a, e) { if !others.contains(name) { others.push(name) }; continue }
         out.has = true
         if !out.names.contains(name) { out.names.push(name.clone()) }
-        for w in f.switches { if w.agent == i && facts.fits(w, a, s, name) && !out.now.contains(w) { out.now.push(w.clone()) } }
+        for w in facts.about(f, f.switches.filter { w => w.agent == i }, a, i, at) { if !out.now.contains(w) { out.now.push(w.clone()) } }
     }
     if !out.has { out.names = others }
     out
@@ -79,7 +78,9 @@ pub fn off_by_pattern(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>
     if a.id is .OpenCode { return .None }
     let names = known(f, a, i, folders).names
     let rest = f.switches.filter { w => w.agent == i && !(w.value == "off" && (w.means is .Path { .. } || (w.means is .Name { pattern } && names.contains(pattern)))) }
-    for s in f.skills { if folders.contains(s.folder) { for name in names { if facts.decides(rest, a, s, name) is .Some(w) && w.value == "off" { return .Some(w) } } } }
+    for at in 0..f.entries.len() {
+        if f.entries[at].skill is .Some(k) && folders.contains(f.skills[k].folder) && f.reads[i].contains(f.entries[at].place) && facts.reaches(a, f.entries[at]) && facts.decides(f, rest, a, i, at) is .Some(w) && w.value == "off" { return .Some(w) }
+    }
     .None
 }
 

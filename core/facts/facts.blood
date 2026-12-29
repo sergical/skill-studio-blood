@@ -61,7 +61,7 @@ pub struct Skill {
 }
 
 /// What a setting says it is about: every skill an agent calls by a name, in whatever folder, or the one skill at a path. `real` is the skill's folder with
-/// links followed once the disk was read, `None` when they may not be followed, and `spelled` the path as the file has it.
+/// links followed once the disk was read, `None` when they may not be followed, but for pi the path by which pi reaches the skill: see `pi_spots`. `spelled` is the path as the file has it.
 @derive(Eq, Show, std.Json)
 pub enum Means { Name { pattern: str }, Path { real: Option<str>, spelled: str } }
 
@@ -177,22 +177,36 @@ pub fn in_repo(f: Facts, k: u64) -> bool { f.folder != f.home && f.skills[k].fol
 pub fn reaches(a: agents.Agent, e: Entry) -> bool { looks(a, e.nested) }
 pub fn looks(a: agents.Agent, nested: agents.Nested) -> bool { nested is .No || a.nested is .Everywhere || (a.nested is .Grouped && nested is .Grouped) }
 
-/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name`. OpenCode and pi take a pattern, where `*` is any text and `?` one letter,
+/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name` and pi reaches at `path`. OpenCode and pi take a pattern, where `*` is any text and `?` one letter,
 /// and pi holds it against the file `SKILL.md` too.
-pub fn fits(w: Switch, a: agents.Agent, s: Skill, name: str) -> bool {
+pub fn fits(w: Switch, a: agents.Agent, s: Skill, name: str, path: str) -> bool {
     match w.means {
         .Name { pattern } => by_pattern(a, pattern, name),
-        .Path { real, .. } => real == .Some(s.folder.clone()),
+        .Path { real, .. } => real == .Some(if a.id is .Pi { path.clone() } else { s.folder.clone() }),
     }
+}
+
+/// The paths by which agent `i` reaches entry `at`, as it walks them, with no link followed.
+pub fn walked(f: Facts, i: u64, at: u64) -> Vec<str> {
+    let e = f.entries[at]
+    f.ways.filter { w => w.agent == i && w.place == e.place }.map { w => "${w.path}${e.path[f.places[e.place].path.len()..e.path.len()]}" }
 }
 
 fn by_pattern(a: agents.Agent, pattern: str, name: str) -> bool { pattern == name || ((a.id is .OpenCode || a.id is .Pi) && keys.globs(pattern, name)) || (a.id is .Pi && keys.globs(pattern, "SKILL.md")) }
 
-/// The setting among `ws` that decides about skill `s` for agent `a`, whose settings know it as `name`: the last one that fits.
-pub fn decides(ws: Vec<Switch>, a: agents.Agent, s: Skill, name: str) -> Option<Switch> {
-    let last: Option<Switch> = .None
-    for w in ws { if fits(w, a, s, name) { last = .Some(w.clone()) } }
-    last
+/// The settings among `ws` that are about entry `at` for agent `i`, `a`. pi goes by the first path that leads it to a skill, whatever it finds on a second one, and the user's file says nothing of a repo's own skill.
+pub fn about(f: Facts, ws: Vec<Switch>, a: agents.Agent, i: u64, at: u64) -> Vec<Switch> {
+    let .Some(k) = f.entries[at].skill else { return [] }
+    if a.id is .Pi && f.places[f.entries[at].place].project { return [] }
+    let paths = walked(f, i, at)
+    let first = if paths.is_empty() { "" } else { paths[0].clone() }
+    ws.filter { w => fits(w, a, f.skills[k], f.names[i][at], first) }
+}
+
+/// The one of those that decides: the last.
+pub fn decides(f: Facts, ws: Vec<Switch>, a: agents.Agent, i: u64, at: u64) -> Option<Switch> {
+    let all = about(f, ws, a, i, at)
+    if all.is_empty() { .None } else { .Some(all[all.len() - 1].clone()) }
 }
 
 /// What the settings `ws` of agent `a` say of a skill they know as `name`, by the last one that fits. Empty when none does.

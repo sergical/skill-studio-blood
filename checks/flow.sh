@@ -1145,19 +1145,19 @@ for chain in dead stopped file midfile midstopped moved; do
 done
 # An off setting named the skill by a path of its own, absolute or relative. Once that path leads to another
 # skill, or to nothing, where another skill may be put later, taking the setting out is not undone: a finished
-# undo is refused, and a stopped set and a stopped undo stay open. The other skill stays on.
+# undo is refused, and a stopped set and a stopped undo stay open. The other skill stays on. For pi it is a path pi walks: it follows no link for this.
 for agent in codex pi; do for spelled in whole relative; do for to in notes nothing; do for how in undo stoppedset stoppedundo; do
-  new_home "named$agent$spelled$to$how"; a="$h/alias"; [ "$agent$spelled" != pirelative ] || a="$h/.pi/agent/alias"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$a" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
-  if [ "$spelled" = whole ]; then path="$a/pdf"; else path="alias/pdf"; fi
+  new_home "named$agent$spelled$to$how"; a="$h/alias"; [ "$agent" != pi ] || a="$h/.pi/agent/skills"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$a" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
+  if [ "$spelled" = whole ]; then path="$a/pdf"; else path="${a##*/}/pdf"; fi
   if [ "$agent" = codex ]; then file="$h/.codex/config.toml"; printf '[[skills.config]]\npath = "%s/SKILL.md"\nenabled = false\n' "$path" > "$file"; else file="$h/.pi/agent/settings.json"; printf '{"skills": ["-%s"]}' "$path" > "$file"; fi
   r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
-  grep -q 'alias/pdf' "$file" && fail "set auto should take the setting out ($agent, $spelled)"
+  grep -q "${a##*/}/pdf" "$file" && fail "set auto should take the setting out ($agent, $spelled)"
   case "$how" in stoppedset) unfinish "$(ls "$(c)")" .making;;
     # An undo stopped before it exchanged a file: the wants file (0.0) and the settings file (1.0) are traded back.
     stoppedundo) r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing; kept="$(c)/${id%.undone}.undoing"; mv "$file" "$h/t"; mv "$kept/1.0" "$file"; mv "$h/t" "$kept/1.0"; mv "$kept/0.0" "$h/.agents/wants.toml";; esac
   rm "$a/pdf"; if [ "$to" = notes ]; then ln -s "$h/store/notes" "$a/pdf"; else ln -s "$h/nowhere" "$a/pdf"; fi
   if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a setting's path no longer leads to the skill"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped turn stays open once a setting's path no longer leads to the skill"; fi
-  grep -q 'alias/pdf' "$file" && fail "a setting whose path no longer leads to the skill must not be put back ($agent, $spelled, $to, $how)"
+  grep -q "${a##*/}/pdf" "$file" && fail "a setting whose path no longer leads to the skill must not be put back ($agent, $spelled, $to, $how)"
   rm "$a/pdf"; ln -s "$h/store/notes" "$a/pdf"; ln -s "$a/pdf" "$h/.agents/skills/notes"
   r show notes | grep -q '^Codex: on its own' && r show notes | grep -q '^pi: on its own' || fail "another skill at that path must be on ($agent, $spelled, $to, $how)"
 done; done; done; done
@@ -1325,8 +1325,8 @@ skill store/notes notes; r undo >/dev/null && fail "undo of away must be refused
 [ -L "$h/.codex/skills/pdf" ] && fail "that dead link must stay aside"
 # A turn whose record is marked ended is over, though its folder still has the turn's name. Once the setting's path leads to another skill, the next turn is refused and the setting stays.
 for agent in codex pi; do for spelled in whole relative; do for how in set undo; do
-  new_home "ended$agent$spelled$how"; a="$h/alias"; [ "$agent$spelled" != pirelative ] || a="$h/.pi/agent/alias"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$a" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
-  if [ "$spelled" = whole ]; then setting "$agent" "$a/pdf"; else setting "$agent" alias/pdf; fi
+  new_home "ended$agent$spelled$how"; a="$h/alias"; [ "$agent" != pi ] || a="$h/.pi/agent/skills"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$a" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$a/pdf"
+  if [ "$spelled" = whole ]; then setting "$agent" "$a/pdf"; else setting "$agent" "${a##*/}/pdf"; fi
   r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
   if [ "$how" = undo ]; then r undo >/dev/null || fail "undo should work"; id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/${id%.undone}.undoing"; else id="$(ls "$(c)")"; mv "$(c)/$id" "$(c)/$id.making"; fi
   rm "$a/pdf"; ln -s "$h/store/notes" "$a/pdf"

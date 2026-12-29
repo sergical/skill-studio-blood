@@ -56,8 +56,7 @@ fn stands_so(a: Look, i: u64, m: Meant, folder: str, to: agents.Want) -> bool { 
 
 /// How agent `j` would stand to the skill in `folder` with `to` in its header.
 fn state_with(a: Look, j: u64, folder: str, to: agents.Want) -> Option<agents.Want> {
-    let known = a.facts.names[j][row_of(a, j, folder)?.entry?].clone()
-    view.state(view.rule_of(a.facts, j, a.agents[j], plan.headed(skill_at(a, folder), to), "", known, Map.new()))
+    view.state(view.rule_of(a.facts, j, a.agents[j], plan.headed(skill_at(a, folder), to), row_of(a, j, folder)?.entry?, "", Map.new()))
 }
 
 /// Why agent `i` alone cannot stand as `to` to the skill `name` in `folder`: what it goes by, and who else goes by that.
@@ -91,7 +90,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
         return .Some(No { why: if i is .Some(j) { "${a.agents[j].name} does not load ${m.name} from here${why}. So there is nothing to change for it." } else { "No agent can load ${m.name} from here${why}." }, next: [] })
     }
     if i is .Some(j) {
-        for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !plan.can_alone(a.agents[j], to, skill_at(a, folder)) && !stands_so(a, j, m, folder, to) { return .Some(cannot(a, j, m.name, folder, to)) } }
+        for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !(second(a, j, folder, m.folders) && !(to is .Off)) && !plan.can_alone(a.agents[j], to, skill_at(a, folder)) && !stands_so(a, j, m, folder, to) { return .Some(cannot(a, j, m.name, folder, to)) } }
     }
     let goal = goal_of(a, m, i, to)
     for x in aims_of(a, goal) {

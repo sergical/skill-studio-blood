@@ -4,11 +4,12 @@ namespace facts
 /// `path` with a `~` before it read as the home folder, as Codex and pi read the paths in their settings.
 pub fn at_home(home: str, path: str) -> str { if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() } }
 
-/// Where `path`, as agent `a`'s settings spell it, may be. pi's own switch, `pi config`, writes one from the folder above its folder with the skills, whichever of them that is.
-pub fn spots(home: str, a: agents.Agent, path: str) -> Vec<str> {
-    let at = at_home(home, path)
-    if !(a.id is .Pi) || at.starts_with("/") { return [at] }
-    a.reads.map { dir => std.path.join(std.path.parent(if dir.starts_with("/") { dir.clone() } else { std.path.join(home, dir) }) ?? home.clone(), std.text.strip_prefix(at, "./") ?? at.clone()) }
+/// The skills that pi's `+path` and `-path` are about, each by the path pi walks to it. pi 1.12.0 (`matchesAnyExactPattern` in core/package-manager.js) holds the text, letter for letter, against the path of each skill it finds, whole
+/// and from the folder above that folder of skills, which is how its own `pi config` writes one. It follows no link, and with a `/` at its end or a `..` in it a text fits nothing. The user's file is about the user's folders alone, `reads`.
+pub fn pi_spots(home: str, reads: Vec<str>, spelled: str) -> Vec<str> {
+    let text = at_home(home, std.text.strip_prefix(spelled, "./") ?? spelled.clone())
+    let path = std.text.strip_suffix(text, "/SKILL.md") ?? text.clone()
+    reads.map { dir => (dir.clone(), if path.starts_with("/") { path.clone() } else { "${std.path.parent(dir) ?? ""}/${path}" }) }.filter { x => x.1.starts_with("${x.0}/") }.map { x => x.1.clone() }
 }
 
 /// One setting as its text alone tells it: `switches_in` adds whose it is and where it stands.
@@ -32,7 +33,7 @@ fn strings(settings: std.json.Value, key: str) -> Vec<str> {
 fn said(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
 /// What agent `a`'s settings `text` say about skills in a way this program does not follow. For pi that is the first entry of its `skills` list with a pattern for whole paths,
-/// with brackets, `**` or a second `!`. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere.
+/// with brackets, `**` or a second `!`, a path pi first makes another one of, or, beside a path that is left out, a folder of more skills: by that folder pi may reach the same skill on another path. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere.
 pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
     if a.id is .OpenCode {
         let settings = keys.parsed(text, true)?
@@ -40,7 +41,13 @@ pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
         return about.find { key => settings.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }
     }
     if !(a.id is .Pi) { return .None }
-    strings(keys.parsed(text, false)?, "skills").find { x => x.starts_with("!") && (x.starts_with("!!") || x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**")) }
+    let listed = strings(keys.parsed(text, false)?, "skills")
+    let paths = listed.any { x => x.starts_with("-") }
+    listed.find { x =>
+        if x.starts_with("!") { return x.starts_with("!!") || x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**") }
+        if x.starts_with("+") || x.starts_with("-") { return x[1..x.len()].starts_with("file://") || (x.contains("~/") && (x.contains("//") || x.contains("/./") || x.contains("/../"))) }
+        paths
+    }
 }
 
 /// Every setting about a skill in `text`, which agent `a`'s settings file `file` holds or would hold, in the order in which the agent goes by them: the last one that

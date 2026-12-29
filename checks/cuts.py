@@ -205,13 +205,15 @@ def plain_set(h):
 
 def plain_undo(h):
     home(h)
-    done(h, "set pdf ask")
+    done(h, "set notes off --agent codex", "set pdf ask")
     return "undo"
 
 
+# Two changes taken back, the older one first: redo is about the one taken back last.
 def plain_redo(h):
     home(h)
-    done(h, "set pdf ask", "undo")
+    done(h, "set notes off --agent codex", "set pdf ask")
+    done(h, *(f"undo {name}" for name in changes(h)))
     return "redo"
 
 
@@ -268,6 +270,8 @@ def many_set(h):
 CASES = [middle_undo, many_set, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
+# Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.
+PICKS = [plain_undo, plain_redo]
 NEXT = ["set", "missing", "ask"]
 
 
@@ -321,15 +325,25 @@ def trace(h, r):
     return [re.sub(r"\d{8}T\d{6}-\d{3}", "ID", c.partition(" ")[2].replace(str(h), "~")) for c in r.calls]
 
 
+def picks(h):
+    """The change that history offers to redo, and those that `redo` and `undo` name in a preview."""
+    rows = json.loads(run(h, ["history", "--json"]).said)["data"]["changes"]
+    named = [re.findall(r"change (\d{8}T\d{6}-\d{3})", run(h, [word, "--preview"]).said)[:1] for word in ("redo", "undo")]
+    return [[row["id"] for row in rows if ["redo"] in [n["args"] for n in row["next"]]], *named]
+
+
 def stop(case, whole, k, how):
     """One stop at call `k`, then two commands, the first from another folder."""
     global stops
     h, cmd = fresh(case)
-    before, was_kept = State(h, whole.before.stands), kept(h)
+    before, was_kept, first = State(h, whole.before.stands), kept(h), picks(h) if case in PICKS else []
     r = run(h, cmd, at=k, how=how)
     turn_kept = kept(h) > was_kept
     stops += 1
     what = f"{case.__name__}, {how} call {k} ({named(whole, k)})"
+    if case in PICKS:
+        now = picks(h)
+        check(now[0] == now[1] and (turn_kept or now == first), f"{what}: history, the previews of redo and of undo pick {now}, and before the stop they picked {first}")
     check(r.fired and (how == "fail" or r.code == -9), f"{what}: the stop did not happen")
     if how == "fail":
         now = State(h)

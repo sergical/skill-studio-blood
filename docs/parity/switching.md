@@ -105,7 +105,7 @@ copies, reinstalls and back on.
 | Agent | Off everywhere | Off in one repo | Change needed |
 | --- | --- | --- | --- |
 | Codex | `[[skills.config]]` with `name = "x"`, `enabled = false` * | Same file, `path =` the repo's `SKILL.md` | `core/keys/keys.blood` has no "row by name" place. Today a name row makes the file unreadable or is missed. To turn on, remove name rows **and** path rows of its copies |
-| pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | Today writes `-<real path>`, which misses links and second copies. `!x` in the user file does not reach a skill only the repo has |
+| pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | `-path` and `+path` count only as pi reads them: letter for letter against the path it walks to the skill, no link followed. A list with a `-path` and a folder of more skills is "not known". `!x` in the user file does not reach a skill only the repo has |
 | Grok | `[skills] disabled`: the header name. With several copies of that name, also the folder name of each one after the first * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok config does nothing |
 | Claude Code | `skillOverrides.x = "off"`, x is the folder name * | `.claude/settings.local.json` in the repo | Off in a repo also hides a global skill of that name. Plugin skills ignore this setting: say how to turn the plugin off |
 | OpenCode | `permission.skill.x = "deny"`, x is the folder name * | The repo's `opencode.json` | Read patterns, the newer `permissions` list and `opencode.jsonc` |
@@ -172,10 +172,11 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
   skill, and the answer names the file. Counting it for its own skill alone let four writes through that had to be refused.
 - A copy that vanishes while `show` reads it: asking again gives the right answer.
 
-From step 6, both only for the change that made the choices file, since `form = 1` is one of the lines it wrote:
+From step 6, only for the change that made the choices file, since `form = 1` is one of the lines it wrote:
 
 - When that change did not finish and is stuck, the next `set` is refused until it is taken back or let go of. The answer offers both.
 - When it was taken back and a person then wrote the file by hand without that line, `redo` is refused.
+- When it is taken back and later choices stay, the file goes on without that line. A file that names no form is read as form 1.
 
 Also from step 6, about the comment line that says what `user-invocable` was, see "Off goes by name" in [architecture.md](../architecture.md):
 

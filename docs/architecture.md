@@ -511,6 +511,10 @@ file than the one the change wrote, as when a person moved their settings and th
 began one. A row of Codex's that has a comment in it stays and says `enabled = true`. A rule of OpenCode's with a comment inside
 is left alone, and undo says what to take out by hand.
 
+One rule holds this for every format, `keeps` in the package `keys`: a text without one of the comments the old one had is not written. An object or list
+that this program made goes only as a whole and only without a comment, also between its key and its value. Else it stays, and only the entries go.
+The comment line about `user-invocable`, see "Off goes by name", is this program's own and goes with the key. Once a person wrote more in that line, it is theirs and stays.
+
 A JSON object that the change had to make, such as `skillOverrides`, stays there, empty, when the file was written since. No agent reads anything into it.
 
 ### Two edits
@@ -604,11 +608,18 @@ More rules:
 - One command is one change, however many skills it names. Undo takes back the whole command.
 - `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
   later change in effect wrote the same key of the same file and that still holds, or moved a folder that this one is, holds or lies in, and it names
-  that change. What a person wrote there since is never written over either.
+  that change. What a person wrote there since is never written over either. It is refused also when the disk holds what was there before
+  this change, since the later one put it there: `ask`, `auto`, `ask`, and then an undo of the second. So of the changes to one setting only
+  the newest in effect is ever taken back, and whatever the order, the stored choice and every agent are what the changes in effect add up to.
+- An agent whose own choice a change took out goes by the choice for every agent from then on. So under such a change the choice for every
+  agent is not taken back either.
+- Each key a change writes is kept with the name of the skill it is for. The history of a skill goes by that.
 - When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
   was nothing to take back, and ends the change, so the next `undo` is about the one before it.
 - `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where
-  it began, in whatever order the changes were made, and after a new command there is nothing to redo.
+  it began, in whatever order the changes were made, and after a new command there is nothing to redo. Which change `undo` and `redo` are
+  about is asked in one place, `to_undo` and `to_redo`, by the history, a preview and the command. A change that stopped in the middle of
+  a turn counts there as what it is once that turn is taken back.
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.

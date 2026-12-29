@@ -22,12 +22,12 @@ fn wish_of(a: Look, m: Meant, wishes: Vec<wants.Wish>) -> (wants.Wish, Vec<wants
     (out, others)
 }
 
-/// Asks for the keys that make the wants file say `w`.
-fn want_wish(mut files: Vec<File>, home: str, w: wants.Wish) needs { disk.Read } fails { std.sys.IoError } {
+/// Asks for the keys that make the wants file say `w`, a line about the skill called `skill`.
+fn want_wish(mut files: Vec<File>, home: str, skill: str, w: wants.Wish) needs { disk.Read } fails { std.sys.IoError } {
     let path = std.path.join(home, WANTS)
     let at = current(mut files, path)?
     let text = files[at].old.clone() ?? ""
-    for (place, to) in wants.edits(text, w) { want(mut files, path, place, to)? }
+    for (place, to) in wants.edits(text, w) { want(mut files, path, skill, place, to)? }
 }
 
 /// `names` as a sentence has them: `a`, `a and b`, `a, b and c`.
@@ -80,8 +80,8 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     if own.len() < all.len() && !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     for m in all {
         if !m.own {
-            want_wish(mut files, r.home, next_wish(a, m, i, to))?
-            for other in m.others { want_wish(mut files, r.home, wants.Wish { all: .None, only: [], ..other.clone() })? }
+            want_wish(mut files, r.home, m.name, next_wish(a, m, i, to))?
+            for other in m.others { want_wish(mut files, r.home, m.name, wants.Wish { all: .None, only: [], ..other.clone() })? }
         }
         if fulfil(a, goal_of(a, m, i, to), mut files, mut hopes)? is .Some(no) { return answer.refused(.Failed, "Nothing was changed. ${no.what}.") }
     }

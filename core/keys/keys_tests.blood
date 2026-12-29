@@ -212,3 +212,41 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
         assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() } || (place is .Meta { .. } && std.text.replace(back, "metadata:\n", "") == text)
     }
 }
+
+test "a comment a person wrote anywhere around a setting stays when the setting is taken out" {
+    let rule: Place = .Rule { at: ["permission", "skill"], key: "pdf" }
+    let policy: Place = .Yaml { under: "policy", key: "allow_implicit_invocation" }
+    // A file, a setting in it, and the text of the setting itself: only a comment inside that keeps it from being taken out.
+    let cases: Vec<(str, Place, str, str)> = [
+        ("", rule.clone(), "\"deny\"", "\"pdf\": \"deny\""),
+        ("{\n  \"model\": \"x\",\n  \"permission\": { \"skill\": { \"notes\": \"deny\", \"lint\": \"deny\" } }\n}\n", rule.clone(), "\"deny\"", "\"pdf\": \"deny\""),
+        ("{ \"permissions\": [{ \"action\": \"bash\", \"resource\": \"*\", \"effect\": \"ask\" }] }", .Rule { at: ["permissions"], key: "pdf" }, "\"deny\"", "{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }"),
+        ("model = \"x\"\n", .NameRow { name: "pdf" }, "false", "[[skills.config]]\nname = \"pdf\"\nenabled = false"),
+        ("[skills]\nconfig = [{ name = \"notes\", enabled = false }]\n", .NameRow { name: "pdf" }, "false", "{ name = \"pdf\", enabled = false }"),
+        ("[skills]\nx = 1\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, "", "\"pdf\""),
+        ("[skills]\ndisabled = [\"notes\"]\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, "", "\"pdf\""),
+        ("[skills]\nnotes = \"ask\"\n", .Toml { at: ["skills"], key: "pdf" }, "\"off\"", "pdf = \"off\""),
+        ("interface:\n  short: PDF\n", policy, "false", "allow_implicit_invocation: false"),
+        ("---\nname: pdf\n---\nText\n", .Header { key: "disable-model-invocation" }, "true", "disable-model-invocation: true"),
+        ("---\nname: pdf\nuser-invocable: false\n---\nText\n", .Before { key: "user-invocable" }, "not set", "# Before Skill Studio, user-invocable was not set"),
+        ("[skills]\nnotes = \"ask\"\n", .Choice { skill: "pdf", who: "codex" }, "\"off\"", "pdf = { codex = \"off\" }"),
+        ("[skills]\npdf = \"ask\"\n", .Choice { skill: "pdf", who: "codex" }, "\"off\"", "codex = \"off\""),
+        ("[skills]\npdf = { codex = \"off\" }\n", .Choice { skill: "pdf", who: "all" }, "\"ask\"", "all = \"ask\""),
+    ]
+    let tried: u64 = 0
+    for (text, place, value, own) in cases {
+        let with = put(text, place, .Some(value.clone()))
+        for at in 0..=with.len() {
+            for note in if place is .Rule { .. } { ["/* mine */", "// mine\n"] } else { ["# mine\n", " # mine"] } {
+                let (noted, had) = (splice(with, at, at, note), list(text, place) ?? [])
+                // Only where it is a comment, and the file says what it said.
+                if !comments(noted, place).any({ c => c.contains("mine") }) || get(noted, place) != .Some(value.clone()) || others(read(noted, place) ?? [], place) != others(read(with, place) ?? [], place) { continue }
+                tried += 1
+                let back = set(noted, place, .None)
+                if back is .Some(left) { assert left.contains("mine") && !left.contains(own) } else { assert !noted.contains(own) }
+                if relist(noted, place, had) is .Some(left) { assert left.contains("mine") }
+            }
+        }
+    }
+    assert tried > 300
+}
