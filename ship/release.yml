@@ -1,0 +1,196 @@
+# What a release does on GitHub. NOT ACTIVE here: GitHub runs only what is in .github/workflows. To switch it on, put it in
+# sergical/skill-studio as .github/workflows/release.yml, in the place of today's file. npm accepts a publish only from a
+# workflow of that name. Lines marked ACCOUNT need Sergiy's accounts; ship/README.md says what each one is.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One release at a time, whatever its tag, and never stopped halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  # Builds, signs, asks Apple, and puts the files in a draft that nobody else sees.
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      # This job replaces files of the release, so it runs only while nobody can have them. A question that fails stops it too.
+      - name: This version is not public yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          draft=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')
+          if [ "$draft" = false ]; then
+            echo "::error::The release $TAG is public already. Re-run only the job that failed, or make a new version."; exit 1
+          fi
+          versions=$(npm view skill-studio versions --json)
+          if [ "$(jq --arg v "${TAG#v}" 'index($v) != null' <<< "$versions")" != false ]; then
+            echo "::error::npm has skill-studio ${TAG#v} already. Make a new version."; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on the main branch
+        env:
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$MAIN"
+
+      - name: Get Blood
+        run: |
+          mkdir -p .toolchain/blood/default .toolchain/blood/bin
+          curl -fsSL -o "$RUNNER_TEMP/blood.tar.gz" https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-macos-arm64.tar.gz
+          echo "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C .toolchain/blood/default
+          ln -s ../default/blood .toolchain/blood/bin/blood
+
+      - name: Put the certificate in a keychain
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }} # ACCOUNT
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }} # ACCOUNT
+        run: |
+          # GitHub gives an empty text for a secret that is not set.
+          [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] || { echo "::error::The Apple certificate is not set."; exit 1; }
+          keychain="$RUNNER_TEMP/release.keychain-db" password=$(openssl rand -hex 16)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+      - name: Build and sign
+        env:
+          SIGN_AS: Developer ID Application
+        run: ship/build.sh
+      - name: The program names the version of the tag
+        run: |
+          [ "$(out/ship/skill-studio --version)" = "skill-studio ${TAG#v}" ] || { echo "::error::VERSION in core/app/app.blood is not ${TAG#v}."; exit 1; }
+
+      # Apple keeps its answer and a Mac asks for it online: a program that is one file cannot carry it.
+      - name: Apple's check
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }} # ACCOUNT
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }} # ACCOUNT
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }} # ACCOUNT
+        run: |
+          who=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          ditto -c -k out/ship/skill-studio "$RUNNER_TEMP/check.zip"
+          # The answer counts, not the exit number, which is 0 for a refusal too.
+          answer=$(xcrun notarytool submit "$RUNNER_TEMP/check.zip" "${who[@]}" --wait --output-format json) || true
+          if [ "$(jq -r .status <<< "$answer")" != Accepted ]; then
+            echo "::error::Apple did not accept the program: $answer"
+            xcrun notarytool log "$(jq -r .id <<< "$answer")" "${who[@]}" || true
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ship
+          path: |
+            out/ship/*.tgz
+            out/ship/skill-studio-macos.tar.gz*
+          if-no-files-found: error
+          overwrite: true
+
+      # Until step 34 the app is still the old one. It reads latest.json from the newest release, and the website links to the
+      # disk images there, so each release carries them on.
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          kind=(); case $TAG in *-*) kind=(--prerelease) ;; esac
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --generate-notes --title "Skill Studio $TAG" "${kind[@]}"
+          gh release download --dir "$RUNNER_TEMP/app" --pattern latest.json --pattern "Skill-Studio-*.dmg"
+          gh release upload "$TAG" out/ship/skill-studio-macos.tar.gz* "$RUNNER_TEMP"/app/* --clobber
+
+  # Installs the very files that will be published, on both kinds of Mac.
+  verify:
+    needs: build
+    strategy:
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ship
+          path: files
+      - run: python3 checks/install.py files
+      - name: Apple's answer is there
+        run: |
+          tar -xzf files/skill-studio-macos.tar.gz -C "$RUNNER_TEMP"
+          codesign --verify --strict --check-notarization -R=notarized "$RUNNER_TEMP/skill-studio"
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ship
+          path: files
+      - name: The draft holds the files that were verified
+        run: |
+          gh release download "$TAG" --dir draft
+          cmp files/skill-studio-macos.tar.gz draft/skill-studio-macos.tar.gz
+          (cd draft && sha256sum -c skill-studio-macos.tar.gz.sha256 && ls latest.json Skill-Studio-arm64.dmg Skill-Studio-intel.dmg)
+      - name: Publish the release
+        run: |
+          kind=--latest; case $TAG in *-*) kind=--prerelease ;; esac
+          gh release edit "$TAG" --draft=false "$kind"
+
+  # No token is stored: npm trusts this workflow, once Sergiy has said so on npmjs.com for `skill-studio`. ACCOUNT
+  npm:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ship
+          path: files
+      - run: npm install -g "npm@^11.5.1" # the first that can publish without a token
+      # npm may have taken the package in a run that never heard so. If this question fails, npm still refuses a second publish.
+      - name: Publish to npm
+        run: |
+          ours="sha512-$(openssl dgst -sha512 -binary files/skill-studio-*.tgz | openssl base64 -A)"
+          theirs=$(npm view "skill-studio@${TAG#v}" dist.integrity) || theirs=
+          if [ "$theirs" = "$ours" ]; then echo "npm has this very package already."; exit; fi
+          if [ -n "$theirs" ]; then echo "::error::npm has another package as skill-studio ${TAG#v}. Make a new version."; exit 1; fi
+          tag=latest; case $TAG in *-*) tag=next ;; esac
+          npm publish ./files/skill-studio-*.tgz --access public --provenance --tag "$tag"
