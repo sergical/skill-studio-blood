@@ -1,25 +1,32 @@
 /// Turns what a person asks for into the keys to set, each named by its place in a file.
 namespace plan
 
-/// The `SKILL.md` of every copy of skill `name`: the copies kept inside the current folder when `project` is set, the others otherwise. The name in a header comes
-/// first. Only when no header has the name is it taken as the name of a folder or link. A link in the repo to a skill outside it is a global skill.
-pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
-    let by_header: Vec<str> = []
+/// The skills that `typed` means, by the names in their headers: the one that has it in its header, or else each one in a folder or behind a link of that name.
+/// Every command and every line of the wants file finds its skill by this.
+pub fn named(f: facts.Facts, typed: str) -> Vec<str> {
     let by_folder: Vec<str> = []
+    for e in f.entries {
+        let .Some(k) = e.skill else { continue }
+        let name = facts.name_of(f.skills[k])
+        if name == typed { return [name] }
+        if e.name == typed && !by_folder.contains(name) { by_folder.push(name) }
+    }
+    by_folder
+}
+
+/// The `SKILL.md` of every copy of the skill whose header says `name`: the copies kept inside the current folder when `project` is set, the others otherwise.
+/// A link in the repo to a skill outside it is a global skill.
+pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
+    let out: Vec<str> = []
     for e in f.entries {
         let .Some(skill) = e.skill else { continue }
         let inside = f.folder != f.home && f.skills[skill].folder.starts_with("${f.root}/")
         // A copy in a folder above the repo, which only some agents read, is neither the repo's nor global.
-        if f.places[e.place].project && !inside { continue }
-        if f.places[e.place].project != project { continue }
+        if f.places[e.place].project != project || (project && !inside) || facts.name_of(f.skills[skill]) != name { continue }
         let file = std.path.join(f.skills[skill].folder, "SKILL.md")
-        if facts.name_of(f.skills[skill]) == name {
-            if !by_header.contains(file) { by_header.push(file) }
-        } else if e.name == name && !by_folder.contains(file) {
-            by_folder.push(file)
-        }
+        if !out.contains(file) { out.push(file) }
     }
-    if by_header.is_empty() { by_folder } else { by_header }
+    out
 }
 
 /// The skill a command or a wish about `typed` is for: the name in its header and every copy under that name, so a command and the wish it stores are about
@@ -27,40 +34,37 @@ pub fn targets(f: facts.Facts, name: str, project: bool) -> Vec<str> {
 pub struct Aim { name: str, files: Vec<str>, mixed: Vec<str> }
 
 pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
-    let first = targets(f, typed, project)
-    let names: Vec<str> = []
-    for file in first {
-        let folder = std.path.parent(file) ?? ""
-        for s in f.skills { if s.folder == folder && !names.contains(facts.name_of(s)) { names.push(facts.name_of(s)) } }
-    }
+    let names = named(f, typed)
     if names.len() > 1 { return Aim { name: typed.clone(), files: [], mixed: names } }
-    if names.is_empty() { return Aim { name: typed.clone(), files: first, mixed: [] } }
-    Aim { name: names[0].clone(), files: targets(f, names[0], project), mixed: [] }
+    let name = if names.is_empty() { typed.clone() } else { names[0].clone() }
+    Aim { files: targets(f, name, project), name, mixed: [] }
 }
 
 /// What the person wants for one skill, as a line under `[skills]` in `~/.agents/wants.toml` says it: `pdf = "ask"`, `pdf = "off"`, `pdf = "auto"`, or
-/// `pdf = { all = "ask", codex = "off" }`. `all` is for every agent and `off_for` holds the keys of agents it is off for. A skill without a line is left as
-/// its author made it. A value stands in quotes. `bad` marks a line that says none of this.
+/// `pdf = { all = "ask", codex = "off" }`. `all` is for every agent, and `only` holds the keys of agents with a wish of their own. A skill without a line is
+/// left as its author made it. A value stands in quotes. `bad` marks a line that says none of this.
 @derive(Eq, Show)
-pub struct Wish { name: str, all: Option<agents.Want>, off_for: Vec<str>, bad: bool }
+pub struct Wish { name: str, all: Option<agents.Want>, only: Vec<(str, agents.Want)>, bad: bool }
 
 pub fn want_of(word: str) -> Option<agents.Want> {
     if word == "auto" { .Some(.Auto) } else if word == "ask" { .Some(.Ask) } else if word == "off" { .Some(.Off) } else { .None }
 }
 
+pub fn word_of(want: agents.Want) -> str { match want { .Auto => "auto", .Ask => "ask", .Off => "off" } }
+
 pub fn read_wishes(text: str) -> Vec<Wish> {
     let out: Vec<Wish> = []
     // A file that is not TOML is one wish without a name that cannot be read.
-    let .Some(found) = keys.under(text, ["skills"]) else { return [Wish { name: "", all: .None, off_for: [], bad: true }] }
+    let .Some(found) = keys.under(text, ["skills"]) else { return [Wish { name: "", all: .None, only: [], bad: true }] }
     for (path, value) in found {
         let at = out.find_index { w => w.name == path[0] } ?? out.len()
-        if at == out.len() { out.push(Wish { name: path[0].clone(), all: .None, off_for: [], bad: false }) }
+        if at == out.len() { out.push(Wish { name: path[0].clone(), all: .None, only: [], bad: false }) }
         let want: Option<agents.Want> = if value.starts_with("\"") || value.starts_with("'") { want_of(keys.bare(value)) } else { .None }
         let who = if path.len() == 1 { "all" } else { path[1].clone() }
         if path.len() < 3 && who == "all" && want is .Some(_) {
             out[at].all = want
-        } else if path.len() < 3 && who != "all" && want == .Some(.Off) {
-            out[at].off_for.push(who)
+        } else if path.len() < 3 && want is .Some(own) {
+            out[at].only.push((who, own))
         } else {
             out[at].bad = true
         }
@@ -68,59 +72,119 @@ pub fn read_wishes(text: str) -> Vec<Wish> {
     out
 }
 
+/// The names of the lines that cannot be read, also one that names an agent this program does not know.
+pub fn unread(wishes: Vec<Wish>, who: Vec<agents.Agent>) -> Vec<str> {
+    wishes.filter { w => w.bad || (w.only.any { x => !(who.any { a => a.key == x.0 }) }) }.map { w => w.name.clone() }
+}
+
 /// The value of the line that says `w`, or `None` when it wishes nothing.
 pub fn wish_text(w: Wish) -> Option<str> {
     let parts: Vec<str> = []
-    if w.all is .Some(all) { parts.push("all = \"${if all is .Auto { "auto" } else if all is .Ask { "ask" } else { "off" }}\"") }
-    for key in w.off_for { parts.push("${key} = \"off\"") }
+    if w.all is .Some(all) { parts.push("all = \"${word_of(all)}\"") }
+    for (key, own) in w.only { parts.push("${key} = \"${word_of(own)}\"") }
     if parts.is_empty() { return .None }
     .Some(if parts.len() == 1 && w.all is .Some(_) { parts[0][6..parts[0].len()].clone() } else { "{ ${std.text.join(parts, ", ")} }" })
 }
 
 /// How `w` wants agent `key` to stand to the skill, or `None` when it says nothing for that agent.
 pub fn target(w: Wish, key: str) -> Option<agents.Want> {
-    if w.off_for.contains(key) { .Some(.Off) } else { w.all }
+    for (who, own) in w.only { if who == key { return .Some(own) } }
+    w.all
+}
+
+/// What the header of skill `s` says to every agent that reads it. `off` is both lines: neither the model nor the person can start it.
+pub fn header_of(s: facts.Skill) -> agents.Want { if !s.ask_only { .Auto } else if s.not_by_hand { .Off } else { .Ask } }
+
+/// Whether agent `a` can stand as `to` to a skill whose header says `header`. All but Codex read the one header, so for one of them alone there is only what its own
+/// settings can say: off for all but Cursor, which has none, and "only when I ask" for Claude Code. No setting gives back what the header takes away.
+pub fn can(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool {
+    if a.asks_by_sidecar { return true }
+    match to {
+        .Off => !a.switch_file.is_empty() || header is .Off,
+        .Ask => header is .Ask || (header is .Auto && a.id is .Claude),
+        .Auto => header is .Auto,
+    }
+}
+
+/// Whether a person can ask `to` of agent `a` alone. Cursor has no setting that turns one skill off, whatever the header says today: a choice for it alone could not be kept.
+pub fn can_alone(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool { !(to is .Off && a.switch_file.is_empty()) && can(a, to, header) }
+
+/// What agent `i`'s settings have to say about the skill kept in `folders`, by name, the settings that are about it now, and whether the agent has a copy.
+pub struct Known { names: Vec<str>, now: Vec<facts.Switch>, has: bool }
+
+/// THE RULE of off by name, see docs/architecture.md: an agent gets exactly the names by which its own settings know the copies it could load, `Facts.names`.
+/// One that has no copy gets the names it would use for the copies that are there.
+pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Known {
+    let (out, others): (Known, Vec<str>) = (Known { names: [], now: [], has: false }, [])
+    for at in 0..f.entries.len() {
+        let .Some(k) = f.entries[at].skill else { continue }
+        if !folders.contains(f.skills[k].folder) { continue }
+        let e = f.entries[at]
+        let s = f.skills[k]
+        let name = f.names[i][at].clone()
+        if !f.reads[i].contains(e.place) || !facts.reaches(a, e) { if !others.contains(name) { others.push(name) }; continue }
+        out.has = true
+        if !out.names.contains(name) { out.names.push(name.clone()) }
+        for w in f.switches { if w.agent == i && facts.fits(w, a, s, name) && !out.now.contains(w) { out.now.push(w.clone()) } }
+    }
+    if !out.has { out.names = others }
+    out
+}
+
+/// The folder of another skill than `skill`, which agent `i`'s settings also know as `name`: what they say by that name they say of both.
+pub fn twin(f: facts.Facts, a: agents.Agent, i: u64, skill: str, name: str) -> Option<str> {
+    for at in 0..f.entries.len() {
+        if f.names[i][at] != name { continue }
+        let e = f.entries[at]
+        let .Some(k) = e.skill else { continue }
+        if f.reads[i].contains(e.place) && facts.reaches(a, e) && facts.name_of(f.skills[k]) != skill { return .Some(f.skills[k].folder.clone()) }
+    }
+    .None
+}
+
+/// Whether what is asked for every agent is written for agent `i` too. Off by name holds for every agent on this Mac, also one that has no copy today and gets one from a
+/// repo or an install, and for one that would load a copy once it is there. `ask` and `auto` reach the same agents, so they take out what off wrote.
+pub fn concerns(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> bool {
+    !a.switch_file.is_empty() && (f.here[i] || (f.entries.any { e => e.skill is .Some(k) && folders.contains(f.skills[k].folder) && f.reads[i].contains(e.place) && facts.reaches(a, e) }))
 }
 
 /// The key in a skill's header that makes it "only when I ask" for the agents that read the header.
 pub fn ask_key() -> keys.Place { .Header { key: "disable-model-invocation" } }
 
+/// The key in the header that keeps the person from starting it. With `ask_key` the skill is off for Cursor, which has no setting of its own for that.
+pub fn hand_key() -> keys.Place { .Header { key: "user-invocable" } }
+
 /// The key in a skill's `agents/openai.yaml` that says the same to Codex, with `false`.
 pub fn codex_key() -> keys.Place { .Yaml { under: "policy", key: "allow_implicit_invocation" } }
 
-/// The keys of agent `a`'s settings file, which holds `text`, that turn one skill off, or take that out again. `name` is what the agent calls the skill
-/// and `file` its `SKILL.md`. `named` are the spellings under which the settings turn it off now, which may go through a link.
-pub fn switch(a: agents.Agent, text: str, name: str, file: str, named: Vec<str>, off: bool) -> Vec<(keys.Place, Option<str>)> {
+/// The keys of agent `a`'s settings file, which holds `text`, that make it stand as `to` to every copy of a skill. `names` are the names its settings know the copies
+/// by, and `now` the settings that are about them now. `own` says that "only when I ask" has to come from this file, since the header does not say it.
+pub fn switch(a: agents.Agent, text: str, names: Vec<str>, now: Vec<facts.Switch>, to: agents.Want, own: bool) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = []
-    let folder = std.path.parent(file) ?? file.clone()
-    let ways = named.clone()
-    if a.id is .Codex {
-        if off { return [(.Row { path: file.clone() }, .Some("false"))] }
-        if !ways.contains(file) { ways.push(file.clone()) }
-        for way in ways { if keys.get(text, .Row { path: way.clone() }) == .Some("false") { out.push((.Row { path: way.clone() }, .None)) } }
-    } else if a.id is .Pi {
-        if off { return [(.JsonItem { at: ["skills"], item: "-${folder}" }, .Some(""))] }
-        for way in [file.clone(), folder] { if !ways.contains(way) { ways.push(way.clone()) } }
-        for way in ways { out.push((.JsonItem { at: ["skills"], item: "-${way}" }, .None)) }
-    } else if a.id is .Grok {
-        if off { return [(.TomlItem { at: ["skills"], key: "disabled", item: name.clone() }, .Some(""))] }
-        for item in keys.items(text, ["skills"], "disabled") ?? [] {
-            if facts.folder_name(item) == name { out.push((.TomlItem { at: ["skills"], key: "disabled", item: item.clone() }, .None)) }
+    let off = to is .Off
+    if a.id is .Codex || a.id is .Pi {
+        // Off goes by name. On also takes out the rows and items that name a copy by its path.
+        for name in names { out.push(if a.id is .Codex { (.NameRow { name: name.clone() }, if off { .Some("false") } else { .None }) } else { (.JsonItem { at: ["skills"], item: "!${name}" }, if off { .Some("") } else { .None }) }) }
+        for w in now { if !off && w.value == "off" && w.means is .Path { spelled, .. } { out.push((if a.id is .Codex { .Row { path: spelled.clone() } } else { .JsonItem { at: ["skills"], item: "-${spelled}" } }, .None)) } }
+        // A row that says on is not this program's to take out.
+        out.retain { w => off || !(keys.get(text, w.0) is .None || keys.get(text, w.0) == .Some("true")) }
+        return out
+    }
+    for name in names {
+        if a.id is .Grok { out.push((.TomlItem { at: ["skills"], key: "disabled", item: name.clone() }, if off { .Some("") } else { .None })) }
+        if a.id is .Claude {
+            let place: keys.Place = .Json { at: ["skillOverrides"], key: name.clone() }
+            let has = keys.get(text, place)
+            if off { out.push((place, .Some("\"off\""))) } else if own { out.push((place, .Some("\"user-invocable-only\""))) } else if has == .Some("\"off\"") || has == .Some("\"user-invocable-only\"") { out.push((place, .None)) }
         }
-    } else if a.id is .Claude {
-        // Taking it out also ends Claude Code's own "only when asked" for the skill.
-        let place: keys.Place = .Json { at: ["skillOverrides"], key: name.clone() }
-        let has = keys.get(text, place)
-        if off { return [(place, .Some("\"off\""))] }
-        if has == .Some("\"off\"") || has == .Some("\"user-invocable-only\"") { out.push((place, .None)) }
-    } else if a.id is .OpenCode {
-        // The last rule that fits a skill wins, and `*` fits every skill. So the skill follows `*` unless
-        // that is not what is asked, and only then gets a rule of its own, after it.
-        let place: keys.Place = .Rule { at: ["permission", "skill"], key: name.clone() }
-        let star = keys.get(text, .Rule { at: ["permission", "skill"], key: "*" }) == .Some("\"deny\"")
-        let own = keys.get(text, place)
-        let is_off = if own is .Some(v) { v == "\"deny\"" } else { star }
-        if is_off != off { out.push((place, if star == off { .None } else if off { .Some("\"deny\"") } else { .Some("\"allow\"") })) }
+        if a.id is .OpenCode {
+            // The last rule that fits a skill wins, and `*` fits every skill. So the skill follows `*` unless
+            // that is not what is asked, and only then gets a rule of its own, after it.
+            let place: keys.Place = .Rule { at: ["permission", "skill"], key: name.clone() }
+            let star = keys.get(text, .Rule { at: ["permission", "skill"], key: "*" }) == .Some("\"deny\"")
+            let is_off = if keys.get(text, place) is .Some(v) { v == "\"deny\"" } else { star }
+            if is_off != off { out.push((place, if star == off { .None } else if off { .Some("\"deny\"") } else { .Some("\"allow\"") })) }
+        }
     }
     out
 }

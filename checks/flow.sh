@@ -8,10 +8,8 @@ bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/ski
 home="$(cd "$(mktemp -d)" && pwd -P)"
 [ -n "${KEEP:-}" ] || trap 'chmod -R u+rwx "$home"; rm -rf "$home"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
 # Every command runs from a folder of the throwaway home, so the folder it is started in is never a real one.
-# A setting an agent keeps by name is written only with --global. Every command here that writes gets it; the case "byname" leaves it out.
-g() { case "${1:-}" in set|apply|undo|redo) echo --global;; esac; }
-run() { ( cd "$home" && HOME="$home" "$bin" "$@" $(g "$@") ); }
-run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" $(g "$@") ); }
+run() { ( cd "$home" && HOME="$home" "$bin" "$@" ); }
+run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" ); }
 fail() { echo "FAILED: $1"; exit 1; }
 
 # pdf lives in the shared folder, Claude Code reaches it through a link, and pi has its own different copy.
@@ -249,12 +247,12 @@ run apply | grep -q '^Applied ~/.agents/wants.toml. Told Codex about 1 skills wh
 run | grep -q 'Not what you wanted' && fail "after apply the disk has what the wants file asks"
 run show notes | grep -q '^Codex: only when asked (allow_implicit_invocation' || fail "apply should tell Codex that notes is only when asked"
 run set fresh ask >/dev/null; run set fresh auto >/dev/null
-[ "$(cat "$home/.agents/wants.toml")" = "$(printf '# my wishes\n[skills]\npdf = "ask" # quiet')" ] || fail "the person's comments in the wants file should stay when the program writes it"
+[ "$(cat "$home/.agents/wants.toml")" = "$(printf '# my wishes\n[skills]\npdf = "ask" # quiet\nfresh = "auto"')" ] || fail "the person's comments in the wants file should stay when the program writes it"
 run apply | grep -q '^Everything already matches' || fail "a second apply should find nothing to do"
 run show pdf | grep -q '^Claude Code: only when asked (disable-model-invocation in its SKILL.md)' || fail "apply should restore disable-model-invocation"
 run set pdf auto | grep -q 'back on its own' || fail "set pdf auto should clear disable-model-invocation"
 run show pdf | grep -q '^Claude Code: on its own' || fail "set pdf auto should restore on its own"
-grep -q 'pdf' "$home/.agents/wants.toml" && fail "set auto should take the wish out of ~/.agents/wants.toml"
+grep -q '^pdf = "auto" # quiet$' "$home/.agents/wants.toml" || fail "set auto should be stored in ~/.agents/wants.toml"
 [ ! -e "$home/.agents/skills/pdf/agents/openai.yaml" ] || grep -q 'allow_implicit_invocation: true' "$home/.agents/skills/pdf/agents/openai.yaml" || fail "set auto should set Codex's key back"
 run show pdf | grep -q '^Codex: on its own' || fail "set auto should give pdf back to Codex"
 run history | grep -q '^[0-9T-]*  set pdf auto  (in effect)$' || fail "history should list each change with whether it is in effect"
@@ -281,18 +279,18 @@ run set pdf off | grep -q 'No folder or link moved' || fail "set pdf off should 
 [ ! -e "$home/.agents/skills-parked/pdf" ] || fail "set pdf off parked the skill folder"
 grep -q '"pdf": "off"' "$home/.claude/settings.json" || fail "set pdf off should write Claude Code skillOverrides off"
 grep -q 'enabled = false' "$home/.codex/config.toml" || fail "set pdf off should write Codex [[skills.config]] enabled = false"
-grep -q 'SKILL.md' "$home/.codex/config.toml" || fail "Codex off setting should name the SKILL.md path"
+grep -q '^name = "pdf"$' "$home/.codex/config.toml" || fail "Codex's off setting should go by the skill's name"
 grep -q '"pdf": "deny"' "$home/.config/opencode/opencode.json" || fail "set pdf off should write OpenCode permission.skill deny"
-grep -q '"-' "$home/.pi/agent/settings.json" || fail "set pdf off should write pi -<path> in settings.json skills"
+grep -q '"!pdf"' "$home/.pi/agent/settings.json" || fail "set pdf off should write pi's !pdf in settings.json skills"
 grep -q 'disabled = \["pdf"\]' "$home/.grok/config.toml" || fail "set pdf off should write Grok Build [skills].disabled"
-grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || fail "Cursor has no off setting, so set pdf off should use ask in SKILL.md"
+grep -q '^user-invocable: false$' "$home/.agents/skills/pdf/SKILL.md" || fail "Cursor has no off setting, so set pdf off should hide pdf by two lines of its header"
 
 run show pdf | grep -q '^Codex: off' || fail "show should say Codex is off from its own setting"
-run_in "$work" show pdf | grep -q "^Codex: on its own.*work/.agents/skills/pdf" || fail "Codex's off setting names the global pdf by its path, so the repo's own pdf should stay on"
+run_in "$work" show pdf | grep -q "^Codex: off.*work/.agents/skills/pdf" || fail "Codex's off setting goes by name, so the repo's own pdf should be off too"
 run show pdf | grep -q '^OpenCode: off' || fail "show should say OpenCode is off from its own setting"
 run show pdf | grep -q '^pi: off' || fail "show should say pi is off from its own setting"
 run show pdf | grep -q '^Grok Build: off' || fail "show should say Grok Build is off from its own setting"
-run show pdf | grep -q '^Cursor: only when asked' || fail "show should say Cursor is only when asked"
+run show pdf | grep -q '^Cursor: off' || fail "show should say Cursor is off by the header"
 msg="$(run set pdf off)"
 echo "$msg" | grep -q "paths moved" && fail "set off must not say paths moved"
 # A settings file that only its owner may read stays so when the program writes it again.
@@ -305,9 +303,10 @@ run show pdf | grep -q '^OpenCode: only when asked' || fail "set ask after set o
 run undo >/dev/null
 # set auto turns the skill back on for every agent: it takes each agent's off setting out again.
 run set pdf auto | grep -q 'pdf is back on its own for every agent' || fail "set auto should turn pdf back on for every agent"
-for file in .claude/settings.json .codex/config.toml .config/opencode/opencode.json .pi/agent/settings.json .grok/config.toml .agents/wants.toml; do
+for file in .claude/settings.json .codex/config.toml .config/opencode/opencode.json .pi/agent/settings.json .grok/config.toml; do
     grep -q 'pdf' "$home/$file" && fail "set auto should take pdf out of ~/$file"
 done
+grep -q '^pdf = "auto"' "$home/.agents/wants.toml" || fail "set auto is a choice like the others and should be stored"
 for agent in 'Claude Code' Codex OpenCode Cursor 'Grok Build'; do
     run show pdf | grep -q "^$agent: on its own" || fail "after set auto, $agent should offer pdf on its own"
 done
@@ -316,15 +315,15 @@ run undo | grep -q '^Took back: set pdf auto' || fail "undo of set auto should w
 run show pdf | grep -q '^Codex: off' || fail "undo of set auto should turn pdf off again for Codex"
 run undo >/dev/null || fail "undo of set pdf off should work"
 [ "$(snapshot)" = "$before2" ] || fail "undo of set auto and of set off should put everything back"
-# An off setting the person wrote names pdf through Claude Code's link. It counts, set off adds no second
-# one, and set auto takes it out.
+# An off setting the person wrote names pdf by a path, through Claude Code's link. It counts, set off adds
+# one by name, which also holds for other copies, and set auto takes both out.
 printf '[[skills.config]]\npath = "%s/.claude/skills/pdf/SKILL.md"\nenabled = false\n' "$home" > "$home/.codex/config.toml"
 run show pdf | grep -q '^Codex: off' || fail "an off setting that names the skill through a link should count"
 run set pdf off --agent codex >/dev/null
-[ "$(grep -c 'skills.config' "$home/.codex/config.toml")" = 1 ] || fail "set off should not add a second setting beside one that names the skill through a link"
-grep -q '^pdf = { codex = "off" }$' "$home/.agents/wants.toml" || fail "set off for one agent should store the wish for that agent"
+grep -q '^name = "pdf"$' "$home/.codex/config.toml" || fail "set off should add a setting by name beside one that names a path"
+grep -q '^pdf = { all = "auto", codex = "off" }' "$home/.agents/wants.toml" || fail "set off for one agent should store the wish for that agent"
 run set pdf auto >/dev/null
-grep -q 'pdf' "$home/.codex/config.toml" "$home/.agents/wants.toml" && fail "set auto should take out an off setting that names the skill through a link, and the wish for one agent"
+! grep -q 'pdf' "$home/.codex/config.toml" && grep -q '^pdf = "auto"' "$home/.agents/wants.toml" || fail "set auto should take out an off setting that names the skill through a link, and the wish for one agent"
 run show pdf | grep -q '^Codex: on its own' || fail "after set auto, Codex should offer pdf"
 run undo >/dev/null; run undo >/dev/null; rm "$home/.codex/config.toml"
 run set pdf off --agent codex | grep -q 'off for Codex' || fail "set pdf off --agent codex should succeed"
@@ -338,17 +337,15 @@ grep -q '"pdf": "deny"' "$home/.config/opencode/opencode.json" || fail "--agent 
 run undo >/dev/null
 
 run set pdf off --agent pi >/dev/null || fail "set pdf off --agent pi should succeed"
-grep -q '"-' "$home/.pi/agent/settings.json" || fail "--agent pi should write -<path>"
+grep -q '"!pdf"' "$home/.pi/agent/settings.json" || fail "--agent pi should write !pdf"
 run undo >/dev/null
 
 run set pdf off --agent grok >/dev/null || fail "set pdf off --agent grok should succeed"
 grep -q 'disabled' "$home/.grok/config.toml" || fail "--agent grok should write [skills].disabled"
 run undo >/dev/null
 
-run set pdf off --agent cursor | grep -q 'only when asked for Cursor' || fail "Cursor has no off setting, so --agent cursor should use ask"
-grep -q 'disable-model-invocation: true' "$home/.agents/skills/pdf/SKILL.md" || fail "--agent cursor should set ask in SKILL.md"
-[ -d "$home/.agents/skills/pdf" ] || fail "--agent cursor moved the skill folder"
-run undo >/dev/null
+run set pdf off --agent cursor | grep -q 'pdf cannot be off for Cursor alone' || fail "--agent cursor should be refused with the reason"
+[ "$(snapshot)" = "$before2" ] || fail "the refused --agent cursor must change nothing"
 
 # away puts aside a dead link or a second copy, and refuses the only copy of a skill.
 mkdir -p "$home/.cursor/skills"
@@ -373,7 +370,7 @@ echo "ok: each agent's off setting, set auto taking them out, a setting through 
 # What a review found. Each case has a small home of its own inside the throwaway home.
 h=""
 new_home() { h="$home/case-$1"; mkdir -p "$h"; }
-r() { ( cd "$h" && HOME="$h" "$bin" "$@" $(g "$@") ); }
+r() { ( cd "$h" && HOME="$h" "$bin" "$@" ); }
 skill() { mkdir -p "$h/$1"; printf -- '---\nname: %s\ndescription: About %s.\n---\n' "$2" "$2" > "$h/$1/SKILL.md"; }
 
 # Two lines in the wants file that ask different things of one skill, under its folder's name and its
@@ -549,7 +546,7 @@ grep -q 'dummy-s3cret' "$h"/.agents/skill-studio-blood/changes/*/change.json && 
 
 # A skill only Cursor reads, a home folder and a skill with letters beyond ASCII: no crash.
 new_home cursor-only; skill .cursor/skills/pdf pdf
-r set pdf off | grep -q '^  Cursor: only when asked' || fail "set off for a skill only Cursor reads should answer how Cursor stands"
+r set pdf off | grep -q '^  Cursor: off' || fail "set off for a skill only Cursor reads should answer how Cursor stands"
 new_home 'hôme'; skill .agents/skills/français français
 r set français off --agent codex | grep -q 'off for Codex' || fail "set off should work in a home folder with a letter beyond ASCII"
 r >/dev/null || fail "look should work after that"
@@ -612,7 +609,7 @@ grep -q '^  disable-model-invocation: true$' "$h/.agents/skills/pdf/SKILL.md" ||
 
 # What the look says is what holds: pi's off by name is taken out, and one agent's own key does not undo the rest.
 new_home held; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.pi/agent" "$h/.agents/skills/meta"
-printf '{"skills":["-pdf"]}' > "$h/.pi/agent/settings.json"
+printf '{"skills":["!pdf"]}' > "$h/.pi/agent/settings.json"
 r show pdf | grep -q '^pi: off' || fail "pi's off setting by name should count"
 r set pdf ask >/dev/null || fail "set ask should take pi's off setting out"
 r show pdf | grep -q '^pi: only when asked' || fail "after set ask, pi should have pdf only when asked"
@@ -621,9 +618,7 @@ printf '[skills]\nnotes = "ask"\n' > "$h/.agents/wants.toml"
 r apply | grep -q '^Applied' || fail "apply should carry an author's ask to Codex beside OpenCode's own key"
 grep -q 'disable-model-invocation' "$h/.agents/skills/notes/SKILL.md" && grep -q 'false' "$h/.agents/skills/meta/agents/openai.yaml" || fail "apply should make both changes"
 r apply | grep -q '^Everything already matches' || fail "a second apply should find nothing to do"
-# Off for Cursor is the header's key: the answer names every agent it reaches. A policy of an agent that
-# does not read the skill is left alone.
-r set notes off --agent cursor | grep -q '^  OpenCode: only when asked' || fail "off for Cursor should say how the other agents stand"
+# A policy of an agent that does not read the skill is left alone.
 new_home policy; skill .claude/skills/pdf pdf; mkdir -p "$h/.claude/skills/pdf/agents"
 printf 'policy:\n  allow_implicit_invocation: false\n' > "$h/.claude/skills/pdf/agents/openai.yaml"
 r set pdf auto >/dev/null; grep -q 'false' "$h/.claude/skills/pdf/agents/openai.yaml" || fail "Codex's policy in a skill Codex does not read must stay"
@@ -659,7 +654,6 @@ printf "[[skills.config]]\npath = '%s/.agents/skills/pdf/SKILL.md'\nenabled = fa
 r show pdf | grep -q 'broken' && fail "a header with Windows line ends is a good header"
 for agent in 'Grok Build' Codex; do r show pdf | grep -q "^$agent: off" || fail "$agent should read its off setting in this spelling"; done
 r set pdf off --agent codex | grep -q 'pdf is off for Codex' || fail "off for Codex should find the single-quoted path and store the wish"
-[ "$(grep -c 'skills.config' "$h/.codex/config.toml")" = 1 ] || fail "a single-quoted path must not get a second row"
 r set pdf ask | grep -q 'now only when asked' || fail "set ask should work on a header with Windows line ends"
 r show pdf | grep -q '^Grok Build: only when asked' || fail "after set ask, Grok Build's multi-line off list should be without pdf"
 r show pdf | grep -q '^Codex: off' || fail "an off wished for one agent stays under set ask"
@@ -699,11 +693,11 @@ r set pdf off --agent grok >/dev/null || fail "off for Grok Build should work be
 toml "$h/.grok/config.toml" 'd == {"skills": {"disabled": ["pdf"]}, "tools": {"local": {"disabled": ["x"]}}}' || fail "Grok Build's off list must be the one under [skills], and the other table's list must stay"
 printf 'notes = """\n[[skills.config]]\npath = "%s"\nenabled = true\n"""\n' "$file" > "$h/.codex/config.toml"
 r set pdf off --agent codex >/dev/null || fail "off for Codex should work beside a string that holds a row's text"
-toml "$h/.codex/config.toml" '"enabled = true" in d["notes"] and d["skills"]["config"] == [{"path": sys.argv[3], "enabled": False}]' "$file" || fail "the string must stay as it is and the row must be a real one"
+toml "$h/.codex/config.toml" '"enabled = true" in d["notes"] and d["skills"]["config"] == [{"name": "pdf", "enabled": False}]' || fail "the string must stay as it is and the row must be a real one"
 # The row gets a comment and another key. Codex refuses a row without `enabled`, so undo makes it say true.
 printf '# why\nother = 9\n' >> "$h/.codex/config.toml"
 r undo >/dev/null || fail "undo should work after the row got a comment and a key"
-toml "$h/.codex/config.toml" 'd["skills"]["config"] == [{"path": sys.argv[3], "enabled": True, "other": 9}]' "$file" && grep -q '^# why$' "$h/.codex/config.toml" || fail "undo must leave what else the row holds"
+toml "$h/.codex/config.toml" 'd["skills"]["config"] == [{"name": "pdf", "enabled": True, "other": 9}]' && grep -q '^# why$' "$h/.codex/config.toml" || fail "undo must leave what else the row holds"
 # A row that says enabled, with comments, is not this program's to remove. Of two rows for one file, Codex goes by the last.
 new_home rows; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex"; file="$h/.agents/skills/pdf/SKILL.md"
 printf '[[skills.config]]\npath = "%s"\nenabled = false\n\n[[skills.config]]\npath = "%s"\nenabled = true # keep\n# mine\n' "$file" "$file" > "$h/.codex/config.toml"
@@ -799,7 +793,7 @@ r set pdf ask | grep -q 'now only when asked' || fail "with that folder moved ou
 new_home idle; mkdir -p "$h/.agents/skills/bare"; printf -- '---\nname: bare\n---\n' > "$h/.agents/skills/bare/SKILL.md"
 printf '[skills]\nbare = { codex = "off" }\n' > "$h/.agents/wants.toml"
 r apply > "$h/out.txt" && fail "apply should not report success for a wish it cannot meet"
-grep -q 'Wished off for an agent that does not load it.*bare for Codex' "$h/out.txt" || fail "apply should name the wish it cannot meet"
+grep -q 'for an agent that does not load the skill, .*bare for Codex' "$h/out.txt" || fail "apply should name the wish it cannot meet"
 
 # A preview shows the key, not the line. Off for Cursor twice says how Cursor stands.
 new_home preview; skill .claude/skills/pdf pdf; skill .cursor/skills/note note
@@ -807,9 +801,8 @@ printf '{"env":{"TOKEN":"s3cret"},"skillOverrides":{}}' > "$h/.claude/settings.j
 r set pdf off --preview > "$h/out.txt"
 grep -q 's3cret' "$h/out.txt" && fail "a preview must not print other settings"
 grep -q 'skillOverrides.pdf: not set -> "off"' "$h/out.txt" || fail "a preview should name the key and its values"
-r set note off --agent cursor >/dev/null; r set note off --agent cursor > "$h/out.txt"
-grep -q 'already off' "$h/out.txt" && fail "Cursor has no off: the answer must not say off"
-grep -q 'note already stands as asked' "$h/out.txt" && grep -q '^  Cursor: only when asked' "$h/out.txt" || fail "the answer should say how Cursor stands"
+r set note off >/dev/null; r set note off > "$h/out.txt"
+grep -q 'note already stands as asked' "$h/out.txt" && grep -q '^  Cursor: off' "$h/out.txt" || fail "the answer should say how Cursor stands"
 
 # Uses: a name two agents use for different skills counts for the agent that used it, and an empty log gives no date.
 new_home sharedname; skill .claude/skills/manual pdf; skill .codex/skills/guide manual; mkdir -p "$h/.claude/projects/-w"
@@ -821,7 +814,7 @@ grep -q 'the first on 2026-12-01' "$h/out.txt" || fail "an empty log from an ear
 echo "ok: what the third review found stays fixed: quoted tables and keys, text inside strings, rows with other contents, a repo's border for every file, redo and undo checked like the command, unfinished changes reported, an earlier build's history, wishes that cannot be met, previews, and names two agents share"
 
 # What the fourth review found. Python's tomllib and json and Ruby's YAML say what each written file holds.
-rin() { ( cd "$h/$1" && shift && HOME="$h" "$bin" "$@" $(g "$@") ); }
+rin() { ( cd "$h/$1" && shift && HOME="$h" "$bin" "$@" ); }
 json() { python3 -c 'import json,sys
 def once(pairs):
     assert len({k for k, _ in pairs}) == len(pairs), "a key is there twice"
@@ -829,18 +822,27 @@ def once(pairs):
 d = json.load(open(sys.argv[1]), object_pairs_hook=once); sys.exit(0 if eval(sys.argv[2]) else 1)' "$@"; }
 policy_is() { ruby -ryaml -e 'exit(YAML.load_file(ARGV[0])["policy"]["allow_implicit_invocation"].to_s == ARGV[1] ? 0 : 1)' "$@"; }
 
-# Codex's rows where a list already stands under that name, written as tables in a list, or without a
-# true or false: no file that TOML refuses is written, and a row is read however it is written.
+# Off for every agent goes by the name each agent's own settings use, for each agent on this Mac: also for one whose only copy is in a repo.
+# set auto clears every copy again, also the one Cursor does not get to see.
+new_home everywhere; mkdir -p "$h/.claude" "$h/work/.git"; skill .agents/skills/paper pdf; skill .codex/skills/paper pdf; skill work/.claude/skills/paper pdf
+r set pdf off >/dev/null || fail "set off for a skill in a folder of another name should work"
+rin work show pdf | grep -q '^Claude Code: off' || fail "off for every agent should hold for Claude Code, which has the skill only in a repo"
+for agent in pi OpenCode Codex 'Grok Build'; do r show pdf | grep -q "^$agent: off" || fail "off should hold for $agent, whatever the folder is called"; done
+r set pdf auto >/dev/null || fail "set auto should work for a skill in a folder of another name"
+rin work show pdf | grep '^Claude Code' | grep -q 'on its own' || fail "set auto should give the repo's copy back to Claude Code"
+grep -q 'user-invocable\|disable-model' "$h/.agents/skills/paper/SKILL.md" "$h/.codex/skills/paper/SKILL.md" && fail "set auto should clear the header of every copy"
+
+# Codex's rows written as tables in a list, also an empty one, or without a true or false: no file that
+# TOML refuses is written, and a row is read however it is written.
 new_home codexlist; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex"; file="$h/.agents/skills/pdf/SKILL.md"
 for text in '[skills]\nconfig = []\n' 'skills = {config = []}\n'; do
-  printf "$text" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was.toml"
-  r set pdf off --agent codex >/dev/null && fail "a row under a name that already holds a list must be refused"
-  cmp -s "$h/.codex/config.toml" "$h/was.toml" && toml "$h/.codex/config.toml" 'True' || fail "a refused command must leave Codex's settings as valid as they were"
+  printf "$text" > "$h/.codex/config.toml"
+  r set pdf off --agent codex >/dev/null && toml "$h/.codex/config.toml" 'd == {"skills": {"config": [{"name": "pdf", "enabled": False}]}}' || fail "off for Codex should be written into the list that is there"
 done
 printf '[skills]\nconfig = [{path = "%s", enabled = false}]\n' "$file" > "$h/.codex/config.toml"
 r show pdf | grep -q '^Codex: off' || fail "a row written as a table in a list turns the skill off too"
 r set pdf auto >/dev/null || fail "set auto should work on a row written in a list"
-toml "$h/.codex/config.toml" 'd == {"skills": {"config": [{"path": sys.argv[3], "enabled": True}]}}' "$file" || fail "the row in the list must say enabled = true"
+toml "$h/.codex/config.toml" 'd == {"skills": {"config": []}}' || fail "set auto should take the row out of the list"
 r show pdf | grep -q '^Codex: on its own' || fail "after set auto Codex has the skill on its own"
 printf '[[skills.config]]\npath = "%s"\nenabled = false\n\n[tools]\nfoo = nope\n' "$file" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was.toml"
 r set pdf auto >/dev/null && fail "a file with a value that is no TOML value must be refused"
@@ -919,7 +921,7 @@ chmod 755 "$c/$id"; chmod 644 "$c/$id/change.json"; r show pdf >/dev/null
 printf '{' > "$c/$id/change.json"
 r history | grep -q 'damaged' || fail "a record cut short should be called damaged"
 r undo | grep -q 'damaged' || fail "undo should say the record is damaged"
-echo "ok: what the fourth review found stays fixed: Codex rows in every spelling, names with escapes, a repo's border on undo and redo, the last global copy, redo taking back only its own edits, redo against the wants file, unreadable files and unfinished changes reported, and history closed at every start"
+echo "ok: what the fourth review found stays fixed: off under every name of a skill and for every agent on this Mac, Codex rows in every spelling, names with escapes, a repo's border on undo and redo, the last global copy, redo taking back only its own edits, redo against the wants file, unreadable files and unfinished changes reported, and history closed at every start"
 
 # What the fifth review found. The same outside parsers say what each written file holds.
 c() { changes; }
@@ -1110,23 +1112,13 @@ echo "ok: what the sixth review found stays fixed: another skill in the folder, 
 asks() { grep -q 'disable-model-invocation' "$1"; }
 # What a change's folder saved beside its records.
 saved() { find "$1" -mindepth 1 -type f ! -name change.json ! -name 'turn.*' ! -name 'at.*'; }
-# The link an agent reaches the skill by leads to another folder now: undo writes neither skill. So does a
-# link to the whole folder the agent reads.
-new_home linkmoved; skill src/v1/pdf pdf; skill src/v2/pdf pdf; mkdir -p "$h/.claude/skills"; ln -s "$h/src/v1/pdf" "$h/.claude/skills/pdf"
-r set pdf ask >/dev/null || fail "set ask through a link to the skill's folder should work"
-rm "$h/.claude/skills/pdf"; ln -s "$h/src/v2/pdf" "$h/.claude/skills/pdf"
-r undo > "$h/out.txt" && fail "undo after the skill's link moved must be refused"
-grep -q '.claude/skills/pdf' "$h/out.txt" && asks "$h/src/v1/pdf/SKILL.md" && ! asks "$h/src/v2/pdf/SKILL.md" || fail "the refused undo must name the link and write neither skill"
-new_home placemoved; skill dot1/skills/pdf pdf; skill dot2/skills/pdf pdf; mkdir -p "$h/.claude"; ln -s "$h/dot1/skills" "$h/.claude/skills"
-r set pdf ask >/dev/null; rm "$h/.claude/skills"; ln -s "$h/dot2/skills" "$h/.claude/skills"
-r undo >/dev/null && fail "undo after the link to the agent's folder moved must be refused"
-asks "$h/dot1/skills/pdf/SKILL.md" && ! asks "$h/dot2/skills/pdf/SKILL.md" || fail "that undo must write neither skill"
-# Two agents read one folder through their own links. One link moves: undo writes neither skill.
-new_home shared; skill src/v1/pdf pdf; skill src/v2/pdf pdf; mkdir -p "$h/.claude" "$h/.codex"; ln -s "$h/src/v1" "$h/.claude/skills"; ln -s "$h/src/v1" "$h/.codex/skills"
-r set pdf ask >/dev/null || fail "set ask for a skill two agents reach by their own links should work"
-rm "$h/.codex/skills"; ln -s "$h/src/v2" "$h/.codex/skills"
-r undo >/dev/null && fail "undo after one of two agents' links moved must be refused"
-asks "$h/src/v1/pdf/SKILL.md" && ! asks "$h/src/v2/pdf/SKILL.md" || fail "that undo must write neither skill"
+# The link an agent reaches the skill by leads to a new version now: undo takes the settings and the lines in the old version back, and leaves the new one alone.
+new_home linkmoved; skill src/v1/pdf pdf; skill src/v2/pdf pdf; mkdir -p "$h/.claude/skills" "$h/.codex/skills"; ln -s "$h/src/v1/pdf" "$h/.claude/skills/pdf"; ln -s "$h/src/v1/pdf" "$h/.codex/skills/pdf"
+r set pdf off >/dev/null || fail "set off through links to the skill's folder should work"
+for d in claude codex; do rm "$h/.$d/skills/pdf"; ln -s "$h/src/v2/pdf" "$h/.$d/skills/pdf"; done
+was="$(cat "$h/src/v2/pdf/SKILL.md")"; r undo >/dev/null || fail "undo should work after the skill's links lead to a new version"
+r show pdf | grep '^Claude Code\|^Codex' | grep -qv 'on its own' && fail "after that undo the new version must be on"
+! asks "$h/src/v1/pdf/SKILL.md" && [ "$(cat "$h/src/v2/pdf/SKILL.md")" = "$was" ] || fail "that undo must clear the old version's header and not write the new one"
 # A link to the skill that is gone, not moved, is in nobody's way: undo works, also after a stopped set.
 for gone in link folder repo stopped; do
   new_home "gone$gone"; skill .agents/skills/pdf pdf; mkdir -p "$h/.claude/skills" "$h/work/.git" "$h/work/.agents"
@@ -1138,15 +1130,14 @@ for gone in link folder repo stopped; do
   asks "$h/.agents/skills/pdf/SKILL.md" && fail "the setting should be taken back after a link was removed ($gone)"
 done
 # So is a link left dead because a link further along its chain was removed, and a path whose folder a
-# plain file replaced. A link in the chain that moved to another skill still stops undo.
+# plain file replaced, and a link in the chain that leads to a new version.
 for chain in dead stopped file midfile midstopped moved; do
   new_home "chain$chain"; skill .agents/skills/pdf pdf; skill v2/pdf pdf; mkdir -p "$h/.codex/skills" "$h/.claude/skills"
   ln -s "$h/.agents/skills/pdf" "$h/.codex/skills/pdf"; ln -s "$h/.codex/skills/pdf" "$h/.claude/skills/pdf"
   r set pdf ask >/dev/null || fail "set ask through a chain of links should work"
   case "$chain" in dead) rm "$h/.codex/skills/pdf";; stopped) unfinish "$(ls "$(c)")" .making; rm "$h/.codex/skills/pdf";; file) rm -rf "$h/.claude/skills"; printf 'x\n' > "$h/.claude/skills";; midfile) rm -rf "$h/.codex/skills"; printf 'x\n' > "$h/.codex/skills";; midstopped) unfinish "$(ls "$(c)")" .making; rm -rf "$h/.codex/skills"; printf 'x\n' > "$h/.codex/skills";; moved) rm "$h/.codex/skills/pdf"; ln -s "$h/v2/pdf" "$h/.codex/skills/pdf";; esac
   if [ "$chain" = stopped ] || [ "$chain" = midstopped ]; then r set missing ask >/dev/null 2>&1 || true; else r undo >/dev/null 2>&1 || true; fi
-  if [ "$chain" = moved ]; then asks "$h/.agents/skills/pdf/SKILL.md" && ! asks "$h/v2/pdf/SKILL.md" || fail "undo after a link in the chain moved to another skill must write neither"
-  else asks "$h/.agents/skills/pdf/SKILL.md" && fail "the setting should be taken back when a path to the skill has nothing at its end ($chain)"; fi
+  asks "$h/.agents/skills/pdf/SKILL.md" && fail "the setting should be taken back whatever a path to the skill leads to now ($chain)"
 done
 # An off setting named the skill by a path of its own, absolute or relative. Once that path leads to another
 # skill, or to nothing, where another skill may be put later, taking the setting out is not undone: a finished
@@ -1158,21 +1149,14 @@ for agent in codex pi; do for spelled in whole relative; do for to in notes noth
   r set pdf auto >/dev/null || fail "set auto should take out an off setting that names the skill by a path"
   grep -q 'alias/pdf' "$file" && fail "set auto should take the setting out ($agent, $spelled)"
   case "$how" in stoppedset) unfinish "$(ls "$(c)")" .making;;
-    # An undo stopped before it exchanged the settings file: the file and its saved copy are traded back.
-    stoppedundo) r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing; copy="$(saved "$(c)/${id%.undone}.undoing")"; mv "$file" "$h/t"; mv "$copy" "$file"; mv "$h/t" "$copy";; esac
+    # An undo stopped before it exchanged a file: the wants file (0.0) and the settings file (1.0) are traded back.
+    stoppedundo) r undo >/dev/null; id="$(ls "$(c)")"; unfinish "$id" .undoing; kept="$(c)/${id%.undone}.undoing"; mv "$file" "$h/t"; mv "$kept/1.0" "$file"; mv "$h/t" "$kept/1.0"; mv "$kept/0.0" "$h/.agents/wants.toml";; esac
   rm "$h/alias/pdf"; if [ "$to" = notes ]; then ln -s "$h/store/notes" "$h/alias/pdf"; else ln -s "$h/nowhere" "$h/alias/pdf"; fi
   if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a setting's path no longer leads to the skill"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped turn stays open once a setting's path no longer leads to the skill"; fi
   grep -q 'alias/pdf' "$file" && fail "a setting whose path no longer leads to the skill must not be put back ($agent, $spelled, $to, $how)"
   rm "$h/alias/pdf"; ln -s "$h/store/notes" "$h/alias/pdf"; ln -s "$h/alias/pdf" "$h/.agents/skills/notes"
   r show notes | grep -q '^Codex: on its own' && r show notes | grep -q '^pi: on its own' || fail "another skill at that path must be on ($agent, $spelled, $to, $how)"
 done; done; done; done
-# One agent reaches the skill through its global folder and through the repo's. The global link moves.
-new_home twofolders; skill src/v1/pdf pdf; skill src/v2/pdf pdf; mkdir -p "$h/work/.git" "$h/work/.codex/skills" "$h/.codex/skills"
-ln -s "$h/src/v1/pdf" "$h/.codex/skills/pdf"; ln -s "$h/src/v1/pdf" "$h/work/.codex/skills/pdf"
-rin work set pdf ask >/dev/null || fail "set ask for a skill one agent reaches through two folders should work"
-rm "$h/.codex/skills/pdf"; ln -s "$h/src/v2/pdf" "$h/.codex/skills/pdf"
-rin work undo >/dev/null && fail "undo after either of one agent's two links moved must be refused"
-asks "$h/src/v1/pdf/SKILL.md" && ! asks "$h/src/v2/pdf/SKILL.md" || fail "that undo must write neither skill"
 # A repo's path that leads to the global folder is not the repo's to move, however the path is spelled.
 for spelling in '~/./work/.codex/skills/pdf' 'HOME//work/.codex/skills/pdf' 'HOME/alias/work/.codex/skills/pdf' '.codex/skills/../skills/pdf' '~/Work/.codex/skills/pdf' 'HOME/repo/.codex/skills/pdf' 'HOME/shortcut/skills/pdf' 'HOME/straight/pdf' 'HOME/a12/pdf'; do
   new_home spelled; rm -rf "$h"; mkdir -p "$h"; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; mkdir -p "$h/work/.git" "$h/work/.codex"
@@ -1301,7 +1285,7 @@ new_home privatemade; skill .agents/skills/pdf pdf
 new_home privatelater; skill .agents/skills/pdf pdf; printf '[skills]\nnotes = "auto"\n' > "$h/.agents/wants.toml"
 r set pdf ask >/dev/null; r undo >/dev/null; chmod 600 "$h/.agents/wants.toml"
 r redo >/dev/null && [ "$(stat -f %Lp "$h/.agents/wants.toml")" = 600 ] || fail "redo must keep a file private that was made private after undo"
-echo "ok: what the seventh review found stays fixed: a skill's link that moved, a repo's border under every spelling, a link to a nested skill's file, a wish written again by hand, a change that cannot be taken back, paths above and below a held one, records and saved copies that were changed, and private files whose saved copy is gone"
+echo "ok: what the seventh review found stays fixed: a skill's link that leads to a new version, a repo's border under every spelling, a link to a nested skill's file, a wish written again by hand, a change that cannot be taken back, paths above and below a held one, records and saved copies that were changed, and private files whose saved copy is gone"
 
 # What the review of 27 December found. A setting belongs to the skill it names: the real folder with a skill
 # file of the same name, looked at from the folder the change was made in. Nothing is written once that differs.
@@ -1317,18 +1301,6 @@ for agent in codex pi; do for how in undo redo stopped; do
   if [ "$how" = stopped ]; then rin other set missing ask >/dev/null 2>&1 || true; rin other history | grep -q '(not finished)' || fail "a stopped set stays open when recovery runs in another folder ($agent)"
   else rin other "$how" >/dev/null && fail "$how from another folder must be refused once the path leads to another skill where the change was made ($agent)"; fi
   cmp -s "$file" "$h/was" || fail "$how from another folder must not write the setting ($agent)"
-done; done
-# A skill whose header has no name is still the skill only while its file is there.
-for agent in codex pi; do for how in undo stopped; do
-  new_home "nofile$agent$how"; mkdir -p "$h/.agents/skills/pdf"; printf -- '---\ndescription: About PDF.\n---\n' > "$h/.agents/skills/pdf/SKILL.md"
-  r set pdf off --agent "$agent" >/dev/null || fail "set off for a skill without a name in its header should work"
-  if [ "$agent" = codex ]; then file="$h/.codex/config.toml"; else file="$h/.pi/agent/settings.json"; fi
-  r set pdf auto >/dev/null || fail "set auto for a skill without a name in its header should work"
-  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
-  cp "$file" "$h/was"; rm "$h/.agents/skills/pdf/SKILL.md"
-  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once the skill's file is gone ($agent)"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once the skill's file is gone ($agent)"; fi
-  cmp -s "$file" "$h/was" || fail "an off setting must not come back for a folder without a skill file ($agent, $how)"
-  skill .agents/skills/pdf notes; notes_on || fail "a skill installed in that folder later must be on ($agent, $how)"
 done; done
 # A link that away put aside goes back, and away again, only while it leads to the skill it led to.
 for agent in codex pi; do for how in undo redo stopped; do
@@ -1347,13 +1319,6 @@ new_home awaydead; skill .agents/skills/pdf pdf; mkdir -p "$h/.codex/skills"; ln
 r away "$h/.codex/skills/pdf" >/dev/null || fail "away of a dead link should work"
 skill store/notes notes; r undo >/dev/null && fail "undo of away must be refused once a skill stands where the dead link pointed"
 [ -L "$h/.codex/skills/pdf" ] && fail "that dead link must stay aside"
-# A Codex row that names its skill twice is not one this program reads or writes.
-new_home tworownames; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.codex"
-printf '[[skills.config]]\npath = "%s/.agents/skills/pdf/SKILL.md"\nname = "notes"\nenabled = false\n' "$h" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was"
-for name in pdf notes; do for word in auto off; do
-  r set "$name" "$word" >/dev/null 2>&1 && fail "set $name $word must be refused while a Codex row names its skill by a path and by a name"
-  cmp -s "$h/.codex/config.toml" "$h/was" || fail "a Codex row with a path and a name must not be written (set $name $word)"
-done; done
 # A turn whose record is marked ended, but whose folder still has the turn's name, is closed only for the same skill.
 for agent in codex pi; do for spelled in whole relative; do for how in set undo; do
   new_home "ended$agent$spelled$how"; skill .agents/skills/pdf pdf; skill store/notes notes; mkdir -p "$h/alias" "$h/.codex" "$h/.pi/agent"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
@@ -1365,7 +1330,7 @@ for agent in codex pi; do for spelled in whole relative; do for how in set undo;
   rm "$h/alias/pdf"; ln -s "$h/.agents/skills/pdf" "$h/alias/pdf"
   r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' && fail "that turn is closed once the path leads to the skill again ($agent, $spelled, $how)"
 done; done; done
-echo "ok: what the review of 27 December found stays fixed: undo, redo and recovery from another folder, a skill whose file is gone, a link put aside that leads elsewhere, a Codex row with two names, and a turn that ended on the disk but not by name"
+echo "ok: what the review of 27 December found stays fixed: undo, redo and recovery from another folder, a link put aside that leads elsewhere, and a turn that ended on the disk but not by name"
 
 # What the second review of 27 December found. Who gets a setting is asked of the look at the disk, from the
 # folder the change was made in and from the one the command runs in, and the look reads every skill's name.
@@ -1415,15 +1380,6 @@ done
 # Two copies that shared the name when the setting was made still share it: undo works.
 new_home sharedname; skill .agents/skills/pdf pdf; skill .config/opencode/skills/pdf pdf
 r set pdf off --agent opencode >/dev/null && r undo >/dev/null || fail "undo should work while the same copies share the setting's name"
-# A Codex row that names its skill by nothing and by something is not read or written either.
-for row in 'name = ""\npath = "HOME/.agents/skills/pdf/SKILL.md"' 'path = ""\nname = "notes"' 'path = "HOME/.agents/skills/pdf/SKILL.md"\nname = ""'; do
-  new_home emptyname; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; mkdir -p "$h/.codex"
-  printf "[[skills.config]]\n$(printf %s "$row" | sed "s|HOME|$h|")\nenabled = false\n" > "$h/.codex/config.toml"; cp "$h/.codex/config.toml" "$h/was"
-  for name in pdf notes; do
-    r set "$name" auto >/dev/null 2>&1 && fail "set $name auto must be refused while a Codex row names its skill twice, once by nothing"
-    cmp -s "$h/.codex/config.toml" "$h/was" || fail "a Codex row with an empty name must not be written (set $name auto)"
-  done
-done
 # A change made in a repo is settled by a command run anywhere: the look is also from the repo. The names are
 # ones no folder above the case's home holds, because the look also reads the folders above a repo.
 for how in recovered undo; do
@@ -1436,30 +1392,10 @@ for how in recovered undo; do
   cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how from home must not write a setting a repo's skill would get"
   rin work show memo | grep -q '^OpenCode: on its own' || fail "the repo's skill must be on ($how)"
 done
-# A copy that shared the name while it was hidden is remembered as the skill it was, not as its folder.
-for how in undo stopped; do
-  new_home "hiddenheir$how"; skill .agents/skills/pdf other; skill store/pdf pdf; mkdir -p "$h/.config/opencode/skills"; ln -s "$h/store/pdf" "$h/.config/opencode/skills/pdf"
-  r set pdf off --agent opencode >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for OpenCode should work beside a hidden copy"
-  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
-  skill .agents/skills/pdf notes; rm "$h/.config/opencode/skills/pdf"; cp "$h/.config/opencode/opencode.json" "$h/was"
-  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a hidden copy became another skill that gets the setting"
-  else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once a hidden copy became another skill that gets the setting"; fi
-  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting that the skill in a once hidden folder would get"
-  r show notes | grep -q '^OpenCode: on its own' || fail "the skill in the once hidden folder must be on ($how)"
-done
-# The rule behind all of these: a turn writes only when complete looks, with nothing unread, find that under the
-# skill's name the agent loads no skill it did not load when the change was made. A copy that was hidden then,
-# and is the same skill still, was never one of them.
-for how in undo stopped; do
-  new_home "hiddensame$how"; skill .agents/skills/pdf other; skill store/pdf pdf; mkdir -p "$h/.config/opencode/skills"; ln -s "$h/store/pdf" "$h/.config/opencode/skills/pdf"
-  r set pdf off --agent opencode >/dev/null && r set pdf auto >/dev/null || fail "set off and auto for OpenCode should work beside a hidden copy"
-  [ "$how" = undo ] || unfinish "$(ls "$(c)" | tail -1)" .making
-  rm "$h/.config/opencode/skills/pdf"; cp "$h/.config/opencode/opencode.json" "$h/was"
-  if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once a copy that was hidden is the one the agent loads by the setting's name"
-  else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once a copy that was hidden is the one loaded by the setting's name"; fi
-  cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting that a once hidden skill would get"
-  r show other | grep -q '^OpenCode: on its own' || fail "the once hidden skill must be on ($how)"
-done
+# Two skills that OpenCode knows by one folder name cannot be told apart in its settings, also while one hides the other: nothing is written.
+new_home twins; skill .agents/skills/pdf other; skill .config/opencode/skills/pdf pdf
+r set pdf off > "$h/out.txt" && fail "off must be refused where an agent's setting would be about another skill too"
+grep -q 'know two skills as pdf: pdf, .* and other' "$h/out.txt" && [ ! -e "$h/.config/opencode/opencode.json" ] && [ ! -e "$h/.agents/wants.toml" ] || fail "the refusal must name both skills, and nothing may be written"
 # A folder of skills the look cannot read may hold a skill of any name: nothing is written past it.
 for how in undo redo stopped; do for bits in 111 000; do
   new_home "unreadrepo$how$bits"; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"
@@ -1472,7 +1408,7 @@ for how in undo redo stopped; do for bits in 111 000; do
   [ "$how" = stopped ] || grep -q 'cannot be read' "$h/out.txt" || fail "$how must say which folder cannot be read ($bits)"
   cmp -s "$h/.config/opencode/opencode.json" "$h/was" || fail "$how must not write a setting while a folder of skills cannot be read ($bits)"
 done; done
-echo "ok: what the second review of 27 December found stays fixed: a relative path that leads elsewhere where undo runs, a header only the look read a name in, a copy that holds a link, a setting by name that another skill would get, also in a repo, in a folder that was hidden or behind a folder that cannot be read, and a Codex row with an empty name"
+echo "ok: what the second review of 27 December found stays fixed: a relative path that leads elsewhere where undo runs, a header only the look read a name in, a copy that holds a link, a setting by name that another skill would get, also in a repo, behind another one of the same folder name or behind a folder that cannot be read"
 
 # What the third review of 27 December found. One rule holds every write: it is made only when two whole looks at
 # the disk, as it is and as the write would leave it, from the home folder, the change's folder and this one,
@@ -1504,14 +1440,6 @@ for how in undo redo stopped; do
   snap | cmp -s - "$h/was" || fail "$how must not write a global setting that another skill gets at home"
   [ "$how" = redo ] || r show memo | grep -q '^OpenCode: on its own' || fail "the skill at home must be on ($how)"
 done
-# What settling an unfinished change put back is seen by the command that follows it.
-new_home lateview; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"
-r set scan off --agent opencode >/dev/null && r set scan auto >/dev/null || fail "set off and auto for OpenCode should work"
-skill work/.opencode/skills/scan scan; rin work away .opencode/skills/scan >/dev/null || fail "away of a repo's second copy should work"
-unfinish "$(ls "$(c)" | tail -1)" .making; snap > "$h/was"
-rin work undo >/dev/null && fail "undo must be refused when the copy an unfinished away gave back would get the setting"
-[ -d "$h/work/.opencode/skills/scan" ] && snap | cmp -s - "$h/was" || fail "the copy must be back, and no setting written for it"
-rin work show scan | grep -q '^OpenCode: on its own' || fail "the copy that came back must be on"
 # A file of Codex's that another skill reads through a link is not written for one of the two.
 for how in set undo redo; do
   new_home "sharedfile$how"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; file="$h/.agents/skills/pdf/agents/openai.yaml"
@@ -1546,21 +1474,6 @@ if [ -d "$home/caseprobe" ]; then for how in set undo redo stopped; do
     *) r "$how" >/dev/null && fail "$how must be refused while another skill reads the same file under other letters";; esac
   cmp -s "$file" "$h/was" && r show notes | grep '^Codex' | cmp -s - "$h/was.txt" || fail "$how must leave the file and the other skill as they were, however the link spells the folder"
 done; fi
-# A setting that goes by name holds in every folder, also for a repo's skill no look reaches. It is written,
-# taken back and made again only with --global, and a preview says how far it goes.
-new_home byname; skill .agents/skills/scan scan; mkdir -p "$h/work/.git"; skill work/.opencode/skills/scan memo; file="$h/.config/opencode/opencode.json"
-raw() { ( cd "$h" && HOME="$h" "$bin" "$@" ); }
-raw set scan off --agent opencode > "$h/out.txt" && fail "set off by name must be refused without --global"
-grep -q 'in every folder' "$h/out.txt" && grep -q -- '--global' "$h/out.txt" && [ ! -e "$file" ] || fail "the refusal must say how far the setting goes and how to agree, and write nothing"
-raw set scan off --agent opencode --preview | grep -q 'in every folder' || fail "a preview of set off by name must say how far it goes"
-raw set scan off --agent opencode --global | grep -q 'skill-studio undo --global' || fail "set off by name should work with --global, and say that undo needs it too"
-raw set scan auto --global >/dev/null || fail "set auto over a setting by name should work with --global"
-cp "$file" "$h/was"; raw undo > "$h/out.txt" && fail "undo of a setting by name must be refused without --global"
-grep -q 'in every folder' "$h/out.txt" && cmp -s "$file" "$h/was" || fail "the refused undo must say how far the setting goes, and write nothing"
-( cd "$h/work" && HOME="$h" "$bin" show memo ) | grep -q '^OpenCode: on its own' || fail "the repo's skill of that name must still be on"
-raw undo --preview | grep -q 'in every folder' || fail "a preview of undo must say how far the setting goes"
-raw undo --global >/dev/null || fail "undo of a setting by name should work with --global"
-raw set scan off --agent codex >/dev/null || fail "a setting by path needs no --global"
 # away leaves every other skill as it stands: a skill that reads its Codex file through a link into the copy keeps the copy there.
 new_home awayfile; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; skill .codex/skills/pdf pdf
 mkdir -p "$h/.codex/skills/pdf/agents" "$h/.agents/skills/notes/agents"; printf 'policy:\n  allow_implicit_invocation: false\n' > "$h/.codex/skills/pdf/agents/openai.yaml"
@@ -1663,7 +1576,7 @@ for agent in codex pi; do
   r away "$place/pdf" >/dev/null && [ ! -e "$place/pdf" ] || fail "away of a second copy should work ($agent)"
   rm -r "$h/.agents/skills/pdf"; r undo >/dev/null && [ -f "$place/pdf/SKILL.md" ] || fail "undo of away must give back the copy, also when no other is left ($agent)"
 done
-echo "ok: what the third review of 27 December found stays fixed: a folder above a skill that cannot be read, a link into one, a repo that hides the skill a global setting reaches at home, a copy that settling an unfinished change gave back, a file two skills read, away past a folder that cannot be read, a file of Codex's that cannot be read, and what the answer says then; and what the fourth found: a link that spells a folder in other letters, a setting by name that needs --global, away that would change another skill, also one of several copies under a name, or an agent's settings, a put-aside link turned to a skill the agent already has, and the last copy coming back"
+echo "ok: what the third review of 27 December found stays fixed: a folder above a skill that cannot be read, a link into one, a repo that hides the skill a global setting reaches at home, a file two skills read, away past a folder that cannot be read, a file of Codex's that cannot be read, and what the answer says then; and what the fourth found: a link that spells a folder in other letters, away that would change another skill, also one of several copies under a name, or an agent's settings, a put-aside link turned to a skill the agent already has, and the last copy coming back"
 
 # The program's own TOML reader, held against Python's tomllib on 184 short files: it reads none that tomllib
 # refuses, and finds the same keys under the same tables and rows.
@@ -1734,7 +1647,7 @@ for how in skill folder; do
   k=0; while [ ! -e "$h/.skill-studio-blood.setup" ] || [ ! -d "$h/.agents" ]; do
     k=$((k + 1)); [ "$k" -lt 40 ] || fail "no kill of the first writing command left the new .agents folder with its note"
     new_home "newagents$how$k"; skill .claude/skills/pdf pdf
-    { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_AT="$k" HOME="$h" "$bin" set pdf ask --global >/dev/null 2>&1 ); } 2>/dev/null || true
+    { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_AT="$k" HOME="$h" "$bin" set pdf ask >/dev/null 2>&1 ); } 2>/dev/null || true
   done
   case "$how" in skill) skill .agents/skills/notes notes; mine="$h/.agents/skills/notes";; folder) mkdir "$h/.agents/mine"; mine="$h/.agents/mine";; esac
   was="$(ls -diR "$mine")"; r set pdf ask >/dev/null || fail "set after a stopped setup should work beside a $how a person put into the new .agents folder"
@@ -1767,7 +1680,7 @@ echo "ok: what the twenty-third review found stays fixed: what a person puts int
 
 # What the twenty-fourth review of 28 December found. Taking a stopped change back never makes an exchange the stopped command had not made: what a command did not reach stays
 # as it is, whatever else happened since. Where taking back would cost another agent a skill, the exchanges go forth again in the same run and the change stays open.
-cut() { k="$1"; shift; { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_AT="$k" HOME="$h" "$bin" "$@" --global >/dev/null 2>&1 ); } 2>/dev/null || true; }
+cut() { k="$1"; shift; { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_AT="$k" HOME="$h" "$bin" "$@" >/dev/null 2>&1 ); } 2>/dev/null || true; }
 # A set killed once its change is named as being made, before any live file is exchanged. Then another skill cannot be read, or the skill is closed to writing and another installed.
 kb=0; for how in unread closed; do
   k="$kb"; while :; do
@@ -1810,12 +1723,12 @@ echo "ok: what the twenty-fourth review found stays fixed: a stopped change is t
 
 # What the twenty-fifth review of 28 December found. No look outlives the run that took it: a run that finds a taking back stopped half way puts the change as that run found
 # it and judges from a look of now. The list of what was found made is under the record's checksum. An agent seen from the folder the command runs in may not lose a skill either.
-# An undo of away killed once the copy is back, in a home $1, and the next command killed at its call $2.
-awayundo() { k=0; while :; do
+# An undo of away killed once the copy is back, in a home $1, and the next command killed at its call $2. The stop is at the same call each time, so the search starts there.
+awayundo() { k="${from:-0}"; while :; do
     k=$((k + 1)); [ "$k" -lt 80 ] || fail "no kill of undo left the copy back and the undo unfinished"
     new_home "$1$k"; skill .agents/skills/pdf pdf; skill .agents/skills/notes notes; skill .codex/skills/pdf pdf; r away .codex/skills/pdf >/dev/null; cut "$k" undo
     if [ -f "$h/.codex/skills/pdf/SKILL.md" ] && ls "$(c)" | grep -q '\.undoing$'; then break; fi
-  done; [ "$2" = 0 ] || cut "$2" set missing ask; }
+  done; from=$((k - 1)); [ "$2" = 0 ] || cut "$2" set missing ask; }
 # The command that takes the undo back is killed at each of its calls, and then Claude Code is given the copy by a link: the link keeps working, whatever was kept of the look before.
 j=0; while [ "$j" -lt 30 ]; do
   j=$((j + 1)); awayundo "stale$j-" "$j"; [ -f "$h/.codex/skills/pdf/SKILL.md" ] || continue
@@ -1824,7 +1737,7 @@ j=0; while [ "$j" -lt 30 ]; do
 done
 # A repository whose Claude Code skill is a link to the copy, and the next command runs from the repository.
 awayundo repo 0; mkdir -p "$h/work/.git" "$h/work/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/work/.claude/skills/pdf"
-( cd "$h/work" && HOME="$h" "$bin" set missing ask --global >/dev/null 2>&1 ) || true
+( cd "$h/work" && HOME="$h" "$bin" set missing ask >/dev/null 2>&1 ) || true
 [ -f "$h/work/.claude/skills/pdf/SKILL.md" ] && r history | grep -q '(not finished)' || fail "a repository's link to the copy must keep working, and the undo stay open, when the next command runs from the repository"
 # The next command killed once it wrote what it found made into the record, and that list emptied in the record: the record is damaged, and the change is not closed.
 j=0; while :; do
@@ -1870,19 +1783,20 @@ k=0; while :; do
   if [ -f "$h/.codex/skills/pdf/SKILL.md" ] && ls "$(c)" | grep -q '\.undoing$'; then break; fi
 done
 mkdir -p "$h/work/.git" "$h/work/.claude/skills"; ln -s "$h/.codex/skills/pdf" "$h/work/.claude/skills/pdf"
-( cd "$h/work" && HOME="$h" "$bin" set missing ask --global >/dev/null 2>&1 ) || true
+( cd "$h/work" && HOME="$h" "$bin" set missing ask >/dev/null 2>&1 ) || true
 [ -f "$h/work/.claude/skills/pdf/SKILL.md" ] && r history | grep -q '(not finished)' || fail "a repository's link to the copy must keep working beside a home skill of the same name, and the undo stay open"
 # The shared copy is moved away by hand, so taking the undo back would leave every agent without pdf, and each run puts the copy back and leaves the undo open. The next
 # command is killed at its call $j sixty times: at least twenty of the kills happen, and the change's folder holds no more than it did after two.
-cutlog() { : > "$home/cut.log"; k="$1"; shift; { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_LOG="$home/cut.log" CUT_AT="$k" CUT_HOW="${how:-after}" CUT_RUN="${then:-}" HOME="$h" "$bin" "$@" --global >/dev/null 2>&1 ); } 2>/dev/null || true; }
+cutlog() { : > "$home/cut.log"; k="$1"; shift; { ( cd "$h" && DYLD_INSERT_LIBRARIES="$home/cut.dylib" CUT_LOG="$home/cut.log" CUT_AT="$k" CUT_HOW="${how:-after}" CUT_RUN="${then:-}" HOME="$h" "$bin" "$@" >/dev/null 2>&1 ); } 2>/dev/null || true; }
 for j in 3 5 7 9; do
   awayundo "bound$j-" 0; mv "$h/.agents/skills/pdf" "$h/gone"
   i=0; hit=0; while [ "$i" -lt 60 ]; do
     i=$((i + 1)); cutlog "$j" set missing ask; ! grep -q '^fired$' "$home/cut.log" || hit=$((hit + 1)); [ "$i" != 2 ] || two="$(ls "$(c)"/*.undoing | wc -l)"
   done
   [ "$hit" -ge 20 ] || fail "only $hit of 60 kills of the next command at its call $j happened"
-  [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "the copy must be in its place while taking the undo back would leave no pdf (call $j)"
   [ "$(ls "$(c)"/*.undoing | wc -l)" -le "$two" ] || fail "a change's folder must not grow when the next command is killed again and again at its call $j"
+  r set missing ask >/dev/null 2>&1 || true
+  [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "the next whole command must leave the copy in its place while taking the undo back would leave no pdf (call $j)"
 done
 echo "ok: what the twenty-sixth review found stays fixed: nothing a link leads into is moved, whatever name the link has and wherever a taking back was stopped, and a change's folder keeps a fixed number of records"
 
@@ -1922,7 +1836,7 @@ done
 # The home folder is named through a link, as a temporary folder on a Mac is: away of a copy works as it does under the folder's own name, and undo brings the copy back.
 new_home alias; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; ln -s "$h" "$home/alias"
 ( cd "$home/alias" && HOME="$home/alias" "$bin" away .codex/skills/pdf >/dev/null ) && [ ! -e "$h/.codex/skills/pdf" ] || fail "away must work in a home folder that is named through a link"
-( cd "$home/alias" && HOME="$home/alias" "$bin" undo --global >/dev/null ) && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "undo must work in a home folder that is named through a link"
+( cd "$home/alias" && HOME="$home/alias" "$bin" undo >/dev/null ) && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "undo must work in a home folder that is named through a link"
 echo "ok: what the twenty-seventh review found stays fixed: nothing is moved that a path passes through, by a chain of links, by .. or by a linked skills folder, and a link made just before a move is found after it"
 
 # Three things a review of normal use found. An author's "only when asked" in the header, Codex set to ask and then back to auto by the person: apply leaves Codex on its own.
@@ -1933,6 +1847,14 @@ for was in ask off none; do
   [ "$was" = none ] || r set notes "$was" >/dev/null; r set notes auto >/dev/null
   r apply | grep -q '^Everything already matches' && r show notes | grep -q '^Codex: on its own' || fail "apply must leave Codex on its own after set auto, though the header asks (before: $was)"
 done
+# An install writes the author's folder again, without Codex's file: apply puts back what the person set in it, off for every agent and an auto for Codex alone.
+for set in "off" "auto --agent codex"; do
+  new_home "again${set%% *}"; mkdir -p "$h/.agents/skills/notes"; printf -- '---\nname: notes\ndescription: About notes.\ndisable-model-invocation: true\n---\n' > "$h/.agents/skills/notes/SKILL.md"; cp "$h/.agents/skills/notes/SKILL.md" "$h/was"
+  r set notes $set >/dev/null || fail "set notes $set should work"
+  cp "$h/.agents/skills/notes/agents/openai.yaml" "$h/key"; rm -r "$h/.agents/skills/notes/agents"; cp "$h/was" "$h/.agents/skills/notes/SKILL.md"
+  r apply >/dev/null && cmp -s "$h/.agents/skills/notes/agents/openai.yaml" "$h/key" || fail "apply must put back Codex's file after an install (set notes $set)"
+done
+r set notes auto >/dev/null; cp "$h/was" "$h/.agents/skills/notes/SKILL.md"; r apply >/dev/null; r show notes | grep -q '^pi: on its own' || fail "apply must keep an auto for every agent after an install, though the author's header asks"
 # A skill of pi's with a name and no description, which no agent can load: set says so and stores no wish.
 new_home noload; mkdir -p "$h/.pi/agent/skills/notes"; printf -- '---\nname: notes\n---\n' > "$h/.pi/agent/skills/notes/SKILL.md"
 r set notes ask > "$h/out.txt" 2>&1 && fail "set must not report success for a skill no agent can load"

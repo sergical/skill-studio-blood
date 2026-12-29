@@ -230,13 +230,11 @@ the search for "a saved file that fits" and the guess at which edits a turn "mad
   aside is recorded with whom it led to: a link to the skill behind it, a folder to the name in its skill
   file. It goes back, or away again, only while it still leads there. An unchanged copy goes back also
   when it is then the only one.
-- **A setting by name is written only with `--global`.** Claude Code, OpenCode and Grok Build keep off
-  by the skill's name, and hold it for a skill of that name in every folder. The looks are from three
-  folders and cannot reach every repo. So `set`, `apply`, `undo` and `redo` refuse to write, take out or
-  put back such a setting until the command says `--global`, and the refusal and `--preview` say how far
-  it goes. A flag was chosen over a question at the terminal because agents and scripts run this program,
-  and over refusing outright because off for these three agents has no other form. A setting by path,
-  Codex's and pi's, and `ask` in the skill's own files need no flag.
+- **Off goes by name, for every agent.** Claude Code, Codex, pi, OpenCode and Grok Build keep off by the
+  skill's name, and hold it for a skill of that name in every folder, also after a reinstall. The answer
+  says so. The `--global` flag that once asked for consent is gone. Cursor has no such setting: off for
+  every agent hides the skill there by two header lines, which Claude Code and Grok Build obey too, so
+  off for Cursor alone is refused.
 - **What a look at loaded skills cannot show is still asked apart.** A setting written for a folder that
   holds no skill, or another one that no agent loads yet, changes no agent's list today. So `strangers`
   still asks that the change's folder, each path an agent reached it by and each path a setting names it
@@ -278,8 +276,7 @@ These are the rare cases left as they are at the commit that closed the review r
   its keys were on one side.
 - Undo and redo of a setting with a relative path work only from a folder where that path leads to the
   skill. From any other folder they are refused.
-- With `--global`, a setting by name can turn a skill of that name on or off in a repo no command was
-  run in. Settling an unfinished change asks for no flag: it takes back a command that had it.
+- A setting by name can turn a skill of that name on or off in a repo no command was run in.
 - A link loop in a folder of skills stops every write, also the `away` that would remove it.
 - Where a second copy goes aside and a setting that named it by path no longer applies, the agent then
   has the other copy under the same name, on its own. That is allowed: the name is the one `away` moves.

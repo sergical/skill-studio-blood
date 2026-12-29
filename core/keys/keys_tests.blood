@@ -2,6 +2,9 @@ namespace keys
 
 fn put(text: str, p: Place, to: Option<str>) -> str { set(text, p, to) ?? "<unfit>" }
 
+/// What each row says, and of which file.
+fn said(text: str) -> Option<Vec<(str, bool)>> { .Some(rows(text)?.map { r => (r.path.clone(), r.enabled) }) }
+
 const FILE: str = "/h/.agents/skills/pdf/SKILL.md"
 
 test "a key is the key only at its place, not where its text stands elsewhere" {
@@ -65,7 +68,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert put(row, .Row { path: FILE }, .Some("true")) == std.text.replace(row, "false # cost", "true # cost")
     // Codex goes by the last row for a file.
     let twice = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[[skills.config]]\npath = \"${FILE}\"\nenabled = true\n"
-    assert get(twice, .Row { path: FILE }) == .Some("true") && rows(twice) == .Some([(FILE, false), (FILE, true)])
+    assert get(twice, .Row { path: FILE }) == .Some("true") && said(twice) == .Some([(FILE, false), (FILE, true)])
     assert put(std.text.replace(twice, "true", "false"), .Row { path: FILE }, .None) == ""
     // A name with an escape is the same name: no second key is written beside it.
     let escaped = "[skills]\n\"p\\u0064f\" = \"auto\"\n"
@@ -76,10 +79,11 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert get(claude, over) == .Some("\"on\"")
     assert put(claude, over, .Some("\"off\"")) == std.text.replace(claude, "\"on\"", "\"off\"")
     assert put(claude, .Json { at: ["skillOverrides"], key: "lint" }, .Some("\"off\"")).contains("\"notes\":\"off\",\"p\\u0064f\":\"on\",\n")
-    // Codex's rows written as tables in a list are rows too. Such a row says true where it cannot go.
+    // Codex's rows written as tables in a list are rows too, and stay in that list.
     let inline = "[skills]\nconfig = [{path = \"${FILE}\", enabled = false}, {path = \"/h/x/SKILL.md\", enabled = true}]\n"
-    assert rows(inline) == .Some([(FILE, false), ("/h/x/SKILL.md", true)]) && get(inline, .Row { path: FILE }) == .Some("false")
-    assert put(inline, .Row { path: FILE }, .None) == std.text.replace(inline, "false", "true")
+    assert said(inline) == .Some([(FILE, false), ("/h/x/SKILL.md", true)]) && get(inline, .Row { path: FILE }) == .Some("false")
+    assert put(inline, .Row { path: FILE }, .None) == "[skills]\nconfig = [{path = \"/h/x/SKILL.md\", enabled = true}]\n"
+    assert put(inline, .NameRow { name: "pdf" }, .Some("false")) == std.text.replace(inline, "true}]", "true}, { name = \"pdf\", enabled = false }]")
     // A row with a list of its own below it is not taken out: it says true, and the list stays its own.
     let nested = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[[skills.config.extra]]\ntext = \"pdf\"\n\n[[skills.config]]\npath = \"/h/x/SKILL.md\"\nenabled = true\n"
     assert put(nested, .Row { path: FILE }, .None) == std.text.replace(nested, "false", "true")
@@ -135,10 +139,10 @@ test "a file that cannot be read by its structure, or changed in its place, is r
     assert under(fine, ["skills"]) == .Some([])
     // A key the file holds twice, in JSON too.
     assert set("{\"skillOverrides\":{\"pdf\":\"on\",\"p\\u0064f\":\"off\"}}", pdf, .Some("\"off\"")) is .None
-    // Codex: rows where a list or a table already stands under that name cannot get a `[[...]]` row, and a
+    // Codex: rows where a table already stands under that name cannot get a `[[...]]` row, and a
     // row that does not say enabled = true or false is one Codex refuses.
     let row: Place = .Row { path: FILE }
-    for bad in ["[skills]\nconfig = []\n", "skills = {config = []}\n", "[skills.config]\n", "[[skills.config]]\npath = \"${FILE}\"\n", "[[skills.config]]\npath = \"${FILE}\"\nenabled = \"no\"\n", "[skills]\nconfig = [false]\n", "[[skills.config]]\nenabled = false\n"] {
+    for bad in ["[skills.config]\n", "[[skills.config]]\npath = \"${FILE}\"\n", "[[skills.config]]\npath = \"${FILE}\"\nenabled = \"no\"\n", "[skills]\nconfig = [false]\n", "[[skills.config]]\nenabled = false\n"] {
         assert set(bad, row, .Some("false")) is .None
     }
     assert rows("[skills]\nconfig = [false]\n") is .None && rows("[[skills.config]]\nenabled = false\n") is .None
@@ -184,6 +188,7 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
             (toml.clone(), .Toml { at: ["skills"], key: name.clone() }, "{ all = \"ask\", codex = \"off\" }"),
             (toml.clone(), .TomlItem { at: ["skills"], key: "disabled", item: name.clone() }, ""),
             (toml.clone(), .Row { path: "/h/${name}/SKILL.md" }, "false"),
+            (toml.clone(), .NameRow { name: name.clone() }, "false"),
             (yaml.clone(), .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false"),
             (md.clone(), .Header { key: "disable-model-invocation" }, "true"),
         ]
@@ -194,6 +199,8 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
         assert put(with, place, .Some(value.clone())) == with
         let back = put(with, place, .None)
         assert get(back, place) is .None
+        // A list put back as it was written leaves the file as it was too.
+        if list(text, place) is .Some(was) { assert relist(with, place, was) == .Some(text.clone()) }
         // An object made on the way for the key stays behind, empty. Everything else is as it was.
         assert back == text || place == .Json { at: ["new", "deep"], key: name.clone() }
     }

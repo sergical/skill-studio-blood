@@ -45,7 +45,7 @@ fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), fo
 fn here(path: str) -> Spot { Spot { asked: path.clone(), real: path.clone() } }
 
 fn key(file: str, place: keys.Place, now: str) -> Edit {
-    .Keys { at: here(file), sets: [Set { place: place.clone(), was: .None, now: .Some(now.clone()) }] }
+    .Keys { at: here(file), sets: [Set { place: place.clone(), was: .None, now: .Some(now.clone()) }], lists: [] }
 }
 
 fn wish(now: str) -> Edit { key(WANTS, .Toml { at: ["skills"], key: "pdf" }, now) }
@@ -250,7 +250,7 @@ test "a change is made and taken back by its keys, whatever else was written int
         std.sys.Fs.make_dir_all("/h/.grok")?
         std.sys.write_text(grok, "[skills]\ndisabled = []\n${tools}")?
         let c = pdf_off()
-        c.edits.push(.Keys { at: here(grok), sets: [Set { place: .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, was: .None, now: .Some("") }] })
+        c.edits.push(.Keys { at: here(grok), sets: [Set { place: .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, was: .None, now: .Some("") }], lists: [] })
         assert apply(ROOT, "c1", c)?.ok()
         assert text(grok) == "[skills]\ndisabled = [\"pdf\"]\n${tools}"
         // Since then Codex got another model and a project, the row got a comment, and a wish was added.

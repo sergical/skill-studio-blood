@@ -7,7 +7,7 @@ and review dates. It compares Skill Studio in Rust with the Blood version.
 that moved or copied folders can go. Three jobs are left before switching is
 as good as the Rust app:
 
-1. Write and read off **by name** for Codex and pi, and by every name for Grok.
+1. Write and read off **by name** for Codex and pi, and for Grok by the name of each copy.
 2. Add `--here` (one repo) and `--agent` for all three states.
 3. Give history a form an app window can show, with undo of any one change.
 
@@ -56,10 +56,10 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 
 | What you can do | What it does | Decision | Blood today | Size |
 | --- | --- | --- | --- | --- |
-| Undo the last change | Makes the opposite edit | Keep | Done | S |
+| Undo the last change | Gives the settings file its old bytes back; if the file changed since, only what the change wrote | Keep | Done | S |
 | Undo one named change | `undo <id>`, not only the newest | Keep | Missing | S |
 | Redo | Makes the edit again | Keep | Done | S |
-| Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since, stop and show both values | Partly | S |
+| Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since and it cannot be taken back cleanly, stop and say what to put back by hand | Partly | S |
 | List past changes, by skill, with a limit, "changed since" | The history list | Keep | Partly. Prints everything, no filter, no JSON | S |
 | See and drop a stuck change (`recovery list`, `drop`) | Lets work go on after a crash | Merge into history: "take back" or "let go" | Partly. Take-back is automatic; letting go means moving a folder by hand | S |
 | Old backups expire | Keeps 20 per skill and 30 days | Drop. A record is a few hundred bytes once no folders are stored | Not needed | S |
@@ -83,8 +83,9 @@ skills answers the same need without a date.
 
 Nothing that a person sees. In the code, four things survive:
 
-- **Finding every copy.** Off by name does not need the paths, but Grok needs
-  every folder name, and `--here` needs the repo's real path for Codex and Grok.
+- **Finding every copy.** Off by name does not need the paths, but the names
+  come from the copies: folder names for Claude Code, pi and OpenCode, and
+  for Grok when it has several. And `--here` needs the repo's real path for Codex and Grok.
 - **Knowing who else reads a copy.** Needed for the header, which agents share.
 - **Reading what is already there.** An off written by hand, by path, must still
   be shown, and `auto` must remove it.
@@ -105,15 +106,15 @@ copies, reinstalls and back on.
 | --- | --- | --- | --- |
 | Codex | `[[skills.config]]` with `name = "x"`, `enabled = false` * | Same file, `path =` the repo's `SKILL.md` | `core/keys/keys.blood` has no "row by name" place. Today a name row makes the file unreadable or is missed. To turn on, remove name rows **and** path rows of its copies |
 | pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | Today writes `-<real path>`, which misses links and second copies. `!x` in the user file does not reach a skill only the repo has |
-| Grok | `[skills] disabled`: header name **and** each copy's folder name * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok config does nothing |
+| Grok | `[skills] disabled`: the header name. With several copies of that name, also the folder name of each one after the first * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok config does nothing |
 | Claude Code | `skillOverrides.x = "off"`, x is the folder name * | `.claude/settings.local.json` in the repo | Off in a repo also hides a global skill of that name. Plugin skills ignore this setting: say how to turn the plugin off |
 | OpenCode | `permission.skill.x = "deny"`, x is the folder name * | The repo's `opencode.json` | Read patterns, the newer `permissions` list and `opencode.jsonc` |
 | Cursor | None of its own. Header: `disable-model-invocation: true` plus `user-invocable: false` | Same, in the repo's copy | Only possible as off for all, since Claude Code and Grok obey those lines too. For Cursor alone, offer `ask` and say why |
 
 Rules for all of them:
 
-- Match the whole name. `x` must not touch `x-more`. Two different skills with
-  one name are both turned off; name both in the answer.
+- Match the whole name. `x` must not touch `x-more`. When one agent
+  knows two different skills by one name, change nothing and name both.
 - After planning the edit, work out the agent's state again from the new text.
   If another rule still decides, change nothing and name that rule.
 - A repo file shared through git (`.pi/settings.json`, `opencode.json`) changes
@@ -135,12 +136,27 @@ say off; the skill is on). A deny only in `opencode.jsonc`, a pattern such as
 `zt*`, and a deny in the newer list all work (Blood would say on). An old-style
 deny next to a newer list also works, so Blood may keep writing the old style.
 
+## Accepted for now
+
+A review on 29 December 2026 found these. They need two different skills whose folder and header names cross, or settings changed
+by hand between a change and its undo. Of the 232 skills on the owner's Mac (207 global, 25 in repos) none had a folder named
+otherwise than the skill, and Codex and pi held no hand-written rule. No text is lost in any of them, and `show` tells the state.
+
+- A folder that now holds another skill: `apply` follows the folder's name when no skill has the wished name in its header.
+- `off` for all also reaches a repo's skill that is another one but lies in a folder of the same name.
+- Pi with two different skills in folders of one name, and an off entry that is there already: `off` does not name both.
+- Codex with a hand-written row that says on, by path, after ours: `off` refuses and says so.
+- After an off entry was replaced by `!*`, or one of two was removed by hand, `undo` ends the change or refuses; rows put in another
+  order by hand between `undo` and `redo` come back in the first order.
+
+Not accepted, and part of step 5: Grok Build also reads Cursor's folders, so a copy that lies only there stays on.
+
 ## Behaviour worth keeping
 
 Rust files are under `crates/skill-studio-core/src/` in the Skill Studio repo.
 
 **Settings files**
-- Undo is the opposite edit, never a saved copy of the file, because agents write these files too. `ops_agent_switch.rs:6-7`, `events.rs:394-400`
+- An agent may write its settings file after the change. Undo puts the saved copy back only when nobody wrote the file since; else it touches only the list or key of the change. `ops_agent_switch.rs:6-7`, `events.rs:394-400`
 - Undo returns to the earlier choice, such as Claude Code's `name-only`, not just to "on". `ops_agent_switch.rs:140-160`
 - Re-read the edited text before saving; refuse with "Another rule decides this skill". `ops_agent_switch.rs:235-237`
 - Codex: a row counts by path or by name, a row with both is ignored, the last match wins, a missing `enabled` means on. `ops.rs:3024-3047`
