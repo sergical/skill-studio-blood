@@ -173,6 +173,11 @@ After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, 
 
 **Then, on top of that:** the extra folders of skills that pi's own settings name (`skills` with a path that has no sign) become folders pi reads, as its usual one is. Until then a skill with an entry in such a folder is "not known" for pi, and a skill that is only there is not found. Check: with such a folder, `look` and `uses` know every skill the real pi lists, and `set x off --agent pi` is off in the real pi.
 
+**For step 7, measured while the Rust app got the same** ([PR #1154](https://github.com/sergical/skill-studio/pull/1154), `opencode_config.rs`, checked against OpenCode 2.6.7 in 102 cases):
+- OpenCode's own agents (`build`, `plan`, `general`, `explore`, and any the person adds) can each have rules about skills: under `agent`, `mode` or `agents` in a settings file, or in the header of a Markdown file in `agent/`, `agents/`, `mode/` or `modes/`. An agent's own rule goes before the general one, also one in the user's file. A skill is off for OpenCode only when none of them loads it; otherwise say which one does. `explore` has no skills until a rule gives it some. We do not read these yet, not for a global skill either.
+- OpenCode takes settings from every folder above the project, up to `/`.
+- Claude Code takes `.claude/settings.local.json` from the top of the git repo for every folder below it, and that one goes before the project's own two files. It does not take `settings.json` from there. pi reads only the folder it runs in.
+
 | # | Round | What you can do when it is done | Touches | After | The one check that proves it | Lines |
 |---|---|---|---|---|---|---|
 | | | **The base** | | | | |
