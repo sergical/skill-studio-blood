@@ -94,6 +94,7 @@ What each command adds:
 | `show` | One skill, with `text`: SKILL.md without its header, and where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources) |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
+| `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
 | `away`, `redo` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
@@ -132,11 +133,41 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 - **`at`**: `pin` is what the record asks for, a commit, branch or tag, and null when it asks for the newest. `commit` is what is installed, and `version` a number
   that a plugin or an npm package has. For a source each is null when its skills differ. A plugin that is read live has the version its files have now, and no `commit`.
 - **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
+- **`tree`** of a skill is there only when its record has no commit: the hash git gave its folder in the source when it was installed, as older versions of `npx skills` wrote it.
 - **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
   installs for agents Skill Studio does not know. **`installed`** is false for a skill that
   `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
 - **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged, closed or newer than Skill Studio knows.
 - **`unread`** has the shape it has above, and also holds each such record. For a record, `agents` is empty: every agent sees the skills as before.
+
+## Newer versions
+
+`outdated [NAME]` asks each source for its newest commit, with the person's own git and logins, and compares folders. It needs the network and stores nothing: `checked` says when it was true. With a
+name it asks only for that skill or that source.
+
+```json
+{
+  "checked": "2026-12-29T14:03:22+01:00", "newer": 1, "moved": 1,
+  "sources": [{
+    "installer": "dotagents", "name": "owner/repo", "address": "https://github.com/owner/repo.git", "repo": null, "scope": null,
+    "pin": "3f2c9e1…", "commit": "3f2c9e1…", "newest": { "commit": "77ab012…", "tag": null }, "moved": true, "why": null,
+    "skills": [{ "name": "pdf", "inside": "skills/pdf", "folders": ["/Users/me/.agents/skills/pdf"], "state": "newer", "inside_now": "skills/pdf", "edited": false, "why": null }]
+  }],
+  "unread": []
+}
+```
+
+- **One entry of `sources`** is a source of [Sources](#sources) at one pin and one commit. A source whose skills are held at different ones has an entry for each. A skill that is only asked for is in none.
+- **`newest`** is where the source is now: the newest commit of the branch or tag that `pin` names, of the default branch when `pin` is a commit or null, and for a version such as `v1.2.0` the
+  highest version tag of that kind, named in `tag`. It is null when that is not known.
+- **`moved`** is whether `newest` is another commit than the one installed. It is null when either is not known. It says nothing about a skill: a source moves for many reasons.
+- **`state`** of a skill compares its own folder in `newest` with the one that was installed: `same`, `newer` when any file in it differs, `gone` when the source has no such skill there any more, and null
+  when it is not known. **`inside_now`** is its folder in `newest`: another one when it moved there, and null when it is gone for good or not known.
+- **`edited`** is whether the files on this Mac are others than those installed. What `set` writes into a skill is no edit, and neither is a file that an installer leaves out. It is null when it is not known.
+- **`why`** says why something is null, as a sentence: no network, no git, no login that may read the source, no answer in time. It is that source's alone, and the command still ends as `Done`.
+- **`newer`** counts the skills on this Mac with a newer version, a folder that two records name once. **`moved`** counts the sources that moved, an address that several entries have once. **`unread`** is that of [Sources](#sources).
+- **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. This tells what the source has, not whether
+  Claude Code would update the plugin: that goes by the plugin's version and needs `claude`.
 
 ## Uses
 
