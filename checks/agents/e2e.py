@@ -1,6 +1,6 @@
 """Asks five real agents whether `set` does what it says, and whether `undo` brings every byte back.
 
-Usage: e2e.py PROGRAM PI GROK FOLDER [AGENT...]
+Usage: e2e.py PROGRAM PI GROK FOLDER [AGENT or AGENT-CASE...]
   PROGRAM  the built skill-studio
   PI       pi's own file `dist/bundle/cli.js`, since its installer's starter looks for pi in the home folder
   GROK     the Grok Build program: https://registry.npmjs.org/@xai-official/grok-darwin-arm64 has it, packed with brotli.
@@ -21,6 +21,19 @@ Either must bring back the settings and the skills byte for byte, but that `set 
 In each look a person also starts the skill by hand, and the agent must show that it handled that: the model gets the skill's text, or the
 agent says the skill is disabled, or the model gets only what the person typed. A run that hangs or shows none of these is a miss.
 OpenCode's off hides a skill from the model only: its own list still has it and a person can still load it.
+
+Ten more are about what decides in an agent that a person set up another way. In each look, what our program says of every skill there is
+compared with what the agent offers, before a change, after it, and after `undo`:
+  moved    the agent's own folder is elsewhere, by its variable, and the skill lies only there
+  xdg      the same for OpenCode, by the variable for the settings of every program
+  jsonc    OpenCode's settings are in opencode.jsonc, with comments and a comma after the last entry
+  both     its opencode.json says deny and its opencode.jsonc allow
+  pattern  a deny for `zt*`, and `set auto`
+  list     its newer list allows every skill, beside an older deny for this one
+  cursor   the skill lies only in Cursor's folder, for Grok Build
+  below    the same, with Grok Build started two folders below the top of a repo that has a skill of its own
+  synced   the skill lies only where Claude Code keeps skills of its own, `~/.claude/skills/synced`; Claude Code does not offer it
+  author   the skill's author wrote `user-invocable: false`, for the two that obey it here, and `set ask`
 """
 import base64, concurrent.futures, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
@@ -62,13 +75,23 @@ def new_home(tag):
 def url(tag): return f"http://127.0.0.1:{PORT}/{tag}"
 
 
+MORE, HERE = {}, {}  # for a home: variables an agent and our program get there, and the folder the agent is started in
+VARIABLE = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "pi": "PI_CODING_AGENT_DIR", "opencode": "OPENCODE_CONFIG_DIR", "grok": "GROK_HOME"}
+
+
+def config(h, name):
+    """Where the settings of agent `name` are in home `h`."""
+    moved = MORE.get(h, {}).get(VARIABLE[name])
+    return Path(moved) / Path(CONFIG[name]).name if moved else h / CONFIG[name]
+
+
 def env_of(h, more={}):
-    return {**KEEP, "HOME": str(h), "XDG_CONFIG_HOME": str(h / ".config"), "XDG_DATA_HOME": str(h / ".local/share"), "XDG_STATE_HOME": str(h / ".local/state"), "XDG_CACHE_HOME": str(h / ".cache"), **more}
+    return {**KEEP, "HOME": str(h), "XDG_CONFIG_HOME": str(h / ".config"), "XDG_DATA_HOME": str(h / ".local/share"), "XDG_STATE_HOME": str(h / ".local/state"), "XDG_CACHE_HOME": str(h / ".cache"), **more, **MORE.get(h, {})}
 
 
 def run(h, cmd, env={}, said="", limit=75):
     try:
-        r = subprocess.run(cmd, cwd=h / "w", env=env_of(h, env), input=said, capture_output=True, text=True, timeout=limit)
+        r = subprocess.run(cmd, cwd=HERE.get(h, h / "w"), env=env_of(h, env), input=said, capture_output=True, text=True, timeout=limit)
         return r.stdout + "\n#ERR " + r.stderr
     except subprocess.TimeoutExpired as x:
         return "#TIMEOUT " + str(x.stdout)[-1500:] + str(x.stderr)[-1500:]
@@ -115,7 +138,7 @@ class Pi:
     env = {"PI_OFFLINE": "1"}
 
     def ask(self, h, tag, prompt):
-        put(h / ".pi/agent/models.json", {"providers": {"rec": {"baseUrl": url(tag), "api": "openai-completions", "apiKey": "x", "models": [{"id": "m"}]}}})
+        put(config(h, "pi").parent / "models.json", {"providers": {"rec": {"baseUrl": url(tag), "api": "openai-completions", "apiKey": "x", "models": [{"id": "m"}]}}})
         return run(h, [NODE, PI, "-p", "--provider", "rec", "--model", "m", prompt], self.env)
 
     def menu(self, h, out, called):
@@ -170,7 +193,7 @@ class Grok:
     by_hand = "/"
 
     def ready(self, h, tag):
-        put(h / CONFIG["grok"], f'[cli]\nauto_update = false\n[models]\ndefault = "m"\n[model.m]\nmodel = "m"\nname = "m"\nbase_url = "{url(tag)}"\napi_key = "x"\n' + (h / CONFIG["grok"]).read_text())
+        put(config(h, "grok"), f'[cli]\nauto_update = false\n[models]\ndefault = "m"\n[model.m]\nmodel = "m"\nname = "m"\nbase_url = "{url(tag)}"\napi_key = "x"\n' + config(h, "grok").read_text())
 
     def ask(self, h, tag, prompt): return run(h, [GROK, "-p", prompt, "--output-format", "stream-json"], {"GROK_MODELS_BASE_URL": url(tag), "XAI_API_KEY": "x", "GROK_TELEMETRY_TRACE_UPLOAD": "0"})
 
@@ -185,8 +208,8 @@ AGENTS = {"claude": Claude(), "codex": Codex(), "pi": Pi(), "opencode": OpenCode
 FOLDER_NAMED = ("claude", "opencode")  # what a person types there is the folder's name
 
 
-def program(h, *args):
-    r = subprocess.run([PROGRAM, *args], cwd=h, env={"HOME": str(h), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
+def program(h, *args, at=None):
+    r = subprocess.run([PROGRAM, *args], cwd=at or h, env={"HOME": str(h), "PATH": "/usr/bin:/bin", **MORE.get(h, {})}, capture_output=True, text=True, timeout=60)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -212,11 +235,73 @@ def look(name, h, tag, phase, called):
     started = None
     if out.startswith("#TIMEOUT") or typed.startswith("#TIMEOUT"): pass
     elif "ZBODY-ztest" in got: started = True
-    elif re.search(rf"Skill \W*{called}\W* is disabled", typed) or line and f'"{line}"' in got: started = False
+    elif re.search(rf"Skill \W*{called}\W* is disabled|invoked by Claude, not directly by users|can't be run as a slash command", typed) or line and f'"{line}"' in got: started = False
     others = [k for k in OTHERS if (h / ".agents/skills" / k).exists()]
     # Codex leaves the descriptions out when they take too much room.
     def lists(skill): return f"Zebra helper {skill}" in told or f"- {skill}: (file:" in told
     return {"other skills listed": all(lists(OTHERS[k]) for k in others), "listed": lists("ztest"), "menu": menu, "by hand": started}
+
+
+PROVIDER = lambda tag: {"provider": {"rec": {"npm": "@ai-sdk/openai-compatible", "name": "rec", "options": {"baseURL": url(tag), "apiKey": "x"}, "models": {"m": {"name": "m"}}}}}
+DENY = {"permission": {"skill": {"ztest": "deny"}}}
+FORMS = {  # what OpenCode's two files hold
+    "jsonc": {"opencode.jsonc": '{\n  // mine\n  "permission": {\n    "skill": {\n      "zother": "deny", // too long\n    },\n  },\n}\n'},
+    "both": {"opencode.json": DENY, "opencode.jsonc": '{ "permission": { "skill": { "ztest": "allow" } } } // mine\n'},
+    "pattern": {"opencode.json": {"permission": {"skill": {"zt*": "deny"}}}},
+    "list": {"opencode.json": {**DENY, "permissions": [{"action": "skill", "resource": "*", "effect": "allow"}]}},
+}
+SETUPS = {"moved": list(VARIABLE), "xdg": ["opencode"], **{form: ["opencode"] for form in FORMS}, "cursor": ["grok"], "below": ["grok"], "synced": ["claude", "opencode", "grok"], "author": ["claude", "grok"]}
+
+
+def set_up(name, kind):
+    tag = f"{name}-{kind}"
+    h = new_home(tag)
+    MORE[h] = {"OPENCODE_CONFIG_CONTENT": json.dumps(PROVIDER(tag))} if name == "opencode" else {"GROK_FOLDER_TRUST": "0"} if name == "grok" else {}
+    if kind == "moved": MORE[h][VARIABLE[name]] = str(h / "moved")
+    if kind == "xdg": MORE[h]["XDG_CONFIG_HOME"] = str(h / "conf")
+    file = h / "conf/opencode/opencode.json" if kind == "xdg" else config(h, name)
+    own = {"moved": h / "moved/skills", "xdg": file.parent / "skills", "cursor": h / ".cursor/skills", "below": h / ".cursor/skills", "synced": h / ".claude/skills/synced"}.get(kind)
+    if own:
+        shutil.rmtree(h / ".agents/skills/ztest"); (h / ".claude/skills/ztest").unlink()
+        skill(own / "ztest", "ztest")
+        if tag == "claude-moved": skill(own / "zkeep", "zkeep")
+    names = ["ztest", "zkeep"]
+    if kind == "below":
+        names.append("zrepo")
+        HERE[h] = h / "w/a/b"
+        HERE[h].mkdir(parents=True)
+        skill(h / "w/.cursor/skills/zrepo", "zrepo")
+    for part, what in FORMS.get(kind, {file.name: ""}).items(): put(file.with_name(part), what or ("{}\n" if file.suffix == ".json" else "# mine\n"))
+    if name == "grok": AGENTS[name].ready(h, tag)
+    wrong, seen = [], {}
+
+    def expect(phase, state):
+        got = seen[phase] = look(name, h, tag, phase, "ztest")
+        told = "\n".join(f.read_text(errors="replace") for f in sorted((SENT / f"{tag}.{phase}.ask").glob("*.json")))
+        for k in names:
+            code, said = program(h, "show", k, "--json", at=HERE.get(h, h / "w"))
+            # Of several copies the one that the agent loads.
+            ours = next((e["state"] for s in json.loads(said)["data"]["skills"] for e in s["each"] if e["agent"] == name and e["loads"]), None)
+            offers = f"Zebra helper {k}" in told or f"- {k}: (file:" in told
+            if (ours in ("auto", "agent-only")) != offers: wrong.append(f"{phase}: {k} is {ours} by our program, and the agent {'offers' if offers else 'does not offer'} it")
+            if k == "ztest" and ours != state: wrong.append(f"{phase}: ztest is {ours} by our program, not {state}")
+        # Only OpenCode's off leaves a person able to start it.
+        if got["by hand"] != (state in ("auto", "ask") or name == "opencode"): wrong.append(f"{phase}: by hand is {got['by hand']}")
+
+    def all_of(): return {str(p.relative_to(h)): p.read_bytes() for d in (file.parent, h / ".cursor", h / ".agents/skills", h / ".claude/skills") for p in d.rglob("*") if p.is_file() and (p.name == "SKILL.md" or p.stem == file.stem)}
+
+    if kind == "author": put(h / ".agents/skills/ztest/SKILL.md", (h / ".agents/skills/ztest/SKILL.md").read_text().replace("---\n", "---\nuser-invocable: false\n", 1))
+    first, turn = (None, None) if tag == "claude-synced" else ("agent-only", "ask") if kind == "author" else ("off", "auto") if kind == "pattern" else ("auto", "off")
+    expect("before", first)
+    was = all_of()
+    if turn:
+        for phase, command, state in (("after", ("set", "ztest", turn, *(() if turn == "ask" else ("--agent", name))), turn), ("back", ("undo",), first)):
+            code, said = program(h, *command)
+            if code: wrong.append(f"{' '.join(command)}: {said}")
+            expect(phase, state)
+        now = all_of()
+        wrong.extend(f"after undo {k} is not as it was" for k in sorted({*was, *now}) if was.get(k) != now.get(k))
+    return tag, wrong, seen
 
 
 def settings(h): return {k: (h / v).read_bytes() if (h / v).exists() else None for k, v in CONFIG.items()}
@@ -303,10 +388,11 @@ def case(name, kind):
 
 
 try:
-    jobs = [(a, k) for a in AGENTS if not sys.argv[5:] or a in sys.argv[5:] for k in ("plain", "copies", "linked", "alone", "ask", "renamed")]
+    jobs = [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom]
+    jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or f"{job[1]}-{job[2]}" in sys.argv[5:]]
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        for tag, wrong, seen in pool.map(lambda job: case(*job), jobs):
+        for tag, wrong, seen in pool.map(lambda job: job[0](*job[1:]), jobs):
             missed += bool(wrong)
             print(f"{'MISS' if wrong else 'ok  '} {tag}", flush=True)
             for line in wrong: print("       " + line.strip())
