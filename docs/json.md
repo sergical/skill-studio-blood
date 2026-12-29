@@ -72,9 +72,9 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 - **`id`** names one copy of a skill, also when two folders hold the same name, and stays the same between runs. Readers do not
   look inside it. `set` and `show` take an ID wherever they take a name. `show ID` is about that copy alone. `set ID` is about the skill that copy is of, with all
-  its copies, because a choice goes by name. It is `Failed` where `can` is empty for that copy.
+  its copies, because a choice goes by name. It does only what `can` has in that copy's own row, and is `Failed` with the `why` of that row for anything else. A person may write a path to the folder too, as `library/pdf`.
 - **`mark`** changes whenever any byte of SKILL.md does, the header included, also when SKILL.md or its folder is a link. It is null when the file cannot be read. A reader that shows the text asks `show` again when it changes.
-- **`repo`** is the root of the repo whose own skill this is, or null for a global one. `set` goes by the same rule: a skill in a repo that
+- **`repo`** is the root of the repo whose own skill this is, or null for a global one. For a plugin's skill it is the repo the plugin was installed for. `set` goes by the same rule: a skill in a repo that
   is only linked to from the home folder is global.
 - **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
@@ -92,7 +92,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   count a skill that lies there as gone. `path` is the real place: a folder that holds skills, a skill's folder, or a file in one such as its SKILL.md. So an entry is about a
   skill when one of the two paths is the other or lies below it. `agents` are those that may see
   more, or stand otherwise, than the answer says, for example because a copy in its own closed folder wins: for any other agent it is complete. `privacy` is true when macOS keeps the program out: only that can be allowed in System Settings >
-  Privacy & Security, and `next` says so. File permissions never are.
+  Privacy & Security, and `next` says so. File permissions never are. In `list` and `show` it also holds a record of an installer, and the count of uses when that cannot be read.
 - **A dead link**, whose target is gone, is no skill and not in `unread`. A link whose target cannot be read is in `unread`, and never called dead.
 
 What each command adds:
@@ -100,15 +100,15 @@ What each command adds:
 | Command | `data` |
 |---|---|
 | `list` | All of the above, and what is said in [List](#list). Without a filter it is the whole truth of one moment: a skill that is not in it is gone, but for what `unread` may hide |
-| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: the IDs of the skills that are no more, never null, `plugins`: see [Plugins](#plugins), and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know, and `id` when it is about a plugin, or about a choice for a skill that is not on this Mac |
-| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
+| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: the IDs of the skills that are no more, never null, `plugins`: see [Plugins](#plugins), and `left`: what a `Partial` did not do, one entry for each copy and agent, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know, and `id` when it is about a plugin, or about a choice for a skill that is not on this Mac |
+| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, and for a plugin's skill to its plugin, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | How the copies differ, see [Copies](#copies) |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `away`, `redo`, `update`, `remove` | The same as `undo` |
-| `look` | `agents`, each with its number of skills that are `auto`, `ask`, `off`, `hidden`, `broken` and `unknown`, and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
+| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto`, `ask`, `off`, `hidden`, `broken` and `unknown`, and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
 | `history` | See [History](#history) |
 | `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
@@ -129,7 +129,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`record`** is only in `list` and `show`. A command that changes something leaves it out, because it did not look: a reader then keeps what it has.
 - **`record.sources`** are the names of the entries of [Sources](#sources) the copy comes from. It is empty for one made by hand, and null when that is not known.
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used".** With `--agent` only that agent's uses count.
-- **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`.
+- **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
 - **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
@@ -137,7 +137,8 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 
 ## Copies
 
-`show pdf --diff` compares every copy with the one in the shared folder, or with the first by its path. `show ID --diff` compares that one copy alone.
+`show pdf --diff` compares the copies that `show pdf` has, a plugin's too: every other one with the one in the shared folder, or with the first by its path. `show ID --diff` compares that one copy alone with it, and with the ID of
+that first one all the others.
 
 ```json
 {
@@ -149,13 +150,16 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
       { "path": "SKILL.md", "state": "changed", "why": null, "lines": [{ "kind": "same", "old": 4, "new": 4, "text": "---" }, { "kind": "removed", "old": 5, "new": null, "text": "Use pdf." }] },
       { "path": "read.py", "state": "removed", "why": null, "lines": null }
     ]
-  }]
+  }],
+  "unread": []
 }
 ```
 
-- **`files`** are those that differ, SKILL.md first. Two copies with none are the same. `new` is empty when there is one copy.
+- **`files`** are those that differ, SKILL.md first. Two copies with none are the same. `new` is empty when there is one copy, or when no other could be read.
 - **`state`** is `changed`, `added` for a file that only the new copy has, or `removed` for one that only the old copy has.
-- **`lines`** are all lines of a changed file, `kind` being `same`, `added` or `removed`. It is null for the other two states, and for a file that is not text or longer than 2 MB: `why` then says so. A link is compared by where it leads.
+- **`lines`** are all lines of a changed file, `kind` being `same`, `added` or `removed`. It is null for the other two states, and where there is no text to compare. A link is compared by where it leads.
+- **`why`** says what no line shows, and calls `old` the first and `new` the other: the file is not text or longer than 2 MB, only one of the two may be run as a program, only one has the line ends of Windows, or only one has a line end after its last line. With one of the last two all `lines` can be `same`.
+- **`unread`** has the shape it has above: another copy may be there, and `said` never says that there is only one while it is not empty.
 - When a file in a copy cannot be read the command is `Failed`: it never calls two copies the same that it did not read.
 
 ## Sources
@@ -278,7 +282,7 @@ name it asks only for that skill or that source.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
   An agent whose folder was moved by a variable such as `CODEX_HOME` is one agent here, with the sessions of both folders.
   A log that the agent deleted or moved to its archive after it was counted changes none of this.
-- **`skills`** are those used in that time, and those an agent sees from this folder. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
+- **`skills`** are those used in that time, and those an agent sees from this folder, a plugin's as `tools:lint`. A use of `tools:lint` is never one of another skill called `lint`. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
 - **`uses`** has one row for each skill, session and local day, newest first, so a day's number is its count of rows, and a session that used a skill on two days has two rows. `sessions` counts it once. `at`
   is the last use on that day. A session of a helper counts as the one that started it.
 - **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.

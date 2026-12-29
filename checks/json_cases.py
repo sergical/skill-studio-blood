@@ -752,7 +752,7 @@ def list_and_show():
     # When this fails: `last_count` or `counted`. Before the first count nothing is known, and a skill of an agent without a history never is.
     first = ask(home, "list", "--not-used")["data"]; counted = {s["name"]: s["used"] and s["used"]["sessions"] for s in ask(home, "uses")["data"]["skills"]}
     rows = ask(home, "list")["data"]; mine = {s["name"]: s["record"]["used"] and s["record"]["used"]["sessions"] for s in rows["skills"]}
-    case("list has the uses that uses counted, and --not-used leaves out what is not known", (first["skills"], first["counted"]) == ([], None) and mine == {**counted, "tools:lint": 0} and None in counted.values() and set(names("--not-used")) == {n for n in mine if mine[n] == 0} and "pdf" not in names("--not-used"), [counted, mine, names("--not-used")])
+    case("list has the uses that uses counted, and --not-used leaves out what is not known", (first["skills"], first["counted"]) == ([], None) and mine == counted and mine["tools:lint"] == 0 and None in counted.values() and set(names("--not-used")) == {n for n in mine if mine[n] == 0} and "pdf" not in names("--not-used"), [counted, mine, names("--not-used")])
 
     # When this fails: `id` in `answer.skills`, or `by_id`. The page of a skill, its buttons and the list are about the same copy.
     row = next(s for s in rows["skills"] if s["path"] == str(home / ".claude/skills/pdf")); page = ask(home, "show", row["id"])["data"]["skills"]
@@ -771,7 +771,67 @@ def list_and_show():
         and [(l["kind"], l["old"], l["new"], l["text"]) for l in other["files"][0]["lines"]][3:] == [("same", 4, 4, "---"), ("removed", 5, None, "Use pdf."), ("added", None, 5, "Use the pdf."), ("added", None, 6, "Then stop.")], both)
 
 
+def copies_repos_and_plugins():
+    """One name in two folders and in a plugin, a repo with a plugin of its own, and what cannot be read."""
+    home = new_home(("pdf", "lint")); real, shop = home / ".agents/skills", home / "shop"; (home / ".claude/skills").unlink(); (shop / ".git").mkdir(parents=True)
+    copy = skill_at(home, ".claude/skills/pdf", "pdf"); copy.write_text((real / "pdf/SKILL.md").read_text().replace("\n", "\r\n")); own = str(copy.parent)
+    for folder, text, bits in ((real / "pdf", "echo a\n", 0o755), (copy.parent, "echo a\n", 0o644)): (folder / "run.sh").write_text(text); (folder / "run.sh").chmod(bits)
+    (real / "pdf/end.md").write_text("one\n"); (copy.parent / "end.md").write_text("one")
+    plugins, installed = home / ".claude/plugins/cache/shop", {}
+    for name, skill, install in (("tools", "lint", {"scope": "user"}), ("till", "count", {"scope": "project", "projectPath": str(shop)})):
+        at = plugins / name / "1.0.0"; skill_at(home, at / "skills" / skill, skill); (at / ".claude-plugin").mkdir(); (at / ".claude-plugin/plugin.json").write_text(json.dumps({"name": name}))
+        installed[f"{name}@shop"] = [{**install, "installPath": str(at), "version": "1.0.0"}]
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": installed})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
+    (shop / ".claude").mkdir(); (shop / ".claude/settings.json").write_text('{"enabledPlugins":{"till@shop":true}}')
+    log = home / ".claude/projects/-p/c1.jsonl"; log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"type": "assistant", "cwd": str(shop), "sessionId": "c1", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "tools:lint"}}]}}, separators=(",", ":")) + "\n")
+    lint = plugins / "tools/1.0.0/skills/lint"
+    def sessions(answer): return {s["name"]: s["record"]["used"] and s["record"]["used"]["sessions"] for s in answer["data"]["skills"]}
+
+    # When this fails: `candidates` or `whose`. A use of a plugin's skill is none of another skill called the same.
+    counted = {s["name"]: s["used"]["sessions"] for s in ask(home, "uses", "lint", "--agent", "claude")["data"]["skills"]}
+    seen = [sessions(ask(home, "list", "lint")), sessions(ask(home, "show", "lint")), {**sessions(ask(home, "show", str(real / "lint"))), **sessions(ask(home, "show", str(lint)))}]
+    case("list, show and uses count a use of tools:lint for that skill alone", counted == {"tools:lint": 1} and all(s["tools:lint"] == 1 and s["lint"] is None for s in seen), [counted, seen])
+
+    # When this fails: the `can` of the row in `set`, or `no_plugin`.
+    before = files(home); no = ask(home, "set", str(real / "pdf"), "off", "--agent", "claude"); whole = ask(home, "set", str(lint), "off")
+    case("set ID does only what that copy's own row can, and a plugin's skill leads to its plugin", no["end"] == whole["end"] == "Failed" and "does not look where this copy is" in no["said"] and [n["args"] for n in whole["next"]] == [["set", "tools@shop", "off"]] and files(home) == before, [no, whole])
+
+    # When this fails: `differing`, `ends` or `copies_named`.
+    apart = ask(home, "show", "pdf", "--diff"); told = {f["path"]: f["why"] for f in apart["data"]["new"][0]["files"]}
+    case("show --diff tells of the right to run, of Windows line ends and of a missing last one", list(told) == ["SKILL.md", "end.md", "run.sh"] and "other has the line ends of Windows" in told["SKILL.md"] and "first has a line end after" in told["end.md"] and "first may be run" in told["run.sh"] and all(w in apart["said"] for w in told.values()), apart)
+    pair = [[c["id"] for c in ask(home, "show", name, "--diff")["data"]["new"]] for name in ("lint", str(lint), "tools:lint")]
+    case("show --diff compares the copies that show has, a plugin's too", pair == [[str(lint)], [], []], pair)
+
+    # When this fails: `of_plugins`, or the counts of `summary`.
+    here, all_of = json.loads(program(shop, home, "list", "--here").stdout)["data"]["skills"], json.loads(program(shop, home, "list", "--agent", "claude", "--state", "auto").stdout)["data"]["skills"]
+    tally = json.loads(program(shop, home, "look").stdout)["data"]["agents"][0]
+    case("the skill of a plugin for one repo is that repo's, and look counts plugins as list does", [(s["name"], s["repo"]) for s in here] == [("till:count", str(shop))] and (tally["auto"], tally["here"]) == (len(all_of), 1) == (3, 1), [here, tally])
+
+    # When this fails: `folder_of` or `elsewhere`.
+    skill_at(home, "up/.agents/skills/far", "far"); (home / "up/in/.git").mkdir(parents=True)
+    spelled = [json.loads(program(real.parent, home, "show", word).stdout)["data"]["skills"][0]["id"] for word in ("skills/lint", "./skills/lint")]
+    far = [json.loads(program(home / "up/in", home, "set", word, "ask").stdout) for word in (str(home / "up/.agents/skills/far"), "far")]
+    case("a path to a skill needs no ./, and one above the repo is told where to change it", spelled == [str(real / "lint")] * 2 and all(a["end"] == "Failed" and "skill of ~/up" in a["said"] for a in far), [spelled, far])
+
+    # When this fails: `left` in `set`, or `about` in `show`.
+    ask(home, "set", "pdf", "off", "--agent", "cursor"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to(copy.parent)
+    ask(home, "set", "pdf", "off", "--agent", "codex"); part = ask(home, "set", "pdf", "ask")
+    case("left has each copy that stays as it was", part["end"] == "Partial" and sorted((l["id"], l["agent"]) for l in part["data"]["left"]) == [(str(real / "pdf"), "codex"), (own, "codex")] and part["said"].count("stays off for Codex") == 1, part)
+    ask(home, "set", "tools@shop", "off"); past = ask(home, "show", "tools:lint")["data"]["changes"]
+    case("the last changes to a plugin's skill are those of its plugin", [c["asked"] for c in past] == ["set tools@shop off"], past)
+
+    # When this fails: `of_plugins`, `compare`, or `uses_lost`.
+    index = next((home / ".agents/skill-studio-blood/uses").glob("*.json"))
+    with closed(lint / "SKILL.md", copy, index):
+        rows, apart, page, seen = (ask(home, *args) for args in (["list"], ["show", "pdf", "--diff"], ["show", "pdf"], ["look"]))
+        named = [{u["path"] for u in a["data"]["unread"]} for a in (rows, apart, page, seen)]
+        case("what cannot be read is named: a plugin's skill, another copy and the count of uses", {str(lint / "SKILL.md"), str(copy), str(index)} <= named[0] & named[2] & named[3] and str(copy) in named[1] and apart["data"]["new"] == [] and "one copy" not in apart["said"] and "nothing to compare" not in apart["said"], [apart["said"], named])
+        case("a count that cannot be read is not known, and not called missing", rows["data"]["counted"] is None and all(s["record"]["used"] is None for s in rows["data"]["skills"]) and not rows["next"] and "not counted yet" not in rows["said"] + page["said"] + seen["said"], [rows["next"], page["said"]])
+
+
 with tempfile.TemporaryDirectory() as BASE:
+    copies_repos_and_plugins()
     list_and_show()
     add_and_new()
     what_cannot_be_read()
