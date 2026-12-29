@@ -13,12 +13,11 @@ pub enum Kind { Typed, Called, Read }
 /// `repo` is the main folder of the repo the folder was in when the session was first counted, the same one for all its worktrees. It never changes after that: agents remove
 /// worktrees, and make others at the same path.
 @derive(Eq, Show, std.Json)
-pub struct Hit { skill: str, session: str, folder: str, at: i64, kind: Kind, source: str, copied: bool, repo: str = "" }
+pub struct Hit { skill: str, session: str, folder: str, at: i64, kind: Kind, source: str, copied: bool, repo: str }
 
 /// One log as it was when last read, with the uses found in it. A log with the same size and time is not read again, and a row with uses stays after the agent deletes its log.
-/// `began` is the first time in it, or 0 when it has none. Cursor writes no times: there it is when the log last changed.
 @derive(Eq, Show, std.Json)
-pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64, began: i64 = 0 }
+pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64 }
 
 /// An agent whose history is there and could not be read, and why.
 @derive(Eq, Show, std.Json)
@@ -26,7 +25,7 @@ pub struct Unknown { agent: str, why: str }
 
 /// A stretch of time from which all uses by an agent are in the record. One agent can have several, the oldest first.
 @derive(Eq, Show, std.Json)
-pub struct Known { agent: str, since: i64, until: i64 = 0 }
+pub struct Known { agent: str, since: i64, until: i64 }
 
 /// Everything one machine knows about uses. `since` is the time of the first use found, in nanoseconds, or 0 when none was.
 @derive(Eq, Show, std.Json)
@@ -39,7 +38,7 @@ pub struct Index {
     /// Logs that could not be read in the last run. A skill with no count may still have been used.
     unread: Vec<str>
     unknown: Vec<Unknown>
-    known: Vec<Known> = []
+    known: Vec<Known>
 }
 
 /// One use that counts, under the name the skill is known by. `at` is in nanoseconds, and `folder` and `repo` are empty when they are not known.
@@ -52,13 +51,13 @@ pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64
 
 /// Raised when the way logs are read changes. Then every log and every row of a database is read again, and what is found is added to what is saved. No saved use goes: a
 /// version that has to correct a count brings the step for that itself.
-const READER: u64 = 18
+const READER: u64 = 19
 
 /// The first reader whose index is kept. What the trials before it wrote counts as not there.
-const FIRST: u64 = 16
+const FIRST: u64 = 19
 
 pub fn empty(machine: str) -> Index {
-    Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [] }
+    Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [], known: [] }
 }
 
 @derive(Copy, std.Json)
@@ -289,7 +288,7 @@ fn keep(mut hits: Vec<Hit>, hit: Hit) {
 }
 
 fn add(mut hits: Vec<Hit>, skill: str, s: Session, at: i64, kind: Kind) {
-    if !skill.is_empty() { keep(mut hits, Hit { skill: skill.clone(), session: s.id.clone(), folder: s.folder.clone(), at, kind, source: s.source.clone(), copied: s.copied }) }
+    if !skill.is_empty() { keep(mut hits, Hit { skill: skill.clone(), session: s.id.clone(), folder: s.folder.clone(), at, kind, source: s.source.clone(), copied: s.copied, repo: "" }) }
 }
 
 /// Whether a skill called `name` is on the disk where the agent of a session in `cwd` loads skills from.
@@ -457,7 +456,7 @@ fn cursor_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) ->
 struct Log { id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots, folder: str }
 
 /// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and what kept it from being read when that was the disk.
-struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, began: i64 = 0, kept: Option<std.sys.IoKind> = .None }
+struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, kept: Option<std.sys.IoKind> = .None }
 
 /// The bytes that can mean a use in an agent's log, and the bytes a line must also hold to be worth decoding.
 fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
@@ -599,14 +598,6 @@ fn copied(d: [u8], meta: std.json.Value) -> (u64, Session) {
     (std.num.min(start, d.len()), parent)
 }
 
-/// The first time a log holds, or 0 when it holds none, as those of Cursor.
-fn first_time(d: [u8]) -> i64 {
-    let mark = "\"timestamp\":\""
-    let from = std.bytes.find(d, 0, d.len(), mark) + mark.len()
-    if from >= d.len() { return 0 }
-    try { std.time.parse_rfc3339(std.text.from_utf8_lossy(d[from..std.bytes.find_byte(d, from, d.len(), '"')]))?.ns } catch { std.Malformed { .. } => 0 }
-}
-
 /// The most bytes a compressed log may hold.
 const MOST: u64 = 2000000000
 
@@ -620,7 +611,7 @@ fn scan(log: Log) -> Scanned needs { disk.Read } fails { std.sys.IoError } {
 
 /// The uses in `d`, the text of a log.
 fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
-    let out = Scanned { hits: [], ran: [], undecoded: 0, read: true, began: if log.id is .Cursor { log.modified } else { first_time(d) } }
+    let out = Scanned { hits: [], ran: [], undecoded: 0, read: true }
     let r = log.roots.clone()
     let s = Session { id: "", folder: log.folder.clone(), cwd: log.folder.clone(), at: log.modified, source: log_name(log.path), copied: false }
     let parent = s.clone()
@@ -780,8 +771,8 @@ fn asked(db: str, since: i64) -> Asked needs { disk.Database } fails { std.sys.I
 }
 
 /// OpenCode keeps its history in SQLite. The system's `sqlite3` reads the rows written since the last run:
-/// the model calling its `skill` tool, opening a file with `read`, or running a shell command.
-fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Index, mut lost: Vec<facts.Unread>) needs { disk.Read, disk.Database } {
+/// the model calling its `skill` tool, opening a file with `read`, or running a shell command. Gives the time its first session began, or 0 when there is none.
+fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Index, mut lost: Vec<facts.Unread>) -> i64 needs { disk.Read, disk.Database } {
     let db = std.path.join(home, ".local/share/opencode/opencode.db")
     let st = disk.Read.stat(db) catch {
         std.sys.IoError { kind, .. } => {
@@ -793,7 +784,7 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
                 lose(mut lost, db, kind, agent)
                 out.unknown.push(Unknown { agent: "OpenCode", why: LOST })
             }
-            return
+            return 0
         }
     }
     let at = old.seen.find_index { s => s.agent == "OpenCode" && s.path == db } ?? old.seen.len()
@@ -805,7 +796,7 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
             lost.push(scan.no_answer(db, agent))
             out.seen.push(row)
             out.unknown.push(Unknown { agent: "OpenCode", why: "sqlite3 could not read its database" })
-            return
+            return 0
         }
     }
     let found: Vec<Hit> = []
@@ -831,21 +822,23 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
         }
     }
     place(mut found)
-    out.seen.push(Seen { len: st.len, modified: if r.whole { now } else { row.modified }, hits: joined(row.hits, found, [], false), began: got.began * 1000000, ..row })
+    out.seen.push(Seen { len: st.len, modified: if r.whole { now } else { row.modified }, hits: joined(row.hits, found, [], false), ..row })
+    got.began * 1000000
 }
 
 /// Why the uses of an agent are not known when its history is there and closed.
 const LOST: str = "its history cannot be read"
 
 /// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
-const KEPT: i64 = 30 * 86400 * 1000000000
+const KEPT: i64 = 30 * DAY
+const DAY: i64 = 86400 * 1000000000
 
 /// Brings `index` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
 /// could not be read.
 pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
     let out = Index {
-        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [],
+        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [],
     }
     if old.reader != READER {
         // Without a time, each log and the whole database is read again.
@@ -853,16 +846,6 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     }
     let who = agents.all()
     let roots = who.map { a => roots_of(a, home) }
-    if old.reader < 18 {
-        // Those kept every name typed in Claude Code, and no repo.
-        let claude = roots[who.find_index { a => a.id is .Claude } ?? 0].clone()
-        for i in 0..old.seen.len() {
-            let kept: Vec<Hit> = []
-            for h in old.seen[i].hits { if old.seen[i].agent != "Claude Code" || !(h.kind is .Typed) || on_disk(h.skill, h.folder, claude) { kept.push(h.clone()) } }
-            place(mut kept)
-            old.seen[i].hits = kept
-        }
-    }
     let logs: Vec<Log> = []
     for i in 0..who.len() {
         // Where each agent keeps its history, and what a log's path must hold.
@@ -926,36 +909,35 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
         if scanned[i].kept is .Some(kind) { lose(mut lost, todo[i].path, kind, who.find_index { a => a.id == todo[i].id } ?? 0) }
         out.seen.push(Seen {
             agent: todo[i].agent.clone(), path: todo[i].path.clone(), len: todo[i].len, modified: if scanned[i].read && todo[i].roots.whole { todo[i].modified } else { 0 },
-            hits: joined(hits, scanned[i].hits, scanned[i].ran, todo[i].id is .Cursor), undecoded: scanned[i].undecoded, began: scanned[i].began,
+            hits: joined(hits, scanned[i].hits, scanned[i].ran, todo[i].id is .Cursor), undecoded: scanned[i].undecoded,
         })
     }
     for s in saved {
         if !here.contains_str("${s.agent}\t${log_name(s.path)}") && !s.hits.is_empty() { out.seen.push(s.clone()) }
     }
     let open = who.find_index { a => a.id is .OpenCode } ?? 0
-    opencode(home, old, now.ns, roots[open], open, mut out, mut lost)
+    let began = opencode(home, old, now.ns, roots[open], open, mut out, mut lost)
     // The first use found. A log's own time is when it last changed, which says nothing about when it began.
     for s in out.seen {
         for h in s.hits {
             if h.at > 0 && (out.since == 0 || h.at < out.since) { out.since = h.at }
         }
     }
-    for a in who {
-        // Agents delete the logs that did not change for longest. So all that was used since the one that is oldest in that way began is still there, apart from a session that ran beside it.
-        let (first, changed) = (0i64, 0i64)
-        for s in out.seen {
-            if s.agent != a.name || s.modified == 0 || s.began == 0 || !(here.contains_str("${s.agent}\t${log_name(s.path)}") || a.id is .OpenCode) || (changed > 0 && s.modified >= changed) { continue }
-            first = s.began
-            changed = s.modified
-        }
+    for i in 0..who.len() {
+        // Agents delete the logs that did not change for longest, and none that is younger than `KEPT`. So all is there since the oldest one left last changed, and in any case for that
+        // long. Another log of that first day can be gone already, so the day after it is the first whole one. OpenCode deletes nothing.
+        let first = if i == open { began } else { 0 }
+        for log in logs { if log.id == who[i].id && log.len > 0 && (first == 0 || log.modified + DAY < first) { first = log.modified + DAY } }
+        if first > 0 { first = std.num.min(first, now.ns - KEPT + DAY) }
+        // While some of its history is closed, a use may be missed, so this count covers nothing.
+        let closed = !roots[i].whole || lost.any { u => u.agents.contains(i) }
         // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now.
-        let closed = out.unknown.any { u => u.agent == a.name }
         let from = if first == 0 { now.ns - KEPT } else { std.num.min(first, now.ns - KEPT) }
         for k in old.known {
-            if k.agent != a.name { continue }
+            if k.agent != who[i].name { continue }
             if closed || k.until < from { out.known.push(k.clone()) } else { first = if first == 0 { k.since } else { std.num.min(first, k.since) } }
         }
-        if first > 0 && !closed { out.known.push(Known { agent: a.name.clone(), since: first, until: now.ns }) }
+        if first > 0 && !closed { out.known.push(Known { agent: who[i].name.clone(), since: first, until: now.ns }) }
     }
     out
 }

@@ -1,7 +1,7 @@
 namespace uses
 
 fn hit(skill: str, session: str, kind: Kind) -> Hit {
-    Hit { skill: skill.clone(), session: session.clone(), folder: "/repo", at: 1798182364000000000, kind, source: session.clone(), copied: false }
+    Hit { skill: skill.clone(), session: session.clone(), folder: "/repo", at: 1798182364000000000, kind, source: session.clone(), copied: false, repo: "" }
 }
 
 /// Two repos on a disk in memory. In `/linked`, Claude Code's folder is a link to the shared one.
