@@ -42,7 +42,8 @@ Seven decisions carry the design:
 ```
 skill-studio                      what each agent sees from this folder, and what needs you
 skill-studio pdf                  one skill: who sees it and why, uses, source, copies, who names it, changes
-skill-studio uses                 how often each skill was used, and which were not
+skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
+skill-studio uses pdf             the same for one skill, with the last sessions that used it
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
 skill-studio apply                make the disk match your wants file
 skill-studio away <path>          put one copy aside: a dead link, a second copy
@@ -268,10 +269,20 @@ finds 26.
 The answer has three possible values:
 
 - a number
-- *none since a date*, which is the date the history starts
-- *unknown*, when a log could not be read or the agent leaves no such trace
+- *no use found*, with the day from which that holds
+- *not known*, when no agent that can load the skill left a history of that time, or some of one could not be read
 
-It is never "unused", and it always says "on this Mac".
+**Which days.** `uses` shows the last 30 days, because agents keep their logs for different times. Days are the person's own, by the Mac's
+clock. The record keeps each time a session used a skill, not only the last one: a session can go on for days, and the period is cut before sessions are counted.
+
+**Since when an agent is known.** Agents delete the logs that did not change for longest. So all uses since the start of the oldest log left on, by its last change,
+are still there. Our own record goes further back when it was already kept while that log was there. This can be wrong only for a session that ran beside
+that oldest one and is deleted.
+
+**Which repo.** `--here` counts a repo with all its worktrees: more than half of the sessions in repos on this Mac ran in one. The record keeps the main folder of the
+repo for each folder it saw, because agents remove their worktrees. For a worktree that was gone before the first count, the repo is not known.
+
+A session started in a temporary folder outside the home is a test run and does not count.
 
 **Reading.** The program searches the raw bytes for the few markers that can mean a use, and decodes only the lines
 that match. A log with the same size and time as in the last run is skipped. One that changed is read again from its
