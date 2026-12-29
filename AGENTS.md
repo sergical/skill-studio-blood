@@ -29,7 +29,7 @@ Skill Studio has no users yet, so commands, files and formats may still change.
 
 ## Take care
 
-- This repo is local. **Ask Sergiy before** a remote, a push, a release or any publishing, and before a run that costs more than
+- This repo is public: https://github.com/sergical/skill-studio-blood. Push your branch each time you commit, with no secret, no name of the owner's skills or repos and no path of their home in a commit. **Ask Sergiy before** a release, before any code goes into sergical/skill-studio, and before a run that costs more than
   about a dollar.
 - Whatever writes runs in a temporary home. Reading the real home is fine, except OpenCode's database
   (`~/.local/share/opencode`): work on a copy, because opening it already touches its files.

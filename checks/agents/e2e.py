@@ -42,6 +42,20 @@ Two are about `add`, where the agent has another skill already and this one lies
   added    `add` gives it to the agent, to the model and by hand, and `undo` takes it away again without a trace
   added-here  the same with `--here`, for the repo the agent is started in, for Claude Code and Codex
 
+Five are about a choice for one agent, looked at in all five at once, before it, after it and after `undo`. A choice that an agent can only
+have by the header that others read is refused, and changes no byte:
+  one-claude, one-codex, one-opencode   only when asked for this agent alone: each other one still picks the skill by itself
+  one-auto   only when asked for every agent, then by itself again for Codex and for OpenCode alone; refused for Claude Code, pi and Grok Build
+  one-many   the other skill and this one off for Codex, in one command and one `undo`
+
+Five are about what holds when an installer writes the skill again as its author made it, or a newer version of it, and then `apply`:
+  kept-author     its author says only when asked, and it is off for Claude Code alone: Codex must not pick it by itself
+  kept-opencode   it lies only in OpenCode's own folder: off for every agent, then only when asked for OpenCode
+  kept-pi         it lies only in pi's own folder: off for every agent. By itself for pi alone is refused, since the header could say otherwise in the next version, and the off stays
+  kept-newer      by itself for pi alone, as it is anyway: nothing is stored, and the next version says only when asked
+  kept-hand       its author keeps the person from starting it: only when asked for every agent, and by itself for Codex and OpenCode, each with our comment line in the header; then off and by itself
+                  for every agent, and it is as its author made it
+
 The last ones, `pi-path NAME`, are the ways to name a skill by its path in pi's list, see PATHS. pi must offer the skill, to the model and in its menu, just when our program says so. Where our program cannot tell, it must say that, and never `off`.
 """
 import base64, concurrent.futures, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
@@ -481,9 +495,109 @@ def added(name, kind):
     return tag, wrong, seen
 
 
+def stand(h, tag, wrong, seen, phase, want, also={}, whom=()):
+    """`want` is the state of the skill in the agents `whom`, or in all five, and `also` where another one holds."""
+    whom = whom or list(AGENTS)
+    with concurrent.futures.ThreadPoolExecutor(5) as pool: got = dict(zip(whom, pool.map(lambda name: look(name, h, f"{tag}.{name}", phase, "ztest"), whom)))
+    ours = {e["agent"]: e["state"] for e in json.loads(program(h, "show", "ztest", "--json")[1])["data"]["skills"][0]["each"]}
+    for name in whom:
+        state = also.get(name, want)
+        seen[f"{phase} {name}"] = got[name]
+        # Only OpenCode's off leaves a person able to start it.
+        if (got[name]["listed"], got[name]["by hand"]) != (state in ("auto", "agent-only"), state in ("auto", "ask") or name == "opencode"): wrong.append(f"{phase}: {name} should be {state}, and is {got[name]}")
+        if ours[name] != state: wrong.append(f"{phase}: {name} is {ours[name]} by our program, not {state}")
+
+
+def home_of_five(tag):
+    h = new_home(tag)
+    put(h / CONFIG["claude"], '{\n  "model": "claude-haiku-5-5"\n}\n'); put(h / CONFIG["codex"], "# mine\n"); put(h / CONFIG["pi"], "{}\n"); put(h / CONFIG["opencode"], "{}\n"); put(h / CONFIG["grok"], "")
+    for name in ("opencode", "grok"): AGENTS[name].ready(h, f"{tag}.{name}")
+    return h
+
+
+def kept(kind):
+    """What a person chose, after the skill is installed again and `apply`."""
+    tag = f"kept-{kind}"
+    h = home_of_five(tag)
+    wrong, seen = [], {}
+    folder, whom = {"opencode": (h / ".config/opencode/skills/ztest", ["opencode"]), "pi": (h / ".pi/agent/skills/ztest", ["pi"])}.get(kind, (h / ".agents/skills/ztest", []))
+    if whom:
+        shutil.rmtree(h / ".agents/skills/ztest"); (h / ".claude/skills/ztest").unlink()
+
+    def install(more=""):
+        if folder.exists(): shutil.rmtree(folder)
+        skill(folder, "ztest"); put(folder / "SKILL.md", (folder / "SKILL.md").read_text().replace("---\n", "---\n" + more, 1))
+
+    def do(*command, refused=False):
+        code, said = program(h, *command)
+        if bool(code) != refused: wrong.append(f"{' '.join(command)}: {said}")
+
+    asks, hand = "disable-model-invocation: true\n", "user-invocable: false\n"
+    # What the author wrote, the commands, what the next version says, and how the skill then stands.
+    author, commands, newer, want, also = {
+        "author": (asks, [("apply",), ("set", "ztest", "off", "--agent", "claude")], asks, "ask", {"claude": "off"}),
+        "opencode": ("", [("set", "ztest", "off"), ("set", "ztest", "ask", "--agent", "opencode")], "", "ask", {}),
+        "pi": ("", [("set", "ztest", "off")], "", "off", {}),
+        "newer": ("", [("set", "ztest", "auto", "--agent", "pi")], asks, "ask", {}),
+        "hand": (hand, [("set", "ztest", "off"), ("set", "ztest", "auto")], hand, "auto", {"claude": "agent-only", "grok": "agent-only"}),
+    }[kind]
+    install(author)
+    if kind == "hand":
+        do("set", "ztest", "ask")
+        if "# Before Skill Studio, user-invocable was false\nuser-invocable: true\n" not in (folder / "SKILL.md").read_text(): wrong.append("the header does not say what user-invocable was")
+        stand(h, tag, wrong, seen, "marked", "ask", {}, whom)
+        for name in ("codex", "opencode"): do("set", "ztest", "auto", "--agent", name)
+        stand(h, tag, wrong, seen, "marked-two", "ask", {"codex": "auto", "opencode": "auto"}, whom)
+    for command in commands: do(*command)
+    if kind == "pi": do("set", "ztest", "auto", "--agent", "pi", refused=True)
+    if kind != "newer": stand(h, tag, wrong, seen, "chosen", want, also, whom)
+    install(newer)
+    do("apply")
+    stand(h, tag, wrong, seen, "applied", want, also, whom)
+    if "already matches" not in program(h, "apply")[1]: wrong.append("a second apply changes something")
+    return tag, wrong, seen
+
+
+def one(kind):
+    """A choice for one agent, as all five agents take it."""
+    tag = f"one-{kind}"
+    h = home_of_five(tag)
+    wrong, seen = [], {}
+
+    def expect(phase, want, also={}): stand(h, tag, wrong, seen, phase, want, also)
+
+    def do(*command, refused=False):
+        was = settings(h), skills(h)
+        code, said = program(h, *command)
+        if bool(code) != refused: wrong.append(f"{' '.join(command)}: {said}")
+        if refused and ((settings(h), skills(h)) != was or f"set ztest {command[2]}" not in said): wrong.append(f"{' '.join(command)} was refused, and changed something or did not say how to do it for every agent: {said}")
+
+    expect("before", "auto")
+    was = settings(h), skills(h)
+    if kind == "auto":
+        do("set", "ztest", "ask")
+        for name in ("codex", "opencode"): do("set", "ztest", "auto", "--agent", name)
+        for name in ("claude", "pi", "grok"): do("set", "ztest", "auto", "--agent", name, refused=True)
+        expect("after", "ask", {"codex": "auto", "opencode": "auto"})
+        for _ in range(3): do("undo")
+    elif kind == "many":
+        do("set", "zkeep", "ztest", "off", "--agent", "codex")
+        expect("after", "auto", {"codex": "off"})
+        if seen["after codex"]["other skills listed"]: wrong.append("after: codex still lists the other skill")
+        do("undo")
+    else:
+        for name in ("pi", "grok"): do("set", "ztest", "ask", "--agent", name, refused=True)
+        do("set", "ztest", "ask", "--agent", kind)
+        expect("after", "auto", {kind: "ask"})
+        do("undo")
+    if (settings(h), skills(h)) != was: wrong.append("after undo something is not as it was")
+    expect("back", "auto")
+    return tag, wrong, seen
+
+
 try:
-    jobs = [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")]
-    jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or f"{job[1]}-{job[2]}" in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
+    jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")]
+    jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (len(job) == 2) + list(job[1:])) in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         for tag, wrong, seen in pool.map(lambda job: job[0](*job[1:]), jobs):

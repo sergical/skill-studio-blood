@@ -1,7 +1,7 @@
 # What a command answers as JSON
 
 The contract between the Blood program and everything that reads it: the window, the MCP server, scripts. Step 3 of the
-[build order](parity/plan.md) builds the frame, steps 6 and 9 the skills in it, and the window already reads it.
+[build order](parity/plan.md) builds the frame, step 9 finishes the skills in it, and the window already reads it.
 It may change freely until the first release. After that, `form` goes up when a field changes its meaning or goes away.
 
 ## The frame
@@ -37,15 +37,16 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   already made. One that waits for the lock ends at once, as `Failed`. A command that changes nothing about skills simply ends. A run that was killed leaves no answer; the next run settles its change.
 - A reader runs one change at a time. It may kill one that does not end after SIGTERM, and then looks again.
 - `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
-  `Done` with no `undo`: it made no change. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
+  `Done` with no `undo`: it made no change. `set` takes several names, as in `["set", "pdf", "notes", "off"]`, and makes one change of them with one `undo`. When one of
+  them is wrong or cannot stand so it is `Failed`, `said` names each such one with its reason, all at once, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
 - `add` and `new` are `Failed`, with nothing written, when something else has the name or the place, or the skill is not one every agent would load. `said` gives the reason and what to do. They are `Partial` when an
   agent's own skills folder is a link to elsewhere: nothing is written through it. `new` reads the text of the skill from standard input. `undo` of either is `Failed` once the skill was edited.
-- `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. When a later change or a person's own edit
-  wrote the same setting since it is `Failed`: `said` names what stands in the way and what to do. For one that is taken back already, or that something else has put back, it is
+- `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
+  a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo`.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
-- **A change that did not finish** and cannot be settled holds only the settings and folders it wrote: what writes elsewhere goes on. While there is one, `next` of every
+- **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `apply` or `away` is `Failed` where the command would be for that reason. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
   `undo`, and `said` names what stays and how.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
@@ -54,8 +55,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 ## Skills
 
-**Null for now:** in the answers of `show`, `set`, `add`, `new`, `apply`, `away`, `undo` and `redo`, `can` is null until step 6 and `id` until step 9, also in
-`left`.
+**Null for now:** in the answers of `show`, `set`, `add`, `new`, `apply`, `away`, `undo` and `redo`, `id` is null until step 9, also in `left`.
 
 `list`, `show` and `set` use the same shape, so a reader has one way to keep it.
 
@@ -81,7 +81,11 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
   when it does not load it or, under `all`, when the agents differ. With `loads` true it is null when it is not known, because the agent's
   settings cannot be read, or hold a pattern this program does not match: a reader then shows `why`, and no state.
-- **`can`** is exactly what `set` accepts for that row. A button, a menu and a shortcut use it alike.
+- **`can`** is exactly what `set` accepts for that row: under `all` for every agent, in `each` with `--agent`. A button, a menu and a shortcut use it alike. It is always a list, and
+  empty where nothing can be chosen: the agent does not load the skill, something it depends on cannot be read, the choices file cannot be followed, a repo's own copy
+  goes before this global one here, or, for one agent, the skill is a repo's own (until step 7) or it is not known how the agent stands to it.
+  Under `all` such an agent takes no choice away: `set` does the others, ends `Partial`, and names it in `left`.
+  Whether a file can be written shows only when `set` tries: one that is read-only, or in a form this program does not edit, is still `Failed`.
 - **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
 - **`unread`** holds what could not be read and may hide a skill or a state. **The answer is complete exactly when it is empty.** A reader does not
@@ -96,7 +100,7 @@ What each command adds:
 | Command | `data` |
 |---|---|
 | `list` | All of the above. It is the whole truth of one moment: a skill that is not in it is gone |
-| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them |
+| `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: IDs that no longer exist, and `left`: what a `Partial` did not do, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know |
 | `show` | One skill, with `text`: SKILL.md without its header, and where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources) |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
@@ -228,13 +232,13 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 }
 ```
 
-- **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records and the files each time: `taken-back` also when something else put back all that the change made, and `why` says so.
+- **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
-- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished.
-- Undo is offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when `undo` runs, so it may still
+- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, and `why` then says why.
+- Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
-- **`skills`** are those the change wrote something for, also for an `apply`, which looks at every choice. The change keeps that itself, key by key.
+- **`skills`** are the names of all that a `set` named, also one that stood right already, of those an `apply` wrote something for, and of what lay in what an `away` moved. The change keeps that itself.
 - **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.

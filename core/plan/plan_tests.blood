@@ -1,31 +1,12 @@
 namespace plan
 
-test "a wish reads back as it was written, and a line that says something else is marked, not read" {
-    let wants = ["auto", "ask", "off"]
-    for seed in 0..200 {
-        let pick = std.rand.splitmix_word(seed, 0) % 64
-        let w = Wish { name: "lint rules", all: if pick % 4 == 3 { .None } else { want_of(wants[pick % 4]) }, only: [], bad: false }
-        for (key, at) in [("codex", pick / 4 % 4), ("pi", pick / 16)] { if want_of(if at == 3 { "" } else { wants[at] }) is .Some(own) { w.only.push((key.clone(), own)) } }
-        let place: keys.Place = .Toml { at: ["skills"], key: w.name.clone() }
-        let text = keys.set("[sync]\nremote = \"x\"\n", place, wish_text(w)) ?? ""
-        let back = read_wishes("${text} ")
-        if wish_text(w) is .None { assert back.is_empty() } else { assert back == [w] }
-    }
-    let odd = read_wishes("[skills]\npdf = \"later\"\n'lint' = { all = \"ask\", codex = \"on\" }\nn = 3\nok = { codex = \"off\" } # mine\n[skills.deep]\nall = \"ask\"\n")
-    assert odd.len() == 5 && odd[0].bad && odd[1].bad && odd[2].bad
-    assert odd[3] == Wish { name: "ok", all: .None, only: [("codex", .Off)], bad: false }
-    assert odd[4] == Wish { name: "deep", all: .Some(.Ask), only: [], bad: false }
-    // A value without quotes is not TOML: the whole file is one wish that cannot be read.
-    assert read_wishes("[skills]\npdf = off\n") == [Wish { name: "", all: .None, only: [], bad: true }]
-}
-
 const FILE: str = "/h/.agents/skills/pdf/SKILL.md"
 
 /// The settings file of `agent` after a skill it knows as `pdf`, kept in FILE, is turned off there, or on again.
 fn turned(agent: str, text: str, off: bool) -> str {
     let all = agents.all()
     let a = all[all.find_index { a => a.name == agent } ?? 0]
-    let s = facts.Skill { folder: "/h/.agents/skills/pdf", name: "pdf", description: "", header: .Good, ask_only: false, sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, cut: false, bytes: 0, changed: 0, hash: "" }
+    let s = facts.Skill { folder: "/h/.agents/skills/pdf", name: "pdf", description: "", header: .Good, ask_only: false, sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, never_by_hand: false, cut: false, bytes: 0, changed: 0, hash: "" }
     let now = (facts.switches_in(a, a.switch_file, text) ?? []).filter { w => facts.fits(w, a, s, "pdf", s.folder) }
     let out = text.clone()
     for w in switch(a, a.switch_file, text, ["pdf"], now, if off { .Off } else { .Auto }, false) { out = keys.set(out, w.0, w.1) ?? "<unfit>" }

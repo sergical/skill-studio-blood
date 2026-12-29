@@ -15,9 +15,16 @@ fn put_away(r: Run, id: str, given: str) -> answer.Answer<answer.Changed>
     let second = e.skill is .Some(s) && a.view.duplicated.any { c => c.folders.contains(a.facts.skills[s].folder) }
     if !(e.kind is .DeadLink) && !second { return answer.refused(.Failed, "away puts aside one dead link or one second copy. It does not turn a skill off.\n") }
     if a.facts.root != r.home && change.under(std.path.parent(path) ?? "/", a.facts.root, true) && !change.under(at, a.facts.root, false) { return answer.refused(.Failed, "Nothing was changed, because ${given} leads out of this repo, to ${answer.short(r.home, at)}. Put that aside from the folder it belongs to.\n") }
+    let c = change.new("away ${path}", r.home, r.folder, [change.swap_of(path)], [])
+    // What lies there goes with it: the copy, any skill inside it, or a link, which has only its own name.
+    for x in a.facts.entries {
+        if x.path != e.path && !x.path.starts_with("${e.path}/") { continue }
+        let name = if x.skill is .Some(s) { facts.name_of(a.facts.skills[s]) } else { x.name.clone() }
+        if !c.about.contains(name) { c.about.push(name) }
+    }
+    let no = if r.preview { change.foreseen(r.root, c)? } else { change.begin(r.root, id, c)? }
+    if !no.ok() { return answer.refused(.Failed, trouble(no)) }
     if r.preview { return answer.done("away ${given} would move ${answer.short(r.home, path)} into ~/${CHANGES}. Nothing was changed.", changed(a, a, [])) }
-    let done = change.begin(r.root, id, change.new("away ${path}", r.home, r.folder, [change.swap_of(path)], []))?
-    if !done.ok() { return answer.refused(.Failed, trouble(done)) }
     change.keep(r.root, id, .Make)?
     let out = answer.done("Put ${answer.short(r.home, path)} aside.", changed(a, look(r.home, r.folder), []))
     out.undo = .Some(id.clone())

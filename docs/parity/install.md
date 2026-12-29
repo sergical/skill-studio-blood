@@ -135,6 +135,7 @@ not look there, which is Claude Code, gets a relative link in its own skills fol
 | Claude Code's folder, or its skills folder, is a link to elsewhere | The others get the skill. The answer names Claude Code and the link to make, and is `Partial` | Such a folder is often a checkout of settings |
 | `~/.agents/wants.toml` has a choice for the name | The skill is put in place as it is, and `apply` is offered | As after any install |
 | The skill was edited after `add` | `undo` is refused. Once the person has moved the folder away, `undo` takes back the rest | The edit stays where it is |
+| A choice was made for the skill after `add` | `undo` takes back the choice first. `undo ID` of the `add` is refused until then, and names that choice | The rule every change goes by: a later one about the same skill stands in the way |
 | Finder left a `.DS_Store` in it | `undo` works | That is no edit |
 | `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |
 

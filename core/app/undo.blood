@@ -13,7 +13,7 @@ fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["red
 /// The refusal of undo or redo for what `done` says stands in the way.
 fn in_the_way(done: change.Settled, home: str) -> answer.Answer<answer.Changed> {
     let out = answer.refused<answer.Changed>(.Failed, std.text.replace(trouble(done), "${home}/", "~/"))
-    if !done.later.is_empty() { out.next.push(answer.Next { say: "Take back ${done.later[0].1} first", args: ["undo", done.later[0].0.clone()] }) }
+    if done.later is .Some((id, asked)) { out.next.push(answer.Next { say: "Take back ${asked} first", args: ["undo", id.clone()] }) }
     out
 }
 
@@ -35,12 +35,15 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let before = look(r.home, c.from)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(before, before, folders_of(c.hopes)))
-        if change.to_redo(r.root, all)? == .Some(id.clone()) { out.next.push(make_again()) }
+        let looks: Map<str, facts.Facts> = Map.new()
+        if change.to_redo(r.root, all)? == .Some(id.clone()) && refusal_of(r.root, x, .Redo, all, mut looks).is_empty() { out.next.push(make_again()) }
         return out
     }
     let lost = before.facts.unread.filter { u => change.bars(c, u) }
     for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
     if barred(lost, r.home) is .Some(no) { return no }
+    let choices = load_wishes(r.home)?
+    if choices.later && change.paths(c).contains(std.path.join(r.home, WANTS)) { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
     if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }
     let looks: Map<str, facts.Facts> = Map.new()

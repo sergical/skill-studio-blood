@@ -133,9 +133,11 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
         data.left = left
         return answer.Answer { end, ..answer.done("Nothing to change: ${name} is at ${place} already, with the same files.${more}\n${standing(a, [lies.clone()])}", data) }
     }
+    let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
+    c.about.push(name.clone())
+    let no = if r.preview { change.foreseen(r.root, c)? } else { change.begin(r.root, id, c)? }
+    if !no.ok() { return answer.refused(.Failed, trouble(no)) }
     if r.preview { return answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", changed(a, a, [])) }
-    let done = change.begin(r.root, id, change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes))?
-    if !done.ok() { return answer.refused(.Failed, trouble(done)) }
     change.keep(r.root, id, .Make)?
     let now = look(r.home, base)
     let data = changed(a, now, [lies.clone()])

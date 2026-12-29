@@ -27,7 +27,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else if asked.command == "add" { add(r, new, word, asked.here)? } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here)? } else { set(r, new, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "away" { put_away(r, new, word)? } else if asked.command == "add" { add(r, new, word, asked.here)? } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
@@ -36,7 +36,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         // It failed and could not put everything back: `undo` with the ID of the change, which stays open, does.
         if id is .Some(x) && out.end is .Failed && !(came.made is .Nothing) { out = answer.Answer { end: .Partial, said: out.said.clone(), next: [take_back(x)], undo: .Some(x.clone()), data: .None } }
         if settles || (out.data is .Some(d) && d.gone is .None) { out.data = .None }
-        let ways = if r.preview { [] } else { ways_out(change.open_entries(r.root)?) }
+        let ways = if r.preview && !(out.end is .Failed) { [] } else { ways_out(change.open_entries(r.root)?) }
         // What an earlier change left is said while one is open: `undo` with its ID may just have ended it.
         if !ways.is_empty() { out.said = "${left_over(left)}${out.said}" }
         for n in ways { if !(out.next.any { x => x.args == n.args }) { out.next.push(n.clone()) } }
