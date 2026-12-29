@@ -239,8 +239,7 @@ def use(agent, skill, session, folder, kind, at, copied=False): note(uses, (agen
 began = {}  # agent -> when its log that did not change for longest was changed last, and the first time in it
 def log_read(agent, path, first=None):
     """Agents delete the logs that did not change for longest: from the start of the oldest one left on, all uses are known."""
-    at = os.stat(path).st_mtime_ns // 1000000
-    began[agent] = min(began.get(agent, (10**18, 0)), (at, first or at))
+    if first: began[agent] = min(began.get(agent, (10**18, 0)), (os.stat(path).st_mtime_ns // 1000000, first))
 def first_time(path): return next((ms(m.group(1).decode()) for line in open(path, "rb") if (m := re.search(rb'"timestamp":"([^"]+)"', line))), None) if path.endswith(".jsonl") else next((ms(r["timestamp"]) for r in lines(path) if r.get("timestamp")), None)
 
 def ms(text): return round(datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
@@ -273,16 +272,17 @@ def claude():
         log_read("Claude Code", path, first_time(path))
         # A helper's log lies in a folder named after its session's log. The session's project is the folder it was started in.
         folder = (start_of(path.partition("/subagents/")[0] + ".jsonl") if "/subagents/" in path else "") or start_of(path)
-        typed, local = {}, set()
+        typed, local, loaded = {}, set(), set()
         for r in lines(path):
             if r.get("forkedFrom"): continue
             content = (r.get("message") or {}).get("content") if isinstance(r.get("message"), dict) else r.get("content")
             text = content.lstrip() if isinstance(content, str) else ""
             ran = r["commandRun"].get("command") if isinstance(r.get("commandRun"), dict) else None
             if text.startswith("<local-command-stdout>") or r.get("subtype") == "local_command" and isinstance(ran, str) and ran: local.add(r.get("parentUuid"))
+            if r.get("isMeta") and "".join([text, *(i.get("text") or "" for i in items(content))]).startswith("Base directory for this skill:"): loaded.add(r.get("parentUuid"))
             if r.get("type") == "user" and not r.get("isMeta") and text.startswith(("<command-name>", "<command-message>")):
                 name = re.search(r"<command-name>\s*/?(.*?)\s*</command-name>", text)
-                if name and name.group(1): typed.setdefault(r.get("uuid") or object(), (name.group(1), r["sessionId"], ms(r["timestamp"])))
+                if name and name.group(1): typed.setdefault(r.get("uuid") or object(), (name.group(1), r["sessionId"], ms(r["timestamp"]), r.get("cwd") or ""))
             if r.get("type") != "assistant": continue
             for i in items(content):
                 if i.get("type") != "tool_use": continue
@@ -292,9 +292,10 @@ def claude():
                 if i["name"] == "Bash": found = {("Read", s) for s in printed("Claude Code", given.get("command") or "", cwd)}
                 for kind, skill in found:
                     if skill: use("Claude Code", skill, r["sessionId"], folder, kind, ms(r["timestamp"]))
-        for uuid, (name, session, at) in typed.items():
+        for uuid, (name, session, at, cwd) in typed.items():
             if uuid in local: stats["typed names that ran as a command of Claude Code"] += 1
-            else: use("Claude Code", name, session, folder, "Typed", at)
+            # A name is a skill when the log says one was loaded, or when one lies where the session ran.
+            elif uuid in loaded or any(os.path.isfile(f"{root}/{name}/SKILL.md") for root in folders("Claude Code", cwd)): use("Claude Code", name, session, folder, "Typed", at)
 
 def as_text(command):
     """A command as one text: Codex writes a text, or a list of the program and what it is given."""
@@ -397,11 +398,12 @@ def cursor():
     for path in logs(".cursor/projects"):
         if "/agent-transcripts/" not in path: continue
         stats["Cursor logs"] += 1
-        log_read("Cursor", path)
         project, _, session = path.partition("/.cursor/projects/")[2].partition("/agent-transcripts/")
         project, session = project.split("/")[0], session.split("/")[0].removesuffix(".jsonl")
         folder = [*opened[plain(project)]][0] if len(opened[plain(project)]) == 1 else cursor_terminal(project) or folder_named(plain(project))
         at = os.stat(path).st_mtime_ns // 1000000
+        # It writes no times.
+        if os.path.getsize(path): log_read("Cursor", path, at)
         for r in lines(path):
             for i in items((r.get("message") or {}).get("content")) if r.get("role") == "assistant" else []:
                 if i.get("type") != "tool_use": continue
@@ -417,7 +419,8 @@ def opencode():
     live = os.path.exists(base + "-wal") and os.path.exists(base + "-shm")
     db = sqlite3.connect(f"file:{urllib.parse.quote(base)}?" + ("mode=ro" if live else "immutable=1"), uri=True)
     above = {row[0]: (row[1], row[2]) for row in db.execute("select id, parent_id, directory from session_v2")}
-    began["OpenCode"] = (0, db.execute("select min(time_created) from session_v2 where time_created > 0").fetchone()[0])
+    start = db.execute("select min(time_created) from session_v2 where time_created > 0").fetchone()[0]
+    if start: began["OpenCode"] = (0, start)
     rows = "select session_id, type, time_created, data from session_message where type in ('assistant', 'skill')"
     # Since 2.6.7 each part of a message is a row of its own.
     if db.execute("select 1 from sqlite_master where name = 'session_part'").fetchone(): rows += " union all select session_id, type, time_created, data from session_part where type = 'tool'"
@@ -478,12 +481,12 @@ wrong += len(late)
 
 # ---- a period, an agent, a repo
 def main_folder(folder):
-    """The main folder of a folder's repo. In a worktree `.git` is a file that names a folder inside the main repo's `.git`."""
+    """The main folder of a folder's repo. In a worktree `.git` is a file that names the folder `worktrees/<name>` inside the main repo's `.git`."""
     while folder not in ("/", ""):
         git = folder + "/.git"
         if os.path.isdir(git): return folder
         if os.path.isfile(git):
-            main = re.match(r"gitdir:\s*(.+?)(?:/\.git)?/worktrees/", open(git).read())
+            main = re.match(r"gitdir:\s*(.+?)(?:/\.git)?/worktrees/[^/\n]+\s*$", open(git).read())
             return os.path.normpath(os.path.join(folder, main.group(1))) if main else folder
         folder = os.path.dirname(folder)
     return ""
@@ -509,11 +512,9 @@ TEMPORARY = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 def rows_for(at, first=None, last=None, agent=None, repo=None):
     """Sessions by skill, and one row for each skill, session and local day."""
     called, known = names_from(at)
-    typed_names = {n for _, n in called} | set(known)
     found = {}
     for (who, skill, session, folder, kind) in uses:
         if agent and who != agent or folder.startswith(TEMPORARY) and not folder.startswith(home + "/"): continue
-        if kind == "Typed" and not (skill in typed_names or skill.rpartition(":")[2] in typed_names): continue
         if repo and main_folder(folder) != repo and not (not main_folder(folder) and folder.startswith(repo + "/")): continue
         name = called.get((who, skill)) or known.get(skill) or skill
         note_all = found.setdefault((who, name, session), (collections.defaultdict(set), collections.defaultdict(set)))
@@ -525,7 +526,7 @@ def rows_for(at, first=None, last=None, agent=None, repo=None):
         if not own: own = {min(copies): set().union(*copies.values())}
         for t, kinds in own.items():
             day = datetime.datetime.fromtimestamp(t / 1000).date()
-            if (first is None or day >= first) and (last is None or day <= last): days[who, name, session, day.isoformat()] |= {k.lower() for k in kinds}
+            if (first is None or day >= first) and day <= (last or today): days[who, name, session, day.isoformat()] |= {k.lower() for k in kinds}
     totals = collections.defaultdict(lambda: collections.defaultdict(set))
     for (who, name, session, _), kinds in days.items():
         for k in {"sessions"} | kinds: totals[name][k].add((who, session))

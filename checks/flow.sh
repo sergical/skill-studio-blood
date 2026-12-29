@@ -177,7 +177,7 @@ create table session_message (id text, session_id text, type text, data text, ti
 create table instruction_state (session_id text, current_values text);
 create table instruction_blob (hash text, value text);
 insert into session_v2 values ('o1', '', '$work', '2.6.6', 4070908800000);
-insert into session_message values ('m1', 'o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', 4070908800000, 4070908800000);
+insert into session_message values ('m1', 'o1', 'assistant', '{\"content\":[{\"type\":\"tool\",\"name\":\"skill\",\"state\":{\"status\":\"completed\",\"input\":{\"name\":\"fresh\"}}}]}', $(date +%s)000, $(date +%s)000);
 insert into instruction_state values ('o1', '{\"core/skill-guidance\":\"h1\"}');
 insert into instruction_blob values ('h1', '[{\"id\":\"fresh\",\"name\":\"fresh\",\"description\":\"Made after pi last ran here.\"}]');"
 run uses --days all | grep -q '^ *1 *0 *1 *0  fresh (OpenCode)$' || fail "OpenCode calling a skill should be counted from its database"

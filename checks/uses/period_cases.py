@@ -23,6 +23,13 @@ def log(path, *records):
     os.utime(f"{home}/{path}", (last, last))
 def claude(session, cwd, *calls):
     log(f".claude/projects/-p/{session}.jsonl", *({"type": "assistant", "cwd": cwd, "sessionId": session, "timestamp": at, "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": skill}}]}} for at, skill in calls))
+def typed(session, cwd, at, *names, loaded=()):
+    """Names the person typed after a slash. For those in `loaded` the log says that Claude Code loaded a skill."""
+    lines = []
+    for name in names:
+        lines.append({"type": "user", "uuid": name, "message": {"content": f"<command-name>/{name}</command-name>"}})
+        if name in loaded: lines.append({"type": "user", "isMeta": True, "parentUuid": name, "message": {"content": [{"type": "text", "text": f"Base directory for this skill: /gone/{name}\n"}]}})
+    log(f".claude/projects/-p/{session}.jsonl", *({"cwd": cwd, "sessionId": session, "timestamp": at, **line} for line in lines))
 def codex(session, cwd, at, skill):
     log(f".codex/sessions/{session}.jsonl", {"type": "session_meta", "timestamp": at, "payload": {"id": session, "cwd": cwd}},
         {"type": "response_item", "timestamp": at, "payload": {"type": "function_call", "name": "exec_command", "arguments": json.dumps({"cmd": f"cat ~/.agents/skills/{skill}/SKILL.md"})}})
@@ -71,14 +78,25 @@ case("for days before an agent's first log its skills are not known", used(ask("
 here = ask("--here", at=home + "/shop/web")
 case("--here counts the repo and its worktrees, not the repo beside it", sessions(here, "pdf") == 3 and here["here"] == home + "/shop" and {u["repo"] for u in here["uses"]} == {home + "/shop"}, here)
 case("--agent counts one agent, and leaves out what it cannot load", (sessions(ask("--here", "--agent", "codex", at=home + "/trees/fix"), "pdf"), used(ask("--agent", "codex"), "slides")) == (1, "not named"))
+case("also by its name", ask("slides", "--agent", "codex")["skills"] == [] and "Codex cannot load slides from here" in run("slides", "--agent", "codex"), run("slides", "--agent", "codex"))
 # When this fails: `uses_text`.
 one = run("pdf")
 case("uses NAME names the last sessions with their time and project", f"{day(3)} 00:05  Claude Code in ~/shop/web (c1)" in one and one.index("(c3)") < one.index("(c2)") < one.index("(c1)") < one.index("(x1)") and "notes" not in one, one)
 
-# Claude Code cleans up its oldest logs, and an agent removes a worktree. When this fails: `known` in `uses.refresh`, or `uses.repos_of`.
+# A name is a skill or not where it was typed: one lies only in that worktree, one is gone and the log says it was loaded, one is a command. When this fails: `typed` in `uses.read_log`.
+skill("trees/fix/.claude/skills", "branch-only")
+typed("c6", home + "/trees/fix", noon(2), "branch-only", "since-gone", "compact", loaded=["since-gone"])
+names = ask("--here", at=home + "/shop")
+case("a skill typed in a worktree counts from every folder, and a command does not", (sessions(names, "branch-only"), sessions(names, "since-gone"), used(names, "compact")) == (1, 1, "not named"), names)
+
+# Claude Code cleans up its oldest logs, and an agent removes a worktree. When this fails: `known` in `uses.refresh`, or `uses.joined`, which keeps the repo of a use.
 os.remove(home + "/.claude/projects/-p/c0.jsonl"); os.remove(home + "/.claude/projects/-p/c1.jsonl"); shutil.rmtree(home + "/trees/fix")
 later = ask("--here", at=home + "/shop")
 case("the record goes on when logs and worktrees are gone", since(later, "claude") == day(45) and sessions(later, "pdf") == 3, later)
+write("trees/fix/.git", f"gitdir: {home}/blog/.git/worktrees/fix\n")
+claude("c7", home + "/trees/fix", (noon(1), "slides"))
+shop, blog = ask("--here", at=home + "/shop"), ask("--here", at=home + "/blog")
+case("a worktree of another repo at the same path moves no older use", (sessions(shop, "pdf"), used(shop, "slides")["sessions"], sessions(blog, "pdf"), sessions(blog, "slides")) == (3, 0, 1, 1), [shop, blog])
 
 # One log cannot be read. When this fails: `histories`.
 codex("x2", home + "/shop", noon(1), "notes"); os.chmod(home + "/.codex/sessions/x2.jsonl", 0)
@@ -86,6 +104,15 @@ shut = ask()
 os.chmod(home + "/.codex/sessions/x2.jsonl", 0o600)
 case("while a log is closed, a skill without a use is not known, and one with a use keeps its number", used(shut, "tables") is None and used(shut, "notes") is None and sessions(shut, "pdf") == 4 and len(shut["unread"]) == 1, shut)
 case("once it is open, the use is there", sessions(ask(), "notes") == 1)
+
+# When these fail: `known` in `uses.refresh`, where one count goes on in the next.
+os.makedirs(home + "/.codex/archived_sessions")
+for name in ("x1", "x2"): os.rename(f"{home}/.codex/sessions/{name}.jsonl", f"{home}/.codex/archived_sessions/{name}.jsonl")
+archived = ask()
+case("a session that Codex moved to its archive is still history", since(archived, "codex") == day(10) and used(archived, "tables")["sessions"] == 0, archived)
+shutil.rmtree(home + "/.claude/projects")
+before = ask("--since", day(44), "--until", day(41))
+case("days that were counted stay known when the last log is gone", since(before, "claude") == day(45) and used(before, "slides")["sessions"] == 0 and sessions(ask(), "pdf") == 4, before)
 
 # On 25 October 2026 the clock went back an hour in this zone. When this fails: `date_of` or `local_time` in the package `app`.
 claude("c5", home + "/blog", ("2026-10-24T21:30:00Z", "slides"), ("2026-10-24T22:30:00Z", "slides"), ("2026-10-25T22:30:00Z", "slides"), ("2026-10-25T23:30:00Z", "slides"))
