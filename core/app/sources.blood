@@ -19,7 +19,8 @@ fn held(at: sources.At) -> str {
 fn titled(s: sources.Source, home: str) -> str {
     let place = if s.address is .Some(a) && sources.key_of(a) != sources.key_of(s.name) { " (${answer.short(home, a)})" } else { "" }
     let of = if s.installer is .ClaudePlugin && s.repo is .Some(r) { ", for ${answer.short(home, r)} alone" } else { "" }
-    "${s.name}${place}${if s.whole && !(s.installer is .ClaudePlugin) { ", taken as a whole" } else { "" }}${held(s.at)}${of}"
+    let mixed = if s.at == (sources.At { pin: .None, commit: .None, version: .None }) && s.skills.any({ k => k.at != s.at }) { ", held at more than one version" } else { "" }
+    "${answer.short(home, s.name)}${place}${mixed}${if s.whole && !(s.installer is .ClaudePlugin) { ", taken as a whole" } else { "" }}${held(s.at)}${of}"
 }
 
 /// Where skill `k` of source `s` comes from, which others came with it, and where it lies.
@@ -28,7 +29,7 @@ fn origin(s: sources.Source, k: sources.Skill, home: str) -> str {
     let with = if others.is_empty() { "" } else { ", with ${others.len()} ${if others.len() == 1 { "other" } else { "others" }}: ${some(others)}" }
     let at = if k.inside is .Some(p) { ", from its folder ${p}" } else { "" }
     let lies = if k.folders is .Some(f) { if f.is_empty() { "${k.name} has no folder here, though a record names it" } else { std.text.join(f.map { p => answer.short(home, p) }, " and ") } } else { "Whether ${k.name} has a folder is not known" }
-    "${lies}: by ${installer(s.installer)} from ${s.name}${held(k.at)}${at}${with}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
+    "${lies}: by ${installer(s.installer)} from ${answer.short(home, s.name)}${held(k.at)}${at}${with}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
 }
 
 /// Where the skill in `folder` comes from, by `of`, what is known about it.
@@ -70,8 +71,8 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
         if s.records != last { out.push("From ${installer(s.installer)}, by ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n") }
         last = s.records.clone()
         let there = s.skills.filter { k => k.folders is .Some(f) && !f.is_empty() }.map { k => k.name.clone() }
-        let none = if s.installer is .ClaudePlugin && s.folder is .None { "its files are gone" } else if s.skills.is_empty() { "no skill" } else { "none of its skills" }
-        out.push("  ${titled(s, home)}: ${if there.is_empty() { none } else { std.text.join(there, ", ") }}\n${without_folder(s)}")
+        let none = if s.installer is .ClaudePlugin && s.folder is .None { "its files are gone" } else { "no skill" }
+        out.push("  ${titled(s, home)}${if !there.is_empty() { ": ${std.text.join(there, ", ")}" } else if s.skills.is_empty() { ": ${none}" } else { "" }}\n${without_folder(s)}")
     }
     if !from.by_hand.is_empty() { out.push("By hand, named by no record\n  ${std.text.join(from.by_hand.map { x => x.name.clone() }, ", ")}\n") }
     if !from.not_known.is_empty() { out.push("Not known, because a record that may name them cannot be read\n  ${std.text.join(from.not_known.map { x => x.name.clone() }, ", ")}\n") }
