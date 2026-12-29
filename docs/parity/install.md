@@ -78,6 +78,9 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Bring back the skills a repo's lock file names | merge | missing | S | `apply --here`. It runs the installer that owns the lock and refuses to touch an edited copy |
 | Skills that come inside npm packages | merge | missing | S | The same `apply --here` runs `npx skills` for it. Copy none of Rust's dependency reading |
 
+Accepted for now: `sources` treats bundles from `npx skills sync` and `well-known` collections, skills that a website serves, like any other source. Both are rare, and what it says of their
+address or of what came with a skill may be incomplete.
+
 ### Plugins and served skills
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
