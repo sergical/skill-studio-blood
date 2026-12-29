@@ -93,8 +93,10 @@ What `sources` leaves as it is, because it is rare:
 What `remove` leaves as it is, because it is rare:
 
 - An empty skills folder stays when the last skill in it goes.
-- A skill in a folder that pi's settings name goes only by its path. By its name it stays, and the answer says that pi still has it.
 - A skill that another program writes into the home folder, such as chezmoi: `remove` takes it, and that program may write it again.
+- Another skill that has a link into the removed one: the link leads to nothing until `undo`. Row 11 of [plan.md](plan.md) reads what skills need of each other.
+- Bits or empty folders that someone changed by hand in the saved copy, or in the skill between `undo` and `redo`: they are not noticed, and stay as they are.
+- A link the person made to a skill of a plugin: the link goes, and the answer says that no agent has the skill, though the plugin still brings it.
 
 What `redo` leaves as it is:
 
@@ -180,16 +182,21 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 ### What `remove` does
 
 `remove NAME` takes a skill away for every agent: its folder, a second copy that holds the same, and every link to them. `remove PATH` takes one copy, one link or a dead link. `remove SOURCE` is for all that came from one source. What goes
-is moved into the change's own folder, links first, so `undo` brings back every byte, permission and link, and `redo` takes it again. With `--preview` nothing is moved and the words are the same. Decided on 29 December:
+is moved into the change's own folder, links first, so `undo` brings back every byte, permission and link, and `redo` takes it again. With `--preview` nothing is moved and the words are the same.
+What goes is worked out in one place, `removal` in `core/app/remove.blood`, for the command, its preview, `redo` and the history alike. Decided on 29 December:
 
 | When | Then | Why |
 |---|---|---|
 | The word starts with `/`, `~` or `.`, or has a `/` and something is there | It is a path. Else a plugin, then a skill, then a source | A path can be typed with Tab, and a skill is asked for far more often than a source |
-| Several skills have the name, and they do not hold the same | Refused. Each is named with the command that takes it by its path | Only the person knows which one is meant. The last one goes by the name |
+| Several skills have the name, and they do not hold the same | Refused. Each is named with the command that takes it by its path. Bits and empty folders count, and so does a link that leads to another version | Only the person knows which one is meant. The last one goes by the name |
+| ... and one of them cannot be read | The same, and that one is named | Nobody can say that it holds the same |
 | Several copies hold the same | All go, with every link | They are one skill for the person |
 | The command runs in a repo that has a skill of that name too | The home folder's goes. The answer says that the repo has its own, and offers `remove NAME --here` | Without `--here` every command is about the home folder. What a repo holds is shared with others |
-| Only the other of the two has it | Refused, with the command for that one | A person who says "for everywhere" may not mean this repo |
+| Only the other of the two has it: a skill, a source or a plugin, or a path outside the repo with `--here` | Refused, with the command for that one | A person who says "for everywhere" may not mean this repo, and `--here` never reaches outside it |
+| `--here` in a folder below the repo's top | It is about what agents find in the repo from there: that folder's own skills and those above it, up to the top | An agent that runs there sees the same |
+| `--here`, and the top of the repo is the home folder | Refused | As with `add` |
 | The skill lies in a repo's own `skills/` folder | It stays, by its name and with `--here`. A link that led to it goes, and the answer says where the original is | That is where a repo writes it. No agent looks there by itself |
+| The skill lies in a folder that pi's settings name, in a repo or not | The same, also by its path. pi still has it, so the answer is `Partial`, or refused when no link is there to take | A person names such a folder because the originals are in it |
 | A link in an agent's folder leads into a checkout, such as one of settings | The link goes, the checkout stays and is named | The checkout is what other computers get |
 | The agent's whole skills folder is a link to a checkout | The skill in it stays, the answer names it, and is `Partial` when an agent still has the skill from there. When nothing else is left to take, it is refused | The same |
 | `npx skills` or dotagents put the skill there | Refused, with the reason and that tool's own command. For a source, the command that takes the whole source | Its record would bring the skill back at the next `install`. Step 22 runs that command itself |
@@ -200,13 +207,14 @@ is moved into the change's own folder, links first, so `undo` brings back every 
 | A path, and it is the only one of that name | Refused. `remove NAME` is offered | By a path a person takes one of several, and seldom means the whole skill |
 | A path to a folder that links lead to | The links go with it | They would be dead |
 | After a path went, an agent has no skill of that name any more, or takes another copy | The answer says which agent, and where the other copy is | It is what a person wants to know before the choice between two copies |
-| A link that this does not take leads to the skill: in the repo, or in a checkout | Refused, and named, with the command that takes the link where there is one | It would be dead afterwards |
+| A link that this does not take leads to the skill, by one step or several: in the repo, in a checkout, or one of the person's own on the way | Refused before anything moves, and named, with the command that takes the link where there is one | It would be dead afterwards, and `undo` could not put back what led over it |
 | A path leads out of the repo by a link | Refused, with where it leads | It is not the repo's to take |
 | Another skill lies inside the folder | It goes too, and is named | It is part of the folder |
 | Another skill, or an agent's settings, read a file in the folder through a link | Refused, and that file is named | Another skill would change |
 | There is a choice for the skill in `wants.toml` or in an agent's settings | It stays, and the answer says in which file | The choice holds again when the skill comes back, by `undo` or by `add` |
 | The skill was edited | It goes. No record knows of an edit yet for a skill that no installer put there | `undo` brings the edited one back |
 | Something is in the place since, or the kept folder was changed | `undo` is refused, and names it | Nothing of the person's is written over |
+| `redo` | It asks all of this again, and gives the same answer. When it would now take something else than it did, it is refused, with the command for what is there now | An installer may have the skill in its record since, or the other copy may be gone |
 
 Whether another skill names this one in its text is for step 11, where that is read.
 

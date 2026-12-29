@@ -106,7 +106,7 @@ What each command adds:
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
-| `redo`, `update`, `remove` | The same as `undo`. After `remove` of a skill, `left` names each agent that still has it from a folder `remove` does not touch, and `end` is `Partial`. Until step 9 gives skills an ID, `data` is null once a skill's folder is gone |
+| `redo`, `update`, `remove` | The same as `undo`. After `remove` of a skill, `left` names each agent that still has it from a folder `remove` does not touch, and `end` is `Partial`. Its preview, `redo` and the preview of `redo` say the same. Until step 9 gives skills an ID, `data` is null once a skill's folder is gone |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
 | `uses` | See [Uses](#uses) |
 | `history` | See [History](#history) |
