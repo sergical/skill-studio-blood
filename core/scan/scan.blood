@@ -131,24 +131,15 @@ fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, 
     }
 }
 
-/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`. An empty text has no settings. pi's own switch, `pi config`, writes a path from the folder
-/// above the one with the skills, whichever of its folders that is: such an entry is one setting for each.
+/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`: one setting for each of its `spots`. An empty text has no settings.
 pub fn switches_of(agent: u64, a: agents.Agent, home: str, file: str, text: str) -> Option<Vec<facts.Switch>> needs { disk.Read } {
     let out: Vec<facts.Switch> = []
     for w in if text.trim().is_empty() { [] } else { facts.switches_in(a, file, text)? } {
-        if a.id is .Pi && w.means is .Path { real: .Some(path), spelled } && !path.starts_with("/") && !path.starts_with("~") {
-            for dir in a.reads {
-                let above = std.path.parent(if dir.starts_with("/") { dir.clone() } else { std.path.join(home, dir) }) ?? home.clone()
-                let real: Option<str> = try { .Some(folder_at(home, std.path.join(above, std.text.strip_prefix(path, "./") ?? path.clone()))?) } catch { std.sys.IoError { .. } => .None }
-                out.push(facts.Switch { agent, means: .Path { real, spelled: spelled.clone() }, ..w.clone() })
-            }
-            continue
+        let .Path { real, spelled } = w.means else { out.push(facts.Switch { agent, ..w.clone() }); continue }
+        for path in facts.spots(home, a, real ?? spelled) {
+            let to: Option<str> = try { .Some(folder_at(home, path)?) } catch { std.sys.IoError { .. } => .None }
+            out.push(facts.Switch { agent, means: .Path { real: to, spelled: spelled.clone() }, ..w.clone() })
         }
-        let means = match w.means {
-            .Path { real, spelled } => facts.Means.Path { real: try { .Some(folder_at(home, real ?? spelled)?) } catch { std.sys.IoError { .. } => .None }, spelled: spelled.clone() },
-            .Name { pattern } => facts.Means.Name { pattern: pattern.clone() },
-        }
-        out.push(facts.Switch { agent, file: w.file.clone(), key: w.key.clone(), means, value: w.value.clone(), repo: w.repo.clone() })
     }
     .Some(out)
 }

@@ -308,9 +308,10 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
             let (vias, spelled): (Vec<str>, Vec<str>) = ([], [])
             if goal.switches && !(t is .Off) {
                 for w in a.facts.switches { if w.agent == i && w.value == "off" && w.means is .Path { real: .Some(real), spelled: named } && real == folder {
-                    let path = facts.at_home(a.facts.home, std.text.strip_suffix(named, "/SKILL.md") ?? named.clone())
-                    // One that does not start at the top is about pi's own folders, wherever this program was started.
-                    spelled.push(if agent.id is .Pi && !path.starts_with("/") { real.clone() } else { path })
+                    let path = std.text.strip_suffix(named, "/SKILL.md") ?? named.clone()
+                    let spots = facts.spots(a.facts.home, agent, path)
+                    // Of more than one it is about the one that leads to the skill.
+                    for at in spots { if spots.len() == 1 || (scan.folder_at(a.facts.home, at) ?? "") == folder { spelled.push(at.clone()) } }
                 } }
             }
             for e in a.facts.entries {

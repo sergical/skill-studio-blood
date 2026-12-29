@@ -4,6 +4,13 @@ namespace facts
 /// `path` with a `~` before it read as the home folder, as Codex and pi read the paths in their settings.
 pub fn at_home(home: str, path: str) -> str { if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() } }
 
+/// Where `path`, as agent `a`'s settings spell it, may be. pi's own switch, `pi config`, writes one from the folder above its folder with the skills, whichever of them that is.
+pub fn spots(home: str, a: agents.Agent, path: str) -> Vec<str> {
+    let at = at_home(home, path)
+    if !(a.id is .Pi) || at.starts_with("/") { return [at] }
+    a.reads.map { dir => std.path.join(std.path.parent(if dir.starts_with("/") { dir.clone() } else { std.path.join(home, dir) }) ?? home.clone(), std.text.strip_prefix(at, "./") ?? at.clone()) }
+}
+
 /// One setting as its text alone tells it: `switches_in` adds whose it is and where it stands.
 fn by_name(key: str, name: str, value: str) -> Switch {
     Switch { agent: 0, file: "", key: key.clone(), means: .Name { pattern: name.clone() }, value: if value == "deny" { "off" } else { value.clone() }, repo: "" }
