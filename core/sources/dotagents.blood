@@ -9,6 +9,9 @@ fn field(list: str, i: u64, key: str) -> str {
 /// One row of `agents.toml`. `name` is `*` for every skill of the source below `path` but those in `exclude`.
 struct Wish { name: str, source: str, pin: str, path: str, exclude: Vec<str> }
 
+/// dotagents also takes a short name as `@owner/repo`.
+fn no_at(source: str) -> str { std.text.strip_prefix(source, "@") ?? source.clone() }
+
 /// Whether `w` takes the skill `name`, which lies at `inside` in `source`.
 fn Wish.takes(w: Wish, name: str, source: str, inside: str) -> bool {
     if key_of(w.source) != key_of(source) { return false }
@@ -25,7 +28,7 @@ fn wishes(list: str) -> Option<Vec<Wish>> {
     }
     let out: Vec<Wish> = []
     for i in 0..count {
-        let w = Wish { name: field(list, i, "name"), source: field(list, i, "source"), pin: field(list, i, "ref"), path: field(list, i, "path"), exclude: keys.items(list, ["skills", "#${i}"], "exclude")? }
+        let w = Wish { name: field(list, i, "name"), source: no_at(field(list, i, "source")), pin: field(list, i, "ref"), path: field(list, i, "path"), exclude: keys.items(list, ["skills", "#${i}"], "exclude")? }
         if w.name.is_empty() || w.source.is_empty() { return .None }
         if w.pin.is_empty() { w.pin = pinned(w.source).1 }
         out.push(w)
@@ -70,7 +73,7 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
     let out: Vec<Row> = []
     for name in has.keys_view() {
         let row = has.lookup_str(name) ?? Map.new()
-        let (source, inside) = (row.lookup_str("source") ?? "", row.lookup_str("resolved_path") ?? "")
+        let (source, inside) = (no_at(row.lookup_str("source") ?? ""), row.lookup_str("resolved_path") ?? "")
         // Its own row decides before one for every skill of the source.
         let by = asked.find_index({ w => w.name == name }) ?? asked.find_index({ w => w.takes(name, source, inside) }) ?? asked.len()
         let pin = if by < asked.len() { asked[by].pin.clone() } else { row.lookup_str("resolved_ref") ?? "" }

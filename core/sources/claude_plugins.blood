@@ -20,13 +20,14 @@ fn address_in(v: std.json.Value) -> Option<str> {
 /// folder on this Mac: Claude Code then reads the plugin there and not in its own copy.
 struct Offer { address: Option<str>, inside: Option<str>, pin: Option<str>, live: Option<str>, entry: std.json.Value }
 
-/// What the marketplace that `market` tells of says of the plugin `name`: nothing when its list cannot be read or has no such plugin.
-fn offer_of(market: std.json.Value, name: str, mut lost: Vec<facts.Unread>) -> Offer needs { disk.Read } {
+/// What the marketplace that `market` tells of says of the plugin `name`: nothing when its list has no such plugin, or cannot be read. What lies in the
+/// marketplace may then be of any plugin, so its folder is added to `unsure`.
+fn offer_of(market: std.json.Value, name: str, mut lost: Vec<facts.Unread>, mut unsure: Vec<str>) -> Offer needs { disk.Read } {
     let none = Offer { address: .None, inside: .None, pin: .None, live: .None, entry: .Null }
     let dir = facts.text(market, "installLocation")
     let file = std.path.join(dir, ".claude-plugin/marketplace.json")
-    let .Some(list) = json_at(file, mut lost) else { return none }
-    let .Some(.List { items }) = list.get_view("plugins") else { lose(mut lost, damaged(file, "It has no list of plugins")); return none }
+    let .Some(list) = json_at(file, mut lost) else { if there(file) { unsure.push(dir) }; return none }
+    let .Some(.List { items }) = list.get_view("plugins") else { unsure.push(dir); lose(mut lost, damaged(file, "It has no list of plugins")); return none }
     for i in 0..items.len() {
         if facts.text(items[i], "name") != name { continue }
         let (s, from) = (items[i].get("source") ?? .Null, market.get("source") ?? .Null)
@@ -51,15 +52,23 @@ fn named_in(v: std.json.Value) -> Vec<str> {
     out
 }
 
-/// The skills of the plugin `name` in `dir`, as Claude Code finds them: those below `skills`, and those that the plugin's own file and the marketplace's `entry` name beside
-/// that. An entry with `strict: false` that names skills names all of them. A plugin without any may be a skill itself.
-fn plugin_skills(name: str, dir: str, inside: Option<str>, at: At, entry: std.json.Value, mut lost: Vec<facts.Unread>) -> Vec<Skill> needs { disk.Read } {
-    let below = named_in(entry)
-    let strict = if entry.get_view("strict") is .Some(v) { v.as_bool() ?? true } else { true }
-    if strict || below.is_empty() {
-        below.push("skills")
-        if json_at(std.path.join(dir, ".claude-plugin/plugin.json"), mut lost) is .Some(own) { below.append_move(named_in(own)) }
-    }
+/// The parts of a plugin that Claude Code lets either the marketplace's entry or the plugin's own file name when the entry says `strict: false`.
+const PARTS: [str; 6] = ["skills", "commands", "agents", "hooks", "outputStyles", "themes"]
+
+/// The skills of the plugin `name` in `dir`, and which come along when they are new. Claude Code looks into `skills`, into what the marketplace's `entry` names and into
+/// what the plugin's `own` file names. A plugin that is the marketplace's top folder has only what the entry names, when any of that is there. One without any skill may be
+/// a skill itself.
+fn plugin_skills(name: str, dir: str, inside: Option<str>, at: At, entry: std.json.Value, own: std.json.Value, mut lost: Vec<facts.Unread>) -> (Vec<Skill>, Option<Takes>) needs { disk.Read } {
+    let below = named_in(entry).filter { r => there(std.path.join(dir, r)) }
+    // The record of an install has the plugin's folder in the marketplace under another name than the marketplace's own list.
+    let place = some(facts.text(entry, "relativeSource")) ?? facts.text(entry, "source")
+    let picked = !below.is_empty() && !place.is_empty() && std.path.normalize(place) == "."
+    let takes: Option<Takes> = .Some(Takes { inside: .None, but: [] })
+    if picked && !below.contains(".") {
+        // A folder with skills in it is open to new ones, a skill is not.
+        takes = if below.find_index({ r => !there(std.path.join(std.path.join(dir, r), "SKILL.md")) }) is .Some(i) { .Some(Takes { inside: .Some(below[i].clone()), but: [] }) } else { .None }
+    } else { below.push("skills") }
+    if !picked { below.append_move(named_in(own)) }
     let rels: Vec<str> = []
     for rel in below {
         rels.push(rel.clone())
@@ -78,37 +87,58 @@ fn plugin_skills(name: str, dir: str, inside: Option<str>, at: At, entry: std.js
             let y = facts.Yaml.new()
             called = some(facts.skill_in(folder, std.bytes.of_str(text_of(std.path.join(folder, "SKILL.md"), mut lost) ?? ""), mut y).name) ?? name.clone()
         }
-        out.push(Skill { name: called, inside: if inside is .Some(base) { .Some(std.path.normalize(std.path.join(base, r))) } else { .None }, at: at.clone(), folders: .Some([folder]) })
+        out.push(Skill { name: called, inside: if inside is .Some(base) { .Some(std.path.normalize(std.path.join(base, r))) } else { .None }, at: at.clone(), installed: .Some(true), folders: .Some([folder]) })
     }
     out.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
-    out
+    (out, takes)
 }
 
-/// Adds every plugin that Claude Code, whose folder of plugins is `root`, has installed for the Mac or for one of the folders `dirs`, each as a source of its own.
-fn plugins(root: str, dirs: Vec<str>, mut out: Vec<Source>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+/// Adds every plugin that Claude Code, whose folder of plugins is `root`, has installed for the Mac or for one of the folders `dirs`, each install as a source of its own. The
+/// folders where a skill may be a plugin's, though that cannot be read, are added to `unsure`.
+fn plugins(root: str, dirs: Vec<str>, mut out: Vec<Source>, mut lost: Vec<facts.Unread>, mut unsure: Vec<str>) needs { disk.Read } {
     let file = std.path.join(root, PLUGINS)
-    let .Some(whole) = json_at(file, mut lost) else { return }
-    if newer(file, version_in(whole), 2, mut lost) { return }
-    let .Some(.Object { keys: names, values }) = whole.get_view("plugins") else { lose(mut lost, damaged(file, "It has no list of plugins")); return }
     let markets = json_at(std.path.join(root, "known_marketplaces.json"), mut lost) ?? .Null
+    let whole = json_at(file, mut lost) ?? .Null
+    let (names, values) = match if newer(file, version_in(whole), 2, mut lost) { std.json.Value.Null } else { whole.get("plugins") ?? .Null } {
+        .Object { keys, values } => (keys.clone(), values.clone()),
+        _ => {
+            if !there(file) { return }
+            if lost.all({ u => u.path != file }) { lose(mut lost, damaged(file, "It has no list of plugins")) }
+            unsure.push(root.clone())
+            if markets is .Object { values: all, .. } { for i in 0..all.len() { if some(facts.text(all[i], "installLocation")) is .Some(dir) { unsure.push(dir) } } }
+            return
+        }
+    }
     for i in 0..names.len() {
-        let .List { items } = values[i] else { lose(mut lost, damaged(file, "It does not say how ${names[i]} was installed")); continue }
+        let .List { items } = values[i] else { lose(mut lost, damaged(file, "It does not say how ${names[i]} was installed")); unsure.push(root.clone()); continue }
         let (name, market) = cut(names[i], "@")
         for j in 0..items.len() {
             let v = items[j]
             let repo = some(facts.text(v, "projectPath"))
-            // Installed for a repo twice, for all who work in it and for one person, it is one plugin there.
-            if (repo is .Some(r) && !dirs.contains(r)) || out.any({ s => s.installer is .ClaudePlugin && s.name == names[i] && s.repo == repo }) { continue }
-            let offer = offer_of(markets.get(market) ?? .Null, name, mut lost)
+            if repo is .Some(r) && !dirs.contains(r) { continue }
+            let offer = offer_of(markets.get(market) ?? .Null, name, mut lost, mut unsure)
             let live = if offer.live is .Some(l) { there(l) } else { false }
             let dir = if live { offer.live ?? "" } else { facts.text(v, "installPath") }
+            let kept = !dir.is_empty() && there(dir)
+            let manifest = std.path.join(dir, ".claude-plugin/plugin.json")
+            let own: Option<std.json.Value> = if kept { json_at(manifest, mut lost) } else { .None }
             // Older versions of Claude Code did not write down what the entry said at the install.
             let entry = if live { offer.entry.clone() } else { v.get("entryDeclarations") ?? offer.entry.clone() }
-            let version = facts.text(v, "version")
-            let at = At { pin: offer.pin.clone(), commit: some(facts.text(v, "gitCommitSha")), version: if version == "unknown" { .None } else { some(version) } }
-            let kept = !dir.is_empty() && there(dir)
-            let skills = if kept { plugin_skills(name, dir, offer.inside, at, entry, mut lost) } else { [] }
-            out.push(Source { installer: .ClaudePlugin, name: names[i].clone(), address: clean(offer.address), repo, records: [file.clone()], takes: .Some(Takes { inside: .None, but: [] }), folder: if kept { .Some(dir.clone()) } else { .None }, at, skills })
+            let loose = if entry.get_view("strict") is .Some(s) { s.as_bool() == .Some(false) } else { false }
+            let clash = own is .Some(_) && loose && PARTS.any({ p => entry.get_view(p) is .Some(_) })
+            if clash { lose(mut lost, damaged(manifest, "Claude Code does not load this plugin, because this file and the marketplace's list both say what is in it")) }
+            // What is read live is what is there now, not what was installed.
+            let version = if live { some(facts.text(own ?? .Null, "version")) ?? facts.text(entry, "version") } else { facts.text(v, "version") }
+            let at = At { pin: offer.pin.clone(), commit: if live { .None } else { some(facts.text(v, "gitCommitSha")) }, version: if version == "unknown" { .None } else { some(version) } }
+            let source = Source { installer: .ClaudePlugin, name: names[i].clone(), address: offer.address.clone(), repo, scope: some(facts.text(v, "scope")), records: [file.clone()], takes: .None, folder: if kept { .Some(dir.clone()) } else { .None }, at: at.clone(), skills: .None }
+            if clash || (kept && own is .None && there(manifest)) {
+                unsure.push(dir)
+            } else {
+                let (skills, takes): (Vec<Skill>, Option<Takes>) = if kept { plugin_skills(name, dir, offer.inside, at, entry, own ?? .Null, mut lost) } else { ([], .Some(Takes { inside: .None, but: [] })) }
+                source.skills = .Some(skills)
+                source.takes = takes
+            }
+            out.push(source)
         }
     }
 }

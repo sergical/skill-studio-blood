@@ -141,9 +141,20 @@ shared folder it is not: Codex's own list shows that it loads what lies there.
 |---|---|---|
 | dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them. Only what `agents.lock` has is its own: a folder that `agents.toml` alone names is by hand |
 | `npx skills` | `~/.agents/.skill-lock.json`, or `skills/.skill-lock.json` in `$XDG_STATE_HOME`; in a repo `skills-lock.json` | The shared folder, agents' own folders, or both. The record does not say which, so every folder with the skill's name counts, as it does for the tool itself |
-| Claude Code | `~/.claude/plugins/installed_plugins.json`, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. An entry with `strict: false` and a list of skills gives the plugin those alone |
+| Claude Code | `~/.claude/plugins/installed_plugins.json`, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
 
-A record that is damaged, closed or of a newer version than this program knows is named. A skill that lies where its installer puts skills, and that no other record names, is then "not known" and not "by hand".
+Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 layouts, and the same for a live folder and for a copy. "The entry" is the plugin's own in the marketplace's list.
+
+| The plugin | Its skills | New ones that come along |
+|---|---|---|
+| Is the marketplace's top folder (`source: "./"`), and the entry names skills of which any path is there | Those the entry names, and no others. `./` in that list stands for the top folder and `skills/` | Those in a folder the entry names |
+| Any other: in a folder below, in a repo of its own, or without such a list | Those in `skills/`, those the entry names and those `plugin.json` names, together | All |
+| Has none by either row, and a `SKILL.md` at its top | That one | All |
+| Has a `plugin.json`, while the entry says `strict: false` and names `skills`, `commands`, `agents`, `hooks`, `outputStyles` or `themes` | Not known: Claude Code reports a conflict and does not load it | Not known |
+
+`strict` changes nothing else.
+
+A record that is damaged, closed or of a newer version than this program knows is named. A skill that lies where its installer puts skills, and that no other record names, is then "not known" and not "by hand". The same holds for one in the folder of a marketplace, when its list or `installed_plugins.json` is the record.
 
 A look does not hash files, count tokens or look for other projects. Hashing is needed only to say whether two
 copies with the same name are the same, so only those copies are hashed.

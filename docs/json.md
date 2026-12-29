@@ -107,10 +107,10 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 ```json
 {
   "sources": [{
-    "installer": "dotagents", "name": "owner/repo", "address": "https://github.com/owner/repo", "repo": null,
+    "installer": "dotagents", "name": "owner/repo", "address": "https://github.com/owner/repo", "repo": null, "scope": null,
     "records": ["/Users/me/.agents/agents.toml", "/Users/me/.agents/agents.lock"], "takes": { "inside": null, "but": ["old-pdf"] }, "folder": null,
     "at": { "pin": "main", "commit": "3f2c9e1…", "version": null },
-    "skills": [{ "name": "pdf", "inside": "skills/pdf", "at": { "pin": "main", "commit": "3f2c9e1…", "version": null }, "folders": ["/Users/me/.agents/skills/pdf"] }]
+    "skills": [{ "name": "pdf", "inside": "skills/pdf", "at": { "pin": "main", "commit": "3f2c9e1…", "version": null }, "installed": true, "folders": ["/Users/me/.agents/skills/pdf"] }]
   }],
   "by_hand": [{ "name": "notes", "folder": "/Users/me/.agents/skills/notes" }],
   "not_known": [],
@@ -121,17 +121,19 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 - **One entry of `sources`** is one source in the records of one installer, for the Mac or for one repo. A repo that is spelled in two ways is one source. A
   skill that two records name stands in both.
 - **`installer`** is `dotagents`, `npx-skills` or `claude-plugin`. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
-- **`name`** is the source as the record spells it, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
-  when the record gives none, or when the list of a plugin's marketplace cannot be read. Neither holds a login, nor what stands behind a `?` in an address.
+- **`name`** is the source as the record spells it, without an `@` in front of a short name, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
+  when the record gives none, or when the list of a plugin's marketplace cannot be read. Nothing in the answer holds a user (but the `git` of ssh), a password, a query or a fragment of an address.
 - **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for; one
-  that was installed for another repo is not in the answer.
+  that was installed for another repo is not in the answer. **`scope`** is then `project`, for all who work in the repo, or `local`, for one person; a plugin installed in both
+  is two entries, each with its own version and folder. For the whole Mac it is `user`, and for the other installers null.
+- **`skills`** is null when it is not known which skills a plugin has, because Claude Code itself does not load it as it stands. `unread` then has the reason, by the path of its `plugin.json`.
 - **`takes`** says which skills come along with the next install when they are new in the source: all below the folder `inside`, or in the whole source when that is null,
-  except those named in `but`. It is null when the record asks for its skills by name.
+  except those named in `but`. It is null when the record asks for its skills by name, and when `skills` is null.
 - **`at`**: `pin` is what the record asks for, a commit, branch or tag, and null when it asks for the newest. `commit` is what is installed, and `version` a number
-  that a plugin or an npm package has. For a source each is null when its skills differ.
+  that a plugin or an npm package has. For a source each is null when its skills differ. A plugin that is read live has the version its files have now, and no `commit`.
 - **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
 - **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
-  installs for agents Skill Studio does not know. It is also empty for a skill that `agents.toml` asks for and `agents.lock` does not have; a folder of that name is then
-  `by_hand`. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
+  installs for agents Skill Studio does not know. **`installed`** is false for a skill that
+  `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
 - **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged, closed or newer than Skill Studio knows.
 - **`unread`** has the shape it has above, and also holds each such record. For a record, `agents` is empty: every agent sees the skills as before.

@@ -20,27 +20,34 @@ fn taken(t: sources.Takes) -> str {
     "${if t.inside is .Some(p) { ", with all in its folder ${p}" } else { ", taken as a whole" }}${if t.but.is_empty() { "" } else { " but not ${std.text.join(t.but, ", ")}" }}"
 }
 
+/// Whom a plugin is for when that is one repo: all who work in it, or one person alone.
+fn scoped(s: sources.Source, home: str) -> str {
+    if s.installer is .ClaudePlugin && s.repo is .Some(r) { ", for ${answer.short(home, r)} alone${if s.scope is .Some(scope) { " (scope ${scope})" } else { "" }}" } else { "" }
+}
+
+/// What to say of a source that has no skill, or of which that is not known.
+fn no_skill(s: sources.Source) -> str { if s.skills is .None { "which skills it has is not known" } else if s.installer is .ClaudePlugin && s.folder is .None { "its files are gone" } else { "it has no skill here" } }
+
 /// A source with all that is true of the whole of it: its name, its address when the name does not tell it, and what it is held at.
 fn titled(s: sources.Source, home: str) -> str {
     let place = if s.address is .Some(a) && sources.key_of(a) != sources.key_of(s.name) { " (${answer.short(home, a)})" } else { "" }
-    let of = if s.installer is .ClaudePlugin && s.repo is .Some(r) { ", for ${answer.short(home, r)} alone" } else { "" }
-    let mixed = if s.at == (sources.At { pin: .None, commit: .None, version: .None }) && s.skills.any({ k => k.at != s.at }) { ", held at more than one version" } else { "" }
-    "${answer.short(home, s.name)}${place}${mixed}${if s.takes is .Some(t) && !(s.installer is .ClaudePlugin) { taken(t) } else { "" }}${held(s.at)}${of}"
+    let mixed = if s.at == (sources.At { pin: .None, commit: .None, version: .None }) && (s.skills ?? []).any({ k => k.at != s.at }) { ", held at more than one version" } else { "" }
+    "${answer.short(home, s.name)}${place}${mixed}${if s.takes is .Some(t) && !(s.installer is .ClaudePlugin) { taken(t) } else { "" }}${held(s.at)}${scoped(s, home)}"
 }
 
 /// Where skill `k` of source `s` comes from, which others came with it, and where it lies.
 fn origin(s: sources.Source, k: sources.Skill, home: str) -> str {
-    let others = s.skills.filter { o => o.name != k.name }.map { o => o.name.clone() }
+    let others = (s.skills ?? []).filter { o => o.name != k.name }.map { o => o.name.clone() }
     let with = if others.is_empty() { "" } else { ", with ${others.len()} ${if others.len() == 1 { "other" } else { "others" }}: ${some(others)}" }
     let at = if k.inside is .Some(p) { ", from its folder ${p}" } else { "" }
-    let lies = if k.folders is .Some(f) { if f.is_empty() { "A record names ${k.name}, but it is in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, " and ") } } else { "Whether ${k.name} has a folder is not known" }
-    "${lies}: by ${installer(s.installer)} from ${answer.short(home, s.name)}${held(k.at)}${at}${with}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
+    let lies = if k.folders is .Some(f) { if k.installed == .Some(false) { "${installer(s.installer)} is asked for ${k.name}, and has recorded no copy of its own" } else if f.is_empty() { "A record names ${k.name}, but it is in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, " and ") } } else { "Whether ${k.name} has a folder is not known" }
+    "${lies}: ${if k.installed == .Some(false) { "" } else { "by ${installer(s.installer)} " }}from ${answer.short(home, s.name)}${held(k.at)}${scoped(s, home)}${at}${with}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
 }
 
 /// Where the skill in `folder` comes from, by `of`, what is known about it.
 fn origins(of: sources.Origins, folder: str, home: str) -> str {
     let out = ""
-    for s in of.sources { for k in s.skills { if (k.folders ?? []).any({ p => sources.within(folder, p) }) { out.push(origin(s, k, home)) } } }
+    for s in of.sources { for k in s.skills ?? [] { if (k.folders ?? []).any({ p => sources.within(folder, p) }) { out.push(origin(s, k, home)) } } }
     if !of.by_hand.is_empty() { out.push("${answer.short(home, folder)}: made by hand, since no installer's record says that it was put there.\n") }
     if !of.not_known.is_empty() { out.push("${answer.short(home, folder)}: where it comes from is not known, because a record that may name it cannot be read.\n") }
     out
@@ -48,9 +55,10 @@ fn origins(of: sources.Origins, folder: str, home: str) -> str {
 
 /// The skills a record names that have no folder, and those of which that is not known.
 fn without_folder(s: sources.Source) -> str {
-    let gone = s.skills.filter { k => k.folders == .Some([]) }.map { k => k.name.clone() }
-    let unsure = s.skills.filter { k => k.folders is .None }.map { k => k.name.clone() }
-    "${if gone.is_empty() { "" } else { "    In the record, but in no folder Skill Studio looks in: ${std.text.join(gone, ", ")}\n" }}${if unsure.is_empty() { "" } else { "    Not known whether it has a folder: ${std.text.join(unsure, ", ")}\n" }}"
+    let asked = (s.skills ?? []).filter { k => k.installed == .Some(false) }.map { k => k.name.clone() }
+    let gone = (s.skills ?? []).filter { k => k.folders == .Some([]) && k.installed == .Some(true) }.map { k => k.name.clone() }
+    let unsure = (s.skills ?? []).filter { k => k.folders is .None }.map { k => k.name.clone() }
+    "${if asked.is_empty() { "" } else { "    Asked for, without a copy of its own on record: ${std.text.join(asked, ", ")}\n" }}${if gone.is_empty() { "" } else { "    In the record, but in no folder Skill Studio looks in: ${std.text.join(gone, ", ")}\n" }}${if unsure.is_empty() { "" } else { "    Not known whether it has a folder: ${std.text.join(unsure, ", ")}\n" }}"
 }
 
 fn plural(n: u64, one: str) -> str { "${n} ${one}${if n == 1 { "" } else { "s" }}" }
@@ -61,7 +69,7 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
     for i in [sources.Installer.Dotagents, sources.Installer.NpxSkills, sources.Installer.ClaudePlugin] {
         let of = from.sources.filter { s => s.installer == i }
         let n: u64 = 0
-        for s in of { n += s.skills.len() }
+        for s in of { n += (s.skills ?? []).len() }
         if !of.is_empty() { totals.push("${plural(n, "skill")} of ${plural(of.len(), if i is .ClaudePlugin { "plugin" } else { "source" })} from ${installer(i)}") }
     }
     totals.push("${from.by_hand.len()} made by hand")
@@ -75,9 +83,8 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
     for s in from.sources {
         if s.records != last { out.push("From ${installer(s.installer)}, by ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n") }
         last = s.records.clone()
-        let there = s.skills.filter { k => k.folders is .Some(f) && !f.is_empty() }.map { k => k.name.clone() }
-        let none = if s.installer is .ClaudePlugin && s.folder is .None { "its files are gone" } else { "no skill" }
-        out.push("  ${titled(s, home)}${if !there.is_empty() { ": ${std.text.join(there, ", ")}" } else if s.skills.is_empty() { ": ${none}" } else { "" }}\n${without_folder(s)}")
+        let there = (s.skills ?? []).filter { k => k.folders is .Some(f) && !f.is_empty() }.map { k => k.name.clone() }
+        out.push("  ${titled(s, home)}${if !there.is_empty() { ": ${std.text.join(there, ", ")}" } else if (s.skills ?? []).is_empty() { ": ${no_skill(s)}" } else { "" }}\n${without_folder(s)}")
     }
     if !from.by_hand.is_empty() { out.push("By hand, named by no record\n  ${std.text.join(from.by_hand.map { x => x.name.clone() }, ", ")}\n") }
     if !from.not_known.is_empty() { out.push("Not known, because a record that may name them cannot be read\n  ${std.text.join(from.not_known.map { x => x.name.clone() }, ", ")}\n") }
@@ -92,16 +99,16 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
         // It may stand in a record that cannot be read, as much as in anything else that cannot.
         let lost = a.facts.unread.clone()
         lost.append_cloned(from.unread)
-        return answer.Answer { next: answer.allow(lost), ..answer.refused(.Failed, "No skill or source called ${name} is among those that could be read. It may be in what could not be read:\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}") }
+        return answer.Answer { next: answer.allow(lost), ..answer.refused(.Failed, "No skill or source called ${sources.public(name)} is among those that could be read. It may be in what could not be read:\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}") }
     }
     let out = ""
     for s in found {
         out.push("${titled(s, home)}, by ${installer(s.installer)}\n")
         if s.address is .Some(address) { out.push("  Address: ${answer.short(home, address)}\n") }
         out.push("  Record: ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n")
-        if s.skills.is_empty() { out.push("  ${if s.installer is .ClaudePlugin && s.folder is .None { "Its files are gone" } else { "It has no skill here" }}.\n") }
-        for k in s.skills {
-            let lies = if k.folders is .Some(f) { if f.is_empty() { "in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, ", ") } } else { "not known whether it has a folder" }
+        if (s.skills ?? []).is_empty() { out.push("  ${no_skill(s)}\n") }
+        for k in s.skills ?? [] {
+            let lies = if k.folders is .Some(f) { if k.installed == .Some(false) { "asked for, without a copy of its own on record" } else if f.is_empty() { "in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, ", ") } } else { "not known whether it has a folder" }
             out.push("  ${k.name}${if k.inside is .Some(p) { " (${p})" } else { "" }}${if k.at == s.at { "" } else { held(k.at) }}: ${lies}\n")
         }
     }

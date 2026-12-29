@@ -62,7 +62,7 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
         here.not_known.append_cloned(of.not_known)
     }
     for s in named {
-        for k in s.skills { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => folders.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
+        for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => folders.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
         if !here.sources.contains(s) { here.sources.push(s.clone()) }
     }
     let copies = answer.skills(a.facts, a.view, a.agents, folders)
