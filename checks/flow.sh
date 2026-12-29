@@ -666,7 +666,7 @@ claude_read n1 "$h/.agents/skills/manual/SKILL.md" > "$h/.claude/projects/-w/n1.
 claude_read n2 "$h/.claude/skills/short/SKILL.md" > "$h/.claude/projects/-w/n2.jsonl"
 r uses --days all > "$h/out.txt"
 grep -q '^ *2 *0 *0 *2  pdf ' "$h/out.txt" || fail "reads through the folder and through a link should count as two sessions of one skill"
-grep -q 'Claude Code is known since 2026-12-01' "$h/out.txt" || fail "the date given is that of the first use, not of a log's last change"
+grep -q "Claude Code is known since $(date -v-29d +%F)" "$h/out.txt" || fail "an agent whose logs are all new is known for the last 30 days, because it deletes none that young"
 r show pdf | grep -q '^Used in 2 sessions' || fail "show should give the uses under the skill's own name"
 r show pdf | grep -q '^OpenCode: ' || fail "show should list an agent that calls the skill by its folder"
 index="$(ls "$h"/.agents/skill-studio-blood/uses/*.json)"
@@ -811,7 +811,7 @@ claude_read m1 "$h/.claude/skills/manual/SKILL.md" > "$h/.claude/projects/-w/m1.
 : > "$h/.claude/projects/-w/empty.jsonl"; touch -t 202501010000 "$h/.claude/projects/-w/empty.jsonl"
 r uses --days all > "$h/out.txt"
 grep -q '^ *1 *0 *0 *1  pdf ' "$h/out.txt" && ! grep -q '^ *[0-9][0-9 ]*  manual ' "$h/out.txt" || fail "Claude Code's read of its folder manual is a use of pdf, not of Codex's skill manual"
-grep -q 'Claude Code is known since 2026-12-01' "$h/out.txt" || fail "an empty log from an earlier day must not move the date"
+grep -q "Claude Code is known since $(date -v-29d +%F)" "$h/out.txt" || fail "an empty log from an earlier day must not move the date"
 echo "ok: what the third review found stays fixed: quoted tables and keys, text inside strings, rows with other contents, a repo's border for every file, redo and undo checked like the command, unfinished changes reported, an earlier build's history, wishes that cannot be met, previews, and names two agents share"
 
 # What the fourth review found. Python's tomllib and json and Ruby's YAML say what each written file holds.

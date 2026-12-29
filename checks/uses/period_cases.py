@@ -61,7 +61,7 @@ claude("c1", home + "/shop/web", (noon(40), "pdf"), (noon(35), "pdf"), (noon(3),
 claude("c2", home + "/trees/fix", (noon(2), "pdf"))
 claude("c3", home + "/blog", (noon(1), "pdf"))
 claude("c4", "/private/tmp/try-out", (noon(1), "pdf"))
-# The oldest log Claude Code has left.
+# The oldest log Claude Code has left. Another one of that day can be gone already, so its uses are known from the day after.
 claude("c0", home + "/blog", (noon(45), "slides"))
 codex("x1", home + "/shop", noon(10), "pdf")
 
@@ -70,10 +70,11 @@ month, week, all_time = ask(), ask("--days", "7"), ask("--days", "all")
 case("the last 30 days are counted without an option, and 7 or all on request", [sessions(a, "pdf") for a in (month, week, all_time)] == [4, 3, 4] and (month["from"], month["to"], all_time["from"]) == (day(29), day(0), None) and "in the last 30 days" in run(), [month, week])
 case("a session that went on later is still counted in the days between two dates", sessions(ask("--since", day(41), "--until", day(39)), "pdf") == 1 and sessions(ask("--since", day(34), "--until", day(11)), "pdf") == 0)
 case("a session has a row for each day it used a skill", sorted(u["at"][:10] for u in all_time["uses"] if u["session"] == "c1") == [day(40), day(35), day(3)], all_time["uses"])
-# When these fail: the first day of an agent in `uses.refresh`, or `whole_since`.
-case("an agent whose logs start in the middle of the period says since when it is known, and so does a 0", (since(month, "claude"), since(month, "codex")) == (day(45), day(10)) and used(month, "tables") == {"sessions": 0, "typed": 0, "called": 0, "read": 0, "agents": [], "since": day(10), "last": None} and f"Codex is known only since {day(10)}" in run() and "Claude Code is known only" not in run(), month)
+# When these fail: the first day of an agent in `uses.refresh`, or `whole_since`. No agent deletes a log within 30 days, so the last 30 are whole, also with one new log.
+longer = ask("--days", "60")
+case("an agent with a log is known for the last 30 days, and a longer period says since when", (since(month, "claude"), since(month, "codex")) == (day(44), day(29)) and used(longer, "tables") == {"sessions": 0, "typed": 0, "called": 0, "read": 0, "agents": [], "since": day(29), "last": None} and f"Codex is known only since {day(29)}" in run("--days", "60") and "is known only" not in run(), longer)
 case("a skill that only an agent without history can load is not known", used(month, "maps") is None and used(month, "slides")["sessions"] == 0, month)
-case("for days before an agent's first log its skills are not known", used(ask("--since", day(30), "--until", day(20)), "tables") is None)
+case("for days whose logs an agent may have deleted its skills are not known", used(ask("--since", day(40), "--until", day(35)), "tables") is None)
 # When these fail: `is_here`, or `uses.repo_of`.
 here = ask("--here", at=home + "/shop/web")
 case("--here counts the repo and its worktrees, not the repo beside it", sessions(here, "pdf") == 3 and here["here"] == home + "/shop" and {u["repo"] for u in here["uses"]} == {home + "/shop"}, here)
@@ -92,7 +93,7 @@ case("a skill typed in a worktree counts from every folder, and a command does n
 # Claude Code cleans up its oldest logs, and an agent removes a worktree. When this fails: `known` in `uses.refresh`, or `uses.joined`, which keeps the repo of a use.
 os.remove(home + "/.claude/projects/-p/c0.jsonl"); os.remove(home + "/.claude/projects/-p/c1.jsonl"); shutil.rmtree(home + "/trees/fix")
 later = ask("--here", at=home + "/shop")
-case("the record goes on when logs and worktrees are gone", since(later, "claude") == day(45) and sessions(later, "pdf") == 3, later)
+case("the record goes on when logs and worktrees are gone", since(later, "claude") == day(44) and sessions(later, "pdf") == 3, later)
 write("trees/fix/.git", f"gitdir: {home}/blog/.git/worktrees/fix\n")
 claude("c7", home + "/trees/fix", (noon(1), "slides"))
 shop, blog = ask("--here", at=home + "/shop"), ask("--here", at=home + "/blog")
@@ -109,10 +110,20 @@ case("once it is open, the use is there", sessions(ask(), "notes") == 1)
 os.makedirs(home + "/.codex/archived_sessions")
 for name in ("x1", "x2"): os.rename(f"{home}/.codex/sessions/{name}.jsonl", f"{home}/.codex/archived_sessions/{name}.jsonl")
 archived = ask()
-case("a session that Codex moved to its archive is still history", since(archived, "codex") == day(10) and used(archived, "tables")["sessions"] == 0, archived)
+case("a session that Codex moved to its archive is still history", since(archived, "codex") == day(29) and used(archived, "tables")["sessions"] == 0, archived)
 shutil.rmtree(home + "/.claude/projects")
 before = ask("--since", day(44), "--until", day(41))
-case("days that were counted stay known when the last log is gone", since(before, "claude") == day(45) and used(before, "slides")["sessions"] == 0 and sessions(ask(), "pdf") == 4, before)
+case("days that were counted stay known when the last log is gone", since(before, "claude") == day(44) and used(before, "slides")["sessions"] == 0 and sessions(ask(), "pdf") == 4, before)
+
+# When these fail: `known` in `uses.refresh`, which says what a count covers.
+def pi(session, *times): log(f".pi/agent/sessions/{session}.jsonl", *({"type": "session", "id": session, "cwd": home, "timestamp": at} for at in times))
+def of_day(ago): return used(ask("--since", day(ago), "--until", day(ago)), "maps")
+pi("p1", noon(54)); pi("p2", noon(45)); os.chmod(home + "/.pi/agent/sessions/p2.jsonl", 0)
+closed = of_day(45)
+shutil.rmtree(home + "/.pi/agent/sessions")
+case("a day of a log that was never read stays not known when the log is gone", (closed, of_day(45)) == (None, None), of_day(45))
+pi("p3", noon(65), noon(3))
+case("a session that went on for weeks says nothing of the days before its last change", of_day(45) is None and of_day(2)["sessions"] == 0, [of_day(45), of_day(2)])
 
 # On 25 October 2026 the clock went back an hour in this zone. When this fails: `date_of` or `local_time` in the package `app`.
 claude("c5", home + "/blog", ("2026-10-24T21:30:00Z", "slides"), ("2026-10-24T22:30:00Z", "slides"), ("2026-10-25T22:30:00Z", "slides"), ("2026-10-25T23:30:00Z", "slides"))

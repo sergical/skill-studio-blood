@@ -236,11 +236,9 @@ def times(rows, key):
     own, copies = rows[key]
     return own or {min(copies)}
 def use(agent, skill, session, folder, kind, at, copied=False): note(uses, (agent, skill, session, folder, kind), at, copied)
-began = {}  # agent -> when its log that did not change for longest was changed last, and the first time in it
-def log_read(agent, path, first=None):
-    """Agents delete the logs that did not change for longest: from the start of the oldest one left on, all uses are known."""
-    if first: began[agent] = min(began.get(agent, (10**18, 0)), (os.stat(path).st_mtime_ns // 1000000, first))
-def first_time(path): return next((ms(m.group(1).decode()) for line in open(path, "rb") if (m := re.search(rb'"timestamp":"([^"]+)"', line))), None) if path.endswith(".jsonl") else next((ms(r["timestamp"]) for r in lines(path) if r.get("timestamp")), None)
+oldest = {}  # agent -> when the log that did not change for longest last changed
+def log_read(agent, path):
+    if os.path.getsize(path): oldest[agent] = min(oldest.get(agent, 10**12), os.stat(path).st_mtime)
 
 def ms(text): return round(datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
 
@@ -269,7 +267,7 @@ def start_of(path):
 def claude():
     for path in logs(".claude/projects"):
         stats["Claude Code logs"] += 1
-        log_read("Claude Code", path, first_time(path))
+        log_read("Claude Code", path)
         # A helper's log lies in a folder named after its session's log. The session's project is the folder it was started in.
         folder = (start_of(path.partition("/subagents/")[0] + ".jsonl") if "/subagents/" in path else "") or start_of(path)
         typed, local, loaded = {}, set(), set()
@@ -304,7 +302,7 @@ def as_text(command):
 def codex():
     for path in [*logs(".codex/sessions", ".jsonl.zst"), *logs(".codex/archived_sessions", ".jsonl.zst")]:
         stats["Codex logs"] += 1
-        log_read("Codex", path, first_time(path))
+        log_read("Codex", path)
         meta, first = None, 0
         for number, r in enumerate(lines(path)):
             p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
@@ -342,7 +340,7 @@ def codex():
 def pi():
     for path in logs(".pi/agent/sessions"):
         stats["pi logs"] += 1
-        log_read("pi", path, first_time(path))
+        log_read("pi", path)
         head = None
         for r in lines(path):
             if head is None:
@@ -402,8 +400,7 @@ def cursor():
         project, session = project.split("/")[0], session.split("/")[0].removesuffix(".jsonl")
         folder = [*opened[plain(project)]][0] if len(opened[plain(project)]) == 1 else cursor_terminal(project) or folder_named(plain(project))
         at = os.stat(path).st_mtime_ns // 1000000
-        # It writes no times.
-        if os.path.getsize(path): log_read("Cursor", path, at)
+        log_read("Cursor", path)
         for r in lines(path):
             for i in items((r.get("message") or {}).get("content")) if r.get("role") == "assistant" else []:
                 if i.get("type") != "tool_use": continue
@@ -419,8 +416,6 @@ def opencode():
     live = os.path.exists(base + "-wal") and os.path.exists(base + "-shm")
     db = sqlite3.connect(f"file:{urllib.parse.quote(base)}?" + ("mode=ro" if live else "immutable=1"), uri=True)
     above = {row[0]: (row[1], row[2]) for row in db.execute("select id, parent_id, directory from session_v2")}
-    start = db.execute("select min(time_created) from session_v2 where time_created > 0").fetchone()[0]
-    if start: began["OpenCode"] = (0, start)
     rows = "select session_id, type, time_created, data from session_message where type in ('assistant', 'skill')"
     # Since 2.6.7 each part of a message is a row of its own.
     if db.execute("select 1 from sqlite_master where name = 'session_part'").fetchone(): rows += " union all select session_id, type, time_created, data from session_part where type = 'tool'"
@@ -442,10 +437,10 @@ def opencode():
 
 def one(count):
     count()
-    return uses, stats, began
+    return uses, stats, oldest
 with multiprocessing.get_context("fork").Pool(3, maxtasksperchild=1) as pool:
     for found, numbers, starts in pool.map(one, (claude, codex, pi, cursor, opencode), chunksize=1):
-        uses.update(found); stats.update(numbers); began.update(starts)
+        uses.update(found); stats.update(numbers); oldest.update(starts)
 
 theirs = {}
 for seen in index["seen"]:
@@ -553,8 +548,11 @@ for title, args, given, at in [
         print(f"{title + ': ' + what:38} {len(x):8} {len(y):8} {len(differ):8}")
         if why:
             for k in differ: print("   ", k, "program", x.get(k), "Python", y.get(k))
+# Agents delete the logs that did not change for longest, and none within 30 days. The day after that edge is the first whole one. OpenCode deletes nothing, and is not compared here.
 for g in answer()["agents"]:
-    since = datetime.datetime.fromtimestamp(began[names[g["id"]]][1] / 1000).date().isoformat() if g["id"] in names and names[g["id"]] in began else None
+    if g["id"] == "opencode": continue
+    left = oldest.get(names.get(g["id"]))
+    since = datetime.datetime.fromtimestamp(min(left, time.time() - 30 * 86400) + 86400).date().isoformat() if left else None
     wrong += g["since"] != since
     print(f"known since, {g['name']:25} {g['since'] or 'no':>10} {since or 'no':>10}")
 if why:
