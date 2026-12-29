@@ -28,10 +28,8 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
     let a = look(r.home, r.folder)
-    // The wants file is about every agent, and about the skills it names. What an author asks is carried for the others.
-    let about = a.facts.skills.filter { s => s.ask_only }.map { s => s.folder.clone() }
-    for w in wishes { for file in plan.aim(a.facts, w.name, false).files { about.push(std.path.parent(file) ?? "") } }
-    if barred(stopping(a, about), r.home) is .Some(no) { return no }
+    // The wants file is about every agent.
+    if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
     let unmet = wanted(a, wishes, mut files, mut hopes)?
     if !wants_line(unmet).is_empty() { return answer.refused(.Failed, "${wants_line(unmet)} Nothing was changed.") }
     let carried = carry(a, wishes, mut files, mut hopes)?

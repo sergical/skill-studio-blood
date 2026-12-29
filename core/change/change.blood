@@ -271,7 +271,7 @@ fn touched(c: Change) -> Vec<u64> {
 }
 
 /// Whether `u`, which could not be read, may decide what comes of change `c`.
-pub fn bars(c: Change, u: facts.Unread) -> bool { u.bars(touched(c), c.hopes.map { h => h.folder.clone() }) }
+pub fn bars(c: Change, u: facts.Unread) -> bool { u.bars(touched(c)) }
 
 /// The files change `c` writes keys in that are there and cannot be read: none of them is taken for one without those keys.
 pub fn shut(c: Change) -> Vec<facts.Unread> needs { disk.Read } {

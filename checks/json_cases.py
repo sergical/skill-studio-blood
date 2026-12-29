@@ -161,11 +161,11 @@ def what_cannot_be_read():
     ask(home, "undo")
     case("once the file is open the next command settles it", not (root / f"{made}.making").exists() and files(home) == back, sorted(p.name for p in root.iterdir()))
 
-    # The file beside one skill is closed. When this fails: `Unread.bars`, or the folders its caller gives.
+    # The file beside one skill is closed. When this fails: `Unread.bars`, or its caller.
     home = new_home(); side = home / ".agents/skills/notes/agents/openai.yaml"; side.parent.mkdir(); side.write_text("policy:\n  allow_implicit_invocation: true\n")
     with closed(side):
-        ends = [ask(home, *args)["end"] for args in (["set", "pdf", "off"], ["undo"], ["redo"], ["set", "pdf", "ask"], ["undo"], ["apply"])]
-        case("a closed agents/openai.yaml stops what is about its own skill, and nothing about another", ends == ["Done"] * 6 and refused(home, side, "set", "notes", "off"), ends)
+        ends = [ask(home, *args)["end"] for args in (["set", "pdf", "off", "--agent", "pi"], ["undo"], ["redo"])]
+        case("a closed agents/openai.yaml stops what Codex would read, by any name, and nothing about pi alone", ends == ["Done"] * 3 and all(refused(home, side, "set", name, "off") for name in ("pdf", "notes")), ends)
 
     # Claude Code's own list names a skill of a plugin, which lies in no folder of skills. When these fail: `show`, or `missing` in the package `app`.
     home = new_home(); logs = home / ".claude/projects" / re.sub("[^A-Za-z0-9]", "-", str(home)); logs.mkdir(parents=True); (home / ".codex/skills").mkdir()
