@@ -1,0 +1,76 @@
+/// Claude Code's plugins, from `installed_plugins.json`, and where each comes from, from the marketplace it was picked in.
+namespace sources
+
+fn json_at(path: str, mut lost: Vec<facts.Unread>) -> Option<std.json.Value> needs { disk.Read } {
+    let text = text_of(path, mut lost)?
+    try { .Some(std.json.decode_value_bytes(text, 64)?) } catch { std.json.Bad { .. } => { lost.push(damaged(path, "It is not JSON")); .None } }
+}
+
+/// The address in a `source` of Claude Code's files, which has one of several keys for it.
+fn address_in(v: std.json.Value) -> Option<str> {
+    let repo = facts.text(v, "repo")
+    if !repo.is_empty() { return .Some(if is_short(repo) { "https://github.com/${repo}" } else { repo }) }
+    some(some(facts.text(v, "url")) ?? facts.text(v, "path"))
+}
+
+/// Where the plugin `name` of the marketplace that `market` tells of comes from: its address, its folder there, and its pin. Most lie in the marketplace's own repo.
+fn plugin_source(market: std.json.Value, name: str, mut lost: Vec<facts.Unread>) -> (Option<str>, Option<str>, Option<str>) needs { disk.Read } {
+    let from: (Option<str>, Option<str>, Option<str>) = (if market.get_view("source") is .Some(s) { address_in(s) } else { .None }, .None, .None)
+    let file = std.path.join(facts.text(market, "installLocation"), ".claude-plugin/marketplace.json")
+    let .Some(list) = json_at(file, mut lost) else { return from }
+    let .Some(.List { items }) = list.get_view("plugins") else { return from }
+    for i in 0..items.len() {
+        if facts.text(items[i], "name") != name { continue }
+        let .Some(s) = items[i].get_view("source") else { return from }
+        if s.as_str() is .Some(path) { return (from.0, .Some(std.path.normalize(path)), .None) }
+        // Of a plugin in another repo, `path` is its folder there.
+        return (address_in(s), if s.get_view("url") is .Some(_) { some(facts.text(s, "path")) } else { .None }, some(facts.text(s, "ref")))
+    }
+    from
+}
+
+/// The skills in the folder of a plugin: those below `skills`, and below what its own file names beside that.
+fn plugin_skills(dir: str, inside: Option<str>, at: At, mut lost: Vec<facts.Unread>) -> Vec<Skill> needs { disk.Read } {
+    let below: Vec<str> = ["skills"]
+    let own = json_at(std.path.join(dir, ".claude-plugin/plugin.json"), mut lost)
+    if own is .Some(v) && v.get_view("skills") is .Some(more) {
+        if more.as_str() is .Some(path) { below.push(std.path.normalize(path)) }
+        if more is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(path) { below.push(std.path.normalize(path)) } } }
+    }
+    let out: Vec<Skill> = []
+    for rel in below {
+        let rels: Vec<str> = [rel.clone()]
+        let found: Vec<std.sys.DirEntry> = disk.items(std.path.join(dir, rel)) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Content, []) is .Some(u) { lost.push(u) }; [] } }
+        for e in found { rels.push(std.path.join(rel, e.name)) }
+        for r in rels {
+            let folder = std.path.normalize(std.path.join(dir, r))
+            if !there(std.path.join(folder, "SKILL.md")) || out.any({ k => k.folders == .Some([folder.clone()]) }) { continue }
+            let name = std.path.file_name(folder) ?? r.clone()
+            out.push(Skill { name, inside: if inside is .Some(base) { .Some(std.path.normalize(std.path.join(base, r))) } else { .None }, at: at.clone(), folders: .Some([folder]) })
+        }
+    }
+    out.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    out
+}
+
+/// Adds every plugin Claude Code has installed, for the Mac or for any repo, each as a source of its own.
+fn plugins(home: str, mut out: Vec<Source>, mut lost: Vec<facts.Unread>) needs { disk.Read } {
+    let root = std.path.join(home, ".claude/plugins")
+    let file = std.path.join(root, "installed_plugins.json")
+    let .Some(whole) = json_at(file, mut lost) else { return }
+    let .Some(.Object { keys: names, values }) = whole.get_view("plugins") else { lost.push(damaged(file, "It has no list of plugins")); return }
+    let markets = json_at(std.path.join(root, "known_marketplaces.json"), mut lost)
+    for i in 0..names.len() {
+        let .List { items } = values[i] else { lost.push(damaged(file, "It does not say how ${names[i]} was installed")); continue }
+        let (name, market) = cut(names[i], "@")
+        let (address, inside, pin): (Option<str>, Option<str>, Option<str>) = if markets is .Some(all) && all.get_view(market) is .Some(m) { plugin_source(m, name, mut lost) } else { (.None, .None, .None) }
+        for j in 0..items.len() {
+            let v = items[j]
+            let dir = facts.text(v, "installPath")
+            let version = facts.text(v, "version")
+            let at = At { pin: pin.clone(), commit: some(facts.text(v, "gitCommitSha")), version: if version == "unknown" { .None } else { some(version) } }
+            let kept = !dir.is_empty() && there(dir)
+            out.push(Source { installer: .ClaudePlugin, name: names[i].clone(), address: clean(address), repo: some(facts.text(v, "projectPath")), records: [file.clone()], whole: true, folder: if kept { .Some(dir.clone()) } else { .None }, at: at.clone(), skills: if kept { plugin_skills(dir, inside, at, mut lost) } else { [] } })
+        }
+    }
+}

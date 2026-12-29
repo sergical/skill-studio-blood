@@ -1,0 +1,37 @@
+/// The records of `npx skills`: `.skill-lock.json` for the Mac and `skills-lock.json` in a repo. It puts a skill in the shared folder, in agents' own folders, or in both,
+/// and does not write down which. It takes every folder with the skill's name in any of them for its own, also when it removes one, so that is what is said here.
+namespace sources
+
+/// The folder `npx skills` makes for a skill called `name`: small letters, and `-` for each run of other signs.
+fn npx_folder(name: str) -> str {
+    let out = ""
+    let low = std.text.lower(name)
+    for i in 0..low.len() {
+        let b = low.byte(i)
+        // A letter outside ASCII is kept: such a name is compared as it is.
+        if b >= 128 { return low }
+        let plain = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '.' || b == '_'
+        if plain { out.push(low[i..i + 1]) } else if !out.ends_with("-") { out.push("-") }
+    }
+    while out.starts_with("-") || out.starts_with(".") { out = out[1..out.len()].clone() }
+    while out.ends_with("-") || out.ends_with(".") { out = out[0..out.len() - 1].clone() }
+    out
+}
+
+/// What the record at `file` names.
+fn npx_rows(file: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Read } {
+    let .Some(text) = text_of(file, mut lost) else { return [] }
+    let whole = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => { lost.push(damaged(file, "It is not JSON")); return [] } }
+    let .Some(.Object { keys: names, values }) = whole.get_view("skills") else { lost.push(damaged(file, "It has no list of skills")); return [] }
+    let out: Vec<Row> = []
+    for i in 0..names.len() {
+        let v = values[i]
+        let (source, kind, url) = (facts.text(v, "source"), facts.text(v, "sourceType"), facts.text(v, "sourceUrl"))
+        if source.is_empty() { lost.push(damaged(file, "It does not say where ${names[i]} is from")); continue }
+        let address: Option<str> = if kind == "local" { .Some(std.path.normalize(std.path.join(std.path.parent(file) ?? "/", source))) } else if !url.is_empty() { .Some(url) } else if kind == "github" || kind == "gitlab" { .Some("https://${kind}.com/${source}") } else if source.contains("://") { .Some(source.clone()) } else { .None }
+        let path = facts.text(v, "skillPath")
+        let inside = if path == "SKILL.md" { "." } else { std.text.strip_suffix(path, "/SKILL.md") ?? path }
+        out.push(Row { from: source, address, skill: names[i].clone(), inside: some(inside), at: At { pin: some(facts.text(v, "ref")), commit: some(facts.text(v, "commit")), version: some(facts.text(v, "version")) }, whole: false })
+    }
+    out
+}
