@@ -31,6 +31,10 @@ fn commands() -> Vec<Command> {
         Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, its uses, and where it comes from. Or one source", ..read.clone() }
         Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
         Command {
+            name: "outdated", words: ["[NAME]"], about: "which skills have a newer version, and which sources have moved on past your pin"
+            more: "NAME is a skill or a source. It asks each source with your own git and its logins, and compares each skill's own folder. Nothing is changed.", ..read.clone()
+        }
+        Command {
             name: "uses", words: ["[NAME]"], options: ["--days", "--since", "--until", "--here", "--agent"], about: "how often each skill was typed, called or read in the last 30 days"
             more: "With a NAME it also names the last sessions that used that skill. Days are those of this Mac's clock.\nSessions started in a temporary folder are test runs, and left out.", ..read.clone()
         }

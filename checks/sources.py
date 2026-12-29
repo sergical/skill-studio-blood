@@ -81,7 +81,7 @@ resolved_commit = "{B}"
 """
 def npx_lock(home): return json.dumps({"dismissed": {}, "skills": {
     "pdf": {"commit": A, "installedAt": "2026-12-29T10:15:30.130Z", "skillFolderHash": "8ff7", "skillPath": "skills/pdf/SKILL.md", "source": "acme/papers", "sourceType": "github", "sourceUrl": "https://github.com/acme/papers.git", "updatedAt": "2026-12-29T10:15:30.130Z"},
-    "Tax Forms": {"commit": A, "ref": "main", "skillPath": "SKILL.md", "source": "https://me:secret@git.example.org/tax.git?token=secret", "sourceType": "git", "sourceUrl": "ssh://secret:secret@git.example.org/tax.git?token=secret"},
+    "Tax Forms": {"commit": A, "ref": "main", "skillPath": "SKILL.md", "source": "https://me:secret@git.example.org/tax.git?token=secret", "sourceType": "git", "sourceUrl": "ssh://reader:secret@git.example.org/tax.git?token=secret"},
     "local": {"source": str(home / "src/local"), "sourceType": "local", "sourceUrl": str(home / "src/local")}}, "version": 3})
 REPO_LOCK = json.dumps({"skills": {"deploy": {"commit": B, "computedHash": "5994", "skillPath": "skills/deploy/SKILL.md", "source": "acme/ops", "sourceType": "github"},
     "fromnpm": {"computedHash": "ce73", "skillPath": "skills/fromnpm/SKILL.md", "source": "@acme/kitpkg", "sourceType": "node_modules", "version": "1.2.3"},
@@ -117,7 +117,7 @@ def what_the_records_say():
     case("a skill that agents.toml asks for and no folder holds is named, and a source on this Mac has its folder", lies(late) == {"late": []} and lies(mine) == {"mine": [str(shared / "mine")]} and mine["address"] == str(home / ".agents/own/mine"), dot)
     # When this fails: `npx_rows`, `npx_folder` or `folders`.
     case("npx skills: a skill in Claude Code's folder alone, one under another folder name, and one without a folder", lies(npx["acme/papers"]) == {"pdf": [str(home / ".claude/skills/pdf")]} and lies(npx["https://git.example.org/tax.git"]) == {"Tax Forms": [str(shared / "tax-forms")]} and npx["https://git.example.org/tax.git"]["skills"][0]["inside"] == "." and lies(npx[str(home / "src/local")]) == {"local": []}, npx)
-    case("a login or a token in an address is never shown", "secret" not in json.dumps(a) + run(home, "sources").stdout + run(home, "show", "late").stdout and npx["https://git.example.org/tax.git"]["address"] == "ssh://git.example.org/tax.git", npx)
+    case("a password or a token in an address is never shown, and the user of ssh stays", "secret" not in json.dumps(a) + run(home, "sources").stdout + run(home, "show", "late").stdout and npx["https://git.example.org/tax.git"]["address"] == "ssh://reader@git.example.org/tax.git", npx)
     # When this fails: claude_plugins.blood.
     b = ask(home, "sources", at=repo / "packages/web"); far = by(b, "claude-plugin", repo)["far@shop"]; tools = plug["tools@shop"]
     case("a plugin has its version, its marketplace's address and its skills; one whose files are gone says so", (tools["at"]["version"], tools["address"], tools["folder"]) == ("1.4.0", "https://github.com/acme/shop", str(plugin)) and [(k["name"], k["inside"]) for k in tools["skills"]] == [("drill", "plugins/tools/skills/drill"), ("file", "plugins/tools/more/file")] and (far["address"], far["at"]["pin"], far["at"]["commit"], far["folder"], far["skills"]) == ("https://github.com/acme/far.git", "v2", B, None, []), [tools, far])
@@ -201,7 +201,7 @@ def what_may_not_be_shown():
     # When these fail: `no_login` or `public` in the package `sources`, or a text that repeats a word without it.
     home = new_home(); key = "https://secret:secret@git.example.org/team/kit.git?token=secret#secret"
     write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {key: {}}})); write(home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {key: 1}}))
-    said = [run(home, *args, *more) for args in (["sources"], ["show", key], ["show", "secret@git.example.org:team/kit.git"], ["show", "secret@git.example.org:kit.git"], ["set", key, "off"], [key], ["show", "pdf", key]) for more in ([], ["--json"])]
+    said = [run(home, *args, *more) for args in (["sources"], ["show", key], ["show", "reader:secret@git.example.org:team/kit.git"], ["show", "reader:secret@git.example.org/kit.git"], ["set", key, "off"], [key], ["show", "pdf", key]) for more in ([], ["--json"])]
     texts = [r.stdout + r.stderr for r in said]
     case("no login or token leaves in what a person typed or in the key of a damaged row", all("secret" not in t for t in texts) and all("git.example.org" in t for t in texts), [t for t in texts if "secret" in t or "git.example.org" not in t])
     # What lies behind the pin of an address, and what only looks like it in the name of a folder.
