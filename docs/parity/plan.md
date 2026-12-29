@@ -151,6 +151,14 @@ Steps with the same **round** number can be built at the same time: they touch n
 shared lines above. A script compared the "Touches" columns and checked that each step comes after those it needs.
 Rounds 1 to 3 are the base. Only one agent builds at a time.
 
+**Finished, in `beta`:**
+
+| Step | Merged | Shown by |
+|---|---|---|
+| 2 | `116ade7` | 0 differences to a second counter over 1,401 uses |
+| Window trial, the start of step 27 | `b020e5a` | [proof-swift.md](proof-swift.md) |
+| 1 | `0a52178` | 30 of 30 cases with five real agents; all of `flow.sh` in 36 minutes on a busy Mac, with 164,367 checks after stops at every write and none failed |
+
 | # | Round | What you can do when it is done | Touches | After | The one check that proves it | Lines |
 |---|---|---|---|---|---|---|
 | | | **The base** | | | | |
