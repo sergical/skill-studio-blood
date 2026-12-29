@@ -164,7 +164,7 @@ test "OpenCode's rules go by order: a rule before the one for every skill does n
     let star: Place = .Rule { at: at.clone(), key: "*" }
     let early = "{\"permission\":{\"skill\":{\"pdf\":\"deny\",\"*\":\"allow\"}}}"
     assert get(early, pdf) is .None && get(early, star) == .Some("\"allow\"")
-    assert put(early, pdf, .Some("\"deny\"")) == "{\"permission\":{\"skill\":{\"*\":\"allow\",\n      \"pdf\": \"deny\"}}}"
+    assert put(early, pdf, .Some("\"deny\"")) == "{\"permission\":{\"skill\":{\"*\":\"allow\",\n      \"pdf\":\"deny\"}}}"
     // One answer for every skill is the rule for `*`, and is written as one when a skill gets its own.
     let all = "{\"permission\":{\"skill\":\"deny\"}}"
     assert get(all, star) == .Some("\"deny\"") && get(all, pdf) is .None

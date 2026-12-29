@@ -74,7 +74,7 @@ test "a skill is turned on again however its off setting is spelled, and only wh
     // that asks first under "deny every skill" is not off, and is left as it is.
     let early = "{\"permission\":{\"skill\":{\"pdf\":\"deny\",\"*\":\"allow\"}}}"
     assert turned("OpenCode", early, false) == early
-    assert turned("OpenCode", early, true) == "{\"permission\":{\"skill\":{\"*\":\"allow\",\n      \"pdf\": \"deny\"}}}"
+    assert turned("OpenCode", early, true) == "{\"permission\":{\"skill\":{\"*\":\"allow\",\n      \"pdf\":\"deny\"}}}"
     let asks = "{\"permission\":{\"skill\":{\"*\":\"deny\",\"pdf\":\"ask\"}}}"
     assert turned("OpenCode", asks, false) == asks
 }
@@ -94,6 +94,14 @@ test "OpenCode's settings in each form are read as OpenCode reads them, and a sk
         ("{ \"permission\": \"allow\" }", false, "{ \"permission\": { \"*\": \"allow\",\n    \"skill\": { \"pdf\": \"deny\" } } }"),
         // The newer list goes before the older rules, so in a file that has one the rule is written there.
         ("{\n  \"permission\": { \"skill\": { \"pdf\": \"deny\" } },\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"*\", \"effect\": \"allow\" } // all\n  ]\n}\n", false, "{\n  \"permission\": { \"skill\": { \"pdf\": \"deny\" } },\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"*\", \"effect\": \"allow\" }, // all\n    { \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }\n  ]\n}\n"),
+        // A rule a person wrote keeps the comment inside it, and only its answer changes.
+        ("{ \"permissions\": [{ \"action\": \"skill\", /* keep */ \"resource\": \"pdf\", \"effect\": \"allow\" }] }", false, "{ \"permissions\": [{ \"action\": \"skill\", /* keep */ \"resource\": \"pdf\", \"effect\": \"deny\" }] }"),
+        ("{ \"permission\": { \"skill\": { \"pdf\": /* keep */ \"deny\", \"notes\": \"deny\" } } }", true, "{ \"permission\": { \"skill\": { \"pdf\": /* keep */ \"allow\", \"notes\": \"deny\" } } }"),
+        // A later rule for every action decides about skills too: the older rule stays, and a new one comes last.
+        ("{ \"permissions\": [{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }, { \"action\": \"*\", \"resource\": \"*\", \"effect\": \"allow\" }] }", false, "{ \"permissions\": [{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }, { \"action\": \"*\", \"resource\": \"*\", \"effect\": \"allow\" },\n    { \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }] }"),
+        // A comment of several lines after the last rule, in the list and in the object.
+        ("{\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"*\", \"effect\": \"allow\" } /* all\n    of them */\n  ]\n}\n", false, "{\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"*\", \"effect\": \"allow\" }, /* all\n    of them */\n    { \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }\n  ]\n}\n"),
+        ("{\n  \"permission\": {\n    \"skill\": {\n      \"notes\": \"deny\" /* too\n      long */\n    }\n  }\n}\n", false, "{\n  \"permission\": {\n    \"skill\": {\n      \"notes\": \"deny\", /* too\n      long */\n      \"pdf\": \"deny\"\n    }\n  }\n}\n"),
         ("{ \"tools\": { \"skill\": false } }", true, "{ \"tools\": { \"skill\": false },\n  \"permission\": { \"skill\": { \"pdf\": \"allow\" } } }"),
     ]
     for (was, off, then) in cases {

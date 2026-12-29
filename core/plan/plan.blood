@@ -189,7 +189,8 @@ pub fn switch(a: agents.Agent, file: str, text: str, names: Vec<str>, now: Vec<f
             let place: keys.Place = .Rule { at: if keys.lists_rules(text, ["permissions"]) { ["permissions"] } else { ["permission", "skill"] }, key: name.clone() }
             let earlier = now.filter { w => w.file != file && a.settings.find_index({ x => x == w.file }) < a.settings.find_index({ x => x == file }) }
             if says_off(a, earlier, file, text, name) == off { continue }
-            let without = keys.set(text, place, .None) ?? text
+            // A rule a person wrote in their own way stays, with another answer.
+            let without = if keys.as_written(text, place) { keys.set(text, place, .None) ?? text } else { text }
             out.push((place, if says_off(a, earlier, file, without, name) == off { .None } else if off { .Some("\"deny\"") } else { .Some("\"allow\"") }))
         }
     }
