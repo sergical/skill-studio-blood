@@ -140,7 +140,7 @@ deny next to a newer list also works, so Blood may keep writing the old style.
 
 A review on 29 December 2026 found these. They need two different skills whose folder and header names cross, or settings changed
 by hand between a change and its undo. Of the 232 skills on the owner's Mac (207 global, 25 in repos) none had a folder named
-otherwise than the skill, and Codex and pi held no hand-written rule. No text is lost in any of them, and `show` tells the state.
+otherwise than the skill, and Codex and pi held no hand-written rule. No text is lost in any of them, and `show` tells the state. The last three are from the review of step 4.
 
 - A folder that now holds another skill: `apply` follows the folder's name when no skill has the wished name in its header.
 - `off` for all also reaches a repo's skill that is another one but lies in a folder of the same name.
@@ -148,6 +148,9 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - Codex with a hand-written row that says on, by path, after ours: `off` refuses and says so.
 - After an off entry was replaced by `!*`, or one of two was removed by hand, `undo` ends the change or refuses; rows put in another
   order by hand between `undo` and `redo` come back in the first order.
+- A repo's `SKILL.md` that is itself a link to a global copy's.
+- A Codex rule by path that leads through a closed folder to a skill that lies elsewhere.
+- A copy that vanishes while `show` reads it: asking again gives the right answer.
 
 Not accepted, and part of step 5: Grok Build also reads Cursor's folders, so a copy that lies only there stays on.
 

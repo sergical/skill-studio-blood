@@ -83,8 +83,11 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
 fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> {
     let found = from.sources.filter { s => s.is_called(name) }
     if found.is_empty() {
-        if from.unread.is_empty() || a.facts.unread.any({ u => u.of is .Skills | .Settings }) { return missing(a, home, name) }
-        return answer.refused(.Failed, "No skill or source called ${name} is among those that could be read. A record that may name it cannot be:\n${std.text.join(from.unread.map { u => closed(u, home) }, "\n")}")
+        if from.unread.is_empty() { return missing(a, home, name) }
+        // It may stand in a record that cannot be read, as much as in anything else that cannot.
+        let lost = a.facts.unread.clone()
+        lost.append_cloned(from.unread)
+        return answer.Answer { next: answer.allow(lost), ..answer.refused(.Failed, "No skill or source called ${name} is among those that could be read. It may be in what could not be read:\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}") }
     }
     let out = ""
     for s in found {

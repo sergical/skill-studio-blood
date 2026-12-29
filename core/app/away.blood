@@ -9,7 +9,7 @@ fn put_away(r: Run, id: str, given: str) -> answer.Answer<answer.Changed>
     let a = look(r.home, r.folder)
     let at = disk.firm(path)
     // What is moved may be what a closed folder leads to, for any agent. A link that cannot be followed is among them: it is not known to be dead.
-    if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
+    if barred(stopping(a, [at.clone()]), r.home) is .Some(no) { return no }
     let .Some(found) = a.facts.entries.find_index { e => disk.firm(e.path) == at } else { return answer.refused(.Failed, "${path} is not a skill or a link in a folder an agent reads from here. away puts aside one dead link or one second copy.\n") }
     let e = a.facts.entries[found]
     let second = e.skill is .Some(s) && a.view.duplicated.any { c => c.folders.contains(a.facts.skills[s].folder) }

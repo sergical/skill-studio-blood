@@ -104,6 +104,13 @@ fn read_pi_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs 
     }
 }
 
+/// The database `db` of agent `agent`, which gave a query no answer. sqlite3 does not say why, so the file itself is asked.
+pub fn no_answer(db: str, agent: u64) -> facts.Unread needs { disk.Read } {
+    let first = std.bytes.Bytes.new()
+    let closed: Option<facts.Unread> = try { disk.Read.read_start(db, 1, mut first)?; .None } catch { std.sys.IoError { kind, .. } => unread(db, kind, .History, [agent]) }
+    closed ?? facts.Unread { path: db.clone(), by: "", why: "sqlite3 could not read it", privacy: false, of: .History, agents: [agent] }
+}
+
 /// OpenCode 2 keeps the list it gave each session in its database. The system's `sqlite3` reads it.
 fn read_opencode_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read, disk.Database } {
     let db = std.path.join(home, ".local/share/opencode/opencode.db")
@@ -111,12 +118,7 @@ fn read_opencode_list(agent: u64, home: str, folder: str, mut out: facts.Facts) 
     let key = r#"'$."core/skill-guidance"'"#
     let sql = "select s.time_created as at, s.version as version, b.value as list from session_v2 s join instruction_state i on i.session_id = s.id join instruction_blob b on b.hash = json_extract(i.current_values, ${key}) where s.directory = '${std.text.replace(folder, "'", "''")}' order by s.time_created desc limit 1"
     let answer = disk.Database.query(db, sql) catch {
-        std.sys.IoError { .. } => {
-            // sqlite3 does not say why. A database that can be read has no list this program knows.
-            let first = std.bytes.Bytes.new()
-            disk.Read.read_start(db, 1, mut first) catch { std.sys.IoError { kind, .. } => add(mut out.unread, unread(db, kind, .History, [agent])) }
-            return
-        }
+        std.sys.IoError { .. } => { add(mut out.unread, .Some(no_answer(db, agent))); return }
     }
     let rows = std.json.decode_value_bytes(answer, 8) catch { std.json.Bad { .. } => return }
     let row = rows.at(0) catch { std.NotFound {} => return }

@@ -165,11 +165,13 @@ from **one of those agents**, and by nothing else. The refusal names the path. T
 | `set`, `apply`, `away` | All |
 | `undo`, `redo`, and settling a change that did not finish | Those that read a file the change wrote: one agent for its settings file, Codex for its file beside a skill, all for a `SKILL.md` or a moved folder |
 
+`undo`, `redo` and settling are also stopped by any file the change wrote that cannot be read now, the wants file included.
+
 | Cannot be read | Hides | For |
 |---|---|---|
 | A folder of skills, a link in it, or a `SKILL.md` | Skills of any name, so it counts for every name | The agents that look there |
 | A settings file | How its agent stands to every skill | That agent |
-| `agents/openai.yaml` beside a skill | How Codex stands to that skill | Codex |
+| `agents/openai.yaml` beside a skill | How Codex stands to that skill: it stops only a write about that skill | Codex |
 | Any other file of a skill | Whether two copies are the same | None: never stops a write |
 | A history or a log | What a model was given, and uses | None: never stops a write |
 | An installer's record | Who put a skill here | None: never stops a `set`. What writes the record itself has to ask |
