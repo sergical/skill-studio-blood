@@ -1,0 +1,9 @@
+Package {
+    name: "mcpserver"
+    entry: "mcpserver.main"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "mcp", source: .Blood, caps: [] }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+    ]
+}

@@ -1,0 +1,22 @@
+/// The same request through `/usr/bin/curl`: Apple's TLS, the Mac's trusted certificates and proxy variables. The address goes in on stdin, so nothing
+/// secret shows in the list of processes.
+namespace https.curl
+
+@derive(std.Json)
+struct Repo { full_name: str, stargazers_count: u64 }
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad } {
+    let cmd = std.sys.command("/usr/bin/curl")
+    for a in ["--fail", "--silent", "--show-error", "--proto", "=https", "--max-time", "10", "--max-filesize", "1048576", "--config", "-"] {
+        std.sys.arg(mut cmd, a)
+    }
+    let child = std.sys.spawn_stdin(cmd)?
+    // The child is closed also when writing to it fails.
+    let wrote = try child.write_all("url = \"${https.URL}\"\nuser-agent = \"service-probe\"\n")
+    let out = child.close()?
+    if wrote is .Err(e) { fail e }
+    if !(out.status is .Code(0)) { std.sys.Stdio.eprintln(out.stderr); return 1 }
+    let r = std.json.decode<Repo>(out.stdout)?
+    std.sys.Stdio.write_out("${r.full_name} has ${r.stargazers_count} stars (curl)\n")?
+    0
+}

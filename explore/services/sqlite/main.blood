@@ -1,0 +1,36 @@
+/// Reads a SQLite file that another program may have open, and writes nothing. Prints each table with its number of rows, never what the rows hold.
+///     sqlite FILE           the pure Blood reader
+///     sqlite FILE --system  the `sqlite3` that ships with macOS
+namespace sqlite
+
+fn count_with_blood(path: str) -> Vec<(str, i64)> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open(path)?
+    defer bsqlite.Database.close(move db)
+    db.set_busy_timeout(std.time.millis(500))
+    let tables = db.query("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")?
+    let out: Vec<(str, i64)> = []
+    for i in 0..tables.len() {
+        let .Some(cell) = tables.cell(i, 0) else { continue }
+        let name = cell.as_str() ?? ""
+        let n = db.query("SELECT count(*) FROM \"${name}\"")?
+        let .Some(c) = n.cell(0, 0) else { continue }
+        out.push((name, c.as_i64() ?? 0))
+    }
+    out
+}
+
+fn count_with_system(path: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("/usr/bin/sqlite3")
+    for a in ["-readonly", "-json", "file:${path}?mode=ro", "SELECT count(*) AS tables FROM sqlite_schema WHERE type = 'table'"] { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 5_000_000_000)
+    std.sys.Process.run(cmd)?.stdout
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero } {
+    let args = std.os.args()
+    if args.is_empty() { std.sys.Stdio.eprintln("usage: sqlite FILE [--system]"); return 2 }
+    if args.len() > 1 { std.sys.Stdio.write_out(count_with_system(args[0])?)?; return 0 }
+    let found = try { count_with_blood(args[0])? } catch { e => { std.sys.Stdio.eprintln("cannot read ${args[0]}: $e"); return 1 } }
+    for t in found { std.sys.Stdio.write_out("${t.0} ${t.1}\n")? }
+    0
+}

@@ -1,0 +1,69 @@
+/// Normal use of the window, without a window.
+namespace window
+
+fn item(name: str, about: str, states: Vec<Option<agents.Want>>) -> Item {
+    Item { name: name.clone(), about: about.clone(), folder: "/skills/${name}", project: false, states: states.clone() }
+}
+
+fn three() -> State {
+    let auto: Option<agents.Want> = .Some(.Auto)
+    State.new(["Claude Code", "Codex"], [
+        item("docx", "Word files", [auto, auto])
+        item("pdf", "Fills in forms", [auto, auto])
+        item("slides", "Makes decks", [auto, .None])
+    ], .Dark)
+}
+
+fn show(s: State, mut w: ui.Scene<Msg>) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+fn press(mut s: State, mut w: ui.Scene<Msg>, input: ui.Input) {
+    w.input_with(mut s, input, draw) { mut s, move m, move c =>
+        on(mut s, move m, mut c)
+        move c
+    }
+    show(s, mut w)
+}
+
+test "turning one agent off with the switch changes that agent only" {
+    let s = three()
+    let w = ui.Scene.open<Msg>(256, 1200.0, 800.0)
+    w.prefer(.Instant)
+    show(s, mut w)
+    let rows = ui.key("window").child("list").child("area").child("rows")
+    press(mut s, mut w, .Activate { id: rows.index(1) })
+    let card = ui.key("window").child("detail").index(1).child("card")
+    press(mut s, mut w, .Activate { id: card.index(1).child("switch").child("Off") })
+    assert s.items[1].states == [.Some(.Auto), .Some(.Off)]
+    assert shared(s.items[1]) == .None
+    assert s.count(.State(.Off)) == 1
+}
+
+test "typing in the filter leaves the skills that match, and arrow keys then pick one" {
+    let s = three()
+    let w = ui.Scene.open<Msg>(256, 1200.0, 800.0)
+    w.prefer(.Instant)
+    show(s, mut w)
+    press(mut s, mut w, .Key { key: .Char { ch: 'f' }, mods: ui.Mods { cmd: true } })
+    press(mut s, mut w, .Commit { text: "de" })
+    assert s.shown == [2]
+    press(mut s, mut w, .Key { key: .Down })
+    assert s.chosen == .Some(2)
+    press(mut s, mut w, .Key { key: .Escape })
+    assert s.shown.len() == 3
+}
+
+test "arrow keys keep the chosen skill in view" {
+    let auto: Option<agents.Want> = .Some(.Auto)
+    let s = State.new(["Codex"], [item("skill-${n}", "", [auto]) for n in 0..300], .Light)
+    let w = ui.Scene.open<Msg>(512, 1200.0, 800.0)
+    w.prefer(.Instant)
+    show(s, mut w)
+    for _ in 0..40 { press(mut s, mut w, .Key { key: .Down }) }
+    assert s.chosen == .Some(40)
+    let rows = ui.key("window").child("list").child("area").child("rows")
+    let .Some(r) = w.rect_of(rows.index(40)) else { assert false; return }
+    assert r.y >= HEAD && r.y + r.h <= 800.0
+}

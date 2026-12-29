@@ -1,0 +1,23 @@
+namespace edits
+
+test "a TOML key changes and the comments stay" {
+    let text = "# mine\nmodel = 'x' # keep\n\n[[skills.config]]\npath = '/a'\nenabled = true  # why\n"
+    assert set_toml(text, "skills.config[0].enabled", "false")? == text.replace("true", "false")
+}
+
+test "a JSON key between comments and trailing commas changes, and a new one is added" {
+    let text = r#"{
+  // mine
+  "skill": {
+    "pdf": "allow", /* why */
+  },
+}
+"#
+    assert set_jsonc(text, ["skill", "pdf"], "\"ask\"")? == text.replace("allow", "ask")
+    assert set_jsonc(text, ["skill", "new"], "\"deny\"")? == text.replace("{\n    \"pdf\"", "{\n    \"new\": \"deny\",\n    \"pdf\"")
+}
+
+test "a YAML key changes and the comments stay" {
+    let text = "name: pdf # the name\ntags: [a, b]\nuser-invocable: true   # why\n"
+    assert set_yaml(text, "user-invocable", "false")? == text.replace("true", "false")
+}

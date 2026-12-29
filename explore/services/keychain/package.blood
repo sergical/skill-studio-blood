@@ -1,0 +1,9 @@
+Package {
+    name: "keychain"
+    entry: "keychain.main"
+    caps: [.Stdio]
+    ffi: Ffi {
+        symbols: ["probe_keychain_*"]
+        macos: Link { c_sources: ["keychain.m"], c_flags: ["-fobjc-arc"], frameworks: ["Foundation", "Security"] }
+    }
+}

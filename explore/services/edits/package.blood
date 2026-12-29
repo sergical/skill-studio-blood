@@ -1,0 +1,9 @@
+Package {
+    name: "edits"
+    entry: "edits.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "toml", source: .Blood, caps: [] }
+        Dep { name: "yaml", source: .Blood, caps: [] }
+    ]
+}

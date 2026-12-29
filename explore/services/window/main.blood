@@ -1,0 +1,17 @@
+/// The smallest window, to have something to put in an app bundle. With `--version` it prints a line and opens nothing.
+namespace window
+
+@derive(Copy, Eq) pub enum Msg { Flip }
+@derive(Copy) pub struct State { ask: bool = false }
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    v.col("s", ui.Box { gap: 8.0 }) { mut v => ui.kit.switch(mut v, "s", "Only when I ask", s.ask, Msg.Flip, .Dark) }
+}
+
+priv fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) { match move msg { Msg.Flip => s.ask = !s.ask } }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if !args.is_empty() && args[0] == "--version" { std.sys.Stdio.write_out("window 0.0.0\n")?; return 0 }
+    provide { ui.WindowHost } { ui.app.run("Skill Studio probe", 360.0, 200.0, State {}, draw, on) }
+}

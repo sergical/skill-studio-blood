@@ -1,0 +1,17 @@
+/// The trial window. It is not a member of the workspace, so `blood check` and `blood test` there do not build it.
+/// `run.sh` builds and tests it in a copy.
+Package {
+    name: "window"
+    entry: "window.main"
+    caps: [.Fs, .Process, .Stdio, .Env]
+    deps: [
+        Dep { name: "disk", caps: [.Fs, .Process] }
+        Dep { name: "agents" }
+        Dep { name: "facts", caps: [.Fs, .Process] }
+        Dep { name: "view", caps: [.Fs, .Process] }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "md", source: .Blood }
+    ]
+}

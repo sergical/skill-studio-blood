@@ -1,0 +1,136 @@
+/// Sets one key in a settings file and leaves every other byte: comments, order, blanks, line ends.
+///     edits FILE KEY.PATH VALUE     prints the new text; VALUE is written as it is given
+namespace edits
+
+pub struct Refused { why: str }
+
+/// TOML: Blood's own `toml` package does the whole job.
+pub fn set_toml(text: str, path: str, value: str) -> str fails { Refused } {
+    try { toml.set_value(text, path, value)? } catch {
+        toml.EditError.Parse(e) => fail Refused { why: "line ${e.line}: ${e.msg}" }
+        toml.EditError.NotFound(p) => fail Refused { why: "no $p" }
+        toml.EditError.Conflict { path: at, msg } => fail Refused { why: "$at: $msg" }
+    }
+}
+
+/// `text` with every comment, and every comma before a closing bracket, turned into blanks. It is as long as before, so a place in it is the same place in `text`.
+fn plain_json(text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = text.to_vec()
+    let i: u64 = 0
+    let comma: Option<u64> = .None
+    while i < text.len() {
+        let b = text[i]
+        let next = if i + 1 < text.len() { text[i + 1] } else { 0u8 }
+        if b == '"' {
+            i += 1
+            while i < text.len() && text[i] != '"' { i += if text[i] == '\\' { 2 } else { 1 } }
+            comma = .None
+        } else if b == '/' && (next == '/' || next == '*') {
+            let end = if next == '/' { std.bytes.find_byte(text, i, text.len(), '\n') } else { std.num.min(std.bytes.find(text, i + 2, text.len(), "*/") + 2, text.len()) }
+            while i < end { if text[i] != '\n' { out[i] = ' ' }; i += 1 }
+            continue
+        } else if b == ',' {
+            comma = .Some(i)
+        } else if b == '}' || b == ']' {
+            if comma is .Some(at) { out[at] = ' ' }
+            comma = .None
+        } else if b != ' ' && b != '\n' && b != '\t' && b != '\r' {
+            comma = .None
+        }
+        i += 1
+    }
+    out
+}
+
+/// JSON with comments: the library reads the text without its comments, and says where the value stands.
+pub fn set_jsonc(text: str, path: [str], value: str) -> str fails { Refused, std.json.Bad } {
+    let plain = plain_json(text)
+    let _ = std.json.decode_value_bytes(plain, 64)?
+    let at = std.json.Cursor.new(plain)
+    for i in 0..path.len() {
+        let .Some(found) = at.opt_field(path[i])? else {
+            if i + 1 < path.len() { fail Refused { why: "no ${path[i]}" } }
+            // A new key goes in first, so no comma or comment of the last one is touched.
+            let raw = at.raw()?
+            if raw.is_empty() || raw[0] != '{' { fail Refused { why: "${path[i - 1]} is no object" } }
+            let open = start_of(plain, at)
+            let empty = at.decode<std.json.Value>()?.len() == 0
+            // It stands under the same blanks as the key that was first.
+            let next = open + 1
+            while next < text.len() && (plain[next] == ' ' || plain[next] == '\n' || plain[next] == '\r' || plain[next] == '\t') && text.byte(next) == plain[next] { next += 1 }
+            return splice(text, open + 1, open + 1, "${text[open + 1..next]}${std.json.encode(path[i])}: ${value}${if empty { "" } else { "," }}")
+        }
+        at = found
+    }
+    let from = start_of(plain, at)
+    let new = splice(text, from, from + at.raw()?.len(), value)
+    let _ = std.json.decode_value_bytes(plain_json(new), 64)?
+    new
+}
+
+/// Where the value a cursor stands on begins, past the blanks before it.
+fn start_of(plain: [u8], c: std.json.Cursor) -> u64 {
+    let at = c.offset()
+    while at < plain.len() && (plain[at] == ' ' || plain[at] == '\n' || plain[at] == '\t' || plain[at] == '\r') { at += 1 }
+    at
+}
+
+fn splice(text: str, from: u64, to: u64, with: str) -> str { "${text[0..from]}$with${text[to..text.len()]}" }
+
+/// YAML: a key at the top of a mapping, as in a skill's header. The package has no edit and does not say where a value stands, so the line is found here,
+/// and the package then reads both texts: every other key must be as before.
+pub fn set_yaml(text: str, key: str, value: str) -> str fails { Refused, yaml.Error } {
+    let out = std.bytes.Bytes.new()
+    let done = false
+    let at: u64 = 0
+    while at < text.len() {
+        let end = std.num.min(std.bytes.find_byte(text, at, text.len(), '\n') + 1, text.len())
+        let line = text[at..end]
+        if !done && line.starts_with("${key}:") {
+            let tail = line[0..line.find(" #") ?? line.len()].trim_end().len()
+            out.push_str("${key}: $value${line[tail..line.len()]}")
+            done = true
+        } else {
+            out.push_str(line)
+        }
+        at = end
+    }
+    if !done { out.push_str("${if text.is_empty() || text.ends_with("\n") { "" } else { "\n" }}${key}: $value\n") }
+    let new = out.to_str() catch { _ => fail Refused { why: "not text" } }
+    if others(text, key)? != others(new, key)? { fail Refused { why: "another key would change" } }
+    new
+}
+
+fn others(text: str, key: str) -> Vec<str> fails { yaml.Error } {
+    let doc = yaml.parse(text)?
+    let out: Vec<str> = []
+    let .Some(root) = doc.root_id() else { return out }
+    let k = doc.first_child(root)
+    loop {
+        let .Some(name) = k else { break }
+        let .Some(held) = doc.next_child(root, name) else { break }
+        if (doc.as_str(name) ?? "") != key {
+            out.push(doc.as_str(name) ?? "?")
+            out.push(doc.as_str(held) ?? "${doc.child_count(held)} items")
+        }
+        k = doc.next_child(root, held)
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() != 3 { std.sys.Stdio.eprintln("usage: edits FILE KEY.PATH VALUE"); return 2 }
+    let text = std.sys.Fs.read_text(args[0])?
+    let new = try {
+        if args[0].ends_with(".toml") { set_toml(text, args[1], args[2])? }
+        else if args[0].ends_with(".yaml") { set_yaml(text, args[1], args[2])? }
+        else { set_jsonc(text, args[1].split("."), args[2])? }
+    } catch {
+        Refused { why } => { std.sys.Stdio.eprintln("refused: $why"); return 1 }
+        yaml.Error { line, msg, .. } => { std.sys.Stdio.eprintln("line $line: $msg"); return 1 }
+        std.json.Bad { .. } => { std.sys.Stdio.eprintln("not JSON"); return 1 }
+    }
+    std.sys.Stdio.write_out(new)?
+    0
+}

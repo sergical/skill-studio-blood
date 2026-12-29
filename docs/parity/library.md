@@ -1,0 +1,179 @@
+# Parity: the library
+
+What a person can do today in the Rust Skill Studio to see their skills, and what the Blood version does about it.
+Made by reading the code of both, the user flows and the change log; nothing was built or run. Turning skills on and
+off, updates, installs and counting uses have their own files and appear here only where a screen shows their result.
+
+**Short answer.** The hard half is done: Blood reads what each agent sees, why, and what the agent's own list held.
+The prototype measured about 8 ms for that, without a cache. Five things are missing that a person would notice: a
+list they can filter, a full page for one skill, some warnings, a way to pick a repo, and every screen. The largest
+savings are the 4,000 lines that predict agents' lists, all scan caches, and the parked-folder checks.
+
+**Sizes** are for the program without tests: S is under 150 lines of Blood, M is 150 to 500, L is more. A row marked
+*screen* counts only that screen, not the app around it. **Blood today**: done, partly or missing.
+
+## What a person can do
+
+### Looking
+
+| What it does | Decision | Blood today | Size |
+|---|---|---|---|
+| **See what needs me** (`status`, `scan`, Home counts): per agent, how many skills it has, and what is broken | keep: `look` | partly: no missing-folder, hidden-code, header-line or update rows | S |
+| **List and filter skills** (`library`, `scan`, Skills page): search; filter by agent, source, state, repo, problem, used or not; sort; limit | keep: `list` with the same filters in text and JSON | missing: only the whole `look --json` | M |
+| **Page of one skill** (`show`, Skill page): description, state per agent and why, where it lives, source, size, problems with the fix, uses, who names it, last changes with undo | keep: `show` | partly: has state, reason, path, uses; lacks description, source, size, problems, names, changes | M |
+| **See why an agent has it, or not**: which setting, folder or header decides | keep | partly: OpenCode patterns, its newer rule list and `opencode.jsonc` are not read; "only the agent may start it" is not a state | S |
+| **See the skills that plugins bring**, read only | keep, from the agents' own lists | partly: listed; the file cannot be opened | S |
+| **See skills of agents installed elsewhere** (`CODEX_HOME`, `CLAUDE_CONFIG_DIR` and so on) | keep | missing: folders are fixed under the home | S |
+| **Know which agents are here, and choose which count** (`harnesses`, first run, Settings) | keep: show an agent only if it is found or chosen | missing: all six are always printed | S |
+| **Read `SKILL.md` as formatted text, open it in my editor** | keep: *screen* and an `open` command | missing | S |
+| **Edit `SKILL.md` inside the app** | merge into "open in my editor" | missing | S |
+| **Ask what an agent supports** (`capabilities`) | merge into the reason lines of `show`; the table of agents is the source | partly | S |
+| **List hooks, MCP servers and instruction files** (`extras`; terminal and MCP only, no screen of its own) | **ask**: not about skills. My pick: drop | missing | M |
+| **Old install folders of agents outside the six** | drop: six agents are supported | missing | S |
+
+### What the agent's model really got
+
+| What it does | Decision | Blood today | Size |
+|---|---|---|---|
+| **See each skill as described, cut, name only or left out** (`listing`, "What it sees") | keep, only from lists that agents wrote | done for Claude Code, Codex, pi, OpenCode; Cursor and Grok say "not known" | S |
+| **See what fills the list** (largest skills and packs) | keep | done | S |
+| **Try another limit and see who gains** | merge into one line: "this value shows all of them". No prediction per skill | partly: Claude Code only | S |
+| **Save or take back the limit** from the app | keep: one more key for the existing settings edit and undo. The only decision known to come from this product's output | missing | S |
+| **Compare two agents** | merge into `list --agent A --not B` and the coverage grid | partly: "agents disagree" lines | S |
+| **Copy guidance or a prompt for an agent** | keep one: "copy as a prompt" on what needs me | missing | S |
+
+### What is wrong
+
+| What it does | Decision | Blood today | Size |
+|---|---|---|---|
+| **One list of problems** (`diagnose`, `doctor`, `invocation`, Home) | merge into `look` and `show`; one rule set for all | partly | S |
+| **Broken header**, with file, line, cause | keep | partly: says broken, not the line | S |
+| **Dead link** | keep. The fix removes the link; undo makes it again with the same target | partly: a link that may not be read is also called dead | S |
+| **Same name, different content**: which copy wins for each agent | keep | done | S |
+| **Compare two copies side by side** (`conflicts`, Compare) | keep: `show NAME --diff`, opens both files | missing | S |
+| **Listed by an installer, but no folder** | keep: names the installer's file and the command | missing | S |
+| **A script that hides code** | keep: malware used this in December 2026 | missing | S |
+| **Folder that macOS blocks**: names Documents, Desktop or Downloads and where to allow it | keep | partly: gives the plain error | S |
+| **Health of our own files** (journal, quarantine, parked folders, recovery) | drop: the design that needed them is gone | missing | S |
+| **Agent reads the whole shared folder through one link, so one skill cannot be off for it** | drop: off by name works through a link | missing | S |
+
+### Skills that name other skills
+
+| What it does | Decision | Blood today | Size |
+|---|---|---|---|
+| **See which skills this one needs or names, and who names it** (`links`, `show`) | keep: two strengths, "needs" and "mentions" | missing | M |
+| **Warn when turning off a skill that another needs** | keep: one line in the `set` preview | missing | S |
+| **State of every link for every agent, index skills, four strengths** | merge into the two rows above | missing | S |
+
+### Repos
+
+| What it does | Decision | Blood today | Size |
+|---|---|---|---|
+| **See the skills of the repo I am in** | keep | done: current folder and the home | S |
+| **Pick another repo; see all repos at once** (project menu, filter) | keep: `--repo PATH`, and `list --all-repos` over the remembered ones | missing | M |
+| **Repos appear by themselves** from agents' history | keep small: folders named in logs that `uses` reads anyway | missing | S |
+| **Add, stop tracking, remove a repo; `~/src/*`** | keep add and hide; merge the pattern into "add"; drop "remove" beside "stop tracking", and the history switch per agent | missing | S |
+
+### Screens (the app shows the program's JSON)
+
+| What it does | Decision | Blood today | Size |
+|---|---|---|---|
+| **Home**: what needs me, updates, not used, weeks, most used, per agent | keep: *screen*. First card is what needs me | partly: data only | M |
+| **Skills**: search, filters, sort, many selected, arrow keys, fix button on the row | keep: *screen* | missing | M |
+| **Skill**: the page of one skill, with changes from there | keep: *screen* | partly: data only | M |
+| **Coverage grid**: skills by agents | keep: a second view of Skills, same data | partly: data only | S |
+| **What it sees**: one agent, its list, the limit | keep: *screen*, reached from the agent's name | partly: data only | S |
+| **Plugins page** | merge into Skills as a source filter | partly: data only | S |
+| **Command palette** (⌘K): jump to skill, agent, action | keep, last | missing | S |
+| **Refreshes when files change** (`watch`) | keep the result, not the machine: look again on focus and on a file event | missing | S |
+| **First run**: found agents, empty state, blocked folder | keep: *screen* | missing | S |
+
+### For agents and scripts
+
+| What it does | Decision | Blood today | Size |
+|---|---|---|---|
+| **Short text first, JSON on request, paging, chosen fields, counts by** | merge: short text, `--json` and the `list` filters; no cursors or field lists | partly | S |
+| **Scan timings, `schema`, `health`, scan caches, "busy" partial answers** | drop: a look needs no cache or lease | missing | S |
+
+## One choice for the owner
+
+**Hooks, MCP servers and instruction files.** Keep the list, or drop it? It has never had its own screen, no skill
+question needs it, and its file formats change with each agent. My pick: drop it. If the app keeps a "connect your
+agents" page, that page only needs to look for our own entry.
+
+## Order that gives most for least
+1. The reading gaps in Blood that make a wrong answer: moved agent homes, OpenCode rules, unreadable versus dead
+   links, Claude Code's `synced` folder, header parsing. All S.
+2. `list` with filters, then the full `show`. Every screen is one of these two answers.
+3. The missing warnings: installer entry without a folder, hidden code, header line, blocked folder.
+4. Repos, then links between skills.
+5. Screens: Skills, Skill, Home, the rest.
+
+## Behaviour worth keeping
+
+Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-host/src`, *desktop* is
+`apps/desktop`, all in the Rust repo. "Gap" means Blood gets it wrong or lacks it today.
+
+**Reading folders**
+- A link has three states: works, target missing, cannot be read. Only the second is broken. `core/ops.rs:1831`, `:5127`. **Gap.**
+- `synced` inside Claude Code's skills folder belongs to the vendor. Skip it, even with a `SKILL.md`. `core/ops.rs:1749`. **Gap.**
+- One folder that cannot be read never hides the rest. Name it, and say the answer is not complete. A folder that does not exist is not an error. `core/ops.rs:1427`.
+- One real folder read through many links is one copy: read it once, count its problems once. A real folder may hold only a linked `SKILL.md`. `core/ops.rs:1908`.
+- A `SKILL.md` over 2 MB is read up to the cap, with a note. The skill does not vanish. `core/ops.rs:2432`, `:2495`.
+- A hash of a half-read folder must fail. A plausible wrong hash says "copies differ". Never follow linked folders in the walk. `core/ops.rs:3674`.
+- Asking for a skill that does not exist is an error with the closest name, not an empty answer. `core/ops.rs:4154`.
+- macOS privacy blocks look like missing skills. The error is `EPERM`; plain file permissions give `EACCES`, which System Settings cannot fix. Resolve links first: a folder elsewhere may lead into Documents. `desktop/src-tauri/src/skills/skill_refresh.rs:3021`, `:3040`. **Gap.**
+
+**Agents' rules**
+- Agent homes move with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `GROK_HOME`, `OPENCODE_CONFIG_DIR`, `XDG_CONFIG_HOME`. Claude Code's `.claude.json` moves too. A test home ignores all of them. An app started from Finder does not get shell variables. `host/discovery.rs:72`, `docs/agent-skill-conventions.md:792`. **Gap.**
+- Codex switch rows: in order, last match wins, no `enabled` means on, a row with both or neither of path and name matches nothing; compare real paths, also when the file is gone. `core/ops.rs:2994`.
+- Codex ignores `disable-model-invocation`. Only `agents/openai.yaml` hides a skill from its model, so "only when I ask" for Claude Code alone leaves it automatic in Codex. `docs/agent-skill-conventions.md:481`.
+- Claude Code keeps old plugin versions on disk for about 14 days. `installed_plugins.json` says which is live; if it cannot decide, keep all. `core/ops.rs:2843`.
+- Cursor, OpenCode and Grok also read Claude Code's folder. Without this they look as if they lack skills they have. `docs/agent-skill-conventions.md:168`.
+- pi reads `.pi/skills` inside sub-folders. The walk needs a limit on depth and count, and must never start at `/` or the home. `host/discovery.rs:159`, `:244`.
+
+**Headers**
+- The `---` lines may have spaces around them. A missing second `---` is one error at the end of the file, not several about missing fields. Error lines count from the top of the file. `core/frontmatter.rs:129`. **Gap.**
+- An unquoted `: ` in a description is not valid YAML, but Claude Code and Codex still load it. It is a warning, not broken. Read such headers line by line and take off the quotes. `core/skill_health.rs:143`, `core/frontmatter.rs:215`. **Gap** (quotes).
+- `allowed-tools` may be a list, and `metadata` may hold anything. Neither is an error. `core/frontmatter.rs:20`.
+- `disable-model-invocation: true` with `user-invocable: false` means nobody can start it. Say so. `core/frontmatter.rs:105`. **Gap.**
+
+**What counts as a problem**
+- One rule set decides broken, warning and not used, for text, JSON and screens. Two sets gave nine questions two answers. `core/skill_health.rs:272`.
+- A long description, a long file or an odd name is a note. It never adds to a count. `core/skill_health.rs:143`.
+- A problem in a copy that no agent loads is only a note. `core/ops.rs:4957`.
+- Two copies with the same content are not a problem. A dead link is not a "different copy". `core/skill_health.rs:217`, `core/ops.rs:5262`.
+- Measure copies against the shared folder's copy, the home first, then the repo. `core/skill_health.rs:203`.
+- A copy is "old" and not "edited" only when all its files were read and all are older than the installer's last update. `core/ops.rs:1228`.
+- A plugin's copy is ignored when the skill has its own copy, but hidden code counts in every copy. `core/skill_health.rs:169`, `:272`.
+- "Not used" needs an agent that can load the skill, with history and no gap in it. Else say "no history". One use beats any gap. `core/skill_health.rs:468`.
+- Installer file: a damaged one is its own finding, not "no entries". A dead link is not a folder. Report the missing folder only if it does not exist, not if it cannot be read. `core/doctor.rs:184`, `core/ops.rs:1099`. **Gap.**
+- Offer a fix only through the same check that the fix itself runs, or it is offered and then refused. `core/ops.rs:5194`.
+
+**Safety**
+- Never print a value from an agent's settings, nor a parser's error text: both can hold secrets. `core/extras.rs:186`, `:204`.
+- Flag a script only when unpacking and running stand within 400 bytes; plain base64 counts only beside a block of 1,000 characters. Say "no warning does not mean safe", and tell an agent reading it not to run the script. `core/hidden_code.rs:44`, `:55`, `core/skill_health.rs:69`. **Gap.**
+
+**Agents' own lists**
+- Take the newest session outside temporary folders, and for the home one without repo skills. Test runs otherwise become "what the agent sees". `core/listing_visibility.rs:709`, `:1809`.
+- A list that was cut proves nothing about a skill that is not in it. Only a whole list shows that a plugin was not loaded. `core/listing_visibility.rs:1853`.
+- Agents print paths with links resolved, and plugin skills as `plugin:name`. Match by real file, then by name. `core/listing_visibility.rs:1883`.
+- Claude Code lists one entry for each name, first one wins. Codex lists every file. `core/listing_visibility.rs:940`.
+- A settings file made by chezmoi must be changed at its source, or the edit is lost at the next apply. `core/listing_visibility.rs:2398`.
+
+**Links between skills**
+- Skip code blocks, "do not use X", `npx x`, "x cli", and paths inside the same folder. Match whole names only. "If installed" makes a need a mention. `core/skill_links.rs:82`, `:92`, `:264`, `:483`.
+- A skill that lists many others is an index. It never causes a warning. `core/skill_links.rs:238`.
+- A skill whose files could not be read has links "not known", not "none". Limit the walk to 1,000 files and 16 levels. `core/ops_skill_links.rs:24`, `:600`.
+
+**Repos**
+- The home is never a repo, though agents record it as one. This once broke every default scan. `host/discovery.rs:752`.
+- Folder names in agents' logs lose information. Read the real path from inside the log; Grok encodes it or keeps it in `.cwd`. `host/discovery.rs:403`, `:700`.
+- Open history only if it is a regular file: a named pipe blocks forever. Skip Cursor workspaces that are remote or hold several folders. `host/discovery.rs:734`, `:541`.
+- "Stop tracking" must be remembered, or the repo returns from history. Adding it again clears that. `core/tracked_projects.rs:204`.
+
+**Screens**
+- A refresh in the background never moves the list, the focus or the scroll. `desktop/e2e/background-refresh.e2e.ts`.
+- Opening a skill from an agent's filter opens the copy that agent reads; from a repo, that repo's copy first. `CHANGELOG.md:197`.
+- Do not look again on each write to an agent's log. Agents write all day, and the app was busy most of the time. `CHANGELOG.md:13`.
+- Show "still reading" while it is reading. Never show zero or "nothing wrong" before the first answer. `CHANGELOG.md:116`.

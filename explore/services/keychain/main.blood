@@ -1,0 +1,28 @@
+/// Stores a throwaway value in the Mac's keychain, reads it back and deletes it.
+namespace keychain
+
+pub extern service Sys {
+    fn put(name: [u8], value: [u8]) -> i32 = "probe_keychain_put"
+    fn get(name: [u8], mut out: [u8], mut len: u64) -> i32 = "probe_keychain_get"
+    fn delete(name: [u8]) -> i32 = "probe_keychain_delete"
+}
+
+const NAME: str = "skill-studio-blood-probe"
+/// Apple's code for "no such item".
+const MISSING: i32 = -25300
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { Sys } {
+    let _ = Sys.delete(NAME)
+    let put = Sys.put(NAME, "throwaway")
+    let buf = Vec.filled<u8>(256, 0)
+    let len: u64 = 0
+    let got = Sys.get(NAME, mut buf.items.slice_mut(0, 256), mut len)
+    let same = got == 0 && std.bytes.eq(buf.view_of()[0..std.num.min(len, 256)], "throwaway")
+    let gone = Sys.delete(NAME)
+    let again: u64 = 0
+    let after = Sys.get(NAME, mut buf.items.slice_mut(0, 256), mut again)
+    std.sys.Stdio.write_out("stored $put, read back $got (same: $same), deleted $gone, then ${if after == MISSING { "missing" } else { "still there" }}\n")?
+    if same && after == MISSING { 0 } else { 1 }
+    }
+}

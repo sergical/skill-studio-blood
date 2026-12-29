@@ -1,0 +1,1 @@
+Package { name: "gitrun", entry: "gitrun.main", caps: [.Env, .Process, .Stdio] }

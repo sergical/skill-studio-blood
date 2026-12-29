@@ -1,0 +1,82 @@
+/// Sends one error and one metric to Sentry as one plain web request, in Sentry's envelope format: lines of JSON, no SDK.
+/// This probe refuses every server that is not on this Mac.
+///     sentry DSN
+namespace sentry
+
+/// The parts of a DSN, `http://KEY@HOST/PROJECT`.
+struct Dsn { base: str, host: str, key: str, project: str }
+
+fn dsn(s: str) -> Option<Dsn> {
+    let scheme = s.find("://") ?? s.len()
+    let at = s.find("@") ?? s.len()
+    if scheme == s.len() || at == s.len() || at < scheme { return .None }
+    let rest = s[at + 1..s.len()]
+    let slash = rest.find("/") ?? rest.len()
+    if slash + 1 >= rest.len() { return .None }
+    .Some(Dsn { base: s[0..scheme + 3].clone(), host: rest[0..slash].clone(), key: s[scheme + 3..at].clone(), project: rest[slash + 1..rest.len()].clone() })
+}
+
+@derive(std.Json) struct EnvelopeHeader { event_id: str, dsn: str }
+@derive(std.Json) struct ItemHeader { @std.Json(rename: "type") kind: str, length: u64, content_type: str }
+@derive(std.Json) struct MetricsHeader { @std.Json(rename: "type") kind: str, item_count: u64, length: u64, content_type: str }
+
+@derive(std.Json) struct Exception { @std.Json(rename: "type") kind: str, value: str }
+@derive(std.Json) struct Exceptions { values: Vec<Exception> }
+@derive(std.Json) struct Trace { trace_id: str, span_id: str }
+@derive(std.Json) struct Contexts { trace: Trace }
+@derive(std.Json) struct ErrorEvent { event_id: str, timestamp: f64, platform: str, level: str, release: str, environment: str, exception: Exceptions, contexts: Contexts }
+
+@derive(std.Json) struct Attribute { value: str, @std.Json(rename: "type") kind: str }
+@derive(std.Json) struct Attributes { @std.Json(rename: "sentry.release") release: Attribute, command: Attribute }
+@derive(std.Json) struct Metric { timestamp: f64, trace_id: str, name: str, @std.Json(rename: "type") kind: str, value: f64, attributes: Attributes }
+@derive(std.Json) struct Metrics { items: Vec<Metric> }
+
+/// The body of the request. `ids` are 32, 32 and 16 hex digits: event, trace, span.
+fn envelope(to: str, ids: [str], at: f64) -> str {
+    let release = "skill-studio@0.0.0-probe"
+    let event = std.json.encode(ErrorEvent {
+        event_id: ids[0].clone(), timestamp: at, platform: "native", level: "error", release: release.clone(), environment: "probe"
+        exception: Exceptions { values: [Exception { kind: "Refusal", value: "a probe, not a real error" }] }
+        contexts: Contexts { trace: Trace { trace_id: ids[1].clone(), span_id: ids[2].clone() } }
+    })
+    let metrics = std.json.encode(Metrics { items: [Metric {
+        timestamp: at, trace_id: ids[1].clone(), name: "skill_studio.command.failures", kind: "counter", value: 1.0
+        attributes: Attributes { release: Attribute { value: release, kind: "string" }, command: Attribute { value: "set", kind: "string" } }
+    }] })
+    std.text.join([
+        std.json.encode(EnvelopeHeader { event_id: ids[0].clone(), dsn: to.clone() })
+        std.json.encode(ItemHeader { kind: "event", length: event.len(), content_type: "application/json" })
+        event
+        std.json.encode(MetricsHeader { kind: "trace_metric", item_count: 1, length: metrics.len(), content_type: "application/vnd.sentry.items.trace-metric+json" })
+        metrics
+    ], "\n")
+}
+
+fn send(to: str, body: str) -> u16 needs { http.Client } fails { http.ClientError, http.InvalidHeader, std.NotFound } {
+    let .Some(d) = dsn(to) else { fail std.NotFound {} }
+    let req = http.ClientRequest.post("${d.base}${d.host}/api/${d.project}/envelope/")
+        .with_text_body(body)
+        .with_header("Content-Type", "application/x-sentry-envelope")?
+        .with_header("X-Sentry-Auth", "Sentry sentry_version=7, sentry_client=skill-studio-probe/0.0.0, sentry_key=${d.key}")?
+        .with_timeout(http.ClientTimeout { total_ms: 2_000 })
+    http.Client.execute(req)?.status
+}
+
+fn hex(n: u64) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    for b in std.sys.Random.bytes(n)? { out.push_byte("0123456789abcdef".byte((b >> 4).to_u64())); out.push_byte("0123456789abcdef".byte((b & 15).to_u64())) }
+    out.to_str() ?? ""
+}
+
+pub fn main() -> u8 fails { http.ClientError, http.InvalidHeader, std.NotFound, std.os.Errno, std.sys.IoError } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let args = std.os.args()
+        if args.len() != 1 { std.sys.Stdio.eprintln("usage: sentry DSN"); return 2 }
+        let .Some(d) = dsn(args[0]) else { std.sys.Stdio.eprintln("not a DSN"); return 2 }
+        if !d.host.starts_with("127.0.0.1:") { std.sys.Stdio.eprintln("this probe sends only to 127.0.0.1"); return 2 }
+        let ids = [hex(16)?, hex(16)?, hex(8)?]
+        let status = send(args[0], envelope(args[0], ids, std.sys.Clock.wall().ns.to_f64() / 1000000000.0))?
+        std.sys.Stdio.write_out("server answered $status\n")?
+        0
+    }
+}

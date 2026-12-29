@@ -1,0 +1,41 @@
+/// Draws the window without showing one: `shot dark|light OUT.png` saves a picture, `shot scroll` times drawing
+/// while a list of 300 rows moves.
+namespace window.shot
+
+fn step(s: window.State, mut w: ui.Scene<window.Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
+    let kind = w.step_host_with(s, mut sh, window.draw)
+    let _ = sh.present_offscreen(mut w, kind, false)
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.is_empty() { std.sys.Stdio.eprintln("shot dark|light OUT.png, or shot scroll"); return 2 }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let theme: ui.tokens.Theme = if args[0] == "light" { .Light } else { .Dark }
+    let who = agents.all()
+    let items = provide { disk.Read.Live, disk.Database.Live } { window.load(home, home, who) }
+    let s = window.State.new([a.name.clone() for a in who], move items, theme)
+    s.home = home.clone()
+    provide { ui.WindowHost, disk.Read.Live } {
+        window.read_chosen(mut s)
+        let sh = ui.Window.open(1200.0, 800.0, "Skill Studio", theme, .Headless { scale: .Retina2x })
+        if !sh.is_open() { return 2 }
+        defer sh.close()
+        let w = ui.Scene.open<window.Msg>(1024, 1200.0, 800.0)
+        w.prefer(.Instant)
+        step(s, mut w, mut sh)
+        if args[0] != "scroll" { step(s, mut w, mut sh); return if sh.screenshot(args[1]) { 0 } else { 1 } }
+        let times: Vec<u64> = []
+        for n in 0..600 {
+            let cmds = ui.Cmds.new<window.Msg>()
+            window.on(mut s, .Wheel { dy: if n < 300 { 40.0 } else { -40.0 } }, mut cmds)
+            w.invalidate()
+            let from = std.perf.now_ns()
+            step(s, mut w, mut sh)
+            times.push(std.perf.now_ns() - from)
+        }
+        times.sort()
+        std.sys.Stdio.eprintln("${s.shown.len()} rows, ${times.len()} frames: median ${times[300] / 1000} us, 99 of 100 under ${times[594] / 1000} us, slowest ${times[599] / 1000} us")
+    }
+    0
+}

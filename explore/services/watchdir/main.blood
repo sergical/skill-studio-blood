@@ -1,0 +1,31 @@
+/// Watches folders with macOS's own file events. The program sleeps in the system until something changes or `wait_ms` is over; it never polls.
+///     watchdir SECONDS FOLDER...
+namespace watchdir
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    if args.len() < 2 { std.sys.Stdio.eprintln("usage: watchdir SECONDS FOLDER..."); return 2 }
+    let secs = std.num.parse_u64(args[0])?
+    let w = watch.Watch.open(watch.Config.new())?
+    defer watch.Watch.close(move w)
+    for i in 1..args.len() {
+        if w.attach(args[i]) is .None { std.sys.Stdio.eprintln("cannot watch ${args[i]}"); return 1 }
+    }
+    std.sys.Stdio.write_out("watching ${w.count()} folders\n")?
+    let until = std.sys.Clock.now() + secs * 1_000_000_000
+    let batch: Vec<watch.Event> = []
+    let wakes: u64 = 0
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= until { break }
+        let _ = w.next_batch(mut batch, (until - now) / 1_000_000)?
+        wakes += 1
+        for e in batch {
+            let what = match e.kind { .Create => "create", .Update => "update", .Delete => "delete" }
+            std.sys.Stdio.write_out("$what ${e.path}\n")?
+        }
+        batch.clear()
+    }
+    std.sys.Stdio.write_out("woke ${wakes} times\n")?
+    0
+}

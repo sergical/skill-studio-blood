@@ -1,0 +1,1 @@
+Package { name: "jsonl", entry: "jsonl.main", caps: [.Env, .Fs, .Stdio] }

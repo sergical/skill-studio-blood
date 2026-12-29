@@ -1,0 +1,92 @@
+/// Brings one .app up to date from the update list that Skill Studio 0.5.6 already publishes: fetch the list, fetch the archive for this chip, check
+/// the maker's signature, check Apple's signature, then swap the two app folders in one step.
+///     update LIST_URL PATH_TO_APP PUBLIC_KEY CODE_REQUIREMENT
+namespace update
+
+@derive(std.Json)
+struct Release { version: str, platforms: Map<str, Build> }
+
+@derive(std.Json)
+struct Build { signature: str, url: str }
+
+/// What to update, and who must have made it.
+struct Job { list: str, app: str, key: str, requirement: str }
+
+/// The archive must not be installed, and why.
+struct Refused { why: str }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 4 { std.sys.Stdio.eprintln("usage: update LIST_URL PATH_TO_APP PUBLIC_KEY CODE_REQUIREMENT"); return 2 }
+    // Beside the app, so on the same disk: only then can the two folders change places in one step.
+    let job = Job { list: args[0].clone(), app: args[1].clone(), key: args[2].clone(), requirement: args[3].clone() }
+    let staging = "${job.app}.update"
+    let made = try std.sys.Fs.create_dir(staging)
+    if made is .Err(_) { std.sys.Stdio.eprintln("not updated: cannot make $staging"); return 1 }
+    let code = try {
+        let version = install(job, staging)?
+        std.sys.Stdio.write_out("now at $version\n")?
+        0
+    } catch {
+        Refused { why } => { std.sys.Stdio.eprintln("not updated: $why"); 1 }
+        std.sys.Nonzero { output } => { std.sys.Stdio.eprintln("not updated: ${output.stderr}"); 1 }
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("not updated: $path"); 1 }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("not updated: a text in the list is damaged"); 1 }
+        std.json.Bad { .. } => { std.sys.Stdio.eprintln("not updated: the list is not the JSON we expect"); 1 }
+        std.crypto.Blake2bError.InvalidOutputLength | std.crypto.Blake2bError.InvalidKeyLength => { std.sys.Stdio.eprintln("not updated: cannot hash the archive"); 1 }
+    }
+    // Holds the old app after a swap, and what was fetched after a refusal.
+    let cleared = try std.sys.Fs.remove_tree(staging)
+    if cleared is .Err(_) { std.sys.Stdio.eprintln("left behind: $staging") }
+    code
+}
+
+fn install(job: Job, staging: str) -> str needs { std.sys.Fs, std.sys.Process }
+    fails { Refused, std.sys.IoError, std.sys.Nonzero, std.Malformed, std.json.Bad, std.crypto.Blake2bError }
+{
+    let release = std.json.decode<Release>(std.text.from_utf8(fetch(job.list, "$staging/list")?)?)?
+    let .Ok(build) = try release.platforms.get("darwin-aarch64") else { fail Refused { why: "the list has no build for this chip" } }
+    let archive = fetch(build.url, "$staging/archive")?
+    if !signed_by(job.key, build.signature, archive.view_of())? { fail Refused { why: "the maker's signature does not match the archive" } }
+    let _ = run("/usr/bin/tar", ["-xzf", "$staging/archive", "-C", staging.clone()])?
+    let apps: Vec<str> = []
+    for e in std.sys.Fs.list(staging)? { if e.name.ends_with(".app") { apps.push(e.name.clone()) } }
+    if apps.len() != 1 { fail Refused { why: "the archive does not hold one app" } }
+    let _ = run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=${job.requirement}", "$staging/${apps[0]}"])?
+    std.sys.Fs.exchange("$staging/${apps[0]}", job.app)?
+    release.version.clone()
+}
+
+/// Checks a minisign signature, the kind Tauri's updater uses: both texts are a comment line, then base64 of two letters, a key number and the bytes.
+fn signed_by(key: str, signature: str, archive: [u8]) -> bool fails { Refused, std.Malformed, std.crypto.Blake2bError } {
+    let k = second_line(key)?
+    let s = second_line(signature)?
+    if k.len() != 42 || s.len() != 74 { return false }
+    // "ED" says that the hash of the file was signed, not the file; the key number must be the same in both.
+    if s[0] != 'E' || s[1] != 'D' || !std.bytes.eq(k[2..10], s[2..10]) { return false }
+    let public: [u8; 32] = [0; 32]
+    for i in 0..32 { public[i] = k[10 + i] }
+    let hash = std.crypto.blake2b(archive, 64)?
+    std.crypto.ed25519_verify_bytes(public, hash.view_of(), s[10..74]) is .Valid
+}
+
+fn second_line(text: str) -> Vec<u8> fails { Refused, std.Malformed } {
+    let plain = std.text.from_utf8(std.enc.base64_decode_vec(std.bytes.of_str(text).view_of(), .Standard)?)?
+    let lines = plain.split("\n")
+    if lines.len() < 2 { fail Refused { why: "a signature or key has no second line" } }
+    std.enc.base64_decode_vec(std.bytes.of_str(lines[1]).view_of(), .Standard)?
+}
+
+fn fetch(url: str, to: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    // Plain http only for a stand-in on this Mac.
+    let proto = if url.starts_with("http://127.0.0.1:") { "=http" } else { "=https" }
+    let _ = run("/usr/bin/curl", ["--fail", "--silent", "--show-error", "--location", "--proto", proto, "--max-time", "120", "--max-filesize", "209715200",
+        "--header", "Accept: application/octet-stream", "--output", to.clone(), "--url", url.clone()])?
+    std.sys.Fs.read(to)?
+}
+
+fn run(program: str, args: [str]) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    std.sys.Process.run(cmd)?.stdout
+}

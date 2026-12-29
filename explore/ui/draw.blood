@@ -1,0 +1,227 @@
+namespace window
+
+const WANTS: [agents.Want; 3] = [.Auto, .Ask, .Off]
+
+fn label(w: agents.Want) -> str {
+    match w { .Auto => "Automatic", .Ask => "Only when I ask", .Off => "Off" }
+}
+
+fn symbol(w: agents.Want) -> str {
+    match w { .Auto => "sparkles", .Ask => "hand.raised", .Off => "moon" }
+}
+
+/// The filter field's place in the window, for moving the keyboard to it.
+pub fn filter_id() -> ui.Id { ui.key("window").child("list").child("head").child("filter") }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let k = look(s.theme)
+    v.row("window", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(k.bg) }) }) { mut v =>
+        sidebar(s, k, mut v)
+        line(mut v, "a", k)
+        list(s, k, mut v)
+        line(mut v, "b", k)
+        detail(s, k, mut v)
+    }
+    v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
+    v.key(.Char { ch: 't' }, ui.Mods { cmd: true, shift: true }, .Theme)
+    v.key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.key(.Escape, ui.Mods {}, .Clear)
+    v.key(.Char { ch: '1' }, ui.Mods { cmd: true }, .Set { agent: .None, want: .Auto })
+    v.key(.Char { ch: '2' }, ui.Mods { cmd: true }, .Set { agent: .None, want: .Ask })
+    v.key(.Char { ch: '3' }, ui.Mods { cmd: true }, .Set { agent: .None, want: .Off })
+}
+
+fn line(mut v: ui.View<Msg>, key: str, k: Look) {
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(k.border) }) })
+}
+
+fn place_row(s: State, k: Look, mut v: ui.View<Msg>, key: str, icon: str, name: str, place: Place) {
+    let here = s.place == place
+    let st = v.style(ui.Style {
+        radius: 4.0, pad: ui.Insets.xy(8.0, 0.0), bg: .Some(if here { k.active } else { ui.Color.clear() }), hover_bg: .Some(k.hover)
+    })
+    let ink = if here { k.text } else { k.second }
+    v.row(key, ui.Box { h: .Fixed(27.0), align: .Center, gap: 8.0, style: st }) { mut v =>
+        v.on_click(.Go(place))
+        v.describe_click_label("Show ${name}")
+        v.system_symbol("icon", icon, 16.0, 12.0, 1, .Color { color: ink })
+        v.text_box("name", name, .Fill, .Hug, v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
+        v.text("count", "${s.count(place)}", v.style(ui.Style { color: .Some(k.third), font: ui.Font.sized(11.0, ui.FACE_REGULAR) }))
+    }
+}
+
+fn section(k: Look, mut v: ui.View<Msg>, key: str, name: str) {
+    let st = v.style(ui.Style { color: .Some(k.third), font: ui.Font.sized(11.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 4.0 } })
+    v.text(key, name, st)
+}
+
+fn sidebar(s: State, k: Look, mut v: ui.View<Msg>) {
+    // The top is left free for the window's own three buttons.
+    let st = v.style(ui.Style { bg: .Some(k.side), pad: ui.Insets { left: 10.0, top: 52.0, right: 10.0, bottom: 10.0 } })
+    v.col("side", ui.Box { w: .Fixed(210.0), h: .Fill, gap: 1.0, style: st }) { mut v =>
+        place_row(s, k, mut v, "all", "square.stack.3d.up", "Skills", .All)
+        section(k, mut v, "s1", "How agents may use it")
+        for w in WANTS { place_row(s, k, mut v, label(w), symbol(w), label(w), .State(w)) }
+        section(k, mut v, "s2", "Agents")
+        for a in 0..s.who.len() { place_row(s, k, mut v, s.who[a], "terminal", s.who[a], .Agent(a)) }
+        v.space()
+        let quiet = v.style(ui.Style { color: .Some(k.third), font: ui.Font.sized(11.0, ui.FACE_REGULAR), pad: ui.Insets.xy(8.0, 0.0) })
+        v.text("trial", if s.changes == 0 { "Trial window. It writes nothing." } else { "Writes nothing. Changes: ${s.changes}" }, quiet)
+    }
+}
+
+fn list(s: State, k: Look, mut v: ui.View<Msg>) {
+    v.col("list", ui.Box { w: .Fixed(360.0), h: .Fill }) { mut v =>
+        let head = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) })
+        v.row("head", ui.Box { h: .Fixed(HEAD - 1.0), align: .Center, gap: 8.0, style: head }) { mut v =>
+            let field = v.style(ui.Style {
+                radius: 6.0, pad: ui.Insets.xy(10.0, 5.0), bg: .Some(k.raised), border_w: 1.0, border: .Some(k.border)
+                color: .Some(if s.filter.is_empty() { k.third } else { k.text }), font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+            })
+            v.field("filter", "Filter ${s.count(s.place)} skills", s.filter, ui.FieldSpec { h: .Fixed(28.0), style: field }) { move text => .Filter { text: move text } }
+            v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
+            v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+        }
+        v.rect("under", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(k.border) }) })
+        if s.shown.is_empty() {
+            let st = v.style(ui.Style { color: .Some(k.third), pad: ui.Insets.all(24.0), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) })
+            v.text("none", "No skill matches \"${s.filter}\"", st)
+            return
+        }
+        v.stack("area", ui.Box.fill()) { mut v =>
+            let at = s.list.shown()
+            v.list("rows", ui.Box.fill(), at) { mut v =>
+                for n in at.first..at.end { row(s, k, mut v, s.shown[n]) }
+            }
+            thumb(s, k, mut v)
+            v.on_input_masked(ui.InputMask.of(.Wheel)) { move e => match e.kind { .Wheel { dy, .. } => .Send(.Wheel { dy }), _ => .Pass } }
+        }
+    }
+}
+
+/// `ui` draws no scroll bar, so this is one: it shows where the list is and cannot be dragged.
+fn thumb(s: State, k: Look, mut v: ui.View<Msg>) {
+    let view = s.height - HEAD
+    let total = s.shown.len().to_f32() * ROW
+    if total <= view || view <= 0.0 { return }
+    let tall = std.num.max(view * view / total, 28.0)
+    let top = ui.engine.points(s.list.offset()) / (total - view) * (view - tall)
+    v.row("bar", ui.Box.fill()) { mut v =>
+        v.decorative()
+        v.space()
+        v.col("lane", ui.Box { w: .Fixed(8.0), h: .Fill }) { mut v =>
+            v.spacer("above", .Fill, .Fixed(top))
+            v.rect("thumb", ui.Box { w: .Fixed(5.0), h: .Fixed(tall), style: v.style(ui.Style { radius: 2.5, bg: .Some(k.bg.over_srgb(k.text, 0.25)) }) })
+        }
+    }
+}
+
+fn state_color(k: Look, w: Option<agents.Want>) -> ui.Color {
+    match w { .Some(.Auto) => k.ok, .Some(.Ask) => k.warn, .Some(.Off) => k.third, .None => k.accent }
+}
+
+fn row(s: State, k: Look, mut v: ui.View<Msg>, n: u64) {
+    let i = s.items[n]
+    let open = s.chosen == .Some(n)
+    let state = shared(i)
+    let says = if state is .Some(w) { label(w) } else { "Differs by agent" }
+    let st = v.style(ui.Style { pad: ui.Insets.xy(14.0, 7.0), bg: .Some(if open { k.active } else { ui.Color.clear() }), hover_bg: .Some(k.hover) })
+    v.col_ix(n, ui.Box { h: .Fixed(ROW), gap: 2.0, style: st }) { mut v =>
+        v.on_click(.Choose(n))
+        v.describe(if open { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, says)
+        v.describe_label(i.name)
+        v.row("top", ui.Box { h: .Fixed(17.0), align: .Center, gap: 8.0 }) { mut v =>
+            v.text_box("name", i.name, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(k.text), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }))
+            v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { radius: 3.0, bg: .Some(state_color(k, state)) }) })
+        }
+        v.text_box("about", i.about, .Fill, .Fixed(15.0), v.style(ui.Style { color: .Some(k.third), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+    }
+}
+
+/// Automatic, Only when I ask, Off. With `now` empty no part is marked, because the agents differ.
+fn three_way(k: Look, mut v: ui.View<Msg>, key: str, about: str, now: Option<agents.Want>, agent: Option<u64>) {
+    let shell = v.style(ui.Style { radius: 7.0, pad: ui.Insets.all(2.0), bg: .Some(k.raised), border_w: 1.0, border: .Some(k.border) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(30.0), gap: 2.0, style: shell }) { mut v =>
+        for w in WANTS {
+            let is_now = now == .Some(w)
+            let part = v.style(ui.Style {
+                radius: 5.0, font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+                color: .Some(if is_now { k.text } else { k.second }), hover_color: .Some(k.text)
+                bg: .Some(if is_now { k.active } else { ui.Color.clear() }), hover_bg: .Some(if is_now { k.active } else { k.hover })
+            })
+            let wide: f32 = match w { .Auto => 84.0, .Ask => 116.0, .Off => 48.0 }
+            v.button_box(label(w), label(w), .Fixed(wide), .Fill, part, .Set { agent, want: w })
+            v.describe_radio(is_now)
+            v.describe_label("${about}: ${label(w)}")
+        }
+    }
+}
+
+fn tilde(home: str, path: str) -> str {
+    if !home.is_empty() && path.starts_with(home) { "~${path[home.len()..]}" } else { path.clone() }
+}
+
+fn detail(s: State, k: Look, mut v: ui.View<Msg>) {
+    let .Some(c) = s.chosen else {
+        v.col("empty", ui.Box.fill()) { mut v =>
+            v.text("say", "No skills found", v.style(ui.Style { color: .Some(k.third), pad: ui.Insets.all(32.0) }))
+        }
+        return
+    }
+    let i = s.items[c]
+    let quiet = v.style(ui.Style { color: .Some(k.third), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let title = v.style(ui.Style { color: .Some(k.text), font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
+    let heading = v.style(ui.Style { color: .Some(k.text), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
+    let body = v.style(ui.Style { color: .Some(k.second), font: ui.Font { line_height: 19.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) } })
+    v.scroll("detail", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: v.style(ui.Style { pad: ui.Insets { left: 28.0, top: 20.0, right: 28.0, bottom: 28.0 } }) }) { mut v =>
+        v.col_ix(c, ui.Box { gap: 14.0, max_w: 720.0 }) { mut v =>
+            v.col("name", ui.Box { gap: 4.0 }) { mut v =>
+                v.text("title", i.name, title)
+                v.describe_heading()
+                v.text("path", "${if i.project { "This project" } else { "Global" }} · ${tilde(s.home, i.folder)}", quiet)
+            }
+            v.text("about", i.about, body)
+            let card = v.style(ui.Style { radius: 8.0, border_w: 1.0, border: .Some(k.border), pad: ui.Insets.xy(16.0, 12.0) })
+            v.col("card", ui.Box { gap: 10.0, style: card }) { mut v =>
+                v.row("every", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                    v.text_box("who", "All agents", .Fill, .Hug, heading)
+                    three_way(k, mut v, "switch", "All agents", shared(i), .None)
+                }
+                v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(k.border) }) })
+                for a in 0..s.who.len() {
+                    v.row_ix(a, ui.Box { h: .Fixed(30.0), align: .Center, gap: 12.0 }) { mut v =>
+                        v.text_box("who", s.who[a], .Fill, .Hug, v.style(ui.Style { color: .Some(k.second), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
+                        if i.states[a].is_some() { three_way(k, mut v, "switch", s.who[a], i.states[a], .Some(a)) } else { v.text("no", "Does not load it", quiet) }
+                    }
+                }
+            }
+            v.text("file", "SKILL.md", heading)
+            let block = v.style(ui.Style { bg: .Some(k.raised), radius: 6.0, pad: ui.Insets.all(12.0) })
+            let code = v.style(ui.Style { color: .Some(k.second), font: ui.Font { line_height: 18.0, ..ui.Font.sized(12.0, ui.FACE_MONO) } })
+            let top = v.style(ui.Style { color: .Some(k.text), font: ui.Font { line_height: 19.0, ..ui.Font.sized(13.0, ui.FACE_MEDIUM) } })
+            if s.read_for == .Some(c) {
+                v.col("text", ui.Box { gap: 10.0 }) { mut v =>
+                    for n in 0..s.pieces.len() {
+                        let p = s.pieces[n]
+                        match p.shape {
+                            .Heading => { v.item_styled(n, p.text, heading); v.describe_heading() }
+                            .Text => v.item_styled(n, p.text, body)
+                            .Bullet => v.row_ix(n, ui.Box { gap: 8.0 }) { mut v =>
+                                v.text("mark", "•", body)
+                                v.text_box("text", p.text, .Fill, .Hug, body)
+                            }
+                            .Code => v.col_ix(n, ui.Box { style: block }) { mut v => v.text("code", p.text, code) }
+                            .Row => v.row_ix(n, ui.Box { gap: 12.0 }) { mut v =>
+                                let first = n == 0 || s.pieces[n - 1].shape != .Row
+                                for c in 0..p.cells.len() {
+                                    v.col_ix(c, ui.Box { w: .Fill }) { mut v => v.text("cell", p.cells[c], if first { top } else { body }) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

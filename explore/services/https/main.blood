@@ -1,0 +1,38 @@
+/// One HTTPS request that answers JSON, made two ways: with Blood's own `http` package, and with the `curl` that ships with macOS.
+namespace https
+
+@derive(std.Json)
+struct Repo { full_name: str, stargazers_count: u64 }
+
+const URL: str = "https://api.github.com/repos/anomalyco/blood"
+
+fn repo(url: str) -> Repo needs { http.Client } fails { http.ClientError, http.InvalidHeader } {
+    let req = http.ClientRequest.get(url)
+        .with_header("User-Agent", "service-probe")?
+        .with_timeout(http.ClientTimeout { total_ms: 10_000 })
+        .with_max_response_bytes(1024 * 1024)
+    http.Client.execute(req)?.filter_status_ok()?.json<Repo>()?
+}
+
+/// How a server answers, or why it does not: for trying the package against other servers.
+fn status(url: str) -> str needs { http.Client } {
+    try { "answered ${http.Client.execute(http.ClientRequest.get(url))?.status}" } catch { e => "failed: $e" }
+}
+
+pub fn main() fails { http.ClientError, http.InvalidHeader, std.sys.IoError } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
+        let args = std.os.args()
+        if args.is_empty() {
+            let r = repo(URL)?
+            std.sys.Stdio.write_out("${r.full_name} has ${r.stargazers_count} stars\n")?
+        }
+        for url in args { std.sys.Stdio.write_out("$url ${status(url)}\n")? }
+    }
+}
+
+test "a repository is read from the answer, without the network" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/repos/a/b", 200, r#"{"full_name":"a/b","stargazers_count":5}"#)
+        assert repo("https://example.com/repos/a/b")?.stargazers_count == 5
+    }
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "sqlite"
+    entry: "sqlite.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+    deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
+}

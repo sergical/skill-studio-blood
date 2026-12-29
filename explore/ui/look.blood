@@ -1,0 +1,44 @@
+/// The colours of the current app (`apps/desktop/src/App.css` there), for both themes.
+namespace window
+
+@derive(Copy) pub struct Look {
+    bg: ui.Color
+    side: ui.Color
+    raised: ui.Color
+    border: ui.Color
+    text: ui.Color
+    second: ui.Color
+    third: ui.Color
+    accent: ui.Color
+    warn: ui.Color
+    ok: ui.Color
+    /// Under the pointer and chosen, as solid colours: `ui` mixes a see-through colour in linear light, which comes
+    /// out much brighter than in a browser.
+    hover: ui.Color
+    active: ui.Color
+}
+
+fn rgb(n: u32) -> ui.Color { ui.Color.from_rgb(n, 1.0) }
+
+pub fn look(theme: ui.tokens.Theme) -> Look {
+    match theme {
+        .Dark => {
+            let bg = rgb(0x0c0c0e)
+            let text = rgb(0xf4f4f5)
+            Look {
+                bg, side: rgb(0x131316), raised: rgb(0x1b1b1f), border: rgb(0x26262b), text
+                second: bg.over_srgb(text, 0.68), third: bg.over_srgb(text, 0.52), accent: rgb(0x9b7bf5)
+                warn: rgb(0xf59e0a), ok: rgb(0x10b981), hover: bg.over_srgb(text, 0.055), active: bg.over_srgb(text, 0.1)
+            }
+        }
+        .Light => {
+            let bg = rgb(0xffffff)
+            let text = rgb(0x09090b)
+            Look {
+                bg, side: rgb(0xf4f4f5), raised: rgb(0xf4f4f5), border: rgb(0xe4e4e7), text
+                second: bg.over_srgb(text, 0.7), third: bg.over_srgb(text, 0.58), accent: rgb(0x7c3aed)
+                warn: rgb(0xb45309), ok: rgb(0x047857), hover: bg.over_srgb(text, 0.035), active: bg.over_srgb(text, 0.08)
+            }
+        }
+    }
+}

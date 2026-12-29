@@ -1,0 +1,64 @@
+namespace window
+
+@derive(Copy, Eq) enum Win { Main }
+
+/// What the person has chosen for the whole Mac. `ui` cannot tell, so this asks the system once, at the start.
+fn system_theme() -> ui.tokens.Theme needs { std.sys.Process } {
+    let cmd = std.sys.command("defaults")
+    cmd.args.push("read")
+    cmd.args.push("-g")
+    cmd.args.push("AppleInterfaceStyle")
+    // It fails when the setting is not there, which is how the light theme is stored.
+    let out = std.sys.Process.run(cmd) catch { _ => return .Light }
+    if out.stdout.contains("Dark") { .Dark } else { .Light }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let began = std.perf.now_ns()
+    let home = std.sys.Env.var("HOME") ?? ""
+    let args = std.os.args()
+    let theme: ui.tokens.Theme = if args.contains("--light") { .Light } else if args.contains("--dark") { .Dark } else { system_theme() }
+    let who = agents.all()
+    let items = provide { disk.Read.Live, disk.Database.Live } { load(home, home, who) }
+    let loaded = std.perf.now_ns()
+    let timed = !args.contains("--time")
+    let s = State.new([a.name.clone() for a in who], move items, theme)
+    s.home = home.clone()
+    provide { ui.WindowHost, disk.Read.Live } {
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        loop {
+            if s.chosen != s.read_for {
+                read_chosen(mut s)
+                r.invalidate(.Main)
+            }
+            let on_screen = r.next(mut s, { s, mut sh =>
+                sh.window_with(.Main, "Skill Studio", ui.app.WindowSpec {
+                    kind: .Standard { initial_size: ui.Size { w: 1200.0, h: 800.0 }, min: .Some(ui.Size { w: 900.0, h: 600.0 }), toolbar: .Unified { sidebar_w: 0.0 } }
+                    theme: s.theme
+                })
+                sh.on_change { w => .Size { h: w.h } }
+            }, { _, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+            if !on_screen { break }
+            if !timed {
+                timed = true
+                let now = std.perf.now_ns()
+                std.sys.Stdio.eprintln("clock ${began}: skills read after ${(loaded - began) / 1000} us, window drawn after ${(now - began) / 1000} us")
+            }
+        }
+    }
+    0
+}
+
+/// The file's text, or nothing when it cannot be read.
+fn read_text(path: str) -> str needs { disk.Read } {
+    let into = std.bytes.Bytes.new()
+    disk.Read.read_into(path, mut into) catch { _ => return "" }
+    into.to_str() ?? ""
+}
+
+/// Reads the chosen skill's file for the detail pane.
+pub fn read_chosen(mut s: State) needs { disk.Read } {
+    s.pieces = if s.chosen is .Some(c) { pieces(read_text("${s.items[c].folder}/SKILL.md")) } else { [] }
+    s.read_for = s.chosen
+}

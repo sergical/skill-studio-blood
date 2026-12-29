@@ -1,0 +1,179 @@
+# Getting and updating skills: what to keep
+
+What a person can do today in the Rust Skill Studio to get, update, keep and remove skills, and what the Blood version should do about each. Read from the Rust code at `parity-ref` on 28 December 2026.
+
+**In one line:** Blood cannot add, update or remove a skill yet. 48 abilities become about a dozen commands and 3 screens (Browse, Add, Sources). One new part does most of the work: `fetch`, which reads a git repo with the Mac's own `git`.
+
+Words used here:
+
+- **Source**: the git repo a skill came from. The Rust app calls a source with its installed skills a "pack".
+- **Installer**: another program that fetched a skill and keeps a record of it. There are two: `npx skills` (from skills.sh) and `npx @sentry/dotagents`.
+- **Shared folder**: `~/.agents/skills`, or `.agents/skills` in a repo. Most agents read it. Claude Code needs a link.
+- **Pin**: the exact commit, branch or tag a source is held at. **Size**: S is under 200 lines of Blood, M is 200 to 600, L is more.
+
+## What this Mac shows
+Counted on 28 December, only read: dotagents installed 104 skills from 12 sources, `npx skills` has 6, Claude Code has 17 plugins. There are no copies made by Skill Studio, no own versions, nothing parked. All 12 sources are pinned to one commit, and 4 of them take every skill of their repo. `agents.toml`, the list of sources, comes from the owner's dotfiles through chezmoi, a program that writes files again from a source folder. Two things follow:
+
+1. The Rust update check compares such a "take everything" source with its own pin, so it always says "current" (`core/skill_update_check.rs:733`). That is 96 of the 104 skills. The useful answer here is "this source has a newer commit than your pin", and Rust does not give it.
+2. An update that writes `~/.agents/agents.toml` is lost at the next `chezmoi apply`. Blood must print the line and the source file it belongs in, as its design already says for other generated files.
+
+## What a person can do
+
+"Blood today" is `done`, `partly` or `missing`. Every ability is for the terminal, for agents and later for the app.
+
+### Get a skill
+
+| Ability | Decision | Blood today | Size | Why, and the shape in Blood |
+|---|---|---|---|---|
+| Add from git: `owner/repo`, a folder in it, a GitHub or skills.sh address, any git address, with a pin | keep | missing | L | `add SOURCE [NAME...]`. Accept the same forms, also a copied browser address with `?` or `#` at its end (`packages/lib/src/skill-source-parse.ts:55`). With no name: list what the repo has, change nothing |
+| See and pick the skills of a repo first | keep | missing | S | Falls out of `fetch`. Rust asks GitHub's API and says so when GitHub cut the list short. `git` has no such limit |
+| Choose the method: dotagents, skills.sh or copy | ask | missing | M | See question 1. One way to add is enough for a person |
+| Choose agents, and a link or a copy for each | merge | partly | S | Into `add` and `set`. `add` puts one folder in the shared folder and links it for installed agents that do not read there. `set NAME off --agent X` does the rest. Copies per agent are dropped, as decided |
+| Add to one repo | keep | missing | S | `--here`, as for `set` |
+| Add from a folder on this Mac | keep | missing | S | The same command with a path. It has nothing to update from, unless the folder is itself in git |
+| Write or paste a new skill | keep | missing | S | `new NAME` reads the text from standard input. Rust has it only in the app. Check the header before saving |
+| Trust question for a repo not used before | keep | missing | S | Once per source, for every method. The answer names the repo; `--trust` agrees. Without it nothing is written |
+| Warning about a script that hides the code it runs | keep | missing | S | Look before the skill is put in place, not only after. Say that no warning does not mean safe |
+| Progress, stop, try again | keep | partly | S | Stop between skills, never inside one. Rust's stored operation states go: one process, one answer |
+| Search and popular skills from skills.sh | keep | missing | M | `find WORDS` and the Browse screen. Last in line: no agent or person used it in the logs we have |
+| Read a skill before adding it | keep | missing | S | Part of Browse. For a git source, `add SOURCE NAME --preview` shows the text |
+| Install counts from skills.sh | merge | missing | S | Show the number where Browse already has it. Drop it on installed skills: 1,190 lines of Rust for one number |
+| The web server that holds the skills.sh key (`apps/server`) | keep | missing | S | Leave it as it is, in TypeScript on Cloudflare: 661 lines, tested, live. Blood's WebAssembly has no network of its own there, so a rewrite would still be TypeScript around it. Only the caller is new |
+
+### Keep skills up to date
+
+| Ability | Decision | Blood today | Size | Why, and the shape in Blood |
+|---|---|---|---|---|
+| See which skills have a newer version | keep | partly | M | `outdated`. Blood can already work out the hash git gives a folder (`hashes`). Compare folders with `git`, not with GitHub's API: it uses the login that installed the skill, needs no `gh`, and works on any host. In Rust, one source that refused `gh` put an error in 51 of 53 logged checks |
+| See that a pinned source has moved on | keep | missing | S | New, see above. One line per source, not one per skill |
+| Check on a timer, show a count | keep | missing | S | The app runs `outdated --json` every 6 hours and saves the answer with its time. The terminal says how old it is |
+| Update one skill, a source, or all | keep | missing | L | `update [NAME or SOURCE]`, `--all`. Look first and leave alone what has nothing new. One command is one undo |
+| See the plan first | keep | done | S | `--preview` exists for every change. Rust needs a simulated disk for it. Blood prints the edits |
+| Warning before an update replaces your edits | keep | missing | M | Skip an edited skill and say why. The key that `set ask` writes inside the skill must not count as an edit |
+| Update without losing the choice | keep | done | S | `apply` puts it back. `update` must run it at the end |
+| Update copies that were split per agent | drop | missing | S | There are no split copies any more |
+| Keep your own version of a skill (fork) | keep | missing | M | `own NAME`. It stops updates from replacing your edits and saves the version it started from |
+| Take the newest changes into your own version | merge | missing | M | Into `update`. Blood's `diff` package has three-way merges. An overlap waits in a draft, and the live skill stays as it was |
+| Go back to the original (un-fork) | keep | missing | S | `own NAME --undo` |
+| See that the repo you forked is behind its original | merge | missing | S | A note in `show SOURCE`, when the repo's own record names an original |
+
+### Remove
+
+| Ability | Decision | Blood today | Size | Why, and the shape in Blood |
+|---|---|---|---|---|
+| Remove a skill or a whole source, with undo | keep | partly | M | `remove NAME or SOURCE`. Blood can put a second copy aside and bring it back (`away`), but refuses the last copy. The installer's record must go too |
+| Limit on what is kept for undo | keep | missing | S | Rust keeps 20 removed folders and drops old ones. Blood deletes nothing, which is fine for settings but not for whole skills |
+
+### Sources (packs), sharing, repos
+
+| Ability | Decision | Blood today | Size | Why, and the shape in Blood |
+|---|---|---|---|---|
+| List sources with their skills, agents and state; the library table | merge | missing | M | Group the first look by source, and `show SOURCE`. Needs Blood to read the installers' records. That comes first: `outdated`, `update` and `remove` all need it |
+| See skills an installer's record names but that are not on disk | merge | missing | S | One line under "needs you" |
+| Add, update or remove a source as a whole | merge | missing | S | The same commands take a source |
+| Note about helper agents a source ships that are not installed | merge | missing | S | One line in `show SOURCE` |
+| Copy a line that lets a teammate install the same thing | keep | missing | S | `show SOURCE` prints it, without secrets |
+| Make a new pack folder from installed skills | keep | missing | S | `export FOLDER NAME...`, only into a new or empty folder |
+| Move skills to another repo, such as your fork | merge | missing | S | `update NAME --from SOURCE`. Undo brings the old source back |
+| Bring back the skills a repo's lock file names | merge | missing | S | `apply --here`. It runs the installer that owns the lock and refuses to touch an edited copy |
+| Skills that come inside npm packages | merge | missing | S | The same `apply --here` runs `npx skills` for it. Copy none of Rust's dependency reading |
+
+### Plugins and served skills
+
+| Ability | Decision | Blood today | Size | Why, and the shape in Blood |
+|---|---|---|---|---|
+| See the skills plugins bring, by plugin | keep | partly | S | Blood shows what a plugin takes in an agent's own list. Missing: version, scope, update state |
+| Turn a plugin on or off | keep | missing | S | `set PLUGIN off`. It is one key, `enabledPlugins`, in Claude Code's settings, so Blood's normal edit and undo fit. Rust runs `claude plugin` and has no undo |
+| Update a plugin | keep | missing | M | `update PLUGIN` runs `claude plugin marketplace update`, then `claude plugin update --json`. No undo: say so |
+| Remove a plugin | keep | missing | S | Runs `claude plugin uninstall`. No undo: say so. For Codex, name the command to use inside Codex |
+| List the skills one local MCP server offers | ask | missing | S | See question 2 |
+
+### Repair and recovery
+
+| Ability | Decision | Blood today | Size | Why, and the shape in Blood |
+|---|---|---|---|---|
+| Repair a broken header | keep | partly | M | Blood names the broken skill and the agent. Missing: the corrected line and `fix NAME`. Rust repairs three things: a colon without quotes, a name that is not the folder's, two keys that contradict each other |
+| Repair a dead link | merge | done | S | `away PATH`, or `add` again |
+| Turn a linked folder into links per skill; copy instead of link; keep live or parked; restore a moved folder | drop | missing | S | All exist only because folders were moved |
+| Finish or give up a change that stopped halfway | merge | done | S | Every writing command settles it first, and one that cannot be settled blocks only its own paths. So `recovery list` and `recovery drop` go |
+| A save an editor made into a file that was moved aside | merge | partly | S | The old file stays in the change's folder. Say so when its time is newer than the change |
+| Is `git`, Node or `claude` there? | keep | missing | S | Ask only for what the command needs, and give the one line that fixes it. `gh` is no longer needed |
+
+## How to build it
+
+1. **Read the installers' records** into `facts`: `.skill-lock.json`, `skills-lock.json`, `agents.toml` with `agents.lock`, `installed_plugins.json`. Reading only.
+2. **`fetch`**: one package that starts `git` and gives a commit and its skill folders. Tried on 0.0.26: a timeout also ends the program's children, but what it had printed is lost. `Command` has no way to set a variable, so start git through `/usr/bin/env GIT_TERMINAL_PROMPT=0`. Then `outdated` and `show SOURCE`.
+3. **An edit that puts a whole folder in place.** `change` can move a folder aside today. Its exchange already works both ways, so this is a new kind of edit, not a new engine. Then `add`, `update` and `remove` for Skill Studio's own skills.
+4. **Run an installer and record what it changed.** Copy the folders and records it may touch into the change's folder first (`cp -c` costs no space on a Mac), run it, compare, and save the differences as edits. One function for all installers replaces most of the rules below about undo.
+5. Own versions, plugins, then Browse. For skills.sh use the Mac's `curl`: Blood's own encryption is not audited.
+
+## Behaviour worth keeping
+
+Short paths, also above: `core/` is `crates/skill-studio-core/src/`, `host/` is `crates/skill-studio-host/src/`, `app/` is `apps/desktop/src-tauri/src/skills/`.
+
+**Installers do more than they say**
+
+- `npx skills remove NAME` deletes that name in the skill folders of every agent it knows, installed or not (`core/skills_cli_agents.rs:1`), and in a repo also `skills/`, `agent/skills/` and `data/skills/`. A repo that writes skills keeps its originals in `skills/`. Rust refuses the removal then (`core/ops_remove.rs:105`, `:187`).
+- It finds those folders through variables such as `CODEX_HOME` and `XDG_CONFIG_HOME`. Set them yourself, or it deletes in a folder you did not save (`core/skills_cli_agents.rs:162`). It also cleans up the name first (`core/ops_remove.rs:112`).
+- `npx skills update` links the skill into every agent it knows. Take out links that were not there before, also after a failed run (`core/ops_update.rs:516`, `:801`). Without `--global` or `--project` it updates both (`core/ops_update.rs:81`).
+- `npx skills` has no option for the folder, so a repo install must run inside the repo. Afterwards check where the skill landed, because exit code 0 has meant "in the home folder" (`core/ops_install_cli.rs:205`). Check that the repo folder exists before making anything (`:95`). A global run starts in the home folder (`core/ops_remove.rs:66`).
+- `dotagents add` fails on some repos and ignores the path. So an update edits `ref` in `agents.toml` and runs `install` (`core/ops_update.rs:39`). That `install` rewrites **every** skill it lists, and brings back ones that were deliberately removed (`core/ops_update.rs:51`, `:323`). So one skill's update can lose edits in another (`core/pack_action.rs:608`).
+- In a repo, dotagents keeps its files in the repo's top folder, not in `.agents` (`core/dotagents_ledger.rs:329`).
+- A dotagents source that starts with `path:` can be the only copy of the skill. It is no update source, and removing it as a "pack" once deleted the files (`core/dotagents_ledger.rs:262`, `core/pack.rs:849`).
+- Rust pins the version of `npx skills` it runs, and has a test that asks the real one (`core/skills_cli_agents.rs:11`).
+
+**Is there a newer version?**
+
+- Compare the skill's folder, not the repo's newest commit: a repo moves for other reasons. dotagents records the repo's newest commit, which can already hold the skill's last change (`core/skill_update_check.rs:618`).
+- Compare a "take everything" source at its own pin (`core/skill_update_check.rs:733`), and say separately that it moved on.
+- "Not known" is never "current". A record that cannot be read, a login that fails or a cut-off answer gives "not known" with the reason (`core/skill_update_check.rs:44`, `host/gh_currency.rs:298`).
+- An answer counts only for the revision installed now (`host/saved_update_check.rs:1`). A slow check must not bring back a badge that an update has cleared since (`app/skill_update_check.rs:198`).
+- The same source is spelled many ways: `owner/repo`, https, ssh, with `.git`. Letter case counts except on GitHub (`core/pack.rs:664`).
+
+**Edits by hand**
+
+- The hash in `.skill-lock.json` is GitHub's, and covers files the installer never copies, such as `metadata.json`. So a different hash alone is no edit. Also ask whether a file **or folder** is newer than the install (`core/lock_file.rs:426`, `:464`).
+- The installer's own hash skips `.git`, `__pycache__` and `metadata.json` and reads Windows line ends as plain ones (`core/pack.rs:1520`).
+- `agents.lock` has no hash of the files. Only the source at the installed commit can tell (`core/pack_action.rs:703`).
+- Between the question and the answer a person can save again. Take the hashes that were shown, compare them again right before the write, and stop on any difference (`core/ops_update.rs:985`, `:749`; `core/pack_action.rs:345`).
+
+**Adding**
+
+- A folder that is already there may come from another source. "Already installed" needs the same source and the same files (`core/ops_install.rs:1064`).
+- Never write through an agent folder that is itself a link to somewhere else, such as a dotfiles checkout (`core/install_targets.rs:18`). A link to the shared folder needs nothing (`:14`).
+- Refuse a source folder that holds the target. Otherwise the whole home folder gets copied (`app/skill_install.rs:141`).
+- Work out the trust question from the source itself, so that no caller can skip it. Spell it one way (`core/ops_install.rs:19`, `:120`).
+- Refuse a source or pin that starts with `-`: git would take it for an option (`host/pack_remote.rs:93`).
+- A hidden-code warning needs unpacking and running **close together**: large honest scripts do both far apart (`core/hidden_code.rs:46`).
+
+**Running git and other programs**
+
+- Clone without files, then ask for the skill folders in one request; one per file is slow (`host/pack_remote.rs:102`, `:121`). Fetch a source once for all its skills (`core/ops_install.rs:280`). Eight sources at once: SSH servers refuse more than ten (`core/pack.rs:519`). `clone --branch` takes no commit, so fetch a pin by its commit (`host/fork_remote.rs:84`).
+- Turn off git's password question and set a timeout (`host/pack_remote.rs:17`, `:40`). Tell "no access" from "no git" by git's own text, and name the source (`core/pack.rs:372`).
+- On a Mac without Apple's tools, `/usr/bin/git` opens an install window. Ask `xcode-select -p` first (`core/requirements.rs:206`).
+- A program started from Finder does not see `npx` or `claude`. The app must pass on the login shell's `PATH` (`app/skill_process.rs:18`).
+- Show the last lines of an error without npm's notices (`core/ops_update.rs:399`). `npx skills` prints "no access" codes on standard output, not on the error stream (`core/ops_install_cli.rs:234`). Give a child no input, or it can wait forever (`app/skill_process.rs:3`).
+
+**Own versions**
+
+- Save the starting version before the installer lets go of the skill. The installer can delete the folder and then fail, so always put the files back (`core/ops_fork.rs:475`, `:479`).
+- With a "take everything" source, check afterwards that no other line of `agents.toml` still picks the skill (`core/dotagents_ledger.rs:239`, `:378`).
+- Never put conflict marks into the live skill, because agents load it. Merge in a draft, and use it only when no mark is left and the header still reads (`core/ops_fork.rs:1156`, `:1223`). Marks must be longer than any `=====` in the text (`:1138`). Making the draft again must not lose a late edit in it (`core/ops_fork.rs:1540`).
+
+**Undo and plugins**
+
+- Put back only the record's own row, and keep fields you do not know (`core/lock_file.rs:47`, `:122`). A whole old file would lose what others wrote since. Undo of `add` must drop the row too. Refuse when the row changed since (`core/ops_install.rs:1677`).
+- `agents.toml` may be a link into a dotfiles repo. Write the real file and keep the link (`core/ops_update.rs:123`).
+- A plugin's version is in its own `plugin.json`, else in the marketplace's entry, else its commit (`app/skill_plugin_update.rs:3`). Refresh the marketplace first; if that fails, "up to date" is not known (`app/skill_plugin_lifecycle.rs:229`).
+- Always name the plugin's scope and run in its repo, or the wrong copy is updated (`app/skill_plugin_lifecycle.rs:130`). Never agree for the person to a command that a marketplace wants to run (`:41`).
+
+**Sharing and Browse**
+
+- A copied install line must not hold logins, signed addresses or paths on this Mac (`core/pack.rs:285`).
+- Never send the name of a private repo or its skills to skills.sh. Ask GitHub without a login first (`app/skill_install_counts.rs:86`).
+- The key for skills.sh stays on the server. Its cache comes before its limit, and odd addresses are refused before both (`apps/server/src/skills-proxy-app.ts:505`, `:551`).
+
+## Two questions for Sergiy
+
+1. **Who installs a new skill?** Either Skill Studio does it itself with `git` and writes `from` and `at` into your one small file, or it runs `npx skills` or dotagents. Pick: itself. Undo is exact, Node is not needed, and your choice and its source sit in one file. Skills that dotagents or `npx skills` installed stay with them until you move them.
+2. **May "list the skills one local MCP server offers" go?** Pick: yes. It only reads an address you type in, nothing can be installed from it, and it does not say what your agents see.

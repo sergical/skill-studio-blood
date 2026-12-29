@@ -1,0 +1,31 @@
+/// Fetches a source repo and says which files changed in it since the copy we have, with the `git` the person already has.
+///     gitrun REPO_FOLDER
+namespace gitrun
+
+fn git(repo: str, args: [str]) -> str needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("git")
+    for a in ["-C", repo.clone(), "-c", "core.hooksPath=/dev/null"] { std.sys.arg(mut cmd, a) }
+    for a in args { std.sys.arg(mut cmd, a) }
+    // Never stop to ask for a password: a repo that needs one fails at once.
+    cmd.env = .Some(["GIT_TERMINAL_PROMPT=0", "PATH=${std.sys.Env.var("PATH") ?? "/usr/bin:/bin"}", "HOME=${std.sys.Env.var("HOME") ?? "/"}"])
+    std.sys.timeout(mut cmd, 60_000_000_000)
+    std.sys.Process.run(cmd)?.stdout
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.is_empty() { std.sys.Stdio.eprintln("usage: gitrun REPO_FOLDER"); return 2 }
+    try {
+        let _ = git(args[0], ["fetch", "--quiet", "--no-tags", "origin"])?
+        // `-z` ends each name with a zero byte, so a name with a space, a quote or a line break comes whole.
+        let changed = git(args[0], ["diff", "--name-status", "-z", "HEAD", "FETCH_HEAD"])?
+        let parts = changed.split("\0")
+        let i: u64 = 0
+        while i + 1 < parts.len() { std.sys.Stdio.write_out("${parts[i]} ${parts[i + 1]}\n")?; i += 2 }
+        std.sys.Stdio.write_out(git(args[0], ["diff", "HEAD", "FETCH_HEAD"])?)?
+        0
+    } catch {
+        std.sys.Nonzero { output } => { std.sys.Stdio.eprintln("git failed: ${output.stderr}"); 1 }
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("cannot run git: $path"); 1 }
+    }
+}

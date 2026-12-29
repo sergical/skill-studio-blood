@@ -1,0 +1,162 @@
+/// A trial window for Skill Studio. It reads the real skills and shows them. What the person changes in it stays in
+/// this state, in memory: nothing in this package writes to the disk.
+namespace window
+
+/// One skill as the window shows it. `states` holds how each agent in `agents.all()` stands to it, or `None` where
+/// that agent does not load it.
+pub struct Item {
+    name: str
+    about: str
+    folder: str
+    project: bool
+    states: Vec<Option<agents.Want>>
+}
+
+/// What the sidebar can narrow the list to.
+@derive(Copy, Eq) pub enum Place { All, State(agents.Want), Agent(u64) }
+
+/// One block of a `SKILL.md`, with the marks inside a paragraph taken out: `ui` cannot draw bold or a link inside a
+/// paragraph that wraps.
+@derive(Copy, Eq) pub enum Shape { Heading, Text, Bullet, Code, Row }
+pub struct Piece {
+    shape: Shape
+    text: str
+    /// The cells of one row of a table.
+    cells: Vec<str> = []
+}
+
+pub const ROW: f32 = 48.0
+pub const HEAD: f32 = 52.0
+
+pub struct State {
+    who: Vec<str>
+    /// The person's own folder, shown as `~`.
+    home: str = ""
+    items: Vec<Item>
+    /// Rows of `items` that pass the filter and the place, in order.
+    shown: Vec<u64>
+    /// The list's own scroll position. `ui` leaves it to the app for a list that draws only what is visible.
+    list: ui.VList
+    /// Row of `items` the detail pane is about.
+    chosen: Option<u64>
+    filter: str = ""
+    place: Place = .All
+    theme: ui.tokens.Theme = .Dark
+    height: f32 = 800.0
+    changes: u64 = 0
+    /// The chosen skill's file, and the row it was read for.
+    pieces: Vec<Piece> = []
+    read_for: Option<u64> = .None
+}
+
+pub enum Msg {
+    Choose(u64)
+    Step { by: i64 }
+    Filter { text: str }
+    Go(Place)
+    /// For the chosen skill: one agent, or every agent that loads it.
+    Set { agent: Option<u64>, want: agents.Want }
+    Wheel { dy: f32 }
+    Size { h: f32 }
+    Find
+    Clear
+    Theme
+}
+
+pub fn State.new(who: Vec<str>, move items: Vec<Item>, theme: ui.tokens.Theme) -> State {
+    let s = State { who: who.clone(), items: move items, shown: [], list: ui.VList.from(1, 0, [], [], 0.0, 0.0), chosen: .None, theme }
+    s.narrow()
+    if s.shown.len() > 0 { s.chosen = .Some(s.shown[0]) }
+    s
+}
+
+/// The state every agent that loads the skill agrees on, or `None` when they differ.
+pub fn shared(i: Item) -> Option<agents.Want> {
+    let first: Option<agents.Want> = .None
+    for s in i.states {
+        let .Some(w) = s else { continue }
+        if first is .Some(f) { if f != w { return .None } } else { first = .Some(w) }
+    }
+    first
+}
+
+fn fits(i: Item, place: Place, needle: str) -> bool {
+    let here = match place {
+        .All => true
+        .State(w) => i.states.contains(.Some(w))
+        .Agent(a) => i.states[a].is_some()
+    }
+    here && (needle.is_empty() || i.name.lower().contains(needle) || i.about.lower().contains(needle))
+}
+
+pub fn State.count(s: State, place: Place) -> u64 {
+    let n: u64 = 0
+    for i in s.items { if fits(i, place, "") { n += 1 } }
+    n
+}
+
+/// Works out the list again and starts it at the top.
+fn State.narrow(mut s: State) {
+    let needle = s.filter.trim().lower()
+    s.shown = [n for n in 0..s.items.len() if fits(s.items[n], s.place, needle)]
+    s.relist()
+}
+
+fn State.relist(mut s: State) {
+    let tall = ui.engine.units(ROW)
+    let heights: Vec<i64> = [tall for _ in 0..s.shown.len()]
+    let heads: Vec<bool> = [false for _ in 0..s.shown.len()]
+    let view = if s.height > HEAD { s.height - HEAD } else { 0.0 }
+    s.list = ui.VList.from(s.shown.len() + 1, 0, heights, heads, view, ROW * 4.0)
+}
+
+/// The place of the chosen skill in the list, when it is in it.
+pub fn State.at(s: State) -> Option<u64> {
+    let .Some(c) = s.chosen else { return .None }
+    s.shown.find_index { n => n == c }
+}
+
+/// Scrolls just far enough to have the chosen row in view.
+fn State.follow(mut s: State) {
+    let .Some(at) = s.at() else { return }
+    let top = ui.engine.units(at.to_f32() * ROW)
+    let bottom = ui.engine.units((at + 1).to_f32() * ROW)
+    let view = ui.engine.units(s.height - HEAD)
+    let off = s.list.offset()
+    if top < off { let _ = s.list.scroll_to(top) }
+    if bottom > off + view { let _ = s.list.scroll_to(bottom - view) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Choose(n) => s.chosen = .Some(n)
+        .Step { by } => {
+            if s.shown.is_empty() { return }
+            let last = s.shown.len() - 1
+            let next = if s.at() is .Some(at) { if by < 0 { at.saturating_sub(1) } else { std.num.min(at + 1, last) } } else { 0 }
+            s.chosen = .Some(s.shown[next])
+            s.follow()
+        }
+        .Filter { text } => { s.filter = move text; s.narrow() }
+        .Go(place) => { s.place = place; s.narrow() }
+        .Set { agent, want } => {
+            let .Some(c) = s.chosen else { return }
+            for a in 0..s.items[c].states.len() {
+                let meant = if agent is .Some(one) { one == a } else { true }
+                if meant && s.items[c].states[a].is_some() { s.items[c].states[a] = .Some(want) }
+            }
+            s.changes += 1
+        }
+        .Wheel { dy } => { let _ = s.list.scroll_by(dy) }
+        .Size { h } => {
+            if h == s.height { return }
+            let off = s.list.offset()
+            s.height = h
+            s.relist()
+            let _ = s.list.scroll_to(off)
+        }
+        .Find => cmds.focus(filter_id())
+        .Clear => { s.filter = ""; s.narrow(); cmds.focus(ui.Id.none()) }
+        .Theme => s.theme = if s.theme is .Dark { .Light } else { .Dark }
+    }
+}

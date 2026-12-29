@@ -1,0 +1,180 @@
+# Switching and history: what the rewrite keeps
+
+This page covers turning skills on and off, undo, history, the Activity screen
+and review dates. It compares Skill Studio in Rust with the Blood version.
+
+**In short.** Off is now a line in each agent's own settings, so everything
+that moved or copied folders can go. Three jobs are left before switching is
+as good as the Rust app:
+
+1. Write and read off **by name** for Codex and pi, and by every name for Grok.
+2. Add `--here` (one repo) and `--agent` for all three states.
+3. Give history a form an app window can show, with undo of any one change.
+
+Already decided, not reopened here: three states (automatic, only when I ask,
+off), one command `skill-studio set <skill> auto|ask|off [--agent X] [--here]`,
+no folder is ever moved, choices live in one small file per Mac and are put
+back after updates, and undo makes the opposite edit.
+
+Words: a **copy** is one folder with a `SKILL.md`. The **header** is the block
+at the top of that file. The **choices file** is `~/.agents/wants.toml` today.
+Size: S is under a day of agent work, M a few pieces, L a project of its own.
+
+## What a person can do
+
+### Switching
+
+| What you can do | What it does | Decision | Blood today | Size |
+| --- | --- | --- | --- | --- |
+| See how each agent stands to a skill, and why | One answer per agent, naming the setting that decides | Keep | Partly. `look` and `show` work, but miss name rows, patterns, second config files and repo settings (list below) | M |
+| Find skills whose agents disagree (`invocation --mismatches`) | Lists skills that start by themselves in one agent and not in another | Merge into `look` | Done | S |
+| Only when I ask, or automatic, for all agents | Edits the header and Codex's `agents/openai.yaml` | Keep | Partly. Leaves `opencode/autoinvoke` and an author's `user-invocable: false` alone | S |
+| Ask or automatic for one agent | Same, for one agent | Keep as `--agent` | Missing. Only Claude Code and Codex have a place of their own for "ask"; the others share the header, so refuse and say who else would change | S |
+| Ask or automatic for one copy | A menu per copy in the app | Merge into all, `--agent` and `--here` | Not offered | S |
+| "The model may use it, I cannot type it" | A fourth state | Drop. Show it if an author set it; do not offer it | Not offered | S |
+| Off for all agents, and on again | A line in each agent's settings | Keep | Partly. Codex and pi by path, Grok by one name | M |
+| Off for one agent, and on again | Same, for one agent | Keep | Partly. `off --agent` works, `auto --agent` is refused | S |
+| Off, ask or automatic in one repo (`--here`) | A line only that repo sees | Keep | Missing. Off in a repo is refused; ask and auto edit the repo's copy and are not remembered | L |
+| Several skills in one command, one undo | Up to 100 names today | Keep, no limit of 100 | Missing. One skill per command | S |
+| Choices come back after an update | Puts the choices file back into force | Keep | Done as `apply`; must also run by itself after our own add and update | S |
+| See what would change first (`--check`, `dry_run`) | Changes nothing, not even history | Keep | Done as `--preview` | S |
+| Allow a by-name off (`--global`) | Extra consent flag, new in Blood | Drop. By name is now the rule; the answer says so | Done, remove it | S |
+
+### Folder work that goes away
+
+| What you can do | Decision | Why |
+| --- | --- | --- |
+| Park, unpark, disable, enable, batch park, git warning before a park | Drop | Became `off` and `auto` |
+| Split a shared copy into one per agent, and undo of a split update | Drop | Only needed to turn one agent off |
+| `away` in Blood | Drop | Same as park |
+| Discard a parked copy, restore a moved folder | Drop | Nothing is parked or moved any more |
+| Turn one linked skills folder into many links | Drop here | Only served per-agent off |
+| Stop dotagents putting a parked skill back | Drop | The skill may come back; it stays off by name |
+| Repair a broken link; make your own copy to edit | Not this page | Belongs to health and to installing |
+
+### Undo and history
+
+| What you can do | What it does | Decision | Blood today | Size |
+| --- | --- | --- | --- | --- |
+| Undo the last change | Makes the opposite edit | Keep | Done | S |
+| Undo one named change | `undo <id>`, not only the newest | Keep | Missing | S |
+| Redo | Makes the edit again | Keep | Done | S |
+| Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since, stop and show both values | Partly | S |
+| List past changes, by skill, with a limit, "changed since" | The history list | Keep | Partly. Prints everything, no filter, no JSON | S |
+| See and drop a stuck change (`recovery list`, `drop`) | Lets work go on after a crash | Merge into history: "take back" or "let go" | Partly. Take-back is automatic; letting go means moving a folder by hand | S |
+| Old backups expire | Keeps 20 per skill and 30 days | Drop. A record is a few hundred bytes once no folders are stored | Not needed | S |
+| Event database, step journal, file leases | Nobody sees these | Drop | Replaced by one folder per change and one lock | S |
+
+### Activity screen and review dates
+
+| What you can do | What it does | Decision | Blood today | Size |
+| --- | --- | --- | --- | --- |
+| See 30 days of use as a calendar, pick a day, filter by agent and by who started it | Counts of skill use | Keep. Counting belongs to the uses page | Partly. Counts exist, no window | L |
+| See one day: uses by hour, projects, "3x a usual day" | Detail of the calendar | Keep, after the calendar | Missing | M |
+| Know which agents have no history to count | A note, so a zero is not read as "unused" | Keep | Partly | S |
+| See past changes in the app, with Undo on each | Says what was done, to which agent, and why it cannot be undone | Keep | Missing. Needs history as JSON | M |
+| Set a date to review a skill, list what is due | Command line and agent tools only, never in the app | **Ask Sergiy** | Missing | S |
+
+**The one question for Sergiy: keep review dates?** My pick is to drop them.
+There are none saved on his Mac and the app never showed them. A list of unused
+skills answers the same need without a date.
+
+## What is left of park and split
+
+Nothing that a person sees. In the code, four things survive:
+
+- **Finding every copy.** Off by name does not need the paths, but Grok needs
+  every folder name, and `--here` needs the repo's real path for Codex and Grok.
+- **Knowing who else reads a copy.** Needed for the header, which agents share.
+- **Reading what is already there.** An off written by hand, by path, must still
+  be shown, and `auto` must remove it.
+- **The careful file exchange** in `core/change/change.blood`: check the file,
+  swap it in, check again, take back after a crash.
+
+Folder swaps and their checks (`leads`, `skills_in`, `leans`, `through`, `led`)
+can go from `core/change/change.blood`, if installing and updating do not need
+them. Settle that with the installing page first. `away` can go now.
+
+## What the by-name rules must cover
+
+`core/plan/plan.blood` writes, and `core/facts/facts.blood` reads. Both change.
+Forms marked * were run against the real agents, three runs each: links, second
+copies, reinstalls and back on.
+
+| Agent | Off everywhere | Off in one repo | Change needed |
+| --- | --- | --- | --- |
+| Codex | `[[skills.config]]` with `name = "x"`, `enabled = false` * | Same file, `path =` the repo's `SKILL.md` | `core/keys/keys.blood` has no "row by name" place. Today a name row makes the file unreadable or is missed. To turn on, remove name rows **and** path rows of its copies |
+| pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | Today writes `-<real path>`, which misses links and second copies. `!x` in the user file does not reach a skill only the repo has |
+| Grok | `[skills] disabled`: header name **and** each copy's folder name * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok config does nothing |
+| Claude Code | `skillOverrides.x = "off"`, x is the folder name * | `.claude/settings.local.json` in the repo | Off in a repo also hides a global skill of that name. Plugin skills ignore this setting: say how to turn the plugin off |
+| OpenCode | `permission.skill.x = "deny"`, x is the folder name * | The repo's `opencode.json` | Read patterns, the newer `permissions` list and `opencode.jsonc` |
+| Cursor | None of its own. Header: `disable-model-invocation: true` plus `user-invocable: false` | Same, in the repo's copy | Only possible as off for all, since Claude Code and Grok obey those lines too. For Cursor alone, offer `ask` and say why |
+
+Rules for all of them:
+
+- Match the whole name. `x` must not touch `x-more`. Two different skills with
+  one name are both turned off; name both in the answer.
+- After planning the edit, work out the agent's state again from the new text.
+  If another rule still decides, change nothing and name that rule.
+- A repo file shared through git (`.pi/settings.json`, `opencode.json`) changes
+  the choice for teammates. Say so before writing.
+- A Codex or Grok repo choice holds a path. It does not follow a moved repo or
+  a second worktree, so the choices file must know the repo and put it back.
+- Codex: also write `allow_implicit_invocation: false`. With both, an open
+  conversation drops the skill in about 11 seconds; pi needs a reload.
+- OpenCode off hides the skill from the model; it can still be loaded by hand.
+- Settings folders can be moved by `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+  `XDG_CONFIG_HOME` and `OPENCODE_CONFIG_DIR`. Blood reads only the usual place.
+- A settings file that chezmoi builds is overwritten at the next
+  `chezmoi apply`. Pick: write it, say so and name the source file, and put the
+  choice back later. The Rust app refused, which leaves the skill on.
+
+OpenCode 2.6.7, checked for this page in throw-away homes: a deny in
+`opencode.json` **loses** to an allow in `opencode.jsonc` beside it (Blood would
+say off; the skill is on). A deny only in `opencode.jsonc`, a pattern such as
+`zt*`, and a deny in the newer list all work (Blood would say on). An old-style
+deny next to a newer list also works, so Blood may keep writing the old style.
+
+## Behaviour worth keeping
+
+Rust files are under `crates/skill-studio-core/src/` in the Skill Studio repo.
+
+**Settings files**
+- Undo is the opposite edit, never a saved copy of the file, because agents write these files too. `ops_agent_switch.rs:6-7`, `events.rs:394-400`
+- Undo returns to the earlier choice, such as Claude Code's `name-only`, not just to "on". `ops_agent_switch.rs:140-160`
+- Re-read the edited text before saving; refuse with "Another rule decides this skill". `ops_agent_switch.rs:235-237`
+- Codex: a row counts by path or by name, a row with both is ignored, the last match wins, a missing `enabled` means on. `ops.rs:3024-3047`
+- Codex compares real paths on both sides; for a missing path use its nearest existing parent. `ops.rs:3071-3094`. Rows may also be one inline list. `ops.rs:3104-3125`
+- OpenCode: last match wins, `"skill": "ask"` means a rule for `*`, so expand it and put ours last. `ops_agent_switch.rs:217`, `opencode_config.rs:86-137`
+- A read-only or linked settings file is refused with the exact line to add. `ops_agent_switch.rs:246-275`
+- A chezmoi `modify_` script keeps our line; a whole-file template does not. `ops_agent_switch.rs:393-401`
+- A repo's shared settings are not written, only personal ones. `listing_setting_edit.rs:42-52`
+- `~/.claude/skills/synced` belongs to Claude Code and is never a skill. `harness.rs:1437-1451`
+
+**The header and Codex's file**
+- Read, edit the text, read again, refuse if anything else changed. Keep line endings. `invocation.rs:129-144`
+- "Ask" must turn an existing `user-invocable: false` to true, or nobody can start the skill. `invocation.rs:164-177`
+- `metadata: opencode/autoinvoke` beats the header in OpenCode; flip it if present. It can be true, false, 1 or 0. `invocation.rs:178-191`
+- "Automatic" does not create a missing Codex file or key. `invocation.rs:206-219`
+- Several links to one folder mean one edit. Plugin-owned copies are refused. `ops_invocation.rs:144-204`
+- A broken control file affects only the agents that read it. `ops_invocation.rs:410-411`
+
+**Undo and history**
+- One command over many skills is one undo, newest first; it once brought back only one of 20. `ops.rs:6368-6456`
+- Check every name before changing the first. `ops.rs:8036-8052,8107-8135`
+- "Already back" is a success, not an error. `ops_undo_move.rs:449-458`
+- Work out "undone" from later changes instead of storing it twice. `ops_undo_move.rs:67-83`
+- Record what we meant to write, not what is there afterwards, or someone's edit made at that moment becomes "ours". `ops_invocation.rs:242-243`
+- Write the record before the edit; after a crash look at the disk to see what landed. `journal.rs:1-27`
+- Files kept for a take-back stay outside the skill folder, or agents and hashes see them. `ops_invocation.rs:284-287`
+- One stuck change must never block all others for good. `ops_recovery.rs:1-6`
+- Every command that changes something prints the command that undoes exactly that.
+
+**Why folder moves are gone (do not try them again)**
+- `dotagents install` puts every listed skill back. `ops_park_dotagents.rs:1-13`
+- Agents read each other's folders, so a split copy is seen again. `ops_agent_off.rs:49-63,372-380`
+- A path-based off stops covering a copy that moved. `ops_agent_off.rs:418-421`
+
+**Activity**
+- An agent without history is shown as "not known", never as zero. An agent once advised parking 32 valued skills because of this.
+- When undo is not possible, show the reason in place of the button. Read again when the window gets focus.

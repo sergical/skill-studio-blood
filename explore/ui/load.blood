@@ -1,0 +1,76 @@
+/// Reading: from the skill folders to the rows of the window.
+namespace window
+
+/// One item per skill, by name, with every agent's rule for it. Skills that come with a plugin or an agent have no
+/// folder here and are left out.
+pub fn load(home: str, folder: str, who: Vec<agents.Agent>) -> Vec<Item> needs { disk.Read, disk.Database } {
+    let found = facts.read(home, folder, who)
+    let worked = view.work_out(found, who)
+    let items: Vec<Item> = []
+    let known: Map<str, u64> = Map.new()
+    for row in worked.rows {
+        let .Some(entry) = row.entry else { continue }
+        let .Some(skill) = found.entries[entry].skill else { continue }
+        let .Some(rule) = row.rule else { continue }
+        let s = found.skills[skill]
+        let name = facts.name_of(s)
+        if !known.contains_str(name) {
+            known.insert(name.clone(), items.len())
+            let states: Vec<Option<agents.Want>> = [Option<agents.Want>.None for _ in 0..who.len()]
+            items.push(Item { name: name.clone(), about: s.description.clone(), folder: s.folder.clone(), project: row.from is .Project, states: move states })
+        }
+        let at = known.get(name) ?? 0
+        if view.state(rule) is .Some(w) { items[at].states[row.agent] = .Some(w) }
+    }
+    items.sort_by { a, b => a.name.lower().cmp(b.name.lower()) }
+    items
+}
+
+/// The text of a `SKILL.md` as blocks to draw.
+pub fn pieces(source: str) -> Vec<Piece> {
+    let body = if source.starts_with("---\n") {
+        let end = source.find_from("\n---", 3) ?? 0
+        source[source.find_from("\n", end + 1) ?? source.len()..]
+    } else { source[0..] }
+    let out: Vec<Piece> = []
+    let bullet = false
+    md.parse_events(body, .Gfm) { batch, inlines =>
+        for e in batch.events {
+            match e {
+                .Heading { text, .. } => out.push(Piece { shape: .Heading, text: words(text.slice(batch.text), mut inlines) })
+                .Para { text, .. } => {
+                    out.push(Piece { shape: if bullet { .Bullet } else { .Text }, text: words(text.slice(batch.text), mut inlines) })
+                    bullet = false
+                }
+                .Item { .. } => bullet = true
+                .Code { text, .. } => out.push(Piece { shape: .Code, text: (std.text.from_utf8_slice(text.slice(batch.text)) ?? "").trim_end().clone() })
+                .Table { text, layout } => {
+                    let all = text.slice(batch.text)
+                    let head = [words(c.cell.slice(all), mut inlines) for c in batch.columns[layout.start..layout.end]]
+                    out.push(Piece { shape: .Row, text: "", cells: move head })
+                    for line in (std.text.from_utf8_slice(all[layout.body..]) ?? "").split("\n") {
+                        let row = line.trim().strip_prefix("|") ?? line.trim()
+                        if row.is_empty() { continue }
+                        let cells = [words(std.bytes.of_str(c.trim()).view_of(), mut inlines) for c in (row.strip_suffix("|") ?? row).split("|")]
+                        out.push(Piece { shape: .Row, text: "", cells: move cells })
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// A paragraph's words without its marks.
+fn words(raw: [u8], mut inlines: md.Inlines) -> str {
+    let out = std.bytes.Bytes.new()
+    inlines.parse(raw) { ev =>
+        match ev {
+            .Text { text } | .Code { text } | .Autolink { text, .. } => out.push_bytes(text)
+            .Break { .. } => out.push_byte(' ')
+            _ => {}
+        }
+    }
+    out.to_str() ?? ""
+}
