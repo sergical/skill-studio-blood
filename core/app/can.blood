@@ -2,14 +2,38 @@
 namespace app
 
 /// A skill that `set` is about: its name in the header, and the copies under it. `own` says that they are the current repo's, and `global` that others of that name are not.
-/// `all` is what the wants file asks for every agent.
-struct Meant { name: str, files: Vec<str>, folders: Vec<str>, own: bool, global: bool, all: Option<agents.Want> }
+/// `wish` is what the wants file asks for it, and `others` the lines there under another name that ask the same.
+struct Meant { name: str, files: Vec<str>, folders: Vec<str>, own: bool, global: bool, wish: wants.Wish, others: Vec<wants.Wish> }
 
 priv fn meant_by(a: Look, aim: plan.Aim, own: bool, global: bool, wishes: Vec<wants.Wish>) -> Meant {
-    let m = Meant { name: aim.name.clone(), files: aim.files.clone(), folders: aim.files.map { file => std.path.parent(file) ?? "" }, own, global, all: .None }
-    let others: Vec<wants.Wish> = []
-    if !own { m.all = wish_of(a, m, wishes, mut others).all }
-    m
+    let m = Meant { name: aim.name.clone(), files: aim.files.clone(), folders: aim.files.map { file => std.path.parent(file) ?? "" }, own, global, wish: wants.wish(aim.name), others: [] }
+    if own { return m }
+    let (wish, others) = wish_of(a, m, wishes)
+    Meant { wish, others, ..m }
+}
+
+/// The wish for `m` once agent `i`, or every agent for `None`, is asked to stand as `to`.
+fn next_wish(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> wants.Wish {
+    let next = m.wish.clone()
+    let .Some(j) = i else {
+        next.all = .Some(to)
+        // Off for one agent stays when the others are to wait until asked.
+        next.only.retain { x => to is .Ask && x.1 is .Off && x.0 != "cursor" }
+        return next
+    }
+    let agent = a.agents[j]
+    next.only.retain { x => x.0 != agent.key }
+    // What only the shared header can say is no choice of this agent's own: an author's next version may say otherwise, and nothing could hold against that.
+    if next.all != .Some(to) && agent.alone.contains(to) { next.only.push((agent.key.clone(), to)) }
+    next
+}
+
+/// What that asks of the header and of each agent: with every agent asked, one with a choice of its own that stays is asked that.
+fn goal_of(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Goal {
+    let next = next_wish(a, m, i, to)
+    let each: Vec<Option<agents.Want>> = []
+    for j in 0..a.agents.len() { each.push(if i is .Some(one) { if one == j { .Some(to) } else { .None } } else if m.own { .Some(to) } else { wants.target(next, a.agents[j].key) }) }
+    Goal { files: m.files.clone(), head: if i is .None { .Some(to) } else { .None }, each, switches: !m.own }
 }
 
 /// Why something cannot be, in a whole sentence, and what can be done instead.
@@ -28,7 +52,7 @@ fn stops(a: Look, by: Vec<u64>, guessed: bool) -> Vec<facts.Unread> {
 }
 
 /// Whether agent `i` alone, which cannot be kept so, stands as `to` to the copy of `m` in `folder` once no choice is its own: then there is nothing to keep, and the choice it had goes.
-fn stands_so(a: Look, i: u64, m: Meant, folder: str, to: agents.Want) -> bool { (m.all is .None || m.all == .Some(to)) && facts.by_header(a.agents[i], skill_at(a, folder)) == to }
+fn stands_so(a: Look, i: u64, m: Meant, folder: str, to: agents.Want) -> bool { (m.wish.all is .None || m.wish.all == .Some(to)) && facts.by_header(a.agents[i], skill_at(a, folder)) == to }
 
 /// How agent `j` would stand to the skill in `folder` with `to` in its header.
 fn state_with(a: Look, j: u64, folder: str, to: agents.Want) -> Option<agents.Want> {
@@ -43,7 +67,7 @@ fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
         return No { why: "${agent.name} has no setting that turns one skill off. Only two lines in the skill's own header hide it there, and Claude Code and Grok Build obey them too, so ${name} cannot be off for ${agent.name} alone.", next: [set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)] }
     }
     if to is .Ask && agent.alone.contains(.Ask) {
-        return No { why: "The author of ${name} keeps a person from starting it in ${agent.name}, by user-invocable: false in its SKILL.md. Only when you ask would leave nobody able to start it there.", next: [set_all("For every agent, which takes that line out", name, .Ask)] }
+        return No { why: "user-invocable: false in the SKILL.md of ${name} keeps a person from starting it in ${agent.name}. Only when you ask would leave nobody able to start it there.", next: [set_all("For every agent, which makes that line true", name, .Ask)] }
     }
     let others: Vec<str> = []
     for j in 0..a.agents.len() { if j != i && state_of(a, j, folder) is .Some(has) && state_with(a, j, folder, to) != .Some(has) { others.push(a.agents[j].name.clone()) } }
@@ -69,21 +93,20 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
     if i is .Some(j) {
         for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !plan.can_alone(a.agents[j], to, skill_at(a, folder)) && !stands_so(a, j, m, folder, to) { return .Some(cannot(a, j, m.name, folder, to)) } }
     }
-    let goal = Goal { files: m.files.clone(), head: if i is .None { .Some(to) } else { .None }, each: a.agents.map { _ => Option<agents.Want>.None }, switches: !m.own }
-    for j in by { goal.each[j] = .Some(to) }
+    let goal = goal_of(a, m, i, to)
     for x in aims_of(a, goal) {
         let s = skill_at(a, x.folder)
         let writes = (x.write && x.after != s) || (a.agents.find_index({ g => g.id is .OpenCode }) is .Some(j) && x.each[j] is .Some(t) && plan.opencode_says(x.after, t) is .Some(_))
         if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely.${NO_HEADER}", next: [] }) }
     }
-    if !m.own && !(to is .Off) {
-        for j in by { if (m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) && plan.off_by_pattern(a.facts, a.agents[j], j, m.folders) is .Some(w) { return .Some(No { why: "Another setting still decides: ${m.name} is off (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: [] }) } }
+    if !m.own {
+        for j in by { if goal.each[j] != .Some(.Off) && (m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) && plan.off_by_pattern(a.facts, a.agents[j], j, m.folders) is .Some(w) { return .Some(No { why: "Another setting still decides: ${m.name} is off (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: [] }) } }
     }
     // Two skills of one name in an agent's settings are rare. Whether that stands in the way depends on what is written there, so the whole plan is made and thrown away.
     for j in by {
         if !(plan.known(a.facts, a.agents[j], j, m.folders).names.any { name => plan.twin(a.facts, a.agents[j], j, m.name, name) is .Some(_) }) { continue }
         let (files, hopes): (Vec<File>, Vec<change.Hope>) = ([], [])
-        return if fulfil(a, goal, [], mut files, mut hopes)? is .Some(no) { .Some(No { why: "${no.what}.", next: [] }) } else { .None }
+        return if fulfil(a, goal, mut files, mut hopes)? is .Some(no) { .Some(No { why: "${no.what}.", next: [] }) } else { .None }
     }
     .None
 }

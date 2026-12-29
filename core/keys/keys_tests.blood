@@ -191,6 +191,7 @@ test "any key, set in any file and taken out again, leaves the file as it was" {
             (toml.clone(), .NameRow { name: name.clone() }, "false"),
             (yaml.clone(), .Yaml { under: "policy", key: "allow_implicit_invocation" }, "false"),
             (md.clone(), .Header { key: "disable-model-invocation" }, "true"),
+            ("---\r\nname: pdf\r\n# Mine.\r\nuser-invocable: false # too\r\n---\r\nUse it.\r\n", .Before { key: "user-invocable" }, "not set"),
             (md.clone(), .Meta { under: "metadata", key: "opencode/autoinvoke" }, "false"),
             (toml.clone(), .Toml { at: [], key: "form" }, "1"),
             (toml.clone(), .Choice { skill: name.clone(), who: "codex" }, "\"off\""),

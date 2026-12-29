@@ -177,8 +177,11 @@ From step 6, both only for the change that made the choices file, since `form = 
 - When that change did not finish and is stuck, the next `set` is refused until it is taken back or let go of. The answer offers both.
 - When it was taken back and a person then wrote the file by hand without that line, `redo` is refused.
 
-Also from step 6: a skill that another Mac or program turned `off`, with the changes not saved here, keeps `user-invocable: false` after `auto`, since that line is then taken for the author's. A line that
-`auto` gives back stands at the end of the header.
+Also from step 6, about the comment line that says what `user-invocable` was, see "Off goes by name" in [architecture.md](../architecture.md):
+
+- A `user-invocable: false` without that line, which an earlier program wrote for `off`, stays after `auto`: it is taken for the author's.
+- A person who writes the very value that stands below the line changes nothing, so `auto` still puts the author's back.
+- An author's key without a value, or with quotes around it, comes back as no key, or without the quotes.
 
 Left out of step 5, since nobody was seen to have them:
 

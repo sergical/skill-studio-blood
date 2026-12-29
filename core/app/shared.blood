@@ -263,8 +263,8 @@ fn aimed(a: Look, goal: Goal, folder: str, head: Option<agents.Want>) -> Aimed {
 }
 
 /// Asks for the keys that make each agent stand to the skill as `goal` says, and records a hope for each that loads it. An agent that cannot stand so gets no key.
-/// Asks for nothing, and says why, when the settings of an agent cannot tell this skill from another. `past` holds the changes made so far: from them `auto` for every agent knows what an author wrote.
-fn fulfil(a: Look, goal: Goal, past: Vec<change.Entry>, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Option<Unable> needs { disk.Read } fails { std.sys.IoError } {
+/// Asks for nothing, and says why, when the settings of an agent cannot tell this skill from another.
+fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Option<Unable> needs { disk.Read } fails { std.sys.IoError } {
     let folders = goal.files.map { file => std.path.parent(file) ?? "" }
     let aims = aims_of(a, goal)
     // Each agent's own settings go by name, for all copies at once.
@@ -296,9 +296,9 @@ fn fulfil(a: Look, goal: Goal, past: Vec<change.Entry>, mut files: Vec<File>, mu
         let was = skill_at(a, folder)
         if x.write {
             let at = current(mut files, file)?
-            if was.ask_only && !after.ask_only { after.not_by_hand = keys.get(change.before_ours(past, files[at].live, files[at].old.clone() ?? ""), plan.hand_key()) == .Some("false") }
             want(mut files, file, plan.ask_key(), if after.ask_only { .Some("true") } else { .None })?
-            if after.not_by_hand != was.not_by_hand || after.ask_only && after.not_by_hand { want(mut files, file, plan.hand_key(), if after.not_by_hand { .Some("false") } else { .None })? }
+            // With `ask_key`, `false` here is off for Cursor, which has no setting of its own for that.
+            for (place, value) in facts.hand_edits(files[at].old.clone() ?? "", if after.ask_only { .Some(after.not_by_hand) } else { .None }) { want(mut files, file, place, value)? }
         }
         for i in 0..a.agents.len() {
             let .Some(t) = each[i] else { continue }
@@ -360,7 +360,6 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
         }
     }
     if !out.clash.is_empty() || !out.no.is_empty() { return out }
-    let past = if wishes.any({ w => w.all is .Some(.Auto) }) { change.entries(std.path.join(a.facts.home, CHANGES))? } else { [] }
     for x in 0..wishes.len() {
         for key in wishes[x].strange { out.never.push(Unable { agent: "", what: "${wishes[x].name} has a choice for ${key}, which is no agent this version of Skill Studio knows. It stays in the file" }) }
         if aims[x].files.is_empty() {
@@ -382,7 +381,7 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
         for i in 0..a.agents.len() {
             if goal.each[i] is .Some(to) && copies.find({ c => c.loads[i] && c.each[i] is .None }) is .Some(c) { out.never.push(Unable { agent: a.agents[i].key.clone(), what: cannot(a, i, wishes[x].name, c.folder, to).whole() }) }
         }
-        if fulfil(a, goal, past, mut files, mut hopes)? is .Some(why) { out.never.push(why) }
+        if fulfil(a, goal, mut files, mut hopes)? is .Some(why) { out.never.push(why) }
         if pending(files) > before { out.names.push(wishes[x].name.clone()) }
     }
     out

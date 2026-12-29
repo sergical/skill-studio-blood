@@ -35,16 +35,35 @@ fn loosely(y: [u8], skill: Skill) -> Skill {
         if line.starts_with("name:") { out.name = line[5..line.len()].trim().clone() }
         if line.starts_with("description:") { out.description = line[12..line.len()].trim().clone() }
         if line.trim() == "disable-model-invocation: true" { out.ask_only = true }
-        if line.trim() == "user-invocable: false" { out.not_by_hand = true }
+        if line.trim() == "user-invocable: false" { out.not_by_hand = true; out.never_by_hand = true }
     }
     out
+}
+
+/// The key in the header that keeps the person from starting a skill, and what stands above it of what it was.
+pub fn hand_key() -> keys.Place { .Header { key: "user-invocable" } }
+pub fn hand_mark() -> keys.Place { .Before { key: "user-invocable" } }
+
+/// What `hand_key` was in the `SKILL.md` that holds `text` before Skill Studio wrote it. The mark tells it as long as the key says what Skill Studio writes below that mark. Another value is a
+/// person's, and one without a mark is the author's or a person's: that one counts.
+pub fn hand_before(text: str) -> Option<str> {
+    let (now, mark) = (keys.get(text, hand_key()), keys.get(text, hand_mark()))
+    let .Some(was) = mark else { return now }
+    if now != .Some(if was == "false" { "true" } else { "false" }) { now } else if was == keys.NOT_SET { .None } else { .Some(was) }
+}
+
+/// The edits that make `hand_key` in `text` keep the person from starting the skill, or not, or say what it was for `None`. An author's `false` that has to go is `true` under a mark, so that it is not lost.
+pub fn hand_edits(text: str, stop: Option<bool>) -> Vec<(keys.Place, Option<str>)> {
+    let was = hand_before(text)
+    let own = stop is .None || stop == .Some(was == .Some("false"))
+    if own { [(hand_mark(), .None), (hand_key(), was)] } else { [(hand_key(), .Some(if was == .Some("false") { "true" } else { "false" })), (hand_mark(), .Some(was ?? keys.NOT_SET))] }
 }
 
 /// The skill in `folder`, whose `SKILL.md` holds `src`. Its `sidecar_ask_only`, `changed` and `hash` are not in that text, so they are left empty.
 pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     let skill = Skill {
         folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
-        sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, cut: false, bytes: src.len(), changed: 0, hash: "",
+        sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, never_by_hand: false, cut: false, bytes: src.len(), changed: 0, hash: "",
     }
     let .Some(head) = front(src) else { return skill }
     skill.header = .NotYaml
@@ -55,6 +74,7 @@ pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     skill.description = text_at(y.doc, head, root, "description")
     skill.ask_only = text_at(y.doc, head, root, "disable-model-invocation") == "true"
     skill.not_by_hand = text_at(y.doc, head, root, "user-invocable") == "false"
+    skill.never_by_hand = if std.bytes.find(head, 0, head.len(), keys.MARK) < head.len() { hand_before(std.text.from_utf8_lossy(src)) == .Some("false") } else { skill.not_by_hand }
     if y.doc.get_with(head, root, "metadata") is .Some(meta) {
         // OpenCode goes by the header's own key when this one says neither yes nor no.
         let says = std.text.lower(text_at(y.doc, head, meta, "opencode/autoinvoke"))

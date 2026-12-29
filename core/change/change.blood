@@ -100,25 +100,6 @@ fn holds(text: str, sets: Vec<Set>, side: Side) -> bool {
     sets.all { s => keys.meets(s.place, keys.get(text, s.place), if side is .After { s.now.clone() } else { s.was.clone() }) }
 }
 
-/// `text`, which the file at `real` holds, as it was before the changes among `all` that stand in it one on the other: as its author or a person wrote it. It goes back only while the file holds what each
-/// change left, so a file that was installed again since is not mixed up with the one before.
-pub fn before_ours(all: Vec<Entry>, real: str, text: str) -> str {
-    let out = text.clone()
-    let k = all.len()
-    while k > 0 {
-        k -= 1
-        let .Is { c } = all[k].kept else { continue }
-        if !all[k].ending.is_empty() { continue }
-        for e in c.edits {
-            let .Keys { at, sets, .. } = e else { continue }
-            if at.real != real { continue }
-            if !holds(out, sets, .After) { return out }
-            out = with_sets(out, sets, .Before) ?? out
-        }
-    }
-    out
-}
-
 /// Which file or folder is at `path`, or `None` when nothing is there or it cannot be looked at. What a turn goes by is `mark`, which keeps those two apart, and each turn is
 /// refused before by what the look could not read.
 fn id_of(path: str) -> Option<std.sys.FileId> needs { disk.Read } { try { disk.Read.stat(path)?.file_id() } catch { std.sys.IoError { .. } => .None } }

@@ -274,19 +274,33 @@ def one_agent_and_many_skills():
     text = own_text(home, "pdf", "metadata:\n  opencode/autoinvoke: true\n"); no = ask(home, "set", "pdf", "ask", "--agent", "pi")
     case("a refusal does not name an agent whose own key stands above the header", "Claude Code, Cursor and Grok Build go by" in no["said"] and "OpenCode" not in no["said"], no)
     (home / ".agents/skills/pdf/SKILL.md").write_text(text)
-    # What `off` or `ask` for every agent wrote over is known from the changes. When this fails: `change.before_ours`.
-    text = own_text(home, "pdf", "user-invocable: false\n"); lost = []
-    for turns in (["off"], ["ask"], ["off", "ask"], ["off", "reinstall", "apply"], ["ask", "reinstall", "apply"]):
-        for author in ("user-invocable: false\n", ""):
-            (home / ".agents/skills/pdf/SKILL.md").write_text(text); want = own_text(home, "pdf", author)
-            made = (home / ".agents/skills/pdf/SKILL.md").read_text()
+    # What `off` or `ask` for every agent wrote over stands in the header, above the key. When this fails: `facts.hand_before` and `facts.hand_edits`, or the place `Before` of the package `keys`.
+    file = home / ".agents/skills/pdf/SKILL.md"; text = file.read_text(); lost = []; mark = "# Before Skill Studio, user-invocable was "; asks = "disable-model-invocation: true\n"
+    def edition(more): return text.replace("\n---\n", "\n" + more + "---\n", 1)
+    own = {"": mark + "not set\nuser-invocable: false\n", "user-invocable: false\n": "user-invocable: false\n", "# Mine.\nuser-invocable: true # by hand\n": "# Mine.\n" + mark + "true\nuser-invocable: false # by hand\n"}
+    for author, off in own.items():
+        # Another edition: installed over what `set` wrote, by whom does not matter, it is taken as it is.
+        for turns in (["off"], ["ask"], ["off", "ask"], ["ask", "off"], ["off", "undo"], ["ask", "undo", "redo"], *([*first, edition(newer), *then] for first in (["off"], ["ask"]) for newer in ("", "user-invocable: false\n", asks + "user-invocable: false\n") for then in ([], ["apply"]))):
+            made = edition(author); file.write_text(made); ask(home, "set", "pdf", "auto")
             for turn in turns:
-                if turn == "reinstall": (home / ".agents/skills/pdf/SKILL.md").write_text(made)
-                else: ask(home, *(["apply"] if turn == "apply" else ["set", "pdf", turn]))
+                if turn.startswith("---"): made = turn; file.write_text(turn)
+                else: ask(home, *([turn] if turn in ("apply", "undo", "redo") else ["set", "pdf", turn]))
+                # Every comment, the author's too, stands where it stood.
+                if made == edition(author) and turn == "off" and file.read_text().replace(asks, "") != edition(off): lost.append([author, turns, "off", file.read_text()])
+                if turn == "undo" and file.read_text() != made: lost.append([author, turns, "undo", file.read_text()])
             ask(home, "set", "pdf", "auto")
-            # A line that comes back stands at the end of the header.
-            if sorted((home / ".agents/skills/pdf/SKILL.md").read_text().split("\n")) != sorted(made.split("\n")): lost.append([turns, author])
-    case("auto for every agent gives the header back as its author wrote it", not lost, lost)
+            if file.read_text() != made.replace(asks, ""): lost.append([author, turns, file.read_text()])
+    # `ask` over an author's `false`, and then a person's own word below the mark, or another program's between: the word counts, and the mark goes.
+    file.write_text(edition("user-invocable: false\n")); ask(home, "set", "pdf", "ask"); asked = file.read_text()
+    if asked.replace(asks, "") != edition(mark + "false\nuser-invocable: true\n") or ("claude", True, "ask") not in stands(home, "pdf")[0][1]: lost.append(["ask", asked, stands(home, "pdf")])
+    for before, by_hand, after in (("off", ("user-invocable: false", "user-invocable: true"), "user-invocable: true\n"), ("off", ("user-invocable: false\n", ""), ""), ("off", (asks, asks + "license: MIT\n"), "license: MIT\n")):
+        file.write_text(edition("")); ask(home, "set", "pdf", before); file.write_text(file.read_text().replace(*by_hand)); ask(home, "set", "pdf", "auto")
+        if file.read_text() != edition(after): lost.append([by_hand, file.read_text()])
+    # OpenCode's own flag, which a person turned between.
+    file.write_text(edition("user-invocable: false\nmetadata:\n  opencode/autoinvoke: false\n")); ask(home, "set", "pdf", "off"); file.write_text(file.read_text().replace("autoinvoke: false", "autoinvoke: true")); ask(home, "set", "pdf", "auto")
+    if file.read_text() != edition("user-invocable: false\nmetadata:\n  opencode/autoinvoke: true\n"): lost.append(["OpenCode", file.read_text()])
+    case("auto for every agent gives each header back to the byte, as its author or a person left it", not lost, [len(lost), lost[:4]])
+    file.write_text(text)
 
     # Whatever was chosen, for every agent and then for one, `apply` gives it back after the skill is installed again, and has nothing left to do. The next version may also say only when asked. When
     # this fails: `aims_of` and `wanted`, or `plan.can_alone`.
@@ -312,6 +326,9 @@ def one_agent_and_many_skills():
     skill_at(home, ".agents/skills/sample-one", "sample-one"); (home / ".pi/agent").mkdir(parents=True, exist_ok=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
     row = next(e for e in ask(home, "show", "sample-one")["data"]["skills"][0]["each"] if e["agent"] == "pi"); no = ask(home, "set", "sample-one", "auto", "--agent", "pi")
     case("a pattern that keeps a skill off leaves only off, and both answers name it", (row["can"], no["end"]) == (["off"], "Failed") and "sample-*" in row["why"] and "sample-*" in no["said"], [row, no])
+    # The agent's own choice counts first: it is off for pi by that choice, whatever the pattern says. When this fails: `goal_of`.
+    ask(home, "set", "sample-one", "off", "--agent", "pi"); can = ask(home, "show", "sample-one")["data"]["skills"][0]["all"]["can"]; done = ask(home, "set", "sample-one", "ask"); now = stands(home, "sample-one")[0][1]
+    case("a pattern does not keep the others from ask when the agent it is about has its own off", (can, done["end"]) == (["ask", "off"], "Partial") and {("pi", True, "off"), ("claude", True, "ask")} <= set(now), [can, done["said"], now])
 
     # An installer writes the skills as their authors made them. When this fails: `wanted` in the package `app`, or the package `wants`.
     home = new_home(); wants = home / ".agents/wants.toml"

@@ -15,7 +15,7 @@ fn carry(a: Look, wishes: Vec<wants.Wish>, mut files: Vec<File>, mut hopes: Vec<
         if codex == a.agents.len() || state_of(a, codex, s.folder) != .Some(.Auto) { continue }
         let each: Vec<Option<agents.Want>> = []
         for i in 0..a.agents.len() { each.push(if i == codex { .Some(.Ask) } else { .None }) }
-        if fulfil(a, Goal { files: [file], head: .None, each, switches: true }, [], mut files, mut hopes)? is .None { carried += 1 }
+        if fulfil(a, Goal { files: [file], head: .None, each, switches: true }, mut files, mut hopes)? is .None { carried += 1 }
     }
     carried
 }

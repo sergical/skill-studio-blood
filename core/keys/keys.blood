@@ -7,6 +7,9 @@ namespace keys
 pub enum Place {
     /// A top-level key of the YAML header of a Markdown file.
     Header { key: str }
+    /// What that key was before Skill Studio wrote it: the rest of a comment line that begins with `MARK`, right above the key. It stands in the file so that a new edition of the skill, which
+    /// brings its own key, takes it away too.
+    Before { key: str }
     /// A key of the mapping `under` in that header.
     Meta { under: str, key: str }
     /// A key of the top-level mapping `under` of a YAML file.
@@ -40,6 +43,12 @@ fn row_by(p: Place) -> Option<(str, str)> {
 }
 
 const TICK: u8 = 39
+
+/// How a comment line of Skill Studio's in a header begins, then the key, ` was ` and what it was. It has no colon, so a reader that goes line by line takes it for no key.
+pub const MARK: str = "# Before Skill Studio, "
+/// What it was when the key was not there.
+pub const NOT_SET: str = "not set"
+fn mark(key: str) -> str { "${MARK}${key} was " }
 
 @derive(Eq, Show, Copy)
 enum Kind {
@@ -554,10 +563,12 @@ fn header(lines: Vec<str>) -> Option<(u64, u64)> {
 /// What the file holds, read as place `p` asks. For a rule, one answer for every rule is the rule for `*`.
 fn read(text: str, p: Place) -> Option<Vec<Item>> {
     let found: Option<Vec<Item>> = match p {
-        .Header { .. } | .Meta { .. } => {
+        .Header { .. } | .Before { .. } | .Meta { .. } => {
             let lines = text.split("\n")
             let (from, to) = header(lines)?
-            yaml_file("${std.text.join(lines.slice(from, to), "\n")}\n")
+            let out = yaml_file("${std.text.join(lines.slice(from, to), "\n")}\n")?
+            if p is .Before { key } && lines.slice(from, to).find({ l => l.starts_with(mark(key)) }) is .Some(l) { out.push(leaf(way(p), l[mark(key).len()..l.len()].trim_end(), false)) }
+            .Some(out)
         }
         .Yaml { .. } => yaml_file(text),
         .Json { .. } => json(text, false),
@@ -605,6 +616,7 @@ fn read(text: str, p: Place) -> Option<Vec<Item>> {
 fn way(p: Place) -> Vec<str> {
     match p {
         .Header { key } => [key.clone()],
+        .Before { key } => ["${key} before Skill Studio"],
         .Meta { under, key } => [under.clone(), key.clone()],
         .Yaml { under, key } => [under.clone(), key.clone()],
         .Json { at, key } => joined(at, key),
@@ -1349,6 +1361,15 @@ fn write(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> 
             let lines = text.split("\n")
             let (from, end) = header(lines)?
             .Some(yaml_key(lines, from, end, 0, key, to, if lines[0].ends_with("\r") { "\r" } else { "" }))
+        }
+        .Before { key } => {
+            let lines = text.split("\n")
+            let (from, end) = header(lines)?
+            let left = lines.slice(from, end).filter { l => !l.starts_with(mark(key)) }
+            let .Some(was) = to else { return .Some(spliced(lines, from, end, left)) }
+            let at = yaml_line(left, 0, left.len(), 0, key)
+            if at == left.len() || was.contains(":") { return .None }
+            .Some(spliced(lines, from, end, [spliced(left, at, at, ["${mark(key)}${was}${if lines[0].ends_with("\r") { "\r" } else { "" }}"])]))
         }
         .Meta { under, key } => {
             let lines = text.split("\n")

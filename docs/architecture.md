@@ -443,7 +443,8 @@ table of what each agent can have alone is `alone` in `core/agents/agents.blood`
 - **A choice for one agent is stored only when that agent can be kept so**, whatever the author's next version says: by a setting or a key that no other agent reads. For another one, such as `auto` for
   pi, there is nothing to keep. When the header says so already, `set` says that and stores nothing, and it takes out a choice that agent had of its own, such as its off. Else it refuses.
 - `apply` judges a skill by the header it will have. A header that no agent needs written stays as its author made it, as for a skill in the folder of one agent that has settings of its own.
-- An agent cannot have `ask` alone when the author wrote `user-invocable: false` and the agent obeys that: nobody could start the skill there. `set pdf ask` for every agent takes that line out.
+- An agent cannot have `ask` alone when the author wrote `user-invocable: false` and the agent obeys that: nobody could start the skill there. `set pdf ask` for every agent makes it `true`.
+- `set` for every agent asks each one for what it would really stand to: with `ask`, one that is off by a choice of its own stays off, and a pattern a person wrote about it is not in the way.
 - Claude Code cannot have `auto` alone while the header says ask: its own setting can only take away (asked, 2.1.358).
 
 ### How each agent is told
@@ -487,8 +488,13 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 - `show`, `set` and the wants file find a skill by the same function, `named`, so a name means one skill everywhere.
 - `auto` is a choice like the others: it is kept in the wants file, so `apply` keeps it after a reinstall, whatever the
   author's header says. `undo` takes that line back.
-- `auto` for every agent gives back an author's `user-invocable: false`, which `ask` takes out and `off` may stand beside. What the author wrote is worked out from the saved changes, newest first, for as
-  long as the file holds what each of them left. Nothing new is stored for it, and a file that was installed again since is not mixed up with the one before.
+- `auto` for every agent gives back what the author wrote for `user-invocable`. `off` writes `false` there, and `ask` writes `true` over an author's `false`. Right above the key the program then leaves a
+  comment line that says what was there before: `# Before Skill Studio, user-invocable was not set`, or `was false`, or `was true`. `auto` puts that back and takes the line out.
+  - The fact stands in the file it is about, so a new edition of the skill takes it away with everything else, and is taken as it is. Another Mac reads it too.
+  - A key without that line is the author's or a person's, and `auto` leaves it. So is a value below the line that the program does not write there: it counts, and the line goes.
+  - The line has no colon, so a reader that goes line by line does not take it for a key. Claude Code, Codex, OpenCode, pi and Grok Build were asked with it in the header, and all read the header as
+    before. Cursor's code (2026.12.23) was read: its YAML library skips comments, and so does each way it falls back on for a header that is not valid YAML.
+  - `outdated` leaves the line out, as it does the settings themselves: it is no edit.
 
 **Undo of a setting** goes by what happened to the file since:
 

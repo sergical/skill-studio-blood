@@ -39,9 +39,9 @@ pub fn aim(f: facts.Facts, typed: str, project: bool) -> Aim {
     Aim { files: targets(f, name, project), name, mixed: [] }
 }
 
-/// Skill `s` once its header says `to`. The line an author wrote for the person's side stays, unless it would keep the skill off.
+/// Skill `s` once its header says `to`. With `auto` the person's side is as the author wrote it.
 pub fn headed(s: facts.Skill, to: agents.Want) -> facts.Skill {
-    facts.Skill { ask_only: !(to is .Auto), not_by_hand: to is .Off || (to is .Auto && s.not_by_hand && !s.ask_only), ..s.clone() }
+    facts.Skill { ask_only: !(to is .Auto), not_by_hand: to is .Off || (to is .Auto && s.never_by_hand), ..s.clone() }
 }
 
 /// Whether agent `a` alone can be kept standing as `to` to skill `s`: by a setting that no other agent reads, so whatever its author's next version says. Asking for it only by hand leaves nobody able
@@ -102,9 +102,6 @@ pub fn concerns(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> b
 
 /// The key in a skill's header that makes it "only when I ask" for the agents that read the header.
 pub fn ask_key() -> keys.Place { .Header { key: "disable-model-invocation" } }
-
-/// The key in the header that keeps the person from starting it. With `ask_key` the skill is off for Cursor, which has no setting of its own for that.
-pub fn hand_key() -> keys.Place { .Header { key: "user-invocable" } }
 
 /// The key in the header that only OpenCode reads, and puts above `ask_key`: whether it may pick the skill by itself.
 pub fn opencode_key() -> keys.Place { .Meta { under: "metadata", key: "opencode/autoinvoke" } }

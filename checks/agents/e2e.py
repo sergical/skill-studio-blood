@@ -49,7 +49,8 @@ Five are about what holds when an installer writes the skill again as its author
   kept-opencode   it lies only in OpenCode's own folder: off for every agent, then only when asked for OpenCode
   kept-pi         it lies only in pi's own folder: off for every agent. By itself for pi alone is refused, since the header could say otherwise in the next version, and the off stays
   kept-newer      by itself for pi alone, as it is anyway: nothing is stored, and the next version says only when asked
-  kept-hand       its author keeps the person from starting it: off for every agent, then by itself, and it is as its author made it
+  kept-hand       its author keeps the person from starting it: only when asked for every agent, and by itself for Codex and OpenCode, each with our comment line in the header; then off and by itself
+                  for every agent, and it is as its author made it
 """
 import base64, concurrent.futures, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
@@ -465,6 +466,12 @@ def kept(kind):
         "hand": (hand, [("set", "ztest", "off"), ("set", "ztest", "auto")], hand, "auto", {"claude": "agent-only", "grok": "agent-only"}),
     }[kind]
     install(author)
+    if kind == "hand":
+        do("set", "ztest", "ask")
+        if "# Before Skill Studio, user-invocable was false\nuser-invocable: true\n" not in (folder / "SKILL.md").read_text(): wrong.append("the header does not say what user-invocable was")
+        stand(h, tag, wrong, seen, "marked", "ask", {}, whom)
+        for name in ("codex", "opencode"): do("set", "ztest", "auto", "--agent", name)
+        stand(h, tag, wrong, seen, "marked-two", "ask", {"codex": "auto", "opencode": "auto"}, whom)
     for command in commands: do(*command)
     if kind == "pi": do("set", "ztest", "auto", "--agent", "pi", refused=True)
     if kind != "newer": stand(h, tag, wrong, seen, "chosen", want, also, whom)
