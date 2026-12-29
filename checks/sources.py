@@ -299,6 +299,7 @@ def the_real_installers():
     skills, dota = (lambda *a, **k: tool("npx", "-y", "skills", *a, **k)), (lambda *a, **k: tool("npx", "-y", "@sentry/dotagents", *a, **k))
     for pack, has in (("kit", ("hammer", "saw")), ("papers", ("pdf", "tax", "forms"))):
         for name in has: skill(src / pack / "skills" / name)
+        if pack == "papers": write(src / pack / "skills/tax-forms/SKILL.md", "---\nname: Tax Forms\ndescription: About both.\n---\n")
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qm", "one"], ["tag", "v1"]): tool("git", *args, at=src / pack)
     papers, kit = src / "papers", f"git:file://{src}/kit"
     market = src / "market"; other = home / "other"; other.mkdir()
@@ -309,7 +310,7 @@ def the_real_installers():
     for name in ("all", "clash"): write(market / f"plugins/{name}/.claude-plugin/plugin.json", json.dumps({"name": name, "version": "1.0.0", "skills": ["./own/mine"]}))
     # Each installer writes its own files, so they run side by side. `npx skills` keeps no record of a skill for the whole Mac from a file:// address, so that one is a path.
     def with_npx():
-        skills("add", str(papers), "-g", "-y", "-s", "pdf", "-a", "claude-code"); skills("add", str(papers), "-g", "-y", "-s", "tax", "-a", "claude-code", "-a", "codex")
+        skills("add", str(papers), "-g", "-y", "-s", "pdf", "-a", "claude-code"); skills("add", str(papers), "-g", "-y", "-s", "tax", "forms", "Tax Forms", "-a", "claude-code", "-a", "codex")
         skills("add", f"file://{papers}", "-y", "-s", "pdf", "-a", "codex", at=repo); skills("add", str(papers), "-y", "-s", "forms", "--rename", "papers", "-a", "claude-code", at=repo)
     def with_dotagents(): dota("init"); dota("remove", "dotagents", "-y"); dota("add", kit, "--all"); dota("--project", "init", at=repo); dota("--project", "add", kit, "saw", "--ref", "v1", at=repo)
     def with_claude(): tool("claude", "plugin", "marketplace", "add", str(market)); tool("claude", "plugin", "install", "tools@shop"); tool("claude", "plugin", "install", "tools@shop", "--scope", "project", at=other); [tool("claude", "plugin", "install", f"{name}@shop") for name in ("drawing", "loose", "all", "clash")]
@@ -325,7 +326,7 @@ def the_real_installers():
     for at, npx_list, dota_list in ((home, npx_mac, dota_mac), (repo, npx_repo, dota_repo)):
         a = ask(home, "sources", at=at); mine = None if at == home else repo; where = "the Mac" if at == home else "a repo"
         ours = {(k["name"], f) for s in by(a, "npx-skills", mine).values() for k in s["skills"] for f in k["folders"] or [None]}; theirs = {(k["name"], k["path"]) for k in npx_list if k["status"] != "untracked"}
-        case(f"npx skills lists the same skills, in the same folders ({where})", len(ours) == 2 and ours == theirs, [ours, npx_list])
+        case(f"npx skills lists the same skills, in the same folders ({where})", len(ours) == (4 if at == home else 2) and ours == theirs, [ours, npx_list])
         ours = {(k["name"], s["name"], bool(k["folders"])) for s in by(a, "dotagents", mine).values() for k in s["skills"]}
         case(f"dotagents lists the same skills, from the same sources ({where})", bool(ours) and ours == {(k["name"], k["source"], k["status"] == "ok") for k in dota_list["skills"]}, [ours, dota_list])
     case("the pin and the commit of dotagents", [(k["at"]["pin"], len(k["at"]["commit"] or "")) for k in by(a, "dotagents", repo)[kit]["skills"]] == [("v1", 40)], by(a, "dotagents", repo))
@@ -336,11 +337,13 @@ def the_real_installers():
     case("what no installer put here is by hand", names(ask(home, "sources")["by_hand"]) == ["notes"], ask(home, "sources")["by_hand"])
     # What `remove` answers for an installer's skill is a command that takes it away for good. When this fails: `its_remove` in core/app/remove.blood.
     left = []
-    for at, *words in ((home, "tax"), (repo, "papers", "--here"), (repo, "saw", "--here"), (home, "hammer"), (home, kit)):
+    for at, *words in ((home, "Tax Forms"), (home, "tax"), (repo, "papers", "--here"), (repo, "saw", "--here"), (home, "hammer"), (home, kit)):
         no = run(home, "remove", *words, at=at); line = re.findall(r"^  (cd .*)$", no.stderr, re.M)
         if no.returncode == 0 or len(line) != 1: left.append((words, no)); continue
         subprocess.run(["/bin/sh", "-c", line[0]], cwd=src, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
         if run(home, "remove", *words, at=at).returncode == 0 or re.findall(r"^  cd ", run(home, "remove", *words, at=at).stderr, re.M): left.append((words, line))
+        # Its name, unquoted, is the names of two others.
+        if words == ["Tax Forms"] and not all((home / ".agents/skills" / n / "SKILL.md").exists() for n in ("tax", "forms")): left.append((words, line, "took others"))
     case("the command that remove gives for an installer's skill, or for its source, takes it away with its record", not left, left)
 
 
