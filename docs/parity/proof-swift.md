@@ -1,0 +1,93 @@
+# Is a thin Swift window over a Blood program right for Skill Studio?
+
+**Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
+selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
+light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
+shows no state as true until it has looked again. It is 1,521 lines of Swift and one package from Apple. Nothing found
+speaks for going back to `explore/ui`.
+
+Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20). All skills shown are made up.
+
+![Light](../../window/shots/light.png)
+![Dark](../../window/shots/dark.png)
+![A part was done, with Undo](../../window/shots/undo.png)
+![After a broken answer](../../window/shots/broken.png)
+![One change runs, the next one waits](../../window/shots/working.png)
+
+```sh
+window/run.sh open [light|dark]   # builds the app and opens it on 438 made-up skills
+window/run.sh test                # 5 tests, 6 s (they wait for programs that hang or do not stop), no window
+```
+
+`Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
+`Text/` draw. The [stand-in program](../../window/standin/main.blood) is written in Blood, so the JSON is what Blood really writes. It follows [json.md](../json.md).
+
+## Evidence
+
+| Asked | Seen |
+|---|---|
+| Copy across paragraphs | Selected from a paragraph over a link, a heading and a numbered list into its bullets, then a real Cmd+C. The clipboard had the plain text, and formatted text with the bold and the link's address. The selection was set through the accessibility interface, not dragged with a mouse |
+| VoiceOver | Read with [ax.swift](../../window/checks/ax.swift): 7 switches, each a radio group with the agent's name; its parts are radio buttons with value 1 or 0; a closed part says so. A press on Off moved Codex to Off and "All agents" to none. Rows read "docx, off, Creates and edits Word files." The headings of SKILL.md are in its rotor, forwards and back. VoiceOver itself was not listened to |
+| Keyboard | Arrows, Cmd+F, Escape (clears, then goes back to the list), Cmd+1, 2, 3: each pressed in the open window and read back |
+| Quick presses | Five presses in 0.7 s on a program that takes 0.5 s: the switch showed the first answer, then the last wish, and skipped the three between. The program had the same. Also a test |
+| Refusal, or only a part done | The program's own sentence stands in red under the switch, and a line for each entry in `left`; one without an agent reads "All agents". Also a test |
+| Broken answer to `set` and to the next `list` | Rows stay, no switch shows a state, a bar says from when the list is. A press on Automatic was sent though the old list said Automatic, and the program had it. Tested with a crash, a hang, half an answer, and `Done` with exit 101 |
+| Undo | The button under a `Partial` and Cmd+Z both ran `undo ID`, and the program had the old state. With "pdf" typed into the filter, Cmd+Z emptied the field and left the skill alone. Undo is a change too, so a second one brings the change back. It waits its turn like every press, takes back what is the newest then, and opens the page of that skill. Pressed during the very first change it took that one back. With nothing to take back, the row says so. Also a test |
+| One change at a time | The same switch pressed twice, the first one slow: the second one held, and Undo took back the second. Another skill changed while the first was slow, then Undo: the other skill went back and the first stayed. The same choice twice, then Undo: the first one went back, as the second had changed nothing. The rows read "Still working" and "Waiting" meanwhile |
+| A change that does not end | A program that ignored SIGTERM was gone 20 s after the press. The window asked for a fresh list, said "did not answer in time" at the switch, and showed the Off that was on the disk. Then the press made meanwhile ran, and Undo took back that one. Also a test |
+| A folder that can no longer be read | Its skills stay at their place, "Not known", and count for no state. Also a test |
+| A list that is only a part | The program's sentence stands where a failed refresh stands |
+| Filter Off, then a broken refresh | 2 skills became none, with "Not known at the moment" in the list |
+| A row without a choice | "Your company turned it off for Grok Build. Off" |
+| Stopping the program | A page's program ends when the page is left. A `set` gets SIGTERM after 10 s and may still answer; 10 s later it is killed. When a change has ended, all it started in its process group is killed before the next one starts: a helper that wanted to write 2 s later was gone and wrote nothing. A program it left behind does not hold the window up. Also a test; besides, 1,000 `list` in a row lost nothing |
+| SKILL.md edited, then Look Again | The new text came, because its `mark` was another one |
+| Cmd+1, 2, 3 | Cmd+2 was closed for a skill whose `can` has no `ask` |
+| Theme while open | Changed inside the open app from dark to light and all of it followed. The Mac's own setting was not touched |
+| Scrolling 438 skills | 333 pictures at 60 a second; in the last 3 runs none was late, in 2 of the 8 before one was (56 and 48 ms) |
+| Filter, each key | Window busy for 23 to 38 ms (half of them), 85 ms at most |
+| Arrow key with its page | 11 to 16 ms, 28 ms at most. It was 59 ms until the page was reused instead of made anew |
+| Start to first window | 0.33 to 0.69 s in 5 starts; the list came 15 to 150 ms later |
+| Memory, size | 58 MB idle, 171 MB at the highest while starting. The app is 2.3 MB with the Blood program; Apple's package made the Swift part 0.96 MB instead of 0.45 |
+| Ask the program for 438 skills and read them | 13 to 15 ms, once 80 ms |
+
+Found by looking and fixed: the warning bar pushed the whole window up by 179 points; SKILL.md did not show; code had no
+plate; list rows had the role "unknown"; page and list were flat grey where the present app is white or near black.
+
+The window reads all of [json.md](../json.md) but `next`. What it asked there is settled there.
+
+## Three decisions
+
+**Markdown: Apple's own parser, our own drawing in one text view.** Foundation's parser read 2,220 real SKILL.md files on
+this Mac (copies counted): none failed, and 186 of 3.16 million words were not found again. The slowest took 61 ms, off the main
+thread. A selection can only run over a whole text if it is one view, and that decides it. [MarkdownUI](https://github.com/gonzalezreal/swift-markdown-ui) gets
+no new work; its successor [Textual](https://github.com/gonzalezreal/textual) is at 0.5, uses the same Apple parser, and stops a
+selection at a code block that scrolls. Our drawing is 240 lines. Tables force Apple's older text system (TextKit 1).
+
+**Starting the program: Apple's [swift-subprocess](https://github.com/swiftlang/swift-subprocess) 1.0.3.** It owns the pipes, the process group and the ending. Only the
+time limit is ours. When it is over, the package's `teardown` ends the program and its answer is still read; cancelling the task
+would drop it. It also fetches `swift-system`, which the Mac app does not link.
+
+**Comparing two texts (step 37): Blood works it out, the window colours it.** Step 9 needs the comparison for
+`show --diff` anyway, and Blood's `diff` package has lines and groups of changes. The JSON gives each line, its kind (same, added,
+removed) and its two line numbers. The window draws them in the same text view, so they can be copied. Swift's built-in
+`difference(from:)` would be a second set of rules. Read, not built.
+
+## What is worse
+
+- **Than the Blood window:** two languages and a JSON that both must keep. Our tests cover the state, not the drawn
+  window; the pushed-up window was found only by looking. Building needs Xcode.
+- **Than today's React app:** code has no colours, and long code lines wrap. A part that scrolls would be a view of its own,
+  which counts as one character in the text around it: a selection over it would lose the code. So wrapping stays.
+- **Long texts:** the whole text is laid out at once, 79 ms for 62 kB and 212 ms for 142 kB. Laying out only what is seen
+  takes 21 and 36 ms, but only when the text view scrolls by itself. Header and switches would have to go into it, where
+  VoiceOver does not find them. Of 2,219 real files half are under 7.6 kB and 3 over 62 kB, so it stays.
+- **Apple's list logs a warning** at start ("reentrant operation"), which it says will become a stop in a later macOS. The trace
+  has only Apple's code in it, and an empty `NavigationSplitView` with 438 plain rows logs the same. So the native list stays.
+- **Not checked:** macOS 15 and a real Intel Mac. This Mac has neither. The file for both builds.
+
+## What should change in the plan
+
+1. Step 27 starts from `window/`, not from nothing. Left: the real program in place of the stand-in, `list --json` compared with
+   the names in the window, and one start on macOS 15.
+2. Step 9 gives `show --diff` as JSON lines, and step 37 only draws them.
+3. Section 5 speaks of `explore/swift`; it is `window/`.

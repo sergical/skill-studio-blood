@@ -1,0 +1,7 @@
+/// A stand-in for the Blood program until step 3 of `docs/parity/plan.md` gives it the JSON of `docs/json.md`. It is not a member of the
+/// workspace; `window/run.sh` builds it in a copy.
+Package {
+    name: "standin"
+    entry: "standin.main"
+    caps: [.Fs, .Stdio, .Env, .Clock, .Process]
+}

@@ -1,0 +1,29 @@
+import SwiftUI
+
+struct MainWindow: View {
+    let browser: Browser
+
+    var body: some View {
+        NavigationSplitView {
+            Sidebar(browser: browser)
+                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
+        } content: {
+            SkillListColumn(browser: browser)
+                .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
+        } detail: {
+            if let id = browser.chosen, let skill = browser.library.skill(id) {
+                SkillPage(skill: skill, library: browser.library)
+            } else if browser.library.read != nil {
+                ContentUnavailableView("No skill chosen", systemImage: "square.stack.3d.up")
+            }
+        }
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .frame(minWidth: 860, minHeight: 480)
+        .task {
+            await browser.start()
+            #if MEASURE
+                await Measure.run(browser)
+            #endif
+        }
+    }
+}

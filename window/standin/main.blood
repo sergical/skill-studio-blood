@@ -1,0 +1,349 @@
+/// Prints made-up skills as `docs/json.md` says, and remembers what `set` changed.
+///
+///   list --json                          every agent and every skill
+///   show ID --json                       one skill, with its SKILL.md without the header
+///   set ID auto|ask|off [--agent A] --json
+///   undo CHANGE --json                   takes back the newest change, which is a change too
+///
+/// It keeps its files in $STANDIN, or in /tmp/skill-studio-standin. These steer it while a window is open:
+///   text    what `show` prints for every skill, to try other Markdown
+///   count   how many skills there are (438)
+///   delay   how long each answer waits after the work is done, in milliseconds. SIGTERM ends the wait
+///   unread  a folder that cannot be read, such as /Users/me/src/shop. Its skills are not in the list
+///   fault   what goes wrong: crash, hang, bad (half an answer), exit (a whole answer, then exit 101), part (only a
+///           part of the list), child (a program it started keeps its stdout open),
+///           helper (a program it started writes the file `helped` after 12 s; its number is in `helper`), or
+///           deaf (SIGTERM does not end the wait)
+/// With a delay it also writes its process number into `pid`.
+namespace standin
+
+@derive(std.Json, Copy, Eq) pub enum End { Done, Failed, WrongUse, Busy, Partial }
+@derive(std.Json) pub struct Next { say: str, args: Vec<str> }
+@derive(std.Json) pub struct Answer<T> { form: u64, command: str, end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
+
+@derive(std.Json, Copy, Eq) @std.Json(rename_all: "kebab-case") pub enum State { Auto, Ask, Off, AgentOnly }
+@derive(std.Json) pub struct Agent { id: str, name: str }
+@derive(std.Json) pub struct Together { state: Option<State>, why: Option<str>, can: Vec<State> }
+@derive(std.Json) pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Vec<State> }
+@derive(std.Json) pub struct Skill {
+    id: str, name: str, about: str, folder: str, path: str, repo: Option<str>, mark: str
+    all: Together, each: Vec<Stand>, @std.Json(omit_empty) text: str
+}
+@derive(std.Json) pub struct Unread { path: str, why: str }
+@derive(std.Json) pub struct Left { id: str, agent: Option<str>, why: str }
+
+@derive(std.Json) pub struct List { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread> }
+@derive(std.Json) pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, left: Vec<Left> }
+
+@derive(std.Json) struct Kept { id: str, agent: str, state: State }
+/// The newest change: its ID, the skill it changed, and all that was kept before it.
+@derive(std.Json) struct Past { id: str, skill: str, was: Vec<Kept> }
+/// A skill before anybody asked about it. `repo` is empty for a skill of the whole Mac.
+struct Source { name: str, about: str, repo: str }
+
+fn agents() -> Vec<Agent> {
+    [
+        Agent { id: "claude", name: "Claude Code" }
+        Agent { id: "codex", name: "Codex" }
+        Agent { id: "opencode", name: "OpenCode" }
+        Agent { id: "pi", name: "pi" }
+        Agent { id: "cursor", name: "Cursor" }
+        Agent { id: "grok", name: "Grok Build" }
+    ]
+}
+
+/// The skills that stand at the top of the list. Two of them are called pdf.
+fn written() -> Vec<Source> {
+    [
+        Source { name: "accessibility-check", about: "Finds missing labels, weak contrast and lost keyboard focus on a page.", repo: "" }
+        Source { name: "api-docs", about: "Writes reference pages from the types and comments in the code.", repo: "" }
+        Source { name: "bug-report", about: "Turns a loose complaint into steps, expected result and actual result.", repo: "" }
+        Source { name: "changelog", about: "Collects merged work into release notes that people can read.", repo: "" }
+        Source { name: "code-review", about: "Reads a change and lists what would break, worst first.", repo: "" }
+        Source { name: "color-palette", about: "Builds matching colours for light and dark.", repo: "" }
+        Source { name: "commit-message", about: "Writes a commit message from the staged change.", repo: "" }
+        Source { name: "csv-cleaner", about: "Fixes headers, dates and empty rows in a spreadsheet.", repo: "" }
+        Source { name: "database-migration", about: "Plans a change to a table with a way back.", repo: "" }
+        Source { name: "docx", about: "Creates and edits Word files.", repo: "" }
+        Source { name: "email-draft", about: "Drafts a short email in your voice.", repo: "" }
+        Source { name: "flaky-tests", about: "Finds tests that fail at random and says why.", repo: "" }
+        Source { name: "image-resize", about: "Makes every size an app icon needs.", repo: "" }
+        Source { name: "incident-notes", about: "Keeps a timeline while something is down.", repo: "" }
+        Source { name: "meeting-notes", about: "Turns a transcript into decisions and next steps.", repo: "" }
+        Source { name: "pdf", about: "Reads, fills, joins and splits PDF files.", repo: "" }
+        Source { name: "pdf", about: "Makes the invoices of the shop as PDF files.", repo: "~/src/shop" }
+        Source { name: "release-notes", about: "Writes the notes for a version from its commits and closed issues, grouped by what people will notice first.", repo: "" }
+        Source { name: "seo-audit", about: "Checks titles, descriptions and broken links of a site.", repo: "" }
+        Source { name: "slides", about: "Makes a slide deck from an outline.", repo: "" }
+        Source { name: "sql-helper", about: "Explains a slow query and suggests an index.", repo: "" }
+        Source { name: "terraform-plan", about: "Reads a plan and names what will be destroyed.", repo: "~/src/shop" }
+        Source { name: "translate", about: "Translates interface texts and keeps the placeholders.", repo: "" }
+        Source { name: "video-captions", about: "Writes captions with the right timing.", repo: "" }
+    ]
+}
+
+fn sources(count: u64) -> Vec<Source> {
+    let all = written()
+    let verbs: Vec<str> = ["audit", "build", "check", "clean", "compare", "convert", "count", "draft", "explain", "export", "find", "fix", "format", "group", "import", "merge", "plan", "rename", "review", "sort", "split", "test", "update"]
+    let things: Vec<str> = ["addresses", "budgets", "calendars", "charts", "contracts", "forms", "fonts", "icons", "invoices", "keys", "links", "logs", "maps", "photos", "prices", "queries", "surveys", "tickets"]
+    for v in verbs {
+        for t in things { all.push(Source { name: "${v}-${t}", about: "Helps to ${v} ${t}, and says what it left alone.", repo: "" }) }
+    }
+    let some = all.slice(0, std.num.min(count, all.len()))
+    some.sort_by_key({ s => "${s.name.lower()} ${folder(s)}" })
+    some
+}
+
+fn text_of(name: str, about: str) -> str {
+    """
+    # ${name}
+
+    ${about} Use it when somebody asks for it **by name**, or when the work clearly needs it. The full rules are in the [skill format](https://agentskills.io/specification), and `README.md` holds those of the project.
+
+    ## Steps
+
+    1. Read the **whole** request first.
+    2. Look at `README.md` for the rules of the project:
+       - names and folders
+       - what must *not* change
+    3. Make the smallest change that does the job, then say what you left out and why it can wait until somebody asks for it again.
+
+    ## Choosing a way
+
+    | Input | What to do | Time |
+    |---|---|---:|
+    | One file | Work on it directly | 1 min |
+    | A folder | List it first, then **ask** | 5 min |
+    | A link | Open [the page](https://example.com/page) and read it | 2 min |
+
+    ```sh
+    git diff --stat
+    git log -5 --oneline
+    ```
+
+    > Never delete the original. Keep it beside the result.
+
+    ### When it goes wrong
+
+    Say what failed, show the message, and stop.
+    """
+}
+
+fn body_of(s: Source, other: str) -> str { if other.is_empty() { text_of(s.name, s.about) } else { other.clone() } }
+
+fn root() -> str needs { std.sys.Env } { std.sys.Env.var("STANDIN") ?? "/tmp/skill-studio-standin" }
+
+fn note(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    try { std.sys.Fs.read_text(std.path.join(root(), name))?.trim().clone() } catch { _ => "" }
+}
+
+fn kept() -> Vec<Kept> needs { std.sys.Env, std.sys.Fs } {
+    try { std.json.decode<Vec<Kept>>(note("kept.json"))? } catch { _ => [] }
+}
+
+fn folder(s: Source) -> str {
+    let base = if s.repo.is_empty() { "~" } else { s.repo }
+    "${base}/.agents/skills/${s.name}"
+}
+
+/// Says nothing about the name, so that a reader who takes one for the other is found out.
+fn id_of(s: Source) -> str { "k${std.hash.fnv1a(std.bytes.of_str(folder(s)))}" }
+
+fn stands(s: Source, kept: Vec<Kept>) -> Vec<Stand> {
+    let id = id_of(s)
+    let out: Vec<Stand> = []
+    for a in agents() {
+        if s.name == "seo-audit" && a.id == "pi" {
+            out.push(Stand { agent: a.id.clone(), loads: false, state: .None, why: .Some("pi does not load it, because its header has no description."), can: [] })
+            continue
+        }
+        if !s.repo.is_empty() && a.id == "grok" {
+            out.push(Stand { agent: a.id.clone(), loads: false, state: .None, why: .Some("Grok Build does not look into this project."), can: [] })
+            continue
+        }
+        let state: State = .Auto
+        if s.name == "code-review" && a.id == "codex" { state = .Ask }
+        if s.name == "docx" { state = .Off }
+        if s.name == "color-palette" { state = .Ask }
+        if s.name == "incident-notes" { state = .AgentOnly }
+        for k in kept { if k.id == id && k.agent == a.id { state = k.state } }
+        if s.name == "sql-helper" && a.id == "grok" {
+            out.push(Stand { agent: a.id.clone(), loads: true, state: .Some(.Off), why: .Some("Your company turned it off for Grok Build."), can: [] })
+            continue
+        }
+        // Off for Cursor alone does not exist (step 1 of the plan). Off for all agents does.
+        let alone = a.id == "cursor"
+        out.push(Stand {
+            agent: a.id.clone(), loads: true, state: .Some(state)
+            why: if alone { .Some("Cursor can only be off together with all other agents.") } else { .None }
+            can: if alone { [.Auto, .Ask] } else { [.Auto, .Ask, .Off] }
+        })
+    }
+    out
+}
+
+fn skill(s: Source, kept: Vec<Kept>, body: str) -> Skill {
+    let each = stands(s, kept)
+    let first: Option<State> = .None
+    let same = true
+    for one in each {
+        let .Some(state) = one.state else { continue }
+        if first is .Some(f) { if f != state { same = false } } else { first = .Some(state) }
+    }
+    let shown = folder(s)
+    // A skill of a project that was made for one tool cannot be told to wait: `can` differs from skill to skill.
+    let can: Vec<State> = if s.name == "terraform-plan" { [.Auto, .Off] } else { [.Auto, .Ask, .Off] }
+    let why: Option<str> = if !same { .Some("The agents differ.") } else if s.name == "terraform-plan" { .Some("Not every agent can wait to be asked for this one.") } else { .None }
+    Skill {
+        id: id_of(s), name: s.name.clone(), about: s.about.clone(), folder: shown.clone(), path: "/Users/me${shown[1..]}"
+        repo: if s.repo.is_empty() { .None } else { .Some(s.repo.clone()) }
+        mark: "${std.hash.fnv1a(std.bytes.of_str(body))}"
+        all: Together { state: if same { first } else { .None }, why, can }
+        each, text: ""
+    }
+}
+
+fn answer<T: std.Json>(command: str, end: End, said: str, move data: Option<T>, move undo: Option<str>) -> (u8, str) {
+    let code: u8 = match end { .Done => 0, .Failed => 1, .WrongUse => 2, .Busy => 3, .Partial => 4 }
+    (code, std.json.encode(Answer { form: 1, command: command.clone(), end, said: said.clone(), next: [], undo, data: move data }))
+}
+
+fn refuse(command: str, end: End, said: str) -> (u8, str) { answer<Changed>(command, end, said, .None, .None) }
+
+fn word(s: State) -> str {
+    match s { .Auto => "automatic", .Ask => "only when you ask", .Off => "off", .AgentOnly => "for the agent only" }
+}
+
+fn set(s: Source, state: State, agent: str, body: str) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
+    let now = kept()
+    let before = skill(s, now, body)
+    let who = "every agent"
+    for a in agents() { if a.id == agent { who = a.name.clone() } }
+    // An agent that does not load the skill never counts.
+    let about = before.each.filter { one => one.loads && (agent.is_empty() || one.agent == agent) }
+    let open = about.filter { one => match one.state { .Some(h) => h != state, .None => true } }
+    if !about.is_empty() && open.is_empty() {
+        let data = Changed { agents: agents(), skills: [before], gone: [], left: [] }
+        return answer("set", .Done, "${s.name} is ${word(state)} for ${who} already.", .Some(data), .None)
+    }
+    let can = before.all.can.clone()
+    let why = before.all.why.clone()
+    for one in before.each {
+        if one.agent != agent { continue }
+        can = one.can.clone()
+        why = one.why.clone()
+    }
+    if !can.any({ c => c == state }) { return refuse("set", .Failed, "Nothing was changed. ${why ?? "This cannot be chosen here."}") }
+    if s.name == "release-notes" && (agent == "codex" || agent.is_empty()) {
+        return refuse("set", .Failed, "Nothing was changed. ~/.codex/config.toml also names the folder of release-notes, and that row would still decide. Take it out first.")
+    }
+    let left: Vec<Left> = []
+    let others = ""
+    for one in open {
+        let locked: Option<str> = if one.can.is_empty() { one.why.clone() } else { .None }
+        if s.name == "translate" && agent.is_empty() && one.agent == "codex" { locked = .Some("~/.codex/config.toml was changed by another program at the same moment.") }
+        if locked is .Some(why) {
+            left.push(Left { id: before.id.clone(), agent: .Some(one.agent.clone()), why: why.clone() })
+            for a in agents() { if a.id == one.agent { others = a.name.clone() } }
+            continue
+        }
+        now = now.filter { k => k.id != before.id || k.agent != one.agent }
+        now.push(Kept { id: before.id.clone(), agent: one.agent.clone(), state })
+    }
+    let changed = left.len() < open.len()
+    if s.name == "slides" && agent.is_empty() {
+        left.push(Left { id: before.id.clone(), agent: .None, why: "Its SKILL.md is locked, so an agent that is installed later will still see it as before." })
+    }
+    let change: Option<str> = if changed { keep(now, before.id) } else { .None }
+    if changed && change is .None { return refuse("set", .Failed, "Nothing was changed, because the choices could not be saved.") }
+    let whole = left.is_empty()
+    let said = if whole { "${s.name} is ${word(state)} for ${who}." } else if s.name == "slides" { "slides is ${word(state)} for every agent you have, but SKILL.md itself could not be changed." } else { "${s.name} is ${word(state)} for every agent but ${others}, which still has it as before." }
+    let data = Changed { agents: agents(), skills: [skill(s, now, body)], gone: [], left }
+    answer("set", if whole { .Done } else { .Partial }, said, .Some(data), change)
+}
+
+/// Saves the choices, and what they were, so that they can be taken back. Gives the ID of the change.
+fn keep(now: Vec<Kept>, skill: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let before = past()
+    let number = if before is .Some(p) { (try { std.num.parse_u64(p.id[9..])? } catch { _ => 0 }) + 1 } else { 1 }
+    let change = Past { id: "20261229-${number}", skill: skill.clone(), was: kept() }
+    try {
+        std.sys.Fs.write_atomic(std.path.join(root(), "kept.json"), std.bytes.of_str(std.json.encode(now)))?
+        std.sys.Fs.write_atomic(std.path.join(root(), "past.json"), std.bytes.of_str(std.json.encode(change)))?
+        .Some(change.id.clone())
+    } catch { _ => .None }
+}
+
+fn past() -> Option<Past> needs { std.sys.Env, std.sys.Fs } {
+    try { .Some(std.json.decode<Past>(note("past.json"))?) } catch { _ => .None }
+}
+
+fn undo(change: str, all: Vec<Source>, other: str) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
+    let .Some(p) = past() else { return refuse("undo", .Failed, "Nothing was changed. There is nothing to take back.") }
+    if p.id != change { return refuse("undo", .Failed, "Nothing was changed. Only the newest change can be taken back.") }
+    let .Some(made) = keep(p.was, p.skill) else { return refuse("undo", .Failed, "Nothing was changed, because the choices could not be saved.") }
+    let changed = [skill(s, p.was, body_of(s, other)) for s in all if id_of(s) == p.skill]
+    answer("undo", .Done, "It is as it was before.", .Some(Changed { agents: agents(), skills: changed, gone: [], left: [] }), .Some(made))
+}
+
+fn run(args: Vec<str>) -> (u8, str) needs { std.sys.Env, std.sys.Fs } {
+    let all = sources(try { std.num.parse_u64(note("count"))? } catch { _ => 438 })
+    let other = note("text")
+    if args == ["list", "--json"] {
+        let k = kept()
+        let hidden = note("unread")
+        let unread: Vec<Unread> = if hidden.is_empty() { [] } else { [Unread { path: hidden.clone(), why: "macOS does not let me read this folder." }] }
+        let skills = [skill(s, k, body_of(s, other)) for s in all].filter { s => hidden.is_empty() || !s.path.starts_with("${hidden}/") }
+        let part = note("fault") == "part"
+        let said = if part { "Only the skills on this Mac are here. The list of installed plugins could not be read." } else { "${skills.len()} skills." }
+        return answer("list", if part { .Partial } else { .Done }, said, .Some(List { agents: agents(), skills, unread }), .None)
+    }
+    if args.len() == 3 && args[0] == "undo" { return undo(args[1], all, other) }
+    if args.len() < 3 { return refuse(if args.is_empty() { "" } else { args[0] }, .WrongUse, "Use list, show ID or set ID auto|ask|off, with --json.") }
+    for s in all {
+        if id_of(s) != args[1] { continue }
+        if args[0] == "show" {
+            let one = skill(s, kept(), body_of(s, other))
+            one.text = body_of(s, other)
+            return answer("show", .Done, "${s.name}.", .Some(List { agents: agents(), skills: [one], unread: [] }), .None)
+        }
+        let state: State = if args[2] == "off" { .Off } else if args[2] == "ask" { .Ask } else { .Auto }
+        return set(s, state, if args.len() == 6 { args[4].clone() } else { "" }, body_of(s, other))
+    }
+    refuse(args[0], .Failed, "No skill has the ID ${args[1]}.")
+}
+
+/// Leaves programs behind: one that keeps our stdout open for five seconds, or what else `script` starts.
+fn leave_child(script: str) needs { std.sys.Process } {
+    let command = std.sys.Command { program: "/bin/sh", args: ["-c", script.clone()], cwd: "/", stdout: .Inherit, stderr: .Null, timeout_ns: 0 }
+    let _ = std.sys.Process.run_status(command) catch { _ => return }
+}
+
+fn note_pid() needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    std.sys.Fs.write_atomic(std.path.join(root(), "pid"), std.bytes.of_str("${std.sys.Process.pid()}")) catch { _ => {} }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Signals } {
+    std.sys.Fs.make_dir_all(root()) catch { _ => return 1 }
+    let fault = note("fault")
+    if fault == "crash" {
+        let none: Vec<u64> = []
+        std.sys.Stdio.eprintln("${none[fault.len()]}")
+    }
+    if fault == "hang" { std.sys.Clock.sleep(std.time.seconds(3600)) }
+    let wait = try { std.num.parse_u64(note("delay"))? } catch { _ => 0 }
+    let stop = std.sys.Signals.open([.Term]) catch { _ => return 1 }
+    let (code, text) = run(std.os.args())
+    if fault == "helper" { leave_child("cd '${root()}'; (/bin/sleep 12; echo late > helped) > /dev/null 2>&1 & echo $! > helper") }
+    if wait > 0 {
+        note_pid()
+        if fault == "deaf" { std.sys.Clock.sleep(std.time.millis(wait.to_i64())) }
+        let _ = std.sys.Signals.wait(stop, .Some(wait * 1000000u64)) catch { _ => .None }
+    }
+    // Cut in the middle, as when the program is stopped while it writes.
+    let shown = if fault == "bad" { text[0..text.floor_char_boundary(text.len() / 2)] } else { text[0..] }
+    if fault == "child" { leave_child("/bin/sleep 5 &") }
+    std.sys.Stdio.write_out(shown) catch { _ => {} }
+    stop.close() catch { _ => {} }
+    if fault == "exit" { 101 } else { code }
+}
