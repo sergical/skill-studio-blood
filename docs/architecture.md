@@ -47,6 +47,9 @@ skill-studio outdated             which skills have a newer version, and which s
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
+skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
+skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
+skill-studio remove tools@shop    take a plugin away (also: --scope). There is no undo
 skill-studio apply                make the disk match your wants file
 skill-studio away <path>          put one copy aside: a dead link, a second copy
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
@@ -98,7 +101,7 @@ in its signature.
 | `scan` | Fills those tables from the disk, and names what cannot be read | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
-| `tools` | Starts the person's own programs, `git` for now: no question, no input, always a time limit | processes |
+| `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, and how an installed skill stands to them | `Read`, `Tools` |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | Reads the wants file | `Read` |
@@ -170,8 +173,9 @@ pi's state is not known: `show` names the entry and the file, and a write for pi
 | dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them. Only what `agents.lock` has is its own: a folder that `agents.toml` alone names is by hand |
 | `npx skills` | `~/.agents/.skill-lock.json`, or `skills/.skill-lock.json` in `$XDG_STATE_HOME`; in a repo `skills-lock.json` | The shared folder, agents' own folders, or both. The record does not say which, so every folder with the skill's name counts, as it does for the tool itself |
 | Claude Code | `~/.claude/plugins/installed_plugins.json`, or the same beside its settings where `CLAUDE_CONFIG_DIR` moved them, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
+| Codex | `plugins/cache/MARKETPLACE/NAME/VERSION` in `~/.codex`, or where `CODEX_HOME` says, and `[plugins."name@marketplace"]` in its `config.toml` | The plugin's own folder |
 
-**The network** is used by `outdated` alone, and only through the person's own `git`. One request for each source brings the newest commit and the installed one without the files in them; a second one brings
+**The network** is used by `outdated`, through the person's own `git`, and by `update` for a plugin, through `claude`. For `outdated`: one request for each source brings the newest commit and the installed one without the files in them; a second one brings
 the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23
 addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves.
 
@@ -185,6 +189,32 @@ Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 
 | Has a `plugin.json`, while the entry says `strict: false` and names `skills`, `commands`, `agents`, `hooks`, `outputStyles` or `themes` | Not known: Claude Code reports a conflict and does not load it | Not known |
 
 `strict` changes nothing else.
+
+**Its commands** Claude Code lists among the skills, as `plugin:abc`. They are the `.md` files in `commands/`, at any depth, with `:` for each folder. A folder there with a `SKILL.md` is one command, and a file with a space in its name is none. `commands` in
+`plugin.json` stands in the place of that folder: a path, a list of paths, or an object from each name to its file. `commands` in the entry adds to either. The model gets no command whose header says `disable-model-invocation`.
+
+**Whether it is on** is one key, `enabledPlugins["name@marketplace"]`, in the last of these files that has it, for a session that starts in one folder:
+
+1. `~/.claude/settings.json`, or the one in `CLAUDE_CONFIG_DIR`.
+2. `.claude/settings.json` in the folder itself. The one at the top of the repo does not count for a folder below it.
+3. `.claude/settings.local.json` in the folder itself, and then the one at the top of the repo. For a worktree that is the top of the main checkout.
+4. The administrator's `managed-settings.json` in `/Library/Application Support/ClaudeCode`. This one is from Claude Code's documentation and was not tried.
+
+Only `true` is on. Any other value is off, `null` counts as not there, and a plugin that no file names is off. All of this but the last file was asked of Claude Code 2.1.358 itself.
+
+**Codex's plugins** (0.180.0) are on with `enabled = true` in their table and off without a table. One that the person's account installed has a file `.codex-remote-plugin-install.json` beside its version, and only Codex knows whether it is on. Codex has no
+command that turns a plugin on or off, so this program names what to do: `/plugins` inside Codex, `codex plugin marketplace upgrade` and `codex plugin remove`. The plugins of the other agents are not read.
+
+### Changing a plugin
+
+A plugin is meant by its full name, `tools@shop`, which no skill has. Its short name, or a skill or command of it, changes nothing, and the answer has the command for the whole plugin.
+
+- **On or off** is an edit like any other, of the file that decides it now, as `claude plugin` does it too. When no file has the key, it is the one of the plugin's scope. In a repo that may be the file all who work in it share, and the answer says so.
+  No wish is stored for it, so `apply` does not put it back.
+- **`update` and `remove`** run `claude plugin`, in the folder and for the scope of that one install: elsewhere it takes another one. `update` first asks the marketplace again. If that fails, nothing is called up to date. What came of it is
+  read from Claude Code's record and not from what the program said. `remove` keeps the plugin's data, `~/.claude/plugins/data/tools-shop`.
+- A marketplace may want to run a command on this Mac to make a plugin. `claude plugin` runs it again by itself while it is the one the person agreed to. A new or changed one it refuses, and this program never agrees: the answer shows it and what to type in a terminal,
+  where Claude Code asks.
 
 A record that is damaged, closed or of a newer version than this program knows is named. A skill that lies where its installer puts skills, and that no other record names, is then "not known" and not "by hand". The same holds for one in the folder of a marketplace, when its list or `installed_plugins.json` is the record.
 
@@ -615,7 +645,7 @@ More rules:
 | The file is generated by chezmoi | The exact line, and the source file it belongs in. One call lists every such file, in 14 ms |
 | A settings file is read-only or has comments the program would lose | The exact line to add by hand |
 | `off` for Cursor | It has no such setting and shares the folder with others. `set pdf off` hides the skill by two header lines, and `--agent cursor off` is refused, because Claude Code and Grok Build obey those lines too |
-| A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off |
+| A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off, `set tools@shop off` |
 | A name that means two different skills | Both paths, and the command with a path |
 | Two disks | The swap needs both paths on one disk. The answer says which folder is on another |
 
@@ -649,7 +679,7 @@ The budgets are part of the design, because being fast is what removes code. Ski
 exist because one look there also finds every project, locks each one, hashes every file and counts tokens, which
 takes 1.3 to 1.8 seconds. This design asks for less, so it needs none.
 
-No budget covers the network, because the program does not use it.
+No budget covers the network. `outdated` gives each source 30 seconds, and `claude plugin` has 180 to ask a marketplace and 300 for the rest.
 
 ## How we know it works
 

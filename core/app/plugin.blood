@@ -53,6 +53,7 @@ fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, re
     for s in found { if !ids.contains(s.name) { ids.push(s.name.clone()) } }
     if ids.is_empty() {
         if verb != "set" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
+        if !from.unread.is_empty() { return no_source(a, from, home, name) }
         return if verb == "set" && !name.contains("@") { missing(a, home, name) } else { answer.refused(.Failed, "There is no plugin called ${sources.public(name)}. Nothing was changed.") }
     }
     let all = std.text.join(ids, " and ")
@@ -153,7 +154,7 @@ fn its_words(t: Told, typed: str) -> str {
 }
 
 /// `claude plugin` with `words` for the install `s`, as a person types it.
-fn typed_for(s: sources.Source, words: str, home: str) -> str { "${if s.repo is .Some(repo) { "cd '${answer.short(home, repo)}' && " } else { "" }}claude plugin ${words} ${s.name} --scope ${s.scope ?? "user"}" }
+fn typed_for(s: sources.Source, words: str) -> str { "${if s.repo is .Some(repo) { "cd '${repo}' && " } else { "" }}claude plugin ${words} ${s.name} --scope ${s.scope ?? "user"}" }
 
 /// What stands in a plugin's place now, told as what it was updated to.
 fn at_now(s: sources.Source) -> str { if s.at.version is .Some(v) { "version ${v}" } else if s.at.commit is .Some(c) { short_commit(c) } else { "a version it does not name" } }
@@ -187,7 +188,7 @@ fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let a = look(r.home, r.folder)
     let from = sources.plugins(a.facts, a.agents)
     let s = match install_of(r, a, from, "update", name, scope) { .Ok(s) => s, .Err(no) => return no }
-    let (market, typed, folder) = (halves(s.name).1, typed_for(s, "update", r.home), s.repo.clone() ?? r.home)
+    let (market, typed, folder) = (halves(s.name).1, typed_for(s, "update"), s.repo.clone() ?? r.home)
     if r.preview { return answer.done("update ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  claude plugin marketplace update ${market}\n  ${typed}\nWhether there is a version newer than ${at_now(s)} shows only then. ${NO_UNDO} Nothing was changed.", changed(a, a, [])) }
     warn(r, "Updating ${name}, for ${whom(s, r.home)}.")
     let asked = claude_plugin(["marketplace", "update", market.clone()], folder, ASKING)
@@ -208,10 +209,10 @@ fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let a = look(r.home, r.folder)
     let from = sources.plugins(a.facts, a.agents)
     let s = match install_of(r, a, from, "remove", name, scope) { .Ok(s) => s, .Err(no) => return no }
-    let typed = typed_for(s, "uninstall --keep-data", r.home)
+    let typed = typed_for(s, "uninstall --keep-data")
     let brings = "${plural((s.skills ?? []).len(), "skill")} and ${plural(s.commands().len(), "command")}"
     let shared = if s.scope == .Some("project") { " This also takes it out of ${sources.SHARED_SETTINGS} there, which all who work in that repo share." } else { "" }
-    let back = "To install it again: ${typed_for(s, "install", r.home)}"
+    let back = "To install it again: ${typed_for(s, "install")}"
     if r.preview { return answer.done("remove ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  ${typed}\n${at_now(s)} would go, with ${brings}.${shared} ${NO_UNDO} ${back}\nNothing was changed.", changed(a, a, [])) }
     warn(r, "Taking ${name} away, for ${whom(s, r.home)}.")
     let did = claude_plugin(["uninstall", s.name.clone(), "--scope", s.scope.clone() ?? "user", "--keep-data"], s.repo.clone() ?? r.home, FETCHING)

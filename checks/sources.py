@@ -221,6 +221,9 @@ def how_a_plugin_stands():
         write(plugin / ".claude-plugin/plugin.json", json.dumps({"name": "tools", **own})); write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(plugin), "version": "1", "entryDeclarations": entry}]}}))
         seen.append(names(by(ask(home, "sources"), "claude-plugin")["tools@shop"]["plugin"]["commands"]))
     case("a plugin has the commands that Claude Code gives it in each layout", seen == [row[2] for row in layouts] and "a command: " in run(home, "show", "tools:one").stdout, seen)
+    record = root / "installed_plugins.json"; kept = record.read_text(); record.write_text("{"); lost = [run(home, *args) for args in (["set", "tools@shop", "off"], ["update", "tools@shop"])]; record.write_text(kept)
+    # When this fails: `no_plugin` in the package `app`.
+    case("while Claude Code's record is damaged nothing says that there is no such plugin", all(r.returncode == 1 and "installed_plugins.json" in r.stderr and "There is no" not in r.stderr for r in lost), lost)
     # When this fails: codex_plugins.blood, or `ways` in the package `app`.
     cache = home / ".codex/plugins/cache/yard"
     for name in ("bench", "vice", "loose", "cloud"): write(cache / name / "2.0/.codex-plugin/plugin.json", json.dumps({"name": name, "version": "2.0"})); skill(cache / name / "2.0/skills/plane")
