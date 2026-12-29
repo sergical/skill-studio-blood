@@ -32,8 +32,8 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
         }
         out.push("${a.agents[r.agent].name}: ${rule}; ${say_given(r.given)}${why}${at}\n")
     }
-    // A plugin's skill, or one without a folder, is known from the records.
-    let named = if folders.is_empty() { from.of_skill("", name).sources } else { [] }
+    // What the records alone know of that name: a plugin's skill, or one without a folder. The other copies stand beside it.
+    let named = from.of_skill("", name).sources
     if out.is_empty() && named.is_empty() { return show_source(a, from, home, name) }
     if folders.is_empty() && blocked && named.is_empty() { return missing(a, home, name) }
     let lost = hiding(a.facts.unread)
@@ -51,7 +51,6 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
         out.push("Used in ${c.sessions} sessions on this Mac (typed in ${c.typed}, called in ${c.called}, read as a file in ${c.read}) by ${std.text.join(c.agents, ", ")}, last on ${day(c.last)}.\n")
     }
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
-    for s in named { here.sources.push(s.clone()); for k in s.skills { if k.name == name || name.ends_with(":${k.name}") { out.push(origin(s, k, home)) } } }
     let told: Vec<str> = []
     for folder in folders {
         if told.contains(folder) { continue }
@@ -61,6 +60,10 @@ fn show(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<a
         for s in of.sources { if !here.sources.contains(s) { here.sources.push(s.clone()) } }
         here.by_hand.append_cloned(of.by_hand)
         here.not_known.append_cloned(of.not_known)
+    }
+    for s in named {
+        for k in s.skills { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => folders.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
+        if !here.sources.contains(s) { here.sources.push(s.clone()) }
     }
     let copies = answer.skills(a.facts, a.view, a.agents, folders)
     for i in 0..copies.len() {
