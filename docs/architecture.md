@@ -449,10 +449,15 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 | The settings file | What undo does |
 |---|---|
 | Is as the change left it | Exchanges it with the kept file, so every old byte is back |
-| Changed, but the list the entry is in did not | Puts back the whole list as it was, in the old order. Order counts: Codex goes by the last row, OpenCode by the last rule |
-| Changed, and that list too | Takes back only this change's entries, and reads the new text as every look does. It is written only when this skill is as it was before the change and no other skill differs from now. Else nothing changes, and undo says what to put back by hand |
+| Changed, but the list the entry is in did not, to the byte | Puts back the whole list as it was, in the old order. Order counts: Codex goes by the last row, OpenCode by the last rule |
+| Changed, and that list too, if only its spacing | Takes back only this change's entries, and reads the new text as every look does. It is written only when this skill is as it was before the change and no other skill differs from now. Else nothing changes, and undo says what to put back by hand |
 
-When the kept file cannot be used, undo says why and changes nothing.
+When the kept file cannot be used, undo says why and changes nothing. The same when the path of a settings file leads to another
+file than the one the change wrote, as when a person moved their settings and the link with them: undo names both and writes neither.
+
+**A person's comment** on a line this program takes out is never lost. It stays, on a line of its own where the key or entry
+began one. A row of Codex's that has a comment in it stays and says `enabled = true`. A rule of OpenCode's with a comment inside
+is left alone, and undo says what to take out by hand.
 
 A JSON object that the change had to make, such as `skillOverrides`, stays there, empty, when the file was written since. No agent reads anything into it.
 
@@ -519,7 +524,11 @@ changes/20261225T073102-114.let-go/   did not finish, and was closed as it was
     0.0 1.0                           what was put aside
 ```
 
-`history` reads these names and records, and writes nothing. That a change is taken back stands in its folder's name alone. What
+A turn is over once its record has its ending, `.kept` or `.back`. A command killed between that and the folder's new name
+finished its work: the change counts as what its record says, and the next command only gives the folder its name.
+
+`history` reads these names and records, and writes nothing. It names the skills a change's edits are about, not every choice an
+`apply` looked at. Whatever else lies in the folder of changes is not looked at. What
 stands in the way of its undo is worked out each time, by the same code `undo` starts with.
 
 Every writing command follows one recipe:
@@ -540,8 +549,10 @@ More rules:
 
 - One command is one change, however many skills it names. Undo takes back the whole command.
 - `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
-  later change in effect wrote the same key of the same file, or moved a folder that this one is, holds or lies in, and it names
+  later change in effect wrote the same key of the same file and that still holds, or moved a folder that this one is, holds or lies in, and it names
   that change. What a person wrote there since is never written over either.
+- When something else has put back all that a change made, history calls it taken back. `undo` then writes no agent's file, says there
+  was nothing to take back, and ends the change, so the next `undo` is about the one before it.
 - `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where
   it began, in whatever order the changes were made, and after a new command there is nothing to redo.
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.

@@ -47,7 +47,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     let pdf: Place = .Toml { at: ["skills"], key: "pdf" }
     assert get(wants, pdf) == .Some("\"off\"")
     assert put(wants, pdf, .Some("\"ask\"")) == std.text.replace(wants, "\"off\"", "\"ask\"")
-    assert put(wants, pdf, .None) == "[ \"skills\" ] # mine\r\n # quiet\r\nnotes = \"ask\"\r\n"
+    assert put(wants, pdf, .None) == "[ \"skills\" ] # mine\r\n# quiet\r\nnotes = \"ask\"\r\n"
     assert put(wants, .Toml { at: ["skills"], key: "lint" }, .Some("\"ask\"")) == "${wants}lint = \"ask\"\r\n"
     assert under(wants, ["skills"]) == .Some([(["pdf"], "\"off\""), (["notes"], "\"ask\"")])
     // A key written with dots, and a table inside the table, are the same place.
@@ -61,7 +61,7 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert items(grok, ["skills"], "disabled") == .Some(["pdf", "notes"])
     let item: Place = .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }
     assert get(grok, item) == .Some("")
-    assert put(grok, item, .None) == "[skills]\ndisabled = [ # old\n  \"notes\",\n]\n"
+    assert put(grok, item, .None) == "[skills]\ndisabled = [\n  # old\n  \"notes\",\n]\n"
     // A Codex row with its lines in any order, a single-quoted path, and comments: the value changes in place.
     let row = "[[skills.config]] # mine\nenabled = false # cost\npath = '${FILE}'\n\n# my projects\n[projects]\n"
     assert get(row, .Row { path: FILE }) == .Some("false")

@@ -116,15 +116,14 @@ test "OpenCode's settings in each form are read as OpenCode reads them, and a sk
     assert turned("OpenCode", turned("OpenCode", list, true), false) == list
 }
 
-test "a rule goes only when no comment goes with it, and a list with a line comment is the same one only as it is written" {
+test "a rule goes only when no comment goes with it" {
     let place: keys.Place = .Rule { at: ["permissions"], key: "pdf" }
     let rule = "{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"deny\" }"
     assert keys.set("{ \"permissions\": [${rule}] }", place, .None) == .Some("{ \"permissions\": [] }")
     assert keys.set("{ \"permissions\": [${std.text.replace(rule, "\"effect\"", "/* mine */ \"effect\"")}] }", place, .None) == .None
-    // Moving a rule up to the comment turns it off.
-    assert !keys.same_list(["[ // later\n ${rule} ]"], ["[ // later ${rule} ]"])
-    assert keys.same_list(["[ ${rule} ]"], ["[\n${rule}\n]"])
-    assert !keys.same_list(["[ /* gitstatus */ ${rule} ]"], ["[ /* git status */ ${rule} ]"])
+    // One after a rule stays on a line of its own, and what follows is not moved up into the one before.
+    assert keys.set("{ \"permissions\": [\n    ${rule}, // mine\n    1 // his\n  ] }", place, .None) == .Some("{ \"permissions\": [\n    // mine\n    1 // his\n  ] }")
+    assert keys.set("{ \"permissions\": [\n    1, // his\n    ${rule} ] }", place, .None) == .Some("{ \"permissions\": [\n    1, // his\n    ] }")
     // A formatter's comma after the last member is no comment.
     assert keys.set("{ \"permissions\": [${std.text.replace(rule, "\" }", "\", }")},] }", place, .None) == .Some("{ \"permissions\": [] }")
 }
