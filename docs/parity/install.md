@@ -29,9 +29,9 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | See and pick the skills of a repo first | keep | missing | S | Falls out of `fetch`. Rust asks GitHub's API and says so when GitHub cut the list short. `git` has no such limit |
 | Choose the method: dotagents, skills.sh or copy | ask | missing | M | See question 1. One way to add is enough for a person |
 | Choose agents, and a link or a copy for each | merge | partly | S | Into `add` and `set`. `add` puts one folder in the shared folder and links it for installed agents that do not read there. `set NAME off --agent X` does the rest. Copies per agent are dropped, as decided |
-| Add to one repo | keep | missing | S | `--here`, as for `set` |
-| Add from a folder on this Mac | keep | missing | S | The same command with a path. It has nothing to update from, unless the folder is itself in git |
-| Write or paste a new skill | keep | missing | S | `new NAME` reads the text from standard input. Rust has it only in the app. Check the header before saving |
+| Add to one repo | keep | done | S | `--here`, as for `set` |
+| Add from a folder on this Mac | keep | done | S | The same command with a path. It has nothing to update from, unless the folder is itself in git |
+| Write or paste a new skill | keep | done | S | `new NAME` reads the text from standard input. Rust has it only in the app. Check the header before saving |
 | Trust question for a repo not used before | keep | missing | S | Once per source, for every method. The answer names the repo; `--trust` agrees. Without it nothing is written |
 | Warning about a script that hides the code it runs | keep | missing | S | Look before the skill is put in place, not only after. Say that no warning does not mean safe |
 | Progress, stop, try again | keep | partly | S | Stop between skills, never inside one. Rust's stored operation states go: one process, one answer |
@@ -90,6 +90,11 @@ What `sources` leaves as it is, because it is rare:
 - An entry of a marketplace's top folder that names several folders with skills in them: `takes` shows the first one.
 - Two repos on one server that differ only in the user of the ssh address: they are one source.
 
+What `add`, `away` and `redo` leave as they are:
+
+- `away --preview` of an agent's only copy of a skill says it would be done. `away` itself then looks, puts the copy back and says which agent would lose the skill. No file is lost.
+- `redo --preview` run in a repo with a folder that cannot be read is refused, though `redo` would find that everything is made again already.
+
 What `outdated` leaves as it is:
 
 - A repo's `skills-lock.json` written by `npx skills` before it kept the commit (1.13 does): a skill whose files are the newest ones is `same`, any other is not known.
@@ -107,6 +112,19 @@ What `outdated` leaves as it is:
 - `newer` counts skills, not their copies.
 - An ssh address whose user name is itself a token: the name is shown, as any user name of ssh is. One with a `%` in it is dropped, since a password may stand behind it.
 
+What `add` and `new` leave as it is, because it is rare:
+
+- A folder closed to its owner's writes is open to them in the copy. Every other bit of a file or a folder stays, also others' right to write, whatever this Mac takes from new folders.
+- The person deletes the added skill and puts an own copy there with the same files and bits: `undo` takes that one. It goes into the change's folder and is not lost.
+- A relative link in the skill that stays inside by its text, but passes through a second link on the way: it is judged by its text.
+- A disk without a move that refuses a taken place, such as a USB stick's: a file that comes to a new link's place in the last moment before the move is written over. The home folder's own disk has that move.
+- A run is killed after it made the first shared folder, and another skill is put into that folder before the next command: the change stays open, and `undo ID` takes back the one skill.
+- `redo` after the person moved the added folder away is refused.
+- A run of `new` that is killed leaves its folder in the place for temporary files, which the system empties.
+- The person gives the added skill's folder itself, not a file in it, other permissions: `undo` takes it all the same. It goes into the change's folder and is not lost.
+- An agent's settings file appears in the last moment, while `add` or `undo` runs: it is kept, and the command says `Partial` although all of its own was taken back.
+- The added skill holds another one of its own name, or two of one name: it is put in place, and an agent that looks that deep lists both.
+
 What the commands for plugins leave as they are:
 
 - A plugin that a settings file turns on and that no session here has loaded yet: Claude Code has no record of it, so it is not in the answer.
@@ -119,6 +137,40 @@ What the commands for plugins leave as they are:
   plugin is installed at all. Claude Code then installs it for the person again. After a `set` that found the key there, `redo` is refused, because the key it changed is gone.
 - `undo` of a plugin's switch puts the old line back in the settings also when the plugin was removed since, and Claude Code may then load it again: undo restores what was there.
 - While `update` runs, which may take minutes, every other command that writes ends as `Busy`.
+
+### What `add` and `new` do
+
+`add PATH` puts a copy of a skill's folder at `~/.agents/skills/NAME`, or with `--here` at `.agents/skills/NAME` of the repo. `new NAME` does the same with a text from standard input. An agent on this Mac that does
+not look there, which is Claude Code, gets a link in its own skills folder, a relative one inside the home folder or the repo. One command is one change. Decided on 29 December. What is rare is under "Accepted for now" above:
+
+| When | Then | Why |
+|---|---|---|
+| The folder has another name than the header | It is put in place under the header's name | OpenCode needs the two to be the same, and a download is often called `pdf-main` |
+| The header is missing, not valid YAML, or without a name or description, or the name is not one by agentskills.io | Refused, with the lines to write | Most agents skip such a skill, each for its own reason |
+| Another skill has the name, or something else is at the place of the folder or of the link | Refused, and named. `redo` too | Nothing of the person's is written over, and most agents take only one of two skills with one name |
+| That other skill is in a folder that pi's settings name | The same | pi reads such a folder before the shared one, so it would never load the new skill |
+| A skill lies inside the added one, such as an example, and another skill has its name | Refused, also as a preview and by `redo`, and both are named. With a name nobody else has, or where no agent on this Mac looks that deep, it is fine | Codex, Cursor and Grok Build look at every depth and would list both |
+| A plugin's skill has the name | It does not stand in the way | It is called `plugin:skill`, and a session of Claude Code lists both |
+| A variable such as `CLAUDE_CONFIG_DIR` moved Claude Code's folder | The link goes where it looks in this run. `redo` is refused, and not offered, in a run where it would not find the link | A link in the usual folder would do nothing |
+| The same files are there already | `Done`, and no change. A link that is missing is made | `add` twice is no mistake |
+| A dead link stands where Claude Code's link goes, and says the same | It is replaced, and `undo` brings it back | It is what a skill leaves that was deleted by hand |
+| The path is a link to a folder | The folder it leads to is copied | That is what the person means |
+| A link in the folder leads out of it, or is a whole path | Refused, and each such link is named | A copy would lack the file, or go on using the one in the old place |
+| A link in the folder stays inside | Copied as a link | |
+| `.git`, `.DS_Store` | Left out at any depth. The answer says so for `.git` at the top | They are no part of the skill, and `.git` may hold a login |
+| A socket or a device is in the folder | Refused | It cannot be copied |
+| The folder holds the place it would be copied to | Refused | Otherwise the whole home folder gets copied |
+| Claude Code's folder, or its skills folder, is a link to elsewhere | The others get the skill. The answer names Claude Code and the link to make, with both paths, and is `Partial`. So are the preview and `redo` | Such a folder is often a checkout of settings |
+| Claude Code's skills folder is a link to `~/.agents/skills`, which is not there yet | It needs no link of its own: the folder's link comes to life. `undo` leaves that link dead, as it was | That is how a person shares one folder |
+| `redo`, and an agent came since that needs a link this change does not have | The skill is there again. The answer names the agent and the link to make, and is `Partial`. `add` again makes the link | `redo` makes what the change made, no more |
+| `--here`, and the top of the repo is the home folder | Refused, also as a preview | The skill would be there for every folder. Some people keep their home folder in git |
+| `--here`, and the repo's `.agents/skills` leads out of the repo | Refused, also as a preview, with where it leads | The skill would be there for more than this repo |
+| `--here` in a folder below the repo's top | The skill goes to the top, and the answer, that of `redo` too, names that folder | An agent may see something else from below |
+| `~/.agents/wants.toml` has a choice for the name | The skill is put in place as it is, and `apply` is offered, each time it is found or put there | As after any install |
+| The skill was edited after `add`, or only which of its files may run | `undo` is refused. Once the person has moved the folder away, `undo` takes back the rest | The edit stays where it is |
+| A choice was made for the skill after `add` | `undo` takes back the choice first. `undo ID` of the `add` is refused until then, and names that choice | The rule every change goes by: a later one about the same skill stands in the way |
+| Finder left a `.DS_Store` in it | `undo` works | That is no edit |
+| `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |
 
 ### Plugins and served skills
 

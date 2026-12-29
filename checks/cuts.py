@@ -39,6 +39,8 @@ there. What must hold afterwards is one state, not one of several:
 - A link to each skill folder that is there is made just before each call of the command, with no stop,
   and just before each call of the command that takes back after a kill: so also between a look and the
   move that follows it. The links must lead to their skills when the command ends and after two more.
+- A file of the person's comes to the place of a new link just before the move that puts the link there. It must
+  stay, and the command must fail.
 - The command that takes the turn back is itself stopped at each of its calls, once by a kill and once
   by a refused call: after the kill alone, and after each thing a person did above, read-only files included. So it is also stopped
   in the middle of looking at what it took back. Stops after which it makes the very same calls are tried once.
@@ -81,10 +83,10 @@ class Run:
 def run(h, args, cwd=None, at=None, how="after", then=""):
     log = BASE / f"{h.name}.calls"
     log.unlink(missing_ok=True)
-    env = dict(HOME=str(h), PATH="/bin:/usr/bin", DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
+    env = dict(HOME=str(h), PATH="/bin:/usr/bin", TMPDIR=str(BASE), DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
     if at:
         env.update(CUT_AT=str(at), CUT_HOW=how, CUT_RUN=then)
-    r = subprocess.run([BIN, *args], cwd=cwd or h, env=env, capture_output=True, text=True)
+    r = subprocess.run([BIN, *args], cwd=cwd or h, env=env, input=CSV if args[0] == "new" else "", capture_output=True, text=True)
     lines = log.read_text().splitlines() if log.exists() else []
     log.unlink(missing_ok=True)
     return Run(r.returncode, r.stdout + r.stderr, lines)
@@ -260,6 +262,35 @@ def middle_undo(h):
     return f"undo {changes(h)[1]}"
 
 
+# A skill from a folder, with a script, a link and a folder of its own, for Claude Code by a link in a new folder too.
+def plain_add(h):
+    home(h)
+    (h / ".claude").mkdir()
+    (skill(h / "src/csv", "csv") / "scripts/more").mkdir(parents=True)
+    (h / "src/csv/SKILL.md").write_text(CSV)
+    (h / "src/csv/scripts/run.sh").write_text("cut -d, -f1\n")
+    os.chmod(h / "src/csv/scripts/run.sh", 0o755)
+    (h / "src/csv/run").symlink_to("scripts/run.sh")
+    return "add src/csv"
+
+
+def undo_add(h):
+    done(h, plain_add(h))
+    return "undo"
+
+
+# The first skill in the shared folder, which is not there yet.
+def first_new(h):
+    no_shared(h)
+    return "new csv"
+
+
+def undo_new(h):
+    done(h, first_new(h))
+    return "undo"
+
+
+CSV = "---\nname: csv\ndescription: About csv.\n---\n"
 # Two skills in one change, and in one of them the key that only OpenCode reads.
 def many_set(h):
     pdf, _ = home(h)
@@ -269,7 +300,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [middle_undo, many_set, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.
@@ -433,7 +464,9 @@ def unrelated(case, whole, k, j=0, jhow="after"):
     words = notes.read_bytes()
     notes.unlink()
     notes.write_bytes(words)
-    extra = skill(h / ".agents/skills/extra", "extra")
+    # Where the stopped run made the shared folder itself, or took it away, what is put in there keeps the change open: `meddle` asks that.
+    into = ".agents" if (".agents/skills" in before.ids) == (h / ".agents/skills").exists() else ".codex"
+    extra = skill(h / into / "skills/extra", "extra")
     ids = [extra.lstat().st_ino, notes.lstat().st_ino]
     kinds["unrelated changes by hand"] += 1
     what = f"{case.__name__}, killed after call {k} ({named(whole, k)}), then another skill installed and the notes file written again"
@@ -442,7 +475,7 @@ def unrelated(case, whole, k, j=0, jhow="after"):
     check([extra.lstat().st_ino, notes.lstat().st_ino] == ids, f"{what}: what the person did is not as they left it")
     now, want = State(h), whole.after if turn_kept else before
     # The home without the person's skill, and without the folders above it where the person made them.
-    theirs = [f"{rel} " for rel in (".agents", ".agents/skills") if rel not in want.ids] + [".agents/skills/extra"]
+    theirs = [f"{rel} " for rel in (into, f"{into}/skills") if rel not in want.ids] + [f"{into}/skills/extra"]
     now.shape = [line for line in now.shape if not line.startswith(tuple(theirs))]
     for rel in [r for r in now.ids if r not in want.ids or r == str(notes.relative_to(h))]:
         now.ids.pop(rel)
@@ -461,8 +494,8 @@ def closed(case, whole, k, j=0, jhow="after"):
     before, was_kept = State(h, whole.before.stands), kept(h)
     run(h, cmd, at=k)
     now = State(h, "-")
-    # A copy that `away` put aside moves whole, with whatever bits its files have: it is not asked here.
-    mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith(".codex/")] if kept(h) == was_kept else []
+    # A copy that `away` put aside, and a skill that was added, move whole, with whatever bits their files have: they are not asked here.
+    mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith((".codex/", ".agents/skills/csv/"))] if kept(h) == was_kept else []
     for p in mine:
         os.chmod(p, 0o444)
     follows = []
@@ -501,7 +534,8 @@ def leaned(case, whole, k, where, j=0, jhow="after"):
         for above, slot in zip(sorted({f.parent for f in folders}), slots):
             slot.parent.mkdir(parents=True, exist_ok=True)
             slot.symlink_to(os.path.relpath(above, slot.parent))
-            links += [slot / f.name for f in folders if f.parent == above]
+            # A skill that a stopped `add` brought goes again: a link to the whole folder is no link to that skill, and still leads to the folder.
+            links += [slot / f.name for f in folders if f.parent == above and f.name != "csv"]
         folders = []
     for folder in folders:
         link = base / ".claude/skills" / f"{folder.name}-{len(links)}"
@@ -547,6 +581,25 @@ def raced(case, whole, k, j=0):
                 r = run(h, NEXT)
             gone = [os.readlink(link).replace(str(h), "~") for link in links if not (link / "SKILL.md").is_file()]
             check(not gone, f"{what}: after {n} more commands a link no longer leads to its skill: {gone}", r.said)
+    shutil.rmtree(h)
+
+
+def filled():
+    """A file of the person's own comes to the place of a new link just before the move that would put the link there. It must stay, the command must fail, and nothing else may be left."""
+    h, cmd = fresh(plain_add)
+    skill(h / ".claude/skills/own", "own")
+    whole = run(h, cmd)
+    run(h, ["undo"])
+    shutil.rmtree(h)
+    h, cmd = fresh(plain_add)
+    skill(h / ".claude/skills/own", "own")
+    before, place = State(h), h / ".claude/skills/csv"
+    k = next((n for n, line in enumerate(whole.calls, 1) if line.split()[1] == "rename" and line.endswith("/.claude/skills/csv")), 0)
+    r = run(h, cmd, at=k, how="before", then=f"printf mine > '{place}'")
+    check(r.fired and r.code != 0 and place.is_file() and not place.is_symlink() and place.read_text() == "mine", f"a file put at a link's place just before call {k} is not there any more", r.said)
+    place.unlink(missing_ok=True)
+    run(h, NEXT)
+    check(State(h).same(before, True), "after a file came to a link's place, the refused command left something behind", r.said)
     shutil.rmtree(h)
 
 
@@ -756,6 +809,8 @@ def main():
                 # And a link is made just before each call of the taking back, after its look and before its move among them.
                 for j in range(1, len(follows[2]) + 1) if again[0] is deep else ():
                     go(pool, raced, case, whole, again[3], j)
+        if not QUICK or "plain_add" in QUICK:
+            go(pool, filled)
         for way in ([], ["--let-go"]) if not QUICK or "stuck" in QUICK else ():
             for k in range(1, way_out(way, 0, "after") + 1):
                 go(pool, way_out, way, k, "after")

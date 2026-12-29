@@ -4,7 +4,7 @@
 namespace change
 
 /// The form of a change's record. A record in another form is one an earlier build wrote: it is not read.
-const FORM: u64 = 16
+const FORM: u64 = 17
 
 /// One way a change goes: it is made, taken back by undo, or made again by redo.
 @derive(Eq, Show, Copy, std.Json)
@@ -17,10 +17,10 @@ fn Turn.to(t: Turn) -> str { match t { .Make => "", .Undo => ".undone", .Redo =>
 fn Turn.back(t: Turn) -> str { match t { .Make => ".dropped", .Undo => "", .Redo => ".undone" } }
 fn Turn.side(t: Turn) -> Side { match t { .Make => .After, .Undo => .Before, .Redo => .After } }
 
-/// What a change is for: how agent `agent` should stand to the skill in `folder`, whose header says `named`. `vias` are the paths the agent
-/// reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`.
+/// What a change is for: how agent `agent` should stand to the skill in `folder`, whose header says `named`. A `want` of `None` is that it has the skill, however it stands to it.
+/// `vias` are the paths the agent reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`.
 @derive(Eq, Show, std.Json)
-pub struct Hope { agent: str, folder: str, named: str, want: agents.Want, vias: Vec<str>, spelled: Vec<str> }
+pub struct Hope { agent: str, folder: str, named: str, want: Option<agents.Want>, vias: Vec<str>, spelled: Vec<str> }
 
 /// One key of a file: what it held before the change and what it holds after. `None` is no key there. `skill` is the name of the skill it was written for.
 @derive(Eq, Show, std.Json)
@@ -34,10 +34,20 @@ pub struct List { place: keys.Place, was: Vec<str>, now: Vec<str> }
 @derive(Eq, Show, std.Json)
 pub struct Spot { asked: str, real: str }
 
+/// What an edit puts in place. It is made in the change's folder first, checked there, and put in its place by one move.
+@derive(Eq, Show, std.Json)
+pub enum Thing {
+    /// A copy of the folder `from`, which held `holds` when the change was asked for: see `disk.whole`.
+    Folder { from: str, holds: str }
+    Link { target: str }
+}
+
 @derive(Eq, Show, std.Json)
 pub enum Edit {
     /// Move what is at the spot, which holds `was`, into the change's folder. `led` is whom it led to: see `leads`.
     Swap { at: Spot, was: disk.Print, led: str }
+    /// Put `what` at the spot, which holds `was`: nothing, or what it takes the place of, which goes into the change's folder.
+    Put { at: Spot, was: disk.Print, what: Thing }
     /// Set keys of a text file, each named by its place. No other line of the file is part of the edit. `lists` are the lists those keys are entries of.
     Keys { at: Spot, sets: Vec<Set>, lists: Vec<List> }
 }
@@ -106,6 +116,8 @@ fn holds(text: str, sets: Vec<Set>, side: Side) -> bool {
 /// Which file or folder is at `path`, or `None` when nothing is there or it cannot be looked at. What a turn goes by is `mark`, which keeps those two apart, and each turn is
 /// refused before by what the look could not read.
 fn id_of(path: str) -> Option<std.sys.FileId> needs { disk.Read } { try { disk.Read.stat(path)?.file_id() } catch { std.sys.IoError { .. } => .None } }
+/// Whether nothing is at `path`, not even a link that leads nowhere. False when it cannot be looked at.
+pub fn nothing(path: str) -> bool needs { disk.Read } { try { let _ = disk.Read.stat(path)?; false } catch { std.sys.IoError { kind, .. } => disk.gone(kind) } }
 fn which(path: str) -> str needs { disk.Read } { if id_of(path) is .Some(id) { "${id.dev}.${id.low}" } else { "" } }
 
 /// What `path` and each folder above it are on the disk. With `follow`, also where each that is a link points, hop by hop.
@@ -147,7 +159,7 @@ fn from(base: str, path: str) -> str { if path.starts_with("/") { path.clone() }
 
 /// Whom what edit `e` moves leads to: a link, wherever it is now, to the skill behind it as read from its own place, and to every skill below it, a folder at `at` to every skill in it: see `skills_in`.
 fn leads(e: Edit, at: str) -> str needs { disk.Read } {
-    match e { .Swap { at: spot, was: .Link { target }, .. } => "${who(from(std.path.parent(spot.real) ?? "/", target))}\n${skills_in(from(std.path.parent(spot.real) ?? "/", target), "", facts.DEEPEST)}", .Swap { .. } => skills_in(at, "", facts.DEEPEST), .Keys { .. } => "" }
+    match e { .Swap { at: spot, was: .Link { target }, .. } => "${who(from(std.path.parent(spot.real) ?? "/", target))}\n${skills_in(from(std.path.parent(spot.real) ?? "/", target), "", facts.DEEPEST)}", .Swap { .. } => skills_in(at, "", facts.DEEPEST), .Put { .. } | .Keys { .. } => "" }
 }
 
 /// Every skill at or below `at`, behind any links, `deep` folders down: where it is and the name in its skill file, as every look reads it, and "?" for a folder that cannot be read.
@@ -157,11 +169,11 @@ fn skills_in(at: str, rel: str, deep: u64) -> str needs { disk.Read } {
     "${if scan.name_in(at) is .Some(n) { "${rel}=${n}\n" } else { "" }}${std.text.join(names.map { n => skills_in(std.path.join(at, n), "${rel}/${n}", deep - 1) }, "")}"
 }
 
-fn spot_of(e: Edit) -> Spot { match e { .Swap { at, .. } => at.clone(), .Keys { at, .. } => at.clone() } }
+fn spot_of(e: Edit) -> Spot { match e { .Swap { at, .. } | .Put { at, .. } | .Keys { at, .. } => at.clone() } }
 fn path_of(e: Edit) -> str { spot_of(e).asked }
 
 /// Whether the spot of `e` is still the change's own: its path leads to its real place. The last name of something put aside may itself be a link.
-pub fn own(e: Edit) -> bool needs { disk.Read } { (if e is .Swap { .. } { disk.firm(path_of(e)) } else { disk.Read.resolve(path_of(e)) ?? disk.firm(path_of(e)) }) == spot_of(e).real }
+pub fn own(e: Edit) -> bool needs { disk.Read } { (if e is .Keys { .. } { disk.Read.resolve(path_of(e)) ?? disk.firm(path_of(e)) } else { disk.firm(path_of(e)) }) == spot_of(e).real }
 
 /// Whether `path` leads to another skill than `h` is for. A copy of the same name in another folder, as a new version of it is, is no other skill.
 fn alien(path: str, h: Hope) -> bool needs { disk.Read } {
@@ -176,7 +188,7 @@ fn strangers(c: Change, back: bool) -> Vec<str> needs { disk.Read } {
     let out: Vec<str> = []
     for h in c.hopes {
         let gone = h.spelled.filter { path => alien(from(c.from, path), h) || alien(path, h) }
-        if (c.edits.any { e => within(spot_of(e).real, h.folder) }) && !(back && who(h.folder) == "") && alien(h.folder, h) { gone.push(h.folder.clone()) }
+        if (c.edits.any { e => e is .Keys { .. } && within(spot_of(e).real, h.folder) }) && !(back && who(h.folder) == "") && alien(h.folder, h) { gone.push(h.folder.clone()) }
         for path in gone { if !out.contains(path) { out.push(path.clone()) } }
     }
     out
@@ -187,6 +199,9 @@ pub fn swap_of(asked: str) -> Edit needs { disk.Read } {
     let e = Edit.Swap { at: Spot { asked: asked.clone(), real: disk.firm(asked) }, was: mark(disk.firm(asked)).is, led: "" }
     .Swap { at: spot_of(e), was: mark(disk.firm(asked)).is, led: leads(e, disk.firm(asked)) }
 }
+
+/// The edit that puts `what` at `asked`, in the place of what is there now.
+pub fn put_of(asked: str, what: Thing) -> Edit needs { disk.Read } { .Put { at: Spot { asked: asked.clone(), real: disk.firm(asked) }, was: mark(disk.firm(asked)).is, what: what.clone() } }
 
 /// One key that a command wants in a file, and the name of the skill it is for.
 pub struct Wanted { place: keys.Place, value: Option<str>, skill: str }
@@ -237,16 +252,22 @@ fn sits(dir: str, c: Change, f: Flip, made: bool) -> bool needs { disk.Read } {
     own(e) && leads_there && held
 }
 
+/// Whether flip `f` is not in effect. Of what is put in place the spare tells it alone: while that holds what it held, nothing was moved, whatever someone put at the spot since.
+fn unmade(dir: str, c: Change, f: Flip) -> bool needs { disk.Read } { sits(dir, c, f, false) || (c.edits[f.edit] is .Put { .. } && !went(dir, c, f)) }
+
+/// Whether what is at `path` is closed to its owner's writes. Permission bits that are all zero are those of a disk that keeps none, or of nothing there.
+fn closed(path: str) -> bool needs { disk.Read } { mark(path).mode & 0o777 != 0 && mark(path).mode & 0o200 == 0 }
+
 /// Brings flip `f` to made, or to unmade. With `may`, both sides must hold what the record says, and one that
 /// sits wholly on the other side, at a spot still the change's own, is exchanged. False on neither side.
 fn step(dir: str, c: Change, f: Flip, made: bool, may: bool) -> bool needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    if sits(dir, c, f, made) { return true }
+    if if made { sits(dir, c, f, true) } else { unmade(dir, c, f) } { return true }
     let (e, live) = (c.edits[f.edit].clone(), at_of(c, f))
     if !may || !sits(dir, c, f, !made) { return false }
-    // The file and each folder that moves with it must be open to its owner's writes. Permission bits that are all zero are those of a disk that keeps none.
+    // The file and each folder that moves with it must be open to its owner's writes.
     let p = spot_of(e).real
     while e is .Keys { .. } && p.len() >= live.len() {
-        if mark(p).mode & 0o777 != 0 && mark(p).mode & 0o200 == 0 { fail std.sys.io(.Denied, p) }
+        if closed(p) { fail std.sys.io(.Denied, p) }
         p = std.path.parent(p) ?? ""
     }
     disk.Change.swap(live, std.path.join(dir, f.spare))?
@@ -267,14 +288,15 @@ pub fn whose(sets: Vec<Set>) -> Option<agents.Id> {
 }
 
 /// The agents of `who`, by their number, that change `c` may make stand otherwise to a skill: what cannot be read stops it only when it hides something from one of them. An agent's
-/// settings are read by that agent alone, the file beside a `SKILL.md` by Codex, and the wants file by none. All may read a `SKILL.md`, and lean on what is moved.
+/// settings are read by that agent alone, the file beside a `SKILL.md` by Codex, and the wants file by none. All may read a `SKILL.md`, but for the key under `metadata` that OpenCode alone goes by, and all lean on
+/// what is moved. A plugin's key is about no skill of a folder: what counts for it, `planned` asks of its own file, and `overruled` in the package `app` of the others.
 fn touched(who: Vec<agents.Agent>, c: Change) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..who.len() {
         let hit = c.edits.any { e => match e {
-            .Swap { .. } => true,
+            .Swap { .. } | .Put { .. } => true,
             .Keys { at, sets, .. } => {
-                if whose(sets) is .Some(id) { who[i].id == id } else if at.asked.ends_with("/${facts.SIDECAR}") { who[i].asks_by_sidecar } else { at.asked != std.path.join(c.home, agents.WANTS) }
+                if sets.all({ s => s.place is .Json { at: under, .. } && under.contains("enabledPlugins") }) { false } else if sets.all({ s => s.place is .Meta { .. } }) { who[i].id is .OpenCode } else if whose(sets) is .Some(id) { who[i].id == id } else if at.asked.ends_with("/${facts.SIDECAR}") { who[i].asks_by_sidecar } else { at.asked != std.path.join(c.home, agents.WANTS) }
             }
         } }
         if hit { out.push(i) }
@@ -358,10 +380,14 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
     out
 }
 
-/// Whether the file read at `path`, really at `real`, is one the change writes: the path as it is spelled lies at or below a path of an edit or, for a change of keys, its real path below one of `reals`. A path that comes there by a link is not the change's own.
-fn owns(c: Change, reals: Vec<str>, path: str, real: str) -> bool {
-    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (!c.hopes.is_empty() && (reals.any { r => within(real, r) }))
+/// Whether the file read at `path`, really at `real`, is one the change writes: the path as it is spelled lies at or below a path of an edit or, for a change of keys, its real path below one of `reals`. A path that comes there by a link is not the change's own. Where the change
+/// puts something in place, such a link is one straight to it. One to the whole folder above leads to whatever is in that, and where the change made that folder too, the link was dead before and is again after.
+fn owns(c: Change, reals: Vec<str>, path: str, real: str) -> bool needs { disk.Read } {
+    (c.edits.any { e => within(path, spot_of(e).asked) || within(path, spot_of(e).real) }) || (!only_moves(c) && (reals.any { r => within(real, r) && (!puts(c) || within(disk.firm(path), r) || (c.edits.any { e => e is .Put { at, .. } && at.real.starts_with("${real}/") })) }))
 }
+/// Whether `c` only puts things aside, as `away` does. What it puts in place is its own, also when no agent was to have it.
+fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
+pub fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }
 
 /// Whether following `path`, link by link, comes by one of `reals` on the way: where it ends does not matter, nor whether anything is there. `known` keeps the answers of one look:
 /// the paths of all skills in a folder go by the same folders above it.
@@ -377,18 +403,22 @@ fn through(reals: Vec<str>, path: str, hops: u64, mut known: Map<str, bool>) -> 
 }
 
 /// Whether row `t` is the change's own to change: of a skill it was made for, see also `by_name`, or, for a change made for none, `away`, under a name some agent reads at or below a moved path.
-fn mine(c: Change, names: Vec<str>, t: Stand) -> bool { if c.hopes.is_empty() { names.contains(t.who) } else { c.hopes.any { h => t.skill == "${h.folder}\n${h.named}" || (!h.named.is_empty() && t.skill.ends_with("\n${h.named}") && by_name(c)) } } }
+fn mine(c: Change, names: Vec<str>, t: Stand) -> bool { if only_moves(c) { names.contains(t.who) } else { brought(c, t) || c.hopes.any { h => t.skill == "${h.folder}\n${h.named}" || (!h.named.is_empty() && t.skill.ends_with("\n${h.named}") && by_name(c)) } } }
 
 /// Whether `c` writes a setting that goes by a skill's name. Such a setting is about every skill of that name, so also about a repo's own, which is seen only from there.
 fn by_name(c: Change) -> bool {
     c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => match s.place { .Json { .. } | .Rule { .. } | .TomlItem { .. } | .NameRow { .. } => true, .JsonItem { item, .. } => item.starts_with("!"), _ => false } } }
 }
 
+/// Whether row `t` is of a skill at a place where `c` put something and no skill was.
+fn brought(c: Change, t: Stand) -> bool { c.edits.any { e => e is .Put { at, was, .. } && !(was is .Folder { .. }) && within(t.at, at.real) } }
+
 /// What of look `s` is not the change's own to change, and, after a `+`, that an agent has each skill at all, each as a short hash, for a turn's record to keep and for two looks of one run to be compared by. Of what is seen from this folder alone, after a `*`, only that an agent has each skill.
-fn rest(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> {
+/// A skill that the change itself brought is not in it: that an agent has it no more is what taking the change back is for.
+fn rest(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } {
     let names = s.rows.filter { t => below(reals, t) }.map { t => t.who.clone() }
     let lines = s.rows.filter { t => !mine(c, names, t) && !t.who.starts_with("*") }.map { t => "${t.who}\t${t.at}\t${t.state}" }
-    lines.append_move(s.rows.map { t => "${if t.who.starts_with("*") { "" } else { "+" }}${t.who}" })
+    lines.append_move(s.rows.filter { t => !brought(c, t) }.map { t => "${if t.who.starts_with("*") { "" } else { "+" }}${t.who}" })
     for (path, real, file) in s.reads { if !owns(c, reals, path, real) { lines.push("${path}\t${file}") } }
     lines.append_cloned(s.missed)
     lines.sort_by { a, b => std.bytes.cmp(a, b) }
@@ -403,7 +433,7 @@ fn leans_once(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read
     let known: Map<str, bool> = Map.new()
     for (path, real, file) in s.reads {
         let words = "${path}, which leads to what would be moved"
-        let holds = c.hopes.is_empty() && !real.is_empty() && (reals.any { r => within(r, real) && !within(r, path) })
+        let holds = only_moves(c) && !real.is_empty() && (reals.any { r => within(r, real) && !within(r, path) })
         if !owns(c, reals, path, real) && (holds || (reals.any { r => within(real, r) }) || (file.starts_with("@") && through(reals, path, 0, mut known))) && !out.contains(words) { out.push(words) }
     }
     out
@@ -428,15 +458,16 @@ fn differs(c: Change, reals: Vec<str>, was: Seen, now: Seen, hold: bool) -> Vec<
     for (a, b, forth) in [(was.rows.clone(), now.rows.clone(), true), (now.rows.clone(), was.rows.clone(), false)] {
         for t in a {
             if (b.any { x => x.who == t.who && x.at == t.at && x.state == t.state }) { continue }
-            let kept = !forth || !c.hopes.is_empty() || (b.any { x => x.who == t.who })
+            let kept = !forth || !only_moves(c) || (b.any { x => x.who == t.who })
             // What it reads below a moved path is a skill that lies there, or the one a moved link was recorded to lead to: no other, however it got there.
-            let inside = !below(reals, t) || (reals.any { r => t.skill.starts_with("${r}\n") || t.skill.starts_with("${r}/") }) || (c.edits.any { e => e is .Swap { led, .. } && led.starts_with("${t.skill}\n") })
+            let inside = !below(reals, t) || (reals.any { r => t.skill.starts_with("${r}\n") || t.skill.starts_with("${r}/") }) || (c.edits.any { e => e is .Swap { led, .. } && led.starts_with("${t.skill}\n") }) || (puts(c) && c.hopes.any { h => t.skill == "${h.folder}\n${h.named}" })
             if !(mine(c, names, t) && kept && inside) && !out.contains(t.words) { out.push(t.words.clone()) }
         }
     }
     for h in if hold { c.hopes.clone() } else { [] } {
         let got = now.rows.filter { x => x.who.starts_with("${c.from}\t") && x.agent == h.agent && x.skill == "${h.folder}\n${h.named}" }
-        if got.is_empty() || (got.any { x => x.state != "${h.want}" }) { out.push("${h.agent} would not have ${h.named} as asked (${h.want}), but ${if got.is_empty() { "not at all" } else { got[0].state }}") }
+        let otherwise = if h.want is .Some(want) { got.any { x => x.state != "${want}" } } else { false }
+        if got.is_empty() || otherwise { out.push("${h.agent} would not have ${h.named}${if h.want is .Some(want) { " as asked (${want}), but ${if got.is_empty() { "not at all" } else { got[0].state }}" } else { "" }}") }
     }
     out
 }
@@ -513,6 +544,20 @@ fn newest(dir: str, c: Change, p: Past, i: u64) -> Option<(Flip, bool)> needs { 
         if (s.flips.find { f => f.edit == i }) is .Some(f) && went(dir, c, f) { return .Some((f.clone(), !(s.turn is .Undo))) }
     }
     .None
+}
+
+/// Where what flip `f` took from its spot is now, in the change's folder `dir`.
+fn tucked(dir: str, c: Change, f: Flip) -> str { "${std.path.join(dir, f.spare)}${if f.top.is_empty() { "" } else { spot_of(c.edits[f.edit]).real[f.top.len()..].clone() }}" }
+
+/// Change `c`, kept in the folder `name` and taken back, with each folder it put in place to be made from the copy it kept of that: what it was made from first may be gone.
+pub fn from_kept(root: str, name: str, c: Change) -> Change needs { disk.Read } fails { std.sys.IoError } {
+    let dir = std.path.join(root, name)
+    let .Some(p) = past(dir, c)? else { return c.clone() }
+    let out = c.clone()
+    for i in 0..c.edits.len() {
+        if c.edits[i] is .Put { at, was, what: .Folder { holds, .. } } && newest(dir, c, p, i) is .Some((f, _)) { out.edits[i] = .Put { at: at.clone(), was: was.clone(), what: .Folder { from: tucked(dir, c, f), holds: holds.clone() } } }
+    }
+    out
 }
 
 /// Whether a turn of this change put edit `i` in effect and none took it back since. What an undo found taken back already, and someone put there again, is not this change's.
@@ -612,8 +657,15 @@ pub fn value(v: Option<str>) -> str { match v { .None => "not set", .Some(x) => 
 /// Whether `path` leads to nothing. One that cannot be followed may lead to something.
 fn gone(path: str) -> bool needs { disk.Read } { try { let _ = disk.Read.resolve(path)?; false } catch { std.sys.IoError { kind, .. } => kind is .NotFound || kind is .NotDir } }
 
+/// The highest folder above `real` that is not there, or `real` itself where they all are, or where something `live` is: see `Flip`.
+fn above(real: str, live: Mark) -> str needs { disk.Read } {
+    let top = real.clone()
+    while live.is is .Nothing && id_of(std.path.parent(top) ?? "/") is .None { top = std.path.parent(top) ?? "/" }
+    top
+}
+
 /// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. `was` is the edit's newest exchange, see `newest`. While the disk
-/// holds what that left, it is that one the other way, or its old bytes written anew: the only way a folder or link moves. Keys of a file that changed since are set in the file as it is now.
+/// holds what that left, it is that one the other way, or its old bytes written anew: the only way a folder or link moves, but for one that was put in place and is otherwise as it was: see there. Keys of a file that changed since are set in the file as it is now.
 fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n: u64, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
     needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
     let e = c.edits[i]
@@ -633,6 +685,35 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             if !first && turned is .None { out.changed_since.push(at.asked.clone()) }
             if was is .Some((_, after)) && after != (side is .After) { turned } else { .None }
         }
+        .Put { was: held, what, .. } => {
+            let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live))
+            // Taken back, and the folders that went with it are there again: it is made anew from what was put aside.
+            let kept = if was is .Some((f, after)) && !after && turned is .None && mark(std.path.join(dir, f.spare)) == f.live { tucked(dir, c, f) } else { "" }
+            if (was is .None || !kept.is_empty()) && whole && live.is == held && side is .After {
+                let made = "${std.path.join(dir, spare)}${at.real[top.len()..at.real.len()]}"
+                let source = if what is .Folder { from, .. } && kept.is_empty() { from.clone() } else { kept.clone() }
+                match what { .Folder { .. } => disk.Change.copy(source, made)?, .Link { target } => disk.Change.link(made, target)? }
+                // The copy is what was there when the change was asked for, or it is not put in place. A look ahead, which makes none, asks what it would be made from.
+                if !(what is .Folder { holds, .. } && disk.whole(if nothing(made) { source } else { made }, disk.litter())? != holds) { return .Some(Flip { edit: i, live, new: mark(std.path.join(dir, spare)), spare, top: if top == at.real { "" } else { top }, bits: mark(made).mode }) }
+                out.changed_since.push(source)
+                return .None
+            }
+            let .Some((f, after)) = was else { out.changed_since.push(at.asked.clone()); return .None }
+            if after == (side is .After) {
+                // Undo left it alone, since a person had moved it away. There is nothing here to make it from again.
+                if after && live.is is .Nothing { out.changed_since.push(at.asked.clone()) }
+                return .None
+            }
+            // It is what was put there, by every byte and bit. That Finder looked at it is no edit.
+            let same = match what { .Folder { holds, .. } => live.is is .Folder { .. } && disk.whole(at.real, [".DS_Store"])? == holds, .Link { target } => live.is == .Link { target: target.clone() } }
+            if turned is .Some(_) && (same || side is .After) { return turned }
+            // What was put where nothing was, and is gone since, is taken back already.
+            if side is .Before && whole && f.live.is is .Nothing && live.is is .Nothing { return .None }
+            // Someone put more into the folder made for it, or Finder looked at it: it goes alone, and that folder stays.
+            if side is .Before && whole && same && mark(std.path.join(dir, f.spare)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
+            if side is .Before && whole { out.against.push("${at.asked}: it was changed since it was put there, and taking it back would take that along. Move it to another place to keep it, or delete it, and then undo again") } else { out.changed_since.push(at.asked.clone()) }
+            .None
+        }
         .Keys { sets, lists, .. } => {
             // A file that is gone, as an old version of a skill is, holds none of the keys that were not there before.
             if side is .Before && gone(at.asked) && gone(at.real) && (sets.all { s => s.was is .None }) { return .None }
@@ -646,6 +727,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             let text = text_at(at.real)? ?? ""
             let read: disk.Print = if live.is is .Nothing { .Nothing } else { disk.print_of(text) }
             if read != live.is { out.changed_since.push(at.asked.clone()); return .None }
+            if whose(sets) is .Some(id) && who.find({ a => a.id == id }) is .Some(a) && !holds(text, sets, side) && facts.unmatched(a, text) is .Some(why) { out.against.push("${at.asked}: ${why}"); return .None }
             let (next, before): (Option<str>, str) = (.None, "")
             if was is .Some((f, after)) && after != (side is .After) {
                 if turned is .Some(_) { return turned }
@@ -671,8 +753,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if side is .Before && !lists.is_empty() { out.against.push("${at.asked}: ${elsewhere(who, c.home, at.asked, sets) ?? by_hand(sets, lists)}") } else { out.changed_since.push(at.asked.clone()) }
                 return .None
             }
-            let (spare, top) = (free(dir, "${i}.${n}"), at.real.clone())
-            while live.is is .Nothing && id_of(std.path.parent(top) ?? "/") is .None { top = std.path.parent(top) ?? "/" }
+            let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live))
             let file = "${std.path.join(dir, spare)}${at.real[top.len()..at.real.len()]}"
             disk.Change.stage(file, next, at.real, bits)?
             .Some(Flip { edit: i, live, new: mark(std.path.join(dir, spare)), spare, top: if top == at.real { "" } else { top }, bits: mark(file).mode })
@@ -808,6 +889,8 @@ layer Dry: disk.Change {
     fn swap(a: str, b: str) fails { std.sys.IoError } {}
     fn keep(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } {}
     fn stage(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } {}
+    fn copy(from: str, to: str) fails { std.sys.IoError } {}
+    fn link(path: str, target: str) fails { std.sys.IoError } {}
     fn private_folder(path: str) fails { std.sys.IoError } {}
     fn unmake(path: str, stage: str, note: str) fails { std.sys.IoError } {}
 }
@@ -830,7 +913,9 @@ pub fn go(who: Vec<agents.Agent>, root: str, id: str, t: Turn, when: str) -> Set
     let (n, flips, out) = (r.n, r.flips.clone(), r.out.clone())
     let reals = reals_of(c, flips)
     let was = if out.ok() && !flips.is_empty() { look(who, c) } else { Seen { rows: [], reads: [], missed: [] } }
-    out.against.append_move(leans(c, reals, was))
+    // Where something is put and nothing was, there is nothing to lean on yet: a dead link that leads there comes to life.
+    let empty = flips.filter { f => c.edits[f.edit] is .Put { .. } && f.live.is is .Nothing }.map { f => at_of(c, f) }
+    out.against.append_move(leans(c, reals.filter { r => !empty.contains(r) }, was))
     if !out.ok() {
         if t is .Make { disk.Change.swap(from, at(root, id, t.back()))? }
         return out
@@ -912,7 +997,7 @@ pub fn came(root: str, id: str, t: Turn) -> Came needs { disk.Read } {
     if id_of(dir) is .None { return Came { made: if id_of(at(root, id, t.to())) is .Some(_) { .All } else { .Nothing }, open: false } }
     let made: Made = .Some
     if read(root, "${id}${t.during()}") is .Is { c } && (past(dir, c) ?? .None) is .Some(p) && p.last is .Some(s) {
-        if p.ending == ".kept" { made = .All } else if p.ending == ".back" || (s.flips.all { f => sits(dir, c, f, false) }) { made = .Nothing }
+        if p.ending == ".kept" { made = .All } else if p.ending == ".back" || (s.flips.all { f => unmade(dir, c, f) }) { made = .Nothing }
     }
     Came { made, open: true }
 }
@@ -1020,17 +1105,23 @@ pub fn held(all: Vec<Entry>, name: str, c: Change) -> Vec<str> needs { disk.Read
     for x in all {
         if x.ending.is_empty() || !x.open() || x.name == name { continue }
         let .Is { c: open } = x.kept else { continue }
-        let moves = c.edits.any({ e => e is .Swap { .. } }) || open.edits.any({ e => e is .Swap { .. } })
+        let moves = c.edits.any({ e => !(e is .Keys { .. }) }) || open.edits.any({ e => !(e is .Keys { .. }) })
         let busy = if moves { paths(open) } else { [] }
         out.append_move(if same(open, c) { c.edits.map { e => path_of(e) } } else { paths(c).filter { path => busy.any { b => meets(b, path) } } })
     }
     out
 }
 
-/// What of the new change `c` stands in the way of making it, for a preview, which settles nothing: only a change that did not finish and that the next command cannot settle holds something from it.
-pub fn foreseen(root: str, c: Change) -> Settled needs { disk.Read } fails { std.sys.IoError } {
+/// What stands in the way of turn `t` of change `c`, which is new or kept in the folder `name`, for a preview: what `go` finds by its look before the first exchange, and a settings file closed to writing. A preview settles nothing, so only a change that did not finish and that the next command
+/// cannot settle holds something from it. Nothing leans on a place that is empty yet.
+pub fn foreseen(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn) -> Settled needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let stuck = open_entries(root)?.filter { x => x.kept is .Is { c: open } && (standing(root, x.name, open) ?? [("", .None)]).any { s => s.1 is .None } }
-    Settled { held: held(stuck, "", c), ..CLEAN }
+    let failed: Vec<str> = []
+    for e in c.edits {
+        let at = spot_of(e).real
+        if e is .Keys { sets, .. } && closed(at) && !holds(text_at(at)? ?? "", sets, t.side()) { failed.push(at) }
+    }
+    Settled { failed, held: held(stuck, name, c), against: leans(c, c.edits.filter { e => !(e is .Put { .. }) || !nothing(spot_of(e).real) }.map { e => spot_of(e).real }, look(who, c)), ..CLEAN }
 }
 
 /// Whether the turn that made the change in the folder `name`, which was taken back at once, had begun: before that nothing was written.

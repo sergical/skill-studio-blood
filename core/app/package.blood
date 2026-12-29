@@ -2,6 +2,8 @@ Package {
     name: "app"
     entry: "app.main"
     caps: [.Fs, .Process, .Stdio, .Env, .Clock, .Scheduler]
+    // The two calls to the system in `disk.System`.
+    ffi: Ffi { symbols: ["renamex_np", "fchmod"] }
     deps: [
         Dep { name: "disk", caps: [.Fs, .Process] }
         Dep { name: "agents" }

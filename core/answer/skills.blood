@@ -68,7 +68,8 @@ pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { 
 
 /// `path` as a person writes it, with `~` for the home folder.
 pub fn short(home: str, path: str) -> str {
-    try { "~${std.text.strip_prefix(path, home)?}" } catch { std.NotFound {} => path.clone() }
+    if path == home { return "~" }
+    try { "~/${std.text.strip_prefix(path, "${home}/")?}" } catch { std.NotFound {} => path.clone() }
 }
 
 /// For each skill of `f`, the rule of each agent for it, or `None` for an agent that does not reach it.

@@ -40,11 +40,13 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   `Done` with no `undo`: it made no change. `set` takes several names, as in `["set", "pdf", "notes", "off"]`, and makes one change of them with one `undo`. When one of
   them is wrong or cannot stand so it is `Failed`, `said` names each such one with its reason, all at once, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
+- `add` and `new` are `Failed`, with nothing written, when something else has the name or the place, or the skill is not one every agent would load. `said` gives the reason and what to do. They are `Partial`, as a preview and
+  `redo` of one are, when an agent's own skills folder is a link to elsewhere: nothing is written through it, and `left` names the agent and the link to make. `new` reads the text of the skill from standard input. `undo` of either is `Failed` once the skill was edited.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
   a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo` when the [history](#history) offers it too.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
-- **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `apply` or `away` is `Failed` where the command would be for that reason. While there is one, `next` of every
+- **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `apply` or `away` is `Failed` where the command would be for that reason. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
   `undo`, and `said` names what stays and how.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
@@ -53,7 +55,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 ## Skills
 
-**Null for now:** in the answers of `show`, `set`, `apply`, `away`, `undo` and `redo`, `id` is null until step 9, also in `left`.
+**Null for now:** in the answers of `show`, `set`, `add`, `new`, `apply`, `away`, `undo` and `redo`, `id` is null until step 9, also in `left`.
 
 `list`, `show` and `set` use the same shape, so a reader has one way to keep it.
 
@@ -103,6 +105,7 @@ What each command adds:
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | `lines`, each `{ "kind": "same", "old": 4, "new": 5, "text": "…" }`, with `kind` `same`, `added` or `removed` |
+| `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `away`, `redo`, `update`, `remove` | The same as `undo` |
 | `look` | Until `list` comes in step 9: the tables the text is made from (`agents`, `facts`, `view`, `uses`, `counted`). Not fixed, so nothing should read it |
 | `uses` | See [Uses](#uses) |
@@ -252,7 +255,7 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 - **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
-- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin is not installed any more or another settings file decides it now, and `why` then says why.
+- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin is not installed any more, another setting decides it now, or the wants file asks something else, and `why` then says why.
 - Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.

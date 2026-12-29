@@ -27,22 +27,42 @@ fn strings(settings: std.json.Value, key: str) -> Vec<str> {
 
 fn said(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
-/// What agent `a`'s settings `text` say about skills in a way this program does not follow. For pi that is the first entry of its `skills` list with a pattern for whole paths,
-/// with brackets, `**` or a second `!`, or a path pi first makes another one of. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere.
+/// Why Claude Code 2.1.358 takes nothing at all of a file with these `settings`, or `None` when it reads it: one value under `skillOverrides` or `enabledPlugins` that it does not know is enough. Each of its settings
+/// files stands or falls alone. A write that mends the value would turn on all the rest of the file, so nothing is written there.
+pub fn skips(settings: std.json.Value) -> Option<str> {
+    let about: Vec<str> = ["skillOverrides", "enabledPlugins"]
+    for key in about {
+        let .Some(all) = settings.get_view(key) else { continue }
+        let .Object { keys: names, values } = all else { return .Some("Claude Code skips the whole file, because its ${key} is ${std.json.encode(all)}") }
+        for i in 0..names.len() {
+            let v = values[i]
+            let fits = if key == "skillOverrides" { v.as_str() is .Some("on" | "name-only" | "user-invocable-only" | "off") } else { v.as_bool() is .Some(_) }
+            if key == "enabledPlugins" && v is .List { items } { fits = true; for j in 0..items.len() { fits = fits && items[j].as_str() is .Some(_) } }
+            if !fits { return .Some("Claude Code skips the whole file, because in its ${key} ${names[i]} is ${std.json.encode(v)}") }
+        }
+    }
+    .None
+}
+
+/// Why this program does not follow what agent `a`'s settings `text` say about skills, or `None` when it does. Then it is not known how the agent stands to any skill, and nothing is written there.
+/// For pi that is the first entry of its `skills` list with a pattern for whole paths, with brackets, `**` or a second `!`, or a path pi first makes another one of. For OpenCode it is a rule with `{env:NAME}` or `{file:PATH}`, which stand for a text from elsewhere. For Claude Code see `skips`.
 pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
+    if a.id is .Claude { return skips(keys.parsed(text, false)?) }
     if a.id is .OpenCode {
         let settings = keys.parsed(text, true)?
         let about: Vec<str> = ["tools", "permission", "permissions"]
-        return about.find { key => settings.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }
+        let key = about.find { key => settings.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }?
+        return .Some("Its ${key} take a text from elsewhere with {env:} or {file:}, and this program does not follow that")
     }
     if !(a.id is .Pi) { return .None }
     // Beside a folder it names, an entry with `*` or `?` says which of the skills there count.
     let picks = !unsigned(text).is_empty()
-    strings(keys.parsed(text, false)?, "skills").find { x =>
+    let item = strings(keys.parsed(text, false)?, "skills").find { x =>
         if x.starts_with("!") { return x.starts_with("!!") || x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**") }
         if x.starts_with("+") || x.starts_with("-") { return x[1..x.len()].starts_with("file://") || (x.contains("~/") && (x.contains("//") || x.contains("/./") || x.contains("/../"))) }
         x.trim().starts_with("file://") || (picks && (x.contains("*") || x.contains("?")))
-    }
+    }?
+    .Some("Its skills list has \"${item}\", and this program does not know which skills are left out by that")
 }
 
 /// The paths without a sign that pi's settings file `file`, holding `text`, has in its `skills` list, whole and in its order: folders, or a skill's file. A relative path starts from the file's folder.

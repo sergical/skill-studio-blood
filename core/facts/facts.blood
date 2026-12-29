@@ -137,7 +137,7 @@ pub struct Facts {
     switches: Vec<Switch>
     /// For each agent, when its settings file last changed, in nanoseconds. Zero when it has none.
     switch_changed: Vec<i64>
-    /// For each agent, whether the folder of its settings is there: then the agent is on this Mac.
+    /// For each agent, whether the folder of its settings is there, or for one whose settings this program does not write, Cursor, the folder its own skills folder lies in: then the agent is on this Mac.
     here: Vec<bool>
     /// Claude Code's `skillListingBudgetFraction` as its settings file has it. Empty when it is not set.
     budget: str

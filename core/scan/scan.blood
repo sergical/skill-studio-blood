@@ -67,6 +67,15 @@ pub fn name_in(folder: str) -> Option<str> needs { disk.Read } {
     .Some(found?.name)
 }
 
+/// The skills that lie below the skill's own folder `folder`, each by its path from there and its name, as an agent that looks at every depth finds them.
+pub fn inside(folder: str) -> Vec<(str, str)> needs { disk.Read, disk.Database } {
+    let (w, out) = (Walk.new(), read(folder, folder, []))
+    read_dir(0, folder, folder, .Everywhere, 1, mut w, mut out)
+    let found: Vec<(str, str)> = []
+    for e in out.entries { if e.skill is .Some(k) { found.push((e.path[folder.len() + 1..e.path.len()].clone(), facts.name_of(out.skills[k]))) } }
+    found
+}
+
 /// The index of the skill in real folder `folder`, reading it the first time it is seen.
 fn skill_at(folder: str, mut w: Walk, mut out: facts.Facts) -> Option<u64> needs { disk.Read } fails { std.sys.IoError } {
     if w.seen.lookup_str(folder) is .Some(i) { return .Some(i) }
@@ -179,9 +188,7 @@ fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) n
         out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of: .Settings, agents: [agent] })
         return
     }
-    if facts.unmatched(a, text) is .Some(item) {
-        out.unread.push(facts.Unread { path: file.clone(), by: "", why: if a.id is .Pi { "Its skills list has \"${item}\", and this program does not know which skills are left out by that" } else { "Its ${item} take a text from elsewhere with {env:} or {file:}, and this program does not follow that" }, privacy: false, of: .Settings, agents: [agent] })
-    }
+    if facts.unmatched(a, text) is .Some(why) { out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of: .Settings, agents: [agent] }) }
     // A setting about a path that may not be followed is about a skill, and it is not known about which.
     for w in switches {
         if w.means is .Path { real: .None, spelled } { let _ = folder_at(out.home, spelled) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(facts.at_home(out.home, spelled), kind, .Skills, [agent])); "" } } }
@@ -278,7 +285,7 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
             read_switches(a, who[a], file, mut out)
         }
         out.switch_changed.push(last)
-        out.here.push(!who[a].switch_file.is_empty() && changed(std.path.parent(who[a].switch_file) ?? "") != 0)
+        out.here.push(changed(std.path.parent(if who[a].switch_file.is_empty() { who[a].reads[0].clone() } else { who[a].switch_file.clone() }) ?? "") != 0)
         if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .Codex { read_codex_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .OpenCode { read_opencode_list(a, who[a].logs, folder, mut out) }

@@ -1666,7 +1666,7 @@ r undo >/dev/null && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fai
 printf '{ "permission": { "skill": { "*": "allow" } } }\n' > "$h/more.json"
 OPENCODE_CONFIG="$h/more.json" r set pdf off --agent opencode > "$h/out.txt" && fail "off must be refused while a later file says on"
 unset OPENCODE_CONFIG
-grep -q 'another setting still decides: pdf is on its own .*more.json' "$h/out.txt" && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "the refusal names the setting that decides, and writes nothing"
+grep -q 'Another setting still decides: pdf is on .*more.json' "$h/out.txt" && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "the refusal names the setting that decides, and writes nothing"
 r show cur | grep -q '^Grok Build: on its own' || fail "Grok Build reads Cursor's folder"
 printf '[compat.cursor]\nskills = false\n' > "$h/.grok/config.toml"
 r show cur | grep -q '^Grok Build' && fail "Grok Build does not read Cursor's folder once it is told so"
@@ -1842,6 +1842,7 @@ echo "ok: what the twenty-sixth review found stays fixed: nothing a link leads i
 # Claude Code reads pdf by a link to Codex's link, which leads outside: away of Codex's link is refused, and both links work.
 new_home chain; skill .agents/skills/pdf pdf; skill outside/pdf pdf; mkdir -p "$h/.codex/skills" "$h/.claude/skills"
 ln -s ../../outside/pdf "$h/.codex/skills/pdf"; ln -s ../../.codex/skills/pdf "$h/.claude/skills/pdf"
+r away .codex/skills/pdf --preview > "$h/out.txt" 2>&1 && fail "the preview of an away that is refused must refuse too"
 r away .codex/skills/pdf > "$h/out.txt" 2>&1 && fail "away of a link that another link leads through must be refused"
 grep -q '^Nothing was changed' "$h/out.txt" && grep -q 'which leads to what would be moved' "$h/out.txt" || fail "the refusal must name the link that leads through what would be moved"
 r set missing ask >/dev/null 2>&1 || true; r set missing ask >/dev/null 2>&1 || true

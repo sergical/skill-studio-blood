@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
-WRITES = {"set", "apply", "away", "undo", "redo", "update", "remove"}
+WRITES = {"set", "add", "new", "apply", "away", "undo", "redo", "update", "remove"}
 wrong = []
 
 
@@ -17,8 +17,8 @@ def case(what, ok, seen=""):
     if not ok: wrong.append(what); print("       ", str(seen)[:600])
 
 
-def run(home, *args, path="/usr/bin:/bin"):
-    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path}, capture_output=True, text=True, timeout=120)
+def run(home, *args, path="/usr/bin:/bin", given="", more={}, umask=-1):
+    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path, **more}, input=given, capture_output=True, text=True, timeout=120, umask=umask)
 
 
 def program(at, home, *args): return subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=120)
@@ -345,7 +345,24 @@ def one_agent_and_many_skills():
             no = ask(home, "set", "pdf", to, *(["--agent", agent] if agent else []))
             if stand["can"] or no["end"] != "Failed" or '"p*"' not in no["said"]: unlike.append([agent, to, stand, no])
     case("where it is not known how pi stands, show gives no choice, set refuses and names the entry, and nothing is written", not unlike and files(home) == was, unlike)
-    (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
+    # Claude Code skips its whole file for one word it does not know, see plugins.py. When this fails: `facts.skips`, `with_can`, or for the history `planned` in the package `change`.
+    home = new_home(); settings = home / ".claude/settings.json"; settings.write_text("{}"); ask(home, "set", "notes", "off", "--agent", "claude")
+    settings.write_text('{"skillOverrides":{"notes":"off","pdf":"custom"}}'); was = files(home); row = ask(home, "show", "notes")["data"]["skills"][0]; mine = next(e for e in row["each"] if e["agent"] == "claude"); offered = past(home)[0]["next"]
+    no = [ask(home, *args) for args in (["set", "pdf", "off"], ["set", "pdf", "auto"], ["set", "notes", "auto", "--agent", "claude"], ["apply"], ["undo"])]
+    case("where Claude Code skips its settings, nothing is offered, and every write is refused with the file and the entry", (mine["state"], mine["can"], row["all"]["can"], offered) == (None, [], [], []) and all(a["end"] == "Failed" and "~/.claude/settings.json" in a["said"] and 'pdf is "custom"' in a["said"] for a in no) and files(home) == was, [mine, offered, no])
+    # OpenCode alone goes by the key that `ask` writes for it into the header, so another agent's settings are nothing to it. When this fails: `touched` or `foreseen` in the package `change`.
+    seen = []
+    for file, text in ((".claude/settings.json", '{"skillOverrides":{"notes":"custom"}}'), (".pi/agent/settings.json", '{"skills":["!a/b"]}'), (".codex/config.toml", "bad syntax!\n")):
+        home = new_home(); (home / file).parent.mkdir(parents=True, exist_ok=True); (home / file).write_text(text); was = files(home); can = next(e for e in ask(home, "show", "pdf")["data"]["skills"][0]["each"] if e["agent"] == "opencode")["can"]
+        ends = [ask(home, *args)["end"] for args in (["set", "pdf", "ask", "--agent", "opencode", "--preview"], ["set", "pdf", "ask", "--agent", "opencode"], ["undo"])]; seen.append((can, ends, files(home) == was))
+    case("ask for OpenCode alone does what its preview says, whatever is wrong with another agent's settings", seen == [(["auto", "ask", "off"], ["Done"] * 3, True)] * 3, seen)
+    # OpenCode reads the file in OPENCODE_CONFIG after the one this program writes. When this fails: `plan.stays_by`.
+    home = new_home(); more = home / "more.json"; env = {"OPENCODE_CONFIG": str(more)}; seen = []
+    for rule in ("allow", "deny"):
+        more.write_text(json.dumps({"permission": {"skill": {"pdf": rule}}})); row = ask(home, "show", "pdf", more=env)["data"]["skills"][0]
+        for whom, stand in (["--agent", "opencode"], next(e for e in row["each"] if e["agent"] == "opencode")), ([], row["all"]): seen.append((stand["can"], [to for to in ("auto", "ask", "off") if ask(home, "set", "pdf", to, *whom, "--preview", more=env)["end"] == "Done"], "more.json" in (stand["why"] or "")))
+    case("a rule in a file OpenCode reads later leaves only what it says, and set does all that is offered", seen == [(["auto", "ask"], ["auto", "ask"], True)] * 2 + [(["off"], ["off"], True)] * 2, seen)
+    home = new_home(); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n'); skill_at(home, ".agents/skills/sample-one", "sample-one")
     # The agent's own choice counts first: it is off for pi by that choice, whatever the pattern says. When this fails: `goal_of`.
     ask(home, "set", "sample-one", "off", "--agent", "pi"); can = ask(home, "show", "sample-one")["data"]["skills"][0]["all"]["can"]; done = ask(home, "set", "sample-one", "ask"); now = stands(home, "sample-one")[0][1]
     case("a pattern does not keep the others from ask when the agent it is about has its own off", (can, done["end"]) == (["ask", "off"], "Partial") and {("pi", True, "off"), ("claude", True, "ask")} <= set(now), [can, done["said"], now])
@@ -461,6 +478,11 @@ def any_one_change():
     settings.write_text('{"skillOverrides": {"lint": "off"}}'); id = ask(home, "apply")["undo"]; ask(home, "set", "lint", "auto", "--agent", "claude"); ask(home, "undo", id)
     offered = ask(home, "redo", "--preview"); again = ask(home, "redo")
     case("redo makes an apply again though another choice, which it wrote nothing for, was changed since", (offered["end"], again["end"], json.loads(settings.read_text())["skillOverrides"]) == ("Done", "Done", {"pdf": "off", "notes": "off"}), [offered["said"], again["said"], settings.read_text()])
+
+    # A choice written by hand after the undo. When this fails: `unwelcome` in the package `app`.
+    home = new_home(); [ask(home, "set", name, "off", "--agent", "pi") for name in ("notes", "pdf")]; ask(home, "undo"); wants = home / ".agents/wants.toml"; wants.write_text(wants.read_text() + 'pdf = "ask"\n'); was = files(home)
+    row = past(home)[0]; no = [ask(home, "redo", *more) for more in (["--preview"], [])]
+    case("a redo against a choice made by hand since is not offered, and its preview and redo say why", row["next"] == [] and "wants.toml" in row["why"] and all(a["end"] == "Failed" and a["next"][0]["args"] == ["apply"] for a in no) and files(home) == was, [row, no])
 
     # pi's own switch names a skill by its path. When this fails: as above.
     home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); [ask(home, "set", name, "auto") for name in ("pdf", "notes")]; rows = []
@@ -588,6 +610,16 @@ def what_did_not_finish():
         would, does = ask(home, *args, "--preview"), ask(home, *args)
         if would["end"] != does["end"] or (does["end"] == "Failed" and (would["said"].split("\n")[0] not in does["said"] or would["next"] != does["next"])) or (does["end"] == "Failed") != ("pdf" in args[1]): lost.append([args, would, does])
     case("a preview is refused just when the command is, in the same words", not lost, lost)
+    # Claude Code's settings are closed to writing. When this fails: `change.foreseen`, or `closed` in the package `change`.
+    home = new_home(); settings = home / ".claude/settings.json"; settings.write_text("{}\n"); ask(home, "set", "notes", "off", "--agent", "claude"); settings.chmod(0o444); was = files(home); lost = []
+    for args in (["set", "pdf", "off", "--agent", "claude"], ["undo"]):
+        would, does = ask(home, *args, "--preview"), ask(home, *args)
+        if [would["end"], does["end"]] != ["Failed"] * 2 or would["said"] != does["said"] or "~/.claude/settings.json" not in does["said"]: lost.append([args, would, does])
+    settings.chmod(0o644); would = ask(home, "undo", "--preview")
+    case("a preview is refused for a settings file closed to writing, as the command is", not lost and files(home) == was and would["end"] == "Done", [lost, would])
+    # The choices file asks one thing that can be done and one that cannot. When this fails: `apply_wants` in the package `app`.
+    home = new_home(); (home / ".agents/wants.toml").write_text('form = 1\n[skills]\nnotes = "off"\npdf = { nobody = "off" }\n'); would, does = ask(home, "apply", "--preview"), ask(home, "apply")
+    case("a preview of apply names what cannot be done, as apply does", [a["end"] for a in (would, does)] == ["Partial"] * 2 and would["data"]["left"] == does["data"]["left"] != [], [would, does])
     # Records that cannot be read, of one change in effect and of one that did not finish. When this fails: `change.entries`, or `stands` in the package `app`.
     home = new_home(); root = home / ".agents/skill-studio-blood/changes"; ids = [ask(home, "set", name, "off", "--agent", "claude")["undo"] for name in ("pdf", "notes")]
     (root / ids[0] / "change.json").write_text("{"); (root / ids[1]).rename(root / f"{ids[1]}.making"); (root / f"{ids[1]}.making/change.json").write_text("{")
@@ -595,7 +627,109 @@ def what_did_not_finish():
     case("a damaged record is named, and stops only its own undo", [(row["asked"], row["state"], "damaged" in row["why"], len(row["next"])) for row in rows] == [(None, "unfinished", True, 1), (None, "in-effect", True, 0)] and ends == ["Failed", "Done", "Done", "Done"], [rows, ends])
 
 
+def add_and_new():
+    # Everything of a folder but what the program keeps for itself: each thing with its bits, what it holds and when it was written.
+    def all_of(folder): return {str(p.relative_to(folder)): (oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.is_file() and (p.read_bytes(), p.stat().st_mtime_ns)) for p in folder.rglob("*") if "skill-studio-blood" not in str(p)}
+    def loads(a, *whom): return {e["agent"]: e["state"] for s in a["data"]["skills"] if s["name"] == "pdf" for e in s["each"] if e["loads"] and e["agent"] in whom}
+    home = new_home(("notes",)); own, at, source = home / ".claude/skills", home / ".agents/skills/pdf", home / "src/pdf-main"
+    own.unlink(); (source / "scripts").mkdir(parents=True); (source / "empty").mkdir(); (source / ".git").mkdir(); (source / ".git/config").write_text("x"); (source / ".DS_Store").write_text("x")
+    (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); (source / "scripts/run.sh").write_text("true\n"); (source / "scripts/run.sh").chmod(0o755); (source / "run").symlink_to("scripts/run.sh")
+    was, ours = all_of(home), {k: v for k, v in all_of(source).items() if not k.startswith((".git", ".DS_Store"))}
+    # When these fail: `place` in the package `app`, `change.planned`, or `disk.copy_in`.
+    done = ask(home, "add", "src/pdf-main", "--preview")
+    case("a preview of add says where it goes and writes nothing", done["end"] == "Done" and "~/.agents/skills/pdf" in done["said"] and all_of(home) == was, done)
+    done = ask(home, "add", "src/pdf-main")
+    case("add gives the skill to each agent, under the name in its header", (done["end"], loads(done, "claude", "codex"), done["data"]["left"]) == ("Done", {"claude": "auto", "codex": "auto"}, []) and bool(done["undo"]) and (own / "pdf/SKILL.md").exists(), done)
+    case("the copy has the same files, bits and links, without what git and Finder keep", {k: (v[0], v[1] and v[1][0]) for k, v in all_of(at).items()} == {k: (v[0], v[1] and v[1][0]) for k, v in ours.items()}, all_of(at))
+    same = ask(home, "add", "src/pdf-main")
+    case("the same add again is Done and makes no change", (same["end"], same["undo"]) == ("Done", None), same)
+    back = ask(home, "undo")
+    past(home)
+    case("undo leaves no trace", back["end"] == "Done" and all_of(home) == was, sorted(set(all_of(home).items()) ^ set(was.items())))
+    ask(home, "redo"); (at / "SKILL.md").write_text((at / "SKILL.md").read_text() + "Mine.\n"); edited = all_of(home)
+    ends = [ask(home, "undo"), ask(home, "add", "src/pdf-main")]
+    past(home)
+    case("undo and another add leave an edited skill alone and name it", [a["end"] for a in ends] == ["Failed"] * 2 and all("~/.agents/skills/pdf" in a["said"] for a in ends) and all_of(home) == edited, ends)
+    at.rename(home / "mine"); back = ask(home, "undo")
+    case("once it is moved away, undo takes the rest back", back["end"] == "Done" and not own.exists() and "Mine." in (home / "mine/SKILL.md").read_text(), back)
+    # When this fails: `change.planned`, for a thing that undo found gone.
+    past(home); again = [ask(home, "redo", "--preview"), ask(home, "redo")]
+    case("what was moved away cannot be made again, and the preview, the command and history all say so", [a["end"] for a in again] == ["Failed"] * 2 and again[0]["said"] == again[1]["said"], again)
+    # When these fail: `flaw` or `leading_out` in the package `app`.
+    before = all_of(home); (source / "SKILL.md").write_text("---\nname: pdf\n---\n"); no = [ask(home, "add", "src/pdf-main")]
+    (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); (source / "far").symlink_to("../../mine/SKILL.md"); no.append(ask(home, "add", "src/pdf-main")); (source / "far").unlink()
+    case("a skill without a description, and one with a link out of it, are refused with the reason", [a["end"] for a in no] == ["Failed"] * 2 and "no description" in no[0]["said"] and "far -> ../../mine/SKILL.md" in no[1]["said"] and all_of(home).keys() == before.keys(), no)
+    # Claude Code's folder is a link into a checkout of settings. When this fails: `lent` in `reach_of`.
+    (home / "dotfiles").mkdir(); own.symlink_to("../dotfiles"); part = ask(home, "add", "src/pdf-main")
+    case("nothing is written through an agent's folder that is a link, and that agent is named", part["end"] == "Partial" and [l["agent"] for l in part["data"]["left"]] == ["claude"] and list((home / "dotfiles").iterdir()) == [] and at.exists(), part)
+    # When these fail: `unwritten` or `given_text` in the package `app`.
+    made = ask(home, "new", "csv", given="\n---\nname: csv\ndescription: About csv.\n---\nÜse cut.  \n\n"); file = home / ".agents/skills/csv/SKILL.md"
+    case("new writes the text from standard input as a skill", made["end"] == "Partial" and file.read_text() == "---\nname: csv\ndescription: About csv.\n---\nÜse cut.  \n\n" and oct(file.stat().st_mode & 0o777) == "0o644", made)
+    no = [ask(home, "new", "tab", given=text) for text in ("", "Use cut.\n", "---\nname: other\ndescription: x\n---\n")] + [ask(home, "new", "Not a name", given="x")]
+    case("without a text, a header or the same name in it nothing is made", [a["end"] for a in no] == ["Failed"] * 4 and not (home / ".agents/skills/tab").exists(), no)
+    # Claude Code's folder is moved by its variable, and pi's settings name a folder with skills. When these fail: `places_of`, or `in_vain` in the package `app`.
+    home = new_home(("notes",)); (home / ".claude/skills").unlink(); (home / "claude").mkdir(); moved = {"CLAUDE_CONFIG_DIR": str(home / "claude")}
+    source = home / "src/pdf"; source.mkdir(parents=True); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n")
+    done = ask(home, "add", "src/pdf", more=moved)
+    case("the link goes where Claude Code looks in this run", done["end"] == "Done" and loads(done, "claude") == {"claude": "auto"} and os.readlink(home / "claude/skills/pdf") == "../../.agents/skills/pdf" and not (home / ".claude/skills").exists(), done)
+    ask(home, "undo", more=moved); was = all_of(home); no = [past(home)[0], ask(home, "redo", "--preview"), ask(home, "redo")]
+    case("redo is refused, and not offered, where Claude Code would not find the link", no[0]["next"] == [] and [a["end"] for a in no[1:]] == ["Failed"] * 2 and all_of(home) == was, no)
+    (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills": ["~/mine"]}'); (home / "mine").mkdir(); source.rename(home / "mine/pdf"); source.mkdir(); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: Another.\n---\n")
+    no = [ask(home, *args, more=moved) for args in (("add", "src/pdf"), ("redo",))]
+    case("a skill of the name in a folder that pi's settings name stands in the way of add and redo", [a["end"] for a in no] == ["Failed"] * 2 and all("~/mine/pdf" in a["said"] for a in no), no)
+    # A Mac with Claude Code alone, whose skills lie in a checkout of settings, and no shared folder yet. When these fail: `with_reach`, or `change.owns` and `change.mine`.
+    home = new_home(("notes",)); (home / ".claude/skills").unlink(); subprocess.run(["rm", "-rf", str(home / ".codex"), str(home / ".agents/skills")], check=True); (home / "dotfiles").mkdir(); (home / ".claude/skills").symlink_to("../dotfiles")
+    source = home / "src/pdf"; (source / "scripts").mkdir(parents=True); script = source / "scripts/run.sh"; script.write_text("true\n"); script.chmod(0o755); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); was = all_of(home)
+    said = {}
+    for step, args in {"preview": ("add", "src/pdf", "--preview"), "add": ("add", "src/pdf"), "undo": ("undo",), "redo preview": ("redo", "--preview"), "redo": ("redo",), "undo again": ("undo",)}.items():
+        said[step] = ask(home, *args)
+        if step.startswith("undo"): case(f"{step}: a skill that no agent here has yet is taken back without a trace", said[step]["end"] == "Done" and all_of(home) == was, [said[step], sorted(set(all_of(home).items()) ^ set(was.items()))])
+    # The person has given Claude Code a folder of its own since.
+    link = home / ".claude/skills"; link.unlink(); said["redo without a link of its own"] = ask(home, "redo"); ask(home, "undo"); link.symlink_to("../dotfiles")
+    told = {step: (a["end"], [(l["agent"], "~/.claude/skills/pdf -> ~/.agents/skills/pdf" in l["why"]) for l in a["data"]["left"]] if a["data"] else a["said"]) for step, a in said.items() if not step.startswith("undo")}
+    case("add, redo and the preview of each name the agent that cannot get it, with the link to make", all(t == ("Partial", [("claude", True)]) for t in told.values()), told)
+    # When this fails: `disk.copy_in`.
+    done = ask(home, "add", "src/pdf", umask=0o077); bits = [oct((folder / "scripts").stat().st_mode & 0o777) for folder in (source, home / ".agents/skills/pdf") if folder.exists()]
+    case("a Mac that closes new folders to others gets the same bits", done["end"] == "Partial" and bool(done["undo"]) and bits == ["0o755"] * 2, [done, bits])
+    # When this fails: `place`, where `--here` is judged.
+    repo = home / "repo"; (repo / ".git").mkdir(parents=True); (repo / ".agents").mkdir(); (repo / ".agents/skills").symlink_to(home / ".agents/skills"); ask(home, "undo"); was = all_of(home)
+    no = [json.loads(program(repo, home, "add", "../src/pdf", "--here", *more).stdout) for more in (["--preview"], [])]
+    case("--here is refused where the repo's folder of skills leads out of the repo", [a["end"] for a in no] == ["Failed"] * 2 and all("~/.agents/skills" in a["said"] for a in no) and all_of(home) == was, no)
+    (repo / ".agents/skills").unlink(); below = repo / "docs"; below.mkdir(); seen = [json.loads(program(below, home, *args).stdout) for args in (("add", "../../src/pdf", "--here"), ("undo",), ("redo",))]
+    case("--here below the repo's top puts the skill at the top, and add and redo say from where they looked", [a["end"] for a in seen] == ["Done"] * 3 and (repo / ".agents/skills/pdf/SKILL.md").exists() and all("In a session at ~/repo, the top of this repo:" in seen[i]["said"] for i in (0, 2)), seen)
+    (home / ".git").mkdir(); was = all_of(home); no = [json.loads(program(home / "src", home, "add", "pdf", "--here", *more).stdout) for more in (["--preview"], [])]
+    case("--here is refused where the top of the repo is the home folder", [a["end"] for a in no] == ["Failed"] * 2 and all("home folder" in a["said"] for a in no) and all_of(home) == was, no)
+    # When this fails: `change.planned`, which must ask `disk.whole` before it takes anything back.
+    ask(home, "add", "src/pdf"); script = home / ".agents/skills/pdf/scripts/run.sh"; script.chmod(0o644); no = ask(home, "undo")
+    case("a script that the person made not executable is an edit too, and undo leaves it", no["end"] == "Failed" and "~/.agents/skills/pdf" in no["said"] and script.exists() and oct(script.stat().st_mode & 0o777) == "0o644", no)
+    # The added skill holds two examples that are skills too, and one of them has the name of a skill that is there. When this fails: `in_vain` in the package `app`, or `scan.inside`.
+    home = new_home(("notes",)); source = home / "src/pdf"
+    for folder, name in ((source, "pdf"), (source / "examples/one", "notes"), (source / "examples/two", "slides")): folder.mkdir(parents=True); (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n")
+    was = all_of(home); no = [ask(home, "add", "src/pdf", *more) for more in (["--preview"], [])]; same = all_of(home) == was
+    (source / "examples/one/SKILL.md").unlink(); done = ask(home, "add", "src/pdf")
+    case("a skill inside the added one is asked about too: a name that is taken is refused, and a new one is fine", [a["end"] for a in no] == ["Failed"] * 2 and all("called notes" in a["said"] and "examples/one" in a["said"] for a in no) and same and done["end"] == "Done", [no, done])
+    # The person has linked to the added skill since. When this fails: `change.foreseen`.
+    (home / "mine").mkdir(); (home / "mine/pdf").symlink_to(home / ".agents/skills/pdf"); (home / ".codex/skills").mkdir(parents=True, exist_ok=True); (home / ".codex/skills/pdf").symlink_to(home / "mine/pdf"); was = all_of(home); no = [ask(home, "undo", *more) for more in (["--preview"], [])]
+    case("a link of the person's to the added skill stands in the way of undo, and its preview says so in the same words", [a["end"] for a in no] == ["Failed"] * 2 and no[0]["said"] == no[1]["said"] and ".codex/skills/pdf" in no[0]["said"] and all_of(home) == was, no)
+    # Someone gave Claude Code a folder since, with something else where the link would go. When this fails: `reach_of` in the package `app`, whose `taken` is a reason to refuse for `add` alone.
+    home = new_home(()); subprocess.run(["rm", "-rf", str(home / ".claude")], check=True); source = home / "src/pdf"; source.mkdir(parents=True); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n")
+    ask(home, "add", "src/pdf"); ask(home, "undo"); (home / ".claude/skills").mkdir(parents=True); (home / ".claude/skills/pdf").write_text("mine"); told = [ask(home, *args) for args in (("redo", "--preview"), ("redo",), ("undo",), ("add", "src/pdf"))]
+    case("redo and its preview name the agent whose link has something else in its place, and add is refused", [(a["end"], [l["agent"] for l in a["data"]["left"]] if a["data"] else []) for a in told[:2]] == [("Partial", ["claude"])] * 2 and all("something else is at ~/.claude/skills/pdf" in a["said"] for a in told[:2]) and [a["end"] for a in told[2:]] == ["Done", "Failed"] and (home / ".claude/skills/pdf").read_text() == "mine", told)
+    # A Mac with Cursor and Claude Code. Of the two only Cursor looks for a skill inside another. When this fails: `here` in the package `scan`.
+    home = new_home(("notes",)); (home / ".codex").rmdir(); (home / ".cursor").mkdir(); source = home / "src/pdf"
+    for folder, name in ((source, "pdf"), (source / "examples/one", "notes")): folder.mkdir(parents=True); (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n")
+    was = all_of(home); no = ask(home, "add", "src/pdf"); same = all_of(home) == was; (home / ".cursor").rmdir(); done = ask(home, "add", "src/pdf")
+    case("a skill inside the added one whose name is taken is refused on a Mac with Cursor, and fine with Claude Code alone", no["end"] == "Failed" and "called notes" in no["said"] and same and done["end"] == "Done", [no, done])
+    # Claude Code's folder is a link to the shared one, which is not there yet. When this fails: `change.owns`.
+    for to in ("../.agents/skills", "{home}/.agents/skills"):
+        home = new_home(()); link = home / ".claude/skills"; link.unlink(missing_ok=True); link.symlink_to(to.format(home=home)); subprocess.run(["rm", "-rf", str(home / ".agents")], check=True)
+        source = home / "src/pdf"; source.mkdir(parents=True); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n"); was = os.readlink(link)
+        done, there = ask(home, "add", "src/pdf"), sorted(p.name for p in link.iterdir()); back = ask(home, "undo")
+        case(f"a dead link to the shared folder, {to}, comes to life by add and is dead again after undo", (done["end"], there, back["end"]) == ("Done", ["pdf"], "Done") and loads(done, "claude") == {"claude": "auto"} and os.readlink(link) == was and not link.exists(), [done, back])
+
+
 with tempfile.TemporaryDirectory() as BASE:
+    add_and_new()
     what_cannot_be_read()
     one_agent_and_many_skills()
     any_one_change()

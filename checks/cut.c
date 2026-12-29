@@ -1,6 +1,6 @@
 // Stops a run in the middle of its writes, for checks/cuts.py. Loaded into the program, it numbers every
 // call that changes the disk: a file opened to make or write it, each write to a file and each flush, a
-// file cut short, cloned or given other bits, a new folder, a second name, a move, a removal, and the
+// file cut short, cloned or given other bits, a new folder, a link, a second name, a move, a removal, and the
 // start of another program that changes bits. It adds a line to the file CUT_LOG for each. At call
 // CUT_AT it does what CUT_HOW says: "after" makes the call and kills the run, "fail" refuses the call,
 // "tear" writes half the bytes and kills the run, "before" runs the command CUT_RUN and then makes the call and goes on. It then adds the line "fired". A flush is counted, and
@@ -70,11 +70,12 @@ static int my_ftruncate(int fd, off_t n) CUT("ftruncate", "", ftruncate(fd, n))
 static int my_fchmod(int fd, mode_t m) CUT("fchmod", "", fchmod(fd, m))
 static int my_fclonefileat(int s, int d, const char *p, int f) CUT("clone", p, fclonefileat(s, d, p, f))
 static int my_link(const char *a, const char *b) CUT("link", b, link(a, b))
+static int my_symlink(const char *a, const char *b) CUT("symlink", b, symlink(a, b))
 static int my_mkdir(const char *p, mode_t m) CUT("mkdir", p, mkdir(p, m))
 static int my_mkdirat(int d, const char *p, mode_t m) CUT("mkdirat", p, mkdirat(d, p, m))
 static int my_rename(const char *a, const char *b) CUT("rename", b, rename(a, b))
 static int my_renameat(int x, const char *a, int y, const char *b) CUT("renameat", b, renameat(x, a, y, b))
-static int my_renamex_np(const char *a, const char *b, unsigned int f) CUT("exchange", b, renamex_np(a, b, f))
+static int my_renamex_np(const char *a, const char *b, unsigned int f) CUT(f & RENAME_SWAP ? "exchange" : "rename", b, renamex_np(a, b, f))
 static int my_rmdir(const char *p) CUT("rmdir", p, rmdir(p))
 static int my_unlink(const char *p) CUT("unlink", p, unlink(p))
 static int my_unlinkat(int d, const char *p, int f) CUT("unlinkat", p, unlinkat(d, p, f))
@@ -86,5 +87,5 @@ static int my_posix_spawnp(pid_t *pid, const char *file, const posix_spawn_file_
     if (how) fired(1);
     return r;
 }
-HOOK(open) HOOK(openat) HOOK(write) HOOK(fcntl) HOOK(fsync) HOOK(ftruncate) HOOK(fchmod) HOOK(fclonefileat) HOOK(link) HOOK(mkdir) HOOK(mkdirat)
+HOOK(open) HOOK(openat) HOOK(write) HOOK(fcntl) HOOK(fsync) HOOK(ftruncate) HOOK(fchmod) HOOK(fclonefileat) HOOK(link) HOOK(symlink) HOOK(mkdir) HOOK(mkdirat)
 HOOK(rename) HOOK(renameat) HOOK(renamex_np) HOOK(rmdir) HOOK(unlink) HOOK(unlinkat) HOOK(posix_spawnp)

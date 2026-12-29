@@ -38,6 +38,11 @@ compared with what the agent offers, before a change, after it, and after `undo`
   synced   the skill lies only where Claude Code keeps skills of its own, `~/.claude/skills/synced`; Claude Code does not offer it
   author   the skill's author wrote `user-invocable: false`, for the two that obey it here, and `set ask`
 
+Three are about `add`, where the agent has another skill already and this one lies in a folder of the person's:
+  added    `add` gives it to the agent, to the model and by hand, and `undo` takes it away again without a trace
+  added-here  the same with `--here`, for the repo the agent is started in, for Claude Code and Codex
+  added-moved  the same for Claude Code with `CLAUDE_CONFIG_DIR` set: the link goes where it looks then
+
 Five are about a choice for one agent, looked at in all five at once, before it, after it and after `undo`. A choice that an agent can only
 have by the header that others read is refused, and changes no byte:
   one-claude, one-codex, one-opencode   only when asked for this agent alone: each other one still picks the skill by itself
@@ -490,6 +495,32 @@ def case(name, kind):
     return tag, wrong, seen
 
 
+def added(name, kind):
+    tag, wrong, seen = f"{name}-{kind}", [], {}
+    h = new_home(tag)
+    (h / "src").mkdir(); shutil.move(h / ".agents/skills/ztest", h / "src/ztest-main"); (h / ".claude/skills/ztest").unlink()
+    # An agent is on this Mac when the folder of its settings is there.
+    if name != "claude": put(h / CONFIG[name], "{}\n" if CONFIG[name].endswith(".json") else "# mine\n")
+    if name == "grok": MORE[h] = {"GROK_FOLDER_TRUST": "0"}
+    if kind == "added-moved": MORE[h] = {VARIABLE[name]: str(h / "moved")}; skill(h / "moved/skills/zkeep", "zkeep")
+    if hasattr(AGENTS[name], "ready"): AGENTS[name].ready(h, tag)
+    def all_of(): return settings(h), skills(h), sorted(os.listdir(h / "moved/skills")) if kind == "added-moved" else [], sorted(str(p.relative_to(h)) for p in (h / "w").rglob("*") if ".git" not in p.parts)
+    def expect(phase, there):
+        got = seen[phase] = look(name, h, tag, phase, "ztest")
+        if not got["other skills listed"] or (got["listed"], got["menu"]) != (there, there) or there and not got["by hand"]: wrong.append(f"{phase}: {got}")
+    def do(*command):
+        code, said = program(h, *command, at=h / "w")
+        if code: wrong.append(f"{' '.join(command)}: {said}")
+    expect("before", False)
+    was = all_of()
+    do("add", "../src/ztest-main", *(["--here"] if kind == "added-here" else []))
+    expect("after", True)
+    do("undo")
+    if all_of() != was: wrong.append("after undo something is not as it was")
+    expect("back", False)
+    return tag, wrong, seen
+
+
 def stand(h, tag, wrong, seen, phase, want, also={}, whom=()):
     """`want` is the state of the skill in the agents `whom`, or in all five, and `also` where another one holds."""
     whom = whom or list(AGENTS)
@@ -591,7 +622,7 @@ def one(kind):
 
 
 try:
-    jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS]
+    jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, "claude", "added-moved")]
     jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (len(job) == 2) + list(job[1:])) in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(8) as pool:

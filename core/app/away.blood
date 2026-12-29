@@ -5,7 +5,7 @@ namespace app
 /// another copy. Anything else is refused, and so is a copy after whose going an agent has lost a skill.
 fn put_away(r: Run, id: str, given: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
-    let path = if given.starts_with("~/") { std.path.join(r.home, given[2..given.len()].clone()) } else if given.starts_with("/") { given.clone() } else { std.path.join(r.folder, given) }
+    let path = typed_path(r, given)
     let a = look(r.who, r.home, r.folder)
     let at = disk.firm(path)
     // What is moved may be what a closed folder leads to, for any agent. A link that cannot be followed is among them: it is not known to be dead.
@@ -22,8 +22,8 @@ fn put_away(r: Run, id: str, given: str) -> answer.Answer<answer.Changed>
         let name = if x.skill is .Some(s) { facts.name_of(a.facts.skills[s]) } else { x.name.clone() }
         if !c.about.contains(name) { c.about.push(name) }
     }
-    let no = if r.preview { change.foreseen(r.root, c)? } else { change.begin(r.who, r.root, id, c)? }
-    if !no.ok() { return answer.refused(.Failed, trouble(no)) }
+    let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
+    if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if r.preview { return answer.done("away ${given} would move ${answer.short(r.home, path)} into ~/${CHANGES}. Nothing was changed.", changed(a, a, [])) }
     change.keep(r.root, id, .Make)?
     let out = answer.done("Put ${answer.short(r.home, path)} aside.", changed(a, look(r.who, r.home, r.folder), []))

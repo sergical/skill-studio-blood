@@ -147,11 +147,11 @@ fn reasons(done: change.Settled) -> Vec<str> {
     out
 }
 
-fn trouble(done: change.Settled) -> str {
+fn trouble(done: change.Settled, home: str) -> str {
     let head = if done.stuck.is_empty() { "Nothing was changed" } else { "The change failed" }
     let out = std.text.join(reasons(done).map { why => "${head}, because ${why}" }, "")
     if !done.stuck.is_empty() { out.push("${STUCK}${listed(done.stuck)}") }
-    out
+    std.text.replace(out, "${home}/", "~/")
 }
 
 fn head(back: change.Left) -> str { if back.none() { "Nothing was changed" } else { "The change failed" } }
@@ -339,7 +339,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
                 if agent.id is .Pi && !facts.about(a.facts, paths, agent, i, at).is_empty() { spelled.push(walked[0].clone()) }
                 vias.append_move(walked)
             }
-            hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: t, vias, spelled })
+            hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(t), vias, spelled })
         }
     }
     .None
@@ -416,8 +416,14 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer.
-struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool }
+/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files.
+struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str }
+
+/// The path a person typed as `given`, from the folder the command runs in.
+fn typed_path(r: Run, given: str) -> str {
+    let path = facts.at_home(r.home, given)
+    if path.starts_with("/") { path } else { std.path.join(r.folder, path) }
+}
 
 /// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
 fn next_copy(a: Look, i: u64, folder: str) -> Option<str> {
@@ -436,8 +442,8 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
         let i = a.agents.find_index { x => x.key == h.agent } ?? 0
         let folder = h.folder.clone()
         let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
-        if rule is .Some(r) && view.state(r) == .Some(h.want) {
-            if !(h.want is .Off) { continue }
+        if rule is .Some(r) && (h.want is .None || view.state(r) == h.want) {
+            if !(h.want is .Some(.Off)) { continue }
             let .Some(next) = next_copy(a, i, folder) else { continue }
             folder = next
             rule = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
@@ -526,22 +532,51 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
     fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { disk.Read.map(path)? }
 }
 
-/// A look from `folder` at the disk as it would be with `edits` made, before one is: the new texts are read as every look reads them.
-fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.Edit>) -> Look needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+/// The text of each file that `edits` write in, with them made, for `Over`: by the path it is asked for, and by its real one.
+fn texts_with(edits: Vec<change.Edit>) -> Vec<(str, str)> needs { disk.Read } fails { std.sys.IoError } {
     let texts: Vec<(str, str)> = []
     for e in edits {
         let .Keys { at, sets, .. } = e else { continue }
         let text = change.text_at(at.real)? ?? ""
         for s in sets { text = keys.set(text, s.place, s.now) ?? text }
+        if at.real != at.asked { texts.push((at.real.clone(), text.clone())) }
         texts.push((at.asked.clone(), text))
     }
+    texts
+}
+
+/// A look from `folder` at the disk as it would be with `edits` made, before one is: the new texts are read as every look reads them.
+fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.Edit>) -> Look needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let texts = texts_with(edits)?
     provide { Over(texts) } { look(who, home, folder) }
 }
 
-/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change, `redo`, and every offer of `redo` ask this one question: whether
-/// each agent would stand to the skills as hoped, and whether the key of a plugin would count.
-fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read } {
-    let left = unheld(after, c.hopes)
+/// Whether change `c` puts the skill of `h` where its agent looks, or it is there by a link that waits for it.
+fn brings(a: Look, c: change.Change, h: change.Hope) -> bool needs { disk.Read } {
+    let .Some(who) = a.agents.find { x => x.key == h.agent } else { return false }
+    places_of(who, c.home, c.from, h.named).any { path => (c.edits.any { e => e is .Put { at, .. } && at.real == path }) || (disk.Read.resolve(path) ?? "") == h.folder }
+}
+
+/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change asks this, and so does `unwelcome`: whether each agent
+/// would stand to the skills as hoped, whether one that is put in place is the only one of its name, and whether the key of a plugin would count.
+fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, disk.Database } {
+    // What it only brings, each by its folder and name, also when no agent here is to have it yet.
+    let brought = c.hopes.filter { h => h.want is .None }.map { h => (h.folder.clone(), h.named.clone(), "") }
+    // An agent that looks at every depth also finds the skills that lie in the one it gets.
+    let deep = false
+    for i in 0..after.agents.len() { deep = deep || (after.facts.here[i] && facts.looks(after.agents[i], .Everywhere)) }
+    for e in c.edits {
+        let .Put { at, what: .Folder { from, .. }, .. } = e else { continue }
+        let name = std.path.file_name(at.real) ?? ""
+        brought.push((at.real.clone(), name.clone(), ""))
+        for (path, inner) in if deep { scan.inside(from) } else { [] } { brought.push((std.path.join(at.real, path), inner.clone(), "${name} holds another one, in ${path}, ")) }
+    }
+    for (folder, name, holds) in brought {
+        for k in after.facts.skills {
+            if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${k.folder}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
+        }
+    }
+    let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) })
     if !left.is_empty() { return "another setting still decides: ${std.text.join(left, "; ")}" }
     if turns_plugin(c) { overruled(a, c) } else { "" }
 }
@@ -582,10 +617,10 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
     if r.preview {
-        let no = change.foreseen(r.root, c)?
-        if !no.ok() { return .Refused { why: trouble(no) } }
+        let no = change.foreseen(r.who, r.root, "", c, .Make)?
+        if !no.ok() { return .Refused { why: trouble(no, r.home) } }
         return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" }
     }
     let done = change.begin(r.who, r.root, id, c)?
-    if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
+    if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done, r.home) } }
 }

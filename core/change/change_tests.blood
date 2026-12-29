@@ -37,13 +37,19 @@ disable-model-invocation: true
 Use pdftotext.
 "
 
+/// The disk of these tests is in memory, has one user and no bits for folders.
+layer InMemory: disk.System needs { std.sys.Fs } {
+    fn move_new(from: str, to: str) fails { std.sys.IoError } { std.sys.Fs.rename(from, to)? }
+    fn set_bits(path: str, mode: u32) fails { std.sys.IoError } {}
+}
+
 layer NoDatabase: disk.Database { fn query(db: str, sql: str) -> str fails { std.sys.IoError } { fail std.sys.io(.NotFound, db) } }
 
 /// The agents in the home folder of these tests, which no variable moves.
 fn usual() -> Vec<agents.Agent> { agents.here("/h", Map.new()) }
 
 /// The hope a change here is made with: how one agent should stand to the skill pdf.
-fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), folder: SKILL, named: "pdf", want, vias: [], spelled: [] } }
+fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), folder: SKILL, named: "pdf", want: .Some(want), vias: [], spelled: [] } }
 
 fn here(path: str) -> Spot { Spot { asked: path.clone(), real: path.clone() } }
 
@@ -108,6 +114,34 @@ layer StopAt(n: u64, move asks: std.sync.Shared<std.sync.Mutex<u64>>): Stop { fn
 
 fn away() -> Change needs { disk.Read } { Change { about: ["pdf"], ..new("away", "/h", "/h", [swap_of(LINK)], [hope("codex", .Auto)]) } }
 
+/// A folder with a skill as a person has it, with a script, a link, and what git and Finder keep there. `/h/r` is a repo without a folder for skills.
+fn source() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${SOURCE}/scripts")?
+    std.sys.Fs.make_dir_all("${SOURCE}/.git")?
+    std.sys.Fs.make_dir_all("/h/r/.git")?
+    std.sys.Fs.write_durable("${SOURCE}/SKILL.md", NOTES, .Stable)?
+    std.sys.Fs.write_durable("${SOURCE}/scripts/run.sh", SCRIPT, .Stable)?
+    std.sys.Fs.write_durable("${SOURCE}/.git/config", "x", .Stable)?
+    std.sys.Fs.write_durable("${SOURCE}/.DS_Store", "x", .Stable)?
+    std.sys.Fs.symlink("scripts/run.sh", "${SOURCE}/run")?
+    for dir in ["${SOURCE}/scripts", "${SOURCE}/.git", SOURCE, "/h/w", "/h/r/.git", "/h/r", "/h"] { flush(dir)? }
+}
+const SOURCE: str = "/h/w/notes"
+const NOTES: str = "---\nname: notes\ndescription: Keep notes.\n---\n"
+
+/// `add ./notes` as the program makes it, for the shared folder in `base`, with Claude Code's link to it.
+fn add(base: str) -> Change needs { disk.Read } fails { std.sys.IoError } {
+    let at = "${base}/.agents/skills/notes"
+    new("add notes", "/h", base, [
+        put_of(at, .Folder { from: SOURCE, holds: disk.whole(SOURCE, disk.litter())? }), put_of("${base}/.claude/skills/notes", .Link { target: "../../.agents/skills/notes" }),
+    ], [has_it("codex", at), has_it("claude", at)])
+}
+fn has_it(agent: str, at: str) -> Hope { Hope { agent: agent.clone(), folder: at.clone(), named: "notes", want: .None, vias: [], spelled: [] } }
+fn is_added(base: str) -> bool needs { std.sys.Fs } {
+    let at = "${base}/.claude/skills/notes"
+    text("${at}/SKILL.md") == NOTES && text("${at}/run") == SCRIPT && (std.sys.Fs.read_link("${at}/run") ?? "") == "scripts/run.sh" && !there("${at}/.git") && !there("${at}/.DS_Store")
+}
+
 fn text(path: str) -> str needs { std.sys.Fs } {
     std.sys.Fs.read_text(path) ?? ""
 }
@@ -156,50 +190,129 @@ fn rests(made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Da
     fresh && to_undo(entries(ROOT)?) is .None && next_redo()? is .None
 }
 
-/// After the next start cleaned up, the change is wholly made or wholly not, and the history agrees.
-fn whole(clean: bool, made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
-    clean && made != is_before() && rests(made, fresh)?
+/// One command of a sweep, on change `1` or, for `Middle`, on the second of the three that `Three` makes.
+@derive(Copy)
+enum Deed { Off, Ask, Away, Add, Undo, Redo, Three, Middle }
+
+fn act(d: Deed) needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
+    let done = match d {
+        .Off => apply(ROOT, "1", pdf_off())?,
+        .Ask => apply(ROOT, "1", pdf_ask())?,
+        .Away => apply(ROOT, "1", away())?,
+        .Add => apply(ROOT, "1", add("/h/r")?)?,
+        .Undo => undo(ROOT, "1")?,
+        .Redo => redo(ROOT, "1")?,
+        .Three => { three()?; return }
+        .Middle => undo(ROOT, "2")?,
+    }
+    if !done.ok() { fail std.sys.io(.Invalid, ROOT) }
 }
 
-layer TurnOff: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
-    fn setup() fails { std.sys.IoError } { start()? }
-    fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "1", pdf_off())? }
-    fn verify() -> bool fails { std.sys.IoError } { whole(recover(usual(), ROOT)?.none(), is_off(), true)? && is_before() != is_off() && is_off() == (names() == ["1"]) }
+/// One thing a command told the disk.
+enum Told { Swap { a: str, b: str }, New { path: str, bytes: Vec<u8>, like: str, mode: u32, later: bool }, Private { path: str }, Copy { from: str, to: str }, Link { path: str, target: str }, Unmake { path: str, stage: str, note: str } }
+/// All that some commands told the disk, in order, and the home they left: see `all_at`.
+struct Script { told: Vec<Told>, left: str }
+/// What a sweep keeps from cut to cut: the scripts of its setup and of the command that is cut, and whether the check held for each home a cut left.
+struct Sweep { setup: Option<Script>, cut: Option<Script>, held: Map<str, bool> }
+
+layer Noted(move into: std.sync.Shared<std.sync.Mutex<Vec<Told>>>): disk.Change needs { disk.Change } {
+    fn swap(a: str, b: str) fails { std.sys.IoError } { disk.Change.swap(a, b)?; into.with_mutex { all => all.push(.Swap { a: a.clone(), b: b.clone() }) } }
+    fn keep(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } { disk.Change.keep(path, bytes, like, mode)?; into.with_mutex { all => all.push(.New { path: path.clone(), bytes: bytes.to_vec(), like: like.clone(), mode, later: false }) } }
+    fn stage(path: str, bytes: [u8], like: str, mode: u32) fails { std.sys.IoError } { disk.Change.stage(path, bytes, like, mode)?; into.with_mutex { all => all.push(.New { path: path.clone(), bytes: bytes.to_vec(), like: like.clone(), mode, later: true }) } }
+    fn private_folder(path: str) fails { std.sys.IoError } { disk.Change.private_folder(path)?; into.with_mutex { all => all.push(.Private { path: path.clone() }) } }
+    fn copy(from: str, to: str) fails { std.sys.IoError } { disk.Change.copy(from, to)?; into.with_mutex { all => all.push(.Copy { from: from.clone(), to: to.clone() }) } }
+    fn link(path: str, target: str) fails { std.sys.IoError } { disk.Change.link(path, target)?; into.with_mutex { all => all.push(.Link { path: path.clone(), target: target.clone() }) } }
+    fn unmake(path: str, stage: str, note: str) fails { std.sys.IoError } { disk.Change.unmake(path, stage, note)?; into.with_mutex { all => all.push(.Unmake { path: path.clone(), stage: stage.clone(), note: note.clone() }) } }
 }
 
-layer TurnBackOn: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
+/// All that is at `path`: every folder, file and link by its name, its bits, its number, its time and what it holds.
+fn all_at(path: str) -> str needs { disk.Read } fails { std.sys.IoError } {
+    let st = disk.Read.stat(path)?
+    let own = "${path} ${st.mode} ${st.inode} ${st.modified.ns}"
+    if !(st.kind is .Dir) { return "${own} ${disk.print(path)?}" }
+    let names = disk.Read.list(path)?.map { e => e.name.clone() }
+    names.sort_by { a, b => std.bytes.cmp(a, b) }
+    for n in names { own.push("\n${all_at(std.path.join(path, n))?}") }
+    own
+}
+
+/// Runs the commands `deeds` and gives their script. One that is cut gives none.
+fn noted(deeds: Vec<Deed>) -> Script needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
+    let told: std.sync.Shared<std.sync.Mutex<Vec<Told>>> = std.sync.Shared.new_mutex([])
+    defer std.sync.Shared.release_mutex(move told)
+    provide { Noted(told.share()) } { for d in deeds { act(d)? } }
+    Script { told: told.with_mutex { all => all.clone() }, left: all_at("/h")? }
+}
+
+/// Tells the disk the same as the commands of `s` did. The home must then be the very same one.
+fn played(s: Script) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    for t in s.told {
+        match t {
+            .Swap { a, b } => disk.Change.swap(a, b)?,
+            .New { path, bytes, like, mode, later } => if later { disk.Change.stage(path, bytes, like, mode)? } else { disk.Change.keep(path, bytes, like, mode)? },
+            .Private { path } => disk.Change.private_folder(path)?,
+            .Copy { from, to } => disk.Change.copy(from, to)?,
+            .Link { path, target } => disk.Change.link(path, target)?,
+            .Unmake { path, stage, note } => disk.Change.unmake(path, stage, note)?,
+        }
+    }
+    if all_at("/h")? != s.left { fail std.sys.io(.Invalid, "a home made again is another one") }
+}
+
+/// The power cut at every step of `cut`, after the commands `first`. A sweep makes the home anew and starts the command again for each of its 750 to 1,550 cuts, and nearly all the time a command takes goes into
+/// looking at the disk. The same command in the same home tells the disk the same up to a cut, so each command runs once, and after that the disk is told the same again. Cuts also leave the same few homes, and
+/// what the check finds in a home is asked once for each.
+layer Cuts(first: Vec<Deed>, cut: Deed, move kept: std.sync.Shared<std.sync.Mutex<Sweep>>): std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
     fn setup() fails { std.sys.IoError } {
         start()?
-        let _ = apply(ROOT, "1", pdf_off())?
+        if cut is .Add { source()? }
+        if (kept.with_mutex { k => k.setup.clone() }) is .Some(s) { played(s)?; return }
+        let s = noted(first)?
+        kept.with_mutex { k => k.setup = .Some(s.clone()) }
     }
-    fn run() fails { std.sys.IoError } { let _ = undo(ROOT, "1")? }
-    fn verify() -> bool fails { std.sys.IoError } { whole(recover(usual(), ROOT)?.none(), is_off(), false)? && is_before() != is_off() && is_off() == (names() == ["1"]) }
-}
-
-layer TurnOffAgain: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
-    fn setup() fails { std.sys.IoError } {
-        start()?
-        let _ = apply(ROOT, "1", pdf_off())?
-        let _ = undo(ROOT, "1")?
+    fn run() fails { std.sys.IoError } {
+        if (kept.with_mutex { k => k.cut.clone() }) is .Some(s) { played(s)?; return }
+        let s = noted([cut])?
+        kept.with_mutex { k => k.cut = .Some(s.clone()) }
     }
-    fn run() fails { std.sys.IoError } { let _ = redo(ROOT, "1")? }
-    fn verify() -> bool fails { std.sys.IoError } { whole(recover(usual(), ROOT)?.none(), is_off(), false)? && is_before() != is_off() && is_off() == (names() == ["1"]) }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let home = all_at("/h")?
+        let before: Option<bool> = kept.with_mutex { k => if k.held.lookup_str(home) is .Some(held) { .Some(held) } else { .None } }
+        if before is .Some(held) { return held }
+        let clean = recover(usual(), ROOT)?.none()
+        let held = clean && if cut is .Middle { one_of_three()? } else { one_alone(cut, first.is_empty())? }
+        kept.with_mutex { k => k.held.insert(home.clone(), held) }
+        held
+    }
 }
 
-layer SetAsk: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
-    fn setup() fails { std.sys.IoError } { start()? }
-    fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "1", pdf_ask())? }
-    fn verify() -> bool fails { std.sys.IoError } { whole(recover(usual(), ROOT)?.none(), is_ask(), true)? && is_before() != is_ask() && is_ask() == (names() == ["1"]) }
+/// After the next start cleaned up, the one change is wholly made or wholly not, and the history agrees.
+fn one_alone(cut: Deed, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
+    if cut is .Add {
+        let made = is_added("/h/r")
+        return made != (!there("/h/r/.agents") && !there("/h/r/.claude")) && made == (names() == ["1"]) && rests(made, fresh)?
+    }
+    let made = match cut { .Ask => is_ask(), .Away => is_away(), _ => is_off() }
+    made != is_before() && made == (names() == ["1"]) && rests(made, fresh)?
 }
 
-layer Away: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
-    fn setup() fails { std.sys.IoError } { start()? }
-    fn run() fails { std.sys.IoError } { let _ = apply(ROOT, "1", away())? }
-    fn verify() -> bool fails { std.sys.IoError } { whole(recover(usual(), ROOT)?.none(), is_away(), true)? && is_before() != is_away() && is_away() == (names() == ["1"]) }
+/// The other two changes stand, and the one in the middle is wholly there or taken back, and can go the other way.
+fn one_of_three() -> bool needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
+    let back = names() == ["1", "2.undone", "3"]
+    has(!back) && (back || names() == ["1", "2", "3"]) && (if back { redo(ROOT, "2")? } else { undo(ROOT, "2")? }).ok() && has(back)
+}
+
+fn nothing_kept() -> std.sync.Shared<std.sync.Mutex<Sweep>> { std.sync.Shared.new_mutex(Sweep { setup: .None, cut: .None, held: Map.new() }) }
+
+/// Whether every cut leaves what the check asks for.
+fn survives() -> bool needs { std.sim.Disk, std.sim.CutSweepTarget } fails { std.sys.IoError } {
+    let sweep = std.sim.sim_fs_cut_sweep()?
+    dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
+    sweep.baseline() && sweep.passed()
 }
 
 test "off, ask and away, each undone and made again, put back every byte and keep no other line of a file" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         for (c, made) in [(pdf_off(), 0u64), (pdf_ask(), 1u64), (away(), 2u64)] {
             assert apply(ROOT, "1", c)?.ok()
@@ -217,52 +330,59 @@ test "off, ask and away, each undone and made again, put back every byte and kee
 }
 
 test "losing power at any step of turning a skill off in the agents' settings leaves it wholly on or off" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, TurnOff } {
-        let sweep = std.sim.sim_fs_cut_sweep()?
-        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
-        assert sweep.baseline()
-        assert sweep.passed()
-    }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Off, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of making it again leaves it wholly on or off, and still there to redo" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, TurnOffAgain } {
-        let sweep = std.sim.sim_fs_cut_sweep()?
-        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
-        assert sweep.baseline()
-        assert sweep.passed()
-    }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([.Off, .Undo], .Redo, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of undoing that leaves it wholly on or off" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, TurnBackOn } {
-        let sweep = std.sim.sim_fs_cut_sweep()?
-        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
-        assert sweep.baseline()
-        assert sweep.passed()
-    }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([.Off], .Undo, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of set ask leaves the header, Codex's file and the wish wholly before or after" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, SetAsk } {
-        let sweep = std.sim.sim_fs_cut_sweep()?
-        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
-        assert sweep.baseline()
-        assert sweep.passed()
-    }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Ask, nothing_kept()) } { assert survives()? }
 }
 
 test "losing power at any step of putting a link aside leaves it wholly there or aside" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, Away } {
-        let sweep = std.sim.sim_fs_cut_sweep()?
-        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
-        assert sweep.baseline()
-        assert sweep.passed()
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Away, nothing_kept()) } { assert survives()? }
+}
+
+test "losing power at any step of adding a skill to a repo leaves all of it or nothing" {
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Add, nothing_kept()) } { assert survives()? }
+}
+
+test "an added folder is the person's own but for git's, goes and comes back whole, and stays once it was edited" {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
+        start()?
+        source()?
+        // The first skill of a repo. Once it is taken back, an installer puts another one there.
+        assert apply(ROOT, "0", add("/h/r")?)?.ok()
+        assert undo(ROOT, "0")?.ok()
+        std.sys.Fs.make_dir_all("/h/r/.agents/skills/other")?
+        assert redo(ROOT, "0")?.ok()
+        assert is_added("/h/r") && there("/h/r/.agents/skills/other")
+        let was = disk.whole("/h/.agents/skills", [])?
+        assert apply(ROOT, "1", add("/h")?)?.ok()
+        assert is_added("/h")
+        assert undo(ROOT, "1")?.ok()
+        assert disk.whole("/h/.agents/skills", [])? == was && !there("/h/.claude/skills/notes")
+        assert redo(ROOT, "1")?.ok()
+        assert is_added("/h")
+        // Finder looked at the folder: that is no edit. A line the person wrote is one.
+        std.sys.write_text("/h/.agents/skills/notes/.DS_Store", "y")?
+        assert undo(ROOT, "1")?.ok()
+        assert disk.whole("/h/.agents/skills", [])? == was
+        assert redo(ROOT, "1")?.ok()
+        std.sys.write_text("/h/.agents/skills/notes/SKILL.md", "${NOTES}Mine.\n")?
+        assert undo(ROOT, "1")?.against.len() == 1
+        assert text("/h/.claude/skills/notes/SKILL.md") == "${NOTES}Mine.\n"
     }
 }
 
 test "a change is made and taken back by its keys, whatever else was written into the files since" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         // The skill's name also stands in another section of Grok Build's settings. That one is not the key.
         let grok = "/h/.grok/config.toml"
@@ -297,7 +417,7 @@ test "a change is made and taken back by its keys, whatever else was written int
 }
 
 test "a change that fails on the way is taken back whole, says where, and leaves the last undo to redo" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         assert apply(ROOT, "1", pdf_off())?.ok() && undo(ROOT, "1")?.ok()
         // The second edit cannot be made: the first has written the file it was planned for.
@@ -313,7 +433,7 @@ test "a change that fails on the way is taken back whole, says where, and leaves
 
 test "a stop before the first edit, and between any two, ends with everything as it was and nothing open" {
     for n in 0..3u64 {
-        provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live } {
+        provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live } {
             start()?
             provide { StopAt(n, std.sync.Shared.new_mutex(0u64)) } {
                 let done = apply(ROOT, "1", pdf_off())?
@@ -324,7 +444,7 @@ test "a stop before the first edit, and between any two, ends with everything as
 }
 
 test "a change stays open while its outcome is looked at, and is then kept or taken back for good" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         assert apply(ROOT, "1", pdf_off())?.ok() && undo(ROOT, "1")?.ok()
         assert begin(usual(), ROOT, "2", pdf_ask())?.ok()
@@ -365,7 +485,7 @@ test "a change stays open while its outcome is looked at, and is then kept or ta
 }
 
 test "a turn takes back only what it did itself, stays within the change's folder, and names a file it cannot read" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         assert apply(ROOT, "1", pdf_off())?.ok() && undo(ROOT, "1")?.ok()
         // The person wrote the wish again by hand. Redo makes the other two edits, and when its outcome is
@@ -395,7 +515,7 @@ test "a turn takes back only what it did itself, stays within the change's folde
 }
 
 test "settling an unfinished turn leaves what it did not make, puts no skill aside, follows no link, and reports a turn it cannot read" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         // A redo that stopped before its first edit made nothing: the wish written by hand since then stays,
         // and the change stays open until the spot is as the record says.
@@ -450,7 +570,6 @@ test "undo takes back the newest change in effect" {
 
 /// Three changes that write the same two files. Each has a key of its own there.
 fn three() needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } fails { std.sys.IoError } {
-    start()?
     for (id, name) in [("1", "pdf"), ("2", "notes"), ("3", "lint")] {
         let _ = apply(ROOT, id, choice(name, "off", [key(CLAUDE, .Json { at: ["skillOverrides"], key: name.clone() }, "\"off\""), key(WANTS, .Toml { at: ["skills"], key: name.clone() }, "\"off\"")], [hope("codex", .Auto)]))?
     }
@@ -460,27 +579,13 @@ fn has(middle: bool) -> bool needs { std.sys.Fs } {
     text(WANTS) == "[skills]\npdf = \"off\"\n${if middle { "notes = \"off\"\n" } else { "" }}lint = \"off\"\n" && text(CLAUDE).contains("\"pdf\": \"off\"") && text(CLAUDE).contains("\"lint\": \"off\"") && text(CLAUDE).contains("notes") == middle && text(CLAUDE).contains("s3cret")
 }
 
-layer MiddleBack: std.sim.CutSweepTarget needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, Stop } {
-    fn setup() fails { std.sys.IoError } { three()? }
-    fn run() fails { std.sys.IoError } { let _ = undo(ROOT, "2")? }
-    fn verify() -> bool fails { std.sys.IoError } {
-        let clean = recover(usual(), ROOT)?.none()
-        let back = names() == ["1", "2.undone", "3"]
-        clean && has(!back) && (back || names() == ["1", "2", "3"]) && (if back { redo(ROOT, "2")? } else { undo(ROOT, "2")? }).ok() && has(back)
-    }
-}
-
 test "losing power at any step of undoing a change in the middle leaves the other two, and it wholly there or taken back" {
-    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never, MiddleBack } {
-        let sweep = std.sim.sim_fs_cut_sweep()?
-        dbg(sweep.edges()); dbg(sweep.checks()); dbg(sweep.first_bad())
-        assert sweep.baseline()
-        assert sweep.passed()
-    }
+    provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([.Three], .Middle, nothing_kept()) } { assert survives()? }
 }
 
 test "redo makes again what was taken back last, in whatever order, and nothing once a new change was made" {
-    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, disk.Change.Live, Stop.Never } {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
+        start()?
         three()?
         let (wants, claude) = (text(WANTS), text(CLAUDE))
         for (first, second) in [("2", "3"), ("3", "1"), ("1", "2")] {

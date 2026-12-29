@@ -132,28 +132,20 @@ fn plugin_commands(dir: str, entry: std.json.Value, own: std.json.Value, mut los
 /// The settings that an administrator gives Claude Code, which go before all others.
 const MANAGED: str = "/Library/Application Support/ClaudeCode/managed-settings.json"
 
-/// What a settings file of Claude Code says of plugins: each by its name, with the value it has. `why` is why the file cannot be read, and empty when it can. `ignored` says that Claude Code takes none of
-/// the values, because one of them is neither true, false nor a list of texts.
-pub struct Settings { path: str, why: str, values: Vec<(str, std.json.Value)>, ignored: bool }
+/// What a settings file of Claude Code says of plugins: each by its name, with the value it has. `why` is why the file cannot be read, and empty when it can. `ignored` is why Claude
+/// Code takes nothing of the file, with its path, and empty when it does: see `facts.skips`.
+pub struct Settings { path: str, why: str, values: Vec<(str, std.json.Value)>, ignored: str }
 
 /// The settings file at `path`. One that is not there says nothing.
 pub fn settings_at(path: str) -> Settings needs { disk.Read } {
-    let out = Settings { path: path.clone(), why: "", values: [], ignored: false }
+    let out = Settings { path: path.clone(), why: "", values: [], ignored: "" }
     let lost: Vec<facts.Unread> = []
     let text = text_of(path, mut lost) ?? ""
     if !lost.is_empty() { out.why = lost[0].why.clone(); return out }
     if text.trim().is_empty() { return out }
     let .Some(whole) = keys.parsed(text, false) else { out.why = "It is not JSON this program can read"; return out }
-    match whole.get_view("enabledPlugins") {
-        .None => {},
-        .Some(.Object { keys: names, values }) => { for i in 0..names.len() {
-            let fits = values[i].as_bool() is .Some(_) || values[i] is .List { .. }
-            if values[i] is .List { items } { for j in 0..items.len() { fits = fits && items[j].as_str() is .Some(_) } }
-            out.ignored = out.ignored || !fits
-            out.values.push((names[i].clone(), values[i].clone()))
-        } },
-        .Some(_) => { out.ignored = true },
-    }
+    if facts.skips(whole) is .Some(why) { out.ignored = "${path}: ${why}" }
+    if whole.get_view("enabledPlugins") is .Some(.Object { keys: names, values }) { for i in 0..names.len() { out.values.push((names[i].clone(), values[i].clone())) } }
     out
 }
 
@@ -180,15 +172,12 @@ pub const LOCAL: str = ".claude/settings.local.json"
 /// Where Claude Code's settings say whether the plugin `name` is on.
 pub fn switch_of(name: str) -> keys.Place { .Json { at: ["enabledPlugins"], key: name.clone() } }
 
-/// Why the values of plugins in the file at `path` do not count.
-pub fn ignored(path: str) -> str { "Claude Code ignores every plugin in ${path}, because a value in its enabledPlugins is neither true, false nor a list of texts" }
-
 /// How the plugin `name` stands by `files`, the one with the last word first. Only `true` is on, and a plugin of which no file says anything is off: `claude plugin install` writes the word.
 pub fn stands_by(name: str, files: Vec<Settings>) -> Plugin {
     let out = Plugin { state: .Some(.Off), can: [.Auto, .Off], by: .None, why: .None, commands: .None }
     for s in files {
         if !s.why.is_empty() { return Plugin { state: .None, can: [], by: .Some(s.path.clone()), why: .Some("${s.path} may decide it and cannot be read: ${s.why}"), commands: .None } }
-        if s.ignored { if out.why is .None { out.why = .Some(ignored(s.path)) }; continue }
+        if !s.ignored.is_empty() { if out.why is .None { out.why = .Some(s.ignored.clone()) }; continue }
         let .Some(says) = s.says(name) else { continue }
         out.state = .Some(if says == "true" { .Auto } else { .Off })
         out.by = .Some(s.path.clone())
@@ -258,7 +247,7 @@ fn claude_plugins(f: facts.Facts, user: str, mut out: Vec<Source>, mut lost: Vec
             // When no file has the key, it is written into that of the install. It does not count in another folder, and nor does one that Claude Code ignores.
             let own = source.own_switch(user)
             if stands.by is .None && stands.state is .Some(_) {
-                if settings.find({ x => x.path == own }) is .Some(x) { if x.ignored { stands.can = [.Off]; stands.why = .Some(ignored(own)) } } else { stands.can = [.Off]; stands.why = .Some("It is installed for ${source.repo ?? ""} alone, and is turned on from there") }
+                if settings.find({ x => x.path == own }) is .Some(x) { if !x.ignored.is_empty() { stands.can = [.Off]; stands.why = .Some(x.ignored.clone()) } } else { stands.can = [.Off]; stands.why = .Some("It is installed for ${source.repo ?? ""} alone, and is turned on from there") }
             }
             source.plugin = .Some(stands)
             out.push(source)

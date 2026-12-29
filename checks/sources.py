@@ -218,9 +218,9 @@ def how_a_plugin_stands():
         for file in files: file.unlink()
     # When this fails: `settings_at`, `settings_in` or `stands_by`.
     case("the last settings file that names a plugin decides, and without one it is off", seen == [tuple(row[2:]) for row in rows], seen)
-    # When this fails: `Settings.ignored`, or `overruled` in the package `app`.
+    # When this fails: `facts.skips`, or `Settings.ignored`.
     write(user, key("false")); no = run(home, "set", "tools@shop", "auto")
-    case("a value that makes Claude Code ignore the whole map is named, and not mended by a set", no.returncode == 1 and "~/.claude/settings.json" in no.stderr and "ignores every plugin" in no.stderr and user.read_text() == key("false"), no); user.unlink()
+    case("a value that makes Claude Code skip the whole file is named, and not mended by a set", no.returncode == 1 and "~/.claude/settings.json" in no.stderr and 'tools@shop is "false"' in no.stderr and user.read_text() == key("false"), no); user.unlink()
     # The repo's file is no moved folder of Claude Code. When this fails: `elsewhere` in the package `change`.
     write(shared, key(True)); ends = [ask(home, *args, at=repo)["end"] for args in (["set", "tools@shop", "off"], ["undo"], ["redo"])]
     case("a plugin that a repo's own settings turn on goes off there, back on, and off again by redo", ends == ["Done"] * 3 and json.loads(shared.read_text()) == json.loads(key(False)), [ends, shared.read_text()]); shared.unlink()
