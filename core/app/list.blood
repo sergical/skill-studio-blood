@@ -4,8 +4,8 @@ namespace app
 /// The words of `--state`, the same as in `state` of an answer, and one for what is not known.
 fn state_word(s: Option<answer.State>) -> str { match s { .Some(.Auto) => "auto", .Some(.Ask) => "ask", .Some(.Off) => "off", .Some(.AgentOnly) => "agent-only", .None => "unknown" } }
 
-/// The skills that the plugins of `from` bring. Their own agent has all of a plugin or nothing of it, and goes by the skill's files once the plugin is on. No other agent looks there.
-fn of_plugins(a: Look, from: sources.Origins) -> Vec<answer.Skill> needs { disk.Read } {
+/// The skills that the plugins of `from` bring, or those of them that a person calls `name`, also by an ID. Their own agent has all of a plugin or nothing of it, and goes by the skill's files once the plugin is on. No other agent looks there.
+fn of_plugins(a: Look, from: sources.Origins, name: str) -> Vec<answer.Skill> needs { disk.Read } {
     let out: Vec<answer.Skill> = []
     for s in from.sources {
         let .Some(p) = s.plugin else { continue }
@@ -14,7 +14,7 @@ fn of_plugins(a: Look, from: sources.Origins) -> Vec<answer.Skill> needs { disk.
         for k in s.skills ?? [] {
             for folder in k.folders ?? [] {
                 // Two installs may read one folder, and an agent may look into it as into any other.
-                if a.at.contains_str(folder) || (out.any { x => x.path == folder }) { continue }
+                if !(name.is_empty() || name == folder || sources.is_skill(s, k, "", name)) || a.at.contains_str(folder) || (out.any { x => x.path == folder }) { continue }
                 let .Some(skill) = scan.skill_of(folder) else { continue }
                 let rule: view.Rule = match p.state { .Some(.Auto) => view.by_files(a.agents[whose], skill), .Some(.Off) => .Off { by: s.name.clone() }, .None => .Unknown { why: "whether its plugin ${s.name} is on" } }
                 let each: Vec<answer.Stand> = []
@@ -53,7 +53,7 @@ fn has(s: answer.Skill, i: u64) -> bool { s.each[i].loads && s.each[i].state != 
 fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
     let (a, all) = look_with_uses(who, home, folder)
     let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
-    let brought = of_plugins(a, from)
+    let brought = of_plugins(a, from, "")
     let rows = answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })
     let (only, without) = (who.find_index { g => g.key == asked.agent }, who.find_index { g => g.key == asked.without })
     let count = last_count(a, all, asked.period.days, only, as_candidates(brought))?

@@ -1,0 +1,77 @@
+/// How the copies of one skill differ.
+namespace app
+
+/// What is in the file at `path` as text, a link as where it leads. The second is why there is no text to compare.
+fn text_in(path: str) -> (str, str) needs { disk.Read } fails { std.sys.IoError } {
+    if disk.Read.stat(path)?.kind is .Symlink { return ("a link to ${disk.Read.read_link(path)?}\n", "") }
+    let bytes = std.bytes.Bytes.new()
+    disk.Read.read_start(path, facts.LONGEST + 1, mut bytes)?
+    if bytes.len() > facts.LONGEST { return ("", "It is too long to compare line by line.") }
+    if std.bytes.find(bytes, 0, bytes.len(), "\0") < bytes.len() { return ("", "It is not text.") }
+    try { (std.text.from_utf8_slice(bytes)?.clone(), "") } catch { std.Malformed { .. } => ("", "It is not text.") }
+}
+
+/// The files that differ between the folders `old` and `new`: SKILL.md first, then by their paths.
+fn differing(old: str, new: str) -> Vec<answer.File> needs { disk.Read } fails { std.sys.IoError } {
+    let (one, two): (Vec<(str, u64)>, Vec<(str, u64)>) = ([], [])
+    files_in(old, "", mut one)?
+    files_in(new, "", mut two)?
+    let paths = one.map { f => f.0.clone() }
+    for f in two { if !paths.contains(f.0) { paths.push(f.0.clone()) } }
+    paths.sort_by { x, y => if x == y { .Equal } else if x == "SKILL.md" { .Less } else if y == "SKILL.md" { .Greater } else { std.text.cmp(x, y) } }
+    let out: Vec<answer.File> = []
+    for path in paths {
+        if !(two.any { f => f.0 == path }) { out.push(answer.File { path: path.clone(), state: .Removed, why: .None, lines: .None }); continue }
+        if !(one.any { f => f.0 == path }) { out.push(answer.File { path: path.clone(), state: .Added, why: .None, lines: .None }); continue }
+        let (a, b) = (std.path.join(old, path), std.path.join(new, path))
+        if disk.print(a)? == disk.print(b)? { continue }
+        let (x, y) = (text_in(a)?, text_in(b)?)
+        let why = if x.1.is_empty() { y.1 } else { x.1 }
+        out.push(answer.File { path: path.clone(), state: .Changed, lines: if why.is_empty() { .Some(answer.lines_of(x.0, y.0)) } else { .None }, why: some_text(why) })
+    }
+    out
+}
+
+/// The lines that differ, with the three before and after each.
+fn near(lines: Vec<answer.Line>) -> str {
+    let (out, last): (str, u64) = ("", 0)
+    for i in 0..lines.len() {
+        let near = false
+        for j in if i < 3 { 0 } else { i - 3 }..std.num.min(i + 4, lines.len()) { near = near || !(lines[j].kind is .Same) }
+        if !near { continue }
+        if i > last { out.push("    …\n") }
+        last = i + 1
+        out.push("    ${match lines[i].kind { .Same => " ", .Added => "+", .Removed => "-" }} ${lines[i].text}\n")
+    }
+    out
+}
+
+fn side(home: str, folder: str, files: Vec<answer.File>) -> answer.Against { answer.Against { id: folder.clone(), folder: answer.short(home, folder), path: folder.clone(), files: files.clone() } }
+
+/// Compares the copies of the skill called `name`: each other one with the copy that most agents share, or with an ID only that one.
+fn compare(a: Look, name: str) -> answer.Answer<answer.Compared> needs { disk.Read } fails { std.sys.IoError } {
+    let home = a.facts.home
+    let one = by_id(a, name)
+    let meant = names_meant(a, one, name)
+    if meant.is_empty() { return missing(a, home, [name.clone()]) }
+    let copies = a.facts.skills.filter { s => meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() }
+    copies.sort_by { x, y => std.text.cmp(x, y) }
+    let first = copies[0].clone()
+    for top in [a.facts.root.clone(), home.clone()] {
+        let dir = std.path.join(top, SHARED)
+        first = copies.find({ c => within(c, disk.Read.resolve(dir) ?? dir) }) ?? first
+    }
+    let others = copies.filter { c => c != first }
+    if one is .Some(k) && a.facts.skills[k].folder != first { others = [a.facts.skills[k].folder.clone()] }
+    let new: Vec<answer.Against> = []
+    for c in others { new.push(side(home, c, differing(first, c)?)) }
+    let out = if new.is_empty() { "There is one copy of ${meant[0]}, at ${answer.short(home, first)}. So there is nothing to compare.\n" } else { "" }
+    for n in new {
+        if n.files.is_empty() { out.push("${answer.short(home, first)} and ${n.folder} are the same.\n"); continue }
+        out.push("- ${answer.short(home, first)}\n+ ${n.folder}\n")
+        for f in n.files {
+            out.push(match f.state { .Removed => "  ${f.path}: only in the first\n", .Added => "  ${f.path}: only in the other\n", .Changed => "  ${f.path}${if f.why is .Some(why) { ": it differs. ${why}\n" } else { "\n${near(f.lines ?? [])}" }}" })
+        }
+    }
+    answer.done(out, answer.Compared { name: meant[0].clone(), old: side(home, first, []), new })
+}

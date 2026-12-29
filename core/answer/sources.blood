@@ -4,8 +4,8 @@ namespace answer
 @derive(Eq, Show, std.Json)
 pub struct Sources { sources: Vec<sources.Source>, by_hand: Vec<sources.Found>, not_known: Vec<sources.Found>, unread: Vec<Unread> }
 
-/// What `show` answers: the copies of one skill with where each comes from, or one source and no skill.
+/// What `show` answers: the copies of one skill with where each comes from and the newest changes to it, or one source and no skill. `changes` is `None` when they cannot be read.
 @derive(Eq, Show, std.Json)
-pub struct Shown { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread>, sources: Vec<sources.Source>, by_hand: Vec<sources.Found>, not_known: Vec<sources.Found> }
+pub struct Shown { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread>, sources: Vec<sources.Source>, by_hand: Vec<sources.Found>, not_known: Vec<sources.Found>, changes: Option<Vec<Past>> }
 
-pub fn shown(who: Vec<agents.Agent>, unread: Vec<Unread>) -> Shown { Shown { agents: agents_of(who), skills: [], unread: unread.clone(), sources: [], by_hand: [], not_known: [] } }
+pub fn shown(who: Vec<agents.Agent>, unread: Vec<Unread>) -> Shown { Shown { agents: agents_of(who), skills: [], unread: unread.clone(), sources: [], by_hand: [], not_known: [], changes: .Some([]) } }

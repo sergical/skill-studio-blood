@@ -97,13 +97,16 @@ pub fn rules(f: facts.Facts, v: view.View) -> Vec<Vec<Option<view.Rule>>> {
     out
 }
 
+/// Why an agent that does not look into the folder of a copy does not load it.
+pub const NOT_THERE: str = "It does not look where this copy is."
+
 pub fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
     let state: Option<State> = if rule is .Some(.AgentOnly { .. }) { .Some(.AgentOnly) } else if rule is .Some(r) && view.state(r) is .Some(want) { .Some(state_of(want)) } else { .None }
     let why: Option<str> = match rule {
         .Some(.Hidden { by }) => .Some("Another skill with this name comes first for it, in ${short(home, by)}."),
         .Some(.Broken { why }) => .Some("It cannot load this copy: ${why}."),
         .Some(.Unknown { why }) => .Some("Not known: ${why}."),
-        .None => .Some("It does not look where this copy is."),
+        .None => .Some(NOT_THERE),
         _ => .None,
     }
     Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), state, why, can: [] }

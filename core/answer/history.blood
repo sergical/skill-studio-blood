@@ -1,0 +1,13 @@
+/// What this program changed, as docs/json.md has it.
+namespace answer
+
+/// How a change stands, worked out from its folder's name, its records and the later changes.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Stands { InEffect, TakenBack, Unfinished, LetGo }
+
+@derive(Eq, Show, std.Json)
+pub struct Past { id: str, at: Option<str>, asked: Option<str>, skills: Vec<str>, agents: Vec<str>, state: Stands, why: Option<str>, next: Vec<Next> }
+
+@derive(Eq, Show, std.Json)
+pub struct Changes { changes: Vec<Past> }

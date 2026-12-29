@@ -66,10 +66,11 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         return answer.print(summary(a, home), name, json)
     }
     if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
-    if name == "show" || name == "sources" {
+    if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
+    if name == "show" { return answer.print(show(who, home, folder, asked.words[0])?, name, json) }
+    if name == "sources" {
         let a = look(who, home, folder)
-        let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
-        return if name == "show" { answer.print(show(a, from, home, asked.words[0])?, name, json) } else { answer.print(list_sources(a, from, home), name, json) }
+        return answer.print(list_sources(a, sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? ""), home), name, json)
     }
     if name == "outdated" {
         let a = look(who, home, folder)

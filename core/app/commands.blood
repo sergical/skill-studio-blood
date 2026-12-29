@@ -21,6 +21,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--state", takes: "STATE", about: "only those that are ${STATES} for the agent, or for any" }
         Extra { name: "--not-used", takes: "", about: "only those without a use in that time. One of which that is not known is left out" }
         Extra { name: "--source", takes: "NAME", about: "only those from this source, or ${BY_HAND}" }
+        Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
         Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }
         Extra { name: "--scope", takes: "SCOPE", about: "which install of a plugin, when it has more than one: user, project or local" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest" }
@@ -36,7 +37,10 @@ fn commands() -> Vec<Command> {
     let write = Command { options: ["--preview"], writes: true, ..read.clone() }
     [
         read.clone()
-        Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, its uses, and where it comes from. Or one source", ..read.clone() }
+        Command {
+            name: "show", words: ["NAME"], options: ["--diff"], about: "one skill: each agent's rule, what it was given, its uses, where it comes from and its last changes. Or one source"
+            more: "NAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.", ..read.clone()
+        }
         Command {
             name: "list", words: ["[TEXT]"], options: ["--agent", "--not", "--state", "--not-used", "--days", "--source", "--here", "--sort", "--limit"], about: "every skill agents see from here, with its state, uses and source"
             more: "TEXT is looked for in the name and the description. With --agent only the skills that agent has: it loads them, and they are not off.\nUses are those of the last count. skill-studio uses counts again.", ..read.clone()
@@ -93,7 +97,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, state: str, not_used: bool, source: str, sort: str, scope: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, state: str, not_used: bool, diff: bool, source: str, sort: str, scope: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -102,7 +106,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", without: "", state: "", not_used: false, source: "", sort: "name", scope: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", without: "", state: "", not_used: false, diff: false, source: "", sort: "name", scope: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -123,6 +127,7 @@ fn read_words(given: Vec<str>) -> Asked {
         out.let_go = out.let_go || word == "--let-go"
         out.here = out.here || word == "--here"
         out.not_used = out.not_used || word == "--not-used"
+        out.diff = out.diff || word == "--diff"
         if known[at].takes.is_empty() { continue }
         if i == given.len() || given[i].starts_with("-") {
             out.wrong = "${word} needs ${known[at].takes}."

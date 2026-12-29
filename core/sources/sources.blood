@@ -4,7 +4,10 @@ namespace sources
 
 @derive(Eq, Show, Copy, std.Json)
 @std.Json(rename_all: "kebab-case")
-pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin }
+pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin, ClaudeCode }
+
+/// The name of the one source of `ClaudeCode`: the skills it brings itself and keeps in the folder `synced` of its own skills. No record names them.
+const CLAUDE_CODE: str = "Claude Code"
 
 /// Whether its sources are plugins, which an agent installs itself, whole.
 pub fn Installer.has_plugins(i: Installer) -> bool { i is .ClaudePlugin || i is .CodexPlugin }
@@ -238,6 +241,18 @@ fn add_plugins(f: facts.Facts, who: Vec<agents.Agent>, mut out: Origins, mut uns
     }
 }
 
+/// Adds the skills that Claude Code brings itself, when there are any.
+fn add_synced(f: facts.Facts, who: Vec<agents.Agent>, mut out: Vec<Source>) needs { disk.Read } {
+    let .Some(claude) = who.find { a => a.id is .Claude } else { return }
+    let path = std.path.join(claude.reads[0], "synced")
+    let dir = disk.Read.resolve(path) ?? path
+    let at = At { pin: .None, commit: .None, version: .None }
+    let skills = f.skills.filter { s => within(s.folder, dir) }.map { s => Skill { name: facts.name_of(s), inside: .None, at: at.clone(), installed: .Some(true), folders: .Some([s.folder.clone()]), tree: .None } }
+    if skills.is_empty() { return }
+    skills.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    out.push(Source { installer: .ClaudeCode, name: CLAUDE_CODE, address: .None, repo: .None, scope: .None, records: [], takes: .None, folder: .Some(dir), at, plugin: .None, skills: .Some(skills) })
+}
+
 /// The agents' plugins alone, for a command that is about one of them.
 pub fn plugins(f: facts.Facts, who: Vec<agents.Agent>) -> Origins needs { disk.Read } {
     let out = Origins { sources: [], by_hand: [], not_known: [], unread: [] }
@@ -277,6 +292,7 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
     }
     let unsure: Vec<str> = []
     add_plugins(f, who, mut out, mut unsure)
+    add_synced(f, who, mut out.sources)
     let named: Vec<str> = []
     for s in out.sources { for k in s.skills ?? [] { named.append_cloned(k.folders ?? []) } }
     for k in 0..f.skills.len() {

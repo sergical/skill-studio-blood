@@ -1,0 +1,69 @@
+/// How two copies of a skill differ, file by file and line by line.
+namespace answer
+
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Kind { Same, Added, Removed }
+
+/// One line of either text, with its number in the old one and in the new one, from 1, where it is there.
+@derive(Eq, Show, std.Json)
+pub struct Line { kind: Kind, old: Option<u64>, new: Option<u64>, text: str }
+
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Change { Changed, Added, Removed }
+
+/// A file that is not the same in both copies: `Added` is only in the new one, `Removed` only in the old one. `lines` is `None` for those two, and for one that `why` says cannot be compared by lines.
+@derive(Eq, Show, std.Json)
+pub struct File { path: str, state: Change, why: Option<str>, lines: Option<Vec<Line>> }
+
+/// One copy, by its ID, against the copy `old` of a `Compared`. `files` are those that differ, and none when the two are the same.
+@derive(Eq, Show, std.Json)
+pub struct Against { id: str, folder: str, path: str, files: Vec<File> }
+
+/// What `show --diff` answers: the copy that the others are compared with, and each other one.
+@derive(Eq, Show, std.Json)
+pub struct Compared { name: str, old: Against, new: Vec<Against> }
+
+/// The most pairs of lines that are weighed. Between two longer texts, all from the first line that differs to the last is taken out and put in.
+const PAIRS: u64 = 4000000
+
+/// The lines of `old` and `new` in one row: what both have once, and of the rest what was taken out before what was put in.
+pub fn lines_of(old: str, new: str) -> Vec<Line> {
+    let (a, b) = (old.lines(), new.lines())
+    let (n, m) = (a.len(), b.len())
+    let head: u64 = 0
+    while head < n && head < m && a[head] == b[head] { head += 1 }
+    let tail: u64 = 0
+    while tail < n - head && tail < m - head && a[n - 1 - tail] == b[m - 1 - tail] { tail += 1 }
+    let (h, w) = (n - head - tail, m - head - tail)
+    // In `most`, row by row, how many lines the rest of both texts have in common from there.
+    let weigh = h * w <= PAIRS
+    let most: Vec<u32> = Vec.filled(if weigh { (h + 1) * (w + 1) } else { 0 }, 0)
+    if weigh {
+        for up in 0..h {
+            let i = h - 1 - up
+            for left in 0..w {
+                let j = w - 1 - left
+                most[i * (w + 1) + j] = if a[head + i] == b[head + j] { most[(i + 1) * (w + 1) + j + 1] + 1 } else { std.num.max(most[(i + 1) * (w + 1) + j], most[i * (w + 1) + j + 1]) }
+            }
+        }
+    }
+    let out: Vec<Line> = []
+    let (i, j): (u64, u64) = (0, 0)
+    while i < n || j < m {
+        let inside = i >= head && j >= head && (i < head + h || j < head + w)
+        if !inside || (weigh && i < head + h && j < head + w && a[i] == b[j]) {
+            out.push(Line { kind: .Same, old: .Some(i + 1), new: .Some(j + 1), text: a[i].clone() })
+            i += 1
+            j += 1
+        } else if i < head + h && (j == head + w || !weigh || most[(i - head + 1) * (w + 1) + j - head] >= most[(i - head) * (w + 1) + j - head + 1]) {
+            out.push(Line { kind: .Removed, old: .Some(i + 1), new: .None, text: a[i].clone() })
+            i += 1
+        } else {
+            out.push(Line { kind: .Added, old: .None, new: .Some(j + 1), text: b[j].clone() })
+            j += 1
+        }
+    }
+    out
+}

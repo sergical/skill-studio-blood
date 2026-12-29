@@ -118,16 +118,51 @@ fn closed(u: facts.Unread, home: str) -> str {
 
 /// The answer when no skill that could be read is called by any of `names`. While something is closed it may be that one, so each such thing is named, and nothing says that there is no such skill. A plugin's skill is
 /// known from an agent's own list alone, so a closed history of an agent counts too.
-fn missing<T>(a: Look, home: str, names: Vec<str>) -> answer.Answer<T> {
+fn missing<T>(a: Look, home: str, names: Vec<str>) -> answer.Answer<T> { missing_of(a, home, names, []) }
+
+/// The same, where a name may also be one of `more`. The one closest to what was typed is offered.
+fn missing_of<T>(a: Look, home: str, names: Vec<str>, more: Vec<str>) -> answer.Answer<T> {
+    let known = a.facts.skills.map { s => facts.name_of(s) }
+    known.append_cloned(more)
     let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings || (u.of is .History && !u.agents.is_empty()) }
     let said = names.map { name => {
         let shown = sources.public(name)
-        if lost.is_empty() { "There is no skill called ${shown}." } else if a.facts.entries.any({ e => e.kind is .Blocked && e.name == name }) { "${shown} is there, but it cannot be read." } else { "No skill called ${shown} is among those that could be read. It may be in what could not be read." }
+        if lost.is_empty() { "There is no skill called ${shown}.${if closest(known, name) is .Some(x) { " Did you mean ${x}?" } else { "" }}" } else if a.facts.entries.any({ e => e.kind is .Blocked && e.name == name }) { "${shown} is there, but it cannot be read." } else { "No skill called ${shown} is among those that could be read. It may be in what could not be read." }
     } }
     if lost.is_empty() { return answer.refused(.Failed, std.text.join(said, " ")) }
     let out: answer.Answer<T> = answer.refused(.Failed, "${std.text.join(said, " ")}\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}")
     out.next = answer.allow(lost)
     out
+}
+
+/// How many typing mistakes lie between `a` and `b`: a letter too many, one missing, another one in its place, or two that changed places.
+fn mistakes(a: str, b: str) -> u64 {
+    let (x, y) = (std.bytes.of_str(a), std.bytes.of_str(b))
+    let rows: Vec<Vec<u64>> = []
+    for i in 0..x.len() + 1 {
+        let row: Vec<u64> = []
+        for j in 0..y.len() + 1 {
+            if i == 0 || j == 0 { row.push(i + j); continue }
+            let n = std.num.min(std.num.min(rows[i - 1][j], row[j - 1]) + 1, rows[i - 1][j - 1] + if x[i - 1] == y[j - 1] { 0 } else { 1 })
+            if i > 1 && j > 1 && x[i - 1] == y[j - 2] && x[i - 2] == y[j - 1] { n = std.num.min(n, rows[i - 2][j - 2] + 1) }
+            row.push(n)
+        }
+        rows.push(row)
+    }
+    rows[x.len()][y.len()]
+}
+
+/// Which of `known` a person most likely meant by `typed`: the one with the fewest mistakes, when that is at most one in three letters, or else the shortest that has `typed` in it. `None` when no name is close.
+fn closest(known: Vec<str>, typed: str) -> Option<str> {
+    let word = std.text.lower(typed)
+    let (best, least): (Option<str>, u64) = (.None, 0)
+    for name in known {
+        let n = mistakes(std.text.lower(name), word)
+        if n * 3 <= std.num.max(name.len(), 3) && (best is .None || n < least) { best = .Some(name.clone()); least = n }
+    }
+    if best is .Some(_) || word.len() < 3 { return best }
+    for name in known { if std.text.lower(name).contains(word) && !(best is .Some(b) && b.len() <= name.len()) { best = .Some(name.clone()) } }
+    best
 }
 
 /// The refusal of a write because of `lost`, what could not be read and may decide what comes of it, or `None` when there is no such thing.
@@ -231,6 +266,12 @@ fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
 fn off_there(a: Look, i: u64, folder: str) -> bool {
     let now = plan.known(a.facts, a.agents[i], i, [folder.clone()]).now
     !now.is_empty() && now[now.len() - 1].value == "off"
+}
+
+/// The names in the headers of the skills that `typed` means, where `one` is what `by_id` gives for it.
+fn names_meant(a: Look, one: Option<u64>, typed: str) -> Vec<str> {
+    let .Some(k) = one else { return plan.named(a.facts, typed) }
+    [facts.name_of(a.facts.skills[k])]
 }
 
 /// What is asked for all copies of one skill, `files`: `head` of the header, which every agent but Codex reads, and `each` of every agent, `None` for what to leave
