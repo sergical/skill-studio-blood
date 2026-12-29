@@ -11,21 +11,17 @@ enum Stands { InEffect, TakenBack, Unfinished, LetGo }
 struct Past { id: str, at: Option<str>, asked: Option<str>, skills: Vec<str>, agents: Vec<str>, state: Stands, why: Option<str>, next: Vec<answer.Next> }
 
 @derive(std.Json)
-struct History { changes: Vec<Past> }
+struct Changes { changes: Vec<Past> }
 
 /// How many changes the text shows when it was not said. One that did not finish is always among them.
 const SHOWN: u64 = 20
 
-fn two(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
-
-/// When the change `id` was made, on this Mac's clock and with how far that is from UTC: `2026-12-29T14:03:22+01:00`.
+/// When the change `id` was made, on this Mac's clock.
 fn made_at(id: str) -> Option<str> needs { std.sys.Clock } {
     if id.len() != 19 { return .None }
     try {
         let t = std.time.parse_rfc3339("${id[0..4]}-${id[4..6]}-${id[6..11]}:${id[11..13]}:${id[13..15]}Z")?
-        let offset = std.sys.Clock.zone_offset(t)?
-        let minutes = (if offset < 0 { -offset } else { offset }) / 60
-        .Some("${std.time.format_civil(std.time.at_offset(t, offset), "%Y-%m-%dT%H:%M:%S")}${if offset < 0 { "-" } else { "+" }}${two(minutes / 60)}:${two(minutes % 60)}")
+        .Some(local_time(t.ns)?)
     } catch { std.Malformed { .. } => .None, std.sys.IoError { .. } => .None }
 }
 
@@ -69,8 +65,8 @@ fn stands(root: str, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>,
 }
 
 /// The changes this program made, newest first: of the skill `name`, or of every one when it is empty, and at most `most` of them.
-fn history(home: str, name: str, most: Option<u64>) -> answer.Answer<History> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } { provide { disk.Read.Look(disk.found()) } { history_once(home, name, most)? } }
-fn history_once(home: str, name: str, most: Option<u64>) -> answer.Answer<History> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
+fn history(home: str, name: str, most: Option<u64>) -> answer.Answer<Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } { provide { disk.Read.Look(disk.found()) } { history_once(home, name, most)? } }
+fn history_once(home: str, name: str, most: Option<u64>) -> answer.Answer<Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
     let root = std.path.join(home, CHANGES)
     let all = change.entries(root)?
     let redo = change.to_redo(root, all)?
@@ -95,7 +91,7 @@ fn history_once(home: str, name: str, most: Option<u64>) -> answer.Answer<Histor
     if hidden > 0 { text.push("And ${hidden} older ones. For all of them: skill-studio history --limit ${out.len()}\n") }
     if out.any({ c => c.state is .InEffect && !c.next.is_empty() }) { text.push("To take one back: skill-studio undo ID\n") }
     if text.is_empty() { text = if name.is_empty() { "No change was made yet." } else { "No change to ${name} is in the history." } }
-    answer.done(text, History { changes: out })
+    answer.done(text, Changes { changes: out })
 }
 
 /// One change as text: when and what, for which skill and agents, and why it cannot be taken back or what can be done when it did not finish.

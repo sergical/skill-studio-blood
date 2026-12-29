@@ -69,7 +69,7 @@ def files(home, tight=False):
 
 
 def every_command(home, skill, file):
-    looks = [["look"], ["show", skill], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"]]
+    looks = [["look"], ["show", skill], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"]]
     with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda args: ask(home, *args), looks))
     ask(home, "uses")
     was = files(home) if home.parent == Path(BASE) else None

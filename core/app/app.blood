@@ -61,14 +61,18 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         let a = look(home, folder)
         return answer.print(answer.Answer { next: answer.allow(a.facts.unread), ..answer.done(summary(a, home), a) }, name, json)
     }
-    if name == "show" { return answer.print(show(look(home, folder), home, asked.words[0])?, name, json) }
+    if name == "show" || name == "sources" {
+        let a = look(home, folder)
+        let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
+        return if name == "show" { answer.print(show(a, from, home, asked.words[0])?, name, json) } else { answer.print(list_sources(a, from, home), name, json) }
+    }
     if name == "history" { return answer.print(history(home, if asked.words.is_empty() { "" } else { asked.words[0] }, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
     if name == "uses" {
         // One count at a time reads the record, brings it up to date and saves it. A second one waits as long as that takes. Showing counts does not wait for that.
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
-        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder)? }?, name, json)
+        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder, asked)? }?, name, json)
     }
     let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview }
     if r.preview { return answer.print(write(r, asked), name, json) }
@@ -83,7 +87,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
 
 fn start(asked: Asked) -> answer.Printed
     needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } {
-    if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), asked.command, asked.json) }
+    if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), sources.public(asked.command), asked.json) }
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return answer.print(answer.refused<bool>(.Failed, "HOME is not set, so this program does not know whose skills to look at."), asked.command, asked.json) }
     // The question is about the folder the program was started in. Started in the home folder itself, it
