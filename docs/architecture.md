@@ -320,7 +320,7 @@ something else.
   command such as `cat` or `sed -n`. A command that only names the file, such as `ls` or `git diff`, is not a use.
   Neither is reading a copy in a source repo.
 
-Reading has to count: on this Mac `pstack-harness` was never typed or called in the last 30 days, and it was read in 20
+Reading has to count: on this Mac one skill was never typed or called in the last 30 days, and it was read in 20
 sessions. The rule has to be exact, too. It finds 12 such shared skills. Counting every command that names the file
 finds 26.
 
