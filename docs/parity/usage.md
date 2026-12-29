@@ -117,6 +117,11 @@ Rare cases that are left as they are, known since 29 December 2026:
 - **Cursor reads a skill by a relative path in a project that is gone, and no record of Cursor names its folder.** The read is not counted, because the path has nothing to start from.
 - **A read in a very long command that also holds a script, or in a script of Codex that builds its commands from parts.** 2 of 5,619 reads and calls in 32 days of logs. Both sessions read the
   same skill again on the same day, so no number was wrong.
+- **A fork of a Codex session whose log was gone before it was ever counted.** Only the copies in the fork are left, and two forks can hold different parts. One use can be missing or have the time of the fork.
+- **A record made by a version from before `uses` had periods.** It kept only the last use of each session, so earlier days of a session whose log is gone show none. Only our own Macs have one.
+- **History that another Mac could not read.** That Mac's own answer says so, but an answer here that adds up both does not.
+- **One line that cannot be decoded.** It makes the agent's skills "not known" also for days before that line, because the line may belong to any day of its log.
+- **A log deleted within 30 days of its last change**, by hand or by an agent set to clean up sooner. If it was not counted before, the record still calls those days known.
 
 Not tried, but seen in the code: Codex logs packed as `.jsonl.zst` (Blood has Zstandard in `std.compress`), agents' folders
 moved by a variable such as `CODEX_HOME`, a second OpenCode database (`opencode-next.db`), and tools that newer

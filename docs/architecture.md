@@ -259,7 +259,8 @@ its parent's session. A session continued from another one starts with a copy of
 lines (`forkedFrom`), and they are skipped. Three tools once gave 24, 134 and 29 for one skill because each counted
 something else.
 
-- **Typed** counts only if a skill has that name: `/compact` is a command of the agent.
+- **Typed** counts only if the name is a skill's: `/compact` is a command of the agent. That is decided when the log is read, for the place where the session ran: the log says that a skill
+  was loaded for the name, or a skill of that name lies where the agent looks from there. Where you ask from changes nothing.
 - **Read as a file** means that the agent opened the `SKILL.md` it can see from that folder, or printed it with a
   command such as `cat` or `sed -n`. A command that only names the file, such as `ls` or `git diff`, is not a use.
   Neither is reading a copy in a source repo.
@@ -278,11 +279,14 @@ The answer has three possible values:
 clock. The record keeps each time a session used a skill, not only the last one: a session can go on for days, and the period is cut before sessions are counted.
 
 **Since when an agent is known.** Agents delete the logs that did not change for longest. So all uses since the start of the oldest log left on, by its last change,
-are still there. Our own record goes further back when it was already kept while that log was there. This can be wrong only for a session that ran beside
-that oldest one and is deleted.
+are still there. This can be wrong only for a session that ran beside that oldest one and is deleted.
+
+The record keeps, for each agent, from when to when it is covered. A count covers from that start until now. An earlier stretch goes on in it when it ended after that start, or less than 30 days
+ago: no agent deletes a log that changed in the last 30 days, so nothing can be missing in between, also when no log is left now. Otherwise the earlier stretch stays beside the new one, and
+the days between them are not known.
 
 **Which repo.** `--here` counts a repo with all its worktrees: more than half of the sessions in repos on this Mac ran in one. The record keeps the main folder of the
-repo for each folder it saw, because agents remove their worktrees. For a worktree that was gone before the first count, the repo is not known.
+repo with each use, as it was when the session was first counted: agents remove their worktrees, and make one of another repo at the same path. For a worktree that was gone before the first count, the repo is not known.
 
 A session started in a temporary folder outside the home is a test run and does not count.
 

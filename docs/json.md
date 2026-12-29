@@ -123,8 +123,9 @@ What each command adds:
 - **`since`** of a skill is the first day from which its number is whole for every agent that can load it or used it and left a history, or null when that is not known. Agents keep logs for different times,
   so it can be later than `from`. `since` of an agent is the first day from which its uses are known at all, by its logs and our own record, and null when nothing is known.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
-- **`skills`** are those used in that time, and those an agent sees from this folder. With `--agent`, only what that agent used or can load. Most used first, then the ones not used, then the ones not known.
+  A log that the agent deleted or moved to its archive after it was counted changes none of this.
+- **`skills`** are those used in that time, and those an agent sees from this folder. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
 - **`uses`** has one row for each skill, session and local day, newest first, so a day's number is its count of rows, and a session that used a skill on two days has two rows. `sessions` counts it once. `at`
   is the last use on that day. A session of a helper counts as the one that started it.
-- **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.
+- **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.
 - Sessions started in a temporary folder outside the home are left out: they are test runs.
