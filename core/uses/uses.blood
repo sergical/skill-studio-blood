@@ -23,7 +23,7 @@ pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>
 @derive(Eq, Show, std.Json)
 pub struct Unknown { agent: str, why: str }
 
-/// A stretch of time from which all uses by an agent are in the record. One agent can have several, the oldest first.
+/// A stretch of time from which all uses by an agent are in the record. One agent can have several, the oldest first. The day of `since` itself is not whole.
 @derive(Eq, Show, std.Json)
 pub struct Known { agent: str, since: i64, until: i64 }
 
@@ -830,8 +830,7 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
 const LOST: str = "its history cannot be read"
 
 /// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
-const KEPT: i64 = 30 * DAY
-const DAY: i64 = 86400 * 1000000000
+const KEPT: i64 = 30 * 86400 * 1000000000
 
 /// Brings `index` up to date: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
 /// could not be read.
@@ -925,14 +924,14 @@ pub fn refresh(home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<f
     }
     for i in 0..who.len() {
         // Agents delete the logs that did not change for longest, and none that is younger than `KEPT`. So all is there since the oldest one left last changed, and in any case for that
-        // long. Another log of that first day can be gone already, so the day after it is the first whole one. OpenCode deletes nothing.
+        // long. OpenCode deletes nothing.
         let first = if i == open { began } else { 0 }
-        for log in logs { if log.id == who[i].id && log.len > 0 && (first == 0 || log.modified + DAY < first) { first = log.modified + DAY } }
-        if first > 0 { first = std.num.min(first, now.ns - KEPT + DAY) }
+        for log in logs { if log.id == who[i].id && log.len > 0 && (first == 0 || log.modified < first) { first = log.modified } }
+        if first > 0 { first = std.num.min(first, now.ns - KEPT) }
         // While some of its history is closed, a use may be missed, so this count covers nothing.
         let closed = !roots[i].whole || lost.any { u => u.agents.contains(i) }
         // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now.
-        let from = if first == 0 { now.ns - KEPT } else { std.num.min(first, now.ns - KEPT) }
+        let from = if first == 0 { now.ns - KEPT } else { first }
         for k in old.known {
             if k.agent != who[i].name { continue }
             if closed || k.until < from { out.known.push(k.clone()) } else { first = if first == 0 { k.since } else { std.num.min(first, k.since) } }

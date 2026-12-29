@@ -552,7 +552,7 @@ for title, args, given, at in [
 for g in answer()["agents"]:
     if g["id"] == "opencode": continue
     left = oldest.get(names.get(g["id"]))
-    since = datetime.datetime.fromtimestamp(min(left, time.time() - 30 * 86400) + 86400).date().isoformat() if left else None
+    since = (datetime.date.fromtimestamp(min(left, time.time() - 30 * 86400)) + datetime.timedelta(days=1)).isoformat() if left else None
     wrong += g["since"] != since
     print(f"known since, {g['name']:25} {g['since'] or 'no':>10} {since or 'no':>10}")
 if why:

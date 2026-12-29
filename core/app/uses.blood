@@ -8,7 +8,7 @@ fn right(n: u64, width: u64) -> str {
 }
 
 /// What is known of an agent's uses: from which day on, `None` when nothing is, and why some or all of them are not known. `closed` says that it left a history that could
-/// not be read, or not all of it, so that a skill it can load may have been used.
+/// not be read, or not all of it, or one of other days alone, so that a skill it can load may have been used.
 struct History { since: Option<std.time.Date>, why: str, closed: bool }
 
 /// A skill that agents see from here, or that was asked for by its name: the names its uses may be under, and the agents that can load it.
@@ -59,14 +59,14 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
             // The last stretch that began by then. On this Mac it has to hold that day whole, or up to this count.
             let (since, reached): (i64, bool) = (0, false)
             for k in index.known {
-                if k.agent != name || (since > 0 && date_of(k.since)? > to) { continue }
+                if k.agent != name || (since > 0 && date_of(k.since)? >= to) { continue }
                 let end = date_of(k.until)?
                 since = k.since
                 reached = index.machine != fresh.machine || end > to || end == today
             }
             if reached { at = std.num.max(at, since) }
         }
-        let since: Option<std.time.Date> = if at == 0 { .None } else { .Some(date_of(at)?) }
+        let since: Option<std.time.Date> = if at == 0 { .None } else { .Some(std.time.add_days(date_of(at)?, 1)) }
         // A log that last changed before the period holds no use in it.
         let undecoded: u64 = 0
         for s in fresh.seen { if s.agent == name && s.undecoded > 0 && !(from is .Some(f) && date_of(s.modified)? < f) { undecoded += s.undecoded } }
@@ -77,7 +77,8 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
         } else if undecoded > 0 {
             ("${undecoded} lines of its logs that may record a use could not be decoded", true)
         } else if since is .None {
-            ("it left no history${if fresh.known.any({ k => k.agent == name }) { " of that time" } else { "" }} on this Mac", false)
+            let other = fresh.known.any { k => k.agent == name }
+            ("it left no history${if other { " of that time" } else { "" }} on this Mac", other)
         } else {
             ("", false)
         }
@@ -86,12 +87,14 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
     out
 }
 
-/// The first day of the period from which the uses by the agents `by` are all known. `None` when none of them left a history of that time, or when some of one could not be read.
+/// The first day of the period from which the uses by the agents `by` are all known. `None` when none of them left a history, or when one that did may have been used in days that are not known.
 fn whole_since(q: Question, by: Vec<u64>, known: Vec<History>) -> Option<std.time.Date> {
     let out: Option<std.time.Date> = .None
     for i in by {
         if known[i].closed { return .None }
-        if known[i].since is .Some(d) && d <= q.to && !(out is .Some(o) && o > d) { out = .Some(d) }
+        let .Some(d) = known[i].since else { continue }
+        if d > q.to { return .None }
+        if !(out is .Some(o) && o > d) { out = .Some(d) }
     }
     if out is .Some(o) && q.from is .Some(f) && f > o { q.from } else { out }
 }
