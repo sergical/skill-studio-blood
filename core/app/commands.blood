@@ -24,7 +24,8 @@ fn commands() -> Vec<Command> {
     let write = Command { options: ["--preview"], writes: true, ..read.clone() }
     [
         read.clone()
-        Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, and its uses", ..read.clone() }
+        Command { name: "show", words: ["NAME"], about: "one skill: each agent's rule, what it was given, its uses, and where it comes from. Or one source", ..read.clone() }
+        Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
         Command { name: "uses", about: "count how often each skill was typed, called or read, by every agent", ..read.clone() }
         Command {
             name: "set", words: ["NAME", "auto|ask|off"], options: ["--agent", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"

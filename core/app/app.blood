@@ -58,7 +58,11 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         let a = look(home, folder)
         return answer.print(answer.Answer { next: answer.allow(a.facts.unread), ..answer.done(summary(a, home), a) }, name, json)
     }
-    if name == "show" { return answer.print(show(look(home, folder), home, asked.words[0])?, name, json) }
+    if name == "show" || name == "sources" {
+        let a = look(home, folder)
+        let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
+        return if name == "show" { answer.print(show(a, from, home, asked.words[0])?, name, json) } else { answer.print(list_sources(a, from, home), name, json) }
+    }
     if name == "history" { return answer.print(history(home)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
