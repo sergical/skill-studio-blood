@@ -737,9 +737,8 @@ r redo >/dev/null && fail "redo into a list where an object stood must be refuse
 new_home lastredo; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf
 r remove .codex/skills/pdf >/dev/null || fail "remove of a second copy should work"
 r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
-r redo | grep -q 'no longer' || fail "redo of remove must say who no longer has the skill, when the other copy went since"
-[ ! -e "$h/.codex/skills/pdf" ] || fail "redo of remove must take the copy"
-r undo >/dev/null && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "undo must give the last copy back"
+r redo > "$h/out.txt" && fail "redo of remove PATH must be refused as remove PATH is, when that copy is the only one by now"
+grep -q 'skill-studio remove pdf' "$h/out.txt" && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "the refused redo must name the command that takes the skill, and leave the last copy"
 new_home redoskill; skill .agents/skills/pdf pdf
 r set pdf off --agent codex >/dev/null; r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
 r redo | grep -q 'something else changed these since' || fail "redo for a skill that is gone must be refused"
@@ -873,13 +872,12 @@ rin work redo >/dev/null && fail "redo through a link out of the repo must be re
 policy_is "$h/.agents/skills/pdf/agents/openai.yaml" true || fail "redo of a repo's change must not write the global Codex file"
 grep -q 'disable-model-invocation' "$h/work/.agents/skills/pdf/SKILL.md" && fail "a refused redo must change nothing"
 
-# Redo is judged from the folder the change was made in, and from the home folder: its answer does not take a repo's copy
-# for the last global one. A repo's change can be undone and made again from anywhere.
+# Redo is judged from the folder the change was made in: a repo's copy does not count as another one of the last global skill. A repo's change can be undone and made again from anywhere.
 new_home repohides; skill .agents/skills/pdf pdf; skill .codex/skills/pdf pdf; skill work/.agents/skills/pdf pdf; mkdir -p "$h/work/.git"
 r remove .codex/skills/pdf >/dev/null || fail "remove of a second copy should work"
 r undo >/dev/null; mv "$h/.agents/skills/pdf" "$h/gone"
-rin work redo > "$h/out.txt" || fail "redo of remove should work from a repo"
-grep -q 'no longer' "$h/out.txt" && [ ! -e "$h/.codex/skills/pdf" ] || fail "redo from a repo must say who no longer has the global skill, though the repo has a copy"
+rin work redo > "$h/out.txt" && fail "redo from a repo must not take the last global copy, though the repo has one"
+grep -q 'the only pdf there is' "$h/out.txt" && [ -f "$h/.codex/skills/pdf/SKILL.md" ] || fail "the refused redo must say that it is the only one, and leave it"
 new_home anywhere; skill work/.agents/skills/pdf pdf; mkdir -p "$h/work/.git"
 rin work set pdf ask >/dev/null || fail "set ask in a repo should work"
 r undo | grep -q 'Codex: on its own' || fail "undo from the home folder should say how the repo's skill stands"
@@ -1846,7 +1844,7 @@ new_home chain; skill .agents/skills/pdf pdf; skill outside/pdf pdf; mkdir -p "$
 ln -s ../../outside/pdf "$h/.codex/skills/pdf"; ln -s ../../.codex/skills/pdf "$h/.claude/skills/pdf"
 r remove .codex/skills/pdf --preview > "$h/out.txt" 2>&1 && fail "the preview of a remove that is refused must refuse too"
 r remove .codex/skills/pdf > "$h/out.txt" 2>&1 && fail "remove of a link that another link leads through must be refused"
-grep -q '^Nothing was changed' "$h/out.txt" && grep -q 'which leads to what would be moved' "$h/out.txt" || fail "the refusal must name the link that leads through what would be moved"
+grep -q '^Nothing was changed' "$h/out.txt" && grep -q '~/.claude/skills/pdf is a link to it' "$h/out.txt" || fail "the refusal must name the link that leads through what would be moved"
 r set missing ask >/dev/null 2>&1 || true; r set missing ask >/dev/null 2>&1 || true
 [ -L "$h/.codex/skills/pdf" ] && [ -f "$h/.claude/skills/pdf/SKILL.md" ] || fail "a chain of links through a link that remove was asked to move must keep working"
 # A remove killed once the copy is put aside, the next command killed at each call. Where the copy is back, Claude Code gets a link that passes through the copy and ends at
