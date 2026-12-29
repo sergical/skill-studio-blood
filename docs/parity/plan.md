@@ -165,6 +165,7 @@ Rounds 1 to 3 are the base. Only one agent builds at a time.
 | 16 | `290da2f` | [sources.py](../../checks/sources.py): 35 of 35, and with `--tools` 8 of 8 against the real dotagents, `npx skills` and Claude Code; on the owner's Mac the same numbers as a count by hand: 104 skills from dotagents, 6 from `npx skills`, 55 from plugins, 121 by hand |
 | 5 | `1c77c55` | [e2e.py](../../checks/agents/e2e.py): 51 cases with five real agents and no miss, among them moved folders, each form of OpenCode's settings and what `pi config` writes |
 | 17 | `63b0003` | [outdated.py](../../checks/outdated.py): 31 of 31; with `--real` 647 answers about 23 real addresses equal git's own, and of 159 installed skills none is called edited |
+| 14 | `cf12607` | [moved_cases.py](../../checks/uses/moved_cases.py): 33 of 33, five agents in their usual and in a moved folder; [grok.py](../../checks/uses/grok.py): the real Grok Build 1.0.122, 6 of 6, a use and a use in a fork are 2 |
 
 After each merge, on the program built from `beta`: `json_cases.py`, `flow.sh`, `checks/agents/e2e.py` with five real agents, and `install.py`. Last on step 17: 0 wrong, 26 of 26 lines, 51 cases with 0 misses, 5 of 5, and the checks of steps 13, 16 and 17.
 
