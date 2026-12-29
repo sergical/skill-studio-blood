@@ -1,0 +1,68 @@
+/// What a `SKILL.md` and the file beside it for Codex say, read from their texts.
+namespace facts
+
+/// Scratch space reused for every header, so reading a library allocates once.
+pub struct Yaml { scratch: yaml.ParseScratch, doc: yaml.Doc }
+pub fn Yaml.new() -> Yaml { Yaml { scratch: yaml.ParseScratch.new(), doc: yaml.Doc.new() } }
+
+/// The YAML between the leading `---` line and the next `---` line.
+fn front(src: [u8]) -> Option<[u8]> from { src } {
+    let start: u64 = if std.bytes.starts_with(src, "---\n") { 4 } else if std.bytes.starts_with(src, "---\r\n") { 5 } else { return .None }
+    let end = std.bytes.find(src, 3, src.len(), "\n---")
+    if end == src.len() { return .None }
+    .Some(src[start..end + 1])
+}
+
+/// The text of a SKILL.md without its header.
+pub fn body(text: str) -> str {
+    if front(std.bytes.of_str(text)) is .None { return text.clone() }
+    let next = text.find_from("\n", (text.find_from("\n---", 3) ?? 0) + 1) ?? text.len()
+    text[std.num.min(next + 1, text.len())..text.len()].clone()
+}
+
+fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
+    match doc.get_with(src, root, key) {
+        .Some(id) => doc.as_str_with(src, id) ?? "",
+        .None => "",
+    }
+}
+
+/// A header that is not valid YAML, read line by line as most agents do: `key: the rest of the line`. A
+/// description with a colon in it is the usual cause. The header stays marked as not valid.
+fn loosely(y: [u8], skill: Skill) -> Skill {
+    let out = skill.clone()
+    for line in (std.text.from_utf8_slice(y) ?? "").split("\n") {
+        if line.starts_with("name:") { out.name = line[5..line.len()].trim().clone() }
+        if line.starts_with("description:") { out.description = line[12..line.len()].trim().clone() }
+        if line.trim() == "disable-model-invocation: true" { out.ask_only = true }
+        if line.trim() == "user-invocable: false" { out.not_by_hand = true }
+    }
+    out
+}
+
+/// The skill in `folder`, whose `SKILL.md` holds `src`. Its `sidecar_ask_only`, `changed` and `hash` are not in that text, so they are left empty.
+pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
+    let skill = Skill {
+        folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
+        sidecar_ask_only: false, opencode_auto: "", not_by_hand: false, bytes: src.len(), changed: 0, hash: "",
+    }
+    let .Some(head) = front(src) else { return skill }
+    skill.header = .NotYaml
+    yaml.Doc.parse_bytes_view_into(head, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return loosely(head, skill) }
+    let .Some(root) = y.doc.root_id() else { return skill }
+    skill.header = .Good
+    skill.name = text_at(y.doc, head, root, "name")
+    skill.description = text_at(y.doc, head, root, "description")
+    skill.ask_only = text_at(y.doc, head, root, "disable-model-invocation") == "true"
+    skill.not_by_hand = text_at(y.doc, head, root, "user-invocable") == "false"
+    if y.doc.get_with(head, root, "metadata") is .Some(meta) { skill.opencode_auto = text_at(y.doc, head, meta, "opencode/autoinvoke") }
+    skill
+}
+
+/// Whether `src`, a skill's `agents/openai.yaml`, sets `policy.allow_implicit_invocation` to false.
+pub fn sidecar_asks(src: [u8], mut y: Yaml) -> bool {
+    yaml.Doc.parse_bytes_view_into(src, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return false }
+    let .Some(root) = y.doc.root_id() else { return false }
+    let .Some(policy) = y.doc.get_with(src, root, "policy") else { return false }
+    text_at(y.doc, src, policy, "allow_implicit_invocation") == "false"
+}

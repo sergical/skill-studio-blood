@@ -1,5 +1,5 @@
 Package {
     name: "plan"
-    caps: [.Fs, .Process]
-    deps: [Dep { name: "facts", caps: [.Fs, .Process] }, Dep { name: "agents" }, Dep { name: "keys" }]
+    caps: []
+    deps: [Dep { name: "facts" }, Dep { name: "agents" }, Dep { name: "keys" }]
 }

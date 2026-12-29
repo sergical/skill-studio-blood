@@ -1,11 +1,13 @@
 Package {
     name: "view"
-    caps: [.Fs, .Process]
+    caps: []
+    test_caps: [.Fs, .Process]
     deps: [
-        Dep { name: "facts", caps: [.Fs, .Process] }
+        Dep { name: "facts" }
         Dep { name: "agents" }
     ]
     test_deps: [
+        Dep { name: "scan", caps: [.Fs, .Process] }
         Dep { name: "disk", caps: [.Fs, .Process] }
     ]
 }

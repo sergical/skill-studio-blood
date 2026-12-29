@@ -92,15 +92,6 @@ pub layer Database.Live: Database needs { std.sys.Fs, std.sys.Process } {
     }
 }
 
-/// Where the line that holds byte `at` starts and ends in `d`, without its line break.
-pub fn line_around(d: [u8], at: u64) -> (u64, u64) {
-    let start = match std.bytes.rfind_byte(d[0..at], '\n') {
-        .Some(n) => n + 1,
-        .None => 0,
-    }
-    (start, std.bytes.find_byte(d, at, d.len(), '\n'))
-}
-
 pub service Change {
     /// Exchanges what is at two paths and flushes both folders. Either side may be nothing. It makes no folder: both folders are there.
     fn swap(a: str, b: str) fails { std.sys.IoError };

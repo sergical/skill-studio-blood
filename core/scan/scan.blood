@@ -1,0 +1,218 @@
+/// Reads the disk into the tables of `facts`. Something that cannot be read becomes a row instead of stopping the rest.
+namespace scan
+
+/// Scratch space reused for every file, so reading a library allocates once.
+struct Scratch { data: std.bytes.Bytes, yaml: facts.Yaml }
+
+/// Whether `agents/openai.yaml` in `folder` says "only when I ask" to Codex.
+fn sidecar_ask_only(folder: str, mut s: Scratch) -> bool needs { disk.Read } {
+    let side = std.bytes.Bytes.new()
+    disk.Read.read_into(std.path.join(folder, "agents/openai.yaml"), mut side) catch { std.sys.IoError { .. } => return false }
+    facts.sidecar_asks(side, mut s.yaml)
+}
+
+/// When the file at `path` last changed, in nanoseconds, or zero when it is not there.
+fn changed(path: str) -> i64 needs { disk.Read } {
+    try { disk.Read.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 }
+}
+
+/// The skill in `folder`, or `None` when it has no `SKILL.md`.
+fn read_skill(folder: str, mut s: Scratch, mut out: facts.Facts) -> Option<facts.Skill> needs { disk.Read } {
+    let file = std.path.join(folder, "SKILL.md")
+    s.data.clear()
+    disk.Read.read_into(file, mut s.data) catch {
+        e => {
+            if !(e.kind is .NotFound || e.kind is .NotDir) { out.unread.push(facts.Unread { path: file, why: "${e.kind}" }) }
+            return .None
+        }
+    }
+    let asks = sidecar_ask_only(folder, mut s)
+    .Some(facts.Skill { sidecar_ask_only: asks, changed: changed(file), ..facts.skill_in(folder, s.data, mut s.yaml) })
+}
+
+/// The name in the header of the skill in `folder`, read as every look reads it: `None` without a skill file, "?" for one that cannot be read.
+pub fn name_in(folder: str) -> Option<str> needs { disk.Read } {
+    let out = facts.Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [] }
+    let s = Scratch { data: std.bytes.Bytes.new(), yaml: facts.Yaml.new() }
+    let found = read_skill(folder, mut s, mut out)
+    if out.unread.is_empty() { .Some(found?.name) } else { .Some("?") }
+}
+
+/// The index of the skill in real folder `folder`, reading it the first time it is seen.
+fn skill_at(folder: str, mut seen: Map<str, u64>, mut s: Scratch, mut out: facts.Facts) -> Option<u64>
+    needs { disk.Read } {
+    if seen.lookup_str(folder) is .Some(i) { return .Some(i) }
+    let skill = read_skill(folder, mut s, mut out)?
+    out.skills.push(skill)
+    seen.insert(folder.clone(), out.skills.len() - 1)
+    .Some(out.skills.len() - 1)
+}
+
+/// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders deep at most. What a link leads to is looked into as
+/// a folder is. `dir` is the path as an agent walks it, through whatever links, and `real` the folder behind it: an item keeps the path it was reached by.
+fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, mut seen: Map<str, u64>, mut s: Scratch, mut out: facts.Facts)
+    needs { disk.Read } {
+    let names = disk.Read.list(real) catch {
+        e => {
+            if !(e.kind is .NotFound || e.kind is .NotDir) { out.unread.push(facts.Unread { path: dir.clone(), why: "${e.kind}" }) }
+            return
+        }
+    }
+    let top = nested is .No
+    for e in names {
+        if facts.skipped(e.name) { continue }
+        let path = std.path.join(dir, e.name)
+        match e.kind {
+            .Dir => {
+                let skill = skill_at(std.path.join(real, e.name), mut seen, mut s, mut out)
+                if top || skill is .Some(_) { out.entries.push(facts.Entry { place, name: e.name.clone(), path: path.clone(), kind: .Folder, skill, nested }) }
+                let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
+                if depth + 1 < facts.DEEPEST { read_dir(place, path, std.path.join(real, e.name), below, depth + 1, mut seen, mut s, mut out) }
+            }
+            .Symlink => {
+                // A link is dead when it cannot be followed, or when nothing is where it leads.
+                let real = disk.Read.resolve(std.path.join(real, e.name)) ?? ""
+                let .Some(to) = (try { .Some(disk.Read.stat(real)?.kind) } catch { std.sys.IoError { .. } => .None }) else {
+                    if top { out.entries.push(facts.Entry { place, name: e.name.clone(), path, kind: .DeadLink, skill: .None, nested }) }
+                    continue
+                }
+                let skill = skill_at(real, mut seen, mut s, mut out)
+                if top || skill is .Some(_) { out.entries.push(facts.Entry { place, name: e.name.clone(), path: path.clone(), kind: .Link, skill, nested }) }
+                let below: agents.Nested = if skill is .Some(_) || nested is .Everywhere { .Everywhere } else { .Grouped }
+                if depth + 1 < facts.DEEPEST && to is .Dir { read_dir(place, path, real, below, depth + 1, mut seen, mut s, mut out) }
+            }
+            .File => {},
+            .Other => {},
+        }
+    }
+}
+
+/// `switches_in`, with each path followed to the skill it leads to, for agent number `agent`. An empty text has no settings.
+pub fn switches_of(agent: u64, a: agents.Agent, home: str, file: str, text: str) -> Option<Vec<facts.Switch>> needs { disk.Read } {
+    let out: Vec<facts.Switch> = []
+    for w in if text.trim().is_empty() { [] } else { facts.switches_in(a, file, text)? } {
+        let means = match w.means {
+            .Path { real, spelled } => facts.Means.Path { real: folder_at(home, real), spelled: spelled.clone() },
+            .Name { pattern } => facts.Means.Name { pattern: pattern.clone() },
+        }
+        out.push(facts.Switch { agent, file: w.file.clone(), means, value: w.value.clone(), repo: w.repo.clone() })
+    }
+    .Some(out)
+}
+
+/// The real folder that `path` leads to, as an agent's settings spell it, or `path` itself when nothing is there.
+pub fn folder_at(home: str, path: str) -> str needs { disk.Read } {
+    let at = facts.at_home(home, path)
+    if at.contains("/") { disk.Read.resolve(at) ?? at } else { at }
+}
+
+/// Reads agent `a`'s settings file: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
+fn read_switches(agent: u64, a: agents.Agent, file: str, mut s: Scratch, mut out: facts.Facts) needs { disk.Read } {
+    s.data.clear()
+    disk.Read.read_into(file, mut s.data) catch {
+        e => {
+            if !(e.kind is .NotFound) { out.unread.push(facts.Unread { path: file.clone(), why: "${e.kind}" }) }
+            return
+        }
+    }
+    let text = std.text.from_utf8_slice(s.data) catch { std.Malformed { .. } => { out.unread.push(facts.Unread { path: file.clone(), why: "not text" }); return } }
+    let .Some(found) = switches_of(agent, a, out.home, file, text) else {
+        let why = if a.id is .Codex { "not TOML this program can read, or a row under skills.config does not say enabled = true or false" } else if a.id is .Grok { "not TOML this program can read" } else { "not JSON, or a name stands twice in one object" }
+        out.unread.push(facts.Unread { path: file.clone(), why })
+        return
+    }
+    out.switches.append_move(found)
+    if a.id is .Claude {
+        let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return }
+        if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
+    }
+}
+
+/// The real path of the folder at `path`, or `None` when no folder is there.
+fn real_folder(path: str) -> Option<str> needs { disk.Read } {
+    try {
+        let real = disk.Read.resolve(path)?
+        if disk.Read.stat(real)?.kind is .Dir { .Some(real) } else { .None }
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The index of the place at `path`, reading it the first time it is seen. Two paths with one real path
+/// are one place, and the first one seen says whether it is a project's.
+fn place_at(path: str, project: bool, mut seen: Map<str, u64>, mut s: Scratch, mut out: facts.Facts) -> Option<u64>
+    needs { disk.Read } {
+    let real = real_folder(path)?
+    let at = out.places.find_index { p => p.real == real } ?? out.places.len()
+    if at == out.places.len() {
+        out.places.push(facts.Place { path: path.clone(), real: real.clone(), project })
+        read_dir(at, path, real, .No, 0, mut seen, mut s, mut out)
+    }
+    .Some(at)
+}
+
+/// Everything that decides which agent sees which skill from `folder`: the global skills under `home`, the
+/// skills of `folder` itself, each agent's settings, and the newest list each agent wrote down for `folder`.
+pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
+    // `folder` and every folder above it. `repo` is the index of the first one that holds `.git`.
+    let above: Vec<str> = [folder.clone()]
+    loop {
+        let up = std.path.parent(above[above.len() - 1]) ?? ""
+        if up.is_empty() || up == above[above.len() - 1] { break }
+        above.push(up)
+    }
+    let repo = above.find_index { dir => changed(std.path.join(dir, ".git")) != 0 } ?? above.len()
+    let out = facts.Facts {
+        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [],
+        switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [],
+    }
+    let s = Scratch { data: std.bytes.Bytes.new(), yaml: facts.Yaml.new() }
+    let seen: Map<str, u64> = Map.new()
+    // Global places first, so a folder that both the home and the project reach counts as global.
+    for a in who {
+        for rel in a.reads { let _ = place_at(std.path.join(home, rel), false, mut seen, mut s, mut out) }
+    }
+    for a in 0..who.len() {
+        let global: Vec<u64> = []
+        for rel in who[a].reads {
+            let .Some(at) = place_at(std.path.join(home, rel), false, mut seen, mut s, mut out) else { continue }
+            out.ways.push(facts.Way { agent: a, place: at, path: std.path.join(home, rel) })
+            if !global.contains(at) { global.push(at) }
+        }
+        let mine: Vec<u64> = []
+        if !who[a].project_first { mine.append_cloned(global) }
+        // The nearest folder first, then each folder above as far as this agent looks.
+        let last = if who[a].to_top { above.len() - 1 } else if repo < above.len() { repo } else { 0 }
+        for level in 0..=last {
+            if folder == home { break }
+            for rel in who[a].project_reads {
+                if level > 0 && !who[a].walks_up.contains(rel) { continue }
+                let .Some(at) = place_at(std.path.join(above[level], rel), true, mut seen, mut s, mut out) else { continue }
+                out.ways.push(facts.Way { agent: a, place: at, path: std.path.join(above[level], rel) })
+                if !mine.contains(at) && !global.contains(at) { mine.push(at) }
+            }
+        }
+        if who[a].project_first { mine.append_cloned(global) }
+        out.reads.push(mine)
+        let settings = std.path.join(home, who[a].switch_file)
+        out.switch_changed.push(if who[a].switch_file.is_empty() { 0 } else { changed(settings) })
+        out.here.push(!who[a].switch_file.is_empty() && changed(std.path.parent(settings) ?? "") != 0)
+        if !who[a].switch_file.is_empty() { read_switches(a, who[a], settings, mut s, mut out) }
+        if who[a].id is .Claude { read_claude_list(a, home, folder, mut out) }
+        if who[a].id is .Codex { read_codex_list(a, home, folder, mut out) }
+        if who[a].id is .OpenCode { read_opencode_list(a, home, folder, mut out) }
+        if who[a].id is .Pi { read_pi_list(a, home, folder, mut out) }
+    }
+    for i in 0..who.len() { let names = facts.called(out, who[i], i); out.names.push(names) }
+    let named: Map<str, u64> = Map.new()
+    for i in 0..out.skills.len() {
+        let name = facts.name_of(out.skills[i])
+        let .Some(other) = named.lookup_str(name) else {
+            named.insert(name, i)
+            continue
+        }
+        for copy in [other, i] {
+            if !out.skills[copy].hash.is_empty() { continue }
+            if disk.print(out.skills[copy].folder) is .Folder { hash } { out.skills[copy].hash = hash }
+        }
+    }
+    out
+}

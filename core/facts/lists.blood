@@ -1,0 +1,172 @@
+/// The skill lists that agents write into their logs, read from the text of a log.
+namespace facts
+
+/// Where `needle` starts in `s` at or after `from`, or the length of `s` when it is not there.
+fn find_at(s: str, needle: str, from: u64) -> u64 {
+    s.find_from(needle, from) ?? s.len()
+}
+
+/// The text of `key` in `v`, or "" when it has none.
+pub fn text(v: std.json.Value, key: str) -> str {
+    match v.get_view(key) {
+        .Some(found) => found.as_str() ?? "",
+        .None => "",
+    }
+}
+
+/// Claude Code's list. `content` has one entry per name: a line that starts with `- name`, then `: ` and
+/// the description, which may run over several lines, or nothing when only the name was given.
+pub fn claude_items(agent: u64, content: str, names: Vec<str>) -> Vec<Listed> {
+    let starts: Vec<u64> = []
+    let from: u64 = 0
+    for n in names {
+        let key = "- ${n}"
+        let at = find_at(content, key, from)
+        while at < content.len() {
+            let end = at + key.len()
+            let opens = at == 0 || content.byte(at - 1) == '\n'
+            let closes = end == content.len() || content.byte(end) == ':' || content.byte(end) == '\n'
+            if opens && closes { break }
+            at = find_at(content, key, at + 1)
+        }
+        starts.push(at)
+        if at < content.len() { from = at + key.len() }
+    }
+    let out: Vec<Listed> = []
+    for i in 0..names.len() {
+        if starts[i] == content.len() { continue }
+        let next = content.len()
+        let after = i + 1
+        for j in after..names.len() {
+            if starts[j] < content.len() {
+                next = starts[j] - 1
+                break
+            }
+        }
+        let body = content[starts[i] + 2 + names[i].len()..next]
+        let given = std.text.strip_prefix(body, ": ") ?? body.clone()
+        out.push(plain(agent, names[i], given.trim()))
+    }
+    out
+}
+
+/// Codex's list: a table of short names for folders, then one entry per skill, `- name: description (file:
+/// r0/folder/SKILL.md)`. Since Codex 0.176 the description is left out.
+pub fn codex_items(agent: u64, list: str) -> Vec<Listed> {
+    let roots: Vec<str> = []
+    let out: Vec<Listed> = []
+    let entry = ""
+    for line in list.split("\n") {
+        if line.starts_with("- `r") && line.ends_with("`") {
+            let at = find_at(line, "` = `", 0)
+            if at < line.len() { roots.push(line[at + 5..line.len() - 1].clone()) }
+            continue
+        }
+        if line.starts_with("#") || line.starts_with("<") { entry = "" }
+        if entry.is_empty() && !line.starts_with("- ") { continue }
+        entry = if entry.is_empty() { line.clone() } else { "${entry}\n${line}" }
+        if !entry.ends_with("SKILL.md)") { continue }
+        let file = try { entry.rfind(" (file: ")? } catch { std.NotFound {} => entry.len() }
+        if file == entry.len() || file < 2 {
+            entry = ""
+            continue
+        }
+        let head = entry[2..file]
+        let colon = find_at(head, ": ", 0)
+        let name = if colon < head.len() { head[0..colon].clone() } else { std.text.strip_suffix(head, ":") ?? head.clone() }
+        let given = if colon < head.len() { head[colon + 2..head.len()].trim().clone() } else { "" }
+        let path = entry[file + 8..entry.len() - 1].clone()
+        let slash = find_at(path, "/", 0)
+        if path.starts_with("r") && slash < path.len() {
+            let root = std.num.parse_u64(path[1..slash]) ?? roots.len()
+            if root < roots.len() { path = "${roots[root]}${path[slash..path.len()]}" }
+        }
+        out.push(Listed { agent, name, given, path, size: chars(entry) })
+        entry = ""
+    }
+    out
+}
+
+fn tag(s: str, name: str) -> str {
+    let open = "<${name}>"
+    let from = find_at(s, open, 0)
+    if from == s.len() { return "" }
+    let inner = s[from + open.len()..find_at(s, "</${name}>", from)].trim()
+    let plain = inner.clone()
+    for pair in [["&quot;", "\""], ["&apos;", "'"], ["&lt;", "<"], ["&gt;", ">"], ["&amp;", "&"]] {
+        plain = std.text.replace(plain, pair[0], pair[1])
+    }
+    plain
+}
+
+/// pi's list: `<skill>` blocks with a `<name>`, a `<description>` and a `<location>`.
+pub fn pi_items(agent: u64, list: str) -> Vec<Listed> {
+    let out: Vec<Listed> = []
+    let at = find_at(list, "<skill>", 0)
+    while at < list.len() {
+        let block = list[at..find_at(list, "</skill>", at)]
+        let size = chars(block) + 8
+        out.push(Listed { agent, name: tag(block, "name"), given: tag(block, "description"), path: tag(block, "location"), size })
+        at = find_at(list, "<skill>", at + 1)
+    }
+    out
+}
+
+/// The first `most` records in `d` on a line that holds `marker`. A line that is not JSON is left out.
+pub fn records(d: [u8], marker: str, most: u64) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let at: u64 = 0
+    while at < d.len() && out.len() < most {
+        let found = std.bytes.find(d, at, d.len(), marker)
+        if found == d.len() { break }
+        let (start, end) = line_around(d, found)
+        at = end
+        let rec = std.json.decode_value_bytes(d[start..end], 64) catch { std.json.Bad { .. } => continue }
+        out.push(rec)
+    }
+    out
+}
+
+/// The name Claude Code gives the folder that holds a project's session logs.
+pub fn claude_slug(folder: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..folder.len() {
+        let b = folder.byte(i)
+        let keep = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        out.push_byte(if keep { b } else { '-' })
+    }
+    out.to_str() ?? ""
+}
+
+/// The list in one Codex log, when that session ran in the folder named by `here`.
+pub fn codex_list_in(agent: u64, d: [u8], here: str, log: str, mut out: Facts) -> bool {
+    let first = std.bytes.find_byte(d, 0, d.len(), '\n')
+    if std.bytes.find(d, 0, first, here) == first { return false }
+    let key = "\"cli_version\":\""
+    let from = std.bytes.find(d, 0, first, key)
+    let version = if from == first { "" } else {
+        std.text.from_utf8_slice(d[from + key.len()..std.bytes.find_byte(d, from + key.len(), first, '"')]) ?? ""
+    }
+    for rec in records(d, "\"text\":\"<skills_instructions>", 1) {
+        let .Some(payload) = rec.get_view("payload") else { continue }
+        if payload.get_view("content") is .Some(.List { items }) {
+            for i in 0..items.len() {
+                let list = text(items[i], "text")
+                if !list.starts_with("<skills_instructions>") { continue }
+                out.told.push(Told { agent, at: text(rec, "timestamp"), log: log.clone(), version })
+                out.listed.append_move(codex_items(agent, list))
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Where the line that holds byte `at` starts and ends in `d`, without its line break.
+pub fn line_around(d: [u8], at: u64) -> (u64, u64) {
+    let start = match std.bytes.rfind_byte(d[0..at], '\n') {
+        .Some(n) => n + 1,
+        .None => 0,
+    }
+    (start, std.bytes.find_byte(d, at, d.len(), '\n'))
+}

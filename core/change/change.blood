@@ -141,7 +141,7 @@ pub fn meets(a: str, b: str) -> bool needs { disk.Read } {
 fn who(path: str) -> str needs { disk.Read } {
     let at = disk.Read.resolve(path) catch { std.sys.IoError { kind, .. } => return if kind is .NotFound || kind is .NotDir { "" } else { "?" } }
     if disk.print(at) is .Nothing { return "" }
-    match facts.name_in(at) { .Some(name) => if name == "?" { name } else { "${at}\n${name}" }, .None => at }
+    match scan.name_in(at) { .Some(name) => if name == "?" { name } else { "${at}\n${name}" }, .None => at }
 }
 fn from(base: str, path: str) -> str { if path.starts_with("/") { path.clone() } else { std.path.join(base, path) } }
 
@@ -154,7 +154,7 @@ fn leads(e: Edit, at: str) -> str needs { disk.Read } {
 fn skills_in(at: str, rel: str, deep: u64) -> str needs { disk.Read } {
     let names = (if deep == 0 { [] } else { disk.Read.list(at) ?? [] }).map { e => e.name.clone() }
     names.sort_by { a, b => std.bytes.cmp(a, b) }
-    "${if facts.name_in(at) is .Some(n) { "${rel}=${n}\n" } else { "" }}${std.text.join(names.map { n => skills_in(std.path.join(at, n), "${rel}/${n}", deep - 1) }, "")}"
+    "${if scan.name_in(at) is .Some(n) { "${rel}=${n}\n" } else { "" }}${std.text.join(names.map { n => skills_in(std.path.join(at, n), "${rel}/${n}", deep - 1) }, "")}"
 }
 
 fn spot_of(e: Edit) -> Spot { match e { .Swap { at, .. } => at.clone(), .Keys { at, .. } => at.clone() } }
@@ -298,7 +298,7 @@ fn look_once(c: Change) -> Seen needs { disk.Read, disk.Database } {
     let above: Map<str, str> = Map.new()
     for i in 0..views.len() {
         if views.slice(0, i).contains(views[i]) { continue }
-        let f = provide { Watch(seen.share()) } { facts.read(c.home, views[i], agents.all()) }
+        let f = provide { Watch(seen.share()) } { scan.read(c.home, views[i], agents.all()) }
         for a in agents.all() { for rel in a.reads { let _ = read_at(seen, std.path.join(home, rel)) } }
         for a in agents.all() { for rel in a.project_reads { let _ = read_at(seen, std.path.join(disk.Read.resolve(f.root) ?? f.root, rel)) } }
         for e in f.entries { seen.with_mutex { s => s.reads.push((e.path.clone(), disk.Read.resolve(e.path) ?? "", "@${which(e.path)}")) } }
@@ -489,10 +489,10 @@ fn taken_back(c: Change, file: str, before: str, text: str, sets: Vec<Set>, list
 fn settles(c: Change, file: str, before: str, now: str, next: str, sets: Vec<Set>) -> bool needs { disk.Read, disk.Database } {
     let who = agents.all()
     let .Some(i) = who.find_index { a => !a.switch_file.is_empty() && std.path.join(c.home, a.switch_file) == file } else { return true }
-    let f = facts.read(c.home, c.from, who)
-    let (.Some(old), .Some(as_is), .Some(new)) = (facts.switches_of(i, who[i], c.home, file, before), facts.switches_of(i, who[i], c.home, file, now), facts.switches_of(i, who[i], c.home, file, next)) else { return false }
+    let f = scan.read(c.home, c.from, who)
+    let (.Some(old), .Some(as_is), .Some(new)) = (scan.switches_of(i, who[i], c.home, file, before), scan.switches_of(i, who[i], c.home, file, now), scan.switches_of(i, who[i], c.home, file, next)) else { return false }
     let names = sets.map { s => keys.about(s.place) }
-    let folders = names.map { n => facts.folder_at(c.home, std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) }
+    let folders = names.map { n => scan.folder_at(c.home, std.text.strip_suffix(n, "/SKILL.md") ?? n.clone()) }
     for at in 0..f.entries.len() {
         let name = f.names[i][at]
         let .Some(k) = f.entries[at].skill else { continue }

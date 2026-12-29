@@ -455,7 +455,7 @@ fn first_folder(d: [u8]) -> str {
     let mark = "\"cwd\":\""
     let found = std.bytes.find(d, 0, d.len(), mark)
     while found < d.len() {
-        let (start, end) = disk.line_around(d, found)
+        let (start, end) = facts.line_around(d, found)
         let folder = text(std.json.decode_value_bytes(d[start..end], 64) ?? std.json.Value.Null, "cwd")
         if !folder.is_empty() { return folder }
         found = std.bytes.find(d, end, d.len(), mark)
@@ -612,7 +612,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } {
     for m in marks { next.push(std.bytes.find(d, 0, d.len(), m)) }
     let found = soonest(next, d.len())
     while found < d.len() {
-        let (start, end) = disk.line_around(d, found)
+        let (start, end) = facts.line_around(d, found)
         let line = d[start..end]
         let worth = needs.any { n => std.bytes.find(line, 0, line.len(), n) < line.len() }
         if worth {

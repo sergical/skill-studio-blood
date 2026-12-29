@@ -1,0 +1,122 @@
+/// The newest skill list each agent wrote down for a folder, found in its logs.
+namespace scan
+
+/// Claude Code writes a `skill_listing` record at the start of a session, and a shorter one when skills are added later. The newest log of this folder gives the list.
+fn read_claude_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read } {
+    let dir = std.path.join(home, ".claude/projects/${facts.claude_slug(folder)}")
+    let logs: Vec<str> = []
+    let times: Vec<i64> = []
+    for e in disk.Read.list(dir) ?? [] {
+        if !e.name.ends_with(".jsonl") { continue }
+        logs.push(std.path.join(dir, e.name))
+        times.push(changed(std.path.join(dir, e.name)))
+    }
+    // The list with the newest time wins, whichever log holds it: a log changes again when an old session
+    // is resumed, and a session that only just started may hold no list yet. Logs are tried from the one
+    // that changed last, until the rest last changed before the best list found: those cannot hold a newer one.
+    let found: Vec<facts.Listed> = []
+    let told: Option<facts.Told> = .None
+    let best: i64 = 0
+    loop {
+        let pick = logs.len()
+        for i in 0..logs.len() {
+            if times[i] >= 0 && (pick == logs.len() || times[i] > times[pick]) { pick = i }
+        }
+        if pick == logs.len() || (told is .Some(_) && times[pick] < best) { break }
+        times[pick] = -1
+        let map = disk.Read.map(logs[pick]) catch { std.sys.IoError { .. } => continue }
+        let recs = facts.records(map.view_of(), "\"type\":\"skill_listing\"", std.u64.MAX)
+        std.ReadMap.close(move map) ?? {}
+        let mine: Vec<facts.Listed> = []
+        let start: Option<facts.Told> = .None
+        for rec in recs {
+            let .Some(a) = rec.get_view("attachment") else { continue }
+            if facts.text(a, "type") != "skill_listing" || facts.text(rec, "cwd") != folder { continue }
+            let names: Vec<str> = []
+            if a.get_view("names") is .Some(.List { items }) {
+                for i in 0..items.len() { names.push(items[i].as_str() ?? "") }
+            }
+            if a.get_view("isInitial") is .Some(.Bool { value: true }) {
+                mine.clear()
+                start = .Some(facts.Told { agent, at: facts.text(rec, "timestamp"), log: logs[pick].clone(), version: facts.text(rec, "version") })
+            }
+            mine.append_move(facts.claude_items(agent, facts.text(a, "content"), names))
+        }
+        let .Some(t) = start else { continue }
+        let at = try { std.time.parse_rfc3339(t.at)?.ns } catch { std.Malformed { .. } => 0 }
+        if told is .None || at > best {
+            best = at
+            told = .Some(t)
+            found = mine
+        }
+    }
+    let .Some(t) = told else { return }
+    out.told.push(t)
+    out.listed.append_move(found)
+}
+
+fn logs_under(dir: str, mut out: Vec<str>) needs { disk.Read } {
+    for e in disk.Read.list(dir) ?? [] {
+        let path = std.path.join(dir, e.name)
+        if e.kind is .Dir { logs_under(path, mut out) } else if e.name.ends_with(".jsonl") { out.push(path) }
+    }
+}
+
+/// Codex names a session's folder in the first line of its log and writes the list a few lines later. Logs
+/// are tried newest first, and only the newest 400, so a folder Codex never ran in costs little.
+fn read_codex_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read } {
+    let logs: Vec<str> = []
+    logs_under(std.path.join(home, ".codex/sessions"), mut logs)
+    logs.sort_by { a, b => std.text.cmp(std.path.file_name(b) ?? "", std.path.file_name(a) ?? "") }
+    let here = "\"cwd\":\"${folder}\""
+    for i in 0..std.num.min(logs.len(), 400) {
+        let map = disk.Read.map(logs[i]) catch { std.sys.IoError { .. } => continue }
+        let found = facts.codex_list_in(agent, map.view_of(), here, logs[i], mut out)
+        std.ReadMap.close(move map) ?? {}
+        if found { return }
+    }
+}
+
+/// pi keeps a folder of logs per working folder, and writes its whole system prompt into each log.
+fn read_pi_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read } {
+    if !folder.starts_with("/") { return }
+    let name = std.text.replace(folder[1..folder.len()].clone(), "/", "-")
+    let dir = std.path.join(home, ".pi/agent/sessions/--${name}--")
+    let newest = ""
+    for e in disk.Read.list(dir) ?? [] {
+        if e.name.ends_with(".jsonl") && std.text.cmp(e.name, newest) is .Greater { newest = e.name.clone() }
+    }
+    if newest.is_empty() { return }
+    let log = std.path.join(dir, newest)
+    let map = disk.Read.map(log) catch { std.sys.IoError { .. } => return }
+    let recs = facts.records(map.view_of(), "<available_skills>", 1)
+    std.ReadMap.close(move map) ?? {}
+    for rec in recs {
+        let .Some(message) = rec.get_view("message") else { continue }
+        let .Some(sections) = message.get_view("sections") else { continue }
+        out.told.push(facts.Told { agent, at: facts.text(rec, "timestamp"), log: log.clone(), version: "" })
+        out.listed.append_move(facts.pi_items(agent, facts.text(sections, "skills")))
+    }
+}
+
+/// OpenCode 2 keeps the list it gave each session in its database. The system's `sqlite3` reads it.
+fn read_opencode_list(agent: u64, home: str, folder: str, mut out: facts.Facts) needs { disk.Read, disk.Database } {
+    let db = std.path.join(home, ".local/share/opencode/opencode.db")
+    if changed(db) == 0 { return }
+    let key = r#"'$."core/skill-guidance"'"#
+    let sql = "select s.time_created as at, s.version as version, b.value as list from session_v2 s join instruction_state i on i.session_id = s.id join instruction_blob b on b.hash = json_extract(i.current_values, ${key}) where s.directory = '${std.text.replace(folder, "'", "''")}' order by s.time_created desc limit 1"
+    let answer = disk.Database.query(db, sql) catch { std.sys.IoError { .. } => return }
+    let rows = std.json.decode_value_bytes(answer, 8) catch { std.json.Bad { .. } => return }
+    let row = rows.at(0) catch { std.NotFound {} => return }
+    let list = std.json.decode_value_bytes(facts.text(row, "list"), 8) catch { std.json.Bad { .. } => return }
+    let at = match row.get_view("at") {
+        .Some(ms) => ms.as_i64() ?? 0,
+        .None => 0,
+    }
+    out.told.push(facts.Told { agent, at: std.time.format_rfc3339(std.time.Timestamp { ns: at * 1000000 }), log: db, version: facts.text(row, "version") })
+    if list is .List { items } {
+        for i in 0..items.len() {
+            out.listed.push(facts.plain(agent, facts.text(items[i], "name"), facts.text(items[i], "description")))
+        }
+    }
+}

@@ -19,7 +19,7 @@ struct Look {
 
 fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } {
     let who = agents.all()
-    let found = provide { disk.Read.Look(disk.found()) } { facts.read(home, folder, who) }
+    let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
     let counted = uses.load(std.path.join(home, USES))
     let known = worked.rows.map { r => r.name.clone() }
@@ -282,7 +282,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
                 if !(e.skill is .Some(s) && a.facts.skills[s].folder == folder) { continue }
                 for w in a.facts.ways { if w.agent == i && w.place == e.place { vias.push("${w.path}${e.path[a.facts.places[e.place].path.len()..e.path.len()]}") } }
             }
-            hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: facts.name_in(folder) ?? "", want: t, vias, spelled })
+            hopes.push(change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: t, vias, spelled })
         }
     }
     .None
