@@ -42,6 +42,7 @@ Seven decisions carry the design:
 ```
 skill-studio                      what each agent sees from this folder, and what needs you
 skill-studio pdf                  one skill: who sees it and why, uses, source, copies, who names it, changes
+skill-studio sources              each source with its skills, and those made by hand
 skill-studio uses                 how often each skill was used, and which were not
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
 skill-studio apply                make the disk match your wants file
@@ -93,6 +94,7 @@ in its signature.
 | `facts` | Folders, settings, install records and the agents' own lists for one place, as flat tables, and what a text of one of them says | nothing |
 | `scan` | Fills those tables from the disk, and names what cannot be read | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
+| `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | Reads the wants file | `Read` |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
@@ -122,7 +124,6 @@ read becomes a row, not an error that stops the rest.
 | Place | A folder some agent looks in, with its real path after links are followed |
 | Entry | One item in a place: a folder, a link or a file |
 | Skill | One real folder with a `SKILL.md`: name, description, header, sizes, the skills its text names |
-| Source | One row of an install record: name, where it came from, version |
 | Switch | One setting about one skill, found in an agent's own settings file |
 | Listed | One line of the newest skill list an agent wrote down for this folder |
 | Unread | Something that could not be read: its real place, the link that leads there, why, for which agents, and whether macOS keeps it closed |
@@ -133,6 +134,16 @@ compared by real path. That single rule removes the special cases for linked fol
 
 Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`, and that folder is skipped. Where `~/.claude/skills` is a link to a
 shared folder it is not: Codex's own list shows that it loads what lies there.
+
+**The installers' records** are read by `sources` and `show` alone, into tables of their own, see [json.md](json.md#sources).
+
+| Installer | Its records | Where it puts a skill |
+|---|---|---|
+| dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them |
+| `npx skills` | `~/.agents/.skill-lock.json`, or `skills/.skill-lock.json` in `$XDG_STATE_HOME`; in a repo `skills-lock.json` | The shared folder, agents' own folders, or both. The record does not say which, so every folder with the skill's name counts, as it does for the tool itself |
+| Claude Code | `~/.claude/plugins/installed_plugins.json`, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder |
+
+A record that is damaged or closed is named. A skill that lies where its installer puts skills, and that no other record names, is then "not known" and not "by hand".
 
 A look does not hash files, count tokens or look for other projects. Hashing is needed only to say whether two
 copies with the same name are the same, so only those copies are hashed.
@@ -161,6 +172,7 @@ from **one of those agents**, and by nothing else. The refusal names the path. T
 | `agents/openai.yaml` beside a skill | How Codex stands to that skill | Codex |
 | Any other file of a skill | Whether two copies are the same | None: never stops a write |
 | A history or a log | What a model was given, and uses | None: never stops a write |
+| An installer's record | Who put a skill here | None: never stops a `set`. What writes the record itself has to ask |
 
 `set --agent` is stopped by one thing more, for any agent: by a closed folder of skills when the name you typed is only a folder's, and by one in this repo when
 you are in a repo. Either may hold the skill you mean.
