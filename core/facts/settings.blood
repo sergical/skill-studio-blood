@@ -24,6 +24,12 @@ fn strings(settings: std.json.Value, key: str) -> Vec<str> {
 
 fn said(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
+/// The first entry of pi's `skills` list that leaves out skills by a pattern this program does not match: pi holds it against whole paths too, with brackets and `**`.
+pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
+    if !(a.id is .Pi) { return .None }
+    strings(keys.parsed(text, false)?, "skills").find { x => x.starts_with("!") && (x.contains("/") || x.contains("[") || x.contains("{") || x.contains("(") || x.contains("**")) }
+}
+
 /// Every setting about a skill in `text`, which agent `a`'s settings file `file` holds or would hold, in the order in which the agent goes by them: the last one that
 /// fits a skill counts. `None` when the file cannot be read. No disk is needed, so a text can be asked before it is written; a path is then as the file spells it.
 pub fn switches_in(a: agents.Agent, file: str, text: str) -> Option<Vec<Switch>> {
