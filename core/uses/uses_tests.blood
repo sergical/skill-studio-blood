@@ -115,7 +115,7 @@ test "a newer version adds what it finds, and never takes a saved use away" {
         std.sys.write_text(log, "${line("notes")}${line("notes")}")?
         old.reader = READER + 1
         let now = refresh("/h", old, std.time.Timestamp { ns: 2 }, mut lost)
-        let got = tally([now], [], Map.new())
+        let got = tally(all_uses([now], "/h", [], Map.new()))
         assert got.len() == 2 && got[0].sessions == 1 && got[1].sessions == 1
     }
 }
@@ -134,7 +134,7 @@ test "a skill's sessions are counted once each, over every agent" {
     let alias: Map<str, str> = Map.new()
     alias.insert("Codex\tshort", "pdf")
     alias.insert("short", "short")
-    let got = tally([index], ["pdf"], alias)
+    let got = tally(all_uses([index], "/h", ["pdf"], alias))
     assert got.len() == 2 && got[1].skill == "short" && got[1].sessions == 1 && got[1].agents == ["pi"]
     assert got[0].skill == "pdf"
     assert got[0].typed == 1

@@ -65,7 +65,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "uses" {
         // One count at a time reads the record, brings it up to date and saves it. A second one waits as long as that takes. Showing counts does not wait for that.
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
-        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder)? }?, name, json)
+        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder, asked)? }?, name, json)
     }
     let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview }
     if r.preview { return answer.print(write(r, asked), name, json) }

@@ -17,7 +17,10 @@ struct Look {
     counted: Vec<uses.Index>
 }
 
-fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } {
+fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } { look_with_uses(home, folder).0 }
+
+/// A look, and every use its counts are made from.
+fn look_with_uses(home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
     let who = agents.all()
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
@@ -35,10 +38,10 @@ fn look(home: str, folder: str) -> Look needs { disk.Read, disk.Database } {
             if !alias.contains_str(key) { alias.insert(key, facts.name_of(found.skills[skill])) }
         }
     }
-    let counts = uses.tally(counted, known, alias)
+    let all = uses.all_uses(counted, home, known, alias)
     // The index itself is long. What a program needs from it here is when it was made and what is unknown.
-    for i in 0..counted.len() { counted[i].seen.clear() }
-    Look { agents: who, facts: found, view: worked, uses: counts, counted }
+    for i in 0..counted.len() { counted[i].seen.clear(); counted[i].repos.clear() }
+    (Look { agents: who, facts: found, view: worked, uses: uses.tally(all), counted }, all)
 }
 
 fn day(time: str) -> str {
