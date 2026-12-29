@@ -1,20 +1,25 @@
-"""Counts uses a second way and compares them with the program's own record.
+"""Counts uses a second way and compares them with the program's own record, and with what it answers for a period, an agent and a repo.
 
-Usage: count_uses.py HOME INDEX.json [--why]
+Usage: count_uses.py HOME PROGRAM [--why]
 
-HOME is a home folder with agents' logs, best a copy made by copy_logs.py. INDEX.json is what `skill-studio uses` wrote below it, in
-.agents/skill-studio-blood/uses. This script was written from the logs' formats, not from the program: it decodes every line, lists the skill folders on
-the disk to know what an agent can load, and runs a shell command's loops, variables and `cd` as a shell does. It prints totals only, and exits with 1 when any
-number differs.
+HOME is a copy of a home folder with agents' logs, made by copy_logs.py: the program runs there and writes its record. This script was written from the logs' formats,
+not from the program: it decodes every line, lists the skill folders on the disk to know what an agent can load, and runs a shell command's loops, variables
+and `cd` as a shell does. It prints totals only, and exits with 1 when any number differs.
 With --why it also prints each difference, which names private skills and folders.
 
 One use is one session in which a skill was typed by the person, called by the agent, or read as a file.
 """
-import collections, datetime, glob, io, json, multiprocessing, os, re, shlex, sqlite3, subprocess, sys, urllib.parse
+import collections, datetime, glob, io, json, multiprocessing, os, re, shlex, sqlite3, subprocess, sys, time, urllib.parse
 
 home = os.path.realpath(sys.argv[1])
-index = json.load(open(sys.argv[2]))
+program = os.path.abspath(sys.argv[2])
 why = "--why" in sys.argv
+if home == os.path.realpath(os.path.expanduser("~")): sys.exit("give a copy of the home, not the home itself: the program writes its record there")
+def answer(*args, at=home):
+    """What the program answers in the folder `at`."""
+    return json.loads(subprocess.run([program, "uses", *args, "--json"], cwd=at, env={"HOME": home, "PATH": "/usr/bin:/bin"}, capture_output=True, check=True).stdout)["data"]
+answer()
+index = json.load(open(max(glob.glob(home + "/.agents/skill-studio-blood/uses/*.json"), key=os.path.getmtime)))
 
 # What each agent loads: its global folders, those of a project, which of these it also looks for in the folders above, and how deep.
 S = lambda *names: [f"{n}/skills" for n in names]
@@ -224,11 +229,19 @@ def script_commands(script):
         yield text, next((folder for w, folder in strings if given_to(w) == "workdir" and call(w.start()) == call(m.start())), "")
 
 # ---- the logs
-uses = {}  # (agent, skill, session, folder, kind) -> whether it is known from the session itself, and its time in milliseconds, negative for a copy
-def note(rows, key, at, copied):
-    """The time of a use is that of the session's last call. A copy in a fork has the time of the fork: only without the session's own calls does it count, the first one."""
-    rows[key] = max(rows.get(key, (False, -10**18)), (not copied, -at if copied else at))
+uses = {}  # (agent, skill, session, folder, kind) -> the times of the session's own calls, and those of copies in a fork, in milliseconds
+def note(rows, key, at, copied): rows.setdefault(key, (set(), set()))[copied].add(at)
+def times(rows, key):
+    """When a use was. A copy in a fork has the time of the fork: only without the session's own calls does it count, the first one."""
+    own, copies = rows[key]
+    return own or {min(copies)}
 def use(agent, skill, session, folder, kind, at, copied=False): note(uses, (agent, skill, session, folder, kind), at, copied)
+began = {}  # agent -> when its log that did not change for longest was changed last, and the first time in it
+def log_read(agent, path, first=None):
+    """Agents delete the logs that did not change for longest: from the start of the oldest one left on, all uses are known."""
+    at = os.stat(path).st_mtime_ns // 1000000
+    began[agent] = min(began.get(agent, (10**18, 0)), (at, first or at))
+def first_time(path): return next((ms(m.group(1).decode()) for line in open(path, "rb") if (m := re.search(rb'"timestamp":"([^"]+)"', line))), None) if path.endswith(".jsonl") else next((ms(r["timestamp"]) for r in lines(path) if r.get("timestamp")), None)
 
 def ms(text): return round(datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
 
@@ -257,6 +270,7 @@ def start_of(path):
 def claude():
     for path in logs(".claude/projects"):
         stats["Claude Code logs"] += 1
+        log_read("Claude Code", path, first_time(path))
         # A helper's log lies in a folder named after its session's log. The session's project is the folder it was started in.
         folder = (start_of(path.partition("/subagents/")[0] + ".jsonl") if "/subagents/" in path else "") or start_of(path)
         typed, local = {}, set()
@@ -289,6 +303,7 @@ def as_text(command):
 def codex():
     for path in [*logs(".codex/sessions", ".jsonl.zst"), *logs(".codex/archived_sessions", ".jsonl.zst")]:
         stats["Codex logs"] += 1
+        log_read("Codex", path, first_time(path))
         meta, first = None, 0
         for number, r in enumerate(lines(path)):
             p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
@@ -326,6 +341,7 @@ def codex():
 def pi():
     for path in logs(".pi/agent/sessions"):
         stats["pi logs"] += 1
+        log_read("pi", path, first_time(path))
         head = None
         for r in lines(path):
             if head is None:
@@ -381,6 +397,7 @@ def cursor():
     for path in logs(".cursor/projects"):
         if "/agent-transcripts/" not in path: continue
         stats["Cursor logs"] += 1
+        log_read("Cursor", path)
         project, _, session = path.partition("/.cursor/projects/")[2].partition("/agent-transcripts/")
         project, session = project.split("/")[0], session.split("/")[0].removesuffix(".jsonl")
         folder = [*opened[plain(project)]][0] if len(opened[plain(project)]) == 1 else cursor_terminal(project) or folder_named(plain(project))
@@ -400,6 +417,7 @@ def opencode():
     live = os.path.exists(base + "-wal") and os.path.exists(base + "-shm")
     db = sqlite3.connect(f"file:{urllib.parse.quote(base)}?" + ("mode=ro" if live else "immutable=1"), uri=True)
     above = {row[0]: (row[1], row[2]) for row in db.execute("select id, parent_id, directory from session_v2")}
+    began["OpenCode"] = (0, db.execute("select min(time_created) from session_v2 where time_created > 0").fetchone()[0])
     rows = "select session_id, type, time_created, data from session_message where type in ('assistant', 'skill')"
     # Since 2.6.7 each part of a message is a row of its own.
     if db.execute("select 1 from sqlite_master where name = 'session_part'").fetchone(): rows += " union all select session_id, type, time_created, data from session_part where type = 'tool'"
@@ -421,10 +439,10 @@ def opencode():
 
 def one(count):
     count()
-    return uses, stats
+    return uses, stats, began
 with multiprocessing.get_context("fork").Pool(3, maxtasksperchild=1) as pool:
-    for found, numbers in pool.map(one, (claude, codex, pi, cursor, opencode), chunksize=1):
-        uses.update(found); stats.update(numbers)
+    for found, numbers, starts in pool.map(one, (claude, codex, pi, cursor, opencode), chunksize=1):
+        uses.update(found); stats.update(numbers); began.update(starts)
 
 theirs = {}
 for seen in index["seen"]:
@@ -453,9 +471,91 @@ for agent in AGENTS:
     a, b = ({k for k in rows if k[0] == agent} for rows in (theirs, uses))
     print(f"{agent + ': sessions x skills x kinds':38} {len(a):8} {len(b):8} {len(a ^ b):8}")
     wrong += len(a ^ b)
-late = [k for k in theirs if k in uses and (theirs[k][0] != uses[k][0] or abs(theirs[k][1] - uses[k][1]) > 1)]
-print(f"{'uses with another time':38} {'':8} {'':8} {len(late):8}")
+# A time can be off by a millisecond, because one side rounds and the other cuts.
+late = [k for k in theirs if k in uses and abs(max(times(theirs, k)) - max(times(uses, k))) > 1]
+print(f"{'uses with another last time':38} {'':8} {'':8} {len(late):8}")
 wrong += len(late)
+
+# ---- a period, an agent, a repo
+def main_folder(folder):
+    """The main folder of a folder's repo. In a worktree `.git` is a file that names a folder inside the main repo's `.git`."""
+    while folder not in ("/", ""):
+        git = folder + "/.git"
+        if os.path.isdir(git): return folder
+        if os.path.isfile(git):
+            main = re.match(r"gitdir:\s*(.+?)(?:/\.git)?/worktrees/", open(git).read())
+            return os.path.normpath(os.path.join(folder, main.group(1))) if main else folder
+        folder = os.path.dirname(folder)
+    return ""
+
+def header_name(folder):
+    head = re.match(r"---\n(.*?)\n---", open(folder + "/SKILL.md", errors="replace").read(), re.S)
+    m = head and re.search(r"^name:[ \t]*(.+?)[ \t]*$", head.group(1), re.M)
+    return m.group(1).strip("\"'") if m else os.path.basename(os.path.realpath(folder))
+
+def names_from(at):
+    """The names skills go by for each agent in the folder `at`, with the one in the skill's header."""
+    out, all_names = {}, {}
+    for agent in AGENTS:
+        for root in folders(agent, at):
+            for path, name in skills_below(root, AGENTS[agent]["deep"]):
+                try: header = header_name(path)
+                except OSError: continue
+                for own in (header, name, os.path.basename(os.path.realpath(path))): out.setdefault((agent, own), header)
+                all_names.setdefault(header, header)
+    return out, all_names
+
+TEMPORARY = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
+def rows_for(at, first=None, last=None, agent=None, repo=None):
+    """Sessions by skill, and one row for each skill, session and local day."""
+    called, known = names_from(at)
+    typed_names = {n for _, n in called} | set(known)
+    found = {}
+    for (who, skill, session, folder, kind) in uses:
+        if agent and who != agent or folder.startswith(TEMPORARY) and not folder.startswith(home + "/"): continue
+        if kind == "Typed" and not (skill in typed_names or skill.rpartition(":")[2] in typed_names): continue
+        if repo and main_folder(folder) != repo and not (not main_folder(folder) and folder.startswith(repo + "/")): continue
+        name = called.get((who, skill)) or known.get(skill) or skill
+        note_all = found.setdefault((who, name, session), (collections.defaultdict(set), collections.defaultdict(set)))
+        own, copies = uses[who, skill, session, folder, kind]
+        for n, some in enumerate((own, copies)):
+            for t in some: note_all[n][t].add(kind)
+    days = collections.defaultdict(set)
+    for (who, name, session), (own, copies) in found.items():
+        if not own: own = {min(copies): set().union(*copies.values())}
+        for t, kinds in own.items():
+            day = datetime.datetime.fromtimestamp(t / 1000).date()
+            if (first is None or day >= first) and (last is None or day <= last): days[who, name, session, day.isoformat()] |= {k.lower() for k in kinds}
+    totals = collections.defaultdict(lambda: collections.defaultdict(set))
+    for (who, name, session, _), kinds in days.items():
+        for k in {"sessions"} | kinds: totals[name][k].add((who, session))
+    return {n: tuple(len(t[k]) for k in ("sessions", "typed", "called", "read")) for n, t in totals.items()}, dict(days)
+
+names = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "pi": "pi", "cursor": "Cursor"}
+today = datetime.date.today()
+def ago(days): return today - datetime.timedelta(days=days)
+places = collections.Counter(main_folder(k[3]) for k in uses if max(times(uses, k)) >= (time.time() - 30 * 86400) * 1000 and (k[3].startswith(home + "/") or not k[3].startswith(TEMPORARY)))
+repo = next(r for r, _ in places.most_common() if r and os.path.isdir(r))
+print(f"{'':38} {'program':>8} {'Python':>8} {'differ':>8}")
+for title, args, given, at in [
+    ("7 days", ["--days", "7"], dict(first=ago(6)), home), ("30 days", [], dict(first=ago(29)), home), ("all known time", ["--days", "all"], {}, home),
+    ("30 days, Codex", ["--agent", "codex"], dict(first=ago(29), agent="Codex"), home), ("30 days, Claude Code", ["--agent", "claude"], dict(first=ago(29), agent="Claude Code"), home),
+    ("30 days, one repo", ["--here"], dict(first=ago(29), repo=repo), repo), ("7 days, one repo, Codex", ["--here", "--days", "7", "--agent", "codex"], dict(first=ago(6), repo=repo, agent="Codex"), repo),
+    ("a week in between", ["--since", str(ago(20)), "--until", str(ago(14))], dict(first=ago(20), last=ago(14)), home), ("one day", ["--since", str(ago(10)), "--until", str(ago(10))], dict(first=ago(10), last=ago(10)), home)]:
+    said = answer(*args, at=at)
+    a = {s["name"]: tuple(s["used"][k] for k in ("sessions", "typed", "called", "read")) for s in said["skills"] if s["used"] and s["used"]["sessions"]}
+    a_days = {(names[u["agent"]], u["skill"], u["session"], u["at"][:10]): set(u["kinds"]) for u in said["uses"]}
+    b, b_days = rows_for(at, **given)
+    for what, x, y in (("skills", a, b), ("sessions x skills x days", a_days, b_days)):
+        differ = [k for k in {*x, *y} if x.get(k) != y.get(k)]
+        wrong += len(differ)
+        print(f"{title + ': ' + what:38} {len(x):8} {len(y):8} {len(differ):8}")
+        if why:
+            for k in differ: print("   ", k, "program", x.get(k), "Python", y.get(k))
+for g in answer()["agents"]:
+    since = datetime.datetime.fromtimestamp(began[names[g["id"]]][1] / 1000).date().isoformat() if g["id"] in names and names[g["id"]] in began else None
+    wrong += g["since"] != since
+    print(f"known since, {g['name']:25} {g['since'] or 'no':>10} {since or 'no':>10}")
 if why:
     for key in sorted({*theirs} ^ {*uses}, key=str): print("program only" if key in theirs else "Python only ", key)
 sys.exit(1 if wrong else 0)
