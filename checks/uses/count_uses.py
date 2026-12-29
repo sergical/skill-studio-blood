@@ -4,13 +4,13 @@ Usage: count_uses.py HOME INDEX.json [--why]
 
 HOME is a home folder with agents' logs, best a copy made by copy_logs.py. INDEX.json is what `skill-studio uses` wrote below it, in
 .agents/skill-studio-blood/uses. This script was written from the logs' formats, not from the program: it decodes every line, lists the skill folders on
-the disk to know what an agent can load, and splits a shell command as a shell does. It prints totals only, and exits with 1 when any number differs.
-Neither counter knows a skill read through a variable set before (`d=~/.agents/skills; cat $d/pdf/SKILL.md`).
+the disk to know what an agent can load, and runs a shell command's loops, variables and `cd` as a shell does. It prints totals only, and exits with 1 when any
+number differs.
 With --why it also prints each difference, which names private skills and folders.
 
 One use is one session in which a skill was typed by the person, called by the agent, or read as a file.
 """
-import collections, datetime, glob, json, multiprocessing, os, re, sqlite3, sys, urllib.parse
+import collections, datetime, glob, io, json, multiprocessing, os, re, shlex, sqlite3, subprocess, sys, urllib.parse
 
 home = os.path.realpath(sys.argv[1])
 index = json.load(open(sys.argv[2]))
@@ -90,78 +90,138 @@ def skill_of(agent, path, cwd, at=None):
     return None
 
 # ---- shell commands
-TOKEN = re.compile(r"""(?P<join>\\\n)|\\(?P<esc>.)|'(?P<one>[^']*)'|"(?P<two>(?:[^"\\]|\\.)*)"|(?P<end>[;&|\n]+)|(?P<gap>[ \t\r()`]+)|(?P<redirect>[0-9]*>+)|(?P<char>.)""", re.S)
-HEREDOC = re.compile(r"""<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*\n)(.*?)^[ \t]*\2[ \t]*$""", re.S | re.M)
+# While a command is read, a quoted byte that would mean something without its quotes is kept as a character no command holds.
+MEANT = "\\$~{},"
+HIDE = {ord(c): 0xE000 + n for n, c in enumerate(MEANT)}
+SHOW = {0xE000 + n: c for n, c in enumerate(MEANT)}
+def quoted(text): return text.translate(HIDE)
+def in_double(text):
+    """What stands between double quotes: a `$` still names a variable there."""
+    out = "".join(quoted(m.group(1) or m.group(3)) if not m.group(2) else m.group(2) for m in re.finditer(r'\\(["\\$`])|(\$\{\w+\}|\$\w+)|(.)', text.replace("\\\n", ""), re.S))
+    return re.sub(r"\$(\w+)", r"${\1}", out)
+
+TOKEN = re.compile(r"""(?P<join>\\\n)|\\(?P<esc>.)|'(?P<one>[^']*)'|"(?P<two>(?:[^"\\]|\\.)*)"|(?P<dup>[0-9]*[<>]&[0-9-]+)|(?P<text><<<)|(?P<here><<-?)
+    |(?P<both>&>>?)|(?P<out>[01]?>[>|]?)|(?P<other>[2-9]>[>|]?)|(?P<read><)|(?P<var>\$\{?\w+\}?)|(?P<end>[;&|\n()`])|(?P<gap>[ \t\r]+)|(?P<char>.)""", re.S | re.X)
 def commands(text):
-    """Each simple command as its words. A redirection is a word of its own, `>`."""
-    text = HEREDOC.sub(lambda m: m.group(3), text)
-    words, word, at = [], None, 0
-    while at < len(text):
-        if word is None and text[at] == "#":
+    """Each simple command: its words, whether its output goes to a file, and what ended it."""
+    words, word, at, into, hidden, ends = [], None, 0, None, False, []
+    while at <= len(text):
+        if at < len(text) and word is None and text[at] == "#":
             at = text.find("\n", at)
-            if at < 0: break
-        m = TOKEN.match(text, at)
-        at, kind, value = m.end(), m.lastgroup, m.group(m.lastgroup)
+            if at < 0: at = len(text)
+        m = TOKEN.match(text if at < len(text) else text + "\n", at)
+        kind, value = m.lastgroup, m.group(m.lastgroup)
+        # A digit that ends a word is no stream: `v1>x`.
+        if word is not None and kind in ("out", "other", "dup") and value[0].isdigit():
+            word += value[0]; at += 1
+            continue
+        at = m.end()
         if kind == "join": continue
-        if kind in ("end", "gap", "redirect"):
-            if word is not None: words.append(word)
-            word = None
-            if kind == "redirect": words.append(">" if not m.group(0).startswith("2") else "2>")
-            if kind == "end":
-                if words: yield words
-                words = []
-        else: word = (word or "") + (re.sub(r'\\([\\"$`\n])', r"\1", value) if kind == "two" else value)
-    if word is not None: words.append(word)
-    if words: yield words
+        if kind in ("esc", "one"): word = (word or "") + quoted(value); continue
+        if kind == "two": word = (word or "") + in_double(value); continue
+        if kind == "var": word = (word or "") + "${" + value.strip("${}") + "}"; continue
+        if kind == "char": word = (word or "") + value; continue
+        if word is not None:
+            if into == "here": ends.append(word)
+            elif into in ("out", "both"): hidden = True
+            elif into in (None, "read"): words.append(word)
+            word = into = None
+        if kind in ("out", "other", "both", "read", "here", "text"): into = kind
+        if kind != "end": continue
+        if words or value in "()": yield words, hidden, value
+        words, hidden, into = [], False, None
+        if value == "\n":
+            for end in ends:
+                if m := re.compile(r"^[ \t]*" + re.escape(end) + r"[ \t]*$\n?", re.M).search(text, at): at = m.end()
+            ends = []
 
-def spelled(word):
-    """`word` as the shell spells it out: `{a,b}/x` is `a/x` and `b/x`."""
-    m = re.search(r"(?<!\$)\{([^{}]*,[^{}]*)\}", word)
-    return [w for part in m.group(1).split(",") for w in spelled(word[:m.start()] + part + word[m.end():])] if m else [word]
-
-def looped(word, values):
-    """`word` for each turn of the loops around it: `$p` of `for p in a b` is `a`, then `b`."""
-    names = [n for n in re.findall(r"\$\{?(\w+)", word) if n in values]
-    if not names: return [word]
-    return [w for v in values[names[0]] for w in looped(re.sub(r"\$(?:\{%s\}|%s(?!\w))" % (names[0], names[0]), lambda _: v, word), {n: x for n, x in values.items() if n != names[0]})]
+def words_of(word, known):
+    """What the shell makes of one word: `{a,b}/x` is `a/x` and `b/x`, `${p}` is what `p` holds, and `~` is the home folder."""
+    depth = 0
+    for at, c in enumerate(word):
+        if c != "{" or word[at - 1:at] == "$": continue
+        depth, commas = 0, [at]
+        for to in range(at, len(word)):
+            depth += (word[to] == "{") - (word[to] == "}")
+            if word[to] == "," and depth == 1: commas.append(to)
+            if not depth: break
+        if depth or len(commas) == 1: continue
+        commas.append(to)
+        return [w for a, b in zip(commas, commas[1:]) for w in words_of(word[:at] + word[a + 1:b] + word[to + 1:], known)]
+    word = re.sub(r"^~(?=/|$)", lambda _: quoted(home), word)
+    return [re.sub(r"\$\{(\w+)\}", lambda m: quoted(known.get(m.group(1), m.group(0))), word).translate(SHOW)]
 
 PRINTERS = {"cat", "head", "tail", "nl", "less", "more", "bat"}
+OPENS = {"for", "while", "until", "select"}
 stats = collections.Counter()
 def printed(agent, command, cwd, at=None):
     """The skills whose SKILL.md a shell command prints."""
     out = set()
     if "SKILL.md" not in command: return out
-    at, values = at or cwd, {}
-    for words in commands(command):
-        while words and (words[0] in ("do", "then", "else", "{", "!", "time") or re.match(r"[A-Za-z_]\w*=", words[0])): words = words[1:]
-        if not words: continue
+    all, known, state = list(commands(command)), {"HOME": home}, {"at": os.path.join(cwd or "", at or ""), "above": []}
+    def lead(words):
+        """The words before the command itself, such as `do`."""
+        n = 0
+        while n < len(words) and (words[n] in ("do", "then", "else", "elif", "if", "{", "!", "time", "while", "until") or re.match(r"[A-Za-z_]\w*=", words[n])): n += 1
+        return n
+    def opens(words): return sum(w in ("while", "until") for w in words[:lead(words)]) + (words[lead(words):][:1] in (["for"], ["select"]))
+    def run(begin, end):
+        n = begin
+        while n < end:
+            words, hidden, closed = all[n]
+            first = lead(words)
+            for w in words[:first]:
+                if "=" in w: known[w.partition("=")[0]] = words_of(w.partition("=")[2], known)[0]
+            rest = words[first:]
+            if rest[:1] == ["for"]:
+                depth, last = 1, n + 1
+                while last < end:
+                    depth += opens(all[last][0]) - (all[last][0][:1] == ["done"])
+                    if not depth: break
+                    last += 1
+                for value in [v for w in rest[3:] for v in words_of(w, known)]:
+                    known[rest[1]] = value
+                    run(n + 1, last)
+                n = last + 1
+                continue
+            simple([v for w in rest for v in words_of(w, known)], hidden)
+            if closed == "(": state["above"].append(state["at"])
+            if closed == ")" and state["above"]: state["at"] = state["above"].pop()
+            n += 1
+    def simple(words, hidden):
+        if not words: return
         tool = os.path.basename(words[0])
-        if tool == "for" and len(words) > 3 and words[2] == "in":
-            values[words[1]] = [v for w in words[3:] for v in spelled(w)]
-            continue
-        if tool == "cd" and len(words) > 1:
-            at = os.path.normpath(os.path.join(at or "/", re.sub(r"^(~|\$HOME)(?=/|$)", lambda _: home, words[1])))
-            continue
-        if tool in ("bash", "sh", "zsh") and len(words) > 2 and re.fullmatch(r"-[a-z]*c", words[1]):
-            out |= printed(agent, words[2], cwd, at)
-            continue
+        if tool == "cd" and len(words) > 1: state["at"] = os.path.normpath(os.path.join(state["at"], words[1]))
+        elif tool in ("bash", "sh", "zsh") and len(words) > 2 and re.fullmatch(r"-[a-z]*c", words[1]): out.update(printed(agent, words[2], cwd, state["at"]))
         quiet = any(w in ("-n", "--quiet", "--silent") or re.fullmatch(r"-[nEr]*n[nEr]*", w) for w in words[1:])
         edits = any(w.startswith(("-i", "--in-place")) for w in words[1:])
-        if not (tool in PRINTERS or tool == "sed" and quiet and not edits): continue
-        if ">" in words: continue  # it writes to a file, and prints nothing
-        for word in (w for word in words[1:] for one in spelled(word) for w in looped(one, values)):
-            if word.endswith("SKILL.md"):
-                if re.search(r"[$*?{\[]", word) and not re.match(r"\$HOME|\$\{HOME\}", word): stats["file paths with a variable or a pattern that no loop explains"] += 1
-                name = skill_of(agent, word, cwd, at)
-                if name: out.add(name)
+        if hidden or not (tool in PRINTERS or tool == "sed" and quiet and not edits): return
+        for word in words[1:]:
+            if not word.endswith("SKILL.md"): continue
+            if re.search(r"[$*?{\[]", word): stats["file paths with a variable or a pattern that nothing explains"] += 1
+            name = skill_of(agent, os.path.join(state["at"], word), cwd)
+            if name: out.add(name)
+    run(0, len(all))
     return out
 
 LITERAL = re.compile(r"""//[^\n]*|/\*.*?\*/|"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`""", re.S)
-def literals(script):
-    """Every string a small JavaScript program holds."""
-    for m in LITERAL.finditer(script):
-        body = next((g for g in m.groups() if g is not None), None)
-        if body is not None: yield re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t"}.get(e.group(1), e.group(1)), body, flags=re.S)
+def script_commands(script):
+    """The strings in a small JavaScript program that can be commands, each with the folder named beside it. Text it only prints, and patches, are none."""
+    strings = [(m, re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t"}.get(e.group(1), e.group(1)), next(g for g in m.groups() if g is not None), flags=re.S))
+               for m in LITERAL.finditer(script) if any(g is not None for g in m.groups())]
+    bare = LITERAL.sub(lambda m: " " * len(m.group(0)), script)
+    def call(at):
+        """Where the innermost brackets around `at` open."""
+        depth = 0
+        for n in range(at - 1, -1, -1):
+            if bare[n] in ")]}": depth += 1
+            if bare[n] in "([{":
+                if not depth: return n
+                depth -= 1
+    def given_to(m): return (re.search(r"(\w+)[\"']?\s*[:(]\s*$", script[max(0, m.start() - 80):m.start()]) or [None, ""])[1]
+    for m, text in strings:
+        if "SKILL.md" not in text or given_to(m) in ("text", "log", "notify", "workdir") or text.startswith("*** "): continue
+        yield text, next((folder for w, folder in strings if given_to(w) == "workdir" and call(w.start()) == call(m.start())), "")
 
 # ---- the logs
 uses = {}  # (agent, skill, session, folder, kind) -> time of the last one, in milliseconds
@@ -173,7 +233,7 @@ def ms(text): return round(datetime.datetime.fromisoformat(text.replace("Z", "+0
 
 def lines(path):
     """The records of a log. A last line that is still being written is not one yet."""
-    with open(path, "rb") as file:
+    with open(path, "rb") if path.endswith(".jsonl") else io.BytesIO(subprocess.run(["zstd", "-dc", path], capture_output=True, check=True).stdout) as file:
         for line in file:
             try: record = json.loads(line)
             except ValueError:
@@ -181,10 +241,10 @@ def lines(path):
                 continue
             if isinstance(record, dict): yield record
 
-def logs(folder):
+def logs(folder, *endings):
     for root, _, files in os.walk(os.path.join(home, folder)):
         for name in files:
-            if name.endswith(".jsonl"): yield os.path.join(root, name)
+            if name.endswith((".jsonl", *endings)): yield os.path.join(root, name)
 
 def items(content): return [i for i in content if isinstance(i, dict)] if isinstance(content, list) else []
 
@@ -203,7 +263,8 @@ def claude():
             if r.get("forkedFrom"): continue
             content = (r.get("message") or {}).get("content") if isinstance(r.get("message"), dict) else r.get("content")
             text = content.lstrip() if isinstance(content, str) else ""
-            if text.startswith("<local-command-stdout>"): local.add(r.get("parentUuid"))
+            ran = r["commandRun"].get("command") if isinstance(r.get("commandRun"), dict) else None
+            if text.startswith("<local-command-stdout>") or r.get("subtype") == "local_command" and isinstance(ran, str) and ran: local.add(r.get("parentUuid"))
             if r.get("type") == "user" and not r.get("isMeta") and text.startswith(("<command-name>", "<command-message>")):
                 name = re.search(r"<command-name>\s*/?(.*?)\s*</command-name>", text)
                 if name and name.group(1): typed.setdefault(r.get("uuid") or object(), (name.group(1), r["sessionId"], ms(r["timestamp"])))
@@ -220,26 +281,33 @@ def claude():
             if uuid in local: stats["typed names that ran as a command of Claude Code"] += 1
             else: use("Claude Code", name, session, folder, "Typed", at)
 
+def as_text(command):
+    """A command as one text: Codex writes a text, or a list of the program and what it is given."""
+    return command if isinstance(command, str) else shlex.join(command)
+
 def codex():
-    for path in [*logs(".codex/sessions"), *logs(".codex/archived_sessions")]:
+    for path in [*logs(".codex/sessions", ".jsonl.zst"), *logs(".codex/archived_sessions", ".jsonl.zst")]:
         stats["Codex logs"] += 1
-        meta, number, first = None, -1, 0
-        for r in lines(path):
+        meta, first = None, 0
+        for number, r in enumerate(lines(path)):
             p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
             if meta is None:
                 if r.get("type") != "session_meta": break
                 meta = p
-                session, cwd = p.get("session_id") or p["id"], p.get("cwd") or ""
+                own = session, cwd = p.get("session_id") or p["id"], p.get("cwd") or ""
+                # A fork begins with the lines of the session it came from, up to the line with this number. What they show was done there.
                 first = (p.get("subagent_history_start_ordinal") or 0) if p.get("forked_from_id") else 0
-            number = r["ordinal"] if "ordinal" in r else number + 1
-            if number < first: continue
+                if first: session = p["forked_from_id"]
+            elif number == 1 and first and r.get("type") == "session_meta":
+                session, cwd = p.get("session_id") or p["id"], p.get("cwd") or ""
+            if first and r.get("ordinal", number) >= first: (session, cwd), first = own, 0
             found, item = set(), p.get("item") if isinstance(p.get("item"), dict) else {}
             if p.get("type") == "item_completed" and item.get("type") == "CommandExecution":
                 command, where = item.get("command"), item.get("cwd") or ""
                 where = urllib.parse.unquote(where[7:]) if where.startswith("file://") else where
-                found = {("Read", s) for s in printed("Codex", command if isinstance(command, str) else command[-1], cwd, where)}
+                found = {("Read", s) for s in printed("Codex", as_text(command), cwd, where)}
             elif p.get("type") == "custom_tool_call" and p.get("name") == "exec":
-                found = {("Read", s) for text in literals(p.get("input") or "") for s in printed("Codex", text, cwd)}
+                found = {("Read", s) for text, where in script_commands(p.get("input") or "") for s in printed("Codex", text, cwd, where)}
             elif p.get("type") == "function_call":
                 try: given = json.loads(p.get("arguments") or "")
                 except ValueError: given = {}
@@ -248,7 +316,7 @@ def codex():
                     if not given.get("resource"): found = {("Called", re.sub(r"/SKILL\.md$", "", (given.get("package") or "").rstrip("/")).rpartition("/")[2])}
                 elif p.get("name") in ("exec_command", "shell", "shell_command", "local_shell"):
                     command = given.get("cmd") or given.get("command") or ""
-                    found = {("Read", s) for s in printed("Codex", command if isinstance(command, str) else command[-1], cwd, given.get("workdir"))}
+                    found = {("Read", s) for s in printed("Codex", as_text(command), cwd, given.get("workdir"))}
             elif p.get("type") == "message" and p.get("role") == "user":
                 found = {("Typed", m.group(1)) for i in items(p.get("content")) if (m := re.match(r"<skill>\n<name>([^\n]*?)</name>", i.get("text") or ""))}
             for kind, skill in found:
@@ -259,7 +327,9 @@ def pi():
         stats["pi logs"] += 1
         head = None
         for r in lines(path):
-            if head is None: head = r
+            if head is None:
+                if r.get("type") != "session": break
+                head = r
             if r.get("type") != "message": continue
             message = r.get("message") or {}
             content = message.get("content")
@@ -288,31 +358,56 @@ def folder_named(code, at="/"):
         if code.startswith(plain(path) + "-") and (found := folder_named(code, path)): return found
     return ""
 
+def cursor_projects():
+    """The folders that Cursor wrote down as opened, by the name it gives a project's logs."""
+    out = collections.defaultdict(set)
+    for app in ("Library/Application Support/Cursor", ".config/Cursor"):
+        for file in glob.glob(f"{home}/{app}/User/workspaceStorage/*/workspace.json"):
+            address = urllib.parse.urlparse(json.load(open(file)).get("folder") or "")
+            if address.scheme == "file": out[plain(urllib.parse.unquote(address.path))].add(urllib.parse.unquote(address.path))
+    return out
+
+def cursor_terminal(project):
+    """The project's folder as the terminals in it say. A terminal can be in a folder below it."""
+    for file in sorted(glob.glob(f"{home}/.cursor/projects/{project}/terminals/*")):
+        for at in re.findall(r'^cwd: "(/[^"\n]*)"', open(file, errors="replace").read(), re.M)[:1]:
+            for n in range(at.count("/"), 0, -1):
+                above = "/".join(at.split("/")[:n + 1])
+                if plain(above) == plain(project): return above
+
 def cursor():
+    opened = cursor_projects()
     for path in logs(".cursor/projects"):
         if "/agent-transcripts/" not in path: continue
         stats["Cursor logs"] += 1
-        folder = folder_named(path.partition("/.cursor/projects/")[2].split("/")[0])
+        project, _, session = path.partition("/.cursor/projects/")[2].partition("/agent-transcripts/")
+        project, session = project.split("/")[0], session.split("/")[0].removesuffix(".jsonl")
+        folder = [*opened[plain(project)]][0] if len(opened[plain(project)]) == 1 else cursor_terminal(project) or folder_named(plain(project))
         at = os.stat(path).st_mtime_ns // 1000000
         for r in lines(path):
             for i in items((r.get("message") or {}).get("content")) if r.get("role") == "assistant" else []:
                 if i.get("type") != "tool_use": continue
                 given = i.get("input") or {}
                 found = {skill_of("Cursor", given.get("path") or "", folder)} if i["name"] in ("Read", "ReadFile") else set()
-                if i["name"] == "Shell": found = printed("Cursor", given.get("command") or "", folder)
-                for skill in found - {None}: use("Cursor", skill, os.path.basename(os.path.dirname(path)), folder, "Read", at)
+                if i["name"] == "Shell": found = printed("Cursor", given.get("command") or "", folder, given.get("working_directory"))
+                for skill in found - {None}: use("Cursor", skill, session, folder, "Read", at)
 
 def opencode():
     base = os.path.join(home, ".local/share/opencode/opencode.db")
     if not os.path.exists(base): return
-    db = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
+    # Without the two files its writer keeps beside it, SQLite would make them to read it, unless told that nobody writes.
+    live = os.path.exists(base + "-wal") and os.path.exists(base + "-shm")
+    db = sqlite3.connect(f"file:{urllib.parse.quote(base)}?" + ("mode=ro" if live else "immutable=1"), uri=True)
     above = {row[0]: (row[1], row[2]) for row in db.execute("select id, parent_id, directory from session_v2")}
-    for id, kind, created, data in db.execute("select session_id, type, time_created, data from session_message where type in ('assistant', 'skill')"):
-        if kind == "assistant" and '"skill"' not in data and "SKILL.md" not in data: continue
+    rows = "select session_id, type, time_created, data from session_message where type in ('assistant', 'skill')"
+    # Since 2.6.7 each part of a message is a row of its own.
+    if db.execute("select 1 from sqlite_master where name = 'session_part'").fetchone(): rows += " union all select session_id, type, time_created, data from session_part where type = 'tool'"
+    for id, kind, created, data in db.execute(rows):
+        if kind != "skill" and '"skill"' not in data and "SKILL.md" not in data: continue
         folder, session, data = above[id][1], id, json.loads(data)
         while above.get(session, ("",))[0]: session = above[session][0]
         if kind == "skill": use("OpenCode", data.get("skill") or data.get("name"), session, folder, "Typed", created)
-        for i in items(data.get("content")):
+        for i in [{**data, "type": "tool"}] if kind == "tool" else items(data.get("content")):
             state = i.get("state") or {}
             if i.get("type") != "tool" or state.get("status") != "completed": continue
             given = state.get("input") or {}
@@ -321,7 +416,7 @@ def opencode():
             if i["name"] == "read": found = {("Read", skill_of("OpenCode", given.get("filePath") or given.get("path") or "", folder))}
             if i["name"] in ("bash", "shell"): found = {("Read", s) for s in printed("OpenCode", given.get("command") or "", folder, given.get("workdir"))}
             for what, skill in found:
-                if skill: use("OpenCode", skill, session, folder, what, created)
+                if skill: use("OpenCode", skill, session, folder, what, (i.get("time") or {}).get("created") or created)
 
 def one(count):
     count()

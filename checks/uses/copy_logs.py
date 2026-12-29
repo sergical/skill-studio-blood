@@ -7,12 +7,14 @@ the new one. Of the skills it takes the folders, links and SKILL.md files: the g
 left out. To have it too, first put a copy at NEW_HOME/.local/share/opencode/opencode.db (`sqlite3 -readonly REAL ".backup 'COPY'"`): its paths are then
 rewritten in place. The new home holds private text. Delete it after the check.
 """
-import os, re, shutil, sqlite3, sys, time
+import glob, os, re, shutil, sqlite3, subprocess, sys, time
 
 real = os.path.realpath(os.path.expanduser("~"))
 new = os.path.realpath(sys.argv[1])
 days = float(sys.argv[2])
 if new == real or real.startswith(new + "/"): sys.exit("give a new, empty folder, not the real home")
+os.makedirs(new, exist_ok=True)
+os.chmod(new, 0o700)
 FOLDERS = [".claude/skills", ".codex/skills", ".agents/skills", ".cursor/skills", ".opencode/skills", ".opencode/skill", ".pi/skills", ".grok/skills"]
 GLOBAL = FOLDERS + [".config/opencode/skills", ".config/opencode/skill", ".pi/agent/skills", ".claude/plugins/cache", ".codex/plugins/cache"]
 
@@ -46,19 +48,27 @@ for folder, kept in [(".claude/projects", days), (".codex/sessions", days), (".c
     for root, _, files in os.walk(os.path.join(real, folder)):
         for name in files:
             path = os.path.join(root, name)
-            if not name.endswith(".jsonl") or time.time() - os.stat(path).st_mtime > kept * 86400: continue
+            # Of a terminal in Cursor only the start, which says its folder.
+            terminal = folder == ".cursor/projects" and os.path.basename(root) == "terminals"
+            if not (name.endswith((".jsonl", ".jsonl.zst")) or terminal) or time.time() - os.stat(path).st_mtime > kept * 86400: continue
             to = os.path.join(new, os.path.relpath(path, real))
             # Cursor names a project's folder after the project's path.
             if folder == ".cursor/projects": to = to.replace(coded(real) + "-", coded(new) + "-", 1)
             os.makedirs(os.path.dirname(to), exist_ok=True)
             at = os.stat(path)
-            with open(path, "rb") as source, open(to, "wb") as out:
-                for line in source:
+            packed = name.endswith(".zst")
+            with subprocess.Popen(["zstd", "-dc", path], stdout=subprocess.PIPE).stdout if packed else open(path, "rb") as source, open(to, "wb") as out:
+                for line in source.readlines(300) if terminal else source:
                     if b'"cwd":"' in line[:4000]: projects.update(m.decode() for m in re.findall(rb'"cwd":"(/[^"\\]+)"', line[:4000]))
                     out.write(moved(line))
+            if packed: subprocess.run(["zstd", "-q", "--rm", "-o", to + ".new", to], check=True); os.replace(to + ".new", to)
             os.utime(to, ns=(at.st_atime_ns, at.st_mtime_ns))
             count += 1; size += at.st_size
     copied[folder] = (count, size // 1000000)
+
+for path in glob.glob(real + "/Library/Application Support/Cursor/User/workspaceStorage/*/workspace.json"):
+    os.makedirs(os.path.dirname(there(path)), exist_ok=True)
+    with open(path, "rb") as source, open(there(path), "wb") as out: out.write(moved(source.read()))
 
 base = os.path.join(new, ".local/share/opencode/opencode.db")
 if os.path.exists(base):
@@ -67,6 +77,7 @@ if os.path.exists(base):
     projects.update(row[0] for row in db.execute("select distinct directory from session_v2"))
     db.execute("update session_v2 set directory = moved(directory)")
     db.execute("update session_message set data = moved(data) where data like '%SKILL.md%'")
+    if db.execute("select 1 from sqlite_master where name = 'session_part'").fetchone(): db.execute("update session_part set data = moved(data) where data like '%SKILL.md%'")
     db.commit(); db.close()
 
 for folder in GLOBAL: mirror(os.path.join(real, folder))
