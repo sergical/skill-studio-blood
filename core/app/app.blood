@@ -36,7 +36,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         // It failed and could not put everything back: `undo` with the ID of the change, which stays open, does.
         if id is .Some(x) && out.end is .Failed && !(came.made is .Nothing) { out = answer.Answer { end: .Partial, said: out.said.clone(), next: [take_back(x)], undo: .Some(x.clone()), data: .None } }
         if settles || (out.data is .Some(d) && d.gone is .None) { out.data = .None }
-        let ways = if r.preview { [] } else { ways_out(change.open_entries(r.root)?) }
+        let ways = if r.preview && !(out.end is .Failed) { [] } else { ways_out(change.open_entries(r.root)?) }
         // What an earlier change left is said while one is open: `undo` with its ID may just have ended it.
         if !ways.is_empty() { out.said = "${left_over(left)}${out.said}" }
         for n in ways { if !(out.next.any { x => x.args == n.args }) { out.next.push(n.clone()) } }

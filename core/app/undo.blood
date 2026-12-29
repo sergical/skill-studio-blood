@@ -35,7 +35,8 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let before = look(r.home, c.from)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(before, before, folders_of(c.hopes)))
-        if change.to_redo(r.root, all)? == .Some(id.clone()) { out.next.push(make_again()) }
+        let looks: Map<str, facts.Facts> = Map.new()
+        if change.to_redo(r.root, all)? == .Some(id.clone()) && refusal_of(r.root, x, .Redo, all, mut looks).is_empty() { out.next.push(make_again()) }
         return out
     }
     let lost = before.facts.unread.filter { u => change.bars(c, u) }

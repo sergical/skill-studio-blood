@@ -25,21 +25,15 @@ fn made_at(id: str) -> Option<str> needs { std.sys.Clock } {
     } catch { std.Malformed { .. } => .None, std.sys.IoError { .. } => .None }
 }
 
-/// The skills that `edits` write something for, each by its name, or for a move what lay at the place. Every key it wrote says which one it is for: an `apply` looks at every choice there is, and writes for a few.
+/// The skills that `edits` write a key for, each by its name: an `apply` looks at every choice there is, and writes for a few.
 fn skills_of(edits: Vec<change.Edit>) -> Vec<str> {
     let out: Vec<str> = []
-    for e in edits {
-        let names: Vec<str> = match e { .Swap { at, .. } => [std.path.file_name(at.real) ?? ""], .Keys { sets, .. } => sets.map { s => s.skill.clone() } }
-        for name in names { if !out.contains(name) { out.push(name.clone()) } }
-    }
+    for e in edits { if e is .Keys { sets, .. } { for s in sets { if !out.contains(s.skill) { out.push(s.skill.clone()) } } } }
     out
 }
 
-/// The skills change `c` is about: those a person chose for, or what lay where it moved something.
-fn names_in(c: change.Change) -> Vec<str> { if c.about.is_empty() { skills_of(c.edits) } else { c.about.map { s => s.skill.clone() } } }
-
 /// Whether a person who says `name` may mean a skill of change `c`: by the name in its header, or by that of its folder.
-fn is_about(c: change.Change, name: str) -> bool { names_in(c).contains(name) || c.hopes.any { h => (std.path.file_name(h.folder) ?? "") == name } }
+fn is_about(c: change.Change, name: str) -> bool { c.about.contains(name) || c.hopes.any { h => (std.path.file_name(h.folder) ?? "") == name } }
 
 /// The agents change `c` was made for: those that loaded a skill it is about, and those whose own settings it wrote.
 fn agents_for(c: change.Change) -> Vec<str> {
@@ -48,19 +42,31 @@ fn agents_for(c: change.Change) -> Vec<str> {
 
 const LOST: str = "the records of its turns are missing or damaged"
 
+const SINCE: str = "It cannot be made again, because a change was made or taken back since."
+
+/// Why turn `t` of the change of folder `x` would be refused, by the check that `undo` and `redo` make themselves. Empty when it would not.
+fn refusal_of(root: str, x: change.Entry, t: change.Turn, all: Vec<change.Entry>, mut looks: Map<str, facts.Facts>) -> str needs { disk.Read, disk.Database } {
+    let no = if t is .Undo { "It cannot be taken back" } else { "It cannot be made again" }
+    let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
+    let done = change.check(root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}." }
+    std.text.join(reasons(done).map { why => "${no} now, because ${why.trim_end()}" }, "\n")
+}
+
 /// How the change of folder `x` stands, why nothing or not all can be done about it, and what can be. `redo` is the change `redo` makes again.
 fn stands(root: str, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>, mut looks: Map<str, facts.Facts>) -> (Stands, str, Vec<answer.Next>) needs { disk.Read, disk.Database } {
     let id = change.id_in(x.name)
     let open = x.open()
-    if x.ending == ".undone" { return if redo == .Some(id.clone()) { (.TakenBack, "", [make_again()]) } else { (.TakenBack, "It cannot be made again, because a change was made or taken back since.", []) } }
+    let never = if redo == .Some(id.clone()) { refusal_of(root, x, .Redo, all, mut looks) } else { SINCE }
+    let again: Vec<answer.Next> = if never.is_empty() { [make_again()] } else { [] }
+    if x.ending == ".undone" { return (.TakenBack, never, again) }
     if x.ending == ".dropped" { return (.TakenBack, "It did not finish, and all it had made was taken back.", []) }
     if x.ending == ".let-go" { return (.LetGo, "It did not finish, and was let go of: what it had made then was kept.", []) }
-    let go: Vec<answer.Next> = if open && redo == .Some(id.clone()) { [make_again()] } else { [] }
+    let go: Vec<answer.Next> = if open { again } else { [] }
     if open { go.push(let_it_go(id, "Let it go, and keep what is on the disk")) }
     let state: Stands = if open { .Unfinished } else { .InEffect }
-    let .Is { c } = x.kept else { return (state, "It cannot be taken back: ${x.kept.why()}.", go) }
-    let done = change.check(root, x.name, c, .Undo, all, mut looks) catch { std.sys.IoError { kind, path } => return (state, "It cannot be taken back: ${if kind is .Invalid { LOST } else { "${path}: ${kind}" }}.", go) }
-    if !done.ok() { return (state, std.text.join(reasons(done).map { why => "It cannot be taken back now, because ${why.trim_end()}" }, "\n"), go) }
+    let no = refusal_of(root, x, .Undo, all, mut looks)
+    let .Is { c } = x.kept else { return (state, no, go) }
+    if !no.is_empty() { return (state, no, go) }
     let next: Vec<answer.Next> = [take_back(id)]
     if !open { return (state, "", next) }
     next.append_move(go)
@@ -85,7 +91,7 @@ fn history_once(home: str, name: str, most: Option<u64>) -> answer.Answer<Change
         if !name.is_empty() && x.kept is .Is { c } && !is_about(c, name) { continue }
         let (state, why, next) = stands(root, x, all, redo, mut looks)
         let id = change.id_in(x.name)
-        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), names_in(c), agents_for(c)) } else { (.None, [], []) }
+        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), c.about.clone(), agents_for(c)) } else { (.None, [], []) }
         let row = Past { id, at: made_at(id), asked, skills: about, agents: whom, state, why: if why.is_empty() { .None } else { .Some(std.text.replace(why, "${home}/", "~/")) }, next }
         if most is .Some(_) || out.len() < SHOWN || state is .Unfinished { text.push(line_of(row, x.kept)) } else { hidden += 1 }
         out.push(row)
@@ -102,7 +108,7 @@ fn line_of(c: Past, kept: change.Kept) -> str {
     let out = "${c.id}  ${day(c.at ?? "")}  ${c.asked ?? kept.why()}  (${state})\n"
     let whom = agents.all().filter { a => c.agents.contains(a.key) }.map { a => a.name.clone() }
     if !c.skills.is_empty() { out.push("    ${std.text.join(c.skills, ", ")}${if whom.is_empty() { "" } else { " for ${std.text.join(whom, ", ")}" }}\n") }
-    if c.why is .Some(why) && c.state is .InEffect | .Unfinished { for l in why.split("\n") { out.push("    ${l}\n") } }
+    if c.why is .Some(why) && (c.state is .InEffect | .Unfinished || (why != SINCE && c.state is .TakenBack)) { for l in why.split("\n") { out.push("    ${l}\n") } }
     if c.state is .Unfinished { for n in c.next { out.push("    ${n.say}: skill-studio ${std.text.join(n.args, " ")}\n") } }
     out
 }

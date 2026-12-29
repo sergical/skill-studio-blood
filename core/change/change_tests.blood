@@ -51,7 +51,7 @@ fn key(file: str, place: keys.Place, now: str) -> Edit {
 fn wish(now: str) -> Edit { key(WANTS, .Toml { at: ["skills"], key: "pdf" }, now) }
 
 /// `set SKILL TO` for every agent.
-fn choice(skill: str, to: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change { Change { who: "all", about: [Named { skill: skill.clone(), repo: "" }], ..new("set ${skill} ${to}", "/h", "/h", edits, hopes) } }
+fn choice(skill: str, to: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change { Change { about: [skill.clone()], ..new("set ${skill} ${to}", "/h", "/h", edits, hopes) } }
 
 /// `set pdf off` as the program makes it: a key in Claude Code's settings, which hold other things, a row
 /// in a new settings file for Codex, and a line in a new wants file. No folder moves.
@@ -103,7 +103,7 @@ fn redo(_: str, id: str) -> Settled needs { std.sys.Fs, disk.Read, disk.Database
 /// Asks to stop at question `n`, counted from 0, and not before.
 layer StopAt(n: u64, move asks: std.sync.Shared<std.sync.Mutex<u64>>): Stop { fn asked() -> bool { asks.with_mutex { k => k += 1; k == n + 1 } } }
 
-fn away() -> Change needs { disk.Read } { new("away", "/h", "/h", [swap_of(LINK)], [hope("codex", .Auto)]) }
+fn away() -> Change needs { disk.Read } { Change { about: ["pdf"], ..new("away", "/h", "/h", [swap_of(LINK)], [hope("codex", .Auto)]) } }
 
 fn text(path: str) -> str needs { std.sys.Fs } {
     std.sys.Fs.read_text(path) ?? ""

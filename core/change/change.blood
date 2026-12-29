@@ -4,7 +4,7 @@
 namespace change
 
 /// The form of a change's record. A record in another form is one an earlier build wrote: it is not read.
-const FORM: u64 = 15
+const FORM: u64 = 16
 
 /// One way a change goes: it is made, taken back by undo, or made again by redo.
 @derive(Eq, Show, Copy, std.Json)
@@ -42,18 +42,14 @@ pub enum Edit {
     Keys { at: Spot, sets: Vec<Set>, lists: Vec<List> }
 }
 
-/// A skill a person chose for: its name, and the folder of the repo whose own it is, empty for a global one.
+/// `from` is the folder the command was run in, under the home folder `home`: every turn is looked at from both. `about` are the names of the skills it was asked for,
+/// also of one that stood so already, or that lay in what it moved, and `who` is for whom, an agent or `all`. See `same`.
 @derive(Eq, Show, std.Json)
-pub struct Named { skill: str, repo: str }
+pub struct Change { form: u64, asked: str, home: str, from: str, who: str, about: Vec<str>, edits: Vec<Edit>, hopes: Vec<Hope> }
 
-/// `from` is the folder the command was run in, under the home folder `home`: every turn is looked at from both. `who` is whom a choice was for, an agent or `all`, and `about` every skill it was for,
-/// also one that stood so already. Both are empty when it was no choice. See `same`.
-@derive(Eq, Show, std.Json)
-pub struct Change { form: u64, asked: str, home: str, from: str, who: str, about: Vec<Named>, edits: Vec<Edit>, hopes: Vec<Hope> }
-
-/// A change that is no choice.
+/// A change for every agent. The one who makes it names what it is about.
 pub fn new(asked: str, home: str, from: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change {
-    Change { form: FORM, asked: asked.clone(), home: home.clone(), from: from.clone(), who: "", about: [], edits: edits.clone(), hopes: hopes.clone() }
+    Change { form: FORM, asked: asked.clone(), home: home.clone(), from: from.clone(), who: "all", about: [], edits: edits.clone(), hopes: hopes.clone() }
 }
 
 @derive(Eq, Show, Copy)
@@ -81,6 +77,7 @@ pub layer Stop.Signal(w: view std.sys.SignalWatcher): Stop needs { std.sys.Signa
 /// Nothing was touched either for `later`, the ID and the words of the newest change in effect that came later and is about the same, see `same`. An undo that finds everything `back` already has nothing to exchange, and only ends the change.
 @derive(Eq, Show)
 pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str>, later: Option<(str, str)>, back: bool }
+const CLEAN: Settled = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: .None, back: false }
 pub fn Settled.ok(s: Settled) -> bool { !s.stopped && s.later is .None && s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
 
 /// The text of the file at `path`, or `None` when no file is there. A file that is there and cannot be read, or is no text, fails: it is never taken for an empty one.
@@ -724,15 +721,12 @@ fn entry(root: str, name: str) -> Entry needs { disk.Read } {
 /// Those of `entries` that did not finish, with no other record read.
 pub fn open_entries(root: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } { folders(root)?.filter { n => is_open(n) }.map { n => entry(root, n) }.filter { x => x.open() } }
 
-/// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one. Two choices are when they name one of the same skills, and are for the same agent or one of them for all: what the
-/// person asked says so, and no file or folder is asked. Where one is no choice, they are when one moves what is, holds or lies in what the other writes.
-fn same(a: Change, b: Change) -> bool needs { disk.Read } {
-    if a.who.is_empty() || b.who.is_empty() { return a.edits.any { e => b.edits.any { o => meets(spot_of(e).real, spot_of(o).real) } } }
-    (a.who == b.who || a.who == "all" || b.who == "all") && a.about.any { s => b.about.contains(s) }
-}
+/// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one: they name one of the same skills, and are for the same agent or one of them for all. A name is
+/// enough, since agents go by it in every folder: no path is asked, and two repos with a skill of one name stand in each other's way.
+fn same(a: Change, b: Change) -> bool { (a.who == b.who || a.who == "all" || b.who == "all") && a.about.any { name => b.about.contains(name) } }
 
 /// The ID and the words of the newest change of `all` that is in effect, came after change `id` and is about the same as that one, `c`. One that cannot be read is passed over: what the disk holds is asked in any case.
-fn later(all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> needs { disk.Read } {
+fn later(all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> {
     let at = all.len()
     while at > 0 && std.text.cmp(id_in(all[at - 1].name), id) is .Greater {
         at -= 1
@@ -741,7 +735,7 @@ fn later(all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> needs { disk
     .None
 }
 /// The words of the change `kept` when it is about the same as `c`.
-fn over(kept: Kept, c: Change) -> Option<str> needs { disk.Read } { if kept is .Is { c: n } && same(n, c) { .Some(n.asked.clone()) } else { .None } }
+fn over(kept: Kept, c: Change) -> Option<str> { if kept is .Is { c: n } && same(n, c) { .Some(n.asked.clone()) } else { .None } }
 
 /// The exchanges turn `t` of a change would make as its record number `n`, and what stands in the way of them. Then there is nothing to make. When the turn goes on from where it was
 /// stopped, `held` are the exchanges it had made and `seen` what its record saw: the record that is written in the place of that one keeps both.
@@ -765,7 +759,7 @@ fn ready(root: str, name: str, c: Change, t: Turn, all: Vec<Entry>, mut looks: M
     let mine: Vec<bool> = []
     for i in 0..c.edits.len() { mine.push(ours(from, c, p, i)) }
     if resumed && stopped is .Some(s) { p.kept.push(s.clone()) }
-    let out = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: later(all, id_in(name), c), back: false }
+    let out = Settled { later: later(all, id_in(name), c), ..CLEAN }
     if !out.ok() { return Ready { n, held: [], seen: [], flips: [], out } }
     out.changed_since = strangers(c, t is .Undo)
     out.held = held(all, name, c)
@@ -1001,9 +995,15 @@ pub fn held(all: Vec<Entry>, name: str, c: Change) -> Vec<str> needs { disk.Read
         let .Is { c: open } = x.kept else { continue }
         let moves = c.edits.any({ e => e is .Swap { .. } }) || open.edits.any({ e => e is .Swap { .. } })
         let busy = if moves { paths(open) } else { [] }
-        out.append_move(if moves { paths(c).filter { path => busy.any { b => meets(b, path) } } } else if same(open, c) { c.edits.map { e => path_of(e) } } else { [] })
+        out.append_move(if same(open, c) { c.edits.map { e => path_of(e) } } else { paths(c).filter { path => busy.any { b => meets(b, path) } } })
     }
     out
+}
+
+/// What of the new change `c` stands in the way of making it, for a preview, which settles nothing: only a change that did not finish and that the next command cannot settle holds something from it.
+pub fn foreseen(root: str, c: Change) -> Settled needs { disk.Read } fails { std.sys.IoError } {
+    let stuck = open_entries(root)?.filter { x => x.kept is .Is { c: open } && (standing(root, x.name, open) ?? [("", .None)]).any { s => s.1 is .None } }
+    Settled { held: held(stuck, "", c), ..CLEAN }
 }
 
 /// Whether the turn that made the change in the folder `name`, which was taken back at once, had begun: before that nothing was written.

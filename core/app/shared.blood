@@ -515,7 +515,7 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
 /// Makes the wanted keys as the change `id`, or with `preview` only says what it would be, and checks what came of it. `a` is the look before.
 /// `who` and `about` say what was chosen, see `change.Change`: with no skill named, it is for those written for. A file of a skill is
 /// written only at its own name in the skill's real folder: a link there may lead anywhere, to another skill inside the folder too.
-fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<change.Named>, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
+fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let edits: Vec<change.Edit> = []
     let texts: Vec<(str, str)> = []
@@ -546,13 +546,17 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<change.Name
     let after = provide { Over(texts) } { look(r.home, r.folder) }
     let left = unheld(after, hopes)
     if !left.is_empty() { return .Refused { why: "Nothing was changed, because another setting still decides: ${std.text.join(left, "; ")}." } }
-    if r.preview { return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
     let its = hopes.filter { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
     let c = change.new(asked, r.home, r.folder, edits, its)
     c.who = who.clone()
-    c.about = if about.is_empty() { skills.map { name => change.Named { skill: name.clone(), repo: "" } } } else { about.clone() }
+    c.about = if about.is_empty() { skills } else { about.clone() }
+    if r.preview {
+        let no = change.foreseen(r.root, c)?
+        if !no.ok() { return .Refused { why: trouble(no) } }
+        return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" }
+    }
     let done = change.begin(r.root, id, c)?
     if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }

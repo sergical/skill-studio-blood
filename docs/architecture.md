@@ -612,11 +612,12 @@ More rules:
   command comes again: in the same record, which keeps the exchanges the stopped run had made and gets the new ones. So a stop in between loses none.
 - A change records what it hopes for only of the skills it writes for. `apply` looks at every choice there is, and one that stood already does not stop its `redo` later.
 - `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay.
-- **One rule says when a later change stands in the way.** A `set` records what was asked: every skill that was named, also one that stood right already, by its name and by the
-  repo whose own it is, and whom it was for, one agent or all. `apply` counts as for all, for the skills it wrote for. An undo is refused while a later change in effect is about one of the same
-  skills and for the same agent, or one of the two is for all, and it names the newest such change. Choices for two different agents, or two different skills, do not stand in each other's way.
-  `redo` goes by the same rule, a change that did not finish holds others by it, and a preview and the history ask it too. It asks for no file, folder or setting, since those may be others by then.
-  `away` is no choice: there, what one of the two moves must not be, hold or lie in what the other wrote.
+- **One rule says when a later change stands in the way: the name.** Every change records the names of the skills it is about, and for whom it is, one agent or all. A `set` records every skill that was
+  named, also one that stood right already. `apply` is for all, about the skills it wrote for, and `away` for all, about what lay in what it moved. An undo is refused while a later change in effect shares a name
+  with it and is for the same agent, or one of the two is for all, and it names the newest such change. Choices for two different agents, or two different names, do not stand in each other's way.
+  `redo` goes by the same rule, a change that did not finish holds others by it, and a preview and the history ask it too.
+- No path is asked for that. Agents go by a skill's name in every folder, and a folder may be a link, or another one by then. So two repos with a skill of one name get in each other's way now and then.
+  That is safe, and the answer names the newer change.
 - So whatever the order, the newest choice still in effect wins, for every agent and in the choices file. The rule refuses more than it has to: `ask` for all under a later `off --agent claude`
   could go, but "take the later one back first" is easy to follow, and `set` is always there.
 - What a person wrote since where the change wrote is never written over either.
@@ -631,7 +632,7 @@ More rules:
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
-- An unfinished change that cannot be taken back holds only what is about the same, by the rule above.
+- An unfinished change that cannot be taken back holds only what is about the same, by the rule above, and what lies in, at or above a folder it moved.
   Everything else keeps working, and each command that writes names the two ways out:
   - `undo ID` takes it back with less proof than the clean-up asks for: key by key, in the files as they are now.
   - `undo ID --let-go` closes it. This renames the change's folder and does nothing else: no saved byte goes, no file of

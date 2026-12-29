@@ -57,7 +57,7 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | What you can do | What it does | Decision | Blood today | Size |
 | --- | --- | --- | --- | --- |
 | Undo the last change | Gives the settings file its old bytes back; if the file changed since, only what the change wrote | Keep | Done | S |
-| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused under a later choice for the same skill and agent, or where one of the two is for all, and where your own edit wrote the same setting. It says which | S |
+| Undo one named change | `undo <id>`, not only the newest | Keep | Done. Refused under a later change for a skill of the same name and the same agent, or where one of the two is for all, and where your own edit wrote the same setting. It says which | S |
 | Redo | Makes the edit again | Keep | Done | S |
 | Force undo (`--force`) | Overwrites later edits | Merge. An undo touches one setting, so other edits stay. If that same setting changed since and it cannot be taken back cleanly, stop and say what to put back by hand | Done | S |
 | List past changes, by skill, with a limit, "changed since" | The history list | Keep | Done: `history pdf --limit 5`, also as `--json`. "Changed since" shows as the reason in the place of Undo | S |
@@ -185,6 +185,8 @@ Also from step 6, about the comment line that says what `user-invocable` was, se
 - An author's key without a value, or with quotes around it, comes back as no key, or without the quotes.
 
 Also from step 6: history that `beta` wrote before this step is not read, so those changes cannot be taken back. No Blood version was released, so nobody has such a history.
+
+And from step 6: when something puts a second copy back that `away` had moved, that `away` stays in effect, and its undo is refused, since its place is taken.
 
 Left out of step 5, since nobody was seen to have them:
 

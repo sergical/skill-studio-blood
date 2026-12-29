@@ -371,6 +371,9 @@ def past(home, *args):
     for row in rows:
         ways = [n["args"] for n in row["next"]]
         if row["state"] in ("in-effect", "unfinished") and (["undo", row["id"]] in ways) != (ask(home, "undo", row["id"], "--preview")["end"] == "Done") or not (row["next"] or row["why"]): case("each row of history has its way back, or why not", False, row)
+    # The same for redo, which is about one change.
+    offers = [row["id"] for row in rows if ["redo"] in [n["args"] for n in row["next"]]]; again = ask(home, "redo", "--preview")
+    if not args and (len(offers) != (again["end"] == "Done") or any(id not in again["said"] for id in offers)): case("history offers redo just when redo would work, and for the change it is about", False, [offers, again])
     return rows
 
 
@@ -544,10 +547,22 @@ def what_undo_goes_by():
     refused("where the agent's settings are in another file since", ["pdf off", "pdf ask", "pdf auto --agent opencode", None], 2, lambda home: (home / ".config/opencode/opencode.jsonc").write_text("{}\n"))
     refused("where the skill is another version in another folder since", ["pdf off --agent claude", "pdf auto --agent claude", None, "pdf auto"], 2, newer)
     refused("which is for one agent, and the older one for all: so there is no redo under a later choice either", ["pdf ask", "pdf off --agent claude"], 1)
-    # A repo's own skill and the global one of that name are two skills.
-    home = new_home(("pdf",)); repo = home / "work"; (repo / ".git").mkdir(parents=True); (repo / ".agents/skills/pdf").mkdir(parents=True); (repo / ".agents/skills/pdf/SKILL.md").write_text("---\nname: pdf\ndescription: Own.\n---\nUse.\n")
-    first = ask(home, "set", "pdf", "ask")["undo"]; own = json.loads(program(repo, home, "set", "pdf", "ask").stdout); back = ask(home, "undo", first)
-    case("a choice for a repo's own skill does not stand in the way of one for the global skill of that name", own["undo"] and back["end"] == "Done", [own["said"], back["said"]])
+    # Agents go by a skill's name in every folder, so one name is one skill: the global one and a repo's own, whether that is a link to the same file or another skill, and a second copy.
+    def one_name(what, steps, nth, own):
+        home = new_home(("pdf",)); repo = home / "work"; (home / ".config/opencode").mkdir(parents=True); (repo / ".git").mkdir(parents=True); (repo / ".agents/skills/pdf").mkdir(parents=True); made = []
+        (repo / ".agents/skills/pdf/SKILL.md").write_text("---\nname: pdf\ndescription: Own.\n---\nUse.\n")
+        if not own: (home / ".agents/skills/pdf/SKILL.md").unlink(); (home / ".agents/skills/pdf").rmdir(); (home / ".agents/skills/pdf").symlink_to(repo / ".agents/skills/pdf")
+        for at, words in steps: made.append(json.loads(program({"home": home, "repo": repo}[at], home, *words.split()).stdout)["undo"])
+        was = files(home); no = ask(home, "undo", made[nth - 1])
+        case(f"an undo is refused, and names the later choice, {what}", all(made) and no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["undo", made[-1]]] and files(home) == was, [made, no])
+    one_name("made in the repo whose skill the global one is a link to", [("home", "set pdf ask"), ("repo", "set pdf auto"), ("repo", "set pdf ask")], 1, False)
+    one_name("made for a repo's own skill, which an off by name would hide too", [("home", "set pdf off"), ("home", "set pdf auto --agent opencode"), ("repo", "set pdf ask"), ("repo", "set pdf auto")], 2, True)
+    home = new_home(("pdf",)); copy = home / ".codex/skills/another"; copy.mkdir(parents=True); (copy / "SKILL.md").write_text((home / ".agents/skills/pdf/SKILL.md").read_text())
+    first = ask(home, "away", ".codex/skills/another")["undo"]; last = ask(home, "set", "pdf", "ask")["undo"]; no = ask(home, "undo", first)
+    case("a second copy put aside does not come back under a later choice for a skill of its name", no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["undo", last]] and not copy.exists() and past(home)[1]["skills"] == ["pdf"], no)
+    # What `redo` would make was chosen otherwise by hand since. When this fails: `refusal_of` in the package `app`.
+    home = new_home(("pdf",)); ask(home, "set", "pdf", "ask"); ask(home, "undo"); offered = past(home)[0]; (home / ".agents/wants.toml").write_text('[skills]\npdf = "off"\n'); row = past(home)[0]
+    case("history offers redo while it works, and says why once it would not", [n["args"] for n in offered["next"]] == [["redo"]] and (row["state"], row["next"]) == ("taken-back", []) and "wants.toml" in row["why"] and "wants.toml" in run(home, "history").stdout, [offered, row])
     # A long history of one skill. Seconds are a loaded Mac's: what this is about took minutes. When this fails: `change.later`.
     home = new_home(("pdf",)); made = [ask(home, "set", "pdf", ("off", "auto")[n % 2])["undo"] for n in range(200)]; took = []
     for args in (["history", "--limit", "200"], ["undo", made[0]], ["undo"]): since = time.monotonic(); done = ask(home, *args); took.append((args[0], done["end"], round(time.monotonic() - since, 2)))
@@ -570,6 +585,12 @@ def what_did_not_finish():
     case("it is taken back by its keys, and what the agent wrote stays", back["end"] == "Done" and json.loads(settings.read_text()) == {"model": "y", "skillOverrides": {}} and {k: v for k, v in files(home).items() if k != ".claude/settings.json"} == {k: v for k, v in first.items() if k != ".claude/settings.json"}, [back, files(home), first])
     kept, _, _, id = stuck(); was = files(kept); gone = ask(kept, "undo", id, "--let-go"); after = files(kept)
     case("or let go of: no file changes, all it kept is there, and the skill can be set again", gone["end"] == "Done" and "~/.claude/settings.json" in gone["said"] and after == was and (kept / ".agents/skill-studio-blood/changes" / f"{id}.let-go/change.json").exists() and past(kept)[0]["state"] == "let-go" and ask(kept, "set", "pdf", "auto")["end"] == "Done", gone)
+    # The preview says what the command says, for a change of settings and for a move. Which files it names may differ: the command first puts back what it can of the other change. When this fails: `change.foreseen`.
+    home, _, _, _ = stuck(); lost = []; (home / ".codex/skills/pdf").mkdir(parents=True); (home / ".codex/skills/pdf/SKILL.md").write_text((home / ".agents/skills/pdf/SKILL.md").read_text())
+    for args in (["set", "pdf", "ask"], ["away", ".codex/skills/pdf"], ["set", "notes", "ask"]):
+        would, does = ask(home, *args, "--preview"), ask(home, *args)
+        if would["end"] != does["end"] or (does["end"] == "Failed" and (would["said"].split("\n")[0] not in does["said"] or would["next"] != does["next"])) or (does["end"] == "Failed") != ("pdf" in args[1]): lost.append([args, would, does])
+    case("a preview is refused just when the command is, in the same words", not lost, lost)
     # Records that cannot be read, of one change in effect and of one that did not finish. When this fails: `change.entries`, or `stands` in the package `app`.
     home = new_home(); root = home / ".agents/skill-studio-blood/changes"; ids = [ask(home, "set", name, "off", "--agent", "claude")["undo"] for name in ("pdf", "notes")]
     (root / ids[0] / "change.json").write_text("{"); (root / ids[1]).rename(root / f"{ids[1]}.making"); (root / f"{ids[1]}.making/change.json").write_text("{")
