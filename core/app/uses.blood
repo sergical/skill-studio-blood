@@ -46,7 +46,7 @@ fn is_here(q: Question, u: uses.Use, root: str) -> bool {
     if q.repo.is_empty() || u.repo.is_empty() { within(u.folder, q.root) || within(u.folder, root) } else { u.repo == q.repo }
 }
 
-/// What is known of each agent's uses, by the indexes in `a`. `fresh` is the one of this machine, and `lost` the history that could not be read.
+/// What is known of each agent's uses, by the indexes in `a`. `fresh` is the one of this machine, and `lost` what could not be read.
 fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<std.time.Date>) -> Vec<History> needs { std.sys.Clock } fails { std.sys.IoError } {
     let out: Vec<History> = []
     for i in 0..a.agents.len() {
@@ -63,7 +63,7 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
         for s in fresh.seen { if s.agent == name && s.undecoded > 0 && !(from is .Some(f) && date_of(s.modified)? < f) { undecoded += s.undecoded } }
         let (why, closed) = if fresh.unknown.find({ u => u.agent == name && (u.closed || since is .None) }) is .Some(u) {
             (u.why, u.closed)
-        } else if lost.any({ u => u.agents.contains(i) }) {
+        } else if lost.any({ u => u.of is .History && (u.agents.contains(i) || u.agents.is_empty()) }) {
             ("some of its history cannot be read", true)
         } else if undecoded > 0 {
             ("${undecoded} lines of its logs that may record a use could not be decoded", true)
@@ -149,6 +149,8 @@ fn count_uses(home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses
         let wrote: Vec<u64> = if a.agents.find_index({ g => g.name == s.agent }) is .Some(i) { [i] } else { [] }
         lost.push(facts.Unread { path: s.path.clone(), by: "", why: "It does not say which session it is of", privacy: false, of: .History, agents: wrote })
     }
+    // The record of another Mac that cannot be read belongs to no agent, and its uses are missing here.
+    lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })
     let known = histories(a, fresh, lost, from)?
 
     let name = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
@@ -191,7 +193,6 @@ fn count_uses(home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses
         } else { not_known.push(answer.Used { name: x.name.clone(), used: .None }) }
     }
     skills.append_move(not_known)
-    lost.append_move(hiding(a.facts.unread))
     let heard: Vec<answer.Heard> = []
     for i in 0..a.agents.len() { heard.push(answer.Heard { id: a.agents[i].key.clone(), name: a.agents[i].name.clone(), since: written(known[i].since), why: if known[i].why.is_empty() { .None } else { .Some("${known[i].why}.") } }) }
     let out = answer.Uses { from: written(from), to: std.time.format_date(to), here: if q.here { .Some(q.root.clone()) } else { .None }, counted: local_time(now.ns)?, agents: heard, skills, uses: rows, unread: answer.unread(home, a.agents, lost) }

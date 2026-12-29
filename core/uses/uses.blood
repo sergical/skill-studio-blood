@@ -764,12 +764,11 @@ fn opencode(home: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Inde
     }
     let at = old.seen.find_index { s => s.agent == "OpenCode" && s.path == db } ?? old.seen.len()
     let row = if at < old.seen.len() { old.seen[at].clone() } else { Seen { agent: "OpenCode", path: db.clone(), len: 0, modified: 0, hits: [], undecoded: 0 } }
-    let first = std.bytes.Bytes.new()
-    disk.Read.read_start(db, 1, mut first) catch { std.sys.IoError { kind, .. } => lose(mut lost, db, kind, agent) }
     // A message and a part of one grow after they were made, so they are asked for by when they last changed, with a minute to spare.
     let got = asked(db, row.modified / 1000000 - 60000) catch {
         std.sys.IoError { .. } => {
             // The row stays as it was, so the next run asks for the same again.
+            lost.push(scan.no_answer(db, agent))
             out.seen.push(row)
             out.unknown.push(Unknown { agent: "OpenCode", why: "sqlite3 could not read its database", closed: true })
             return

@@ -6,7 +6,7 @@ fn long(s: facts.Skill, home: str) -> str { "${facts.name_of(s)} has a SKILL.md 
 
 /// Everything known about the skill called `name`: each agent's rule for each copy, what the agent was given, and its uses. With each copy, its SKILL.md without the header.
 fn show(a: Look, home: str, name: str) -> answer.Answer<answer.List> needs { disk.Read } fails { std.sys.IoError } {
-    let out = ""
+    let (out, blocked) = ("", false)
     let folders: Vec<str> = []
     let names: Vec<str> = [name.clone()]
     let meant = plan.named(a.facts, name)
@@ -16,6 +16,7 @@ fn show(a: Look, home: str, name: str) -> answer.Answer<answer.List> needs { dis
         let is_meant = if skill is .Some(k) { meant.contains(facts.name_of(a.facts.skills[k])) } else { r.name == name || meant.contains(r.name) || (r.entry is .Some(e) && a.facts.entries[e].name == name) }
         if !is_meant { continue }
         names.append_move(names_of(a, r))
+        if r.entry is .Some(e) && a.facts.entries[e].kind is .Blocked { blocked = true }
         if skill is .Some(k) { folders.push(a.facts.skills[k].folder.clone()) }
         let rule = match r.rule {
             .Some(rule) => say(rule, home),
@@ -31,7 +32,7 @@ fn show(a: Look, home: str, name: str) -> answer.Answer<answer.List> needs { dis
         }
         out.push("${a.agents[r.agent].name}: ${rule}; ${say_given(r.given)}${why}${at}\n")
     }
-    if folders.is_empty() && !hiding(a.facts.unread).is_empty() || out.is_empty() { return missing(a, home, name) }
+    if out.is_empty() || (folders.is_empty() && blocked) { return missing(a, home, name) }
     let lost = hiding(a.facts.unread)
     if !lost.is_empty() { out.push("This may not be the whole answer.\n") }
     for u in lost { out.push("${closed(u, home)}\n") }
