@@ -160,10 +160,16 @@ the history all go by it. So a file is an agent's settings when it is one of its
 this run and it was edited since, `undo`, `redo` and `history` say which variable to set, with its value, or which one to leave out. The program knows the variables of the terminal it
 is started in. The window gets none from a shell's settings, so it has to ask for them (step 27).
 
+**Claude Code's settings** count as a whole file or not at all. One value it does not know under `skillOverrides` (it knows `on`, `name-only`, `user-invocable-only` and `off`) or under `enabledPlugins`
+(`true`, `false` and lists of texts) makes it skip that file: every other choice for a skill or a plugin in it, and its model too. The next settings file still counts. This was asked of Claude Code 2.1.358.
+`facts.skips` alone says so, for skills and for plugins. How Claude Code stands to every skill is then "not known", a plugin stands as if the file were not there, and nothing is written into the file, since a write
+that mends the value would turn on all the rest of it. Every refusal names the file and the value. Any file a change would write into is asked this in `planned` in `core/change/change.blood`, as are pi's and OpenCode's for what this program does not follow there, so the history offers no undo that would be refused for it.
+
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
 `permissions`. The last rule that fits a skill counts, and `*` and `?` in a rule stand for any text and any letter. A rule is written into the last of its own two files that
 is there, and into the list where the file has one. A rule a person wrote stays where it is: when it decides, only its answer changes, and when a later one does, ours comes
-last. `auto` takes a rule out only when it is written as this program writes one. In the object a name stands only once, so there a rule that a later one overrules moves to the end.
+last. A rule in the file of `OPENCODE_CONFIG` comes after ours whatever is written, so where it decides otherwise `can` leaves that choice out, and `set` refuses and names it (`plan.stays_by`).
+`auto` takes a rule out only when it is written as this program writes one. In the object a name stands only once, so there a rule that a later one overrules moves to the end.
 Comments stay.
 
 **pi's `skills` list** leaves skills out by patterns, which pi also holds against whole paths. This program matches names with `*` and `?`. For a pattern with `/`, `[`, `{`, `(` or `**`
@@ -176,8 +182,9 @@ A `+path` or `-path` can be written from a folder: for a skill in a folder the l
 `~/.agents/skills` is named too, `-skills/x` no longer fits a skill in it, for pi and for this program. With `*` or `?` in an entry without a sign, pi picks from the folders it names, and its state is not known.
 
 **Off has to come about.** With one copy of a skill off, pi takes the next one, and a `+path` keeps a copy on whatever `!name` says. So off for pi is held only when no copy is left, `can` leaves it out where such an
-entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write and name the entry. Every command that makes a change, `redo` and the offer of `redo` in the history ask one function, `in_vain` in
-`core/app/shared.blood`: whether the agents would stand as hoped, and for a plugin whether its key would count.
+entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write and name the entry. Every command that makes a change asks one function, `in_vain` in
+`core/app/shared.blood`: whether the agents would stand as hoped, and for a plugin whether its key would count. `redo`, its preview and the offer of `redo` in the history ask it through `unwelcome` in
+`core/app/undo.blood`, which also asks whether the wants file, as it would be then, asks something else for one of the change's skills. All of it is asked on a look with the edits made, before one is written.
 
 **The installers' records** are read by `sources`, `show` and `outdated` alone, into tables of their own, see [json.md](json.md#sources).
 
@@ -213,8 +220,8 @@ Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 
 3. `.claude/settings.local.json` in the folder itself, and then the one at the top of the repo. For a worktree that is the top of the main checkout.
 4. The administrator's `managed-settings.json` in `/Library/Application Support/ClaudeCode`. This one is from Claude Code's documentation and was not tried.
 
-`true` is on. `false` and a list of versions are off, also an empty list, and a plugin that no file names is off. When any value in `enabledPlugins` is something else, such as the text `"false"`, `null` or an object, Claude Code ignores every plugin
-in that file, and the files before it decide. This program then says so and writes no plugin's key there, because a write that mends the value could turn on its neighbours. All of this but the last file was asked of Claude Code 2.1.358 itself.
+`true` is on. `false` and a list of versions are off, also an empty list, and a plugin that no file names is off. A file that Claude Code skips, see [its settings](#what-is-read), says nothing, and the files before it decide.
+This program then names the value and writes no plugin's key there. All of this but the last file was asked of Claude Code 2.1.358 itself.
 
 **Codex's plugins** (0.180.0) are on or off by the last `enabled` in their table, on when the table has none, and off without a table. The files are the person's own `config.toml`, and then `.codex/config.toml` in each folder from the top of the repo
 down to the one the session starts in. Codex reads such a file only with `trust_level = "trusted"` in the person's own: for that folder, or else for the top of the repo, or else for the main checkout of a worktree. All of this was asked of `codex plugin list`. One that the person's account installed has a file `.codex-remote-plugin-install.json` beside its version, and only Codex knows whether it is on. Codex has no
@@ -260,7 +267,7 @@ from **one of those agents**, and by nothing else. The refusal names the path. T
 | Cannot be read | Hides | For |
 |---|---|---|
 | A folder of skills, a link in it, or a `SKILL.md` | Skills of any name, so it counts for every name | The agents that look there |
-| A settings file | How its agent stands to every skill | That agent |
+| A settings file, also one with something in it that this program does not follow or that Claude Code skips | How its agent stands to every skill | That agent |
 | `agents/openai.yaml` beside a skill | How Codex stands to that skill. A setting goes by name and a policy can be shared through a link, so it stops every write that Codex would read | Codex |
 | Any other file of a skill | Whether two copies are the same | None: never stops a write |
 | A history or a log | What a model was given, and uses | None: never stops a write |

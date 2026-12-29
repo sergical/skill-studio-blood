@@ -17,8 +17,8 @@ def case(what, ok, seen=""):
     if not ok: wrong.append(what); print("       ", str(seen)[:600])
 
 
-def run(home, *args, path="/usr/bin:/bin"):
-    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path}, capture_output=True, text=True, timeout=120)
+def run(home, *args, path="/usr/bin:/bin", more={}):
+    return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": path, **more}, capture_output=True, text=True, timeout=120)
 
 
 def program(at, home, *args): return subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=120)
@@ -345,7 +345,18 @@ def one_agent_and_many_skills():
             no = ask(home, "set", "pdf", to, *(["--agent", agent] if agent else []))
             if stand["can"] or no["end"] != "Failed" or '"p*"' not in no["said"]: unlike.append([agent, to, stand, no])
     case("where it is not known how pi stands, show gives no choice, set refuses and names the entry, and nothing is written", not unlike and files(home) == was, unlike)
-    (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
+    # Claude Code skips its whole file for one word it does not know, see plugins.py. When this fails: `facts.skips`, `with_can`, or for the history `planned` in the package `change`.
+    home = new_home(); settings = home / ".claude/settings.json"; settings.write_text("{}"); ask(home, "set", "notes", "off", "--agent", "claude")
+    settings.write_text('{"skillOverrides":{"notes":"off","pdf":"custom"}}'); was = files(home); row = ask(home, "show", "notes")["data"]["skills"][0]; mine = next(e for e in row["each"] if e["agent"] == "claude"); offered = past(home)[0]["next"]
+    no = [ask(home, *args) for args in (["set", "pdf", "off"], ["set", "pdf", "auto"], ["set", "notes", "auto", "--agent", "claude"], ["apply"], ["undo"])]
+    case("where Claude Code skips its settings, nothing is offered, and every write is refused with the file and the entry", (mine["state"], mine["can"], row["all"]["can"], offered) == (None, [], [], []) and all(a["end"] == "Failed" and "~/.claude/settings.json" in a["said"] and 'pdf is "custom"' in a["said"] for a in no) and files(home) == was, [mine, offered, no])
+    # OpenCode reads the file in OPENCODE_CONFIG after the one this program writes. When this fails: `plan.stays_by`.
+    home = new_home(); more = home / "more.json"; env = {"OPENCODE_CONFIG": str(more)}; seen = []
+    for rule in ("allow", "deny"):
+        more.write_text(json.dumps({"permission": {"skill": {"pdf": rule}}})); row = ask(home, "show", "pdf", more=env)["data"]["skills"][0]
+        for whom, stand in (["--agent", "opencode"], next(e for e in row["each"] if e["agent"] == "opencode")), ([], row["all"]): seen.append((stand["can"], [to for to in ("auto", "ask", "off") if ask(home, "set", "pdf", to, *whom, "--preview", more=env)["end"] == "Done"], "more.json" in (stand["why"] or "")))
+    case("a rule in a file OpenCode reads later leaves only what it says, and set does all that is offered", seen == [(["auto", "ask"], ["auto", "ask"], True)] * 2 + [(["off"], ["off"], True)] * 2, seen)
+    home = new_home(); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n'); skill_at(home, ".agents/skills/sample-one", "sample-one")
     # The agent's own choice counts first: it is off for pi by that choice, whatever the pattern says. When this fails: `goal_of`.
     ask(home, "set", "sample-one", "off", "--agent", "pi"); can = ask(home, "show", "sample-one")["data"]["skills"][0]["all"]["can"]; done = ask(home, "set", "sample-one", "ask"); now = stands(home, "sample-one")[0][1]
     case("a pattern does not keep the others from ask when the agent it is about has its own off", (can, done["end"]) == (["ask", "off"], "Partial") and {("pi", True, "off"), ("claude", True, "ask")} <= set(now), [can, done["said"], now])
@@ -461,6 +472,11 @@ def any_one_change():
     settings.write_text('{"skillOverrides": {"lint": "off"}}'); id = ask(home, "apply")["undo"]; ask(home, "set", "lint", "auto", "--agent", "claude"); ask(home, "undo", id)
     offered = ask(home, "redo", "--preview"); again = ask(home, "redo")
     case("redo makes an apply again though another choice, which it wrote nothing for, was changed since", (offered["end"], again["end"], json.loads(settings.read_text())["skillOverrides"]) == ("Done", "Done", {"pdf": "off", "notes": "off"}), [offered["said"], again["said"], settings.read_text()])
+
+    # A choice written by hand after the undo. When this fails: `unwelcome` in the package `app`.
+    home = new_home(); [ask(home, "set", name, "off", "--agent", "pi") for name in ("notes", "pdf")]; ask(home, "undo"); wants = home / ".agents/wants.toml"; wants.write_text(wants.read_text() + 'pdf = "ask"\n'); was = files(home)
+    row = past(home)[0]; no = [ask(home, "redo", *more) for more in (["--preview"], [])]
+    case("a redo against a choice made by hand since is not offered, and its preview and redo say why", row["next"] == [] and "wants.toml" in row["why"] and all(a["end"] == "Failed" and a["next"][0]["args"] == ["apply"] for a in no) and files(home) == was, [row, no])
 
     # pi's own switch names a skill by its path. When this fails: as above.
     home = new_home(); pi = home / ".pi/agent/settings.json"; pi.parent.mkdir(parents=True); [ask(home, "set", name, "auto") for name in ("pdf", "notes")]; rows = []

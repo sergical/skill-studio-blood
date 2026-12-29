@@ -30,11 +30,11 @@ def must(*args, **how):
     return done.stdout
 
 
-def session(at=HOME):
+def session(at=HOME, also=()):
     """What a new session in the folder `at` has of the plugins here: skills and commands, as Claude Code itself lists them."""
     out = start("claude", "-p", "hello", "--output-format", "stream-json", "--verbose", "--model", "claude-haiku-5-5", at=at, more=SESSION).stdout
     first = next(json.loads(line) for line in out.splitlines() if '"subtype":"init"' in line)
-    return sorted(c for c in first["slash_commands"] if c.startswith(("tools:", "made:")))
+    return sorted(c for c in first["slash_commands"] if c.startswith(("tools:", "made:", *also)))
 
 
 def ask(*args, at=HOME):
@@ -88,6 +88,14 @@ no = [ask("set", word, "off") for word in ("tools", "tools:drill", "abc")]
 case("a plugin's short name, skill or command changes nothing, and the answer has the command for the plugin", all(a["end"] == "Failed" and a["next"][0]["args"] == ["set", "tools@shop", "off"] for a in no) and SETTINGS.read_text() == before, no)
 write(HOME / ".claude/skills/notes/SKILL.md", "---\nname: notes\ndescription: Notes.\n---\nNotes.\n"); mix = ask("set", "tools@shop", "notes", "off")
 case("a plugin together with a skill changes nothing, and the answer has the command for the plugin", mix["end"] == "Failed" and [n["args"] for n in mix["next"]] == [["set", "tools@shop", "off"]] and SETTINGS.read_text() == before and len(ask("history")["data"]["changes"]) == 1, mix)
+
+# One word that Claude Code does not know, for a skill, takes its whole settings file out of the next session. When this fails: `facts.skips`.
+seen = []
+for word in ("on", "custom"):
+    SETTINGS.write_text(text := json.dumps({**json.loads(before), "skillOverrides": {"notes": "off", "other": word}})); each = next(e for e in ask("show", "notes")["data"]["skills"][0]["each"] if e["agent"] == "claude"); s = installs()["tools@shop", "user"]["plugin"]["state"]
+    ends = [ask("set", *args, "--preview")["end"] for args in (["tools@shop", "auto"], ["notes", "auto", "--agent", "claude"])]; seen.append((session(also=("notes",)), s, each["state"], ends)); same = SETTINGS.read_text() == text
+SETTINGS.write_text(before)
+case("a word Claude Code does not know makes it skip all of its settings, and the program says so and writes nothing there", seen == [(ALL, "auto", "off", ["Done", "Done"]), (["notes"], "off", None, ["Failed", "Failed"])] and same, seen)
 
 # When these fail: `overruled`, which `commit`, `again` and `refusal_of` ask, or `redoes`.
 TEAM = BASE / "team"; TEAM.mkdir(); must("git", "init", "-q", TEAM); shared = TEAM / ".claude/settings.json"

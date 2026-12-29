@@ -1666,7 +1666,7 @@ r undo >/dev/null && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fai
 printf '{ "permission": { "skill": { "*": "allow" } } }\n' > "$h/more.json"
 OPENCODE_CONFIG="$h/more.json" r set pdf off --agent opencode > "$h/out.txt" && fail "off must be refused while a later file says on"
 unset OPENCODE_CONFIG
-grep -q 'another setting still decides: pdf is on its own .*more.json' "$h/out.txt" && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "the refusal names the setting that decides, and writes nothing"
+grep -q 'Another setting still decides: pdf is on .*more.json' "$h/out.txt" && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "the refusal names the setting that decides, and writes nothing"
 r show cur | grep -q '^Grok Build: on its own' || fail "Grok Build reads Cursor's folder"
 printf '[compat.cursor]\nskills = false\n' > "$h/.grok/config.toml"
 r show cur | grep -q '^Grok Build' && fail "Grok Build does not read Cursor's folder once it is told so"

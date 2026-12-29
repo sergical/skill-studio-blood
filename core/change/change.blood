@@ -646,6 +646,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             let text = text_at(at.real)? ?? ""
             let read: disk.Print = if live.is is .Nothing { .Nothing } else { disk.print_of(text) }
             if read != live.is { out.changed_since.push(at.asked.clone()); return .None }
+            if whose(sets) is .Some(id) && who.find({ a => a.id == id }) is .Some(a) && !holds(text, sets, side) && facts.unmatched(a, text) is .Some(why) { out.against.push("${at.asked}: ${why}"); return .None }
             let (next, before): (Option<str>, str) = (.None, "")
             if was is .Some((f, after)) && after != (side is .After) {
                 if turned is .Some(_) { return turned }
