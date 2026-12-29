@@ -4,18 +4,20 @@ namespace app
 /// The words of `--state`, the same as in `state` of an answer, and one for what is not known.
 fn state_word(s: Option<answer.State>) -> str { match s { .Some(.Auto) => "auto", .Some(.Ask) => "ask", .Some(.Off) => "off", .Some(.AgentOnly) => "agent-only", .None => "unknown" } }
 
-/// The skills that the plugins of `from` bring, or those of them that a person calls `name`, also by an ID. Their own agent has all of a plugin or nothing of it, and goes by the skill's files once the plugin is on. No other agent looks there.
-fn of_plugins(a: Look, from: sources.Origins, name: str) -> Vec<answer.Skill> needs { disk.Read } {
-    let out: Vec<answer.Skill> = []
+/// The skills that the plugins of `from` bring. Their own agent has all of a plugin or nothing of it, and goes by the skill's files once the plugin is on. No other agent looks there. One that cannot be read is added to what `from` could not read.
+fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { disk.Read } {
+    let (out, lost): (Vec<answer.Skill>, Vec<facts.Unread>) = ([], [])
     for s in from.sources {
         let .Some(p) = s.plugin else { continue }
         let of: agents.Id = if s.installer is .ClaudePlugin { .Claude } else { .Codex }
         let whose = a.agents.find_index { g => g.id == of } ?? 0
         for k in s.skills ?? [] {
             for folder in k.folders ?? [] {
-                // Two installs may read one folder, and an agent may look into it as into any other.
-                if !(name.is_empty() || name == folder || sources.is_skill(s, k, "", name)) || a.at.contains_str(folder) || (out.any { x => x.path == folder }) { continue }
-                let .Some(skill) = scan.skill_of(folder) else { continue }
+                // Two installs may read one folder: then the one for the whole Mac counts everywhere. And an agent may look into it as into any other.
+                if out.find_index({ x => x.path == folder }) is .Some(x) { if s.repo is .None { out[x].repo = .None }; continue }
+                if a.at.contains_str(folder) { continue }
+                let found = scan.skill_of(folder) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Skills, [whose]) is .Some(u) && !lost.contains(u) { lost.push(u) }; .None } }
+                let .Some(skill) = found else { continue }
                 let rule: view.Rule = match p.state { .Some(.Auto) => view.by_files(a.agents[whose], skill), .Some(.Off) => .Off { by: s.name.clone() }, .None => .Unknown { why: "whether its plugin ${s.name} is on" } }
                 let each: Vec<answer.Stand> = []
                 for i in 0..a.agents.len() {
@@ -24,26 +26,28 @@ fn of_plugins(a: Look, from: sources.Origins, name: str) -> Vec<answer.Skill> ne
                     each.push(x)
                 }
                 out.push(answer.Skill {
-                    id: folder.clone(), name: "${s.short()}:${k.name}", about: skill.description, folder: answer.short(a.facts.home, folder), path: folder.clone(), repo: .None, mark: answer.mark_of(folder)
+                    id: folder.clone(), name: "${s.short()}:${k.name}", about: skill.description, folder: answer.short(a.facts.home, folder), path: folder.clone(), repo: s.repo.clone(), mark: answer.mark_of(folder)
                     all: answer.together(each), each, record: .None, size: .None, text: .None
                 })
             }
         }
     }
+    from.unread.append_move(lost)
     out
 }
 
 /// What the record and the last count say of skill `s`.
-fn record_of(from: sources.Origins, count: Option<(answer.Counted, Vec<Candidate>, Vec<answer.Used>)>, s: answer.Skill) -> answer.Record {
+fn record_of(from: sources.Origins, count: Option<(answer.Counted, Map<str, Option<answer.Count>>)>, s: answer.Skill) -> answer.Record {
     let of = from.of_skill(s.path, "")
-    let used: Option<answer.Count> = if count is .Some((_, about, counted)) { used_by_name(about, counted, s.name) } else { .None }
+    let used: Option<answer.Count> = if count is .Some((_, uses)) { uses.lookup_str(s.name) ?? .None } else { .None }
     answer.Record { sources: if !of.not_known.is_empty() { .None } else { .Some(of.sources.map { x => x.name.clone() }) }, used }
 }
 
-/// The agent a plugin's skill is for, as `last_count` asks for it.
-fn as_candidates(brought: Vec<answer.Skill>) -> Vec<Candidate> {
-    let out: Vec<Candidate> = []
-    for s in brought { if s.each.find_index({ e => e.loads }) is .Some(i) { out.push(Candidate { name: s.name.clone(), names: [s.name.clone()], by: [i] }) } }
+/// All that `list` and `show` could not read, and that may hide a skill, a state, a source or a use.
+fn not_read(a: Look, from: sources.Origins) -> Vec<facts.Unread> {
+    let out = hiding(a.facts.unread)
+    out.append_cloned(from.unread)
+    out.append_move(uses_lost(a))
     out
 }
 
@@ -53,10 +57,10 @@ fn has(s: answer.Skill, i: u64) -> bool { s.each[i].loads && s.each[i].state != 
 fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
     let (a, all) = look_with_uses(who, home, folder)
     let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
-    let brought = of_plugins(a, from, "")
+    let brought = of_plugins(a, mut from)
     let rows = answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })
     let (only, without) = (who.find_index { g => g.key == asked.agent }, who.find_index { g => g.key == asked.without })
-    let count = last_count(a, all, asked.period.days, only, as_candidates(brought))?
+    let count = last_count(a, all, asked.period.days, only, brought)?
     rows.append_move(brought)
     let total = rows.len()
     for s in mut rows { s.record = .Some(record_of(from, count, s)) }
@@ -81,14 +85,14 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     let found = rows.len()
     if asked.limit is .Some(n) && n < found { rows = rows.slice(0, n) }
 
-    let lost = hiding(a.facts.unread)
-    lost.append_cloned(from.unread)
+    let lost = not_read(a, from)
     let next = answer.allow(lost)
     let out = "${if found == total { plural(total, "skill") } else { "${found} of ${plural(total, "skill")}" }} from ${if folder == home { "your home folder" } else { answer.short(home, folder) }}${if rows.len() < found { ", the first ${rows.len()} here" } else { "" }}.\n"
-    let said = if count is .Some((c, _, _)) {
+    let said = if count is .Some((c, _)) {
         "Uses ${if only is .Some(i) { "by ${who[i].name} " } else { "" }}${if c.from is .Some(first) { "from ${first} to ${c.to}" } else { "in all known time" }}, as counted ${day(c.at)}. ? is not known.\n"
     } else {
-        next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] })
+        // What was counted and cannot be read is named above.
+        if uses_lost(a).is_empty() { next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] }) }
         ""
     }
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
@@ -97,7 +101,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     if only is .Some(i) && off > 0 { out.push("${off} more ${if off == 1 { "is" } else { "are" }} off for ${who[i].name}. To see them, add --state off.\n") }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {
-        agents: answer.agents_of(who), skills: if asked.json { with_can(a, rows) } else { rows }, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _, _)) { .Some(c) } else { .None }
+        agents: answer.agents_of(who), skills: if asked.json { with_can(a, rows) } else { rows }, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }
     }) }
 }
 

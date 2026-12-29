@@ -60,10 +60,10 @@ fn read_skill(folder: str, mut w: Walk) -> Option<facts.Skill> needs { disk.Read
     .Some(facts.Skill { sidecar_ask_only: sidecar_ask_only(folder, mut w), changed: changed(file), cut, ..skill })
 }
 
-/// The skill in `folder`, or `None` when none can be read there.
-pub fn skill_of(folder: str) -> Option<facts.Skill> needs { disk.Read } {
+/// The skill in `folder`, or `None` when none is there.
+pub fn skill_of(folder: str) -> Option<facts.Skill> needs { disk.Read } fails { std.sys.IoError } {
     let w = Walk.new()
-    read_skill(folder, mut w) catch { std.sys.IoError { .. } => .None }
+    read_skill(folder, mut w)?
 }
 
 /// The name in the header of the skill in `folder`, read as every look reads it: `None` without a skill file, "?" for one that cannot be read.

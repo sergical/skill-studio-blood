@@ -35,8 +35,8 @@ fn some_text(text: str) -> Option<str> { if text.is_empty() { .None } else { .So
 
 fn within(folder: str, root: str) -> bool { folder == root || folder.starts_with("${root}/") }
 
-/// Which of `about` the name `used` in a record means, or their count when it is none. A plugin's `team:lint` goes before another skill called `lint`.
-fn whose(about: Vec<Candidate>, used: str) -> u64 { about.find_index({ x => x.names.contains(used) }) ?? about.find_index({ x => used.ends_with(":${x.name}") }) ?? about.len() }
+/// Which of `about` the name `used` in a record means, or their count when it is none. A plugin's `team:lint` is never another skill called `lint`.
+fn whose(about: Vec<Candidate>, used: str) -> u64 { about.find_index({ x => x.name == used }) ?? about.find_index({ x => x.names.contains(used) }) ?? about.len() }
 
 /// Whether `skill`, by the name in its header or as `plugin:name`, is asked about.
 fn asks_for(q: Question, skill: str) -> bool { q.name.is_empty() || skill == q.name || q.meant.contains(skill) || skill.ends_with(":${q.name}") }
@@ -99,8 +99,9 @@ fn whole_since(q: Question, by: Vec<u64>, known: Vec<History>) -> Option<std.tim
     if out is .Some(o) && q.from is .Some(f) && f > o { q.from } else { out }
 }
 
-/// The skills agents see from here that are asked about, each with the agents that load it. One of a plugin can be known only from an agent's own list.
-fn candidates(a: Look, q: Question) -> Vec<Candidate> {
+/// The skills agents see from here that are asked about, each with the agents that load it: those in the agents' folders, and those that plugins `brought`. One of a plugin can also be known only from an agent's own list.
+/// `list`, `show` and `uses` all go by this one, so that a name in a record means the same skill in each.
+fn candidates(a: Look, brought: Vec<answer.Skill>, q: Question) -> Vec<Candidate> {
     let out: Vec<Candidate> = []
     for r in a.view.rows {
         let name = ""
@@ -113,6 +114,14 @@ fn candidates(a: Look, q: Question) -> Vec<Candidate> {
         if at == out.len() { out.push(Candidate { name, names: [], by: [] }) }
         out[at].names.append_move(names_of(a, r))
         out[at].by.push(r.agent)
+    }
+    for s in brought {
+        for i in 0..s.each.len() {
+            if !s.each[i].loads || (q.only is .Some(o) && o != i) || !asks_for(q, s.name) { continue }
+            let at = out.find_index { x => x.name == s.name } ?? out.len()
+            if at == out.len() { out.push(Candidate { name: s.name.clone(), names: [s.name.clone()], by: [] }) }
+            if !out[at].by.contains(i) { out[at].by.push(i) }
+        }
     }
     out.sort_by { x, y => std.text.cmp(std.text.lower(x.name), std.text.lower(y.name)) }
     out
@@ -202,8 +211,11 @@ fn counted(a: Look, all: Vec<uses.Use>, q: Question, mut about: Vec<Candidate>, 
     (rows, skills)
 }
 
-/// What the last `uses` on this Mac counted for the skills agents see from here and those of `more`, without reading a log: the uses in the `days` up to the day of that count, 0 for all known time, by every agent or by `only` one. `None` when it never ran here.
-fn last_count(a: Look, all: Vec<uses.Use>, days: u64, only: Option<u64>, more: Vec<Candidate>) -> Option<(answer.Counted, Vec<Candidate>, Vec<answer.Used>)> needs { std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+/// What kept the record of uses, of this Mac or another one, from being read.
+fn uses_lost(a: Look) -> Vec<facts.Unread> { a.facts.unread.filter { u => u.of is .History && u.agents.is_empty() } }
+
+/// What the last `uses` on this Mac counted for each skill that agents see from here, by its name, with those that plugins `brought` and without reading a log: the uses in the `days` up to the day of that count, 0 for all known time, by every agent or by `only` one. `None` when it never ran here, or its record cannot be read.
+fn last_count(a: Look, all: Vec<uses.Use>, days: u64, only: Option<u64>, brought: Vec<answer.Skill>) -> Option<(answer.Counted, Map<str, Option<answer.Count>>)> needs { std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
     let machine = this_machine()
     let .Some(fresh) = a.counted.find { index => index.machine == machine } else { return .None }
     let ran = try { std.time.parse_rfc3339(fresh.ran)?.ns } catch { std.Malformed { .. } => return .None }
@@ -213,17 +225,15 @@ fn last_count(a: Look, all: Vec<uses.Use>, days: u64, only: Option<u64>, more: V
     add_untold(a, fresh, "It could not be read when uses were counted", mut lost)
     let known = histories(a, fresh, lost, from, to, to)?
     let q = Question { from, to, name: "", meant: [], only, here: false, repo: "", root: "" }
-    let about = candidates(a, q)
-    for x in more { if (only is .None || only == .Some(x.by[0])) && !(about.any { y => y.name == x.name }) { about.push(x.clone()) } }
+    let about = candidates(a, brought, q)
     let (_, skills) = counted(a, all, q, mut about, known)?
-    .Some((answer.Counted { from: written(from), to: std.time.format_date(to), at: local_time(ran)?, agents: heard_of(a, known) }, about, skills))
-}
-
-/// The uses of the skill called `name` in `counted`. Those of `tools:lint` are the uses of `lint` when no skill has that whole name, see `whose`.
-fn used_by_name(about: Vec<Candidate>, counted: Vec<answer.Used>, name: str) -> Option<answer.Count> {
-    if counted.find({ u => u.name == name }) is .Some(u) { return u.used }
-    let i = about.find_index { x => x.name == name }?
-    counted.find({ u => whose(about, u.name) == i })?.used
+    let by_name: Map<str, Option<answer.Count>> = Map.new()
+    for u in skills {
+        let x = whose(about, u.name)
+        let name = if x < about.len() { about[x].name.clone() } else { u.name.clone() }
+        if u.name == name || !by_name.contains_str(name) { by_name.insert(name, u.used.clone()) }
+    }
+    .Some((answer.Counted { from: written(from), to: std.time.format_date(to), at: local_time(ran)?, agents: heard_of(a, known) }, by_name))
 }
 
 fn this_machine() -> str needs { std.sys.Env } { std.text.replace(std.sys.Env.hostname() ?? "this-mac", "/", "-") }
@@ -257,9 +267,12 @@ fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> a
     let name = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
     let repo = if asked.here { disk.repo_of(folder) } else { "" }
     let q = Question { from, to, name: name.clone(), meant: plan.named(a.facts, name), only: a.agents.find_index { g => g.key == asked.agent }, here: asked.here, repo: repo.clone(), root: if repo.is_empty() { folder.clone() } else { repo } }
-    let about = candidates(a, q)
+    let plugins = sources.plugins(a.facts, a.agents)
+    let brought = of_plugins(a, mut plugins)
+    lost.append_move(hiding(plugins.unread))
+    let about = candidates(a, brought, q)
     let (rows, skills) = counted(a, all, q, mut about, known)?
-    if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, Question { only: .None, ..q.clone() }).is_empty()) { return missing(a, home, [name.clone()]) }
+    if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, brought, Question { only: .None, ..q.clone() }).is_empty()) { return missing(a, home, [name.clone()]) }
     let heard = heard_of(a, known)
     let out = answer.Uses { from: written(from), to: std.time.format_date(to), here: if q.here { .Some(q.root.clone()) } else { .None }, counted: local_time(now.ns)?, agents: heard, skills, uses: rows, unread: answer.unread(home, a.agents, lost) }
 

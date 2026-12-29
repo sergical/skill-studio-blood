@@ -133,9 +133,13 @@ struct Seen { agents: Vec<Tally>, needs: Vec<str>, unread: Vec<answer.Unread> }
 
 fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
     let local = a.facts.folder != home
+    let from = sources.plugins(a.facts, a.agents)
+    let brought = of_plugins(a, mut from)
+    let unread = a.facts.unread.clone()
+    unread.append_cloned(from.unread)
     let out = if local { "What each agent sees from ${answer.short(home, a.facts.folder)}\n" } else { "What each agent sees from your home folder (global skills only)\n" }
     let (unknown, kept): (Vec<str>, Vec<str>) = ([], [])
-    let lost = hiding(a.facts.unread)
+    let lost = hiding(unread)
     let counts: Vec<Tally> = []
     for agent in 0..a.agents.len() {
         let n = Tally { id: a.agents[agent].key.clone(), name: a.agents[agent].name.clone(), auto: 0, ask: 0, off: 0, hidden: 0, broken: 0, unknown: 0, here: 0 }
@@ -151,6 +155,12 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
                 .Some(.Unknown { .. }) => n.unknown += 1,
                 .None => {},
             }
+        }
+        // A plugin's skills count as in `list`.
+        for s in brought {
+            if !s.each[agent].loads { continue }
+            if s.repo is .Some(_) { n.here += 1 }
+            match s.each[agent].state { .Some(.Auto | .AgentOnly) => n.auto += 1, .Some(.Ask) => n.ask += 1, .Some(.Off) => n.off += 1, .None => n.unknown += 1 }
         }
         let here = if local { " ${n.here} of them from this folder." } else { "" }
         out.push("  ${a.agents[agent].name}: ${n.auto} on their own, ${n.ask} only when asked, ${n.off} off, ${n.hidden} hidden, ${n.broken} broken${if n.unknown == 0 { "" } else { ", ${n.unknown} not known" }}.${here}\n")
@@ -179,7 +189,7 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
     needs.push(unmet_line(a, w))
     needs.push(disagree(a, w.wishes))
     for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
-    for u in a.facts.unread { if !u.hides() { needs.push("  ${closed(u, home)}\n") } }
+    for u in unread { if !u.hides() { needs.push("  ${closed(u, home)}\n") } }
     for s in a.facts.skills { if s.cut { needs.push("  ${long(s, home)}\n") } }
     for c in a.view.duplicated {
         needs.push("  Doubled: ${c.name}, ${if c.same is .Some(same) { if same { "same content" } else { "different content" } } else { "not known whether they are the same" }}:")
@@ -198,7 +208,7 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
     }
     if left > 0 { out.push("  and ${left} more ${if left == 1 { "line" } else { "lines" }}. See all of it with: skill-studio look --json\n") }
     out.push(last)
-    answer.Answer { next: answer.allow(a.facts.unread), ..answer.done(out, Seen { agents: counts, needs: lines.map { line => line.trim().clone() }, unread: answer.unread(home, a.agents, a.facts.unread) }) }
+    answer.Answer { next: answer.allow(unread), ..answer.done(out, Seen { agents: counts, needs: lines.map { line => line.trim().clone() }, unread: answer.unread(home, a.agents, unread) }) }
 }
 
 /// The lines for what the wants file asks that the disk does not have.

@@ -44,7 +44,8 @@ fn add_turned(now: Look, turned: Vec<answer.Turned>, mut data: answer.Changed) n
         let .Some(s) = t.before else { continue }
         for k in s.skills ?? [] { for folder in k.folders ?? [] { if !still.contains(folder) && !now.at.contains_str(folder) && !data.gone.contains(folder) { data.gone.push(folder.clone()) } } }
     }
-    data.skills.append_move(of_plugins(now, sources.Origins { sources: after, by_hand: [], not_known: [], unread: [] }, ""))
+    let from = sources.Origins { sources: after, by_hand: [], not_known: [], unread: [] }
+    data.skills.append_move(of_plugins(now, mut from))
     data.skills.sort_by { a, b => answer.in_order(a, b) }
     data.plugins = turned.clone()
 }

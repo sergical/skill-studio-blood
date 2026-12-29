@@ -13,7 +13,7 @@ pub struct Line { kind: Kind, old: Option<u64>, new: Option<u64>, text: str }
 @std.Json(rename_all: "kebab-case")
 pub enum Change { Changed, Added, Removed }
 
-/// A file that is not the same in both copies: `Added` is only in the new one, `Removed` only in the old one. `lines` is `None` for those two, and for one that `why` says cannot be compared by lines.
+/// A file that is not the same in both copies: `Added` is only in the new one, `Removed` only in the old one. `why` says what no line shows: that it is not text, that only one of the two may be run, or how their line ends differ. `lines` is `None` where there are none to compare.
 @derive(Eq, Show, std.Json)
 pub struct File { path: str, state: Change, why: Option<str>, lines: Option<Vec<Line>> }
 
@@ -21,9 +21,9 @@ pub struct File { path: str, state: Change, why: Option<str>, lines: Option<Vec<
 @derive(Eq, Show, std.Json)
 pub struct Against { id: str, folder: str, path: str, files: Vec<File> }
 
-/// What `show --diff` answers: the copy that the others are compared with, and each other one.
+/// What `show --diff` answers: the copy that the others are compared with, each other one, and what could not be read, where another copy may be.
 @derive(Eq, Show, std.Json)
-pub struct Compared { name: str, old: Against, new: Vec<Against> }
+pub struct Compared { name: str, old: Against, new: Vec<Against>, unread: Vec<Unread> }
 
 /// The most pairs of lines that are weighed. Between two longer texts, all from the first line that differs to the last is taken out and put in.
 const PAIRS: u64 = 4000000

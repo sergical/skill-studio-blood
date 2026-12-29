@@ -268,10 +268,12 @@ fn off_there(a: Look, i: u64, folder: str) -> bool {
     !now.is_empty() && now[now.len() - 1].value == "off"
 }
 
-/// The names in the headers of the skills that `typed` means, where `one` is what `by_id` gives for it.
-fn names_meant(a: Look, one: Option<u64>, typed: str) -> Vec<str> {
-    let .Some(k) = one else { return plan.named(a.facts, typed) }
-    [facts.name_of(a.facts.skills[k])]
+/// The folders of all copies that a person means by `name`: of the skills agents find in their folders, and of those that plugins `brought`, which go by `lint` as well as by `tools:lint`.
+fn copies_named(a: Look, brought: Vec<answer.Skill>, name: str) -> Vec<str> {
+    let meant = plan.named(a.facts, name)
+    let out = a.facts.skills.filter { s => meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() }
+    for b in brought { if b.name == name || b.name.ends_with(":${name}") { out.push(b.path.clone()) } }
+    out
 }
 
 /// What is asked for all copies of one skill, `files`: `head` of the header, which every agent but Codex reads, and `each` of every agent, `None` for what to leave
@@ -284,12 +286,22 @@ fn name_at(a: Look, folder: str) -> str { facts.name_of(skill_at(a, folder)) }
 /// The skill in `folder`. Only folders of skills in the look `a` are asked for.
 fn skill_at(a: Look, folder: str) -> facts.Skill { a.facts.skills[a.at.lookup_str(folder) ?? 0].clone() }
 
-/// The skill that `typed` means by its folder: an ID, which is that folder's real path, or a path a person wrote. `None` for a name.
-fn by_id(a: Look, typed: str) -> Option<u64> needs { disk.Read } {
-    if !typed.starts_with("/") && !typed.starts_with("~/") && !typed.starts_with(".") { return .None }
+/// The real folder that `typed` leads to from here, or empty when it is no path: an ID, which is a real path, or one that a person wrote. A source such as `owner/repo` is a path to nothing.
+fn folder_of(a: Look, typed: str) -> str needs { disk.Read } {
+    if !typed.contains("/") && !typed.starts_with(".") { return "" }
     let path = facts.at_home(a.facts.home, typed)
     if !path.starts_with("/") { path = std.path.join(a.facts.folder, path) }
-    a.at.lookup_str(disk.Read.resolve(path) ?? path)
+    disk.Read.resolve(path) ?? path
+}
+
+/// The skill in an agent's folder that `typed` means by its folder. `None` for a name, and for a plugin's skill.
+fn by_id(a: Look, typed: str) -> Option<u64> needs { disk.Read } { a.at.lookup_str(folder_of(a, typed)) }
+
+/// The folder of the one copy that `typed` means, also one that a plugin `brought`. `None` for a name.
+fn copy_at(a: Look, brought: Vec<answer.Skill>, typed: str) -> Option<str> needs { disk.Read } {
+    let folder = folder_of(a, typed)
+    if a.at.contains_str(folder) { return .Some(folder) }
+    if brought.find({ b => b.path == typed || b.path == folder }) is .Some(b) { .Some(b.path) } else { .None }
 }
 
 /// What a `Goal` comes to for the copy in `folder`: the skill as its header is `after` it, which agents it `loads`, how each is to stand to it, and whether the header has to be written.
