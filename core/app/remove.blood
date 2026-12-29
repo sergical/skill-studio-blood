@@ -70,7 +70,7 @@ fn theirs(r: Run, held: Vec<(sources.Source, Vec<str>)>, all: bool) -> answer.An
         if !(s.installer is .NpxSkills) || s.repo is .None { continue }
         // It cleans the folders of every agent it knows, and three of those are where a repo may keep what it writes itself.
         for dir in ["skills", "agent/skills", "data/skills"] { for n in names {
-            let own = std.path.join(std.path.join(s.repo ?? "", dir), n)
+            let own = std.path.join(std.path.join(s.repo ?? "", dir), sources.npx_folder(n))
             if !change.nothing(own) { out.push("That may delete ${answer.short(r.home, own)} too. Commit it first, or keep a copy.\n") }
         } }
     }

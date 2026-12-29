@@ -4,7 +4,7 @@ Usage: sources.py PROGRAM [--tools]. It works in temporary homes. The records in
 2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours, and the commands that `remove` gives for them are run. That needs
 `npx`, the network for the two npm packages, and `claude`. The two parts can run at the same time. Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, json, os, re, subprocess, sys, tempfile
+import concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -299,8 +299,9 @@ def the_real_installers():
     skills, dota = (lambda *a, **k: tool("npx", "-y", "skills", *a, **k)), (lambda *a, **k: tool("npx", "-y", "@sentry/dotagents", *a, **k))
     for pack, has in (("kit", ("hammer", "saw")), ("papers", ("pdf", "tax", "forms"))):
         for name in has: skill(src / pack / "skills" / name)
-        if pack == "papers": write(src / pack / "skills/tax-forms/SKILL.md", "---\nname: Tax Forms\ndescription: About both.\n---\n")
+        if pack == "papers": write(src / pack / "skills/tax-forms/SKILL.md", "---\nname: Tax Forms\ndescription: About both.\n---\n"); write(src / pack / "skills/cafe/SKILL.md", "---\nname: Café Tool\ndescription: About coffee.\n---\n")
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qm", "one"], ["tag", "v1"]): tool("git", *args, at=src / pack)
+    book = home / "book"; (book / ".git").mkdir(parents=True)
     papers, kit = src / "papers", f"git:file://{src}/kit"
     market = src / "market"; other = home / "other"; other.mkdir()
     for folder in ("plugins/tools/skills/drill", "skills/ink", "skills/nail", *(f"plugins/{p}/{s}" for p in ("loose", "all", "clash") for s in ("skills/normal", "extras/pick", "own/mine"))): skill(market / folder)
@@ -312,6 +313,7 @@ def the_real_installers():
     def with_npx():
         skills("add", str(papers), "-g", "-y", "-s", "pdf", "-a", "claude-code"); skills("add", str(papers), "-g", "-y", "-s", "tax", "forms", "Tax Forms", "-a", "claude-code", "-a", "codex")
         skills("add", f"file://{papers}", "-y", "-s", "pdf", "-a", "codex", at=repo); skills("add", str(papers), "-y", "-s", "forms", "--rename", "papers", "-a", "claude-code", at=repo)
+        skills("add", str(papers), "-y", "-s", "Tax Forms", "Café Tool", "-a", "codex", at=book)
     def with_dotagents(): dota("init"); dota("remove", "dotagents", "-y"); dota("add", kit, "--all"); dota("--project", "init", at=repo); dota("--project", "add", kit, "saw", "--ref", "v1", at=repo)
     def with_claude(): tool("claude", "plugin", "marketplace", "add", str(market)); tool("claude", "plugin", "install", "tools@shop"); tool("claude", "plugin", "install", "tools@shop", "--scope", "project", at=other); [tool("claude", "plugin", "install", f"{name}@shop") for name in ("drawing", "loose", "all", "clash")]
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
@@ -345,6 +347,12 @@ def the_real_installers():
         # Its name, unquoted, is the names of two others.
         if words == ["Tax Forms"] and not all((home / ".agents/skills" / n / "SKILL.md").exists() for n in ("tax", "forms")): left.append((words, line, "took others"))
     case("the command that remove gives for an installer's skill, or for its source, takes it away with its record", not left, left)
+    # The repo's own folder with the same files goes too, under the name that `npx skills` makes of the skill's. When this fails: `npx_folder` in core/sources/npx_skills.blood, or `theirs` in core/app/remove.blood.
+    seen = {}
+    for name, folder in (("Tax Forms", "tax-forms"), ("Café Tool", "caf-tool")):
+        own = book / "data/skills" / folder; put = (book / ".agents/skills" / folder).is_dir(); shutil.copytree(book / ".agents/skills" / folder, own); said = run(home, "remove", name, "--here", at=book).stderr; was = own.exists()
+        subprocess.run(["/bin/sh", "-c", re.findall(r"^  (cd .*)$", said, re.M)[0]], cwd=src, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600); seen[name] = (put, f"~/book/data/skills/{folder} too" in said, was, own.exists())
+    case("remove names the repo's own folder that npx skills then deletes", set(seen.values()) == {(True, True, True, False)}, seen)
 
 
 with tempfile.TemporaryDirectory() as BASE:

@@ -199,7 +199,7 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | A link in an agent's folder leads into a checkout, such as one of settings | The link goes, the checkout stays and is named | The checkout is what other computers get |
 | The agent's whole skills folder is a link to a checkout | The skill in it stays, the answer names it, and is `Partial` when an agent still has the skill from there. When nothing else is left to take, it is refused | The same |
 | `npx skills` or dotagents put the skill there | Refused, with the reason and that tool's own command. For a source, the command that takes the whole source | Its record would bring the skill back at the next `install`. Step 22 runs that command itself |
-| ... in a repo that has `skills/NAME`, `agent/skills/NAME` or `data/skills/NAME`, and the tool is `npx skills` | The answer warns about that folder | The tool may delete it, see below |
+| ... in a repo that has `skills/NAME`, `agent/skills/NAME` or `data/skills/NAME`, and the tool is `npx skills` | The answer warns about that folder. `NAME` is as the tool writes it: `tax-forms` for "Tax Forms", `caf-tool` for "Café Tool" | The tool may delete it, see below |
 | ... and the path is a link the person made to a skill of dotagents | The link goes | dotagents has no record of it |
 | An installer's record cannot be read | Refused, and named | The skill may be the installer's |
 | A skill of a plugin, by its name or its ID | Refused, with `remove tools@shop`, or for Codex with its own command | Claude Code would load it again |
@@ -255,7 +255,7 @@ Short paths, also above: `core/` is `crates/skill-studio-core/src/`, `host/` is 
 
 **Installers do more than they say**
 
-- `npx skills remove NAME` deletes that name in the skill folders of every agent it knows, installed or not (`core/skills_cli_agents.rs:1`), and in a repo also `skills/`, `agent/skills/` and `data/skills/`. A repo that writes skills keeps its originals in `skills/`. Rust refuses the removal then (`core/ops_remove.rs:105`, `:187`). Version 1.13, tried on 29 December, leaves `skills/NAME` and still deletes `data/skills/NAME`.
+- `npx skills remove NAME` deletes that name in the skill folders of every agent it knows, installed or not (`core/skills_cli_agents.rs:1`), and in a repo also `skills/`, `agent/skills/` and `data/skills/`. A repo that writes skills keeps its originals in `skills/`. Rust refuses the removal then (`core/ops_remove.rs:105`, `:187`). Version 1.13, tried on 29 December, leaves `skills/NAME`. It deletes `data/skills/NAME` when that holds the same files as the skill it installed, and else keeps it and says so. Up to 1.6 it deletes it always.
 - It finds those folders through variables such as `CODEX_HOME` and `XDG_CONFIG_HOME`. Set them yourself, or it deletes in a folder you did not save (`core/skills_cli_agents.rs:162`). It also cleans up the name first (`core/ops_remove.rs:112`).
 - `npx skills update` links the skill into every agent it knows. Take out links that were not there before, also after a failed run (`core/ops_update.rs:516`, `:801`). Without `--global` or `--project` it updates both (`core/ops_update.rs:81`).
 - `npx skills` has no option for the folder, so a repo install must run inside the repo. Afterwards check where the skill landed, because exit code 0 has meant "in the home folder" (`core/ops_install_cli.rs:205`). Check that the repo folder exists before making anything (`:95`). A global run starts in the home folder (`core/ops_remove.rs:66`).
