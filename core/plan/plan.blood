@@ -70,6 +70,11 @@ pub fn read_wishes(text: str) -> Vec<Wish> {
     out
 }
 
+/// The names of the lines that cannot be read, also one that names an agent this program does not know.
+pub fn unread(wishes: Vec<Wish>, who: Vec<agents.Agent>) -> Vec<str> {
+    wishes.filter { w => w.bad || (w.only.any { x => !(who.any { a => a.key == x.0 }) }) }.map { w => w.name.clone() }
+}
+
 /// The value of the line that says `w`, or `None` when it wishes nothing.
 pub fn wish_text(w: Wish) -> Option<str> {
     let parts: Vec<str> = []
@@ -97,6 +102,44 @@ pub fn can(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool {
         .Ask => header is .Ask || (header is .Auto && a.id is .Claude),
         .Auto => header is .Auto,
     }
+}
+
+/// Whether a person can ask `to` of agent `a` alone. Cursor has no setting that turns one skill off, whatever the header says today: a choice for it alone could not be kept.
+pub fn can_alone(a: agents.Agent, to: agents.Want, header: agents.Want) -> bool { !(to is .Off && a.switch_file.is_empty()) && can(a, to, header) }
+
+/// Whether a wish of agent `a`'s own is needed for it to stand as `to`, when the wish for every agent is `all` and the author's header says `header`. Codex does not read
+/// the header, and gets an author's "only when I ask" carried over: `auto` for it alone is a choice against that.
+pub fn needs_own(a: agents.Agent, to: agents.Want, all: Option<agents.Want>, header: agents.Want) -> bool {
+    if all is .Some(every) { every != to } else { !(to is .Auto) || (a.asks_by_sidecar && !(header is .Auto)) }
+}
+
+/// What agent `i`'s settings have to say about the skill kept in `folders`, by name, and the settings that are about it now.
+pub struct Known { names: Vec<str>, now: Vec<facts.Switch> }
+
+/// THE RULE of off by name, see docs/architecture.md: the names an agent gets are the skill's header name, plus the folder name of each copy that this agent could load.
+/// So it stays off when it is installed again under either. A name its settings do not need today, and by which they know another skill, is left out.
+pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Known {
+    let out = Known { names: [], now: [] }
+    let (needed, taken): (Vec<str>, Vec<str>) = ([], [])
+    for s in f.skills { if folders.contains(s.folder) && !out.names.contains(facts.name_of(s)) { out.names.push(facts.name_of(s)) } }
+    for e in f.entries {
+        let .Some(k) = e.skill else { continue }
+        let s = f.skills[k]
+        if !f.reads[i].contains(e.place) || !facts.reaches(a, e) { continue }
+        let called = facts.called(a, s, e.name)
+        if !folders.contains(s.folder) { if !out.names.contains(facts.name_of(s)) { taken.push(called) }; continue }
+        needed.push(called)
+        if !out.names.contains(e.name) { out.names.push(e.name.clone()) }
+        for w in f.switches { if w.agent == i && facts.fits(w, a, s, e.name) && !out.now.contains(w) { out.now.push(w.clone()) } }
+    }
+    out.names.retain { name => needed.contains(name) || !taken.contains(name) }
+    out
+}
+
+/// Whether what is asked for every agent is written for agent `i` too. Off by name holds for every agent on this Mac, also one that has no copy today and gets one from a
+/// repo or an install, and for one that would load a copy once it is there. `ask` and `auto` reach the same agents, so they take out what off wrote.
+pub fn concerns(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> bool {
+    !a.switch_file.is_empty() && (f.here[i] || (f.entries.any { e => e.skill is .Some(k) && folders.contains(f.skills[k].folder) && f.reads[i].contains(e.place) && facts.reaches(a, e) }))
 }
 
 /// The key in a skill's header that makes it "only when I ask" for the agents that read the header.

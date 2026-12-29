@@ -79,10 +79,11 @@ test "a key is found however the person wrote it, and keeps its comment when it 
     assert get(claude, over) == .Some("\"on\"")
     assert put(claude, over, .Some("\"off\"")) == std.text.replace(claude, "\"on\"", "\"off\"")
     assert put(claude, .Json { at: ["skillOverrides"], key: "lint" }, .Some("\"off\"")).contains("\"notes\":\"off\",\"p\\u0064f\":\"on\",\n")
-    // Codex's rows written as tables in a list are rows too. Such a row says true where it cannot go.
+    // Codex's rows written as tables in a list are rows too, and stay in that list.
     let inline = "[skills]\nconfig = [{path = \"${FILE}\", enabled = false}, {path = \"/h/x/SKILL.md\", enabled = true}]\n"
     assert said(inline) == .Some([(FILE, false), ("/h/x/SKILL.md", true)]) && get(inline, .Row { path: FILE }) == .Some("false")
-    assert put(inline, .Row { path: FILE }, .None) == std.text.replace(inline, "false", "true")
+    assert put(inline, .Row { path: FILE }, .None) == "[skills]\nconfig = [{path = \"/h/x/SKILL.md\", enabled = true}]\n"
+    assert put(inline, .NameRow { name: "pdf" }, .Some("false")) == std.text.replace(inline, "true}]", "true}, { name = \"pdf\", enabled = false }]")
     // A row with a list of its own below it is not taken out: it says true, and the list stays its own.
     let nested = "[[skills.config]]\npath = \"${FILE}\"\nenabled = false\n\n[[skills.config.extra]]\ntext = \"pdf\"\n\n[[skills.config]]\npath = \"/h/x/SKILL.md\"\nenabled = true\n"
     assert put(nested, .Row { path: FILE }, .None) == std.text.replace(nested, "false", "true")
@@ -138,10 +139,10 @@ test "a file that cannot be read by its structure, or changed in its place, is r
     assert under(fine, ["skills"]) == .Some([])
     // A key the file holds twice, in JSON too.
     assert set("{\"skillOverrides\":{\"pdf\":\"on\",\"p\\u0064f\":\"off\"}}", pdf, .Some("\"off\"")) is .None
-    // Codex: rows where a list or a table already stands under that name cannot get a `[[...]]` row, and a
+    // Codex: rows where a table already stands under that name cannot get a `[[...]]` row, and a
     // row that does not say enabled = true or false is one Codex refuses.
     let row: Place = .Row { path: FILE }
-    for bad in ["[skills]\nconfig = []\n", "skills = {config = []}\n", "[skills.config]\n", "[[skills.config]]\npath = \"${FILE}\"\n", "[[skills.config]]\npath = \"${FILE}\"\nenabled = \"no\"\n", "[skills]\nconfig = [false]\n", "[[skills.config]]\nenabled = false\n"] {
+    for bad in ["[skills.config]\n", "[[skills.config]]\npath = \"${FILE}\"\n", "[[skills.config]]\npath = \"${FILE}\"\nenabled = \"no\"\n", "[skills]\nconfig = [false]\n", "[[skills.config]]\nenabled = false\n"] {
         assert set(bad, row, .Some("false")) is .None
     }
     assert rows("[skills]\nconfig = [false]\n") is .None && rows("[[skills.config]]\nenabled = false\n") is .None

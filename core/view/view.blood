@@ -135,8 +135,7 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
                 rows.push(Row { agent, entry: .Some(entry), name: e.name.clone(), from: from.clone(), rule: .Some(rule), given: .None, differs: .None })
                 continue
             }
-            let reaches = e.nested is .No || a.nested is .Everywhere || (a.nested is .Grouped && e.nested is .Grouped)
-            if !reaches { continue }
+            if !facts.reaches(a, e) { continue }
             let .Some(skill) = e.skill else { continue }
             if met.contains(skill) { continue }
             met.push(skill)

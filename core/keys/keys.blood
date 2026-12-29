@@ -706,6 +706,120 @@ fn toml_add(text: str, items: Vec<Item>, at: Vec<str>, line: str) -> str {
     add_line(text, line_end(text, items[last].to), line)
 }
 
+/// Codex's rows where they are tables in one list, `config = [{ ... }]`, and not headings.
+fn inline(items: Vec<Item>) -> Option<u64> { items.find_index { it => it.kind is .Box && it.path == ["skills", "config"] && it.text.starts_with("[") } }
+
+/// From where to where the text of a row is: a table in braces alone, or the lines from its heading to the last thing in it.
+fn span(text: str, items: Vec<Item>, row: Item) -> (u64, u64) {
+    if !heading(row) { return (row.at, row.to) }
+    let end = row.to
+    for it in items { if starts(it.path, row.path) { end = std.num.max(end, it.to) } }
+    (line_start(text, row.at), line_end(text, end))
+}
+
+/// One entry of a list whose order decides, as an edit took it out: its text, and which entries stood right before and after it, "" for none. Codex goes by the
+/// last row that fits a skill and OpenCode by the last rule, so an entry put back at another place can say something else.
+@derive(Eq, Show, std.Json)
+pub struct Seat { text: str, prev: str, next: str }
+
+/// The entries of the list that place `p` is in, in file order: what each is about, and from where to where its text is. Empty for a place whose order decides nothing.
+fn entries(text: str, items: Vec<Item>, p: Place) -> Vec<(str, u64, u64)> {
+    let out: Vec<(str, u64, u64)> = []
+    if p is .Rule { at, .. } {
+        if text.trim().is_empty() { return out }
+        if inside(text, at, false) is .Some((from, to, found)) && found == at.len() { for (name, m) in members(text, from, to) { out.push((name.clone(), m.at, m.end)) } }
+    }
+    if row_by(p) is .Some(_) {
+        for row in items {
+            if !(row.kind is .Rows) || row.path.len() != 3 || !starts(row.path, ["skills", "config"]) { continue }
+            let (path, name) = ("", "")
+            for it in items { if it.kind is .Key && it.path.len() == 4 && starts(it.path, row.path) { if it.path[3] == "path" { path = bare(it.text) } else if it.path[3] == "name" { name = bare(it.text) } } }
+            let (from, to) = span(text, items, row)
+            out.push(("path ${path} name ${name}", from, to))
+        }
+    }
+    out
+}
+
+/// What `entries` calls the entry of place `p`.
+fn entry_of(p: Place) -> str { match p { .Rule { key, .. } => key.clone(), .Row { path } => "path ${path} name ", .NameRow { name } => "path  name ${name}", _ => "" } }
+
+/// The entries of place `p` that are in `old` and not where they were in `new`, in file order, for `back` to put there again.
+pub fn seats(old: str, new: str, p: Place) -> Vec<Seat> {
+    let out: Vec<Seat> = []
+    if !(p is .Rule { .. }) && row_by(p) is .None { return out }
+    let (.Some(was), .Some(now)) = (read(old, p), read(new, p)) else { return out }
+    let (all, me) = (entries(old, was, p), entry_of(p))
+    // A rule that gets another value goes to the end. A row keeps its place, and one that goes is the last of its name.
+    let stay = if p is .Rule { .. } { 0 } else { entries(new, now, p).filter { e => e.0 == me }.len() }
+    let gone: Vec<u64> = []
+    for i in 0..all.len() { if all[i].0 == me { if stay == 0 { gone.push(i) } else { stay -= 1 } } }
+    for i in gone {
+        let next = i + 1
+        while gone.contains(next) { next += 1 }
+        out.push(Seat { text: old[all[i].1..all[i].2].clone(), prev: if i == 0 { "" } else { all[i - 1].0.clone() }, next: if next < all.len() { all[next].0.clone() } else { "" } })
+    }
+    out
+}
+
+/// Before which of the entries `all` the place of `s` is, or `None` when it is no longer there: neither neighbour is left, or something new stands between them.
+/// What came after the last entry since comes after `s` too, and what came before the first one before it.
+fn gap(all: Vec<(str, u64, u64)>, s: Seat) -> Option<u64> {
+    if all.is_empty() || (s.prev.is_empty() && s.next.is_empty()) { return .Some(0) }
+    let after: Option<u64> = if s.prev.is_empty() { .None } else { all.find_index { e => e.0 == s.prev } }
+    let before: Option<u64> = if s.next.is_empty() { .None } else { all.find_index { e => e.0 == s.next } }
+    match (after, before) {
+        (.Some(a), .Some(b)) => if a + 1 == b { .Some(b) } else { .None },
+        (.Some(a), .None) => .Some(a + 1),
+        (.None, .Some(b)) => .Some(b),
+        (.None, .None) => .None,
+    }
+}
+
+/// `text` with the row `row` before the `i`th of Codex's rows, or after the last. `None` when the file spells its rows the other way.
+fn seated(text: str, items: Vec<Item>, i: u64, row: str) -> Option<str> {
+    let all = entries(text, items, .NameRow { name: "" })
+    if inline(items) is .Some(list) {
+        if !row.starts_with("{") { return .None }
+        if all.is_empty() { return .Some(splice(text, items[list].from + 1, items[list].from + 1, row)) }
+        return .Some(if i < all.len() { splice(text, all[i].1, all[i].1, "${row}, ") } else { splice(text, all[all.len() - 1].2, all[all.len() - 1].2, ", ${row}") })
+    }
+    if row.starts_with("{") { return .None }
+    let block = row.trim_end()
+    if all.is_empty() { return .Some(after(text, block)) }
+    if i > 0 { return .Some(add_line(text, all[i - 1].2, "${eol(text)}${block}")) }
+    // The comment right above the first row is that row's.
+    let pos = all[0].1
+    while pos > 0 && text[line_start(text, pos - 1)..pos].starts_with("#") { pos = line_start(text, pos - 1) }
+    .Some(add_line(text, pos, "${block}${eol(text)}"))
+}
+
+/// The file with `to` at place `p` again, and the entries `kept` where they stood. `None` as for `set`, and when such a place is no longer there.
+pub fn back(text: str, p: Place, to: Option<str>, kept: Vec<Seat>) -> Option<str> {
+    if kept.is_empty() { return set(text, p, to) }
+    let old = read(text, p)?
+    let out = if p is .Rule { at, key } { json_set(text, at, key, .None, true)? } else { text.clone() }
+    for s in kept {
+        let items = read(out, p)?
+        let all = entries(out, items, p)
+        let i = gap(all, s)?
+        if p is .Rule { at, .. } {
+            if all.is_empty() { out = add(out, at, s.text, false)?; continue }
+            // The blanks before an entry are those before the one it stands beside.
+            let beside = all[std.num.min(i, all.len() - 1)].1
+            let from = beside
+            while from > 0 && blank(out.byte(from - 1)) { from -= 1 }
+            let gap = out[from..beside].clone()
+            out = if i < all.len() { splice(out, beside, beside, "${s.text},${gap}") } else { splice(out, all[i - 1].2, all[i - 1].2, ",${gap}${s.text}") }
+        } else {
+            out = seated(out, items, i, s.text)?
+        }
+    }
+    let now = read(out, p)?
+    if !meets(p, got(now, p), to) || others(old, p) != others(now, p) { return .None }
+    .Some(out)
+}
+
 fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> {
     match p {
         .Toml { at, key } => .Some(match (place_of(items, joined(at, key)), to) {
@@ -733,6 +847,7 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
             let nl = eol(text)
             let (by, value) = row_by(p)?
             let rows = rows_of(items, p)
+            if rows.is_empty() && to is .Some(v) && inline(items) is .Some(_) { return seated(text, items, items.len(), "{ ${by} = ${quoted(value)}, enabled = ${v} }") }
             if rows.is_empty() {
                 return .Some(match to {
                     .Some(v) => after(text, "[[skills.config]]${nl}${by} = ${quoted(value)}${nl}enabled = ${v}"),
@@ -743,15 +858,11 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
             let said = place_of(items, joined(row, "enabled"))?
             if to is .Some(v) { return .Some(splice(text, items[said].from, items[said].to, v)) }
             let head = items.find_index { it => it.kind is .Rows && it.path == row }?
-            let from = line_start(text, items[head].at)
-            let end = items[head].to
-            for it in items {
-                if starts(it.path, row) { end = std.num.max(end, it.to) }
-            }
-            end = line_end(text, end)
+            let (from, end) = span(text, items, items[head])
+            if !heading(items[head]) && lone(items, row) { return .Some(cut(text, from, end)) }
             // A row under its own heading that holds nothing else, and no comment, goes whole, with the
             // empty line above it. Any other row says `true`, since Codex refuses a row without `enabled`.
-            let stays = !heading(items[head]) || !lone(items, row)
+            let stays = !lone(items, row)
             for line in text[from..end].clone().split("\n") { stays = stays || outside(line, '#') < line.len() }
             if stays { return .Some(splice(text, items[said].from, items[said].to, "true")) }
             let start = if text[0..from].ends_with("${nl}${nl}") { from - nl.len() } else { from }
@@ -790,8 +901,9 @@ fn close_of(s: str, open: u64) -> u64 {
 /// Where a member of a JSON object is: its key, its value, and one past the value.
 struct Member { at: u64, value: u64, end: u64 }
 
-/// The member called `key` of the object whose inside is `from..to`. Members of objects nested in it are not looked at.
-fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
+/// The members of the object whose inside is `from..to`, in file order, each with its name. Members of objects nested in it are not looked at.
+fn members(s: str, from: u64, to: u64) -> Vec<(str, Member)> {
+    let out: Vec<(str, Member)> = []
     let i = from
     while i < to {
         let b = s.byte(i)
@@ -816,12 +928,17 @@ fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
             } else {
                 while stop < to && s.byte(stop) != ',' && !blank(s.byte(stop)) { stop += 1 }
             }
-            if unquoted(s[i..end]) == .Some(key.clone()) { return .Some(Member { at: i, value, end: stop }) }
+            out.push((unquoted(s[i..end]) ?? "", Member { at: i, value, end: stop }))
             i = stop
             continue
         }
         i = end
     }
+    out
+}
+
+fn member(s: str, key: str, from: u64, to: u64) -> Option<Member> {
+    for (name, m) in members(s, from, to) { if name == key { return .Some(m) } }
     .None
 }
 
