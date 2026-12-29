@@ -99,11 +99,11 @@ fn disagree(a: Look, wishes: Vec<wants.Wish>) -> str {
     let first = ""
     for r in a.view.rows {
         let .Some(entry) = r.entry else { continue }
-        if !(r.rule is .Some(.Offered | .AgentOnly { .. })) || names.contains(r.name) { continue }
+        if !(r.rule is .Some(.Offered | .AgentOnly { .. } | .InSome { ask: false, .. })) || names.contains(r.name) { continue }
         for o in a.view.rows {
             if o.entry is .None || a.facts.entries[o.entry ?? 0].skill != a.facts.entries[entry].skill { continue }
             let held = match o.rule {
-                .Some(.WhenAsked { .. }) => "only when asked",
+                .Some(.WhenAsked { .. } | .InSome { ask: true, .. }) => "only when asked",
                 .Some(.Off { .. }) => "off",
                 _ => "",
             }
@@ -125,7 +125,7 @@ fn disagree(a: Look, wishes: Vec<wants.Wish>) -> str {
 
 /// How many skills one agent has in each state. `here` are those of them that lie in this folder.
 @derive(std.Json)
-struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, broken: u64, unknown: u64, here: u64 }
+struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, broken: u64, unknown: u64, untrusted: u64, here: u64 }
 
 /// What `look` answers a program: the counts, and every line of what needs the person. The skills themselves are in `list`.
 @derive(std.Json)
@@ -142,13 +142,14 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
     let lost = hiding(unread)
     let counts: Vec<Tally> = []
     for agent in 0..a.agents.len() {
-        let n = Tally { id: a.agents[agent].key.clone(), name: a.agents[agent].name.clone(), auto: 0, ask: 0, off: 0, hidden: 0, broken: 0, unknown: 0, here: 0 }
+        let n = Tally { id: a.agents[agent].key.clone(), name: a.agents[agent].name.clone(), auto: 0, ask: 0, off: 0, hidden: 0, broken: 0, unknown: 0, untrusted: 0, here: 0 }
         for r in a.view.rows {
             if r.agent != agent { continue }
             if r.from is .Project { n.here += 1 }
             match r.rule {
-                .Some(.Offered | .AgentOnly { .. }) => n.auto += 1,
-                .Some(.WhenAsked { .. }) => n.ask += 1,
+                .Some(.Offered | .AgentOnly { .. } | .InSome { ask: false, .. }) => n.auto += 1,
+                .Some(.WhenAsked { .. } | .InSome { ask: true, .. }) => n.ask += 1,
+                .Some(.LeftOut { .. }) => n.untrusted += 1,
                 .Some(.Off { .. }) => n.off += 1,
                 .Some(.Hidden { .. }) => n.hidden += 1,
                 .Some(.Broken { .. }) => n.broken += 1,
@@ -163,7 +164,7 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
             match s.each[agent].state { .Some(.Auto | .AgentOnly) => n.auto += 1, .Some(.Ask) => n.ask += 1, .Some(.Off) => n.off += 1, .None => n.unknown += 1 }
         }
         let here = if local { " ${n.here} of them from this folder." } else { "" }
-        out.push("  ${a.agents[agent].name}: ${n.auto} on their own, ${n.ask} only when asked, ${n.off} off, ${n.hidden} hidden, ${n.broken} broken${if n.unknown == 0 { "" } else { ", ${n.unknown} not known" }}.${here}\n")
+        out.push("  ${a.agents[agent].name}: ${n.auto} on their own, ${n.ask} only when asked, ${n.off} off, ${n.hidden} hidden, ${n.broken} broken${if n.unknown == 0 { "" } else { ", ${n.unknown} not known" }}${if n.untrusted == 0 { "" } else { ", ${n.untrusted} left out ${a.facts.shut[agent]}" }}.${here}\n")
         out.push(list_line(a, agent))
         counts.push(n)
         let told = a.facts.told.any { t => t.agent == agent }

@@ -135,8 +135,11 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let data = changed(a, now, folders)
     for m in all {
         for j in by {
-            let why = if m.own { "your own settings turn off every skill of that name. To take that out: skill-studio set ${m.name} auto, from your home folder" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${m.name} ${wants.word_of(to)} --agent ${who[j].key}" }
-            for folder in m.folders { if state_of(now, j, folder) is .Some(has) && has != to { data.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." }) } }
+            let mine = if m.own { "your own settings turn off every skill of that name. To take that out: skill-studio set ${m.name} auto, from your home folder" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${m.name} ${wants.word_of(to)} --agent ${who[j].key}" }
+            for folder in m.folders { if state_of(now, j, folder) is .Some(has) && has != to {
+                let why = if setting_of(now, j, folder) is .Some(w) && !w.repo.is_empty() { "this folder has settings of its own that say so, ${view.set_by(now.facts, w, m.name)}" } else { mine }
+                data.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." })
+            } }
         }
     }
     said.push(whys_of(data.left))

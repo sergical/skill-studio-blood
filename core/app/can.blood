@@ -111,7 +111,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
         if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely.${NO_HEADER}", next: [] }) }
     }
     if !m.own {
-        for j in by { if (m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) && plan.stays_by(a.facts, a.agents[j], j, m.folders, goal.each[j] == .Some(.Off)) is .Some(w) { return .Some(No { why: "Another setting still decides: ${m.name} is ${if w.value == "off" { "off" } else { "on" }} (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: [] }) } }
+        for j in by { if (m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) && plan.stays_by(a.facts, a.agents[j], j, m.folders, goal.each[j] == .Some(.Off)) is .Some(w) { return .Some(No { why: "Another setting still decides: ${m.name} is ${if w.value == "off" { "off" } else { "on" }} (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: if w.repo.is_empty() { [] } else { [answer.Next { say: "That holds in ${answer.short(a.facts.home, w.repo)}. For every other folder, run the same from your home folder.", args: [] }] } }) } }
     }
     // Two skills of one name in an agent's settings are rare. Whether that stands in the way depends on what is written there, so the whole plan is made and thrown away.
     for j in by {

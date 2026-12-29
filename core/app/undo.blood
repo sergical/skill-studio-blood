@@ -8,11 +8,17 @@ fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoErro
 }
 
 /// Why change `c` should not be made again, by `a`, the look now, and what can be done about it. Empty when it can be. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
-/// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now.
-fn unwelcome(who: Vec<agents.Agent>, a: Look, c: change.Change) -> (str, Vec<answer.Next>) needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+/// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. The first is asked of `here` too, the folder the command runs in.
+fn unwelcome(who: Vec<agents.Agent>, here: str, a: Look, c: change.Change) -> (str, Vec<answer.Next>) needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let after = look_with(who, c.home, c.from, c.edits)?
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return (vain, []) }
+    if here != c.from {
+        // A repo's own settings may decide in the folder it is asked in. A skill that is not read there says nothing.
+        let there = look_with(who, c.home, here, c.edits)?
+        let left = unheld(there, c.hopes.filter { h => h.want is .Some(_) && there.agents.find_index({ x => x.key == h.agent }) is .Some(i) && (state_of(there, i, h.folder) is .Some(_) || unknown(there, i, [h.folder.clone()]) is .Some(_)) })
+        if !left.is_empty() { return ("another setting still decides here: ${std.text.join(left, "; ")}", []) }
+    }
     let texts = texts_with(c.edits)?
     let left = provide { Over(texts) } { unmet(c.home, after)? }
     let unclear = wants_line(left)
@@ -50,7 +56,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let before = look(r.who, r.home, c.from)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(before, before, folders_of(c.hopes)))
-        if redoes(r.who, r.root, id)? { out.next.push(make_again()) }
+        if redoes(r.who, r.folder, r.root, id)? { out.next.push(make_again()) }
         return out
     }
     let lost = before.facts.unread.filter { u => change.bars(r.who, c, u) }
@@ -61,7 +67,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, before, change.from_kept(r.root, x.name, c)?)? }
+    let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, r.folder, before, change.from_kept(r.root, x.name, c)?)? }
     if !why.is_empty() { return answer.Answer { next, ..answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(why, "${r.home}/", "~/")}.") } }
     if r.preview {
         let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c, t)? }
@@ -82,7 +88,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let out = answer.done("${did}\n${if !undo && change.puts(c) { standing_at(r, now, folders) } else { standing(now, folders) }}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", data)
     add_turned(now, turned(plugins, after), mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
-    if undo { if redoes(r.who, r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
+    if undo { if redoes(r.who, r.folder, r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     if !undo && change.puts(c) { with_reach(r, now, c, out)? } else { out }
 }
 

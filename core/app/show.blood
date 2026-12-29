@@ -130,7 +130,7 @@ fn show(who: Vec<agents.Agent>, home: str, folder: str, name: str) -> answer.Ans
     let about: Vec<str> = []
     for c in copies { if a.at.contains_str(c.path) && !about.contains(c.name) { about.push(c.name.clone()) } }
     for s in here.sources { if s.installer is .ClaudePlugin && !about.contains(s.name) { about.push(s.name.clone()) } }
-    here.changes = if about.is_empty() { .Some([]) } else { try { if history(who, home, about, .Some(LAST))?.data is .Some(past) { .Some(past.changes) } else { .None } } catch { std.sys.IoError { .. } => .None } }
+    here.changes = if about.is_empty() { .Some([]) } else { try { if history(who, home, a.facts.folder, about, .Some(LAST))?.data is .Some(past) { .Some(past.changes) } else { .None } } catch { std.sys.IoError { .. } => .None } }
     if here.changes is .Some(past) { if !past.is_empty() { out.push("Last changes, all in ${std.text.join(about.map { n => "skill-studio history ${n}" }, " and ")}:\n${std.text.join(past.map { p => "  ${day(p.at ?? "")}  ${p.asked ?? ""}  (${how(p)})\n" }, "")}") } } else { out.push("What was changed before cannot be read.\n") }
     if copies.len() > 1 && copies.any({ c => c.name == copies[0].name && c.path != copies[0].path && c.mark != copies[0].mark }) { next.push(answer.Next { say: "Its copies differ. To compare them", args: ["show", name.clone(), "--diff"] }) }
     answer.Answer { next, ..answer.done(out, answer.Shown { skills: copies, ..here }) }

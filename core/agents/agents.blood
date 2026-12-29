@@ -23,13 +23,27 @@ pub enum Want { Auto, Ask, Off }
 @derive(Eq, Show, Copy, std.Json)
 pub enum Id { Claude, Codex, OpenCode, Pi, Cursor, Grok }
 
+/// For which folders an agent looks for its settings files in a repo.
+@derive(Eq, Show, Copy, std.Json)
+pub enum Reach {
+    /// The folder it is started in, and none above it.
+    Folder
+    /// That folder and every one above it, up to the top of the disk. The nearest comes last.
+    Up
+    /// The top of the repo's main folder, also in a worktree of it.
+    Main
+}
+
+@derive(Eq, Show, std.Json)
+pub struct RepoFiles { files: Vec<str>, reach: Reach }
+
 @derive(Eq, Show, std.Json)
 pub struct Agent {
     id: Id
     name: str
     /// The short name for it in commands and in the wants file.
     key: str
-    /// Folders it reads for global skills: in `all` relative to the home folder, in `here` whole paths. The same goes for `switch_file`, `settings` and `logs`.
+    /// Folders it reads for global skills: in `all` relative to the home folder, in `here` whole paths. The same goes for `switch_file`, `settings`, `trust` and `logs`.
     reads: Vec<str>
     /// Folders that its own settings name, of skills or one skill's own, which it reads before those of `reads`: see `folders`. Only pi has them, and only `scan.here` knows them. That a folder
     /// is named says who reads it, and not whose it is: one inside a repo stays the repo's, and one of `reads` stays a usual one.
@@ -49,6 +63,12 @@ pub struct Agent {
     switch_file: str
     /// Every settings file in which it can be told so, in the order it goes by them: of all rules that fit a skill the last one counts.
     settings: Vec<str>
+    /// The same in a repo, relative to a folder, which it goes by after `settings`: here too the last one wins. See `scan.repo_files`.
+    repo_settings: Vec<RepoFiles>
+    /// The one of those that holds a person's own choice for one skill in one repo. Empty where such a choice stands in `switch_file`, by the skill's path, or cannot be made.
+    repo_switch: str
+    /// The file where it keeps which folders a person trusts: it leaves out the skills and the settings of a repo until then. Empty for an agent that asks nothing or reads them all the same.
+    trust: str
     /// Where it writes down its sessions. Empty if that is not known.
     logs: str
     /// It calls a skill by its folder's name, not by the name in the header.
@@ -80,18 +100,20 @@ pub fn all() -> Vec<Agent> {
             walks_up: [".claude/skills"], to_top: false, nested: .No, project_first: false,
             switch_file: ".claude/settings.json",
             settings: [".claude/settings.json"], logs: ".claude/projects",
+            repo_settings: [RepoFiles { files: [".claude/settings.json", ".claude/settings.local.json"], reach: .Folder }, RepoFiles { files: [".claude/settings.local.json"], reach: .Main }], repo_switch: ".claude/settings.local.json", trust: "",
             names_by_folder: true, needs_description: false, needs_valid_header: false,
             asks_by_sidecar: false, obeys_hand: true, alone: [.Ask, .Off], keeps_same_name: false,
-            checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos"),
+            checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos. A repo's settings: asked on 2026-12-29 with a stand-in model, see checks/agents/repos.py"),
         },
         Agent {
             id: .Codex, name: "Codex", key: "codex", reads: [".codex/skills", ".agents/skills"], named: [], moved_by: [], project_reads: [".codex/skills", ".agents/skills"],
             walks_up: [".codex/skills", ".agents/skills"], to_top: false, nested: .Everywhere,
             project_first: true, switch_file: ".codex/config.toml",
             settings: [".codex/config.toml"], logs: ".codex/sessions",
+            repo_settings: [], repo_switch: "", trust: "",
             names_by_folder: false, needs_description: true, needs_valid_header: false,
             asks_by_sidecar: true, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: true,
-            checked: checked("0.180.0", "asked: `codex debug prompt-input` in a throwaway home with test skills, in a repo two folders deep, with nested skills and an agents/openai.yaml"),
+            checked: checked("0.180.0", "asked: `codex debug prompt-input` in a throwaway home with test skills, in a repo two folders deep, with nested skills and an agents/openai.yaml. On 2026-12-29: its list has a repo's skills whether the repo is trusted or not, and a repo's .codex/config.toml says nothing of skills"),
         },
         Agent {
             id: .OpenCode, name: "OpenCode", key: "opencode",
@@ -100,23 +122,26 @@ pub fn all() -> Vec<Agent> {
             walks_up: [".opencode/skills", ".opencode/skill", ".agents/skills", ".claude/skills"], to_top: true, nested: .Grouped,
             project_first: true, switch_file: ".config/opencode/opencode.json",
             settings: [".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"], logs: ".local/share/opencode/opencode.db",
+            repo_settings: [RepoFiles { files: ["opencode.json", "opencode.jsonc"], reach: .Up }, RepoFiles { files: [".opencode/opencode.json", ".opencode/opencode.jsonc", ".opencode"], reach: .Up }], repo_switch: "opencode.json", trust: "",
             names_by_folder: true, needs_description: true, needs_valid_header: false,
             asks_by_sidecar: false, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: false,
-            checked: checked("2.6.6", "not asked: 2.6.6 prints its skills only to a model. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill"),
+            checked: checked("2.6.7", "asked with a stand-in model on 2026-12-29: the settings of a repo and the rules of its own agents, see checks/agents/repos.py. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill"),
         },
         Agent {
             id: .Pi, name: "pi", key: "pi", reads: [".pi/agent/skills", ".agents/skills"], named: [], moved_by: [], project_reads: [".pi/skills", ".agents/skills"],
             walks_up: [".agents/skills"], to_top: false, nested: .Grouped,
             project_first: true, switch_file: ".pi/agent/settings.json",
             settings: [".pi/agent/settings.json"], logs: ".pi/agent/sessions",
+            repo_settings: [RepoFiles { files: [".pi/settings.json"], reach: .Folder }], repo_switch: ".pi/settings.json", trust: ".pi/agent/trust.json",
             names_by_folder: false, needs_description: true, needs_valid_header: true,
             asks_by_sidecar: false, obeys_hand: false, alone: [.Off], keeps_same_name: false,
-            checked: checked("1.11.0", "read: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill"),
+            checked: checked("1.12.0", "asked with a stand-in model on 2026-12-29: a repo's settings, and trust. The rest was read in 1.11.0: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill"),
         },
         Agent {
             id: .Cursor, name: "Cursor", key: "cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
             named: [], moved_by: [], project_reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
             walks_up: [], to_top: false, nested: .Everywhere, project_first: true, switch_file: "", settings: [], logs: "",
+            repo_settings: [], repo_switch: "", trust: "",
             names_by_folder: false, needs_description: false, needs_valid_header: false,
             asks_by_sidecar: false, obeys_hand: true, alone: [], keeps_same_name: false,
             checked: checked("2026.12.23", "read: the code of its command-line agent, never started, since it needs an account: the five folders, six folders deep, also inside a skill, Claude Code's `synced` too, `user-invocable`, and no variable that moves its skills. A damaged header still loading and no folders above are guesses"),
@@ -126,9 +151,10 @@ pub fn all() -> Vec<Agent> {
             named: [], moved_by: [], project_reads: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"],
             walks_up: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"], to_top: false, nested: .Everywhere, project_first: true, switch_file: ".grok/config.toml",
             settings: [".grok/config.toml"], logs: ".grok/sessions",
+            repo_settings: [], repo_switch: "", trust: ".grok/trusted_folders.toml",
             names_by_folder: false, needs_description: false, needs_valid_header: false,
             asks_by_sidecar: false, obeys_hand: true, alone: [.Off], keeps_same_name: false,
-            checked: checked("1.0.122", "asked: `grok inspect --json` in throwaway homes, two folders below the top of a repo it trusts. In a folder it does not trust yet it leaves out the skills of the repo"),
+            checked: checked("1.0.122", "asked: `grok inspect --json` in throwaway homes, two folders below the top of a repo it trusts. In a repo it does not trust yet it leaves out the skills of the repo, by the entry for the top of its main folder alone. A repo's .grok/config.toml says nothing of skills"),
         },
     ]
 }
@@ -140,9 +166,9 @@ pub fn Agent.folders(a: Agent) -> Vec<str> {
     out
 }
 
-/// The environment variables that move an agent's own folder, name one more settings file, or say whether Grok Build reads the folders of another agent, by each agent's documents or code. Agents that read another's folder read the usual
+/// The environment variables that move an agent's own folder, name one more settings file, or say whether Grok Build reads the folders of another agent or asks for trust, by each agent's documents or code. Agents that read another's folder read the usual
 /// one all the same.
-pub fn variables() -> Vec<str> { ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_SKILLS_ENABLED", "GROK_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_DB", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] }
+pub fn variables() -> Vec<str> { ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_SKILLS_ENABLED", "GROK_FOLDER_TRUST", "GROK_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_DB", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] }
 
 /// `path`, with folder `to` in the place of folder `from`. An empty `to` moves nothing.
 fn swapped(path: str, from: str, to: str) -> str { if to.is_empty() || !path.starts_with("${from}/") { path.clone() } else { std.path.join(to, path[from.len() + 1..path.len()].clone()) } }
@@ -151,12 +177,12 @@ fn swapped(path: str, from: str, to: str) -> str { if to.is_empty() || !path.sta
 fn Agent.moved(a: Agent, from: str, to: str, name: str) -> Agent {
     let by = a.moved_by.clone()
     if !to.is_empty() && !name.is_empty() { by.push(name.clone()) }
-    Agent { moved_by: by, reads: a.reads.map { p => swapped(p, from, to) }, switch_file: swapped(a.switch_file, from, to), settings: a.settings.map { p => swapped(p, from, to) }, logs: swapped(a.logs, from, to), ..a.clone() }
+    Agent { moved_by: by, reads: a.reads.map { p => swapped(p, from, to) }, switch_file: swapped(a.switch_file, from, to), settings: a.settings.map { p => swapped(p, from, to) }, logs: swapped(a.logs, from, to), trust: swapped(a.trust, from, to), ..a.clone() }
 }
 
 /// The rows `who` with whole paths: what is relative is in the folder `home`. A whole path stays.
 fn at(home: str, who: Vec<Agent>) -> Vec<Agent> {
-    who.map { a => Agent { reads: a.reads.map { p => std.path.join(home, p) }, settings: a.settings.map { p => std.path.join(home, p) }, switch_file: if a.switch_file.is_empty() { "" } else { std.path.join(home, a.switch_file) }, logs: if a.logs.is_empty() { "" } else { std.path.join(home, a.logs) }, ..a.clone() } }
+    who.map { a => Agent { reads: a.reads.map { p => std.path.join(home, p) }, settings: a.settings.map { p => std.path.join(home, p) }, switch_file: if a.switch_file.is_empty() { "" } else { std.path.join(home, a.switch_file) }, logs: if a.logs.is_empty() { "" } else { std.path.join(home, a.logs) }, trust: if a.trust.is_empty() { "" } else { std.path.join(home, a.trust) }, ..a.clone() } }
 }
 
 /// The value of `name`, and nothing for one that is not set: agents take an empty one the same way.

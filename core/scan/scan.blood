@@ -112,6 +112,9 @@ pub fn here(home: str, variables: Map<str, str>) -> Vec<agents.Agent> needs { di
         if a.id is .OpenCode && changed(a.settings[1]) != 0 { a.switch_file = a.settings[1].clone() }
         if a.id is .Pi { for path in facts.named_in(home, a.switch_file, text_in(a.switch_file)) { if named_folder(path) is .Some(folder) && !a.named.contains(folder) { a.named.push(folder.clone()) } } }
         if !(a.id is .Grok) { continue }
+        // Grok Build trusts every folder when a variable or its settings turn the question off.
+        let asks = yes_or_no(variables, "GROK_FOLDER_TRUST") ?? (keys.get(text_in(a.switch_file), .Toml { at: ["folder_trust"], key: "enabled" }) != .Some("false"))
+        if !asks { a.trust = "" }
         for vendor in ["claude", "cursor"] {
             if reads_of(vendor, a.switch_file, variables) { continue }
             a.reads.retain { p => !p.ends_with(".${vendor}/skills") }
@@ -137,10 +140,90 @@ fn text_in(file: str) -> str needs { disk.Read } {
 
 /// Whether Grok Build reads the folders of `vendor`, `claude` or `cursor`. A variable decides it, or else `[compat.cursor] skills = false` in its settings `file`.
 fn reads_of(vendor: str, file: str, variables: Map<str, str>) -> bool needs { disk.Read } {
-    let said = std.text.lower(variables.lookup_str("GROK_${std.text.upper(vendor)}_SKILLS_ENABLED") ?? "")
-    if said == "1" || said == "true" || said == "yes" || said == "on" { return true }
-    if said == "0" || said == "false" || said == "no" || said == "off" { return false }
-    keys.get(text_in(file), .Toml { at: ["compat", vendor.clone()], key: "skills" }) != .Some("false")
+    yes_or_no(variables, "GROK_${std.text.upper(vendor)}_SKILLS_ENABLED") ?? (keys.get(text_in(file), .Toml { at: ["compat", vendor.clone()], key: "skills" }) != .Some("false"))
+}
+
+/// What Grok Build takes the variable `name` for, or `None` when it says neither yes nor no.
+fn yes_or_no(variables: Map<str, str>, name: str) -> Option<bool> {
+    let said = std.text.lower(variables.lookup_str(name) ?? "")
+    if said == "1" || said == "true" || said == "yes" || said == "on" { .Some(true) } else if said == "0" || said == "false" || said == "no" || said == "off" { .Some(false) } else { .None }
+}
+
+/// One settings file: `own` is the one of OpenCode's own agents that all of it is about, empty for a file of settings, and `repo` the folder whose own file it is, empty for the person's.
+struct Source { file: str, own: str, repo: str }
+
+/// The settings files that agent `a` goes by in a session in `above[0]`, in its order: those of `settings`, and then those of the current folder and the ones above it, `above`, that `repo_settings` tells of. One file by two paths counts once, at the first.
+fn settings_files(a: agents.Agent, above: Vec<str>) -> Vec<Source> needs { disk.Read } {
+    let out = a.settings.map { file => Source { file: file.clone(), own: "", repo: "" } }
+    if a.id is .OpenCode { out.append_move(own_agent_files(std.path.parent(a.settings[0]) ?? "/", "")) }
+    let seen = out.map { s => disk.Read.resolve(s.file) ?? s.file.clone() }
+    for group in a.repo_settings {
+        let dirs: Vec<str> = match group.reach { .Folder => [above[0].clone()], .Main => [disk.repo_of(above[0])], .Up => above.clone() }
+        dirs.reverse()
+        for dir in dirs {
+            for rel in group.files {
+                if dir.is_empty() { continue }
+                let at = std.path.join(dir, rel)
+                let here: Vec<Source> = if rel == ".opencode" { own_agent_files(at, dir) } else { [Source { file: at.clone(), own: "", repo: dir.clone() }] }
+                for s in here {
+                    // One that cannot be reached is named when it is read.
+                    let real = disk.Read.resolve(s.file) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { s.file.clone() } }
+                    if !seen.contains(real) { seen.push(real); out.push(s.clone()) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The Markdown files of OpenCode's own agents in `folder`, one of its settings folders, in its order. It calls each by its path below `agent`, at every depth, or below `mode`.
+fn own_agent_files(folder: str, repo: str) -> Vec<Source> needs { disk.Read } {
+    let out: Vec<Source> = []
+    for (kind, deep) in [("agent", true), ("agents", true), ("mode", false), ("modes", false)] {
+        let root = std.path.join(folder, kind)
+        let (dirs, next, met, found): (Vec<str>, u64, Vec<str>, Vec<str>) = ([root.clone()], 0, [], [])
+        while next < dirs.len() {
+            let dir = dirs[next].clone()
+            next += 1
+            let real = disk.Read.resolve(dir) ?? dir
+            if met.contains(real) { continue }
+            met.push(real)
+            for e in disk.Read.list(dir) ?? [] {
+                let path = std.path.join(dir, e.name)
+                if e.kind is .Dir || (e.kind is .Symlink && follow(path) is .To { folder: true, .. }) { if deep { dirs.push(path) } } else if e.name.ends_with(".md") { found.push(path) }
+            }
+        }
+        found.sort()
+        for file in found { out.push(Source { own: file[root.len() + 1..file.len() - 3].clone(), file: file.clone(), repo: repo.clone() }) }
+    }
+    out
+}
+
+/// Why agent number `i`, `a`, leaves out all that the current folder has for it, or empty when it does not: the person does not trust the repo there yet. pi goes by the nearest folder with an answer, and else by its settings, and Grok
+/// Build by the top of the repo's main folder alone.
+fn shuts(i: u64, a: agents.Agent, mut out: facts.Facts) -> str needs { disk.Read } {
+    if a.trust.is_empty() || out.folder == out.home { return "" }
+    let data = std.bytes.Bytes.new()
+    disk.Read.read_into(a.trust, mut data) catch { std.sys.IoError { kind, .. } => if !disk.gone(kind) { add(mut out.unread, unread(a.trust, kind, .Settings, [i])); return "" } }
+    let text = std.text.from_utf8_slice(data) ?? "?"
+    if a.id is .Grok {
+        let top = disk.repo_of(out.folder)
+        let trusted = top.is_empty() || keys.get(text, .Toml { at: ["folders", disk.Read.resolve(top) ?? top.clone()], key: "trusted" }) == .Some("true")
+        return if trusted { "" } else { "until you trust ${facts.short(out.home, top)} in ${a.name}" }
+    }
+    let .Some(all) = keys.parsed(if text.is_empty() { "{}" } else { text }, false) else {
+        out.unread.push(facts.Unread { path: a.trust.clone(), by: "", why: "It is not JSON, and pi does not start with it", privacy: false, of: .Settings, agents: [i] })
+        return ""
+    }
+    let trusted = keys.get(text_in(a.switch_file), .Json { at: [], key: "defaultProjectTrust" }) == .Some("\"always\"")
+    let at = disk.Read.resolve(out.folder) ?? out.folder.clone()
+    loop {
+        if all.get_view(at) is .Some(.Bool { value }) { trusted = value; break }
+        let up = std.path.parent(at) ?? "/"
+        if up == at { break }
+        at = up
+    }
+    if trusted { "" } else { "until you trust ${facts.short(out.home, out.root)} in ${a.name}" }
 }
 
 /// Reads the items in `dir`, a folder of place `place`, and the skills nested below them, `DEEPEST` folders deep at most. What a link leads to is looked into as
@@ -183,24 +266,26 @@ pub fn folder_at(home: str, path: str) -> str needs { disk.Read } fails { std.sy
     disk.Read.resolve(at) catch { std.sys.IoError { kind, path: real } => if disk.gone(kind) { at } else { fail std.sys.io(kind, real) } }
 }
 
-/// Reads agent `a`'s settings file: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
-fn read_switches(agent: u64, a: agents.Agent, file: str, mut out: facts.Facts) needs { disk.Read } {
+/// Reads the settings file `from` of agent `a`: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
+fn read_switches(agent: u64, a: agents.Agent, from: Source, mut out: facts.Facts) needs { disk.Read } {
+    let file = from.file
+    let of: facts.Lost = if from.repo.is_empty() { .Settings } else { .RepoSettings }
     let data = std.bytes.Bytes.new()
-    disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(file, kind, .Settings, [agent])); return } }
+    disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(file, kind, of, [agent])); return } }
     let text = std.text.from_utf8_slice(data) ?? ""
-    let found: Option<Vec<facts.Switch>> = if text.is_empty() && !data.is_empty() { .None } else { switches_of(agent, a, out.home, file, text) }
+    let found: Option<Vec<facts.Switch>> = if text.is_empty() && !data.is_empty() { .None } else if !from.own.is_empty() { facts.own_agent_in(from.own, text) } else { switches_of(agent, a, out.home, file, text) }
     let .Some(switches) = found else {
-        let why = if text.is_empty() { "It is not text" } else if a.id is .Codex { "It is not TOML this program can read, or a row under skills.config does not say enabled = true or false" } else if a.id is .Grok { "It is not TOML this program can read" } else { "It is not JSON, or a name stands twice in one object" }
-        out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of: .Settings, agents: [agent] })
+        let why = if text.is_empty() { "It is not text" } else if !from.own.is_empty() { "Its header is not valid YAML" } else if a.id is .Codex { "It is not TOML this program can read, or a row under skills.config does not say enabled = true or false" } else if a.id is .Grok { "It is not TOML this program can read" } else { "It is not JSON, or a name stands twice in one object" }
+        out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of, agents: [agent] })
         return
     }
-    if facts.unmatched(a, text) is .Some(why) { out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of: .Settings, agents: [agent] }) }
+    if from.own.is_empty() && facts.unmatched(a, text) is .Some(why) { out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of, agents: [agent] }) }
     // A setting about a path that may not be followed is about a skill, and it is not known about which.
     for w in switches {
         if w.means is .Path { real: .None, spelled } { let _ = folder_at(out.home, spelled) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(facts.at_home(out.home, spelled), kind, .Skills, [agent])); "" } } }
     }
-    out.switches.append_move(switches)
-    if a.id is .Claude {
+    out.switches.append_move(switches.map { w => facts.Switch { agent, file: file.clone(), repo: from.repo.clone(), ..w.clone() } })
+    if a.id is .Claude && from.repo.is_empty() {
         let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return }
         if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
     }
@@ -253,7 +338,7 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
     }
     let repo = above.find_index { dir => changed(std.path.join(dir, ".git")) != 0 } ?? above.len()
     let out = facts.Facts {
-        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], entries: [], skills: [], names: [], switches: [],
+        home: home.clone(), folder: folder.clone(), root: above[if repo < above.len() { repo } else { 0 }].clone(), places: [], reads: [], ways: [], shut: [], entries: [], skills: [], names: [], switches: [],
         switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [],
     }
     let w = Walk.new()
@@ -264,14 +349,19 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
     // The usual global places first, so a folder that both the home and the project reach counts as global.
     for a in who { for path in a.reads { let _ = place_at(path, false, false, mut w, mut out) } }
     for a in 0..who.len() {
-        let global: Vec<u64> = []
+        let (global, project): (Vec<facts.Way>, Vec<facts.Way>) = ([], [])
         for path in who[a].folders() {
-            let .Some(at) = place_at(path, false, who[a].named.contains(path), mut w, mut out) else { continue }
-            out.ways.push(facts.Way { agent: a, place: at, path: path.clone() })
-            if !global.contains(at) { global.push(at) }
+            let named = who[a].named.contains(path)
+            if place_at(path, false, named, mut w, mut out) is .Some(at) { global.push(facts.Way { agent: a, place: at, path: path.clone(), project: false, named: if named { who[a].switch_file.clone() } else { "" } }) }
         }
-        let mine: Vec<u64> = []
-        if !who[a].project_first { mine.append_cloned(global) }
+        let shut = shuts(a, who[a], mut out)
+        // What the settings of an agent that asks for trust say in a repo is about that repo's skills alone.
+        let files = settings_files(who[a], above).filter { s => s.repo.is_empty() || (shut.is_empty() && (who[a].trust.is_empty() || folder != home)) }
+        if who[a].id is .Pi {
+            for s in files.filter({ s => !s.repo.is_empty() }) {
+                for path in facts.named_in(home, s.file, text_in(s.file)) { if named_folder(path) is .Some(dir) && place_at(dir, false, true, mut w, mut out) is .Some(at) { project.push(facts.Way { agent: a, place: at, path: dir, project: true, named: s.file.clone() }) } }
+            }
+        }
         // The nearest folder first, then each folder above as far as this agent looks.
         let last = if who[a].to_top { above.len() - 1 } else if repo < above.len() { repo } else { 0 }
         for level in 0..=last {
@@ -279,16 +369,25 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
             for rel in who[a].project_reads {
                 if level > 0 && !who[a].walks_up.contains(rel) { continue }
                 let .Some(at) = place_at(std.path.join(above[level], rel), true, false, mut w, mut out) else { continue }
-                out.ways.push(facts.Way { agent: a, place: at, path: std.path.join(above[level], rel) })
-                if !mine.contains(at) && !global.contains(at) { mine.push(at) }
+                project.push(facts.Way { agent: a, place: at, path: std.path.join(above[level], rel), project: true, named: "" })
             }
         }
-        if who[a].project_first { mine.append_cloned(global) }
+        // What an agent leaves out hides nothing.
+        let first = if who[a].project_first && shut.is_empty() { project.clone() } else { global.clone() }
+        first.append_move(if who[a].project_first && shut.is_empty() { global.clone() } else { project })
+        let mine: Vec<u64> = []
+        for x in first {
+            // A usual folder that the current one leads to as well keeps its turn, unless pi's settings there name it.
+            let later = x.project && x.named.is_empty() && global.any { g => g.place == x.place }
+            if !later && !mine.contains(x.place) { mine.push(x.place) }
+        }
         out.reads.push(mine)
+        out.ways.append_move(first)
+        out.shut.push(shut)
         let last: i64 = 0
-        for file in who[a].settings {
-            last = std.num.max(last, changed(file))
-            read_switches(a, who[a], file, mut out)
+        for s in files {
+            last = std.num.max(last, changed(s.file))
+            read_switches(a, who[a], s, mut out)
         }
         out.switch_changed.push(last)
         out.here.push(changed(std.path.parent(if who[a].switch_file.is_empty() { who[a].reads[0].clone() } else { who[a].switch_file.clone() }) ?? "") != 0)

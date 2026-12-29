@@ -19,6 +19,8 @@ fn word(r: Row) -> str {
     let rule = match r.rule {
         .Some(.Offered) => "offered",
         .Some(.Hidden { .. }) => "hidden",
+        .Some(.Off { .. }) => "off",
+        .Some(.LeftOut { .. }) => "left out",
         .Some(_) => "other",
         .None => "no rule",
     }
@@ -81,5 +83,29 @@ test "the agent's own list adds plugin and built-in skills and shows a list that
         assert v.budgets[0].listed == 82
         assert v.budgets[0].needed == 107
         assert v.budgets[0].setting.starts_with("\"skillListingBudgetFraction\": 0.")
+    }
+}
+
+test "a repo's own settings count in it and below, and pi leaves a repo out until the person trusts it" {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase } {
+        skill("/h/.agents/skills/pdf", "name: pdf\ndescription: Read PDF files.")?
+        skill("/h/.claude/skills/pdf", "name: pdf\ndescription: Read PDF files.")?
+        skill("/h/repo/.agents/skills/build", "name: build\ndescription: Build this repo.")?
+        std.sys.Fs.make_dir_all("/h/repo/.git")?
+        std.sys.Fs.make_dir_all("/h/repo/a")?
+        std.sys.Fs.make_dir_all("/h/repo/.pi")?
+        std.sys.Fs.make_dir_all("/h/repo/.claude")?
+        std.sys.write_text("/h/repo/.claude/settings.local.json", "{\"skillOverrides\": {\"pdf\": \"off\"}}")?
+        std.sys.write_text("/h/repo/opencode.json", "{\"permission\": {\"skill\": {\"build\": \"deny\"}}}")?
+        std.sys.write_text("/h/repo/.pi/settings.json", "{\"skills\": [\"!build\"]}")?
+        let who = agents.here("/h", Map.new())
+        let below = work_out(scan.read("/h", "/h/repo/a", who), who)
+        assert rows_of(below, 0) == "pdf global off"
+        assert rows_of(below, 2) == "build project off; pdf global offered; pdf global hidden"
+        assert rows_of(work_out(scan.read("/h", "/h/repo", who), who), 3) == "pdf global offered; build project left out"
+        std.sys.Fs.make_dir_all("/h/.pi/agent")?
+        std.sys.write_text("/h/.pi/agent/trust.json", "{\"/h/repo\": true}")?
+        assert rows_of(work_out(scan.read("/h", "/h/repo", who), who), 3) == "build project off; pdf global offered"
+        assert rows_of(work_out(scan.read("/h", "/h", who), who), 0) == "pdf global offered"
     }
 }

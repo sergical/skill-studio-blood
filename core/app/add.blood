@@ -143,6 +143,8 @@ fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.
         out.said = "${out.said.trim_end()}\n${std.text.join(left.map { l => "${l.why}." }, "\n")}"
         out.data = .Some(answer.Changed { left, ..data.clone() })
     }
+    // Once the skill is there, how each agent stands to it says this.
+    if r.preview { for h in c.hopes { if a.agents.find_index({ x => x.key == h.agent }) is .Some(i) && !a.facts.shut[i].is_empty() { out.said = "${out.said.trim_end()}\n${a.agents[i].name} leaves it out ${a.facts.shut[i]}." } } }
     if base == r.home && unmet(r.home, a)?.names.contains(name) { out.next.push(answer.Next { say: "Make it stand as ~/${WANTS} says", args: ["apply"] }) }
     out
 }

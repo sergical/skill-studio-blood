@@ -304,8 +304,8 @@ fn touched(who: Vec<agents.Agent>, c: Change) -> Vec<u64> {
     out
 }
 
-/// Whether `u`, which could not be read, may decide what comes of change `c`.
-pub fn bars(who: Vec<agents.Agent>, c: Change, u: facts.Unread) -> bool { u.bars(touched(who, c)) }
+/// Whether `u`, which could not be read, may decide what comes of change `c`. Settings that a repo has of its own say nothing of what the change wrote: `redo` asks for itself what comes of it there.
+pub fn bars(who: Vec<agents.Agent>, c: Change, u: facts.Unread) -> bool { !(u.of is .RepoSettings) && u.bars(touched(who, c)) }
 
 /// The files change `c` writes keys in that are there and cannot be read: none of them is taken for one without those keys.
 pub fn shut(c: Change) -> Vec<facts.Unread> needs { disk.Read } {
@@ -365,7 +365,8 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
         }
         for r in view.work_out(f, who).rows {
             let .Some(rule) = r.rule else { continue }
-            let .Some(state) = view.state(rule) else { continue }
+            // One that waits for the person's trust is in its place too.
+            let state = if rule is .LeftOut { .. } { "left out" } else if view.state(rule) is .Some(want) { "${want}" } else { continue }
             let path = if r.entry is .Some(e) { f.entries[e].path.clone() } else { "" }
             let dir = std.path.parent(path) ?? ""
             if !path.is_empty() && above.lookup_str(dir) is .None { above.insert(dir.clone(), std.path.parent(disk.firm(path)) ?? "") }
