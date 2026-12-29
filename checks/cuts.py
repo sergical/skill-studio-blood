@@ -14,7 +14,8 @@ there. What must hold afterwards is one state, not one of several:
   and its words, every agent stands to both skills as before, the list of changes is as before, and no
   note of an unfinished setup is left. A run stopped after that must leave what the whole command leaves.
 - The command with a refused call may instead say that the change is still open. The command after it
-  must still reach the one state above.
+  must still reach the one state above. One whose turn is kept may say that it worked, and that the change
+  is still open: the next command only gives its folder the last name.
 - Then the same command runs again, whole, and must do what it did in a home where nothing was stopped.
   So a failed try leaves the history usable. For some cases the second try is refused too, at each call
   it really makes after the first refusal, and both refusals must have happened.
@@ -307,7 +308,7 @@ def stop(case, whole, k, how):
     check(r.fired and (how == "fail" or r.code == -9), f"{what}: the stop did not happen")
     if how == "fail":
         now = State(h)
-        told = r.code != 0 and any(s in r.said for s in SAID_OPEN) and (now.open or now.left)
+        told = (r.code != 0 or turn_kept) and any(s in r.said for s in SAID_OPEN) and (now.open or now.left)
         check(r.code != 0 or turn_kept or whole.code != 0, f"{what}: the command said it worked, and its turn is not kept", r.said)
         check(now.same(whole.after if turn_kept else before, not turn_kept) or told, f"{what}: the home is not as it must be, and the command did not say a change is open", r.said)
     more = run(h, NEXT, cwd=h / "elsewhere")

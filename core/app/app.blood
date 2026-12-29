@@ -10,35 +10,45 @@ const WAIT: i64 = 2
 @derive(std.Json)
 struct Version { version: str }
 
-/// The changes that count: each by the name of its folder, which says whether it is in effect, undone or not finished. One that was never made is not among them.
-fn counting(root: str) -> Vec<str> needs { disk.Read } { names_in(root).filter { n => !n.ends_with(".draft") && !n.ends_with(".dropped") } }
-
 /// Runs one command that changes the disk. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
-fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } {
+fn write(mut r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } {
     // A preview writes nothing, so it also sends nothing back.
     try {
         if !r.preview && !change.found(r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
         let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.root)? }
         if change.held(r.root) is .None { return answer.refused(.Failed, "${left_over(left)}Nothing was changed, because the paths of an unfinished change are not known. Move its folder out of ~/${CHANGES} to go on.") }
-        let before = counting(r.root)
+        // The change this run is about is known before anything is made, so what came of it can be asked however the command ends.
+        let names = names_in(r.root)
+        let turn: change.Turn = if asked.command == "undo" { .Undo } else if asked.command == "redo" { .Redo } else { .Make }
+        r.id = match turn { .Undo => change.to_undo(names) ?? "", .Redo => change.to_redo(names) ?? "", .Make => change.id_at(std.sys.Clock.wall().ns) }
         let word = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
+        let broke = ""
         let out = try {
-            if asked.command == "undo" { again(r, .Undo, word)? } else if asked.command == "redo" { again(r, .Redo, "")? } else if asked.command == "apply" { apply_wants(r)? } else if asked.command == "away" { put_away(r, word)? } else { set(r, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
-        } catch { std.sys.IoError { kind, path } => answer.refused(.Failed, if counting(r.root) == before { "Nothing was changed. ${path}: ${kind}." } else { "${path}: ${kind}.\n${HALF}" }) }
-        if out.end is .Failed && counting(r.root) != before { out = unfinished(r, out.said) } else if out.end is .Failed && change.Stop.asked() { out.said = "The command was asked to stop. ${out.said}" }
+            if turn is .Undo { again(r, turn, word)? } else if turn is .Redo { again(r, turn, "")? } else if asked.command == "apply" { apply_wants(r)? } else if asked.command == "away" { put_away(r, word)? } else { set(r, word, plan.want_of(asked.words[1]) ?? .Auto, asked.agent)? }
+        } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
+        let came = if r.preview { change.Came { made: .Nothing, open: false } } else { change.came(r.root, r.id, turn) }
+        if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
+        if came.open && (out.end is .Done | .Partial || !broke.is_empty()) { out.said = "${out.said.trim_end()}\n${OPEN}" }
+        if out.end is .Failed && change.Stop.asked() { out.said = "The command was asked to stop. ${out.said}" }
+        if out.end is .Failed && !(came.made is .Nothing) { out = unfinished(r, turn, out.said) }
         out.said = "${left_over(left)}${out.said}"
         out
-    } catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "${path}: ${kind}.\n${HALF}") }
+    } catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed, because an earlier change or the folder for changes could not be settled. ${path}: ${kind}. What is unfinished stays open, and the next command that writes tries again.") }
 }
 
-/// The answer of a command that failed and could not put everything back: `why`, and how the skills of the change that stays open are now.
-fn unfinished(r: Run, why: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database } {
+/// The answer of a command that failed and could not put everything back: `why`, and how the skills of its change, which stays open, are now. `undo` with its ID takes it back.
+fn unfinished(r: Run, t: change.Turn, why: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database } {
     let now = look(r.home, r.folder)
-    let folders: Vec<str> = []
-    for name in names_in(r.root) { if change.turning(name) is .Some(_) && change.read(r.root, name) is .Is { c } { folders.append_move(folders_of(c.hopes)) } }
-    let data = changed(now, now, folders)
+    let data = changed(now, now, if change.read(r.root, "${r.id}${t.during()}") is .Is { c } { folders_of(c.hopes) } else { [] })
     data.left.push(answer.Left { id: .None, agent: .None, why: why.clone() })
-    answer.Answer { end: .Partial, said: why.clone(), next: [], undo: .None, data: .Some(data) }
+    answer.Answer { end: .Partial, said: why.clone(), next: [take_back(r.id)], undo: .Some(r.id.clone()), data: .Some(data) }
+}
+
+/// Takes the lock at `path`, looking `tries` times for 100 ms each, and fails as `.TimedOut` when another run holds it all the while. `None` when this run is asked to stop meanwhile.
+fn lock_at(path: str, tries: i64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock, change.Stop } fails { std.sys.IoError } {
+    try { .Some(std.sys.Fs.lock_path_within(path, std.time.millis(100))?) } catch {
+        std.sys.IoError { kind, path: at } => if !(kind is .TimedOut) { fail std.sys.io(kind, at) } else if change.Stop.asked() { .None } else if tries <= 1 { fail std.sys.io(.TimedOut, at) } else { lock_at(path, tries - 1)? }
+    }
 }
 
 fn run(home: str, folder: str, asked: Asked) -> answer.Printed
@@ -60,14 +70,15 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
         return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) { count_uses(home, folder)? }?, name, json)
     }
-    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview }
-    if r.preview { return answer.print(write(r, asked), name, json) }
+    let r = Run { home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, id: "" }
+    if r.preview { return answer.print(write(mut r, asked), name, json) }
     // The lock is the file ~/.skill-studio-blood.lock.
-    let lock = std.sys.Fs.lock_path_within(std.path.join(home, "skill-studio-blood"), std.time.seconds(WAIT)) catch {
+    let held = lock_at(std.path.join(home, "skill-studio-blood"), WAIT * 10) catch {
         std.sys.IoError { kind, path } => if kind is .TimedOut { return answer.print(answer.refused<answer.Changed>(.Busy, "Nothing was changed, because another run of this program is still changing something. Try again in a moment."), name, json) } else { fail std.sys.io(kind, path) }
     }
+    let .Some(lock) = held else { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because the command was asked to stop while it waited for another run."), name, json) }
     defer std.sys.Fs.Lock.release(move lock)
-    answer.print(write(r, asked), name, json)
+    answer.print(write(mut r, asked), name, json)
 }
 
 fn start(asked: Asked) -> answer.Printed

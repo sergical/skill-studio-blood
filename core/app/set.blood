@@ -26,7 +26,7 @@ fn wish_of(a: Look, aim: plan.Aim, wishes: Vec<plan.Wish>, mut others: Vec<str>)
 /// `set NAME auto`, `ask` or `off`, for every agent or for one. A skill of the current folder is edited there and no wish is stored, because git remembers a
 /// repo's skills. A global skill also gets a line in the wants file. Off goes by name, in each agent's own settings, and in the header for an agent without them.
 fn set(r: Run, typed: str, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
-    needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let a = look(r.home, r.folder)
     let who = a.agents
     let i = who.find_index { a => a.key == key } ?? who.len()
@@ -94,14 +94,14 @@ fn set(r: Run, typed: str, to: agents.Want, key: str) -> answer.Answer<answer.Ch
         .Refused { why } => return answer.refused(.Failed, why),
         .Shown { would } => return answer.done(would, changed(a, a, folders)),
         .Same => (a.clone(), "Nothing to change: ${name} already stands as asked${place}.", .None),
-        .Open { id, now } => {
-            change.keep(r.root, id, .Make)?
+        .Open { now } => {
+            change.keep(r.root, r.id, .Make)?
             let done = match to {
                 .Auto => "${name} is back on its own ${whom}${place}.",
                 .Ask => if one { "${name} is now only when asked ${whom}." } else { "${name} is now only when asked${place} (disable-model-invocation in SKILL.md, and allow_implicit_invocation in agents/openai.yaml where Codex reads it). No folder moved." },
                 .Off => "${name} is off ${whom}.${named}${header} No folder or link moved.",
             }
-            (now, done, .Some(id))
+            (now, done, .Some(r.id.clone()))
         }
     }
     if own { said.push(" No wish was stored in ~/${WANTS}: git remembers a repo's skills.${if global.files.is_empty() { "" } else { " The global skill of the same name was left alone: run this from your home folder to change it." }}") }
@@ -115,6 +115,6 @@ fn set(r: Run, typed: str, to: agents.Want, key: str) -> answer.Answer<answer.Ch
     for l in data.left { said.push(" ${l.why}") }
     answer.Answer {
         end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${standing(now, folders)}"
-        next: if id is .Some(_) { [take_back()] } else { [] }, undo: id, data: .Some(data)
+        next: if id is .Some(_) { [take_back(r.id)] } else { [] }, undo: id, data: .Some(data)
     }
 }

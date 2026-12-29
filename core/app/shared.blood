@@ -98,13 +98,9 @@ fn names_of(a: Look, row: view.Row) -> Vec<str> {
 /// What to say when no skill is called `name`: a file that could not be read may be the one, so each is named.
 fn missing(a: Look, home: str, name: str) -> str { "There is no skill called ${name}${if a.facts.unread.is_empty() { "" } else { " among those that could be read" }}.\n${std.text.join(a.facts.unread.map { u => "Could not read ${answer.short(home, u.path)}: ${u.why}\n" }, "")}" }
 
-fn new_id() -> str needs { std.sys.Clock } {
-    change.id_at(std.sys.Clock.wall().ns)
-}
-
 fn listed(paths: Vec<str>) -> str { "  ${std.text.join(paths, "\n  ")}\n" }
 
-const HALF: str = "The command failed part of the way. What it left unfinished stays open, and the next command that writes takes it back."
+const OPEN: str = "The change stays open, and the next command that writes settles it."
 const STUCK: str = "The change failed and could not be fully reversed. These paths remain changed. The change stays open, and the next command tries again:\n"
 
 fn trouble(done: change.Settled) -> str {
@@ -377,8 +373,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk.
-struct Run { home: str, folder: str, root: str, preview: bool }
+/// One command that changes the disk. `id` is the change it is about, the one it makes or the one it takes back or makes again, and empty when there is none.
+struct Run { home: str, folder: str, root: str, preview: bool, id: str }
 
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
@@ -405,9 +401,9 @@ fn standing(a: Look, folders: Vec<str>) -> str {
     out
 }
 
-/// What came of asking for keys: why not, what it would change, nothing since the disk has it all, or change `id`, which is made and still open for the caller to keep
+/// What came of asking for keys: why not, what it would change, nothing since the disk has it all, or the run's change, which is made and still open for the caller to keep
 /// or take back, with the look at the disk after it.
-enum Made { Refused { why: str }, Shown { would: str }, Same, Open { id: str, now: Look } }
+enum Made { Refused { why: str }, Shown { would: str }, Same, Open { now: Look } }
 
 fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
     let out: Vec<str> = []
@@ -432,7 +428,8 @@ fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
     answer.Changed { agents: answer.agents_of(now.agents), skills: answer.skills(now.facts, now.view, now.agents, folders), gone: if gone { .None } else { .Some([]) }, left: [] }
 }
 
-fn take_back() -> answer.Next { answer.Next { say: "Take it back", args: ["undo"] } }
+/// Names the change, so that it never takes back another one made since.
+fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }
 
 /// The disk as it would be once the files at the paths of `texts` held those texts.
 layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
@@ -450,7 +447,7 @@ layer Over(move texts: Vec<(str, str)>): disk.Read needs { disk.Read } {
 /// Makes the wanted keys as one change, or with `preview` only says what it would be, and checks what came of it. `a` is the look before. A file of a skill is
 /// written only at its own name in the skill's real folder: a link there may lead anywhere, to another skill inside the folder too.
 fn commit(r: Run, a: Look, asked: str, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
-    needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let edits: Vec<change.Edit> = []
     let texts: Vec<(str, str)> = []
     let shown = ""
@@ -482,9 +479,8 @@ fn commit(r: Run, a: Look, asked: str, files: Vec<File>, hopes: Vec<change.Hope>
     let left = unheld(after, hopes)
     if !left.is_empty() { return .Refused { why: "Nothing was changed, because another setting still decides: ${std.text.join(left, "; ")}." } }
     if r.preview { return .Shown { would: "${asked} would change ${edits.len()} ${if edits.len() == 1 { "file" } else { "files" }}. Nothing was changed.\n${shown}" } }
-    let id = new_id()
-    let done = change.begin(r.root, id, change.new(asked, r.home, r.folder, edits, hopes))?
-    if done.ok() { .Open { id, now: after } } else { .Refused { why: trouble(done) } }
+    let done = change.begin(r.root, r.id, change.new(asked, r.home, r.folder, edits, hopes))?
+    if done.ok() { .Open { now: after } } else { .Refused { why: trouble(done) } }
 }
 
 fn names_in(root: str) -> Vec<str> needs { disk.Read } {

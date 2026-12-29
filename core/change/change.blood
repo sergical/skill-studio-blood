@@ -634,7 +634,6 @@ pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Databa
     let reals = reals_of(c, flips)
     let was = if out.ok() && !flips.is_empty() { look(c) } else { Seen { rows: [], reads: [], missed: [] } }
     out.against.append_move(leans(c, reals, was))
-    out.stopped = out.ok() && Stop.asked()
     if !out.ok() {
         if t is .Make { disk.Change.swap(from, at(root, id, t.back()))? }
         return out
@@ -644,7 +643,7 @@ pub fn go(root: str, id: str, t: Turn) -> Settled needs { disk.Read, disk.Databa
     disk.Change.swap(from, dir)?
     for k in 0..flips.len() {
         let f = flips[k]
-        out.stopped = out.stopped || (k > 0 && out.ok() && Stop.asked())
+        out.stopped = out.stopped || (out.ok() && Stop.asked())
         if !out.ok() { continue }
         let went = try { step(dir, c, f, true, true)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); false } }
         if !went && out.failed.is_empty() { out.changed_since.push(path_of(c.edits[f.edit])) }
@@ -703,10 +702,32 @@ fn sweep(root: str, all: bool) needs { disk.Read, disk.Change } fails { std.sys.
     }
 }
 
-/// Ends turn `t` of change `id`: it is kept as the turn made it. After a new change there is nothing left to redo.
+/// Ends turn `t` of change `id`: it is kept as the turn made it. After a new change there is nothing left to redo. Once the record has its ending the turn is kept, and what
+/// could not be tidied up after it is left to the next `recover`.
 pub fn keep(root: str, id: str, t: Turn) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
-    close(root, id, t, true)?
-    sweep(root, t is .Make)?
+    try {
+        close(root, id, t, true)?
+        sweep(root, t is .Make)?
+    } catch { std.sys.IoError { kind, path } => if !(came(root, id, t).made is .All) { fail std.sys.io(kind, path) } }
+}
+
+/// How much of what a turn is for holds on the disk. `All` only once the turn is kept: before that the next command takes it back, also when every exchange is made.
+@derive(Eq, Show, Copy)
+pub enum Made { Nothing, Some, All }
+
+/// What a turn came to, and whether the change is still open: then `recover` settles it.
+@derive(Eq, Show, Copy)
+pub struct Came { made: Made, open: bool }
+
+/// What turn `t` of change `id` came to, by where its exchanges sit now and by its own record, however the run went. Every answer says of a turn what this says.
+pub fn came(root: str, id: str, t: Turn) -> Came needs { disk.Read } {
+    let dir = at(root, id, t.during())
+    if id_of(dir) is .None { return Came { made: if id_of(at(root, id, t.to())) is .Some(_) { .All } else { .Nothing }, open: false } }
+    let made: Made = .Some
+    if read(root, "${id}${t.during()}") is .Is { c } && past(dir, c) is .Some(p) && p.last is .Some(s) {
+        if p.ending == ".kept" { made = .All } else if p.ending == ".back" || (s.flips.all { f => sits(dir, c, f, false) }) { made = .Nothing }
+    }
+    Came { made, open: true }
 }
 
 /// Ends turn `t` of change `c`, whose folder still has the turn's name. A turn without an ending is taken back, by its recorded exchanges alone: one never made is never made

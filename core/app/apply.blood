@@ -23,7 +23,7 @@ fn carry(a: Look, wishes: Vec<plan.Wish>, mut files: Vec<File>, mut hopes: Vec<c
 /// Makes the disk match the wants file, and carries an author's "only when I ask" to Codex. A second
 /// run finds nothing to do: a run after which that is not so is taken back.
 fn apply_wants(r: Run) -> answer.Answer<answer.Changed>
-    needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let wishes = load_wishes(r.home)?
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
@@ -37,12 +37,13 @@ fn apply_wants(r: Run) -> answer.Answer<answer.Changed>
     for u in unmet.idle { left.push(answer.Left { id: .None, agent: .Some(u.agent.clone()), why: "~/${WANTS} asks for ${u.what}, which does not load the skill, so nothing was done there." }) }
     for u in unmet.never { left.push(answer.Left { id: .None, agent: .Some(u.agent.clone()), why: "Not done: ${u.what}." }) }
     for l in left { absent.push(" ${l.why}") }
+    if !left.is_empty() && hopes.is_empty() && pending(files) == 0 { return answer.refused(.Failed, "Nothing was changed, because no choice in ~/${WANTS} can be followed here.${absent}") }
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
-    let (id, now): (str, Look) = match commit(r, a, "apply", files, hopes)? {
+    let now = match commit(r, a, "apply", files, hopes)? {
         .Refused { why } => return answer.refused(.Failed, why),
         .Shown { would } => return answer.done("${would}${absent}", changed(a, a, [])),
         .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..changed(a, a, []) }) },
-        .Open { id, now } => (id, now),
+        .Open { now } => now,
     }
     let again = look(r.home, r.folder)
     let more: Vec<File> = []
@@ -50,17 +51,17 @@ fn apply_wants(r: Run) -> answer.Answer<answer.Changed>
     let _ = wanted(again, wishes, mut more, mut hoped)?
     let _ = carry(again, wishes, mut more, mut hoped)?
     if pending(more) > 0 {
-        let back = change.revert(r.root, id, .Make)?
+        let back = change.revert(r.root, r.id, .Make)?
         let out = "${head(back)}, because apply would not come to rest: a second run would change these again.\n"
         for file in more {
             if file.open > 0 { out.push("  ${answer.short(r.home, file.live)}\n") }
         }
         return answer.refused(.Failed, "${out}${left_over(back)}")
     }
-    change.keep(r.root, id, .Make)?
+    change.keep(r.root, r.id, .Make)?
     let written = files.filter { f => f.open > 0 }.map { f => f.asked.clone() }
     let told = if carried == 0 { "" } else { " Told Codex about ${carried} skills whose author made them only when asked." }
     let data = answer.Changed { left, ..changed(a, now, holding(hopes, written)) }
     let said = "Applied ~/${WANTS}.${told}${absent}\n${standing(now, data.skills.map { s => s.path.clone() })}"
-    answer.Answer { end, said, next: [take_back()], undo: .Some(id), data: .Some(data) }
+    answer.Answer { end, said, next: [take_back(r.id)], undo: .Some(r.id.clone()), data: .Some(data) }
 }
