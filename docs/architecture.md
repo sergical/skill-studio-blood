@@ -134,8 +134,31 @@ An **entry** and a **skill** are different things. On the owner's Mac `~/.claude
 `~/.agents/skills`, so one folder on disk is one entry that all six agents reach through two places. Places are
 compared by real path. That single rule removes the special cases for linked folders.
 
-Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`, and that folder is skipped. Where `~/.claude/skills` is a link to a
-shared folder it is not: Codex's own list shows that it loads what lies there.
+Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`. It does not load them from there, since it looks no deeper than one folder. OpenCode, Grok Build
+and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude/skills` is a link to the shared folder. So `synced` is a folder like any other.
+
+**An agent's own folder can be somewhere else.** `agents.here(home, variables)` is the one place that knows it:
+
+| Agent | What moves its folder, with skills, settings and sessions |
+|---|---|
+| Claude Code | `CLAUDE_CONFIG_DIR` |
+| Codex | `CODEX_HOME` |
+| OpenCode | `OPENCODE_CONFIG_DIR`, else `XDG_CONFIG_HOME`. Its sessions: `XDG_DATA_HOME`. `OPENCODE_CONFIG` names one more settings file |
+| pi | `PI_CODING_AGENT_DIR` |
+| Grok Build | `GROK_HOME` |
+| Cursor | Nothing |
+
+Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. The program knows the variables of the terminal it
+is started in. The window gets none from a shell's settings, so it has to ask for them (step 27).
+
+**OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
+`permissions`. The last rule that fits a skill counts, and `*` and `?` in a rule stand for any text and any letter. A rule is written into the last of its own two files that
+is there, and into the list where the file has one. A rule a person wrote stays where it is: when it decides, only its answer changes, and when a later one does, ours comes
+last. `auto` takes a rule out only when it is written as this program writes one. In the object a name stands only once, so there a rule that a later one overrules moves to the end.
+Comments stay.
+
+**pi's `skills` list** leaves skills out by patterns, which pi also holds against whole paths. This program matches names with `*` and `?`. For a pattern with `/`, `[`, `{`, `(` or `**`
+pi's state is not known: `show` names the entry and the file, and a write for pi is refused.
 
 **The installers' records** are read by `sources` and `show` alone, into tables of their own, see [json.md](json.md#sources).
 
@@ -202,6 +225,7 @@ pub enum Rule {
     Offered                 // the agent may pick it by itself
     WhenAsked
     Off
+    AgentOnly               // the agent may pick it, and the person cannot start it
     Hidden { by: str }      // another skill with the same name wins
     Broken { why: str }
     Unknown { why: str }    // what decides it cannot be read

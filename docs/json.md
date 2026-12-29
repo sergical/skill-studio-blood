@@ -53,7 +53,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 ## Skills
 
 **Null for now:** in the answers of `show`, `set`, `apply`, `away`, `undo` and `redo`, `can` is null until step 6 and `id` until step 9, also in
-`left`. Until step 5, a skill that only the agent may start reads `auto`.
+`left`.
 
 `list`, `show` and `set` use the same shape, so a reader has one way to keep it.
 
@@ -78,7 +78,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
   when it does not load it or, under `all`, when the agents differ. With `loads` true it is null when it is not known, because the agent's
-  settings cannot be read: a reader then shows `why`, and no state.
+  settings cannot be read, or hold a pattern this program does not match: a reader then shows `why`, and no state.
 - **`can`** is exactly what `set` accepts for that row. A button, a menu and a shortcut use it alike.
 - **`why`** is a sentence when something needs one: why the agent does not load it, or why a choice is missing in `can`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
