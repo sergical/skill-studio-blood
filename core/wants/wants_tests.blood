@@ -26,6 +26,8 @@ test "a wish reads back as it was written, in a file of each shape, and all else
             assert was.no.is_empty()
             let old = was.wishes.find { x => x.name == w.name } ?? wish("lint rules")
             let now = with(text, w)
+            // Without a choice a new file stays empty.
+            if text.is_empty() && w.all is .None && w.only.is_empty() { assert now.is_empty(); continue }
             for part in stays { assert now.contains(part) }
             let back = read(now).wishes.find { x => x.name == w.name } ?? wish("lint rules")
             assert (back.all, back.only, back.strange) == (w.all, w.only.clone(), old.strange.clone())
