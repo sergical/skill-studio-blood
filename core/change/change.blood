@@ -443,8 +443,9 @@ fn rest(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } {
     for (path, real, file) in s.reads { if !owns(c, reals, path, real) { lines.push("${path}\t${file}") } }
     lines.append_cloned(s.missed)
     lines.sort_by { a, b => std.bytes.cmp(a, b) }
-    lines.map { l => "${l[0..1]}${std.enc.hex_str(disk.file_hash(l))[0..12]}" }
+    lines.map { l => short(l) }
 }
+fn short(line: str) -> str { "${line[0..1]}${std.enc.hex_str(disk.file_hash(line))[0..12]}" }
 
 /// Why the exchanges of the paths `reals` may not be made, by look `s`: what could not be read, each file outside the change that is really at or below one of `reals`, and each place outside the change
 /// where an agent reads a skill that comes by one of `reals` on its way. Nothing that another leans on is moved, and a look after a pass is asked the same of the paths the pass left empty, so it finds what came to lean on one meanwhile.
@@ -455,6 +456,16 @@ fn leans_once(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read
     for (path, real, file) in s.reads {
         let words = "${path}, which leads to what would be moved"
         if !owns(c, reals, path, real) && ((reals.any { r => within(real, r) }) || (file.starts_with("@") && through(reals, path, 0, mut known))) && !out.contains(words) { out.push(words) }
+    }
+    out
+}
+
+/// `leans`, for a turn to be taken back whose record holds the look `seen` from before it: a folder where an agent reads skills that is a link to where one of `reals` lies, and was not then, leans on it too.
+fn leans_since(c: Change, reals: Vec<str>, s: Seen, seen: Vec<str>) -> Vec<str> needs { disk.Read } {
+    let out = leans(c, reals, s)
+    for (path, real, file) in s.reads {
+        let words = "${path}, which leads to what would be moved"
+        if only_moves(c) && !real.is_empty() && (reals.any { r => within(r, real) && !within(r, path) }) && !seen.contains(short("${path}\t${file}")) && !out.contains(words) { out.push(words) }
     }
     out
 }
@@ -1036,7 +1047,7 @@ fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option
     // A run that was stopped while it took the turn back: the turn is put as that run found it, and judged from a look of now. No look outlives its run.
     let back = if !s.back.is_empty() { s.back.clone() } else { s.flips.filter { f => sits(dir, c, f, true) } }
     let first = if left.none() && !back.is_empty() { look(who, c) } else { Seen { rows: [], named: [], reads: [], missed: [] } }
-    left.against = leans(c, spots(reals, false), first)
+    left.against = leans_since(c, spots(reals, false), first, s.seen)
     if !s.back.is_empty() && left.none() { drive(dir, c, back, true, true, mut left) }
     let was = if !s.back.is_empty() && left.none() { look(who, c) } else { first }
     let (b, noted) = (rest(c, reals, was), left.none() && !was.reads.is_empty())
@@ -1044,11 +1055,11 @@ fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option
     if left.none() { drive(dir, c, s.flips, false, true, mut left) }
     let now = if noted { look(who, c) } else { was }
     let a = rest(c, reals, now)
-    let bad = (noted && !leans(c, spots(reals, true), now).is_empty()) || (a.any { x => !b.contains(x) && !x.starts_with("*") && !s.seen.contains(x) }) || (b.any { x => !a.contains(x) && ((!only_moves(c) && (x.starts_with("+") || x.starts_with("*"))) || s.seen.contains(x)) })
+    let bad = (noted && !leans_since(c, spots(reals, true), now, s.seen).is_empty()) || (a.any { x => !b.contains(x) && !x.starts_with("*") && !s.seen.contains(x) }) || (b.any { x => !a.contains(x) && ((!only_moves(c) && (x.starts_with("+") || x.starts_with("*"))) || s.seen.contains(x)) })
     // The exchanges go forth again only where that takes nothing from under a path that leans on it now, and come back if a look then finds one that does: else the turn stays taken back, and open.
-    let turn = bad && leans(c, spots(reals, false), now).is_empty()
+    let turn = bad && leans_since(c, spots(reals, false), now, s.seen).is_empty()
     if turn { drive(dir, c, back, true, true, mut left) }
-    let held = turn && left.none() && leans(c, spots(reals, true), look(who, c)).is_empty()
+    let held = turn && left.none() && leans_since(c, spots(reals, true), look(who, c), s.seen).is_empty()
     if turn && left.none() && !held { drive(dir, c, s.flips, false, true, mut left) }
     if noted && (!bad || held) { note(dir, s.n, t, s.when, s.flips, s.seen, [])? }
     if bad { left.against.push("the disk, which is not as it was before: ${c.asked}") }
