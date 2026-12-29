@@ -49,7 +49,7 @@ fn lock_at(path: str, tries: i64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs,
 }
 
 fn run(home: str, folder: str, asked: Asked) -> answer.Printed
-    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks, tools.Tools } fails { std.sys.IoError } {
     let (name, json) = (asked.command.clone(), asked.json)
     if name == "help" { return answer.print(help(if asked.words.is_empty() { "" } else { asked.words[0] }), name, json) }
     if name == "version" { return answer.print(answer.done("skill-studio ${VERSION}", Version { version: VERSION }), name, json) }
@@ -62,6 +62,13 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         let a = look(home, folder)
         let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
         return if name == "show" { answer.print(show(a, from, home, asked.words[0])?, name, json) } else { answer.print(list_sources(a, from, home), name, json) }
+    }
+    if name == "outdated" {
+        let a = look(home, folder)
+        let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
+        let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
+        defer { let _ = disk.drop_scratch(room) }
+        return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
     if name == "history" { return answer.print(history(home)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(home, folder), home), name, json) }
@@ -83,7 +90,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
 }
 
 fn start(asked: Asked) -> answer.Printed
-    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks, tools.Tools } {
     if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), sources.public(asked.command), asked.json) }
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return answer.print(answer.refused<bool>(.Failed, "HOME is not set, so this program does not know whose skills to look at."), asked.command, asked.json) }
@@ -99,11 +106,11 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
     if asked.writes && !asked.preview {
         let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }
-        let code = tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, change.Stop.Signal(stop) } { start(asked) })
+        let code = tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Signal(stop) } { start(asked) })
         std.sys.Signals.close(move stop) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The watch for a stop did not end: ${kind}") }
         return code
     }
-    tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, change.Stop.Never } { start(asked) })
+    tell(provide { disk.Read.Live, disk.Database.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin"), change.Stop.Never } { start(asked) })
 }
 
 /// Prints an answer. A reader that is gone ends the program quietly, as the system does it. An answer that could not be written is no answer: 74, which no `end` has.

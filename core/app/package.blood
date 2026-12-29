@@ -14,5 +14,7 @@ Package {
         Dep { name: "change", caps: [.Fs, .Process] }
         Dep { name: "uses", caps: [.Fs, .Process, .Scheduler] }
         Dep { name: "sources", caps: [.Fs, .Process] }
+        Dep { name: "tools", caps: [.Fs, .Process] }
+        Dep { name: "fetch", caps: [.Fs, .Process] }
     ]
 }

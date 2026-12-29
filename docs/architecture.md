@@ -43,6 +43,7 @@ Seven decisions carry the design:
 skill-studio                      what each agent sees from this folder, and what needs you
 skill-studio pdf                  one skill: who sees it and why, uses, source, copies, who names it, changes
 skill-studio sources              each source with its skills, and those made by hand
+skill-studio outdated             which skills have a newer version, and which sources moved on past your pin (also: a skill or a source)
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
@@ -96,6 +97,8 @@ in its signature.
 | `scan` | Fills those tables from the disk, and names what cannot be read | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
+| `tools` | Starts the person's own programs, `git` for now: no question, no input, always a time limit | processes |
+| `fetch` | What a source has, by git: where a pin leads now, the files of a commit, and how an installed skill stands to them | `Read`, `Tools` |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | Reads the wants file | `Read` |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
@@ -136,13 +139,17 @@ compared by real path. That single rule removes the special cases for linked fol
 Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`, and that folder is skipped. Where `~/.claude/skills` is a link to a
 shared folder it is not: Codex's own list shows that it loads what lies there.
 
-**The installers' records** are read by `sources` and `show` alone, into tables of their own, see [json.md](json.md#sources).
+**The installers' records** are read by `sources`, `show` and `outdated` alone, into tables of their own, see [json.md](json.md#sources).
 
 | Installer | Its records | Where it puts a skill |
 |---|---|---|
 | dotagents | `agents.toml`, what is asked for, and `agents.lock`, what is installed: in `~/.agents`, or in the top folder of a repo | `.agents/skills` beside them. Only what `agents.lock` has is its own: a folder that `agents.toml` alone names is by hand |
 | `npx skills` | `~/.agents/.skill-lock.json`, or `skills/.skill-lock.json` in `$XDG_STATE_HOME`; in a repo `skills-lock.json` | The shared folder, agents' own folders, or both. The record does not say which, so every folder with the skill's name counts, as it does for the tool itself |
 | Claude Code | `~/.claude/plugins/installed_plugins.json`, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
+
+**The network** is used by `outdated` alone, and only through the person's own `git`. One request for each source brings the newest commit and the installed one without the files in them; a second one brings
+the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23
+addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves.
 
 Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 layouts, and the same for a live folder and for a copy. "The entry" is the plugin's own in the marketplace's list.
 

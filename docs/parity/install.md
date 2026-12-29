@@ -90,6 +90,15 @@ What `sources` leaves as it is, because it is rare:
 - An entry of a marketplace's top folder that names several folders with skills in them: `takes` shows the first one.
 - Two repos on one server that differ only in the user of the ssh address: they are one source.
 
+What `outdated` leaves as it is:
+
+- A repo's `skills-lock.json` written by `npx skills` before it kept the commit (1.13 does): a skill whose files are the newest ones is `same`, any other is not known.
+- A skill served by a website (`well-known`) and one from an npm package: not known, since git cannot ask for them.
+- A source pinned to a commit of a side branch: it "moved on" when the default branch stands elsewhere, whichever of the two is newer.
+- An installer's skill folder that is only different in which files may run, or behind a link the source has: no edit.
+- A login that opens a window of its own, such as a key that waits for a touch: git waits for it until its time is over.
+- A plugin whose marketplace names a commit: compared with the marketplace's list on this Mac, which `claude plugin marketplace update` renews (step 24).
+
 ### Plugins and served skills
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
