@@ -297,7 +297,8 @@ def set_up(name, kind):
         # Only OpenCode's off leaves a person able to start it.
         if got["by hand"] != (state in ("auto", "ask") or name == "opencode"): wrong.append(f"{phase}: by hand is {got['by hand']}")
 
-    def all_of(): return {str(p.relative_to(h)): p.read_bytes() for d in (file.parent, h / ".cursor", h / ".agents/skills", h / ".claude/skills") for p in d.rglob("*") if p.is_file() and (p.name == "SKILL.md" or p.stem == file.stem)}
+    # Codex clones its plugins into `.tmp` of its folder by itself, also while this looks.
+    def all_of(): return {str(p.relative_to(h)): p.read_bytes() for d in (file.parent, h / ".cursor", h / ".agents/skills", h / ".claude/skills") for p in d.rglob("*") if ".tmp" not in p.relative_to(h).parts and p.is_file() and (p.name == "SKILL.md" or p.stem == file.stem)}
 
     if kind == "author": put(h / ".agents/skills/ztest/SKILL.md", (h / ".agents/skills/ztest/SKILL.md").read_text().replace("---\n", "---\nuser-invocable: false\n", 1))
     first, turn = (None, None) if tag == "claude-synced" or kind == "glob" else ("agent-only", "ask") if kind == "author" else ("off", "auto") if kind in ("pattern", "config") else ("auto", "off")

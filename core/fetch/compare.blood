@@ -167,7 +167,7 @@ fn may_be_ours(all: Vec<Change>) -> bool { all.all { c => !c.at.is_empty() && !c
 /// The folders of `all` with a skill in them.
 fn skills_in(all: Vec<Item>) -> Vec<str> { all.filter { i => i.path == "SKILL.md" || i.path.ends_with("/SKILL.md") }.map { i => if i.path == "SKILL.md" { "." } else { i.path[0..i.path.len() - 9].clone() } } }
 
-/// Where the skill `s`, whose files were `base`, is in `new` now: its own folder, else a new one with the same files, else the only new one with the same name. `old` is all the
+/// Where the skill `s`, whose files were `base`, is in `new` now: its own folder, else the only new one with the same files, else the only new one with the same name. `old` is all the
 /// source had in the installed commit. A folder that held a skill then is another skill, so without `old` no other folder is named. Nor is one that is as likely the new place
 /// of another skill: two skills cannot have moved to one folder.
 fn place(s: Installed, inside: str, base: Option<Vec<Item>>, old: Option<Vec<Item>>, new: Vec<Item>) -> Option<str> {
@@ -178,7 +178,8 @@ fn place(s: Installed, inside: str, base: Option<Vec<Item>>, old: Option<Vec<Ite
     let others = had.filter { h => h != inside }
     let gone = others.filter { h => !now.contains(h) }
     let all = now.filter { d => !had.contains(d) }
-    if base is .Some(b) && all.find_index({ d => below(new, d) == b }) is .Some(i) { return if gone.any({ h => below(was, h) == b }) { .None } else { .Some(all[i].clone()) } }
+    let twins: Vec<str> = if base is .Some(b) { all.filter { d => below(new, d) == b } } else { [] }
+    if base is .Some(b) && !twins.is_empty() { return if twins.len() > 1 || gone.any({ h => below(was, h) == b }) { .None } else { .Some(twins[0].clone()) } }
     let last = std.path.file_name(inside) ?? ""
     let named = all.filter { d => (std.path.file_name(d) ?? "") == last || (std.path.file_name(d) ?? "") == s.name }
     if named.len() != 1 { return .None }
