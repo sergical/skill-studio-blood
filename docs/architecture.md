@@ -49,7 +49,8 @@ skill-studio uses pdf             the same for one skill, with the last sessions
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; a source instead of a skill)
 skill-studio apply                make the disk match your wants file
 skill-studio away <path>          put one copy aside: a dead link, a second copy
-skill-studio undo                 take back the last command (also: redo, history)
+skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
+skill-studio undo                 take back the last command, or any one: undo ID (also: redo)
 ```
 
 - The text answer is for people and for agents. It stays under 2 KB however many skills there are: counts, and the
@@ -460,6 +461,8 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 
 When the kept file cannot be used, undo says why and changes nothing.
 
+A JSON object that the change had to make, such as `skillOverrides`, stays there, empty, when the file was written since. No agent reads anything into it.
+
 ### Two edits
 
 ```blood
@@ -513,18 +516,25 @@ out. If that is not what it had read, another program wrote in between, so it sw
 A change is a folder, and its name says how far it got:
 
 ```
-changes/2026-12-25T073102-k3f.open/     being settled right now, or a crash
-changes/2026-12-25T073102-k3f/          done
-changes/2026-12-25T073102-k3f.undone/   undone, can be redone
-    change.json                         who asked, for what, and the edits
-    0/ 1/ 2/                            what was put aside
+changes/20261225T073102-114.making/   being made right now, or stopped there (also: .undoing, .redoing)
+changes/20261225T073102-114/          in effect
+changes/20261225T073102-114.undone/   taken back
+changes/20261225T073102-114.dropped/  did not finish, and was taken back: it did not happen
+changes/20261225T073102-114.let-go/   did not finish, and was closed as it was
+    change.json                       who asked, for what, and the edits
+    turn.0.kept turn.1.kept           one record for each time it was made, undone or redone, with when
+    0.0 1.0                           what was put aside
 ```
+
+`history` reads these names and records, and writes nothing. That a change is taken back stands in its folder's name alone. What
+stands in the way of its undo is worked out each time, by the same code `undo` starts with.
 
 Every writing command follows one recipe:
 
 1. Take the lock. There is one, for the whole program. The system frees it if the process dies.
    A command that finds it taken waits 2 s, and then says so.
-2. Take back a change that did not finish. It did not happen.
+2. Take back a change that did not finish. It did not happen. This is done only where the disk is exactly as the change's
+   record says. Else the change stays open, and the command goes on if it writes something else.
 3. Look, and plan.
 4. Save the change, with the hash of each folder that will move, which a look does not take. Flush it, and the folder
    it is in.
@@ -536,12 +546,21 @@ Every writing command follows one recipe:
 More rules:
 
 - One command is one change, however many skills it names. Undo takes back the whole command.
-- `undo` takes back the newest change in effect. `redo` makes the oldest undone change again that is newer than all
-  changes in effect. So undo, undo, redo, redo ends where it began, and after a new command there is nothing to redo.
+- `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay. It is refused when a
+  later change in effect wrote the same key of the same file, or moved a folder that this one is, holds or lies in, and it names
+  that change. What a person wrote there since is never written over either.
+- `redo` makes the change again that was taken back last, unless a new one was made since. So undo, undo, redo, redo ends where
+  it began, in whatever order the changes were made, and after a new command there is nothing to redo.
 - Asked to stop, by Ctrl-C or SIGTERM, a command ends before the first edit or between two, takes back what it made and says so.
 - Undo gives back the bytes and the permission bits. The file's time is new.
 - Undo checks every edit before touching any. If one was changed since, it stops, names it, and offers to do the rest.
-- An unfinished change that cannot be taken back blocks only its own paths. Everything else keeps working.
+- An unfinished change that cannot be taken back holds only what it wrote: its keys in a settings file, or its folders.
+  Everything else keeps working, and each command that writes names the two ways out:
+  - `undo ID` takes it back with less proof than the clean-up asks for: key by key, in the files as they are now.
+  - `undo ID --let-go` closes it. This renames the change's folder and does nothing else: no saved byte goes, no file of
+    an agent is written, and the answer says what stays as it is. It asks for no proof, so it works on any stuck change.
+- A change whose record cannot be read is named in the history. It holds nothing, since nobody can say what it wrote. A command
+  that needs that record says so.
 - The program has no code that deletes. Change folders are plain folders. Remove them when you like. You lose
   the undo for those changes and nothing else.
 

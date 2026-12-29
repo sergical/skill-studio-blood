@@ -136,13 +136,21 @@ fn listed(paths: Vec<str>) -> str { "  ${std.text.join(paths, "\n  ")}\n" }
 const OPEN: str = "The change stays open, and the next command that writes settles it."
 const STUCK: str = "The change failed and could not be fully reversed. These paths remain changed. The change stays open, and the next command tries again:\n"
 
+/// Why a turn was not made, each reason as what comes after `because`.
+fn reasons(done: change.Settled) -> Vec<str> {
+    let out: Vec<str> = []
+    if done.stopped { out.push("the command was asked to stop before it was done.\n") }
+    if !done.later.is_empty() { out.push("${if done.later.len() == 1 { "a later change" } else { "later changes" }} wrote the same since. Take ${if done.later.len() == 1 { "that back first" } else { "those back first, from the top" }}:\n${listed(done.later.map { x => "${x.1} (change ${x.0})" })}") }
+    if !done.changed_since.is_empty() { out.push("something else changed these since:\n${listed(done.changed_since)}") }
+    if !done.against.is_empty() { out.push("of this:\n${listed(done.against)}") }
+    if !done.failed.is_empty() { out.push("this could not be read or written:\n${listed(done.failed)}") }
+    if !done.held.is_empty() { out.push("another change did not finish and still holds these, or what is above or below them:\n${listed(done.held)}") }
+    out
+}
+
 fn trouble(done: change.Settled) -> str {
-    let (out, head) = ("", if done.stuck.is_empty() { "Nothing was changed" } else { "The change failed" })
-    if done.stopped { out.push("${head}, because the command was asked to stop before it was done.\n") }
-    if !done.changed_since.is_empty() { out.push("${head}, because something else changed these since:\n${listed(done.changed_since)}") }
-    if !done.against.is_empty() { out.push("${head}, because of this:\n${listed(done.against)}") }
-    if !done.failed.is_empty() { out.push("${head}, because this could not be written:\n${listed(done.failed)}") }
-    if !done.held.is_empty() { out.push("${head}, because an earlier change did not finish and still holds these, or what is above or below them:\n${listed(done.held)}") }
+    let head = if done.stuck.is_empty() { "Nothing was changed" } else { "The change failed" }
+    let out = std.text.join(reasons(done).map { why => "${head}, because ${why}" }, "")
     if !done.stuck.is_empty() { out.push("${STUCK}${listed(done.stuck)}") }
     out
 }
@@ -151,7 +159,7 @@ fn head(back: change.Left) -> str { if back.none() { "Nothing was changed" } els
 /// What taking a change back left behind, in words. Empty when it left nothing.
 fn left_over(left: change.Left) -> str {
     let out = ""
-    if !left.changed_since.is_empty() { out.push("Left as they are, because something else changed them in between. The change stays open and holds them. To let go of it, move its folder out of ~/${CHANGES}:\n${listed(left.changed_since)}") }
+    if !left.changed_since.is_empty() { out.push("Left as they are, because something else changed them in between. The change stays open and holds them:\n${listed(left.changed_since)}") }
     if !left.against.is_empty() { out.push("An unfinished change is left as it is, because of this. The next command tries again:\n${listed(left.against)}") }
     if !left.stuck.is_empty() { out.push("${STUCK}${listed(left.stuck)}") }
     if !left.unread.is_empty() { out.push("Unfinished changes this program cannot read, and did not touch:\n${listed(left.unread)}") }
@@ -386,8 +394,7 @@ fn told(e: change.Edit) -> str {
     let out = ""
     if e is .Keys { sets, .. } {
         for s in sets {
-            let (was, now) = (s.was.clone() ?? "not set", s.now.clone() ?? "not set")
-            out.push("    ${keys.name(s.place)}: ${if was.is_empty() { "listed" } else { was }} -> ${if now.is_empty() { "listed" } else { now }}\n")
+            out.push("    ${keys.name(s.place)}: ${change.value(s.was)} -> ${change.value(s.now)}\n")
         }
     }
     out
@@ -457,6 +464,18 @@ fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
 
 /// Names the change, so that it never takes back another one made since.
 fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }
+
+/// What a person can do about each change of `all`, which did not finish. One whose record cannot be read cannot be taken back.
+fn ways_out(all: Vec<change.Entry>) -> Vec<answer.Next> {
+    let out: Vec<answer.Next> = []
+    for x in all {
+        let id = change.id_in(x.name)
+        if x.kept is .Is { c } { out.push(answer.Next { say: "Take back ${c.asked}, which did not finish", args: ["undo", id.clone()] }) }
+        out.push(let_it_go(id, "Let go of ${if x.kept is .Is { c } { c.asked } else { "change ${id}" }}, which did not finish, and keep what is on the disk"))
+    }
+    out
+}
+fn let_it_go(id: str, say: str) -> answer.Next { answer.Next { say: say.clone(), args: ["undo", id.clone(), "--let-go"] } }
 
 /// The databases, and with them the `variables` this run was started with.
 layer Here(move variables: Map<str, str>): disk.Database needs { disk.Database } {

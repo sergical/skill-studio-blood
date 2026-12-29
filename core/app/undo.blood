@@ -10,33 +10,49 @@ fn unmet(r: Run, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoError }
 
 fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["redo"] } }
 
-/// `undo` and `redo`: sends change `picked` back, the newest in effect, or forth again, the one undone last, and checks what came of it from the folder its command ran in.
-/// With `named`, only when that is the one, and one that is not in effect any more has nothing left to take back. Redo is taken back when it leaves one of the change's skills against what the wants file asks now.
-fn again(r: Run, picked: Option<str>, t: change.Turn, named: str) -> answer.Answer<answer.Changed>
+/// The refusal of undo or redo for what `done` says stands in the way.
+fn in_the_way(done: change.Settled, home: str) -> answer.Answer<answer.Changed> {
+    let out = answer.refused<answer.Changed>(.Failed, std.text.replace(trouble(done), "${home}/", "~/"))
+    if !done.later.is_empty() { out.next.push(answer.Next { say: "Take back ${done.later[0].1} first", args: ["undo", done.later[0].0.clone()] }) }
+    out
+}
+
+fn unusable(id: str, why: str) -> answer.Answer<answer.Changed> { answer.refused(.Failed, "Nothing was changed, because change ${id} cannot be used: ${why}. It is kept as it is in ~/${CHANGES}.") }
+
+/// The answer when no folder of a change goes by the name `id`.
+fn no_change(id: str) -> answer.Answer<answer.Changed> { answer.Answer { next: [answer.Next { say: "See every change", args: ["history"] }], ..answer.refused(.Failed, "Nothing was changed. There is no change ${id}.") } }
+
+/// `undo` and `redo`: sends change `picked` back, or forth again, at the moment `when`, and checks what came of it from the folder its command ran in. One that is taken back already has nothing left to
+/// take back, and one that did not finish and that `recover` left open is taken back by its keys. Redo is taken back when it leaves one of the change's skills against what the wants file asks now.
+fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let undo = t is .Undo
-    for state in [".undone", ".dropped"] {
-        let .Is { c } = change.read(r.root, "${named}${state}") else { continue }
-        let now = look(r.home, c.from)
-        let out = answer.done("Taken back already: ${c.asked} (change ${named}).", changed(now, now, folders_of(c.hopes)))
-        if change.to_redo(names_in(r.root)?) == .Some(named.clone()) { out.next.push(make_again()) }
+    let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
+    let all = change.entries(r.root)?
+    let .Some(x) = all.find { x => change.id_in(x.name) == id && !x.name.ends_with(".draft") } else { return no_change(id) }
+    let .Is { c } = x.kept else { return unusable(id, x.kept.why()) }
+    if x.name.ends_with(".let-go") { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to take back: what it had made then is as any other setting.") }
+    let before = look(r.home, c.from)
+    if undo && (x.name.ends_with(".undone") || x.name.ends_with(".dropped")) {
+        let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(before, before, folders_of(c.hopes)))
+        if change.to_redo(r.root, all)? == .Some(id.clone()) { out.next.push(make_again()) }
         return out
     }
-    let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
-    if !named.is_empty() && named != id { return answer.refused(.Failed, "Nothing was changed. Only the newest change in effect can be taken back, and that is ${id}, not ${named}.") }
-    let kept = change.read(r.root, "${id}${if undo { "" } else { ".undone" }}")
-    let .Is { c } = kept else { return answer.refused(.Failed, "Nothing was changed, because change ${id} cannot be used: ${kept.why()}. It is kept as it is in ~/${CHANGES}.") }
-    let before = look(r.home, c.from)
     let lost = before.facts.unread.filter { u => change.bars(c, u) }
     for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
     if barred(lost, r.home) is .Some(no) { return no }
     let choices = load_wishes(r.home)?
     if choices.later && change.paths(c).contains(std.path.join(r.home, WANTS)) { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
-    if r.preview { return answer.done("${if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
     let wants = if undo { "" } else { wants_line(unmet(r, before)?) }
     if !wants.is_empty() { return answer.refused(.Failed, "${wants} Nothing was changed.") }
-    let done = change.go(r.root, id, t) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return answer.refused(.Failed, "Nothing was changed, because change ${id} cannot be used: the records of its turns are missing or damaged. It is kept as it is in ~/${CHANGES}.") } else { fail std.sys.io(kind, path) } }
-    if !done.ok() { return answer.refused(.Failed, trouble(done)) }
+    let looks: Map<str, facts.Facts> = Map.new()
+    let sure = change.check(r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
+    if sure.back { return answer.done("Taken back already: later changes have put back all that ${c.asked} (change ${id}) changed.", changed(before, before, folders_of(c.hopes))) }
+    if !sure.ok() { return in_the_way(sure, r.home) }
+    if r.preview { return answer.done("${if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(before, before, [])) }
+    change.give_up(r.root, x.name, id)?
+    let done = change.go(r.root, id, t, when)?
+    if !done.ok() { return in_the_way(done, r.home) }
     let now = look(r.home, c.from)
     let folders = folders_of(c.hopes)
     if !undo {
@@ -53,4 +69,20 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, named: str) -> answer.Answ
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { out.next.push(make_again()) } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     out
+}
+
+/// `undo ID --let-go`: closes a change that did not finish as it stands, and says what stays. Nothing of an agent is written, and all the change had put aside is kept.
+fn let_go(r: Run, id: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change } fails { std.sys.IoError } {
+    let .Some(x) = change.entries(r.root)?.find { x => change.id_in(x.name) == id && !x.name.ends_with(".draft") } else { return no_change(id) }
+    let what = if x.kept is .Is { c } { "${c.asked} (change ${id})" } else { "change ${id}" }
+    let now = look(r.home, r.folder)
+    let folders = if x.kept is .Is { c } { folders_of(c.hopes) } else { [] }
+    if x.name.ends_with(".let-go") { return answer.done("Let go already: ${what}.", changed(now, now, folders)) }
+    if !change.is_open(x.name) { return answer.refused(.Failed, "Nothing was changed. ${what} is not open, so there is nothing to let go of. --let-go is for a change that did not finish.") }
+    let stays = if x.kept is .Is { c } && change.standing(r.root, x.name, c) is .Some(all) {
+        listed(all.map { s => "${answer.short(r.home, s.0)}: ${match s.1 { .Some(.After) => "as the change made it", .Some(.Before) => "as it was before the change", .None => "as something else left it since" }}" })
+    } else { "  What it had written is not known: ${if x.kept is .Is { .. } { LOST } else { x.kept.why() }}.\n" }
+    let kept = "~/${CHANGES}/${if r.preview { x.name } else { "${id}.let-go" }}"
+    if !r.preview { change.let_go(r.root, x.name)? }
+    answer.done("${if r.preview { "undo --let-go would let go of" } else { "Let go of" }} ${what}. No file of an agent ${if r.preview { "would be" } else { "was" }} written. This stays as it is:\n${stays}What the change had put aside is kept in ${kept}.", changed(now, now, folders))
 }

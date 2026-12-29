@@ -43,6 +43,9 @@ there. What must hold afterwards is one state, not one of several:
   by a refused call: after the kill alone, and after each thing a person did above, read-only files included. So it is also stopped
   in the middle of looking at what it took back. Stops after which it makes the very same calls are tried once.
 
+- A change that cannot be settled, because an agent wrote its settings after the kill, is taken back by its ID, and is let go of. Each of the two is
+  stopped at each of its calls, and the history must then still show a way out that works.
+
 The state is checked right after the first command that follows a stop, which runs from another folder,
 and again after a second one. Two cases start in a home that has no `.agents` folder yet.
 
@@ -52,7 +55,7 @@ at a flush: the stop at the call before it left the same disk.
 It fails when the library is not loaded, when a stop that was asked for did not happen, and when
 nothing was checked.
 """
-import concurrent.futures, hashlib, os, re, shutil, stat, subprocess, sys, tempfile
+import concurrent.futures, hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile
 from pathlib import Path
 
 BIN, LIB, BASE = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
@@ -63,7 +66,7 @@ SAID_OPEN = ("stays open", "left as it is", "Left as they are", "could not be fu
 QUICK = os.environ.get("CUTS_ONLY", "").split()
 failures = []
 checked = stops = 0
-kinds = {"added by hand": 0, "unrelated changes by hand": 0, "files closed to writing": 0, "kills of the command that takes back": 0, "refused calls of the command that takes back": 0, "stops of the command that takes back after a change by hand": 0, "links to what a stopped run brought": 0, "links made just before a call": 0, "second refused tries": 0}
+kinds = {"added by hand": 0, "unrelated changes by hand": 0, "files closed to writing": 0, "kills of the command that takes back": 0, "refused calls of the command that takes back": 0, "stops of the command that takes back after a change by hand": 0, "links to what a stopped run brought": 0, "links made just before a call": 0, "second refused tries": 0, "stops on the way out of a stuck change": 0}
 
 
 class Run:
@@ -245,7 +248,15 @@ def no_shared_link(h):
     return "set pdf ask"
 
 
-CASES = [parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
+# The change in the middle of three that wrote the same two files.
+def middle_undo(h):
+    home(h)
+    skill(h / ".agents/skills/lint", "lint")
+    done(h, *(f"set {name} off --agent codex" for name in ("lint", "pdf", "notes")))
+    return f"undo {changes(h)[1]}"
+
+
+CASES = [middle_undo, parent_set, parent_undo, parent_redo, copy_undo, copy_away, history, plain_set, plain_undo, plain_redo, plain_away, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 NEXT = ["set", "missing", "ask"]
@@ -551,6 +562,61 @@ def twice(case, whole, k, j=0):
     return calls
 
 
+def stuck(h, way):
+    """A change that no command can settle by itself: `set pdf off --agent codex` killed right before its record got its ending, and Codex's settings written again since. Gives its ID and the way out of it."""
+    home(h)
+    (h / ".codex").mkdir()
+    (h / ".codex/config.toml").write_text('model = "x"\n')
+    trial = Path(tempfile.mkdtemp(dir=BASE)).resolve()
+    shutil.copytree(h, trial, symlinks=True, dirs_exist_ok=True)
+    set_off = "set pdf off --agent codex".split()
+    k = next(i for i, call in enumerate(run(trial, set_off).calls) if call.endswith("turn.0.kept"))
+    shutil.rmtree(trial)
+    run(h, set_off, at=k)
+    file = h / ".codex/config.toml"
+    file.write_text(file.read_text().replace('"x"', '"y"'))
+    id = changes(h)[-1].partition(".")[0]
+    return id, ["undo", id, *way]
+
+
+def way_out(way, k, how):
+    """One of the two ways out of a stuck change, stopped at its call `k`, or whole with `k` 0: gives how many calls that makes. Afterwards the history must show the change with both ways, or as taken back,
+    in effect with its undo, or let go, and each way it shows must work, also after another command that changes something. Letting go changes no file, before the stop or after."""
+    global stops
+    h = Path(tempfile.mkdtemp(dir=BASE)).resolve()
+    id, cmd = stuck(h, way)
+    what = f"a stuck change, {'let go' if way else 'taken back'}, {how} call {k}"
+    before = State(h)
+    row = lambda: next(c for c in json.loads(run(h, ["history", "--json"]).said)["data"]["changes"] if c["id"] == id)
+    both = [["undo", id], ["undo", id, "--let-go"]]
+    check([n["args"] for n in row()["next"]] == both, f"{what}: the history must offer both ways before it", str(row()))
+    r = run(h, cmd, at=k, how=how)
+    if k:
+        stops += 1
+        kinds["stops on the way out of a stuck change"] += 1
+        check(r.fired, f"{what}: the stop did not happen")
+    end, held_on = "let-go" if way else "taken-back", row()
+    if not k or how == "fail":
+        check((r.code == 0) == (held_on["state"] == end), f"{what}: the command exits with {r.code}, and the change is {held_on['state']}", r.said)
+    if way:
+        check(State(h, "-").files() == before.files(), f"{what}: letting go must change no file")
+    run(h, NEXT, cwd=h / "elsewhere")
+    now, before = row(), State(h)
+    ways = [n["args"] for n in now["next"]]
+    check(now["state"] == end or ways == both or (now["state"] == "in-effect" and ways == both[:1]), f"{what}: the history must show the change as {end}, or with its ways out", str(now))
+    if now["state"] != end:
+        last = run(h, cmd)
+        # A change that is in effect by now has nothing to let go of: its undo is the way.
+        check(last.code == 0 and row()["state"] == end, f"{what}: the same way, tried again, must work", last.said)
+    if way:
+        check(State(h).files() == before.files(), f"{what}: letting go again must change no file")
+        check(run(h, "set pdf auto".split()).code == 0, f"{what}: the skill can be set again")
+    settings, wants = (h / ".codex/config.toml").read_text(), h / ".agents/wants.toml"
+    check('model = "y"' in settings and (way or "pdf" not in settings) and "pdf" not in (wants.read_text() if wants.exists() and not way else ""), f"{what}: what Codex wrote must stay, and what the change wrote go", settings)
+    shutil.rmtree(h)
+    return len(r.calls)
+
+
 jobs_all = []
 
 
@@ -612,6 +678,10 @@ def main():
                 # And a link is made just before each call of the taking back, after its look and before its move among them.
                 for j in range(1, len(follows[2]) + 1) if again[0] is deep else ():
                     go(pool, raced, case, whole, again[3], j)
+        for way in ([], ["--let-go"]) if not QUICK or "stuck" in QUICK else ():
+            for k in range(1, way_out(way, 0, "after") + 1):
+                go(pool, way_out, way, k, "after")
+                go(pool, way_out, way, k, "fail")
     for job in jobs_all:
         if job.exception():
             failures.append(f"FAILED: a check broke: {job.exception()!r}")
