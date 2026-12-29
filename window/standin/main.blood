@@ -12,7 +12,7 @@
 ///   unread  a folder that cannot be read, such as /Users/me/src/shop. Its skills are not in the list
 ///   fault   what goes wrong: crash, hang, bad (half an answer), exit (a whole answer, then exit 101), part (only a
 ///           part of the list), child (a program it started keeps its stdout open), or
-///           late (does its work after the delay, and does not stop for SIGTERM)
+///           deaf (SIGTERM does not end the wait)
 /// With a delay it also writes its process number into `pid`.
 namespace standin
 
@@ -229,25 +229,38 @@ fn set(s: Source, state: State, agent: str, body: str) -> (u8, str) needs { std.
     }
     let left: Vec<Left> = []
     let who = "every agent"
+    let others = ""
+    let changed = false
     for a in agents() {
         if !agent.is_empty() && a.id != agent { continue }
         if !agent.is_empty() { who = a.name.clone() }
-        if s.name == "translate" && agent.is_empty() && a.id == "codex" {
-            left.push(Left { id: before.id.clone(), agent: .Some(a.id.clone()), why: "~/.codex/config.toml was changed by another program at the same moment." })
+        let has: Option<State> = .None
+        let locked: Option<str> = .None
+        for one in before.each {
+            if one.agent != a.id { continue }
+            has = one.state
+            if one.loads && one.can.is_empty() { locked = one.why.clone() }
+        }
+        if s.name == "translate" && agent.is_empty() && a.id == "codex" { locked = .Some("~/.codex/config.toml was changed by another program at the same moment.") }
+        if has is .Some(h) { if h == state { continue } }
+        if locked is .Some(why) {
+            left.push(Left { id: before.id.clone(), agent: .Some(a.id.clone()), why: why.clone() })
+            others = a.name.clone()
             continue
         }
+        changed = true
         now = now.filter { k => k.id != before.id || k.agent != a.id }
         now.push(Kept { id: before.id.clone(), agent: a.id.clone(), state })
     }
     if s.name == "slides" && agent.is_empty() {
         left.push(Left { id: before.id.clone(), agent: .None, why: "Its SKILL.md is locked, so an agent that is installed later will still see it as before." })
     }
-    let made = keep(now, before.id)
-    let .Some(change) = made else { return refuse("set", .Failed, "Nothing was changed, because the choices could not be saved.") }
+    let change: Option<str> = if changed { keep(now, before.id) } else { .None }
+    if changed && change is .None { return refuse("set", .Failed, "Nothing was changed, because the choices could not be saved.") }
     let whole = left.is_empty()
-    let said = if whole { "${s.name} is ${word(state)} for ${who}." } else if s.name == "slides" { "slides is ${word(state)} for every agent you have, but SKILL.md itself could not be changed." } else { "${s.name} is ${word(state)} for every agent but Codex, which still has it as before." }
+    let said = if whole { "${s.name} is ${word(state)} for ${who}." } else if s.name == "slides" { "slides is ${word(state)} for every agent you have, but SKILL.md itself could not be changed." } else { "${s.name} is ${word(state)} for every agent but ${others}, which still has it as before." }
     let data = Changed { agents: agents(), skills: [skill(s, now, body)], gone: [], left }
-    answer("set", if whole { .Done } else { .Partial }, said, .Some(data), .Some(change))
+    answer("set", if whole { .Done } else { .Partial }, said, .Some(data), change)
 }
 
 /// Saves the choices, and what they were, so that they can be taken back. Gives the ID of the change.
@@ -321,13 +334,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Cloc
     if fault == "hang" { std.sys.Clock.sleep(std.time.seconds(3600)) }
     let wait = try { std.num.parse_u64(note("delay"))? } catch { _ => 0 }
     let stop = std.sys.Signals.open([.Term]) catch { _ => return 1 }
-    if fault == "late" {
-        note_pid()
-        std.sys.Clock.sleep(std.time.millis(wait.to_i64()))
-    }
     let (code, text) = run(std.os.args())
-    if wait > 0 && fault != "late" {
+    if wait > 0 {
         note_pid()
+        if fault == "deaf" { std.sys.Clock.sleep(std.time.millis(wait.to_i64())) }
         let _ = std.sys.Signals.wait(stop, .Some(wait * 1000000u64)) catch { _ => .None }
     }
     // Cut in the middle, as when the program is stopped while it writes.

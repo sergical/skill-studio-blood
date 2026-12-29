@@ -13,7 +13,7 @@ final class LibraryTests {
         folder = URL.temporaryDirectory.appending(path: "standin-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = try #require(ProcessInfo.processInfo.environment["STANDIN_PROGRAM"], "run window/run.sh test")
-        program = Program(file: URL(filePath: file), environment: .custom(["STANDIN": folder.path]), patience: .seconds(2))
+        program = Program(file: URL(filePath: file), environment: .custom(["STANDIN": folder.path]), patience: .seconds(2), grace: .seconds(1))
         library = Library(program: program)
     }
 
@@ -115,7 +115,7 @@ final class LibraryTests {
         #expect(shown(try place("api-docs", nil)) == .told(.automatic))
     }
 
-    @Test func `a page's program ends with the page, and a change is followed until its program ends`() async throws {
+    @Test func `a page's program ends with the page, and a change that does not end is ended before the next one`() async throws {
         await library.look()
         let codex = try place("pdf", "codex")
         // A program it left behind still holds its output.
@@ -138,21 +138,24 @@ final class LibraryTests {
         #expect(state(codex) == .off)
         #expect(library.complaints.isEmpty)
 
-        // It does not stop when asked. Others go on, and what it did in the end is shown.
+        // It does its work, says nothing and does not stop when asked. The list from before would still say Off.
         try FileManager.default.removeItem(at: folder.appending(path: "pid"))
-        try steer("fault", "late")
-        try steer("delay", "6000")
+        try steer("fault", "deaf")
         library.press(.ask, at: codex)
-        _ = try await pid()
+        let changing = try await pid()
         try steer("fault", "")
         try steer("delay", "")
         let docx = try place("docx", "codex")
         library.press(.ask, at: docx)
         try await settle()
-        #expect(state(docx) == .ask)
-        await library.look()
-        #expect(shown(codex) == .working)
-        for _ in 0..<1000 where shown(codex) == .working { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(kill(changing, 0) != 0)
+        #expect(library.complaints[codex]?.said == Trouble.silent.words)
+        #expect(shown(codex) == .told(.ask))
+        #expect(shown(docx) == .told(.ask))
+
+        library.undo()
+        try await settle()
+        #expect(shown(docx) == .told(.off))
         #expect(shown(codex) == .told(.ask))
     }
 
@@ -186,7 +189,7 @@ final class LibraryTests {
         return library.shown(one ?? skill.all, of: skill.id)
     }
 
-    /// Waits until every press is answered, or no longer holds up the others.
+    /// Waits until every press is answered.
     private func settle() async throws {
         for _ in 0..<1000 where library.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     }

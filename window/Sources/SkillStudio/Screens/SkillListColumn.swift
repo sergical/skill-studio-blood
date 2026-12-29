@@ -115,7 +115,6 @@ private struct SkillRow: View {
         case .told(.off): ("Off", "off")
         case .told(.agentOnly): ("Agent", "only the agent may start it")
         case .told(nil): ("Mixed", "differs by agent")
-        case .working: ("Working", "still working")
         case .unknown: ("Not known", "not known")
         }
     }

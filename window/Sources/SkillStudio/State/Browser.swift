@@ -64,9 +64,8 @@ final class Browser {
 
     /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.
     func undo() {
-        guard library.canUndo, let place = library.newest?.place else { return }
-        chosen = place.skill
         library.undo()
+        if let place = library.last { chosen = place.skill }
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {

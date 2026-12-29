@@ -63,7 +63,8 @@ private struct SwitchRow: View {
     @State private var isSlow = false
 
     var body: some View {
-        let isWaiting = library.isWaiting(at: place)
+        let progress = library.progress(at: place)
+        let words = words(isSlow ? progress : nil)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if let logo { AgentLogo(agent: logo).foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true) }
@@ -89,24 +90,24 @@ private struct SwitchRow: View {
                     .onAppear { AccessibilityNotification.Announcement(words).post() }
                 // Only while it is this change that `undo` takes back.
                 if let undo = complaint.undo, undo == library.newest?.id {
-                    Button("Undo") { library.undo() }.controlSize(.small).disabled(!library.canUndo).fontWeight(.regular)
+                    Button("Undo") { library.undo() }.controlSize(.small).disabled(library.isBusy).fontWeight(.regular)
                 }
             }
         }
         .padding(.vertical, 5)
         // Most answers come within a few frames. A spinner that only flashes would be noise.
-        .task(id: isWaiting) {
-            if isWaiting { try? await Task.sleep(for: .milliseconds(150)) }
-            if !Task.isCancelled { isSlow = isWaiting }
+        .task(id: progress != nil) {
+            if progress != nil { try? await Task.sleep(for: .milliseconds(150)) }
+            if !Task.isCancelled { isSlow = progress != nil }
         }
     }
 
     private var shown: Library.Shown { library.shown(stand, of: place.skill) }
 
     /// What the switch cannot show by itself. Without a switch that is always the reason.
-    private var words: String? {
-        switch shown {
-        case .working: "Still working"
+    private func words(_ progress: Library.Progress?) -> String? {
+        if let progress { return progress == .working ? "Still working" : "Waiting" }
+        return switch shown {
         case .unknown: "Not known at the moment"
         case .told(nil): stand.why
         case .told where stand.can.isEmpty: stand.why

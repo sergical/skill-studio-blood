@@ -1,13 +1,14 @@
 import Foundation
 import Subprocess
-import Synchronization
 
 /// The Blood program. Each question starts it once and reads one JSON answer, as `docs/json.md` describes it.
 nonisolated struct Program: Sendable {
     var file: URL
     var environment: Environment = .inherit
-    /// How long the program may be silent before it is told to stop.
+    /// How long a command may take before it is asked to stop.
     var patience: Duration = .seconds(10)
+    /// How long a change that was asked to stop may take to finish the edit it is making, and to answer.
+    var grace: Duration = .seconds(10)
 
     /// The one inside this app, or the one a developer names.
     static var bundled: Program {
@@ -16,110 +17,93 @@ nonisolated struct Program: Sendable {
     }
 
     func list() async throws(Trouble) -> Reply<SkillList> {
-        try await ask(["list"], .reads)
+        try await ask(reading("list"))
     }
 
     func text(of skill: Skill.ID) async throws(Trouble) -> String {
-        let reply: Reply<Page> = try await ask(["show", skill], .reads)
+        let reply: Reply<Page> = try await ask(reading("show", skill))
         guard let page = reply.content.skills.first(where: { $0.id == skill }) else { throw .unreadable }
         return page.text
     }
 
-    /// Answers when the program has ended, however long that takes, and also when only a part was done.
+    /// Answers also when only a part was done. When this returns, the program has ended, so nothing can come late.
     func set(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?) async throws(Trouble) -> Reply<Change> {
-        try await ask(["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? []), .writes)
+        try await ask(changing(["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? [])))
     }
 
     /// Takes one change back. Answers as `set` does.
     func undo(_ change: String) async throws(Trouble) -> Reply<Change> {
-        try await ask(["undo", change], .writes)
+        try await ask(changing(["undo", change]))
     }
 
-    /// What a command does with the disk, and so how it may be ended.
-    private enum Work {
-        /// It goes at once, with every program it started.
-        case reads
-        /// It is asked to stop, and does so after the edit it is making. It is never killed.
-        case writes
+    /// What to run, and how it ends when it does not end by itself.
+    private struct Command {
+        var words: [String]
+        var patience: Duration
+        var ending: [TeardownStep]
+    }
 
-        var ending: [TeardownStep] {
-            switch self {
-            case .reads: [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: .milliseconds(200))]
-            // The step after the last one is always a kill, so the last one never runs out.
-            case .writes: [.gracefulShutDown(allowedDurationToNextStep: .seconds(365 * 24 * 3600))]
-            }
-        }
+    /// It goes at once, with every program it started.
+    private func reading(_ words: String...) -> Command {
+        Command(
+            words: words, patience: patience,
+            ending: [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: .milliseconds(200))])
+    }
+
+    /// Only the program itself is asked to stop, because the edit it is making may need those it started. A kill is
+    /// allowed after that: the next run settles what it left.
+    private func changing(_ words: [String]) -> Command {
+        Command(
+            words: words, patience: patience,
+            ending: [
+                .gracefulShutDown(allowedDurationToNextStep: grace),
+                .send(signal: .kill, toProcessGroup: true, allowedDurationToNextStep: .seconds(1)),
+            ])
     }
 
     @concurrent
-    private func ask<Content: Decodable & Sendable>(_ question: [String], _ work: Work) async throws(Trouble) -> Reply<Content> {
-        let (output, number) = try await run(question + ["--json"], work)
+    private func ask<Content: Decodable & Sendable>(_ command: Command) async throws(Trouble) -> Reply<Content> {
+        let (output, number) = try await run(command)
         guard let answer = try? JSONDecoder().decode(Answer<Content>.self, from: Data(output)) else { throw .unreadable }
         if answer.form > Answer<Content>.knownForm { throw .newer }
-        guard answer.command == question[0], answer.end.exit == number else { throw .unreadable }
+        guard answer.command == command.words[0], answer.end.exit == number else { throw .unreadable }
         guard let content = answer.content else { throw .refused(answer.said) }
         return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, content: content)
     }
 
-    private typealias Ran = (output: [UInt8], number: Int32)
-
-    /// Runs the program and follows it to its end. When patience runs out or the task is cancelled, it is stopped as
-    /// `work` says.
-    private func run(_ arguments: [String], _ work: Work) async throws(Trouble) -> Ran {
-        let running = Running()
-        let task = Task { await start(arguments, work, running) }
-        let stop: @Sendable () -> Void = {
-            switch work {
-            case .reads: task.cancel()
-            // Not cancelled: that would drop the answer in which it tells what it did.
-            case .writes: running.askToStop()
-            }
-        }
-        let watch = Task {
-            try await Task.sleep(for: patience)
-            stop()
-        }
-        defer { watch.cancel() }
-        return try await withTaskCancellationHandler { await task.value } onCancel: { stop() }.get()
-    }
-
-    private func start(_ arguments: [String], _ work: Work, _ running: Running) async -> Result<Ran, Trouble> {
+    /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
+    private func run(_ command: Command) async throws(Trouble) -> (output: [UInt8], number: Int32) {
         var options = PlatformOptions()
         options.processGroupID = 0
-        options.teardownSequence = work.ending
-        defer { running.ended() }
+        options.teardownSequence = command.ending
+        let (begun, begin) = AsyncStream<Execution<NoInput, BytesOutput, StringOutput<UTF8>>>.makeStream()
+        // Not by cancelling: that would drop the answer it gives when it is asked to stop.
+        let watch = Task {
+            guard let execution = await begun.first(where: { _ in true }) else { throw CancellationError() }
+            try await Task.sleep(for: command.patience)
+            await execution.teardown(using: command.ending)
+        }
+        let name = command.words[0]
         do {
             let ran = try await Subprocess.run(
-                .path(.init(file.path)), arguments: .init(arguments), environment: environment, platformOptions: options,
+                .path(.init(file.path)), arguments: .init(command.words + ["--json"]), environment: environment, platformOptions: options,
                 input: .none, output: .bytes(limit: 1 << 26), error: .string(limit: 1 << 20)
             ) { execution in
-                running.began(execution.processIdentifier.value)
+                _ = begin.yield(execution)
             }
-            if case .exited(let number) = ran.terminationStatus, (0...4).contains(number) { return .success((ran.standardOutput, number)) }
-            if Task.isCancelled || running.isAsked { return .failure(.silent) }
-            Log.program.error("\(arguments[0], privacy: .public) ended badly, \(ran.terminationStatus, privacy: .public): \(ran.standardError)")
-            return .failure(.crashed)
+            watch.cancel()
+            if case .exited(let number) = ran.terminationStatus, (0...4).contains(number) { return (ran.standardOutput, number) }
+            if case .success = await watch.result { throw Trouble.silent }
+            if Task.isCancelled { throw Trouble.silent }
+            Log.program.error("\(name, privacy: .public) ended badly, \(ran.terminationStatus, privacy: .public): \(ran.standardError)")
+            throw Trouble.crashed
+        } catch let trouble as Trouble {
+            throw trouble
         } catch {
-            if Task.isCancelled { return .failure(.silent) }
-            Log.program.error("\(arguments[0], privacy: .public) did not run: \(error)")
-            return .failure((error as? SubprocessError)?.code == .executableNotFound ? .missing : .crashed)
-        }
-    }
-}
-
-/// A program while it runs, so that it can be asked to stop.
-private nonisolated final class Running: Sendable {
-    private let state = Mutex<(pid: pid_t?, isAsked: Bool)>((nil, false))
-
-    var isAsked: Bool { state.withLock { $0.isAsked } }
-
-    func began(_ pid: pid_t) { state.withLock { $0.pid = pid } }
-    func ended() { state.withLock { $0.pid = nil } }
-
-    func askToStop() {
-        state.withLock {
-            $0.isAsked = true
-            if let pid = $0.pid { _ = kill(pid, SIGTERM) }
+            watch.cancel()
+            if Task.isCancelled { throw .silent }
+            Log.program.error("\(name, privacy: .public) did not run: \(error)")
+            throw (error as? SubprocessError)?.code == .executableNotFound ? .missing : .crashed
         }
     }
 }
