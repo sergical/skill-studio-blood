@@ -96,6 +96,10 @@ fn commands() -> Vec<Command> {
             more: "NAME is a skill: its folder goes, and every link to it. undo brings it all back.\nOr it is the path of one copy too many, or of a dead link, as in ~/.claude/skills/pdf. Or a source, as in owner/repo, for all its skills.\nWithout --here it is about your home folder, and with it about what agents find in this repo from the folder you are in. What you chose for a skill stays, for when it comes back.\nWhat dotagents or npx skills put there they have to take away, and the answer says how.\nOr it is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does that, and there is no undo for it. What the plugin keeps as its data stays.", ..write.clone()
         }
         Command {
+            name: "find", words: ["[WORD...]"], options: ["--limit"], about: "which skills skills.sh has for some words, with their installs, or the most installed ones without a word"
+            more: "It shows 10, or with --limit up to ${store.MOST}, and says which of them are on this Mac already. Nothing is put here: add SOURCE NAME --preview shows one whole, and without --preview adds it.\nOnly your words are sent, to Skill Studio's server, which asks skills.sh. What is on this Mac is compared here, and no name of it leaves.", ..read.clone()
+        }
+        Command {
             name: "add", words: ["SOURCE", "[NAME]"], options: ["--pin", "--trust", "--here", "--preview"], about: "put a copy of the skill in the folder SOURCE, or the skill NAME of a git repo, where every agent on this Mac has it"
             more: "SOURCE is a folder on this Mac, or a git repo: owner/repo, a folder in one as in owner/repo/skills, an address on GitHub or skills.sh, or any https or ssh address. What begins with /, ~ or . is always a folder here, and so is anything else that is there.\nA repo's skills are listed, and with NAME and --preview one of them is shown whole, before you have it. NAME may be its folder there. With NAME alone it is put on this Mac, and ~/${WANTS} says where it is from. Your own git asks, with its logins.\nIt takes --trust when no skill of that source is here yet, when the pin is a commit, or when a script in it may hide the code it runs.\nThe copy goes to ~/${SHARED}, or with --here to ${SHARED} of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. A folder that is copied stays as it is, and its .git is not copied.", ..write.clone()
         }
@@ -241,6 +245,7 @@ fn read_words(given: Vec<str>) -> Asked {
         if out.words.is_empty() && out.history { out.wrong = "--history goes with agents hide." }
         if out.words.len() > 1 && out.words[0] == "show" && out.history && out.wrong.is_empty() { out.wrong = "agents show takes no --history: it brings an agent back with its history." }
     }
+    if out.command == "find" && out.limit is .Some(n) && n > store.MOST && out.wrong.is_empty() { out.wrong = "--limit of find is at most ${store.MOST}, not ${n}." }
     if out.command == "repo" && out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "repo ${out.words[0]} needs PATH." }
     if out.command == "limit" && !out.words.is_empty() && out.wrong.is_empty() {
         let key = agent_key(out.words[0])

@@ -51,6 +51,7 @@ skill-studio uses                 how often each skill was used in the last 30 d
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
 skill-studio advice               which skills to turn off or to set to ask, why, and the command for each (also: --limit)
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
+skill-studio find pdf             which skills skills.sh has for these words, with their installs (also: without a word the most installed ones, --limit)
 skill-studio add ./pdf            put a copy of a skill's folder where every agent on this Mac has it (also: --here, for this repo)
 skill-studio add owner/repo       which skills a git repo has (also: --pin, a folder in it, and NAME --preview to read one before you have it)
 skill-studio add owner/repo pdf   put that skill on this Mac, and write down where it is from (also: --pin, --here, --trust)
@@ -116,8 +117,9 @@ in its signature.
 | `scan` | Fills those tables from the disk, and names what cannot be read. Finds scripts that may hide code | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records, and what the wants file says Skill Studio got: each source with its skills, and what no record names. One reader for each installer | `Read` |
-| `tools` | Starts the person's own programs, `git` and `claude`, and `trash` of macOS: no question, no input, always a time limit | processes |
+| `tools` | Starts the person's own programs, `git` and `claude`, and `trash` and `curl` of macOS: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, which skills it offers, and how an installed skill stands to them | `Read`, `Tools`, the folder for temporary files |
+| `store` | What skills.sh has for some words, or its most installed skills, by our own server | `Tools` |
 | `links` | Which other skills a text names, and whether it starts them, reads their files or only mentions them | nothing |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | What the wants file says, and the keys that make it say something else | nothing |
@@ -275,6 +277,13 @@ entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write an
 the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23
 addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves. For `add owner/repo`: one request for the names of all files, and one for every SKILL.md. Measured on 30 December: 9 skills
 took 1.2 s and 64 KB, 216 took 1.6 s and 1.3 MB. git itself then writes the files into the folder for temporary files, without the person's git settings and with the repo's own attributes off: no filter such as Git LFS is started, and each file has the hash it has in the repo.
+
+`find` makes one request to our own server, `api.useskillstudio.com`, which holds the key for skills.sh. macOS's `curl` makes it, because Blood's own encryption is not audited.
+  - It holds the words the person typed and the number of skills, and nothing else: no name of a skill, a repo or a path on this Mac, no cookie, no login, and `skill-studio` as the program. `DNT: 1` keeps it out of the server's measurements.
+  - `curl` reads no settings of the person (`-q`), follows no redirect, takes only https, and gives up after 15 seconds or 1 MB. A proxy that the shell names is used.
+  - What comes back is somebody else's text. A row whose name or source has a sign that steers a terminal, a second line or signs that cannot be seen is left out and counted, and only `owner/repo` on GitHub gets a command.
+  - There is no cache here: the server keeps each answer for five minutes. An answer took 1.1 and 1.4 s on 30 December.
+  - The variable `SKILL_STUDIO_SERVER` names another server. It is there for the checks: `http` is taken for 127.0.0.1 alone.
 
 Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 layouts, and the same for a live folder and for a copy. "The entry" is the plugin's own in the marketplace's list.
 
@@ -979,7 +988,7 @@ The budgets are part of the design, because being fast is what removes code. Ski
 exist because one look there also finds every project, locks each one, hashes every file and counts tokens, which
 takes 1.3 to 1.8 seconds. This design asks for less, so it needs none.
 
-No budget covers the network. `outdated` gives each source 30 seconds, and `claude plugin` has 180 to ask a marketplace and 300 for the rest.
+No budget covers the network. `outdated` gives each source 30 seconds, `find` 15, and `claude plugin` has 180 to ask a marketplace and 300 for the rest.
 
 ## How we know it works
 

@@ -1,0 +1,42 @@
+/// `find`: the skills that skills.sh has for some words, or the most installed ones.
+namespace app
+
+/// How many skills are shown without `--limit`, and for how many of them there is a command.
+const FOUND: u64 = 10
+const OFFERED: u64 = 3
+
+/// What `find` answers. Whether a skill is here already is worked out on this Mac. `server` is the one to ask.
+fn find(r: Run, asked: Asked, server: str) -> answer.Answer<answer.Finds> needs { disk.Read, tools.Tools, std.sys.Fs } {
+    let words = std.text.join(asked.words, " ").trim().clone()
+    let page = store.find(server, words, asked.limit ?? FOUND) catch { store.Unknown { why } => return answer.refused(.Failed, "skills.sh could not be asked. ${sources.public(why)}") }
+    let a = look(r.who, r.home, r.folder)
+    let from = sources.read(a.facts, a.agents, r.state)
+    let lost = hiding(a.facts.unread)
+    lost.append_cloned(from.unread)
+    let skills = page.skills.map { k => answer.Found { name: k.name.clone(), source: k.source.clone(), address: k.address.clone(), installs: k.installs, here: twins(a, from, k.name, k.address ?? "") } }
+    let next = answer.allow(lost)
+    let out = if skills.is_empty() { "skills.sh has no skill for ${words}.\n" } else if words.is_empty() { "The most installed skills of skills.sh:\n" } else { "What skills.sh has for ${words}, its best match first:\n" }
+    let (offered, more) = (0u64, false)
+    for k in skills {
+        out.push("  ${k.name}, from ${k.source}${if k.installs is .Some(n) { ", ${grouped(n)} ${if n == 1 { "install" } else { "installs" }}" } else { "" }}\n")
+        let .Some(address) = k.address else { out.push("    Skill Studio cannot add it: ${k.source} is no repo on GitHub.\n${here_lines(k.here, r.home)}"); continue }
+        out.push(here_lines(k.here, r.home))
+        if k.here.any({ x => x.same_source == .Some(true) }) { continue }
+        if offered == OFFERED { more = true; continue }
+        let args = words_for(answer.ReadAt { name: k.source.clone(), address: address.clone(), pin: .None, commit: "", inside: "." }, "", false, k.name)
+        args.push("--preview")
+        next.push(answer.Next { say: "To read ${k.name} of ${k.source} before you have it", args })
+        offered += 1
+    }
+    if page.left_out > 0 { out.push("Not listed: ${plural(page.left_out, "row")} whose name or source cannot be shown as it is.\n") }
+    if more { out.push("To read one before you have it: skill-studio add SOURCE NAME --preview\n") }
+    if !lost.is_empty() { out.push("What of it is on this Mac may not be all told.\n") }
+    for u in lost { out.push("${closed(u, r.who, r.home)}\n") }
+    answer.Answer { next, ..answer.done(out, answer.Finds { words, skills, left_out: page.left_out, unread: answer.unread(r.home, a.agents, lost) }) }
+}
+
+/// `n` with a comma before every three digits.
+fn grouped(n: u64) -> str {
+    if n < 1000 { return "${n}" }
+    "${grouped(n / 1000)},${"${1000 + n % 1000}"[1..4]}"
+}
