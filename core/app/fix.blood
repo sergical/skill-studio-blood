@@ -8,6 +8,13 @@ fn against(a: Look, k: u64) -> Vec<u64> {
     out
 }
 
+/// The agents that refuse one of the skills `all`, by look `a`, and have it in `after`, the look with its header mended, be it off by their settings.
+fn gained(a: Look, after: Look, all: Vec<u64>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for k in all { for i in against(a, k) { if state_of(after, i, a.facts.skills[k].folder) is .Some(_) { out.push((k, i)) } } }
+    out
+}
+
 /// What `fix` and `show` are given for skill `k` alone: its name, or its folder when others have that name too.
 fn called_alone(a: Look, k: u64) -> str {
     let s = a.facts.skills[k]
@@ -38,10 +45,11 @@ fn mended(a: Look, k: u64) -> Result<str, No> needs { disk.Read } {
     .Ok(head)
 }
 
-/// The change that mends the header of each of the skills `all`, checked as every change is before it is made, or why there is none. Every offer of `fix` asks this for what it offers, and so does `fix` itself.
+/// The change that mends the header of each of the skills `all`, checked as every change is before it is made, or why there is none. Every offer of `fix` asks this for what it offers, and so do `fix` itself and `redo` of one.
 fn repair(a: Look, all: Vec<u64>, asked: str) -> Result<Plan, Vec<No>> needs { disk.Read, disk.Database } {
-    let (nos, files, whom, hopes): (Vec<No>, Vec<File>, Vec<u64>, Vec<change.Hope>) = ([], [], [], [])
+    let (nos, files, whom): (Vec<No>, Vec<File>, Vec<u64>) = ([], [], [])
     for k in all { for i in against(a, k) { if !whom.contains(i) { whom.push(i) } } }
+    if whom.is_empty() { return .Err([No { why: "No agent that looks there refuses it for its header now.", next: [] }]) }
     let lost = stops(a, whom, false)
     if !lost.is_empty() { return .Err([No { why: "It depends on ${answer.short(a.facts.home, lost[0].path)}, which cannot be read: ${lost[0].why}.", next: answer.allow(lost) }]) }
     let names: Vec<str> = []
@@ -50,16 +58,17 @@ fn repair(a: Look, all: Vec<u64>, asked: str) -> Result<Plan, Vec<No>> needs { d
             let (folder, name) = (a.facts.skills[k].folder.clone(), facts.name_of(a.facts.skills[k]))
             if !names.contains(name) { names.push(name.clone()) }
             match mended(a, k) { .Err(no) => nos.push(no), .Ok(head) => { want(mut files, std.path.join(folder, "SKILL.md"), name, .Head, .Some(head))? } }
-            // All it asks is that those that refuse the skill have it, on, off, or as their settings say by then.
-            for i in against(a, k) { hopes.push(change.Hope { agent: a.agents[i].key.clone(), folder: folder.clone(), named: name.clone(), want: .None, vias: [], spelled: [] }) }
         }
         if !nos.is_empty() { return .Err(nos) }
         let (edits, shown) = match edits_of(a, files) { .Err(why) => return .Err([refusing(why)]), .Ok(x) => x }
         // Held to what each agent makes of the new header.
         let after = look_with(a.agents, a.facts.home, a.facts.folder, edits)?
+        // Worth it when one agent gains the skill. One that has another copy first keeps that.
+        if names.any({ name => gained(a, after, all.filter { k => facts.name_of(a.facts.skills[k]) == name }).is_empty() }) { return .Err([No { why: "No agent would load it: another copy comes first.", next: [] }]) }
+        let hopes = gained(a, after, all).map { x => change.Hope { agent: a.agents[x.1].key.clone(), folder: a.facts.skills[x.0].folder.clone(), named: a.facts.skills[x.0].name.clone(), want: .None, vias: [], spelled: [] } }
         let no = match plan_of(a, after, asked, "all", names, edits, shown, hopes) {
             .No { why } => why,
-            .Same => "No agent would load it: another copy comes first.",
+            .Same => "Its header is mended already.",
             .Is { plan } => { let no = foreseen(a, plan)?; if no.is_empty() { return .Ok(plan) }; no }
         }
         .Err([refusing(no)])

@@ -9,10 +9,19 @@ fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoErro
 
 /// Why change `c` should not be made again, by `a`, the look now, and what can be done about it. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
 /// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. A change is made again as it was made, so all of it is asked for the folder it was made in: see `otherwise` for the one the command runs in.
-/// Of a removal it is what `remove` itself asks, and the removal comes back.
+/// Of a removal it is what `remove` itself asks, and the removal comes back. Of a mended header it is what `fix` asks.
 fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let x = match same_removal(r, a, c)? { .Ok(x) => x, .Err(no) => return .Err(no) }
     if x is .Some(_) { return .Ok(x) }
+    if change.mends(c) {
+        let broken: Vec<u64> = []
+        for path in change.paths(c) {
+            let folder = std.path.parent(path) ?? ""
+            let .Some(k) = a.at.lookup_str(folder) else { return .Err(because("no agent looks in ${answer.short(c.home, folder)} now", [])) }
+            if !broken.contains(k) { broken.push(k) }
+        }
+        return match repair(a, broken, c.asked) { .Err(nos) => .Err(declined(nos)), .Ok(_) => .Ok(.None) }
+    }
     let after = look_with(r.who, c.home, c.from, c.edits)?
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return .Err(because(vain, [])) }

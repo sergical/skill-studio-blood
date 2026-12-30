@@ -445,7 +445,8 @@ Where the header ends is for `fences` in [keys.blood](../core/keys/keys.blood) t
 above the next one, agents do not agree, so neither `fix` nor `set` writes in that file. No byte below the header changes.
 
 `list`, `show`, `look`, `set` and `fix` go by one plan, `repair` in [fix.blood](../core/app/fix.blood). They offer `fix` just when its preview would do it, and only a skill with a fault costs that time.
-`fix` asks only that the agents that refused the skill have it after, on or off, so `redo` also mends one that is off by now. From a repo with a copy of its own `redo` is `Done` too, and tells how it stands there.
+A repair is worth making when at least one agent that refuses the skill has it after, on or off, and no agent loses the copy it has now or gets another one in its place. One that has another copy first keeps that.
+`redo` of a `fix` asks what `fix` would ask now, by the same `repair`, so it also mends one that is off by now, and refuses what is another's by now. From a repo with a copy of its own `redo` is `Done` too, and tells how it stands there.
 It mends what lies in a folder where an agent looks, or that settings name, but nothing behind a link on the way there, also when they name the skill or its file itself: that is another's. The home folder, the repo and a folder at the top of the disk, as `/var` on macOS, may be links.
 
 With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code, Cursor and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.

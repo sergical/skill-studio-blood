@@ -492,7 +492,7 @@ fn leans_since(c: Change, reals: Vec<str>, s: Seen, seen: Vec<str>) -> Vec<str> 
 }
 
 /// The one rule every exchange is held to, asked of the disk itself: the look before the exchanges of the paths `reals` and the look after them differ in nothing
-/// but the files the change writes and how agents stand to the skills it was made for. With `hold`, the look after also finds what the change hopes for. Gives why not.
+/// but the files the change writes and how agents stand to the skills it was made for. With `hold`, the look after also finds what the change hopes for, but for a mended header: which agents have the skill then is for their settings to say. Gives why not.
 fn differs(c: Change, reals: Vec<str>, was: Seen, now: Seen, hold: bool) -> Vec<str> needs { disk.Read } {
     // A moved folder or link that is in its place leads to the skills it was recorded to lead to: see `leads`.
     let out = c.edits.filter { e => e is .Swap { at, led, .. } && asks_led(e) && reals.contains(at.real) && id_of(at.real) is .Some(_) && leads(e, at.real) != led }.map { e => "${path_of(e)} would not lead to the skills it led to" }
@@ -514,7 +514,7 @@ fn differs(c: Change, reals: Vec<str>, was: Seen, now: Seen, hold: bool) -> Vec<
             if !(mine(c, names, t) && inside) && !out.contains(t.words) { out.push(t.words.clone()) }
         }
     }
-    for h in if hold { c.hopes.clone() } else { [] } {
+    for h in if hold && !mends(c) { c.hopes.clone() } else { [] } {
         let got = now.rows.filter { x => x.who.starts_with("${c.from}\t") && x.agent == h.agent && x.skill == "${h.folder}\n${h.named}" }
         let otherwise = if h.want is .Some(want) { got.any { x => x.state != "${want}" } } else { false }
         if got.is_empty() || otherwise { out.push("${h.agent} would not have ${h.named}${if h.want is .Some(want) { " as asked (${want}), but ${if got.is_empty() { "not at all" } else { got[0].state }}" } else { "" }}") }
