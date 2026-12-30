@@ -21,6 +21,7 @@ struct HomePage: View {
         let used = activity.whole.skills
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
+                if let said = activity.said { TroubleBar(words: said, browser: browser) { await browser.lookAgain() } }
                 if !used.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         heading("Most used in the last 30 days")

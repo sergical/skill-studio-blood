@@ -1,6 +1,7 @@
 #!/bin/bash
 # The real program, $REAL_PROGRAM, with what it cannot be made to do in a test. So its answers are always those of today.
 # Files in ~/standin steer it:
+#   only    the one command that `delay` and `fault` are for, and without it they are for all
 #   delay   how many seconds an answer waits after the work is done. SIGTERM ends the wait. The process number is in `pid`
 #   runs    gets a line with the command of each run
 #   fault   crash, hang, bad (half an answer), exit (a whole answer, then exit 101), newer (a form from the future),
@@ -12,6 +13,8 @@ at="$HOME/standin"
 echo "$1" >> "$at/runs"
 fault=$(cat "$at/fault" 2> /dev/null)
 delay=$(cat "$at/delay" 2> /dev/null)
+only=$(cat "$at/only" 2> /dev/null)
+if [ -n "$only" ] && [ "$only" != "$1" ]; then fault= delay=; fi
 case "$fault" in
     crash) kill -SEGV $$ ;;
     hang) exec sleep 3600 ;;

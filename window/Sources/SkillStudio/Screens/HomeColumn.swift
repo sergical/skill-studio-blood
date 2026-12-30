@@ -88,7 +88,6 @@ struct HomeColumn: View {
             Section("Advice") {
                 if home.advised?.counted == nil {
                     Text(home.remark.trimmingCharacters(in: .whitespacesAndNewlines)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                    if let trouble = browser.activity.trouble { Text(trouble.words).font(.callout).foregroundStyle(.secondary) }
                 }
                 rows(home.showsAll ? advice : Array(advice.prefix(Self.first)))
                 if advice.count > Self.first {
@@ -180,10 +179,15 @@ private struct HomeRow: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(shown, id: \.self) { problem in
                 HStack(alignment: .firstTextBaseline) {
-                    if let word = problem.name { name(word, problem.ids.first) }
+                    if let word = problem.name {
+                        VStack(alignment: .leading, spacing: 2) {
+                            name(word, problem.ids.first)
+                            if let folder = item.twinFolder(problem), !isWhole { Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(folder) }
+                        }
+                    }
                     if item.ways.isEmpty, problems.count > 1 {
                         Spacer(minLength: 8)
-                        ForEach(problem.next, id: \.self) { WayButton(way: $0, item: item, about: [problem.name].compactMap(\.self), browser: browser) }.controlSize(.small)
+                        ForEach(problem.next, id: \.self) { WayButton(way: $0, item: item, about: [problem.name].compactMap(\.self), folder: item.twinFolder(problem), browser: browser) }.controlSize(.small)
                     }
                 }
                 if isWhole || problems.count == 1 || problem.name == nil {
@@ -236,6 +240,7 @@ private struct WayButton: View {
     let way: Past.Way
     let item: Home.Item
     let about: [String]
+    var folder: String?
     let browser: Browser
     @Environment(\.openURL) private var openURL
 
@@ -248,7 +253,7 @@ private struct WayButton: View {
         } else {
             let progress = library.progress(at: item.place(of: way))
             Button(progress.map { $0 == .working ? "Still Working" : "Waiting" } ?? way.say) { browser.home.take(way, of: item, about: about) }
-                .accessibilityLabel(([way.say] + about).joined(separator: ": "))
+                .accessibilityLabel(([way.say] + about + [folder].compactMap(\.self)).joined(separator: ": "))
                 .disabled(!library.canChange || browser.home.rests(item) || progress != nil)
         }
     }

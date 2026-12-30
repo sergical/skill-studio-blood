@@ -40,8 +40,14 @@ fn refused_ones(a: Look, home: str, bad: Vec<answer.Skill>) -> Vec<Problem> {
 fn unread_ones(a: Look, home: str, unread: Vec<facts.Unread>) -> Vec<Problem> {
     let out: Vec<Problem> = []
     for u in unread {
-        let lost = if u.hides() { "a skill" } else if u.of is .History { "uses" } else { "a difference between copies" }
-        out.push(Problem { kind: .Unread, say: "Could not be read, so ${lost} may be missing", why: answer.unread(home, a.agents, [u.clone()])[0].why.clone(), name: .None, ids: [], at: [answer.short(home, u.path)], agents: u.agents.map { i => a.agents[i].key.clone() }, next: answer.allow([u.clone()]) })
+        let lost = match u.of {
+            .Skills => "a skill may be missing",
+            .Settings | .RepoSettings | .Sidecar => "how an agent stands to a skill may not be known",
+            .Content => "a difference between copies may be missing",
+            .Sources => "a plugin's skill, or where a skill is from, may be missing",
+            .History => "uses may be missing",
+        }
+        out.push(Problem { kind: .Unread, say: "Could not be read, so ${lost}", why: answer.unread(home, a.agents, [u.clone()])[0].why.clone(), name: .None, ids: [], at: [answer.short(home, u.path)], agents: u.agents.map { i => a.agents[i].key.clone() }, next: answer.allow([u.clone()]) })
     }
     for s in a.facts.skills { if s.cut { out.push(Problem { kind: .Unread, say: "Too long to be read in full", why: "Its SKILL.md has more than ${facts.LONGEST / 1024 / 1024} MB, and only that much of it was read.", name: .Some(facts.name_of(s)), ids: [s.folder.clone()], at: ["${answer.short(home, s.folder)}/SKILL.md"], agents: [], next: [] }) } }
     out

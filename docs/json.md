@@ -471,7 +471,7 @@ name it asks only for that skill or that source.
 ```
 
 - **`kind`**, in the order of the list: `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
-  `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that could not be read, or not in full; `list`, an agent's newest list had no room for all.
+  `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that could not be read, or not in full, and what may be missing for it; `list`, an agent's newest list had no room for all.
 - **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. Neither repeats what the author of a skill wrote, but for a word before a colon in its header.
 - **`name`** is null when it is about no skill, and a dead link's own name. **`ids`** are its copies, as in `list`, and empty for a dead link. **`at`** are the files or folders, and `agents` those it is about, empty when that is all or none in particular.
 - **`next`** has only commands that change something. `fix` names the copy by its ID. One without `args` is something to do in System Settings. It is empty when only the person can say what to write.

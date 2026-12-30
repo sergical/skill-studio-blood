@@ -25,9 +25,9 @@ extension LibraryTests {
 
     @Test func `every name and number on Home is that of look, advice, uses, limit and list`() async throws {
         try await addNeeds()
-        // One that only an agent may start, and one whose author's words come into the program's reason.
+        // One that only an agent may start, and two of one name whose author's words come into the program's reason.
         try write(".agents/skills/house-style/SKILL.md", "---\nname: house-style\ndescription: How we write.\nuser-invocable: false\n---\nWrite so.\n")
-        try write(".agents/skills/odd-header/SKILL.md", "---\nname: odd-header\ndescription: Has a header of its own.\nExample-Header: harmless: value\n---\nHi.\n")
+        for folder in ["odd-header", "odd-header-2"] { try write(".agents/skills/\(folder)/SKILL.md", "---\nname: odd-header\ndescription: Has a header of its own.\nExample-Header: harmless: value\n---\nHi.\n") }
         let browser = Browser(library: library)
         await browser.start()
         let home = browser.home!
@@ -35,14 +35,14 @@ extension LibraryTests {
         let (look, list) = (try await told("look"), try await told("list"))
         let problems = try #require(look["problems"] as? [[String: Any]])
         let kinds = problems.compactMap { $0["kind"] as? String }
-        #expect(kinds == ["refused", "refused", "refused", "refused", "refused", "copies", "link", "script", "list"])
+        #expect(kinds == ["refused", "refused", "refused", "refused", "refused", "refused", "copies", "link", "script", "list"])
         func line(_ problem: Problem) -> [String] { [problem.say, problem.why, problem.name ?? ""] + problem.at + problem.next.flatMap { [$0.say] + $0.args } }
         #expect(home.problems.map(line) == problems.map { row in
             [row["say"], row["why"], row["name"] ?? ""].map { $0 as? String ?? "" } + (row["at"] as? [String] ?? [])
                 + (row["next"] as? [[String: Any]] ?? []).flatMap { [$0["say"] as? String ?? ""] + ($0["args"] as? [String] ?? []) }
         })
         // Three have one reason, so they are one row, and a command each, also in the menu.
-        #expect(home.needs.count == problems.count - 2)
+        #expect(home.needs.count == problems.count - 3)
         let same = try #require(home.needs.first { if case .need(let its) = $0 { its.count == 3 } else { false } })
         #expect(same.ways.isEmpty && Set(same.offers.map(\.way.args)).count == 3)
         #expect(same.offers.contains { $0.title == "Mend meeting-notes" && $0.way.args.last?.hasSuffix("/.agents/skills/meeting-notes") == true })
@@ -83,8 +83,8 @@ extension LibraryTests {
         let prompt = try #require(home.needs.lazy.compactMap(\.prompt).first { $0.contains("meeting-notes") })
         #expect(prompt.contains("Cannot be loaded by pi") && prompt.contains("skill-studio show meeting-notes"))
         #expect(!prompt.contains("transcript"))
-        let odd = try #require(home.needs.first { $0.names == ["odd-header"] })
-        #expect(odd.offers.map(\.title) == ["Mend odd-header"])
+        let odd = try #require(home.needs.first { $0.offers.contains { $0.names == ["odd-header"] } })
+        #expect(Set(odd.offers.map(\.title)) == ["Mend odd-header in ~/.agents/skills/odd-header", "Mend odd-header in ~/.agents/skills/odd-header-2"])
         let reasons = try #require(odd.prompt).split(separator: "\n").filter { $0.contains("Example-Header") }
         #expect(!reasons.isEmpty && reasons.allSatisfy { $0.hasPrefix("Skill Studio reports: \"") && $0.hasSuffix("\"") && $0.count { $0 == "\"" } == 2 })
     }
@@ -159,14 +159,11 @@ extension LibraryTests {
         let home = browser.home!
         for (command, next) in [("look", "uses"), ("uses", "advice")] {
             browser.shelf = .all
-            browser.shelf = .home
-            try steer("delay", command == "look" ? "20" : "")
+            try steer("only", command)
+            try steer("delay", "20")
             let (ran, after) = (try runs(command), try runs(next))
+            browser.shelf = .home
             let reading = Task { await home.read(counting: true) }
-            if command == "uses" {
-                while home.isResting { try await Task.sleep(for: .milliseconds(1)) }
-                try steer("delay", "20")
-            }
             _ = try await pid()
             #expect(try runs(command) == ran + 1)
             let left = ContinuousClock.now

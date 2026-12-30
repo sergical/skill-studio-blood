@@ -1893,6 +1893,8 @@ def what_needs_the_person():
     for line in ('notes = "maybe"', 'notes = { nobody = "off" }', 'elsewhere = "off"'):
         chosen.write_text(f"[skills]\n{line}\n"); data = ask(home, "look")["data"]; told.append(([(x["say"], x["name"], x["at"]) for x in data["problems"] if x["kind"] == "choice"], any("wants.toml" in n for n in data["needs"])))
     at = ["~/.agents/wants.toml"]; case("a choice that stops the others, or that cannot be, is a problem, and one for a skill that is not here is none", told == [([("What you chose cannot be used", None, at)], True), ([("Cannot be as you chose", "notes", at)], True), ([], True)], told)
+    bare = new_home(()); (bare / ".claude/plugins").mkdir(); (bare / ".claude/plugins/installed_plugins.json").write_text('{"version":2}'); alone = ask(bare, "look")["data"]["problems"]
+    case("a list of plugins that cannot be read says that a plugin's skill may be missing", [(x["kind"], x["say"]) for x in alone] == [("unread", "Could not be read, so a plugin's skill, or where a skill is from, may be missing")], alone)
 
 
 def one_plugin_of_two_agents():

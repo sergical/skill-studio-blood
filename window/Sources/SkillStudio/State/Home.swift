@@ -42,24 +42,33 @@ final class Home {
         struct Offer: Hashable {
             var way: Past.Way
             var names: [String]
+            /// Where a name comes twice in the row, the folder of this one.
+            var folder: String?
 
             /// The program's words with the name in them, for where the name does not stand beside it.
             var title: String {
                 guard names.count == 1, let name = names.first else { return way.say }
                 let short = name.count > 40 ? name.prefix(40) + "…" : name[...]
                 let words = way.say.split(separator: " ")
-                return words.contains("it") ? words.map { $0 == "it" ? short : $0 }.joined(separator: " ") : "\(way.say): \(short)"
+                let said = words.contains("it") ? words.map { $0 == "it" ? short : $0 }.joined(separator: " ") : "\(way.say): \(short)"
+                return said + (folder.map { " in \($0)" } ?? "")
             }
         }
 
         /// All that can be pressed in its row.
         var offers: [Offer] {
             let all = if case .need(let problems) = self, ways.isEmpty {
-                problems.flatMap { problem in problem.next.map { Offer(way: $0, names: [problem.name].compactMap(\.self)) } }
+                problems.flatMap { problem in problem.next.map { Offer(way: $0, names: [problem.name].compactMap(\.self), folder: twinFolder(problem)) } }
             } else {
                 ways.map { Offer(way: $0, names: names) }
             }
             return all.filter { !$0.way.args.isEmpty }
+        }
+
+        /// The folder of a skill whose name another one in this row has too.
+        func twinFolder(_ problem: Problem) -> String? {
+            guard case .need(let problems) = self, let name = problem.name, problems.count(where: { $0.name == name }) > 1 else { return nil }
+            return problem.at.first.map { $0.hasSuffix("/SKILL.md") ? String($0.dropLast(9)) : $0 }
         }
 
         /// Where a press on one of its commands is known by.

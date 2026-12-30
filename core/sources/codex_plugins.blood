@@ -5,7 +5,7 @@ namespace sources
 const BY_ACCOUNT: str = ".codex-remote-plugin-install.json"
 
 fn folders_in(dir: str, mut lost: Vec<facts.Unread>) -> Vec<str> needs { disk.Read } {
-    let found: Vec<std.sys.DirEntry> = disk.items(dir) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Content, []) is .Some(u) { lose(mut lost, u) }; [] } }
+    let found: Vec<std.sys.DirEntry> = disk.items(dir) catch { std.sys.IoError { kind, path } => { if scan.unread(path, kind, .Sources, []) is .Some(u) { lose(mut lost, u) }; [] } }
     let out = found.filter { e => e.kind is .Dir }.map { e => e.name.clone() }
     out.sort_by { a, b => std.text.cmp(a, b) }
     out

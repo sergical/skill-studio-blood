@@ -57,6 +57,10 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **Health of our own files** (journal, quarantine, parked folders, recovery) | drop: the design that needed them is gone | missing | S |
 | **Agent reads the whole shared folder through one link, so one skill cannot be off for it** | drop: off by name works through a link | missing | S |
 
+**Accepted for now:**
+
+- The text of `look` offers `fix NAME`. Typed from an old answer it can mend another copy that has the name by then. `problems` in its JSON, and so the window, names the copy by its ID.
+
 ### Skills that name other skills
 
 | What it does | Decision | Blood today | Size |

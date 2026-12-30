@@ -38,6 +38,8 @@ final class Activity {
     var isCounting: Bool { counting != nil }
     /// When the newest count was made, as the program says.
     var counted: Date? { told?.countedAt }
+    /// Why the last count failed, and from when the numbers are that are still shown.
+    var said: String? { trouble.map { "\($0.words)\(counted.map { " These are the numbers from \($0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened))." } ?? "")" } }
     var chosen: Month.Day? { month.days.first { $0.id == day } }
 
     /// By the newest count, or before the first one by what the list tells of one from before.

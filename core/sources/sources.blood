@@ -183,11 +183,11 @@ pub fn Source.is_original(s: Source, k: Skill) -> bool needs { disk.Read } {
 /// The text of the record at `path`, or `None` when there is none. One that is there and cannot be read is added to `lost`, and gives `None` too.
 fn text_of(path: str, mut lost: Vec<facts.Unread>) -> Option<str> needs { disk.Read } {
     let data = std.bytes.Bytes.new()
-    disk.Read.read_into(path, mut data) catch { std.sys.IoError { kind, .. } => { if scan.unread(path, kind, .Content, []) is .Some(u) { lose(mut lost, u) }; return .None } }
+    disk.Read.read_into(path, mut data) catch { std.sys.IoError { kind, .. } => { if scan.unread(path, kind, .Sources, []) is .Some(u) { lose(mut lost, u) }; return .None } }
     try { .Some(std.text.from_utf8_slice(data)?.clone()) } catch { std.Malformed { .. } => { lose(mut lost, damaged(path, "It is not text")); .None } }
 }
 
-fn damaged(path: str, why: str) -> facts.Unread { facts.Unread { path: path.clone(), by: "", why: why.clone(), privacy: false, of: .Content, agents: [] } }
+fn damaged(path: str, why: str) -> facts.Unread { facts.Unread { path: path.clone(), by: "", why: why.clone(), privacy: false, of: .Sources, agents: [] } }
 
 /// Adds `u` once: the list of one marketplace is read for each of its plugins.
 fn lose(mut lost: Vec<facts.Unread>, u: facts.Unread) { if !lost.contains(u) { lost.push(u.clone()) } }
