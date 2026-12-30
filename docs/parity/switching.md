@@ -219,6 +219,7 @@ From step 7b, a choice for one repo with `--here`:
 - A skill that lies only in the own skills folder of a folder below the repo's top: `--here` does not find it, since it looks from the top.
 - A repo that was moved, or a worktree that is gone: its lines stay in the choices file until a person takes them out. `apply` names the folder each time. For Codex and Grok Build the row with the old path stays in the person's file, and no skill is there.
 - `auto --here` can leave an empty object in the repo's settings file or an empty table in the choices file, as an undo out of order can. No agent reads anything into it.
+- A skill in one repo that another repo links to: Codex and Grok Build know it by its real folder, so off in the first is off in the second too, and the answer does not say so.
 - `look` does not say that lines for one repo are gone. `apply` puts them back.
 - Codex, pi and Grok Build with a repo's own skill and a global one of that name: when the repo's is off, the global one would come in its place. So nothing is written for that agent, and the global copy is named.
 

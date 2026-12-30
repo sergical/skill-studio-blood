@@ -44,7 +44,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - `add` and `new` are `Failed`, with nothing written, when something else has the name or the place, or the skill is not one every agent would load. `said` gives the reason and what to do. They are `Partial`, as a preview and
   `redo` of one are, when an agent's own skills folder is a link to elsewhere: nothing is written through it, and `left` names the agent and the link to make. `new` reads the text of the skill from standard input. `undo` of either is `Failed` once the skill was edited.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
-  a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
+  a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. A choice for one repo alone counts as such a change only where both go by the same line of one file. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo` when the [history](#history) offers it too.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
 - **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `apply` or `remove` is `Failed` where the command would be for that reason. While there is one, `next` of every
@@ -64,9 +64,9 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   "skills": [{
     "id": "…", "name": "pdf", "about": "…", "folder": "~/.agents/skills/pdf", "path": "/Users/me/.agents/skills/pdf",
     "repo": null, "mark": "9f2c…",
-    "all": { "state": null, "why": "The agents differ.", "can": ["auto", "ask", "off"], "can_here": ["off"] },
+    "all": { "state": null, "why": "The agents differ.", "can": ["auto", "ask", "off"] },
     "header": null,
-    "each": [{ "agent": "codex", "loads": true, "refuses": false, "state": "ask", "why": null, "can": ["auto", "ask", "off"], "can_here": [] }]
+    "each": [{ "agent": "codex", "loads": true, "refuses": false, "state": "ask", "why": null, "can": ["auto", "ask", "off"] }]
   }],
   "unread": [{ "path": "/Users/me/Documents/team", "why": "~/.agents/skills/team leads there. macOS does not let this program read it.", "agents": ["codex", "pi"], "privacy": true }]
 }
@@ -90,7 +90,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   empty where nothing can be chosen: the agent does not load the skill, something it depends on cannot be read, the choices file cannot be followed, a repo's own copy
   goes before this global one here, the skill is a plugin's, a repo's own settings decide it here, or, for `off` or for one agent, the skill is a repo's own.
   Whether a file can be written shows only when `set` tries: one that is read-only, or in a form this program does not edit, is still `Failed`.
-- **`can_here`** is the same for `set --here`, the choice for this repo alone. Under `all` it has what at least one agent can do: `set --here` is then `Partial` when another cannot, and `left` names each of those. It is empty in the home folder.
+- **`can_here`** stands beside `can` in the answer of `show` alone, not of `list` or of a command that writes, since it costs more to know. It is the same for `set --here`, the choice for this repo alone. Under `all` it has what at least one agent can do: `set --here` is then `Partial` when another cannot, and `left` names each of those. It is empty in the home folder.
   Outside git the folder one stands in counts as the repo. What an agent without a setting for one repo stands to already is not in it, and asking for that is `Done` with no `undo`. No `why` goes with it: a reader that wants one asks `set --here --preview`.
 - **`why`** is a sentence when something needs one: why the agent does not load it, such as a repo that the person does not trust in it yet, why a choice is missing in `can`, or which of OpenCode's own agents alone load it.
 - **A plugin's skill** is in `list` and `show` as `tools:lint`, one row for each folder. Its own agent stands to it as the plugin and the skill's header say, and for every other `loads` is false. Its `can` is empty: `set tools@shop` switches the plugin as a
