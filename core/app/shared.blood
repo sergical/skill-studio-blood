@@ -187,7 +187,7 @@ fn short_list(paths: Vec<str>, home: str) -> str { listed(paths.map { p => answe
 fn reasons(done: change.Settled, home: str) -> Vec<str> {
     let out: Vec<str> = []
     if done.stopped { out.push("the command was asked to stop before it was done.\n") }
-    if done.trashed is .Some(g) { out.push("the kept copy went to the Trash on ${g.day}. Only the newest ${change.MOST} are kept. To have it back, move it from there to its place by hand:\n${short_list(g.folders.map { f => f.spot.clone() }, home)}") }
+    if done.trashed is .Some(g) { out.push("the kept copy went to the Trash on ${g.day}, as “${g.name}”. Only the newest ${change.MOST} are kept. To have the skill again, take its folder out of the Trash, then run this, in a repo with --here:\n  skill-studio add FOLDER\n") }
     if done.later is .Some((id, asked)) { out.push("a later change is about the same. Take that back first:\n  ${asked} (change ${id})\n") }
     if !done.changed_since.is_empty() { out.push("something else changed these since:\n${short_list(done.changed_since, home)}") }
     if !done.against.is_empty() { out.push("of this:\n${short_list(done.against, home)}") }

@@ -4,98 +4,73 @@ namespace change
 /// How many changes keep their folders: those whose last turn is the newest.
 pub const MOST: u64 = 20
 
-/// A folder that a change keeps: `at` is where in the change's folder, and `spot` the place it was taken from, whose last name people know it by.
-@derive(Eq, Show, std.Json)
-pub struct Taken { at: str, spot: str }
+/// What a change says of its folders that are in the Trash: the day they were sent, and the name of the parcel there.
+@derive(Eq, Show)
+pub struct Gone { day: str, name: str }
 
-/// The file `gone` in a change's folder. It is written before the first of `folders` leaves, on the day `day`, after `turns` turns were kept. It counts only once one of them is not at its place: until then the change is as whole as before.
-@derive(Eq, Show, std.Json)
-pub struct Gone { turns: u64, day: str, folders: Vec<Taken> }
+/// The change `c` in the folder `name` that keeps folders: what its last turn was called, and for each of them the exchange that took it from its spot.
+struct Keeper { name: str, when: str, c: Change, flips: Vec<Flip> }
 
-fn gone_file(dir: str) -> str { std.path.join(dir, "gone") }
-/// For each folder of `g`, its place in the change's folder `dir`, and where it waits for the Trash, by the name that it has there then.
-fn ways(dir: str, g: Gone) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    for f in g.folders { out.push((std.path.join(dir, f.at), std.path.join(std.path.join(dir, "to-trash.${out.len()}"), std.path.file_name(f.spot) ?? "skill"))) }
-    out
+/// The one folder in which all that change `c` keeps goes to the Trash, so all of it is here or none. A person knows it there by its name. It lies in a folder of its own, where no name of a skill can be taken for one of the records.
+fn parcel(dir: str, c: Change) -> str {
+    let name = if c.edits.find({ e => !(e is .Keys { .. }) }) is .Some(e) { std.path.file_name(path_of(e)) ?? "" } else { "" }
+    std.path.join(std.path.join(dir, "skill-studio-trash"), "${name} (kept by Skill Studio)")
+}
+/// The note that the parcel was sent, with the day. It is sent once: what the Trash did not take, and what a person put back, stays from then on.
+fn sent_file(dir: str) -> str { std.path.join(dir, "skill-studio-sent-to-trash") }
+/// Where what flip `f` put aside lies in the parcel, under the name it had at its spot.
+fn packed(dir: str, c: Change, f: Flip) -> str { std.path.join(std.path.join(parcel(dir, c), f.spare), std.path.file_name(at_of(c, f)) ?? "") }
+/// Where what flip `f` put aside is: at its place in the change's folder `dir`, or in the parcel while that is still there.
+fn spare_of(dir: str, c: Change, f: Flip) -> str needs { disk.Read } {
+    let place = std.path.join(dir, f.spare)
+    if nothing(place) && !nothing(packed(dir, c, f)) { packed(dir, c, f) } else { place }
 }
 
-/// The folders that the change in `dir` keeps now: for each edit that moves one, what its newest exchange took from the spot. What came of settings is not among them.
-fn folders_kept(dir: str, c: Change, p: Past) -> Vec<Taken> needs { disk.Read } {
-    let out: Vec<Taken> = []
-    for i in 0..c.edits.len() {
-        if c.edits[i] is .Keys { .. } { continue }
-        for k in 0..p.kept.len() {
-            let .Some(f) = p.kept[p.kept.len() - 1 - k].flips.find { f => f.edit == i } else { continue }
-            let at = tucked(dir, c, f)
-            if (try { disk.Read.stat(at)?.kind is .Dir } catch { std.sys.IoError { .. } => false }) { out.push(Taken { at: at[dir.len() + 1..at.len()].clone(), spot: path_of(c.edits[i]) }) }
-            break
-        }
-    }
-    out
-}
-
-/// What the change in `dir`, of which `turns` turns were kept, says of its folders that left for the Trash, or `None` while it has them all.
-fn sent(dir: str, turns: u64) -> Option<Gone> needs { disk.Read } {
-    let text = (text_at(gone_file(dir)) ?? .None)?
-    let g = std.json.decode_bytes<Gone>(text) catch { std.json.Bad { .. } => return .None }
-    if g.turns == turns && g.folders.any({ f => nothing(std.path.join(dir, f.at)) }) { .Some(g) } else { .None }
-}
-
-/// The records of change `c` in the folder `name`, when no turn of it is on its way and none was let go.
-fn at_rest(root: str, name: str, c: Change) -> Option<Past> needs { disk.Read } {
+/// The change in the folder `name` when it keeps folders, no turn of it is on its way and it was not let go of. For each edit that moves one, the newest exchange tells what the change has now.
+fn keeper(root: str, name: str) -> Option<Keeper> needs { disk.Read } {
     if name != id_in(name) && !name.ends_with(".undone") { return .None }
-    let p = (past(std.path.join(root, name), c) ?? .None)?
-    if p.kept.is_empty() { .None } else { .Some(p) }
-}
-
-/// What change `c` in the folder `name` says of its folders that left for the Trash: then neither undo nor redo can make it whole.
-pub fn in_trash(root: str, name: str, c: Change) -> Option<Gone> needs { disk.Read } { sent(std.path.join(root, name), at_rest(root, name, c)?.kept.len()) }
-
-/// When the change in the folder `name` had its last turn, if it keeps a folder.
-fn keeps(root: str, name: str) -> Option<str> needs { disk.Read } {
     let .Is { c } = read(root, name) else { return .None }
-    let p = at_rest(root, name, c)?
-    if sent(std.path.join(root, name), p.kept.len()) is .Some(_) || folders_kept(std.path.join(root, name), c, p).is_empty() { .None } else { .Some(p.kept[p.kept.len() - 1].when.clone()) }
-}
-
-/// After a turn of change `id` was kept: when that change keeps a folder, hands the folders of all but the newest `MOST` that do to the Trash, on the day `day`, and those that a stopped run left on the way there. It ends at the first that the Trash does not take: that one
-/// stays as it was, and the next such turn tries again. A change that did not finish, or was let go of, is not counted and not touched. A home folder without a Trash of its own keeps all: macOS would put them in that of the account.
-pub fn trim(root: str, home: str, id: str, day: str) needs { disk.Read, disk.Change, tools.Tools, Stop } fails { std.sys.IoError } {
-    if nothing(std.path.join(home, ".Trash")) || (keeps(root, id) is .None && keeps(root, "${id}.undone") is .None) { return }
-    let (have, go): (Vec<(str, str)>, Vec<str>) = ([], [])
-    for name in folders(root)? {
-        let dir = std.path.join(root, name)
-        if keeps(root, name) is .Some(when) { have.push((when, name.clone())) } else if read(root, name) is .Is { c } && in_trash(root, name, c) is .Some(g) {
-            if ways(dir, g).any({ w => !nothing(w.0) || !nothing(w.1) }) { go.push(name.clone()) }
-        }
+    let turns = ((past(std.path.join(root, name), c) ?? .None)?).kept
+    turns.reverse()
+    let flips: Vec<Flip> = []
+    for i in 0..c.edits.len() {
+        if c.edits[i] is .Keys { .. } | .Put { what: .Link { .. }, .. } { continue }
+        for s in turns { if s.flips.find({ f => f.edit == i }) is .Some(f) { if f.live.is is .Folder { .. } { flips.push(f) }; break } }
     }
-    have.sort_by { a, b => std.text.cmp(a.0, b.0) }
-    for k in 0..have.len() { if k + MOST < have.len() { go.push(have[k].1.clone()) } }
-    for name in go { if Stop.asked() || !hand_over(root, name, day)? { return } }
+    if flips.is_empty() { .None } else { .Some(Keeper { name: name.clone(), when: turns[0].when.clone(), c, flips }) }
 }
 
-/// Hands the folders of the change in the folder `name` to the Trash, and says whether all went. Each gets the name of its skill first, by one move, and leaves by one more. So at every moment it is at its place, on its way or in the Trash. When the Trash takes none, all go back to their places.
-fn hand_over(root: str, name: str, day: str) -> bool needs { disk.Read, disk.Change, tools.Tools } fails { std.sys.IoError } {
+/// What the change in the folder `name` says of its folders when they are in the Trash: neither at their places nor in the parcel. Then neither undo nor redo can make it whole.
+pub fn in_trash(root: str, name: str) -> Option<Gone> needs { disk.Read } {
     let dir = std.path.join(root, name)
-    let c = load(root, id_in(name), name[id_in(name).len()..name.len()])?
-    let .Some(p) = at_rest(root, name, c) else { return false }
-    let g = sent(dir, p.kept.len()) ?? Gone { turns: p.kept.len(), day: day.clone(), folders: folders_kept(dir, c, p) }
-    if sent(dir, p.kept.len()) is .None {
-        disk.Change.unmake("", dir, gone_file(dir))?
-        disk.Change.keep(gone_file(dir), std.json.encode(g), "", 0o600u32)?
+    let day = (text_at(sent_file(dir)) ?? .None)?
+    let k = keeper(root, name)?
+    if k.flips.all({ f => nothing(spare_of(dir, k.c, f)) }) { .Some(Gone { day, name: std.path.file_name(parcel(dir, k.c)) ?? "" }) } else { .None }
+}
+
+/// Puts what is in the parcel of the change in the folder `name` back at its places. Undo and redo do this first.
+pub fn unpack(root: str, name: str) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let (.Some(k), dir) = (keeper(root, name), std.path.join(root, name)) else { return }
+    for f in k.flips { if spare_of(dir, k.c, f) != std.path.join(dir, f.spare) { disk.Change.swap(packed(dir, k.c, f), std.path.join(dir, f.spare))? } }
+}
+
+/// After the turn `now` of change `id` was kept: when that change keeps a folder, sends the folders of all but the newest `MOST` that do to the Trash, on the day `day`. The change just made stays, whatever the clock said before. One that did not finish is neither counted nor touched.
+/// Whether the parcel went is asked of the disk whenever it matters, not of the tool. A home folder without a Trash of its own keeps all: macOS would put them in that of the account.
+pub fn trim(root: str, home: str, id: str, now: str, day: str) needs { disk.Read, disk.Change, tools.Tools, Stop } fails { std.sys.IoError } {
+    let made = keeper(root, id) ?? keeper(root, "${id}.undone") ?? { return }
+    if made.when != now || nothing(std.path.join(home, ".Trash")) { return }
+    let have: Vec<Keeper> = []
+    for name in folders(root)? { if name != made.name && in_trash(root, name) is .None && keeper(root, name) is .Some(k) { have.push(k) } }
+    have.sort_by { a, b => std.text.cmp(a.when, b.when) }
+    for i in 0..have.len() {
+        let (k, dir) = (have[i].clone(), std.path.join(root, have[i].name))
+        if i + MOST > have.len() || !nothing(sent_file(dir)) || Stop.asked() { continue }
+        for f in k.flips {
+            if spare_of(dir, k.c, f) != std.path.join(dir, f.spare) { continue }
+            disk.Change.private_folder(std.path.parent(packed(dir, k.c, f)) ?? dir)?
+            disk.Change.swap(std.path.join(dir, f.spare), packed(dir, k.c, f))?
+        }
+        disk.Change.keep(sent_file(dir), day, "", 0o600u32)?
+        let _ = tools.Tools.run(.Trash, [parcel(dir, k.c)], dir, 60) catch { std.sys.IoError { .. } => continue }
     }
-    let all = ways(dir, g)
-    for (place, wait) in all {
-        if nothing(place) { continue }
-        disk.Change.private_folder(std.path.parent(wait) ?? dir)?
-        disk.Change.swap(place, wait)?
-    }
-    // Whether it went is asked of the disk: the tool of macOS ends well also when it moved nothing.
-    for (_, wait) in all { if !nothing(wait) { let _ = tools.Tools.run(.Trash, [wait.clone()], dir, 60) catch { std.sys.IoError { .. } => continue } } }
-    let left = all.filter { w => !nothing(w.1) }.len()
-    if left < all.len() { return left == 0 }
-    for (place, wait) in all { disk.Change.swap(wait, place)? }
-    for (_, wait) in all { let at = std.path.parent(wait) ?? dir; disk.Change.unmake(at, at, gone_file(dir))? }
-    false
 }
