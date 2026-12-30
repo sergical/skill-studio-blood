@@ -156,7 +156,7 @@ pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>>
     }
 }
 
-/// Whether the folder of `k`, a skill of `s`, is itself the one the record says it is from: then nothing was installed, and it may be the only copy.
+/// Whether the folder of `k`, a skill of `s`, is itself the one the record says it is from: then its installer copied nothing, and has it from nowhere else.
 pub fn Source.is_original(s: Source, k: Skill) -> bool needs { disk.Read } {
     let at = s.address ?? ""
     at.starts_with("/") && [at.clone(), std.path.join(at, k.inside ?? "")].any({ p => (k.folders ?? []).contains(disk.Read.resolve(p) ?? p) })

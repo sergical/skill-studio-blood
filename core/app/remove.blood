@@ -284,14 +284,11 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     let (lost, back): (Vec<Held>, str) = ([], "")
     for h in held {
         let goes = h.skills().filter { k => k.folders is .Some(all) && all.all({ f => in_one(spots, f) }) }
-        // What dotagents found in its own folder and only wrote down is the skill itself, unless another record says where to get it.
+        // Of what an installer only wrote down where it lay, nobody has another copy, unless another record says where it is from.
         let others: Vec<str> = []
         for o in held { if o.source != h.source { others.append_cloned(o.names) } }
         let own = goes.filter { k => h.source.is_original(k) && !others.contains(k.name) }
-        if !own.is_empty() {
-            let k = own[0].clone()
-            return .Err(because("${answer.short(r.home, (k.folders ?? [""])[0])} is ${k.name} itself, and not an installed copy: ${installer(h.source.installer)} only wrote down that it is there, and its own remove would delete it for good", [answer.Next { say: "Turn it off", args: ["set", k.name.clone(), "off"] }]))
-        }
+        if !own.is_empty() { back.push("This is the only copy of ${spoken(own.map { k => k.name.clone() })}: ${installer(h.source.installer)} only wrote down the folder it was made in, and cannot install it again. undo brings ${if own.len() == 1 { "it" } else { "them" }} back.\n") }
         let left = h.names.filter { n => !(goes.any { k => k.name == n }) }
         if !left.is_empty() && !(h.source.installer is .SkillStudio) { back.push("${spoken(h.source.records.map { f => answer.short(r.home, f) })} still ${if h.source.records.len() == 1 { "names" } else { "name" }} ${spoken(left)}, so ${installer(h.source.installer)} may put back what goes here.\n") }
         if !goes.is_empty() || h.all { lost.push(Held { source: h.source.clone(), names: goes.map { k => k.name.clone() }, all: h.all && left.is_empty() }) }
