@@ -33,9 +33,13 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let unmet = wanted(a, choices, mut files, mut hopes)?
     if !wants_line(unmet).is_empty() { return answer.refused(.Failed, "${wants_line(unmet)} Nothing was changed.") }
     let carried = carry(a, choices.wishes, mut files, mut hopes)?
+    not_here(a, choices, mut hopes)
+    let repos = wanted_repos(r, a, choices, mut files, mut hopes)?
+    unmet.missing.append_cloned(repos.missing)
     let absent = if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }
+    if !repos.gone.is_empty() { absent.push(" No repo is at ${spoken(repos.gone)} now, so the choices for it stay in the file and were left alone. If it moved, set them again there.") }
     // A wish that could not be met is not a success, though the others are applied.
-    let left: Vec<answer.Left> = []
+    let left = repos.left.clone()
     for u in unmet.idle { left.append_move(u.left("~/${WANTS} asks for ${u.what}, which does not load the skill, so nothing was done there.")) }
     for u in unmet.never { left.append_move(u.left("Not done: ${std.text.strip_suffix(u.what, ".") ?? u.what}.")) }
     absent.push(whys_of(left))
@@ -53,6 +57,7 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let hoped = hopes.clone()
     let _ = wanted(again, choices, mut more, mut hoped)?
     let _ = carry(again, choices.wishes, mut more, mut hoped)?
+    let _ = wanted_repos(r, again, choices, mut more, mut hoped)?
     if pending(more) > 0 {
         let back = change.revert(r.who, r.root, id, .Make)?
         let out = "${head(back)}, because apply would not come to rest: a second run would change these again.\n"
@@ -63,6 +68,7 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     }
     change.keep(r.root, id, .Make)?
     let told = if carried == 0 { "" } else { " Told Codex about ${carried} skills whose author made them only when asked." }
+    if !repos.names.is_empty() { told.push(" That is also for what you chose in ${spoken(repos.names)} alone.") }
     let data = answer.Changed { left, ..changed(was, now, []) }
     let said = "Applied ~/${WANTS}.${told}${absent}\n${standing(now, data.skills.map { s => s.path.clone() })}"
     answer.Answer { end, said, next: [take_back(id)], undo: .Some(id.clone()), data: .Some(data) }

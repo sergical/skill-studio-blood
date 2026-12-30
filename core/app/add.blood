@@ -121,7 +121,7 @@ fn reach_of(r: Run, a: Look, base: str, name: str) -> Reach needs { disk.Read } 
             }
             out.links.push((change.put_of(link, .Link { target: to }), lacks))
         }
-        out.hopes.push(change.Hope { agent: agent.key.clone(), folder: lies.clone(), named: name.clone(), want: .None, vias: [], spelled: [] })
+        out.hopes.push(change.Hope { agent: agent.key.clone(), folder: lies.clone(), named: name.clone(), want: .None, vias: [], spelled: [], repo: "" })
     }
     out
 }

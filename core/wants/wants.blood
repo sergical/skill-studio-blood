@@ -18,9 +18,17 @@ pub struct Wish {
 
 pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: [], strange: [] } }
 
+/// What is wanted in one repo alone, as `[repos."~/r"]` says it, for the agents that have a setting for that: `folder` is the top of a checkout, as the file spells it.
+pub struct Repo { folder: str, wishes: Vec<Wish> }
+
 /// What the file asks for. `no` says why nothing may be done by it and nothing written into it, as words to put after its name, and is empty otherwise.
 /// `later` says that it is because a later version of this program wrote the file.
-pub struct Choices { wishes: Vec<Wish>, no: str, later: bool }
+pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool }
+
+/// What the file wants of the skill called `name` in the repo at `folder` alone.
+pub fn Choices.in_repo(c: Choices, folder: str, name: str) -> Wish {
+    if c.repos.find({ r => r.folder == folder }) is .Some(r) && r.wishes.find({ w => w.name == name }) is .Some(w) { w.clone() } else { wish(name) }
+}
 
 pub fn want_of(word: str) -> Option<agents.Want> {
     if word == "auto" { .Some(.Auto) } else if word == "ask" { .Some(.Ask) } else if word == "off" { .Some(.Off) } else { .None }
@@ -29,35 +37,50 @@ pub fn want_of(word: str) -> Option<agents.Want> {
 pub fn word_of(want: agents.Want) -> str { match want { .Auto => "auto", .Ask => "ask", .Off => "off" } }
 
 pub fn read(text: str) -> Choices {
-    let out = Choices { wishes: [], no: "", later: false }
+    let out = Choices { wishes: [], repos: [], no: "", later: false }
     if keys.get(text, .Toml { at: [], key: "form" }) is .Some(form) && form != FORM {
         out.no = "is written in form ${form}, and this version of Skill Studio knows form ${FORM}. Update Skill Studio."
         out.later = true
         return out
     }
-    let .Some(found) = keys.under(text, ["skills"]) else {
+    let (.Some(found), .Some(alone)) = (keys.under(text, ["skills"]), keys.under(text, ["repos"])) else {
         out.no = "is not TOML this program can read. A value stands in quotes, as in pdf = \"ask\", and no skill has two lines."
         return out
     }
-    let known = agents.all().map { a => a.key.clone() }
     let bad: Vec<str> = []
+    out.wishes = wishes_in(found, mut bad)
+    let folders: Vec<str> = []
+    for (path, _) in alone { if !folders.contains(path[0]) { folders.push(path[0].clone()) } }
+    for folder in folders {
+        let own = alone.filter { x => x.0[0] == folder }
+        // A key right below `repos` is no table of a repo.
+        if own.any({ x => x.0.len() == 1 }) { bad.push(folder.clone()); continue }
+        out.repos.push(Repo { folder: folder.clone(), wishes: wishes_in(own.map { x => (x.0.slice(1, x.0.len()), x.1.clone()) }, mut bad) })
+    }
+    if !bad.is_empty() { out.no = "has a line this program cannot read, for: ${std.text.join(bad, ", ")}. Write \"auto\", \"ask\", \"off\" or { all = \"ask\", codex = \"off\" }, where codex is an agent's short name." }
+    out
+}
+
+/// The wishes in the lines `found` of one table, each with the keys that lead to it. `bad` gets the skills with a line that says something else.
+fn wishes_in(found: Vec<(Vec<str>, str)>, mut bad: Vec<str>) -> Vec<Wish> {
+    let known = agents.all().map { a => a.key.clone() }
+    let out: Vec<Wish> = []
     for (path, value) in found {
-        let at = out.wishes.find_index { w => w.name == path[0] } ?? out.wishes.len()
-        if at == out.wishes.len() { out.wishes.push(wish(path[0])) }
+        let at = out.find_index { w => w.name == path[0] } ?? out.len()
+        if at == out.len() { out.push(wish(path[0])) }
         let want: Option<agents.Want> = if path.len() < 3 && (value.starts_with("\"") || value.starts_with("'")) { want_of(keys.bare(value)) } else { .None }
         let who = if path.len() == 1 { "all" } else { path[1].clone() }
         if who != "all" && !known.contains(who) {
             // Where a skill comes from and its version are never agents, whatever they are called.
-            if want is .Some(_) && who != "from" && who != "at" { out.wishes[at].strange.push(who) }
+            if want is .Some(_) && who != "from" && who != "at" { out[at].strange.push(who) }
         } else if want is .None {
             if !bad.contains(path[0]) { bad.push(path[0].clone()) }
         } else if who == "all" {
-            out.wishes[at].all = want
+            out[at].all = want
         } else if want is .Some(own) {
-            out.wishes[at].only.push((who, own))
+            out[at].only.push((who, own))
         }
     }
-    if !bad.is_empty() { out.no = "has a line this program cannot read, for: ${std.text.join(bad, ", ")}. Write \"auto\", \"ask\", \"off\" or { all = \"ask\", codex = \"off\" }, where codex is an agent's short name." }
     out
 }
 
@@ -69,11 +92,13 @@ pub fn target(w: Wish, key: str) -> Option<agents.Want> {
 
 fn said(want: Option<agents.Want>) -> Option<str> { if want is .Some(to) { .Some(keys.quoted(word_of(to))) } else { .None } }
 
-/// The keys that make the file, which holds `text`, wish `w`: one for every agent, and one for each agent alone. All else in the file stays.
-pub fn edits(text: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
+fn place(repo: str, skill: str, who: str) -> keys.Place { if repo.is_empty() { .Choice { skill: skill.clone(), who: who.clone() } } else { .RepoChoice { repo: repo.clone(), skill: skill.clone(), who: who.clone() } } }
+
+/// The keys that make the file, which holds `text`, wish `w`, for the one repo at `repo` or with an empty one everywhere: one for every agent, and one for each agent alone. All else in the file stays.
+pub fn edits(text: str, repo: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = []
     if text.trim().is_empty() && (w.all is .Some(_) || !w.only.is_empty()) { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
-    out.push((.Choice { skill: w.name.clone(), who: "all" }, said(w.all)))
-    for a in agents.all() { out.push((.Choice { skill: w.name.clone(), who: a.key.clone() }, said(if w.only.find({ x => x.0 == a.key }) is .Some(own) { .Some(own.1) } else { .None }))) }
+    out.push((place(repo, w.name, "all"), said(w.all)))
+    for a in agents.all() { out.push((place(repo, w.name, a.key), said(if w.only.find({ x => x.0 == a.key }) is .Some(own) { .Some(own.1) } else { .None }))) }
     out
 }

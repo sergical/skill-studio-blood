@@ -22,18 +22,47 @@ fn wish_of(a: Look, m: Meant, wishes: Vec<wants.Wish>) -> (wants.Wish, Vec<wants
     (out, others)
 }
 
-/// Asks for the keys that make the wants file say `w`, a line about the skill called `skill`.
-fn want_wish(mut files: Vec<File>, home: str, skill: str, w: wants.Wish) needs { disk.Read } fails { std.sys.IoError } {
+/// Asks for the keys that make the wants file say `w`, a line about the skill called `skill`, for the one repo at `repo` or with an empty one everywhere.
+fn want_wish(mut files: Vec<File>, home: str, skill: str, repo: str, w: wants.Wish) needs { disk.Read } fails { std.sys.IoError } {
     let path = std.path.join(home, WANTS)
     let at = current(mut files, path)?
     let text = files[at].old.clone() ?? ""
-    for (place, to) in wants.edits(text, w) { want(mut files, path, skill, place, to)? }
+    for (place, to) in wants.edits(text, repo, w) { want(mut files, path, skill, place, to)? }
 }
 
 /// `names` as a sentence has them: `a`, `a and b`, `a, b and c`.
 fn spoken(names: Vec<str>) -> str {
     let n = names.len()
     if n < 2 { std.text.join(names, "") } else { "${std.text.join(names.slice(0, n - 1), ", ")} and ${names[n - 1]}" }
+}
+
+/// The skill whose copy each of `typed` is the ID of, and the name each says. An ID means the skill whose copy that is: a choice goes by name, for all its copies.
+fn called_by(a: Look, typed: Vec<str>) -> (Vec<Option<u64>>, Vec<str>) needs { disk.Read } {
+    let ids = typed.map { word => by_id(a, word) }
+    let names: Vec<str> = []
+    for x in 0..typed.len() { names.push(if ids[x] is .Some(k) { facts.name_of(a.facts.skills[k]) } else { typed[x].clone() }) }
+    (ids, names)
+}
+
+/// What `typed` means in look `a`, by what `called_by` says of it: each skill once, the names of none, why one is not meant here, and whether a name was guessed from a folder's.
+fn meant_in(a: Look, typed: Vec<str>, ids: Vec<Option<u64>>, names: Vec<str>, wishes: Vec<wants.Wish>) -> (Vec<Meant>, Vec<str>, Vec<No>, bool) {
+    let (all, gone, nos, guessed): (Vec<Meant>, Vec<str>, Vec<No>, bool) = ([], [], [], false)
+    for x in 0..typed.len() {
+        let (one, name) = (ids[x], names[x].clone())
+        let repo = plan.aim(a.facts, name, true)
+        let global = plan.aim(a.facts, name, false)
+        if !global.mixed.is_empty() { nos.push(No { why: "${name} is the folder of more than one skill: ${std.text.join(global.mixed, ", ")}. Say which one by the name in its header.", next: [] }); continue }
+        let own = if one is .Some(k) { facts.in_repo(a.facts, k) } else { !repo.files.is_empty() }
+        let m = meant_by(a, if own { repo } else { global }, own, !global.files.is_empty(), wishes)
+        // One that agents see from here, and that a command run here cannot change, is not gone.
+        let k = if one is .None && m.files.is_empty() { a.facts.skills.find_index { s => facts.name_of(s) == m.name } } else { one }
+        let other = if k is .Some(seen) { elsewhere(a, m, a.facts.skills[seen].folder) } else { "" }
+        if !other.is_empty() { nos.push(No { why: "${typed[x]}: ${other}", next: [] }); continue }
+        if m.files.is_empty() { if !gone.contains(name) { gone.push(name.clone()) }; continue }
+        guessed = guessed || m.name != name
+        if !(all.any { x => x.name == m.name }) { all.push(m) }
+    }
+    (all, gone, nos, guessed)
 }
 
 /// `set NAME... auto`, `ask` or `off`, for every agent or for one, as one change: when one name is wrong, or one skill cannot stand so, nothing is changed and each is named. A skill of the current
@@ -44,30 +73,12 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let a = look(r.who, r.home, r.folder)
     let who = a.agents
     let i = who.find_index { a => a.key == key }
-    let (all, gone, nos): (Vec<Meant>, Vec<str>, Vec<No>) = ([], [], [])
-    // An ID means the skill whose copy that is: a choice goes by name, for all its copies. But it can ask only what `can` has for that one copy.
-    let ids = typed.map { word => by_id(a, word) }
-    let names: Vec<str> = []
-    for x in 0..typed.len() { names.push(if ids[x] is .Some(k) { facts.name_of(a.facts.skills[k]) } else { typed[x].clone() }) }
-    // Which skill is meant is known by the name in a header.
-    let guessed = false
+    // An ID can ask only what `can` has for that one copy.
+    let (ids, names) = called_by(a, typed)
     // A repo's skill has no line in the choices file.
     let choices = if names.all({ name => !plan.aim(a.facts, name, true).files.is_empty() }) { wants.read("") } else { load_wishes(r.home)? }
-    for x in 0..typed.len() {
-        let (one, name) = (ids[x], names[x].clone())
-        let repo = plan.aim(a.facts, name, true)
-        let global = plan.aim(a.facts, name, false)
-        if !global.mixed.is_empty() { nos.push(No { why: "${name} is the folder of more than one skill: ${std.text.join(global.mixed, ", ")}. Say which one by the name in its header.", next: [] }); continue }
-        let own = if one is .Some(k) { facts.in_repo(a.facts, k) } else { !repo.files.is_empty() }
-        let m = meant_by(a, if own { repo } else { global }, own, !global.files.is_empty(), choices.wishes)
-        // One that agents see from here, and that a command run here cannot change, is not gone.
-        let k = if one is .None && m.files.is_empty() { a.facts.skills.find_index { s => facts.name_of(s) == m.name } } else { one }
-        let other = if k is .Some(seen) { elsewhere(a, m, a.facts.skills[seen].folder) } else { "" }
-        if !other.is_empty() { nos.push(No { why: "${typed[x]}: ${other}", next: [] }); continue }
-        if m.files.is_empty() { if !gone.contains(name) { gone.push(name.clone()) }; continue }
-        guessed = guessed || m.name != name
-        if !(all.any { x => x.name == m.name }) { all.push(m) }
-    }
+    // Which skill is meant is known by the name in a header.
+    let (all, gone, nos, guessed) = meant_in(a, typed, ids, names, choices.wishes)
     let by: Vec<u64> = []
     for j in 0..who.len() { if i is .None || i == .Some(j) { by.push(j) } }
     // What each skill can do is known only when all of it could be read. Then every reason is said at once.
@@ -110,8 +121,8 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     if own.len() < all.len() && !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     for m in all {
         if !m.own {
-            want_wish(mut files, r.home, m.name, next_wish(a, m, i, to))?
-            for other in m.others { want_wish(mut files, r.home, m.name, wants.Wish { all: .None, only: [], ..other.clone() })? }
+            want_wish(mut files, r.home, m.name, "", next_wish(a, m, i, to))?
+            for other in m.others { want_wish(mut files, r.home, m.name, "", wants.Wish { all: .None, only: [], ..other.clone() })? }
         }
         if fulfil(a, goal_of(a, m, i, to), mut files, mut hopes)? is .Some(no) { return answer.refused(.Failed, "Nothing was changed. ${no.what}.") }
     }
@@ -147,6 +158,12 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         }
     }
     if !own.is_empty() { said.push(" No wish was stored in ~/${WANTS}${if many { " for ${spoken(own.map { m => m.name.clone() })}" } else { "" }}: git remembers a repo's skills.${std.text.join(own.filter { m => m.global }.map { m => " The global ${m.name} was left alone. To change it: ${at_home(a, m.name, i, to)}." }, "")}") }
+    for m in all { for repo in choices.repos {
+        let w = choices.in_repo(repo.folder, m.name)
+        let words: Vec<str> = if w.all is .Some(all) { [wants.word_of(all)] } else { [] }
+        for (key, own) in w.only { words.push("${wants.word_of(own)} for ${std.text.join(who.filter { g => g.key == key }.map { g => g.name.clone() }, "")}") }
+        if !m.own && !words.is_empty() { said.push(" ${repo.folder} keeps a choice of its own for ${m.name}: ${spoken(words)}.") }
+    } }
     // An agent that stays as it was, though every agent was asked for, is named.
     let data = changed(was, now, folders)
     for m in all {

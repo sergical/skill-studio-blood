@@ -129,6 +129,11 @@ pub struct Agent {
     settings: Vec<str>
     /// The same in a repo, relative to a folder, which it goes by after `settings`: here too the last one wins. See `scan.settings_files`.
     repo_settings: Vec<RepoFiles>
+    /// Those of them where this program writes a choice for one repo, relative to the top of the checkout, or for one with a file of reach `Main` to that of the repo's main folder: the last one that is there,
+    /// or else the first. Empty for an agent that has none: there it goes into `switch_file`, by the skill's path.
+    repo_switch: Vec<str>
+    /// A choice for one repo can be about a skill of that repo alone, and not about a global one.
+    repo_own: bool
     /// The file where it keeps which folders a person trusts: it leaves out the skills and the settings of a repo until then. Empty for an agent that asks nothing or reads them all the same.
     trust: str
     /// Where it writes down its sessions. Empty if that is not known.
@@ -167,6 +172,7 @@ pub fn all() -> Vec<Agent> {
             walks_up: [".claude/skills"], to_top: false, nested: .No, project_first: false,
             switch_file: ".claude/settings.json",
             settings: [".claude/settings.json"], logs: ".claude/projects",
+            repo_switch: [".claude/settings.local.json"], repo_own: false,
             repo_settings: [RepoFiles { files: [".claude/settings.json", ".claude/settings.local.json"], reach: .Folder }, RepoFiles { files: [".claude/settings.local.json"], reach: .Main }], trust: "",
             names_by_folder: true, trips_on_hyphens: false, withholds: [],
             refuses: [],
@@ -179,6 +185,7 @@ pub fn all() -> Vec<Agent> {
             walks_up: [".codex/skills", ".agents/skills"], to_top: false, nested: .Everywhere,
             project_first: true, switch_file: ".codex/config.toml",
             settings: [".codex/config.toml"], logs: ".codex/sessions",
+            repo_switch: [], repo_own: true,
             repo_settings: [], trust: "",
             names_by_folder: false, trips_on_hyphens: false, withholds: [],
             refuses: [.NoHeader, .LateStart, .NoEnd, .LongEnd, .Mark, .ColonLast, .Special, .Dash, .Block, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .LongName, .Metadata],
@@ -193,6 +200,7 @@ pub fn all() -> Vec<Agent> {
             walks_up: [".opencode/skills", ".opencode/skill", ".agents/skills", ".claude/skills"], to_top: true, nested: .Grouped,
             project_first: true, switch_file: ".config/opencode/opencode.json",
             settings: [".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"], logs: ".local/share/opencode/opencode.db",
+            repo_switch: ["opencode.json", "opencode.jsonc"], repo_own: false,
             repo_settings: [RepoFiles { files: ["opencode.json", "opencode.jsonc"], reach: .Up }, RepoFiles { files: [".opencode/opencode.json", ".opencode/opencode.jsonc", ".opencode"], reach: .Up }], trust: "",
             names_by_folder: true, trips_on_hyphens: true, withholds: [.NoHeader, .LateStart, .IndentedStart, .NoDescription],
             refuses: [.IndentedEnd, .NoEnd, .Sign, .Special, .Dash, .Below, .Tag, .Quote, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .EmptyDescription, .ListDescription, .NumberDescription, .NameNotText],
@@ -205,6 +213,7 @@ pub fn all() -> Vec<Agent> {
             walks_up: [".agents/skills"], to_top: false, nested: .Grouped,
             project_first: true, switch_file: ".pi/agent/settings.json",
             settings: [".pi/agent/settings.json"], logs: ".pi/agent/sessions",
+            repo_switch: [".pi/settings.json"], repo_own: true,
             repo_settings: [RepoFiles { files: [".pi/settings.json"], reach: .Folder }], trust: ".pi/agent/trust.json",
             names_by_folder: false, trips_on_hyphens: false, withholds: [],
             refuses: [.NoHeader, .LateStart, .IndentedStart, .IndentedEnd, .NoEnd, .Colon, .ColonLast, .Bracket, .Sign, .Special, .Dash, .Block, .Below, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .NumberDescription],
@@ -216,6 +225,7 @@ pub fn all() -> Vec<Agent> {
             id: .Cursor, name: "Cursor", key: "cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
             named: [], moved_by: [], project_reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
             walks_up: [], to_top: false, nested: .Everywhere, project_first: true, switch_file: "", settings: [], logs: "",
+            repo_switch: [], repo_own: true,
             repo_settings: [], trust: "",
             names_by_folder: false, trips_on_hyphens: false, withholds: [],
             refuses: [],
@@ -228,6 +238,7 @@ pub fn all() -> Vec<Agent> {
             named: [], moved_by: [], project_reads: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"],
             walks_up: [".grok/skills", ".agents/skills", ".claude/skills", ".cursor/skills"], to_top: false, nested: .Everywhere, project_first: true, switch_file: ".grok/config.toml",
             settings: [".grok/config.toml"], logs: ".grok/sessions",
+            repo_switch: [], repo_own: true,
             repo_settings: [], trust: ".grok/trusted_folders.toml",
             names_by_folder: false, trips_on_hyphens: false, withholds: [],
             refuses: [],

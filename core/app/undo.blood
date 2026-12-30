@@ -36,11 +36,12 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
 /// The hopes of `c` for which a person chose how the agent stands to the skill. One that only brought a skill or mended its header asked nothing about that: `apply` does it afterwards, see `with_reach`.
 fn chosen(c: change.Change) -> Vec<change.Hope> { c.hopes.filter { h => h.want is .Some(_) } }
 
-/// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing.
+/// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing, nor does a choice for another repo alone.
 fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } {
     let out: Vec<answer.Left> = []
     let home = a.facts.home
     for h in chosen(c) {
+        if !h.repo.is_empty() && !within(a.facts.folder, h.repo) { continue }
         let .Some(to) = h.want else { continue }
         let .Some(i) = a.agents.find_index { x => x.key == h.agent } else { continue }
         if row_of(a, i, h.folder) is .None { continue }
@@ -124,7 +125,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     change.keep(r.root, id, t)?
     let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
     let seen = from_here(r, now)
-    let out = answer.done("${did}\n${standing_for(r, seen, now, folders)}${plugins_for(r, seen, now, c)}", changed(was, seen, []))
+    let out = answer.done("${did}\n${if change.alone(c) && !within(r.folder, c.from) { elsewhere_too(r, now, standing(now, folders)) } else { standing_for(r, seen, now, folders) }}${plugins_for(r, seen, now, c)}", changed(was, seen, []))
     only_known(seen, mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }

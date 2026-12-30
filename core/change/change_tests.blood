@@ -49,7 +49,7 @@ layer NoDatabase: disk.Database { fn query(db: str, sql: str) -> str fails { std
 fn usual() -> Vec<agents.Agent> { agents.here("/h", Map.new()) }
 
 /// The hope a change here is made with: how one agent should stand to the skill pdf.
-fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), folder: SKILL, named: "pdf", want: .Some(want), vias: [], spelled: [] } }
+fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), folder: SKILL, named: "pdf", want: .Some(want), vias: [], spelled: [], repo: "" } }
 
 fn here(path: str) -> Spot { Spot { asked: path.clone(), real: path.clone() } }
 
@@ -137,7 +137,7 @@ fn add(base: str) -> Change needs { disk.Read } fails { std.sys.IoError } {
         put_of(at, .Folder { from: SOURCE, holds: disk.whole(SOURCE, disk.litter())? }), put_of("${base}/.claude/skills/notes", .Link { target: "../../.agents/skills/notes" }),
     ], [has_it("codex", at), has_it("claude", at)])
 }
-fn has_it(agent: str, at: str) -> Hope { Hope { agent: agent.clone(), folder: at.clone(), named: "notes", want: .None, vias: [], spelled: [] } }
+fn has_it(agent: str, at: str) -> Hope { Hope { agent: agent.clone(), folder: at.clone(), named: "notes", want: .None, vias: [], spelled: [], repo: "" } }
 fn is_added(base: str) -> bool needs { std.sys.Fs } {
     let at = "${base}/.claude/skills/notes"
     text("${at}/SKILL.md") == NOTES && text("${at}/run") == SCRIPT && (std.sys.Fs.read_link("${at}/run") ?? "") == "scripts/run.sh" && !there("${at}/.git") && !there("${at}/.DS_Store")
@@ -604,8 +604,13 @@ test "undo names the variable that is set in this run, and every one that could 
     let sets: Vec<Set> = [Set { skill: "pdf", place: .Rule { at: ["permission", "skill"], key: "pdf" }, was: .None, now: .Some("\"deny\"") }]
     let set: Map<str, str> = Map.new()
     set.insert("OPENCODE_CONFIG_DIR", "/h/alt/opencode")
-    let since = elsewhere(agents.here("/h", set), "/h", "/h/.config/opencode/opencode.json", sets) ?? ""
+    provide { std.sys.MemFs, disk.Read.Live } {
+    let c = new("", "/h", "/h", [], [])
+    let since = elsewhere(agents.here("/h", set), c, "/h/.config/opencode/opencode.json", sets) ?? ""
     assert since.ends_with("Run this again without OPENCODE_CONFIG_DIR") && !since.contains("XDG_CONFIG_HOME")
-    let then = elsewhere(usual(), "/h", "/h/alt/opencode/opencode.json", sets) ?? ""
+    let then = elsewhere(usual(), c, "/h/alt/opencode/opencode.json", sets) ?? ""
     assert then.contains("OPENCODE_CONFIG_DIR was set to ~/alt/opencode or XDG_CONFIG_HOME was set to ~/alt when") && then.ends_with("with OPENCODE_CONFIG_DIR=/h/alt/opencode")
+    // A repo's own file is where a choice for that repo alone belongs.
+    assert elsewhere(usual(), new("", "/h", "/h", [], [Hope { repo: "/h/r", ..hope("opencode", .Off) }]), "/h/r/opencode.json", sets) is .None
+    }
 }
