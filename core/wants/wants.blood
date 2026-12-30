@@ -31,8 +31,8 @@ pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: []
 pub struct Repo { folder: str, wishes: Vec<Wish> }
 
 /// What the file asks for. `no` says why nothing may be done by it and nothing written into it, as words to put after its name, and is empty otherwise.
-/// `later` says that it is because a later version of this program wrote the file. `added` and `hidden` are repos to list, and not to, as the file spells their folders.
-pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool, added: Vec<str> = [], hidden: Vec<str> = [] }
+/// `later` says that it is because a later version of this program wrote the file. `added` and `hidden` are repos to list, and not to, as the file spells their folders. `hidden` is `None` when the file does not tell.
+pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool, added: Vec<str> = [], hidden: Option<Vec<str>> = .None }
 
 /// What the file wants of the skill called `name` in the repo at `folder` alone.
 pub fn Choices.in_repo(c: Choices, folder: str, name: str) -> Wish {
@@ -56,8 +56,12 @@ pub fn read(text: str) -> Choices {
         out.no = "is not TOML this program can read. A value stands in quotes, as in pdf = \"ask\", and no skill has two lines."
         return out
     }
-    out.added = keys.items(text, ["options"], ADDED) ?? []
-    out.hidden = keys.items(text, ["options"], HIDDEN) ?? []
+    let (.Some(added), .Some(hidden)) = (keys.items(text, ["options"], ADDED), keys.items(text, ["options"], HIDDEN)) else {
+        out.no = "has repos under [options] in a way this program cannot read. Write a list, as in ${HIDDEN} = [\"~/src/old\"]."
+        return out
+    }
+    out.added = added
+    out.hidden = .Some(hidden)
     let bad: Vec<str> = []
     out.wishes = wishes_in(found, mut bad)
     let folders: Vec<str> = []

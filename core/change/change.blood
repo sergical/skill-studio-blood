@@ -629,7 +629,8 @@ fn ours(dir: str, c: Change, p: Past, i: u64) -> bool needs { disk.Read } {
 fn free(dir: str, name: str) -> str needs { disk.Read } { if id_of(std.path.join(dir, name)) is .Some(_) { free(dir, "${name}x") } else { name.clone() } }
 
 /// A settings file that changed since the change was made, with this change's keys as they were before it, and nothing else touched. A list that is, to the byte, as the change
-/// left it gets back what it held, as written and in its order. Of a list that is not, or whose comment would go with it, only this change's entries are taken back, and that counts only when it `settles`. `None` when neither can be.
+/// left it gets back what it held, as written and in its order. Of a list that is not, or whose comment would go with it, only this change's entries are taken back, and in an agent's settings that counts only when it `settles`: in any other file
+/// an entry says nothing of the ones beside it. `None` when neither can be.
 fn taken_back(who: Vec<agents.Agent>, c: Change, file: str, before: str, text: str, sets: Vec<Set>, lists: Vec<List>, mut looks: Map<str, facts.Facts>) -> Option<str> needs { disk.Read, disk.Database } {
     let (out, rest): (str, Vec<Set>) = (text.clone(), sets.clone())
     for l in lists {
@@ -640,7 +641,7 @@ fn taken_back(who: Vec<agents.Agent>, c: Change, file: str, before: str, text: s
         rest.retain { s => !keys.one_list(l.place, s.place) }
     }
     out = with_sets(out, rest, .Before)?
-    if !(rest.any { s => lists.any { l => keys.one_list(l.place, s.place) } }) || settles(who, c, file, before, text, out, sets, mut looks) { .Some(out) } else { .None }
+    if !(rest.any { s => lists.any { l => keys.one_list(l.place, s.place) } }) || whose(sets) is .None || settles(who, c, file, before, text, out, sets, mut looks) { .Some(out) } else { .None }
 }
 
 /// Whether an agent's settings with `file` as `next` say of each skill the keys `sets` are about what `before` said, and of every other skill what `now` says: read as every look reads them. A file that is none of an agent's settings here is not answered for. `looks` keeps the look at the disk from each
@@ -802,6 +803,8 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             let text = text_at(at.real)? ?? ""
             let read: disk.Print = if live.is is .Nothing { .Nothing } else { disk.print_of(text) }
             if read != live.is { out.changed_since.push(at.asked.clone()); return .None }
+            // It is asked of the very text that is written into: another version may have written the file since a command read it.
+            if at.asked == std.path.join(c.home, agents.WANTS) { let has = wants.read(text); if has.later { out.against.push("${at.asked}: it ${has.no}"); return .None } }
             if whose(sets) is .Some(id) && who.find({ a => a.id == id }) is .Some(a) && !holds(text, sets, side) && facts.unmatched(a, text) is .Some(why) { out.against.push("${at.asked}: ${why}"); return .None }
             let (next, before): (Option<str>, str) = (.None, "")
             if was is .Some((f, after)) && after != (side is .After) {

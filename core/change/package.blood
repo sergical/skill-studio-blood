@@ -1,5 +1,5 @@
 Package {
     name: "change"
     caps: [.Fs, .Process]
-    deps: [Dep { name: "disk", caps: [.Fs, .Process] }, Dep { name: "keys" }, Dep { name: "agents" }, Dep { name: "facts" }, Dep { name: "scan", caps: [.Fs, .Process] }, Dep { name: "view" }, Dep { name: "tools", caps: [.Fs, .Process] }]
+    deps: [Dep { name: "disk", caps: [.Fs, .Process] }, Dep { name: "keys" }, Dep { name: "agents" }, Dep { name: "facts" }, Dep { name: "wants" }, Dep { name: "scan", caps: [.Fs, .Process] }, Dep { name: "view" }, Dep { name: "tools", caps: [.Fs, .Process] }]
 }

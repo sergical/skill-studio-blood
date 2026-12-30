@@ -417,6 +417,16 @@ test "a change is made and taken back by its keys, whatever else was written int
     }
 }
 
+test "no turn writes into a choices file that a later version wrote after the change was worked out" {
+    provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
+        start()?
+        let newer = "form = 2\n[skills]\nlint = \"off\"\n"
+        std.sys.write_text(WANTS, newer)?
+        let late = apply(ROOT, "1", choice("pdf", "off", [wish("\"off\"")], []))?
+        assert late.against.len() == 1 && late.against[0].contains("Update Skill Studio") && text(WANTS) == newer
+    }
+}
+
 test "a change that fails on the way is taken back whole, says where, and leaves the last undo to redo" {
     provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?

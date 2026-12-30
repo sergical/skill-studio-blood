@@ -127,7 +127,8 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
     if top == home { return answer.refused(.Failed, "Nothing was changed. --here is for one repo, and ${if r.folder == home { "this is your home folder" } else { "the repo of this folder is your whole home folder" }}. Run it in a repo, or without --here for every folder.") }
     let h = here_of(if top == r.folder { from.clone() } else { look(r.who, home, top) })
     let a = h.a.clone()
-    let choices = load_wishes(home)?
+    let files: Vec<File> = []
+    let choices = choices_in(mut files, home)?
     if !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     // A path is one from the folder the command runs in.
     let (ids, names) = called_by(a, typed.map { word => if word.contains("/") || word.starts_with(".") { typed_path(home, r.folder, word) } else { word.clone() } })
@@ -141,7 +142,7 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
         no.said = "Nothing was changed. ${no.said}"
         return no
     }
-    let (files, hopes, left, said, folders): (Vec<File>, Vec<change.Hope>, Vec<answer.Left>, Vec<str>, Vec<str>) = ([], [], [], [], [])
+    let (hopes, left, said, folders): (Vec<change.Hope>, Vec<answer.Left>, Vec<str>, Vec<str>) = ([], [], [], [])
     let (written, notes): (Vec<Asks>, Vec<str>) = ([], [])
     for m in all {
         folders.append_cloned(m.folders)

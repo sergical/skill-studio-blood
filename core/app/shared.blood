@@ -23,12 +23,11 @@ fn look(who: Vec<agents.Agent>, home: str, folder: str) -> Look needs { disk.Rea
 fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
     let lost: Vec<facts.Unread> = []
     let counted = uses.load(std.path.join(home, USES), mut lost)
-    look_by(who, home, folder, counted, lost)
+    look_by(who, home, provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }, counted, lost)
 }
 
-/// The same with the records of uses `counted`, of which `lost` could not be read.
-fn look_by(who: Vec<agents.Agent>, home: str, folder: str, counted: Vec<uses.Index>, lost: Vec<facts.Unread>) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
-    let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
+/// The same of what was `found` already, with the records of uses `counted`, of which `lost` could not be read.
+fn look_by(who: Vec<agents.Agent>, home: str, move found: facts.Facts, counted: Vec<uses.Index>, lost: Vec<facts.Unread>) -> (Look, Vec<uses.Use>) {
     let worked = view.work_out(found, who)
     found.unread.append_cloned(lost)
     // Every name an agent uses for a skill leads to the name in its header. Two agents may use one name
@@ -254,6 +253,9 @@ fn pending(files: Vec<File>) -> u64 {
     for f in files { n += f.open }
     n
 }
+
+/// What the choices file in the folder `home` asks, for a command that also writes into it: it is read once into `files`, so that what is judged is what the change is worked out from.
+fn choices_in(mut files: Vec<File>, home: str) -> wants.Choices needs { disk.Read } fails { std.sys.IoError } { let at = current(mut files, std.path.join(home, WANTS))?; wants.read(files[at].old.clone() ?? "") }
 
 /// The view's row of agent `i` for the skill kept in `folder`, or `None` when the agent does not read it.
 /// Every write goes by this row, so a setting is written under the name the view reads it under.
