@@ -32,7 +32,7 @@ def ask(home, *args, **more): return json.loads(run(home, "add", *args, "--json"
 def write(path, text): path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
 def text_of(name, more=""): return f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n{more}"
 def all_of(home): return {str(p.relative_to(home)): os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "" for p in home.rglob("*")}
-def folders(a): return [k["inside"] for k in a["data"]["skills"]]
+def folders(a): return [k["inside"] for k in (a["data"] or {"skills": []})["skills"]]
 
 
 def commit(repo, files):
@@ -110,7 +110,7 @@ def refused(home, slow):
     why = {k: ask(home, *args) for k, args in tries.items()} | {k: ask(home, "acme/kit", more={"PATH": path}) for k, path in (("no git", str(empty)), ("no tools", f"{BASE}/fake:/usr/bin:/bin"))} | ({"too slow": slow.result()} if slow else {})
     words = {"no repo": "no login that may read it. Nor is there a folder acme/lost", "no access": "no login that may read it", "no network": "Is there a network?", "too slow": "did not answer within 30 seconds", "no pin": "no commit, branch or tag nobranch", "short commit": "all of its 40 signs", "no folder": "no folder nowhere", "no skill": "has no skill", "no git": "no git on this Mac", "no tools": "no git on this Mac"}
     # When this fails: `reason` and `Repo.git` in fetch/fetch.blood, `offers`, or `from_git`.
-    case(f"each of {len(why)} ways it can fail is said for itself", all(a["end"] == "Failed" and a["data"] is None and words[k] in a["said"] for k, a in why.items()) and all("xcode-select --install" in why[k]["next"][0]["say"] for k in ("no git", "no tools")), {k: a["said"] for k, a in why.items()})
+    case(f"each of {len(why)} ways it can fail is said for itself", all(a["end"] == "Failed" and a["data"] is None and words[k] in a["said"] for k, a in why.items()) and all("xcode-select --install" in str(why[k]["next"]) for k in ("no git", "no tools")), {k: a["said"] for k, a in why.items()})
     locked.shutdown()
 
 

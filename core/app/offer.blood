@@ -7,8 +7,8 @@ fn is_from_git(word: str) -> bool needs { std.sys.Fs } { sources.is_source(word)
 /// The words that ask for the skill in the folder `inside` of the source `t`, or for the source itself with an empty one.
 fn words_for(t: sources.Typed, pin: Option<str>, inside: str) -> Vec<str> {
     let out: Vec<str> = ["add", t.name.clone()]
-    // With a slash in it, it is a folder and no name.
-    if !inside.is_empty() { out.push(if inside.contains("/") { inside.clone() } else { "./${inside}" }) }
+    // With a slash in it, it is a folder and no name. A skill at the top is the only one there is.
+    if !inside.is_empty() && inside != "." { out.push(if inside.contains("/") { inside.clone() } else { "./${inside}" }) }
     if pin is .Some(p) { out.append_move(["--pin", p.clone()]) }
     if !inside.is_empty() { out.push("--preview") }
     out
