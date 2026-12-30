@@ -25,6 +25,8 @@ final class Browser {
     var shelf: Shelf = .home {
         didSet {
             home.isShown = shelf == .home
+            // Activity needs the same count, and so does the sidebar until it knows of a history.
+            if oldValue == .home, ![.home, .activity].contains(shelf), activity.hasSomething { activity.leaveHome() }
             keepChoiceInSight()
             if shelf == .changes, oldValue != .changes {
                 if change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
@@ -44,7 +46,7 @@ final class Browser {
         self.library = library
         activity = Activity(library: library)
         history = History(library: library)
-        home = Home(library: library, history: history) { [weak self] in await self?.count() }
+        home = Home(library: library, history: history) { [weak self] in await self?.count(forHome: true) }
     }
 
     var shown: [Skill] {
@@ -64,10 +66,10 @@ final class Browser {
         count.formatted() + (isShort(shelf) ? "+" : "")
     }
 
-    /// How many skills this agent may start by itself, counted as the sidebar counts.
+    /// How many skills this agent may start by itself, also those that only an agent may start, as `look` has it. Counted as the sidebar counts.
     func automatic(for agent: Agent.ID) -> Int? {
         !library.hasList || library.knowsNothing ? nil : library.skills.count { skill in
-            library.isKnown(skill.id) && skill.each.contains { $0.agent == agent && $0.loads && library.shown($0, of: skill.id).want == .automatic }
+            library.isKnown(skill.id) && skill.each.contains { $0.agent == agent && $0.loads && [.automatic, .agentOnly].contains(library.shown($0, of: skill.id).want) }
         }
     }
 
@@ -91,9 +93,19 @@ final class Browser {
         await count(again: again)
     }
 
-    private func count(again: Bool = false) async {
+    /// Look Again: all is read again, and the uses are counted wherever the person is, as the page of a skill tells them too.
+    func lookAgain() async {
+        await library.look()
+        guard library.hasList else { return }
+        let before = activity.told?.uses
+        if shelf == .home { await reread(counting: true) } else { await count(again: true) }
+        // The page of a skill is read again after a look.
+        if activity.told?.uses != before { await library.look() }
+    }
+
+    private func count(again: Bool = false, forHome: Bool = false) async {
         let isFirst = library.heard.isEmpty
-        await activity.count(again: again)
+        await activity.count(again: again, forHome: forHome)
         // The page of a skill tells its uses too, and until now nobody knew any.
         if isFirst, activity.trouble == nil { await library.look() }
     }

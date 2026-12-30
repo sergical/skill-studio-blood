@@ -21,6 +21,8 @@ final class Activity {
     private var counting: Task<Void, Never>?
     /// Whether the count that runs may miss what was asked for since it began.
     private var isDue = false
+    /// Whether only Home waits for the count that runs.
+    private var isForHome = false
 
     var lens = Month.Lens() { didSet { if lens != oldValue { group() } } }
     /// Nothing for all 30 days.
@@ -50,7 +52,10 @@ final class Activity {
     var unheard: [Uses.Heard] { heard.filter { ($0.why != nil) && (lens.agent == nil || lens.agent == $0.id) } }
 
     /// Counts what is new. There is one count at a time, and who asks meanwhile waits for that one. With `again` one more follows it, however often that was asked.
-    func count(again: Bool = false) async {
+    func count(again: Bool = false, forHome: Bool = false) async {
+        // One that was stopped has no numbers for who asks now.
+        while let counting, counting.isCancelled { await counting.value }
+        isForHome = forHome && (isForHome || !isCounting)
         if again, isCounting { isDue = true }
         let count = counting ?? Task {
             repeat {
@@ -60,13 +65,16 @@ final class Activity {
                     trouble = nil
                     group()
                     sum()
-                } catch { trouble = error }
-            } while isDue
+                } catch { if !Task.isCancelled { trouble = error } }
+            } while isDue && !Task.isCancelled
             counting = nil
         }
         counting = count
         await count.value
     }
+
+    /// Stops the count that runs, if nothing but Home waits for it.
+    func leaveHome() { if isForHome { counting?.cancel() } }
 
     /// Goes some days on in the calendar, as the arrow keys do. The first press chooses the last day.
     func step(_ by: Int) {

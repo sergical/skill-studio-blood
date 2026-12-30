@@ -24,10 +24,7 @@ struct SkillStudioApp: App {
             }
             CommandGroup(before: .sidebar) {
                 Button("Look Again") {
-                    Task {
-                        await browser.library.look()
-                        await browser.recount(again: true)
-                    }
+                    Task { await browser.lookAgain() }
                 }
                     .keyboardShortcut("r")
                 Divider()

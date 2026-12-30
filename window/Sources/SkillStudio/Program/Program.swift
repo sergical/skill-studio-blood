@@ -154,6 +154,7 @@ nonisolated struct Program: Sendable {
     /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
     /// When this returns, nothing the program started in its process group is left either.
     private func run(_ command: Command) async throws(Trouble) -> (output: [UInt8], number: Int32) {
+        if Task.isCancelled, !command.isChange { throw .silent }
         guard runs.begin() else { throw .silent }
         var options = PlatformOptions()
         // A group of its own, away from the terminal: a shell that thinks it is used by a person would take that over.
