@@ -67,7 +67,7 @@ struct Asker { who: Vec<agents.Agent>, home: str, asked: Asked, counted: Vec<use
 /// The part for `folder`. With `own` only the rows of the repo there.
 fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
     let (who, asked) = (q.who.clone(), q.asked.clone())
-    let (a, all) = look_by(who, q.home, folder, q.counted, q.lost)
+    let (a, all) = look_by(who, q.home, provide { disk.Read.Look(disk.found()) } { scan.read_now(q.home, folder, who) }, q.counted, q.lost)
     let from = sources.read(a.facts, a.agents, q.state)
     let brought = of_plugins(a, mut from)
     let rows = answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })
@@ -105,19 +105,19 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
         let x = found.pop() ?? .Err(.None)
         match move x { .Ok(p) => parts.push(p), .Err(.Some(u)) => known.lost.push(u), .Err(.None) => {} }
     }
-    // Every row once, and by its path the part it is from.
+    // Every row once, and by its `row_key` the part it is from.
     let (rows, from): (Vec<answer.Skill>, Map<str, u64>) = ([], Map.new())
     let repos: u64 = 0
     for p in 0..parts.len() {
-        for s in parts[p].rows { if !from.contains_str(s.path) { from.insert(s.path.clone(), p); rows.push(s.clone()) } }
+        for s in parts[p].rows { let key = row_key(s); if !from.contains_str(key) { from.insert(key, p); rows.push(s.clone()) } }
         if p > 0 && !parts[p].rows.is_empty() { repos += 1 }
-        for u in parts[p].lost { if !known.lost.contains(u) { known.lost.push(u.clone()) } }
+        for u in parts[p].lost { if !(known.lost.any { x => x.path == u.path && x.of == u.of }) { known.lost.push(u.clone()) } }
     }
     let total = rows.len()
     let text = std.text.lower(if asked.words.is_empty() { "" } else { asked.words[0] })
     rows.retain { s =>
         let of: Option<Vec<str>> = if s.record is .Some(r) { r.sources } else { .None }
-        (text.is_empty() || std.text.lower(s.name).contains(text) || std.text.lower(s.about).contains(text)) && !parts[from.lookup_str(s.path) ?? 0].theirs.contains(s.name) && (!asked.here || s.repo is .Some(_))
+        (text.is_empty() || std.text.lower(s.name).contains(text) || std.text.lower(s.about).contains(text)) && !parts[from.lookup_str(row_key(s)) ?? 0].theirs.contains(s.name) && (!asked.here || s.repo is .Some(_))
             && (asked.source.is_empty() || (of is .Some(names) && if asked.source == BY_HAND { names.is_empty() } else { names.any { n => parts.any { p => p.named.contains(n) } } }))
     }
     // The skills an agent has off are left out of what it has, and counted.
@@ -138,7 +138,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
 
     let picked = std.mem.take(mut rows)
     for p in 0..parts.len() {
-        let mine = picked.filter { s => from.lookup_str(s.path) == .Some(p) }
+        let mine = picked.filter { s => from.lookup_str(row_key(s)) == .Some(p) }
         rows.append_move(if asked.json { with_can(parts[p].a, mine) } else { with_fix(parts[p].a, mine) })
     }
     put_in_order(mut rows, asked.sort)
@@ -163,6 +163,9 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
         agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: count, watch: []
     }) }
 }
+
+/// What tells a row of `--all-repos` from every other: a plugin's skill lies in one folder for all repos that have it, and can be on in one of them and off in another.
+fn row_key(s: answer.Skill) -> str { "${s.repo ?? ""}\n${s.path}" }
 
 /// Sorts `rows` by their names, or by their uses: a number that is not known comes after all that are.
 fn put_in_order(mut rows: Vec<answer.Skill>, by: str) {
@@ -199,7 +202,7 @@ fn table(home: str, parts: Vec<Part>, of: Map<str, u64>, rows: Vec<answer.Skill>
     for i in 0..rows.len() {
         let s = rows[i]
         let from = if s.record is .Some(r) && r.sources is .Some(all) { if all.is_empty() { "by hand" } else { std.text.join(all.map { n => answer.short(home, n) }, ", ") } } else { "not known" }
-        let part = of.lookup_str(s.path) ?? 0
+        let part = of.lookup_str(row_key(s)) ?? 0
         let top = if part > 0 { answer.short(home, parts[part].a.facts.folder) } else { "" }
         let twice = rows.count { x => x.name == s.name } > 1
         out.push("  ${padded(s.name, wide)}  ${if uses_of(s) is .Some(n) { right(n, 5) } else { "    ?" }}  ${padded(words[i], long)}  ${from}${if !top.is_empty() { ", of ${top}" } else if s.repo is .Some(_) { ", this repo's" } else { "" }}${if twice { ", in ${s.folder}" } else { "" }}\n")
