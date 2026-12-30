@@ -111,7 +111,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     if only is .Some(i) && off > 0 { out.push("${off} more ${if off == 1 { "is" } else { "are" }} off for ${who[i].name}. To see them, add --state off.\n") }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {
-        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }
+        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }, watch: []
     }) }
 }
 

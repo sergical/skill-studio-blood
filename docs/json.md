@@ -153,7 +153,8 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 ```json
 {
   "found": 230,
-  "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }] }
+  "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }] },
+  "watch": ["/Users/me/.agents/skills", "/Users/me/.codex/config.toml", "/Users/me/.grok"]
 }
 ```
 
@@ -163,6 +164,8 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`record.sources`** are the names of the entries of [Sources](#sources) the copy comes from. It is empty for one made by hand, and null when that is not known.
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used".** With `--agent` only that agent's uses count.
 - **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
+- **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
+  nothing yet, and stands by its real place too, as macOS names that one. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
 - **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` gives the copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that may hide code](#scripts-that-may-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
