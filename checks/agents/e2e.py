@@ -62,7 +62,7 @@ Five are about what holds when an installer writes the skill again as its author
 
 One is about the header of a SKILL.md, for each of the five agents:
   headers  skills with every fault of HEADERS, each also with the line that says only when asked. What the agent offers its model and has in its own list is what our program says. Then `fix`
-           for each one it accepts: no agent refuses that one any more, and it has its whole description. A refused `fix` changes no byte, `set ask` works on a mended header, and `undo` brings every byte back
+           for each one it accepts: no agent refuses that one any more, one that had it has it under the same name and with the same description, and only a line with a fault is another. A refused `fix` changes no byte, `set ask` works on a mended header, and `undo` brings every byte back
 
 The last ones, `pi-path NAME`, are the ways to name a skill by its path in pi's list, see PATHS. pi must offer the skill, to the model and in its menu, just when our program says so. Where our program cannot tell, it must say that, and never `off`.
 """
@@ -148,6 +148,7 @@ class Claude(Agent):
 
 class Codex(Agent):
     by_hand = "$"
+    about = {}
 
     def ask(self, h, tag, prompt):
         provider = f'model_providers.rec={{name="rec",base_url="{url(tag)}",wire_api="responses",env_key="K",request_max_retries=0,stream_max_retries=0}}'
@@ -164,6 +165,7 @@ class Codex(Agent):
             p.stdin.flush()
             for line in p.stdout:
                 answer = json.loads(line)
+                if answer.get("id") == 2: self.about.update({k["path"]: (k["name"], k["description"]) for d in answer["result"]["data"] for k in d["skills"]})
                 if answer.get("id") == 2: return [k["name"] for d in answer["result"]["data"] for k in d["skills"] if k.get("enabled", True)]
         finally:
             stop.cancel()
@@ -553,7 +555,8 @@ def removed(name, kind):
     return tag, wrong, seen
 
 
-def head(*lines, open="---\n", close="\n---\n"): return open + "\n".join(lines) + close + "ZBODY\n"
+# Below each header is a line that looks like a key at fault, and a `---` that is a rule on the page: `fix` leaves both alone.
+def head(*lines, open="---\n", close="\n---\n"): return open + "\n".join(lines) + close + "ZBODY\n\nNote: a: b\n\n---\n\nmore\n"
 def about(text): return lambda n, more: head(f"name: {n}", f"description: {text.replace('TEXT', 'Zebra helper ' + n)}", *more)
 def also(*lines, open="---\n", close="\n---\n"): return lambda n, more: head(f"name: {n}", f"description: Zebra helper {n}", *lines, *more, open=open, close=close)
 def bare(*lines): return lambda n, more: head(f"name: {n}", *lines, *more)
@@ -562,7 +565,9 @@ def bare(*lines): return lambda n, more: head(f"name: {n}", *lines, *more)
 # Every fault people make in a header, by a name for it: what the file holds for the skill `n`, with the lines `more` in its header. Those of UNSAID have no description our program could keep.
 HEADERS = {
     "good": also(), "no-header": lambda n, more: f"Zebra helper {n}\n", "late": also(open="\n---\n"), "space-open": also(open=" ---\n"), "space-close": also(close="\n ---\n"), "space-after": also(open="--- \n", close="\n--- \n"),
-    "no-end": also(close="\n\n"), "mark": also(open="\ufeff---\n"), "windows": lambda n, more: about("TEXT: a")(n, more).replace("\n", "\r\n"),
+    "no-end": lambda n, more: head(f"name: {n}", f"description: Zebra helper {n}", *more, close="").partition("ZBODY")[0] + "\nZBODY\n", "no-end-rule": also(close="\n\n"), "end-longer": also(close="\n----\n"), "end-text": also(close="\n--- x\n"),
+    "comment": about("TEXT: a\n# note"), "comment-inside": about("TEXT: a\n  # note"), "hash": about("TEXT: a # note"),
+    "bullet": about("- TEXT"), "question": about("? TEXT"), "pipe": about("| TEXT"), "and": about("& TEXT"), "single": about("TEXT: \"it's\""), "number-hash": bare("description: 42 # note"), "mark": also(open="\ufeff---\n"), "windows": lambda n, more: about("TEXT: a")(n, more).replace("\n", "\r\n"),
     "colon": about("TEXT. Use when: asked"), "colon-star": about("**TEXT**: a"), "colon-last": about("TEXT, use when:"), "colon-wrap": about("TEXT. Use when: a\n  and more"), "colon-key": also("compatibility: needs: node"), "colon-hyphen": also("allowed-tools: Bash(git: *)"),
     "bracket": about("[TEXT] more"), "brace": about("{x} TEXT"), "bracket-colon": about("[x] TEXT: a"), "bracket-hyphen": also("argument-hint: [a] [b]"), "bracket-whole": about("[TEXT]"), "at": about("@TEXT"), "tick": about("`TEXT` more"),
     "star": about("*TEXT* more"), "percent": about("%TEXT"), "greater": about("> TEXT"), "tag": about("!x TEXT"), "anchor": about("&x TEXT"),
@@ -570,10 +575,12 @@ HEADERS = {
     "tab": also("metadata:", "\tauthor: me"), "indented": lambda n, more: head(f"name: {n}", f"  description: Zebra helper {n}", *more), "no-space": lambda n, more: head(f"name: {n}", f"description:Zebra helper {n}", *more), "junk": also("some words"),
     "twice": lambda n, more: head(f"name: {n}", "description: a", f"description: Zebra helper {n}", *more), "twice-other": also("license: a", "license: b"),
     "none": bare("license: MIT"), "empty": bare("description:"), "blank": bare('description: ""'), "list": bare("description:", "  - a"), "number": bare("description: 42"),
-    "no-name": lambda n, more: head(f"description: Zebra helper {n}", *more), "name-empty": lambda n, more: head("name:", f"description: Zebra helper {n}", *more), "name-number": lambda n, more: head(f"name: {len(n)}", f"description: Zebra helper {n}", *more), "name-other": lambda n, more: head(f"name: {n}-other", f"description: Zebra helper {n}", *more),
+    "no-name": lambda n, more: head(f"description: Zebra helper {n}", *more), "name-empty": lambda n, more: head("name:", f"description: Zebra helper {n}", *more), "name-number": lambda n, more: head(f"name: {len(n)}", f"description: Zebra helper {n}", *more), "name-hash": lambda n, more: head("name: # TODO", f"description: Zebra helper {n}", *more), "name-other": lambda n, more: head(f"name: {n}-other", f"description: Zebra helper {n}", *more),
     "tools": also("allowed-tools:", "  - Bash", "  - Read"), "meta": also("metadata:", "  n: 3", "  l: [1, {a: b}]"), "meta-text": also("metadata: hello"),
 }
-UNSAID = ("no-header", "none", "empty", "blank", "list", "number", "bracket-whole")
+UNSAID = ("no-header", "none", "empty", "blank", "list", "number", "number-hash", "bracket-whole")
+# Where an agent tells its model the name and the description of the skill in the folder {n}. Codex leaves descriptions out of a long list, and gives them in its answer to a program.
+HEARD = {"claude": r"^- ({n}(?: \(.*?\))?: .*)$", "pi": r"<name>([^<]*</name>\s*<description>[^<]*)</description>\s*<location>\S*/{n}/SKILL.md", "opencode": r"<id>{n}</id>\s*<name>([^<]*</name>\s*<description>[^<]*)</desc", "grok": r"^- (.*(?:\n  (?!Absolute).*)*)\n  Absolute path: \S*/{n}/SKILL.md"}
 
 
 def headers(name, kind):
@@ -582,8 +589,7 @@ def headers(name, kind):
     MORE[h] = {"GROK_FOLDER_TRUST": "0"} if name == "grok" else {}
     put(h / CONFIG[name], {"skillListingBudgetFraction": .5} if name == "claude" else {} if CONFIG[name].endswith(".json") else "")
     if hasattr(AGENTS[name], "ready"): AGENTS[name].ready(h, tag)
-    # pi calls a skill whose name is a number by its folder, which our program does not know.
-    files = {f"zh-{asks}-{k}": h / (".claude/skills" if name == "claude" else ".agents/skills") / f"zh-{asks}-{k}/SKILL.md" for asks in ("auto", "ask") for k in HEADERS if (name, k) != ("pi", "name-number")}
+    files = {f"zh-{asks}-{k}": h / (".claude/skills" if name == "claude" else ".agents/skills") / f"zh-{asks}-{k}/SKILL.md" for asks in ("auto", "ask") for k in HEADERS}
     for n, file in files.items(): file.parent.mkdir(); file.write_bytes(HEADERS[n.split("-", 2)[2]](n, ["disable-model-invocation: true"] if "-ask-" in n else []).encode())
     was = {n: file.read_bytes() for n, file in files.items()}
 
@@ -598,19 +604,31 @@ def headers(name, kind):
         for n, s in ours.items():
             if n not in files: continue
             each = next(e for e in s["each"] if e["agent"] == name)
-            called = n if name in FOLDER_NAMED else s["name"]
+            # pi goes by the folder where the name is no text.
+            called = n if name in FOLDER_NAMED or (name == "pi" and n.endswith("name-number")) else s["name"]
+            if name == "codex": heard[phase, n] = AGENTS[name].about.get(str(files[n]))
+            elif m := re.search(HEARD[name].replace("{n}", n), told.replace("\\n", "\n"), re.M): heard[phase, n] = m[1]
             got = bool(re.search(rf"{n}(?![\w-])", told)), called in menu
             if got != (each["state"] == "auto", each["loads"]) or (each["refuses"] and name not in [a for x in s["header"]["faults"] for a in x["agents"]]): wrong.append(f"{phase}: {n} is {each['state']} by our program{', which says it is refused' if each['refuses'] else ''}, and the agent has it for its model, and in its list: {got}")
             text = json.dumps(s["about"])[1:-1]
             if n in whole and (s["header"] or n.split("-", 2)[2] not in UNSAID and (f"Zebra helper {n}" not in s["about"] or described and "-auto-" in n and s["about"] not in told and text not in told and json.dumps(text)[1:-1] not in told)): wrong.append(f"{phase}: {n} is not whole: {s['about']} {s['header']}")
         return ours
 
+    heard = {}
     before = expect("before")
-    fixes = [n for n in files if before[n]["header"] and before[n]["header"]["can_fix"]]
+    can = [n for n in files if before[n]["header"] and before[n]["header"]["can_fix"]]
+    # Of those only when asked three are mended and the others previewed, which goes by the same plan and takes less time.
+    fixes = [n for n in can if "-ask-" not in n or n.split("-", 2)[2] in ("colon", "star", "at")]
     for n in files:
-        code, said = program(h, "fix", str(files[n].parent))
-        if bool(code) != bool(before[n]["header"] and n not in fixes) or (n not in fixes and files[n].read_bytes() != was[n]): wrong.append(f"fix {n}: {code} {said}")
+        code, said = program(h, "fix", str(files[n].parent), *(["--preview"] if n in can and n not in fixes else []))
+        if bool(code) != bool(before[n]["header"] and n not in can) or (n not in fixes and files[n].read_bytes() != was[n]): wrong.append(f"fix {n}: {code} {said}")
+        # Only lines with a fault are otherwise, and no line was added or taken.
+        old, new = was[n].split(b"\n"), files[n].read_bytes().split(b"\n")
+        if n in fixes and (len(old) != len(new) or not {i + 1 for i in range(len(old)) if old[i] != new[i]} <= {x["line"] for x in before[n]["header"]["faults"]}): wrong.append(f"fix {n} changed another line: {new}")
     expect("mended", fixes)
+    for n in fixes:
+        each = next(e for e in before[n]["each"] if e["agent"] == name)
+        if each["state"] == "auto" and (not heard.get(("before", n)) or heard["before", n] != heard.get(("mended", n))): wrong.append(f"fix {n}: the agent had {heard.get(('before', n))}, and has {heard.get(('mended', n))}")
     if fixes:
         for to in ("ask", "auto"):
             code, said = program(h, "set", before[fixes[0]]["name"], to)
@@ -621,7 +639,7 @@ def headers(name, kind):
         code, said = program(h, "undo")
         if code: wrong.append(f"undo: {said}")
     wrong.extend(f"after undo {n} is not as it was" for n in files if files[n].read_bytes() != was[n])
-    if not any(line.startswith("before") for line in wrong): print(f"     {tag}: {sum(e['refuses'] for n in files for e in before[n]['each'] if e['agent'] == name)} of {len(files)} refused, {len(fixes)} mended")
+    if not any(line.startswith("before") for line in wrong): print(f"     {tag}: {sum(e['refuses'] for n in files for e in before[n]['each'] if e['agent'] == name)} of {len(files)} refused, {len(can)} can be mended")
     return tag, wrong, {}
 
 
