@@ -4,7 +4,10 @@ import SwiftUI
 /// choices and which one is taken, and because one part of it can be closed.
 struct WantSwitch: NSViewRepresentable {
     let label: String
-    let stand: any Stand
+    /// The parts that are open.
+    let can: [Want]
+    /// Why the others are closed.
+    let why: String?
     /// The part that is taken, if any.
     let taken: Want?
     let press: (Want) -> Void
@@ -24,9 +27,9 @@ struct WantSwitch: NSViewRepresentable {
         context.coordinator.view = self
         control.setAccessibilityLabel(label)
         for (at, want) in Want.choices.enumerated() {
-            let isOpen = stand.can.contains(want)
+            let isOpen = can.contains(want)
             control.setEnabled(isOpen, forSegment: at)
-            control.setToolTip(isOpen ? nil : stand.why, forSegment: at)
+            control.setToolTip(isOpen ? nil : why, forSegment: at)
         }
         context.coordinator.showState(on: control)
     }

@@ -147,6 +147,8 @@ nonisolated struct SkillList: Decodable, Sendable {
     struct Unread: Decodable, Hashable, Sendable {
         var path: String
         var why: String
+        /// Those that may see more, or stand otherwise, than the answer says.
+        var agents: [Agent.ID]
 
         /// Whether this may be why the skill is missing: a folder it lies in, or something in its own folder.
         func holds(_ skill: Skill) -> Bool {
@@ -201,10 +203,37 @@ nonisolated struct Page: Decodable, Sendable {
     var scripts: Scripts
 }
 
-/// The frame of `show`, which has a row for each copy that was asked for.
-nonisolated struct Pages: Decodable, Sendable { var skills: [Page] }
+/// What `show` answers: a page for each copy that was asked for, and its row as `list` has it.
+nonisolated struct Pages: Decodable, Sendable {
+    var pages: [Page]
+    var rows: [Skill]
+    var unread: [SkillList.Unread]
 
-/// What `set` and `undo` changed, and what they did not.
+    private enum Key: String, CodingKey { case skills, unread }
+
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        pages = try fields.decode([Page].self, forKey: .skills)
+        rows = try fields.decode([Skill].self, forKey: .skills)
+        unread = try fields.decode([SkillList.Unread].self, forKey: .unread)
+    }
+}
+
+/// What `history` answers, as far as a redo needs it.
+nonisolated struct History: Decodable, Sendable {
+    struct One: Decodable, Sendable {
+        struct Next: Decodable, Sendable { var args: [String] }
+
+        var id: String
+        /// Why it cannot be taken back or made again.
+        var why: String?
+        var next: [Next]
+    }
+
+    var changes: [One]
+}
+
+/// What `set`, `undo` and `redo` changed, and what they did not.
 nonisolated struct Change: Decodable, Sendable {
     struct Left: Decodable, Hashable, Sendable {
         /// Nothing when it is about no skill on this Mac.

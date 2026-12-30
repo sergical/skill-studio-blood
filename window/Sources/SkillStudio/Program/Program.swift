@@ -30,10 +30,10 @@ nonisolated struct Program: Sendable {
         return Reply(said: reply.said, undo: nil, isPartial: reply.isPartial, content: list)
     }
 
-    func page(of skill: Skill.ID) async throws(Trouble) -> Page {
+    func show(_ skill: Skill.ID) async throws(Trouble) -> Pages {
         let reply: Reply<Pages?> = try await ask(reading("show", skill))
-        guard let page = reply.content?.skills.first(where: { $0.id == skill }) else { throw .unreadable }
-        return page
+        guard let pages = reply.content else { throw .unreadable }
+        return pages
     }
 
     /// Answers also when only a part was done. Without content it is done, and only a new list tells what holds now.
@@ -47,12 +47,23 @@ nonisolated struct Program: Sendable {
         try await ask(changing(["undo", change]))
     }
 
+    /// Makes one change again that was taken back. The program's `redo` takes no ID: it makes that one again which was taken
+    /// back last, also in a terminal. So the history is asked first whether it is this one, and else why it cannot be.
+    func redo(_ change: String) async throws(Trouble) -> Reply<Change?> {
+        let history: Reply<History?> = try await ask(reading("history"))
+        let one = history.content?.changes.first { $0.id == change }
+        guard let one, one.next.contains(where: { $0.args == ["redo"] }) else {
+            throw .refused(one?.why ?? "It cannot be made again, because something else was changed or taken back since.")
+        }
+        return try await ask(changing(["redo"]))
+    }
+
     /// This program with everything in its environment that a new terminal window of the person has. An app opened from the
     /// Dock has almost nothing of it: not where the person moved an agent's folder, nor where `git` and `claude` are. All of
     /// it is taken, so that no list of names stands here beside the one in `core/agents`. Nothing when the shell fails or
     /// takes too long.
     @concurrent
-    func inTerminal(of shell: String, patience: Duration = .seconds(5)) async -> Program? {
+    func inTerminal(of shell: String, patience: Duration) async -> Program? {
         var (asked, told) = (self, self)
         asked.file = URL(filePath: shell)
         // Its files may print a greeting, so the answer stands between two marks. A name that starts with "-" makes every

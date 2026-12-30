@@ -39,7 +39,12 @@ final class Browser {
 
     func start() async {
         await library.open()
-        if chosen == nil { chosen = shown.first?.id }
+        if chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
+    }
+
+    /// Whether something that could not be read may hide more of this shelf.
+    func isShort(_ shelf: Shelf) -> Bool {
+        if case .agent(let agent) = shelf { library.doubted.contains(agent) } else { !library.doubted.isEmpty }
     }
 
     func callFilter() {
@@ -56,7 +61,7 @@ final class Browser {
 
     /// Whether the chosen skill can be set to this for all agents.
     func canPress(_ want: Want) -> Bool {
-        chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
+        library.canChange && chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
     }
 
     func press(_ want: Want) {
@@ -66,6 +71,11 @@ final class Browser {
     /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.
     func undo() {
         library.undo { self.chosen = $0.skill }
+    }
+
+    /// Makes it again, and goes there too.
+    func redo() {
+        library.redo { self.chosen = $0.skill }
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {

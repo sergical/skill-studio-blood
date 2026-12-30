@@ -28,7 +28,7 @@ struct Sidebar: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text(count.map { $0.formatted() } ?? "–").font(.callout).monospacedDigit().foregroundStyle(.tertiary)
+                Text(count.map { $0.formatted() + (browser.isShort(shelf) ? "+" : "") } ?? "–").font(.callout).monospacedDigit().foregroundStyle(.tertiary)
             }
         } icon: {
             icon().foregroundStyle(.secondary)

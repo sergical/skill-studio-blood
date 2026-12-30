@@ -29,7 +29,7 @@ final class LibraryTests {
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
-    @Test func `a switch moves only when the program has answered, the last of quick presses wins, and undo gives the old bytes`() async throws {
+    @Test func `a switch moves only when the program has answered, the last of quick presses wins, undo gives the old bytes, and redo the new ones`() async throws {
         await library.look()
         let config = home.appending(path: ".codex/config.toml")
         let before = try Data(contentsOf: config)
@@ -51,6 +51,7 @@ final class LibraryTests {
         await library.look()
         #expect(library.skills == shown)
 
+        let changed = try Data(contentsOf: config)
         library.undo()
         library.undo()
         try await settle()
@@ -58,9 +59,35 @@ final class LibraryTests {
         #expect(state(claude) == .automatic)
         #expect(!library.canUndo)
         #expect(try Data(contentsOf: config) == before)
+
+        // The last one that was taken back comes first.
+        library.redo()
+        try await settle()
+        #expect(try Data(contentsOf: config) == changed)
+        #expect(state(claude) == .automatic)
+        #expect(library.note?.words == "Made again: Off")
+        library.redo()
+        try await settle()
+        #expect(state(claude) == .off)
+        #expect(!library.canRedo)
+
+        // Somebody takes back another change in a terminal. The program's own redo would make that one again.
+        library.undo()
+        try await settle()
+        let other = try await program.set(try place("pdf", "codex").skill, to: .off, for: "codex")
+        _ = try await program.undo(try #require(other.undo))
+        library.redo()
+        try await settle()
+        #expect(state(claude) == .automatic)
+        #expect(library.complaints[claude]?.said.contains("cannot be made again") == true)
+        #expect(state(try place("pdf", "codex")) == .automatic)
+        library.press(.ask, at: codex)
+        #expect(!library.canRedo)
+        try await settle()
+        #expect(!library.canRedo)
     }
 
-    @Test func `the program's words stand at the switch when it did nothing or only a part, and undo takes that part back`() async throws {
+    @Test func `the program's words stand at the switch when it did nothing or only a part, and its undo takes that part back`() async throws {
         try write(".pi/agent/settings.json", #"{"skills":["!api-*"]}"#)
         await library.look()
         let pi = try place("api-docs", "pi")
@@ -72,9 +99,24 @@ final class LibraryTests {
         #expect(state(try place("api-docs", "claude")) == .ask)
         #expect(state(pi) == .off)
         #expect(library.complaints[all]?.left.map(\.agent) == ["pi"])
+        // Not the newest change any more, and one that a later change stands on.
+        let part = try #require(library.complaints[all]?.undo)
+        let later = try place("api-docs", "codex")
+        library.press(.off, at: later)
+        try await settle()
+        library.undo(part)
+        try await settle()
+        #expect(state(try place("api-docs", "claude")) == .ask)
+        #expect(library.complaints[all]?.said.contains("api-docs") == true)
+        #expect(library.complaints[all]?.undo == part)
+        library.press(.ask, at: later)
         library.undo()
+        library.undo()
+        library.press(.off, at: try place("changelog", "claude"))
+        library.undo(part)
         try await settle()
         #expect(state(try place("api-docs", "claude")) == .automatic)
+        #expect(state(try place("changelog", "claude")) == .off)
         #expect(library.complaints[all] == nil)
 
         let folder = home.appending(path: ".codex").path
@@ -119,6 +161,10 @@ final class LibraryTests {
         library.press(.off, at: codex)
         _ = try await pid()
         try steer("fault", "")
+        // The change has answered, and the list has not.
+        _ = try await pid()
+        #expect(shown(codex) == .unknown)
+        #expect(library.knowsNothing)
         try steer("delay", "")
         try await settle()
         #expect(library.complaints.isEmpty)
@@ -160,6 +206,60 @@ final class LibraryTests {
         #expect(shown(try place("bug-report", nil)) == .unknown)
         #expect(shown(try place("changelog", nil)) == .unknown)
         #expect(shown(try place("api-docs", nil)) == .told(.automatic))
+
+        // Codex may have a copy there that nobody can see. pi does not look there.
+        let copy = try #require(library.skills.last { $0.name == "pdf" })
+        func loads(_ agent: Agent.ID) throws -> Bool? { library.loads(try #require(copy.each.first { $0.agent == agent })) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: home.appending(path: ".agents/skills/changelog").path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: home.appending(path: ".agents/skills/bug-report/SKILL.md").path)
+        await library.look()
+        #expect(try loads("codex") == false)
+        let closed = home.appending(path: ".codex/skills")
+        try FileManager.default.createDirectory(at: closed, withIntermediateDirectories: true, attributes: [.posixPermissions: 0])
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: closed.path) }
+        // The page alone tells it too.
+        _ = try await library.page(of: copy.id)
+        #expect(try loads("codex") == nil)
+        #expect(try loads("pi") == false)
+    }
+
+    @Test func `a page brings its row up to date, but not after a newer change, and a skill that is gone leaves the list`() async throws {
+        await library.look()
+        let codex = try place("api-docs", "codex")
+        _ = try await program.set(codex.skill, to: .ask, for: "codex")
+        _ = try await library.page(of: codex.skill)
+        #expect(state(codex) == .ask)
+
+        try steer("delay", "1.5")
+        async let page = library.page(of: codex.skill)
+        _ = try await pid()
+        try steer("delay", "")
+        library.press(.off, at: codex)
+        try await settle()
+        _ = try await page
+        #expect(state(codex) == .off)
+
+        try FileManager.default.removeItem(at: home.appending(path: ".agents/skills/bug-report"))
+        let gone = try place("bug-report", nil).skill
+        await #expect(throws: Trouble.self) { try await library.page(of: gone) }
+        #expect(library.skill(gone) == nil)
+    }
+
+    @Test func `at the end the change that runs is finished, and none that waits is begun`() async throws {
+        await library.look()
+        let (codex, other) = (try place("api-docs", "codex"), try place("changelog", "codex"))
+        try steer("delay", "0.5")
+        library.press(.off, at: codex)
+        library.press(.off, at: other)
+        _ = try await pid()
+        await library.finish()
+        #expect(state(codex) == .off)
+        library.press(.off, at: other)
+        #expect(!library.isBusy)
+        try steer("delay", "")
+        await library.look()
+        #expect(state(codex) == .off)
+        #expect(state(other) == .automatic)
     }
 
     @Test func `a page's program ends with the page, and a change that does not end is ended before the next one`() async throws {
@@ -172,7 +272,7 @@ final class LibraryTests {
         try steer("fault", "")
 
         try steer("delay", "20")
-        let page = Task { [program] in try await program.page(of: codex.skill) }
+        let page = Task { [program] in try await program.show(codex.skill) }
         let reading = try await pid()
         page.cancel()
         _ = await page.result
@@ -231,7 +331,7 @@ final class LibraryTests {
         #expect(library.twins(of: pdf[0]) == [pdf[1]])
     }
 
-    @Test func `the folder of an agent that the login shell moved is found, and a silent shell is told`() async throws {
+    @Test func `the folder of an agent that the login shell moved is found, and nothing changes while the shell is silent`() async throws {
         try write("moved/config.toml", "")
         try write("moved/skills/elsewhere/SKILL.md", "---\nname: elsewhere\ndescription: Lies in the moved folder.\n---\n")
         try write(".zprofile", "export CODEX_HOME=\"$HOME/moved\"\n")
@@ -243,13 +343,28 @@ final class LibraryTests {
 
         // The files of a shell can wait for something that never comes.
         try write(".zshrc", "sleep 60\n")
-        let unheard = Library(program: program, shell: "/bin/zsh")
-        await unheard.open()
+        let unheard = Library(program: program, shell: "/bin/zsh", shellPatience: .seconds(1))
+        async let opening: Void = unheard.open()
+        while !unheard.isAskingShell { await Task.yield() }
+        async let again: Void = unheard.look()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(unheard.skills.isEmpty)
+        _ = await (opening, again)
         #expect(unheard.isShellSilent)
-        #expect(!unheard.skills.isEmpty)
+        let codex = Library.Place(skill: try #require(unheard.skills.first).id, agent: "codex")
+        unheard.press(.off, at: codex)
+        #expect(!unheard.isBusy)
+        #expect(!unheard.canChange)
+
+        // Either the shell tells after all, or the person says that nothing was moved.
+        let trusting = Library(program: program, shell: "/bin/zsh", shellPatience: .milliseconds(100))
+        await trusting.open()
+        trusting.useUsualFolders()
+        #expect(trusting.canChange)
+        #expect(!trusting.isShellSilent)
         try write(".zshrc", "")
         await unheard.open()
-        #expect(!unheard.isShellSilent)
+        #expect(unheard.canChange)
         #expect(unheard.skills.contains { $0.name == "elsewhere" })
     }
 

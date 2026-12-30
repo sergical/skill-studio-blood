@@ -139,7 +139,10 @@ private struct SwitchRow: View {
                     MoreButton(name: "More about \(name)", words: why)
                 }
                 if !stand.can.isEmpty {
-                    WantSwitch(label: name, stand: stand, taken: shown.want) { library.press($0, at: place) }
+                    WantSwitch(
+                        label: name, can: library.canChange ? stand.can : [],
+                        why: library.canChange ? stand.why : "Your shell did not tell yet where your agents keep their folders.", taken: shown.want
+                    ) { library.press($0, at: place) }
                 } else if let state = shown.want {
                     Text(state.title)
                 }
@@ -149,6 +152,11 @@ private struct SwitchRow: View {
                 Text(why).font(.callout).fontWeight(.regular).foregroundStyle(.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, logo == nil ? 0 : 24)
+            }
+            if let note = library.note, note.place == place {
+                Text(note.words).font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
+                    .padding(.leading, logo == nil ? 0 : 24)
+                    .onAppear { AccessibilityNotification.Announcement(note.words).post() }
             }
             if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library).fontWeight(.regular) }
         }
@@ -168,7 +176,7 @@ private struct SwitchRow: View {
         return switch shown {
         case .unknown: "Not known at the moment"
         case .told(.agentOnly) where !stand.can.isEmpty: "Only the agent may start it"
-        case .told(nil): (stand as? Skill.One).map { $0.loads ? "Not known" : "Not loaded" }
+        case .told(nil): (stand as? Skill.One).map { library.loads($0) == false ? "Not loaded" : "Not known" }
         default: nil
         }
     }
@@ -193,10 +201,7 @@ private struct Complained: View {
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { AccessibilityNotification.Announcement(words).post() }
         HStack {
-            // Only while it is this change that `undo` takes back.
-            if let undo = complaint.undo, undo == library.newest?.id {
-                Button("Undo") { library.undo() }.controlSize(.small).disabled(library.isBusy)
-            }
+            if let undo = complaint.undo { Button("Undo") { library.undo(undo) }.controlSize(.small) }
             if !left.isEmpty { MoreButton(name: "All that was done", words: complaint.said) }
         }
         .padding(.leading, 24)

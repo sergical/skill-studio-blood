@@ -8,8 +8,8 @@
 //   ax PID press "Codex" "Off"      presses one part of a switch, and prints the switch before and after
 //   ax PID copy FROM TO             selects the text from one phrase to another, presses Cmd+C, prints what
 //                                   the clipboard got, and puts the old clipboard back
-//   ax PID keys                     arrows, Cmd+F, Escape, Cmd+1/2/3, and what each did
-//   ax PID undo                     Cmd+Z after a press on Codex, and Cmd+Z while words are typed into the filter
+//   ax PID keys                     arrows, Cmd+F, Cmd+1/2/3 while the filter has the keyboard, Escape, and the three again
+//   ax PID undo                     Undo and Redo after a press on Codex, and both while words are typed into the filter
 //   ax PID scroll                   how long the list takes to answer while it is scrolled
 import AppKit
 import ApplicationServices
@@ -83,12 +83,15 @@ func words(_ row: AXUIElement) -> String {
 switch args[2] {
 case "names":
     struct List: Decodable {
-        struct Data: Decodable { var skills: [Skill] }
-        struct Skill: Decodable { var name: String, about: String, folder: String, all: All }
+        struct Data: Decodable { var skills: [Skill], unread: [Unread] }
+        struct Unread: Decodable { var agents: [String] }
+        struct Skill: Decodable { var name: String, about: String, folder: String, all: All, each: [One] }
+        struct One: Decodable { var agent: String, loads: Bool, refuses: Bool, state: String? }
         struct All: Decodable { var state: String? }
         var data: Data
     }
-    let told = try JSONDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: args[3]))).data.skills
+    let list = try JSONDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: args[3]))).data
+    let (told, doubted) = (list.skills, Set(list.unread.flatMap(\.agents)))
     let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
     var seen: [Int: String] = [:]
     for step in 0...60 where seen.count < rows().count {
@@ -99,13 +102,20 @@ case "names":
     AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0 as CFNumber)
     var wrong = rows().count == told.count ? 0 : 1
     let marks = ["ask": "only when I ask", "off": "off", "agent-only": "only the agent may start it"]
+    let none = ["no agent loads it", "not known for every agent", "differs by agent"]
+    /// Automatic has no word of its own in a row.
+    func mark(_ skill: List.Skill) -> String? {
+        if let state = skill.all.state { return marks[state] }
+        let loading = skill.each.filter(\.loads)
+        if loading.isEmpty { return skill.each.contains { !$0.refuses && doubted.contains($0.agent) } ? none[1] : none[0] }
+        return loading.contains { $0.state == nil } ? none[1] : none[2]
+    }
     for (at, skill) in told.enumerated() {
         let has = seen[at] ?? "nothing"
         let isTwin = told.count { $0.name == skill.name } > 1
-        // Automatic has no word of its own in a row.
-        let mark = skill.all.state.map { marks[$0] ?? "" }
+        let shown = (Array(marks.values) + none).filter { has.contains(", \($0),") }
         let isRight = has.hasPrefix(skill.name + ",") && has.contains(skill.about.isEmpty ? "No description" : skill.about) && (!isTwin || has.hasSuffix(skill.folder))
-            && (mark.map { $0.isEmpty ? !marks.values.contains { has.contains(", \($0),") } : has.contains(", \($0),") } ?? true)
+            && shown == [mark(skill)].compactMap(\.self)
         if !isRight { wrong += 1; print("row \(at + 1) is \(has.debugDescription), and the program has \(skill.name), \(skill.all.state ?? "null"), \(skill.folder)") }
     }
     print("\(rows().count) rows in the window, \(told.count) skills in the list, \(seen.count) rows read, \(wrong) wrong")
@@ -200,19 +210,24 @@ case "keys":
     key(126); say("up")
     key(3, .maskCommand); say("Cmd+F")
     for k: CGKeyCode in [35, 2, 3] { key(k) }; say("types pdf")
-    key(20, .maskCommand); print("  Cmd+3:", line(group("All agents")))
-    key(19, .maskCommand); print("  Cmd+2:", line(group("All agents")))
-    key(18, .maskCommand); print("  Cmd+1:", line(group("All agents")))
+    func numbers() {
+        for (at, k) in [(3, 20), (2, 19), (1, 18)] {
+            key(CGKeyCode(k), .maskCommand); usleep(500_000)
+            print("  Cmd+\(at):", line(group("All agents")))
+        }
+    }
+    numbers()
     key(53); say("Escape")
     key(125); say("down in the filter")
     key(53); say("Escape again")
     key(125); say("down")
+    numbers()
     back()
 case "undo":
     front()
     func filter() -> String { text(find(window) { text($0, kAXRoleAttribute) == "AXTextField" }!, kAXValueAttribute) }
     AXUIElementPerformAction(kids(group("Codex")).first { name($0) == "Off" }!, kAXPressAction as CFString)
-    usleep(300_000)
+    usleep(600_000)
     print("Off pressed       ", line(group("Codex")))
     key(3, .maskCommand)
     for k: CGKeyCode in [35, 2, 3] { key(k) }
@@ -222,8 +237,14 @@ case "undo":
     key(6, [.maskCommand, .maskShift]); usleep(300_000)
     print("Shift+Cmd+Z       ", filter().debugDescription)
     key(53); key(53)
-    key(6, .maskCommand); usleep(300_000)
-    print("Cmd+Z in the list ", line(group("Codex")))
+    /// The line under the switch, if there is one.
+    func note() -> String { find(window) { text($0, kAXValueAttribute).hasSuffix(": Off") }.map { text($0, kAXValueAttribute) } ?? "" }
+    key(6, .maskCommand); usleep(600_000)
+    print("Cmd+Z in the list ", line(group("Codex")), note())
+    key(6, [.maskCommand, .maskShift]); usleep(600_000)
+    print("Shift+Cmd+Z       ", line(group("Codex")), note())
+    key(6, .maskCommand); usleep(600_000)
+    print("Cmd+Z             ", line(group("Codex")), note())
     back()
 case "scroll":
     let list = find(window) { text($0, kAXRoleAttribute) == "AXOutline" && kids($0).count > 100 || text($0, kAXRoleAttribute) == "AXTable" }!

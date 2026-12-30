@@ -3,6 +3,8 @@ import SwiftUI
 struct SkillListColumn: View {
     @Bindable var browser: Browser
     @FocusState private var focus: Part?
+    /// The shell has not answered for a while.
+    @State private var isShellSlow = false
 
     private enum Part { case filter, list }
 
@@ -14,7 +16,8 @@ struct SkillListColumn: View {
         let counts = Dictionary(shown.map { ($0.name, 1) }, uniquingKeysWith: +)
         ScrollViewReader { scroll in
             List(shown, selection: $browser.chosen) { skill in
-                SkillRow(skill: skill, shown: library.shown(skill.all, of: skill.id), hasTwin: counts[skill.name] != 1)
+                SkillRow(
+                    skill: skill, shown: library.shown(skill.all, of: skill.id), loads: skill.each.map(library.loads), hasTwin: counts[skill.name] != 1)
                     .listRowSeparator(.hidden)
             }
             .scrollContentBackground(.hidden)
@@ -36,17 +39,19 @@ struct SkillListColumn: View {
                     .onSubmit { focus = .list }
                 if library.isShellSilent {
                     TroubleBar(
-                        words: "Your shell did not answer in time. If you moved the folder of an agent, its skills may be missing here, and a change may go to the wrong file.",
-                        library: library)
+                        words: library.isAskingShell
+                            ? "Waiting for your shell…"
+                            : "Your shell did not answer. These are the skills in the usual folders. If you moved the folder of an agent, a change would go to the wrong file, so nothing can be changed yet.",
+                        browser: browser)
                 }
                 if let read = library.read {
                     if let trouble = library.trouble {
-                        TroubleBar(words: "\(trouble.words) This is the list from \(read.formatted(date: .omitted, time: .shortened)).", library: library)
+                        TroubleBar(words: "\(trouble.words) This is the list from \(read.formatted(date: .omitted, time: .shortened)).", browser: browser)
                     } else if let remark = library.remark {
-                        TroubleBar(words: remark, library: library)
+                        TroubleBar(words: remark, browser: browser)
                     }
                 }
-                if !library.unread.isEmpty { UnreadBar(unread: library.unread) }
+                if !library.unread.isEmpty { UnreadBar(unread: library.unread, name: library.name) }
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
@@ -84,7 +89,13 @@ struct SkillListColumn: View {
         } else if library.read != nil {
             ContentUnavailableView("No skills here", systemImage: "square.stack.3d.up")
         } else {
-            ProgressView("Reading your skills")
+            ProgressView(isShellSlow ? "Waiting for your shell, which knows where your agents keep their skills" : "Reading your skills")
+                .multilineTextAlignment(.center)
+                .padding()
+                .task(id: library.isAskingShell) {
+                    if library.isAskingShell { try? await Task.sleep(for: .seconds(2)) }
+                    if !Task.isCancelled { isShellSlow = library.isAskingShell }
+                }
         }
     }
 
@@ -103,6 +114,8 @@ struct SkillListColumn: View {
 private struct SkillRow: View {
     let skill: Skill
     let shown: Library.Shown
+    /// For each agent. Nothing where that is not known.
+    let loads: [Bool?]
     let hasTwin: Bool
 
     var body: some View {
@@ -130,8 +143,8 @@ private struct SkillRow: View {
         case .told(.ask): ("Ask", "only when I ask")
         case .told(.off): ("Off", "off")
         case .told(.agentOnly): ("Agent", "only the agent may start it")
-        case .told(nil) where !skill.each.contains(where: \.loads): ("Not loaded", "no agent loads it")
-        case .told(nil) where skill.each.contains { $0.loads && $0.state == nil }: ("Not known", "not known for every agent")
+        case .told(nil) where !loads.contains { $0 != false }: ("Not loaded", "no agent loads it")
+        case .told(nil) where !loads.contains(true) || skill.each.contains { $0.loads && $0.state == nil }: ("Not known", "not known for every agent")
         case .told(nil): ("Mixed", "differs by agent")
         case .unknown: ("Not known", "not known")
         }
@@ -163,19 +176,24 @@ private struct FilterField: View {
 /// Says why the list is an old one, or not a whole one.
 private struct TroubleBar: View {
     let words: String
-    let library: Library
+    let browser: Browser
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
-            Text(words)
-                .font(.callout)
-                // Not `fixedSize`: measured at no width it asks for more height than the window has, and all of it slides up.
-                .lineLimit(5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Try Again") { Task { await library.open() } }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(words)
+                    .font(.callout)
+                    // Not `fixedSize`: measured at no width it asks for more height than the window has, and all of it slides up.
+                    .lineLimit(7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Button("Try Again") { Task { await browser.start() } }
+                    if browser.library.isShellSilent { Button("Use the Usual Folders") { browser.library.useUsualFolders() } }
+                }
                 .controlSize(.small)
-                .disabled(library.isLooking)
+                .disabled(browser.library.isLooking)
+            }
         }
         .padding(10)
         .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
@@ -185,11 +203,12 @@ private struct TroubleBar: View {
 /// Names the places whose skills are missing from the list, or shown as last seen.
 private struct UnreadBar: View {
     let unread: [SkillList.Unread]
+    let name: (Agent.ID) -> String
 
     var body: some View {
         DisclosureGroup {
             ForEach(unread, id: \.path) { one in
-                Text("\(one.path): \(one.why)")
+                Text("\(one.path): \(one.why)\(one.agents.isEmpty ? "" : " For \(one.agents.map(name).formatted(.list(type: .and))).")")
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .lineLimit(4)
