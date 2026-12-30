@@ -1,0 +1,21 @@
+namespace scan
+
+test "a script that unpacks text and runs it right there is found, at the line that runs it" {
+    let (text, code) = (std.text.repeat("Y29kZQ==", 200), "const text = zlib.inflateRawSync(Buffer.from(DATA, 'base64'));\nvm.runInThisContext(text);\n")
+    let cases: Vec<(str, str, Option<u64>)> = [
+        ("index.js", code.clone(), .Some(2))
+        ("index.js", "eval(Buffer.from('${text}', 'base64').toString());\n", .Some(1))
+        ("a.cts", "// Helper\nconst text = '${text}';\n\nnew Function(atob(text))();\n", .Some(4))
+        ("a.py", "import zlib, base64\nexec(zlib.decompress(base64.b64decode(DATA)))\n", .Some(2))
+        // Playwright inflates a picture and, far from there, compiles a check.
+        ("icon.mjs", "const icon = inflateSync(Buffer.from('${std.text.repeat("iVBORw0K", 200)}', 'base64'));\n${std.text.repeat("draw(icon);\n", 100)}const check = new Function('value', body);\n", .None)
+        // Base64 without a long block, a method called exec, and a name that ends in eval.
+        ("a.js", "const key = Buffer.from(part, 'base64');\nnew Function('value', body);\n", .None)
+        ("a.py", "data = zlib.decompress(raw)\nfound = pattern.exec(data)\nmedieval(data)\n", .None)
+        ("notes.md", code.clone(), .None)
+    ]
+    for (name, script, line) in cases {
+        let found: Option<u64> = if is_script(name) { hides_code(name, std.bytes.of_str(script)) } else { .None }
+        assert found == line
+    }
+}

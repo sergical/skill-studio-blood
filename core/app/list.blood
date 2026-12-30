@@ -31,7 +31,7 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
                 }
                 out.push(answer.Skill {
                     id: folder.clone(), name: "${s.short()}:${k.name}", about: skill.description, folder: answer.short(a.facts.home, folder), path: folder.clone(), repo: s.repo.clone(), mark: answer.mark_of(folder)
-                    all: answer.together(each), header: if answer.header(a.agents, skill, each) is .Some(h) { .Some(answer.Header { why: .Some("It is part of the plugin ${s.name}, whose next version would write over it. Ask its author to mend it."), ..h }) } else { .None }, each, record: .None, size: .None, text: .None
+                    all: answer.together(each), header: if answer.header(a.agents, skill, each) is .Some(h) { .Some(answer.Header { why: .Some("It is part of the plugin ${s.name}, whose next version would write over it. Ask its author to mend it."), ..h }) } else { .None }, each, record: .None, size: .None, text: .None, scripts: .None
                 })
             }
         }
@@ -82,7 +82,11 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     rows.retain { s =>
         if asked.state.is_empty() { if only is .Some(i) { has(s, i) } else { true } } else { s.each.any { e => (only is .None || e.agent == asked.agent) && e.loads && state_word(e.state) == asked.state } }
     }
-    if asked.problems { rows.retain { s => s.each.any { e => e.refuses || (e.loads && e.state is .None) } } }
+    // Only this filter reads the scripts, so that every other `list` stays as fast.
+    if asked.problems {
+        for s in mut rows { s.scripts = .Some(scripts_of(s.path)) }
+        rows.retain { s => (s.scripts is .Some(x) && !(x.may_hide.is_empty() && x.not_looked_at.is_empty())) || s.each.any { e => e.refuses || (e.loads && e.state is .None) } }
+    }
     let unsure = if asked.not_used { rows.count { s => uses_of(s) is .None } } else { 0 }
     if asked.not_used { rows.retain { s => uses_of(s) == .Some(0) } }
     // A number that is not known comes after all that are.
@@ -144,6 +148,7 @@ fn table(a: Look, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
         let twice = rows.count { x => x.name == s.name } > 1
         out.push("  ${padded(s.name, wide)}  ${if uses_of(s) is .Some(n) { right(n, 5) } else { "    ?" }}  ${padded(words[i], long)}  ${from}${if s.repo is .Some(_) { ", this repo's" } else { "" }}${if twice { ", in ${s.folder}" } else { "" }}\n")
         for line in fault_lines(a, s, true) { out.push("      ${line}\n") }
+        for line in script_lines(a.facts.home, s.name, s.path, s.scripts, false) { out.push("      ${line}\n") }
     }
     out
 }
