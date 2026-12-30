@@ -33,7 +33,10 @@ struct SkillGrid: View {
             .onChange(of: browser.chosen) { _, chosen in
                 if !isFocused { show(chosen, scroll) }
             }
-            .onChange(of: browser.filters) { show(browser.chosen, scroll) }
+            // Not at each key of the search: with all rows back it takes a quarter of a second.
+            .onChange(of: browser.filters) { old, new in
+                if old.words == new.words { show(browser.chosen, scroll) }
+            }
             .onChange(of: browser.order) { show(browser.shown.first?.id, scroll) }
         }
         .overlay { if shown.isEmpty { NoSkills(browser: browser) } }
