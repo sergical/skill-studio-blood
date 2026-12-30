@@ -4,7 +4,7 @@ Usage: add_git.py PROGRAM [--quick | --real]. It works in temporary homes, witho
 127.0.0.1, also under the names they would have on GitHub. One case waits the 30 seconds after which a source that does not answer is given up, beside all others, and --quick leaves it out.
 With --real it does another part instead: it asks public repos on GitHub without a login, and compares the list with a plain `git clone` that is counted here a second way. Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, http.server, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import concurrent.futures, http.server, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -192,6 +192,19 @@ def whose(repo, first, last):
     # When this fails: `old` in `place`, or `installed` in `gather`.
     case("a skill of the person's own is not taken for the one of a repo that was gone from there, and undo brings the line back", [s[1:6] for s in seen] == [("Done", False, "Failed", True, True)] * 3, seen)
     case("one whose folder is gone is not installed, and remove SOURCE takes out its line", [(s[0], *s[6:]) for s in seen] == [([False], "Done", False)] * 3, seen)
+    home = new("accounts"); commit(BASE / "tools.git", {"skills/drill/SKILL.md": text_of("drill")}); write(home / ".agents/skills/saw/SKILL.md", text_of("saw")); write(home / ".agents/agents.toml", 'version = 1\n[[skills]]\nname = "saw"\nsource = "alice@example.org:tools.git"\n')
+    write(home / ".agents/agents.lock", f'version = 1\n[skills.saw]\nsource = "alice@example.org:tools.git"\nresolved_url = "alice@example.org:tools.git"\nresolved_path = "skills/saw"\nresolved_commit = "{first}"\n')
+    a = do(home, "add", "bob@example.org:tools.git", "drill"); do(home, "add", "acme/kit", "hammer", "--trust"); ways = ("git@github.com:acme/kit", "ssh://git@github.com/Acme/kit.git", "https://github.com/acme/kit", "org-1@github.com:acme/kit"); there = [run(home, "list", "--source", w).stdout for w in ways]; own = run(home, "list", "--source", "alice@example.org:tools").stdout
+    # When this fails: `key_of` in sources/sources.blood. git's settings here lead bob's address to the server of this check, so nothing goes out by ssh.
+    case("a repo of alice does not vouch for the one of bob on the same server, and every spelling of a repo on GitHub is one source", a["end"] == "Failed" and "No skill from bob@example.org:tools.git is on this Mac yet" in a["said"] and all("hammer" in t for t in there) and "saw" in own and do(home, "remove", ways[1])["end"] == "Done", [a["said"], there, own])
+    home = new("linked"); write(home / ".agents/skills/saw/SKILL.md", text_of("saw")); preview = ("add", "acme/kit", "saw", "--preview", "--pin", "v1.0"); look = do(home, *preview); made = do(home, *args_of(look)[0]) if look["next"] else look; again = do(home, *preview)
+    # When this fails: `place` where it previews, or `trust` in `offered`.
+    case("when the files are here and only a link is missing, the preview offers to make it without --trust, as add does, and then nothing more", [(x["data"]["trust"], "--trust" in x["said"]) for x in (look, again)] == [([], False)] * 2 and [len(args_of(x)) for x in (look, again)] == [1, 0] and "--trust" not in args_of(look)[0] and made["undo"] and (home / ".claude/skills/saw").is_symlink(), [look["said"][-500:], args_of(look), again["said"][-300:], args_of(again)])
+    home = new("notes"); [do(home, "add", "acme/kit", n, "--trust") for n in ("hammer", "saw")]; note = "the note in ~/.agents/wants.toml that says where hammer is from"
+    shutil.rmtree(home / ".agents/skills/hammer"); (home / ".claude/skills/hammer").unlink(); mixed = [do(home, "remove", "acme/kit", *x)["said"].splitlines()[0] for x in (("--preview",), ())]; shown = do(home, "show", "hammer")["said"]; do(home, "undo")
+    shutil.rmtree(home / ".agents/skills/saw"); (home / ".claude/skills/saw").unlink(); do(home, "remove", "acme/kit"); do(home, "undo"); alone = [do(home, "remove", "acme/kit", *x)["said"].splitlines()[0] for x in (("--preview",), ())]
+    # When this fails: `bare` in `removal`, or `taken_away` in app/show.blood.
+    case("of a skill whose folder was gone before, remove SOURCE and show say that only the note of its source goes", mixed == [f"remove acme/kit would take away the link ~/.claude/skills/saw, ~/.agents/skills/saw and {note}. Nothing was changed.", f"Took away the link ~/.claude/skills/saw, ~/.agents/skills/saw and {note}."] and "taken away" not in shown and [x.replace("hammer and saw are", "hammer is") for x in alone] == [f"remove acme/kit would take away {note}. Nothing was changed.", f"Took away {note}."], [mixed, shown, alone])
     home = new("words"); app = home / "app"; app.mkdir(); git(app, "init", "-q"); commit(BASE / "acme/top", {"SKILL.md": text_of("top")})
     no, look, two, far = (do(home, "add", "acme/kit", *x, "--here", at=app) for x in (("hammer",), ("hammer", "--preview"), ("nail", "--preview"), ("lost", "--preview"))); top = do(home, "add", "acme/top", "--preview"); did = do(home, *args_of(top)[0])
     # When these fail: `words_for`.
@@ -203,6 +216,19 @@ def refused(home, slow):
     clean = BASE / "clean"; said = {args: run(clean, "add", *args) for args in (("https://me:secret@github.com/acme/kit",), ("ssh://me:secret@example.org/kit",), ("acme/kit@-x",), ("https://github.com/acme/kit/tree/-x/a",), ("file:///tmp/kit",), ("git://example.org/kit",), ("http://example.org/kit",), ("https://github.com/acme/kit/issues/3",), ("acme/kit", "hammer"), ("acme/kit", "--pin", "-x"))}
     # When this fails: core/sources/typed.blood, or the first lines of `from_git`.
     case("a login, a pin that begins with -, a file:, git: or http: address, another page, and a source that is new here are refused, each with a reason", [r.returncode for r in said.values()] == [1] * 9 + [2] and [w in r.stderr for w, r in zip(("logins that it has saved", "logins that it has saved", "-x cannot be", "-x cannot be", "Give its path", "and not with git", "With http nobody checks", "no folder and no SKILL.md", "this takes your word that you trust it", "--pin needs PIN"), said.values())] == [True] * 10, said)
+    hits = []; key = BASE / "key.pem"
+    class Asked(http.server.BaseHTTPRequestHandler):
+        def do_GET(self): hits.append(self.path); self.send_error(404)
+        def log_message(self, *_): pass
+    plain = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Asked)
+    class Leads(Asked):
+        def do_GET(self): self.send_response(302); self.send_header("Location", f"http://127.0.0.1:{plain.server_port}{self.path}"); self.send_header("Content-Length", "0"); self.end_headers()
+    subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-keyout", str(key), "-out", str(BASE / "cert.pem")], check=True, capture_output=True)
+    leads = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Leads); tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); tls.load_cert_chain(BASE / "cert.pem", key); leads.socket = tls.wrap_socket(leads.socket, server_side=True)
+    for server in (plain, leads): threading.Thread(target=server.serve_forever, daemon=True).start()
+    sent = ask(clean, f"https://127.0.0.1:{leads.server_port}/kit"); by_https = len(hits); own = ask(clean, f"http://127.0.0.1:{plain.server_port}/kit")
+    # When this fails: GIT_ALLOW_PROTOCOL in tools/tools.blood.
+    case("a server with https cannot send git on to one with http, and one with http on this Mac is asked", sent["end"] == "Failed" and "http" in sent["said"] and by_https == 0 and len(hits) > 0, [sent["said"], hits, own["said"]]); [s.shutdown() for s in (plain, leads)]
     # When this fails: `asked.words` is read before `asked.wrong`.
     bare = [("add",), ("add", "--json"), ("add", "--preview", "--json")] + [(c["name"],) for c in json.loads(run(home, "help", "--json").stdout)["data"] if c["words"] and not c["words"][0].startswith("[")]; none = {args: run(home, *args) for args in bare}
     case(f"each of {len(none)} commands without the word it needs says that", all(r.returncode == 2 and " needs " in r.stderr + r.stdout for r in none.values()), {args: (r.returncode, r.stderr) for args, r in none.items() if r.returncode != 2})
@@ -275,7 +301,7 @@ with tempfile.TemporaryDirectory() as made:
     if "--real" in sys.argv: write(BASE / "gitconfig", ""); the_real_ones()
     else:
         with socket.create_server(("127.0.0.1", 0)) as s: PORT = s.getsockname()[1]
-        write(BASE / "gitconfig", f'[core]\n\tautocrlf = true\n[filter "lfs"]\n\tsmudge = touch {BASE}/ran && cat\n[url "git://127.0.0.1:{PORT}/"]\n\tinsteadOf = https://github.com/\n')
+        write(BASE / "gitconfig", f'[core]\n\tautocrlf = true\n[filter "lfs"]\n\tsmudge = touch {BASE}/ran && cat\n[url "git://127.0.0.1:{PORT}/"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = bob@example.org:\n[http]\n\tsslVerify = false\n')
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:

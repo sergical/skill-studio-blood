@@ -103,11 +103,10 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
             let b = brought(asked, source, all[0], trust, files)
             let would = place(r, "", b.command(), b.folder, asked.here, .Some(Brought { trusted: true, warned: "", ..b.clone() }))?
             if would.end is .Failed { all[0].blocked = .Some(would.said.clone()) }
+            // It is asked only when files come in, as `place` does: not for a link to what is here already.
+            if would.end is .Failed || !change.nothing(std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${all[0].name}")) { trust = [] }
             out.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " It would take --trust. ${doubted(trust, t.name)}" }}\n")
-            let args = b.asked.clone()
-            if !trust.is_empty() { args.push("--trust") }
-            let at = std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${all[0].name}")
-            if would.end is .Failed { next.append_cloned(would.next) } else if !(all[0].here.any { h => h.folder == at }) { next.push(answer.Next { say: "To add it${if trust.is_empty() { "" } else { ", when you trust it" }}", args }) }
+            next.append_cloned(would.next)
         }
     } else if full && !want.is_empty() {
         let out = answer.refused<answer.Offer>(.Failed, "${t.name} has ${all.len()} skills called ${want}${at}. Ask for one by its folder.")

@@ -260,8 +260,11 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     }
     let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${now_so}${own}${if one { "" } else { choices_left(r, a, names, found)? }}"
     let link = if names[0].is_empty() { "the dead link " } else { "the link " }
-    let what = spoken(c.edits.filter { e => !(e is .Keys { .. }) || spots.is_empty() }.map { e => "${if e is .Swap { was: .Link { .. }, .. } { link } else { "" }}${answer.short(r.home, change.path_of(e))}" })
-    .Ok(Removal { change: c, what, more, left })
+    let parts = c.edits.filter { e => !(e is .Keys { .. }) }.map { e => "${if e is .Swap { was: .Link { .. }, .. } { link } else { "" }}${answer.short(r.home, change.path_of(e))}" }
+    // The folder of these was deleted by hand, so all that is left of them is a line.
+    let bare = names.filter { n => whole is .Some(_) && !(found.any { e => is_called(a, e, n) }) }
+    if !bare.is_empty() { parts.push("the note in ~/${WANTS} that says where ${spoken(bare)} ${if bare.len() == 1 { "is" } else { "are" }} from") }
+    .Ok(Removal { change: c, what: spoken(parts), more, left })
 }
 
 /// The removal that `redo` of change `c` makes, by `now`, the look from the folder it was made in, or `None` when `c` is no removal: what `remove` would do now with the same words. When that would be something else than it was, it is not made again.

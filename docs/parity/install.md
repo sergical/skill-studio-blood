@@ -149,6 +149,9 @@ What `add` and `new` leave as it is, because it is rare:
 What `add` for a git repo leaves as it is:
 
 - The branch may move between `--preview` and `add`: `--trust` is about the source and not about one reading of it, the scripts are looked at again, and the answer names the commit.
+- `--pin refs/heads/main` is not known: the short name, `main`, is. A whole hash in capital letters is refused too.
+- `http://` on `[::1]` is refused. On `127.0.0.1` and `localhost` it is not.
+- A person's own `insteadOf` that leads an address with https to one with http: refused, since git has one list for that and for where a server sends it.
 - A repo that was renamed on its server: git follows it, and it goes by the name the person typed.
 - A refused command may make our own lock file and close our own history folder to others, as every command that writes does.
 - Two runs of one person at once may each ask, or not ask, by what was there when they began.
@@ -222,7 +225,7 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | A pin: `--pin v1.2`, `owner/repo@v1.2`, or in `/tree/v1.2/` | That branch, tag or commit is read, and no newer one | `outdated` and the records say `pin` too |
 | The pin is a branch and a tag | The tag is taken, and the answer says so | `git fetch` and `git rev-parse` do the same, and so does `outdated` |
 | The pin is `pull/5/head`, or anything else that is no branch, no tag and no whole commit | "no commit, branch or tag" | GitHub keeps the pull requests of strangers under the owner's name |
-| An address with `git://`, or with `http://` unless it is this Mac itself | Refused. An `http://` page of GitHub or skills.sh is read with https | Nobody checks who answers it |
+| An address with `git://`, or with `http://` unless it is this Mac itself | Refused. An `http://` page of GitHub or skills.sh is read with https | Nobody checks who answers it. For the same reason a server with https cannot send git on to one with http |
 | `/tree/fix/it/skills/pdf` | `fix` is tried first. When there is no such pin, the repo is asked for its branches and tags, and the one that fits is taken | git never has a branch `fix` beside one called `fix/it` |
 | NAME has a `/` | It is a folder, counted from the top of the repo, also when the address names one | The list names each skill so |
 | A skill has more than 2,000 files or 50 MB | It is not shown, and the answer says the limit | Of 590 skills in nine public repos the largest had 312 files, and the heaviest 5.6 MB |
@@ -232,7 +235,7 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | ... beside `npx skills` 1.13 and dotagents 3.5 | In six of nine public repos all three list the same. Of `microsoft/skills`, which keeps 208 in `.github`, `npx skills` lists 13 and dotagents none | The two look in fixed folders, and also list `.claude/skills` beside `skills/` |
 | Two skills with one name | Both are listed with their folders, and the folder can be given as NAME | The two tools silently take the first |
 | `agents/*.md` | Named in one line as not installed | They are helper agents, not skills |
-| No skill of the source is on this Mac | Refused, with the command to read it and the one with `--trust` | A skill tells an agent what to do. A source is known by a skill that is here and that Skill Studio, dotagents or `npx skills` wrote down for the home folder, or Skill Studio for a repo. Its address counts, not its name: `team/tools` may be on GitHub and on GitLab |
+| No skill of the source is on this Mac | Refused, with the command to read it and the one with `--trust` | A skill tells an agent what to do. A source is known by a skill that is here and that Skill Studio, dotagents or `npx skills` wrote down for the home folder, or Skill Studio for a repo. Its address counts, not its name: `team/tools` may be on GitHub and on GitLab, and `alice@host:tools` and `bob@host:tools` are two repos |
 | ... and a repo's own `agents.lock` or `skills-lock.json` names the source, or a plugin came from it | It is not known by that | Whoever made the repo wrote that file, so a cloned repo could vouch for its friends. A marketplace holds plugins of many people |
 | The pin is a commit by its hash | It takes `--trust`, also from a known source, and also when a branch has the hash for a name | GitHub gives a commit of anybody's copy of `owner/repo` under the name `owner/repo` |
 | A script may hide the code it runs, or was not looked at, such as one over 16 MB | It takes `--trust`, whoever it is from, and the answer shows the lines | The look is the one of `show` |

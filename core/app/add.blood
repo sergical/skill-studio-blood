@@ -268,7 +268,15 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     let was = before(r, seen)
     let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
-    if r.preview { return with_reach(r, a, c, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", unchanged(seen, [])))? }
+    if r.preview {
+        let out = answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", unchanged(seen, []))
+        if by is .Some(b) {
+            let (args, ask) = (b.asked.clone(), !there && !b.doubts.is_empty())
+            if ask { args.push("--trust") }
+            out.next.push(answer.Next { say: if there { "To make the link" } else { "To add it${if ask { ", when you trust it" } else { "" }}" }, args })
+        }
+        return with_reach(r, a, c, out)?
+    }
     change.keep(r.root, id, .Make)?
     let now = look(r.who, r.home, base)
     let seen = from_here(r, now)
