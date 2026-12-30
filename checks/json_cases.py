@@ -1717,11 +1717,15 @@ def uses_of_a_closed_history():
         shown = json.loads(program(home / "r", home, "show", "pdf").stdout)["data"]["skills"][0]["record"]["used"]
         return counted, rows("--repo", str(home / "r")), rows("--all-repos"), rows("--all-repos", "--not-used"), "    ?  " in next(l for l in run(home, "list", "pdf", *codex).stdout.splitlines() if l.startswith("  pdf ")), shown and shown["sessions"]
     known = {"pdf": 0, "own": 0}; nothing = {"pdf": None, "own": None}; first = told()
-    with closed(logs / "closed"): shut = told()
+    # The window tells by this whether a day without a use is a day of which not all is known. When this fails: `closed` in `histories`, or `heard_of`.
+    def more(): return [{a["id"]: a["may_have_more"] for a in data["agents"] if a["id"] in ("codex", "claude")} for data in (ask(home, "uses")["data"], ask(home, "list")["data"]["counted"])]
+    apart = [more()]
+    with closed(logs / "closed"): shut = told(); apart.append(more())
     # A folder that is closed after the count takes nothing from what it found.
     again = told()
     with closed(logs / "closed"): later = ask(home, "show", "pdf")["data"]["skills"][0]["record"]["used"]
     case("while a folder of an agent's logs is closed no command says that a skill was not used, and once it was read again each does", first[:5] == again[:5] == (known, known, known, known, False) and shut == (nothing, nothing, nothing, {}, True, None), [first, shut, again])
+    case("uses and list tell an agent whose history cannot be read from one that left none", apart == [[{"codex": n, "claude": False}] * 2 for n in (False, True)], apart)
     case("a history that is closed after the count changes nothing in what it found", later == ask(home, "show", "pdf")["data"]["skills"][0]["record"]["used"], later)
 
 

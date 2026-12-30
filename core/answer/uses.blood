@@ -6,9 +6,9 @@ namespace answer
 @std.Json(rename_all: "kebab-case")
 pub enum How { Typed, Called, Read }
 
-/// An agent, the first day from which its uses are known, and why some or all of them are not.
+/// An agent, the first day from which its uses are known, and why some or all of them are not. `may_have_more` says that it may have used skills that are not in the answer, as some of its history could not be read. Without it an agent of which nothing is known left no history here.
 @derive(Eq, Show, std.Json)
-pub struct Heard { id: str, name: str, since: Option<str>, why: Option<str> }
+pub struct Heard { id: str, name: str, since: Option<str>, why: Option<str>, may_have_more: bool }
 
 /// How often a skill was used. `since` is the day from which that is the whole number, or `None` when that is not known.
 @derive(Eq, Show, std.Json)

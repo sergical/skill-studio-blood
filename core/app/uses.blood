@@ -164,7 +164,7 @@ fn add_untold(a: Look, fresh: uses.Index, why: str, mut lost: Vec<facts.Unread>)
 
 fn heard_of(a: Look, known: Vec<History>) -> Vec<answer.Heard> {
     let out: Vec<answer.Heard> = []
-    for i in 0..a.agents.len() { out.push(answer.Heard { id: a.agents[i].key.clone(), name: a.agents[i].name.clone(), since: written(known[i].since), why: if known[i].why.is_empty() { .None } else { .Some("${known[i].why}.") } }) }
+    for i in 0..a.agents.len() { out.push(answer.Heard { id: a.agents[i].key.clone(), name: a.agents[i].name.clone(), since: written(known[i].since), why: if known[i].why.is_empty() { .None } else { .Some("${known[i].why}.") }, may_have_more: known[i].closed }) }
     out
 }
 
