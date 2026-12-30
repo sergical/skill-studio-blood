@@ -387,6 +387,18 @@ pub fn print(path: str) -> Print needs { Read } fails { std.sys.IoError } {
     }
 }
 
+/// The worktrees of the repo whose main folder is `main`, as git keeps them there: each folder below `.git/worktrees` has a file that names the `.git` of one.
+pub fn worktrees_of(main: str) -> Vec<str> needs { Read } {
+    let (out, all): (Vec<str>, str) = ([], std.path.join(main, ".git/worktrees"))
+    for e in Read.list(all) catch { std.sys.IoError { .. } => return out } {
+        let data = std.bytes.Bytes.new()
+        Read.read_into(std.path.join(all, "${e.name}/gitdir"), mut data) catch { std.sys.IoError { .. } => continue }
+        let top = std.path.parent((data.to_str() ?? "").trim()) ?? ""
+        if !top.is_empty() && repo_of(top) == main { out.push(top) }
+    }
+    out
+}
+
 /// The main folder of the repo that `folder` is in, or empty when it is in none. A worktree has a file `.git` that names its own folder in the main one's: `<main>/.git/worktrees/<name>`.
 pub fn repo_of(folder: str) -> str needs { Read } {
     let at = folder.clone()

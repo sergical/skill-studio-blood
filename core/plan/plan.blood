@@ -130,6 +130,9 @@ pub fn opencode_says(s: facts.Skill, to: agents.Want) -> Option<str> {
 /// The key in a skill's `agents/openai.yaml` that says the same to Codex, with `false`.
 pub fn codex_key() -> keys.Place { .Yaml { under: "policy", key: "allow_implicit_invocation" } }
 
+/// Where OpenCode's settings file that holds `text` has the rule for the skill `name`: in the newer list where the file has one.
+fn rule_for(text: str, name: str) -> keys.Place { .Rule { at: if keys.lists_rules(text, ["permissions"]) { ["permissions"] } else { ["permission", "skill"] }, key: name.clone() } }
+
 /// Whether agent `a` has the skill it knows as `name` off by the settings `earlier` and then its settings file `file`, holding `text`.
 fn says_off(a: agents.Agent, earlier: Vec<facts.Switch>, file: str, text: str, name: str) -> bool {
     let all = earlier.clone()
@@ -159,13 +162,40 @@ pub fn switch(a: agents.Agent, file: str, text: str, names: Vec<str>, now: Vec<f
         }
         if a.id is .OpenCode {
             // The last rule that fits a skill wins, and one may be for a pattern or in a file read before this one. So the skill follows those unless that is not
-            // what is asked, and only then gets a rule of its own. It stands in the newer list where the file has one, since that goes before the older rules.
-            let place: keys.Place = .Rule { at: if keys.lists_rules(text, ["permissions"]) { ["permissions"] } else { ["permission", "skill"] }, key: name.clone() }
+            // what is asked, and only then gets a rule of its own.
+            let place = rule_for(text, name)
             let earlier = now.filter { w => w.repo.is_empty() && w.file != file && a.settings.find_index({ x => x == w.file }) < a.settings.find_index({ x => x == file }) }
             if says_off(a, earlier, file, text, name) == off { continue }
             // A rule a person wrote in their own way stays, with another answer.
             let without = if keys.as_written(text, place) { keys.set(text, place, .None) ?? text } else { text }
             out.push((place, if says_off(a, earlier, file, without, name) == off { .None } else if off { .Some("\"deny\"") } else { .Some("\"allow\"") }))
+        }
+    }
+    out
+}
+
+/// The keys of the settings file `file` of agent `a`, which holds `text`, that make it stand as `to` in one repo alone to the copies of a skill in `folders`: see `scan.repo_file`. `names` are the names it knows them by there, and `earlier` the settings it goes by before those
+/// of this file. Off goes by name in a file of the repo, and by path in the person's own. With `keep` it is written down also that the skill is on, where nothing earlier says otherwise: then a later choice for every folder does not reach this repo.
+pub fn switch_here(a: agents.Agent, text: str, file: str, names: Vec<str>, folders: Vec<str>, earlier: Vec<facts.Switch>, to: agents.Want, keep: bool) -> Vec<(keys.Place, Option<str>)> {
+    let off = to is .Off
+    if a.repo_own {
+        if a.id is .Pi { return names.map { name => (.JsonItem { at: ["skills"], item: "!${name}" }, if off { .Some("") } else { .None }) } }
+        return folders.map { at => if a.id is .Grok { (.TomlItem { at: ["skills"], key: "ignore", item: at.clone() }, if off { .Some("") } else { .None }) } else { (.Row { path: std.path.join(at, "SKILL.md") }, if off { .Some("false") } else { .None }) } }
+    }
+    let out: Vec<(keys.Place, Option<str>)> = []
+    for name in names {
+        if a.id is .Claude {
+            let place: keys.Place = .Json { at: ["skillOverrides"], key: name.clone() }
+            let before = facts.said_of(earlier, a, name)
+            let has = keys.get(text, place)
+            let on: Option<str> = if has is .Some(own) && facts.leaves_on(keys.bare(own)) { has } else if keep || !facts.leaves_on(before) { .Some("\"on\"") } else { .None }
+            out.push((place, if off { .Some("\"off\"") } else if to is .Ask { .Some("\"user-invocable-only\"") } else { on }))
+        } else {
+            let place = rule_for(text, name)
+            let without = if keys.as_written(text, place) { keys.set(text, place, .None) ?? text } else { text }
+            // Off is said here whatever is said earlier, and so is on with `keep`.
+            let said = says_off(a, if off || keep { [] } else { earlier }, file, without, name)
+            out.push((place, if off { if said { keys.get(without, place) } else { .Some("\"deny\"") } } else if said || keep { .Some("\"allow\"") } else { .None }))
         }
     }
     out

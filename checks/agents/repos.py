@@ -6,6 +6,7 @@ Usage: repos.py PROGRAM PI GROK FOLDER [CASE...]    the first four are as in e2e
   off   the repo's own settings, or for Codex and Grok Build the person's by the skill's path, turn ztest and zrepo off, where the agent goes by them
   on    the person has ztest off everywhere, and the repo's own settings bring it back
 `set` for that agent alone must then make it so, seen by asking the agent again, or change nothing and name the file that decides. The other cases are at CASES.
+In the cases at ALONE our program writes the settings itself, with `set --here`: off in one repo, on in another, back by `apply` when the lines are gone, and both repos as they were after `undo`.
 """
 import sys
 from e2e import *
@@ -82,6 +83,14 @@ CASES = {
 }
 
 
+# Each case: the agent, the folder in the repo `r` that `set --here` runs in and the agent starts in, and what it then offers there. A global skill can be off in one repo for Claude Code and OpenCode alone.
+ALONE = {
+    "claude-here": ("claude", "r/a/b", ["zkeep"]), "claude-here-worktree": ("claude", "wt", ["zkeep"]),
+    "opencode-here": ("opencode", "r/a/b", ["zkeep"]), "opencode-here-worktree": ("opencode", "wt", ["zkeep"]),
+    "codex-here": ("codex", "r/a/b", GLOBAL), "pi-here": ("pi", "r", GLOBAL), "grok-here": ("grok", "r/a/b", GLOBAL),
+}
+
+
 def make(tag, files):
     h = HOMES / tag
     (h / "r/a/b").mkdir(parents=True)
@@ -97,16 +106,16 @@ def make(tag, files):
     return h
 
 
-def one(tag):
-    name, cwd, files, offered, turn, *more = CASES[tag]
+def start(tag, name, cwd, files, own="build", more={}):
+    """A home for `tag`, and what compares agent `name` in it with our program: which skills it offers in a folder, and what `show` says there."""
     h, wrong = make(tag, files), []
-    own = more[0] if more and isinstance(more[0], str) else "build"
-    HERE[h], MORE[h] = h / cwd, more[0] if more and isinstance(more[0], dict) else {}
+    HERE[h], MORE[h] = h / cwd, more
     if name == "opencode": MORE[h] = {"OPENCODE_CONFIG_CONTENT": json.dumps(PROVIDER(tag))}
     if not config(h, name).exists(): put(config(h, name), "{}" if name in ("pi", "opencode", "claude") else "")
     if name == "grok": AGENTS[name].ready(h, tag)
 
-    def compare(phase, want):
+    def compare(phase, want, at=cwd):
+        HERE[h] = h / at
         out = run(h, ["opencode", "run", "--standalone", "--agent", own, "-m", "rec/m", "hello"]) if name == "opencode" else AGENTS[name].ask(h, tag, "hello")
         (SAID / f"{tag}.{phase}.txt").write_text(out)
         sent = SENT / tag
@@ -116,12 +125,51 @@ def one(tag):
         has = [k for k in ALL if f"Zebra helper {k}" in told or f"- {k}: (file:" in told]
         if has != want: wrong.append(f"{phase}: the agent offers {has}, not {want}")
         for k in ALL:
-            if k == "zrepo" and cwd == ".": continue
+            if k == "zrepo" and at == ".": continue
             each = [e for s in json.loads(program(h, "show", k, "--json", at=HERE[h])[1])["data"]["skills"] for e in s["each"] if e["agent"] == name]
             ours = [e["state"] for e in each if e["loads"]]
             if ("auto" in ours) != (k in has): wrong.append(f"{phase}: {k} is {ours} by our program, and the agent {'offers' if k in has else 'does not offer'} it: {each}")
             if "untrusted" in tag and k == "zrepo" and "until you trust" not in str(each): wrong.append(f"{phase}: nothing is said of trust: {each}")
+    return h, wrong, compare
 
+
+def alone(tag):
+    name, cwd, offered = ALONE[tag]
+    h, wrong, compare = start(tag, name, cwd, {"q/a": "", **{k: v.replace("HOME/r", "HOME/q") + v for k, v in trust("r").items() if k.startswith(".grok")}, ".pi/agent/trust.json": '{"HOME/r": true, "HOME/q": true}'})
+    # The other repo has the same skill of its own.
+    skill(h / "q/.agents/skills/zrepo", "zrepo"); (h / "q/.claude/skills").mkdir(parents=True); (h / "q/.claude/skills/zrepo").symlink_to("../../.agents/skills/zrepo"); subprocess.run(["git", "init", "-q", str(h / "q")], check=True)
+    def files(): return {str(p.relative_to(h)): p.read_bytes() for at in ("r", "q", "wt", ".claude", ".codex/config.toml", ".pi/agent/settings.json", ".grok/config.toml", ".config") for p in ([h / at] if (h / at).is_file() else (h / at).rglob("*")) if p.is_file() and (p.suffix in (".json", ".jsonc", ".toml", ".md")) and "projects" not in p.parts}
+    was = files()
+    for k in ("zrepo", "ztest"):
+        code, said = program(h, "set", k, "off", "--here", "--agent", name, "--json", at=h / cwd); end = json.loads(said)["end"]
+        if end != ("Failed" if k in offered else "Done"): wrong.append(f"set {k} off --here: {said}")
+    chosen = files()
+    compare("off", offered); compare("other", ALL, "q")
+    for path in chosen:
+        if path not in was: (h / path).unlink()
+        elif chosen[path] != was[path]: (h / path).write_bytes(was[path])
+    compare("gone", ALL)
+    code, said = program(h, "apply", "--json")
+    if json.loads(said)["end"] != "Done": wrong.append(f"apply: {said}")
+    # In its own settings and folders an agent may have written since.
+    def in_repos(found): return {k: json.loads(v) if k.endswith("json") else v for k, v in found.items() if k[0] != "."}
+    if in_repos(files()) != in_repos(chosen): wrong.append(f"apply did not write what set wrote: {in_repos(files())} {in_repos(chosen)}")
+    compare("again", offered)
+    while json.loads(program(h, "undo", "--json")[1])["end"] == "Done": pass
+    if in_repos(files()) != in_repos(was): wrong.append("undo did not leave the repos as they were")
+    compare("undone", ALL)
+    if tag == "claude-here-worktree":
+        # Both checkouts write the one file that Claude Code goes by, so the older choice is not taken back under the newer.
+        first = [json.loads(program(h, "set", "ztest", word, "--here", "--agent", name, "--json", at=h / at)[1])["undo"] for at, word in (("r", "off"), (cwd, "ask"), (cwd, "off"))][0]
+        if json.loads(program(h, "undo", first, "--json")[1])["end"] != "Failed": wrong.append("the older choice was taken back")
+        compare("both", ["zkeep", "zrepo"])
+    return tag, wrong
+
+
+def one(tag):
+    if tag in ALONE: return alone(tag)
+    name, cwd, files, offered, turn, *more = CASES[tag]
+    h, wrong, compare = start(tag, name, cwd, files, more[0] if more and isinstance(more[0], str) else "build", more[0] if more and isinstance(more[0], dict) else {})
     compare("before", offered)
     if turn:
         word, by = turn
@@ -145,7 +193,7 @@ def one(tag):
 
 
 if __name__ == "__main__":
-    asked = sys.argv[5:] or list(CASES)
+    asked = sys.argv[5:] or [*CASES, *ALONE]
     try:
         # One OpenCode at a time, beside the others.
         with concurrent.futures.ThreadPoolExecutor(5) as pool:

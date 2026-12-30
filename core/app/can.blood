@@ -25,18 +25,10 @@ fn elsewhere(a: Look, m: Meant, folder: str) -> str {
 
 /// The wish for `m` once agent `i`, or every agent for `None`, is asked to stand as `to`.
 fn next_wish(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> wants.Wish {
-    let next = m.wish.clone()
-    let .Some(j) = i else {
-        next.all = .Some(to)
-        // Off for one agent stays when the others are to wait until asked.
-        next.only.retain { x => to is .Ask && x.1 is .Off && x.0 != "cursor" }
-        return next
-    }
-    let agent = a.agents[j]
-    next.only.retain { x => x.0 != agent.key }
+    // Off for one agent stays when the others are to wait until asked.
+    let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => to is .Ask && x.1 is .Off && x.0 != "cursor" }, ..m.wish.clone() } }
     // What only the shared header can say is no choice of this agent's own: an author's next version may say otherwise, and nothing could hold against that.
-    if next.all != .Some(to) && agent.alone.contains(to) { next.only.push((agent.key.clone(), to)) }
-    next
+    wants.for_one(m.wish, a.agents[j].key, to, a.agents[j].alone.contains(to))
 }
 
 /// What that asks of the header and of each agent: with every agent asked, one with a choice of its own that stays is asked that.
@@ -92,9 +84,10 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
     let by: Vec<u64> = []
     for j in 0..a.agents.len() { if i == .None || i == .Some(j) { by.push(j) } }
     if m.own && (to is .Off || i is .Some(_)) {
-        let no = No { why: "${m.name} is a skill of this folder. Off, and a choice for one agent, are kept in your own settings by name, so they would hold in every folder and not only here.", next: [set_all("For this folder alone", m.name, .Ask)] }
+        let no = No { why: "${m.name} is a skill of this folder. Without --here, off and a choice for one agent are kept in your own settings by name, so they would hold in every folder and not only here.", next: [set_all("For this folder alone", m.name, .Ask)] }
         // What the repo itself has set goes before that.
         for j in by { for folder in m.folders { if setting_of(a, j, folder) is .Some(w) && !w.repo.is_empty() { no.why.push(" For ${a.agents[j].name} ${view.set_by(a.facts, w, m.name)} decides here."); break } } }
+        if to is .Off { no.next = [] }
         return .Some(no)
     }
     let reached = m.folders.any { folder => by.any { j => state_of(a, j, folder) is .Some(_) } }
@@ -175,7 +168,7 @@ fn with_fix(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs 
 /// `skills`, as `answer.skills` gives them for look `a`, with what `set` accepts for each row, and why not the rest.
 fn with_can(a: Look, move given: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read, disk.Database } {
     let skills = with_fix(a, given)
-    let choices = try { load_wishes(a.facts.home)? } catch { std.sys.IoError { kind, .. } => wants.Choices { wishes: [], no: "cannot be read: ${kind}.", later: false } }
+    let choices = try { load_wishes(a.facts.home)? } catch { std.sys.IoError { kind, .. } => wants.Choices { wishes: [], repos: [], no: "cannot be read: ${kind}.", later: false } }
     let all: Vec<u64> = []
     for i in 0..a.agents.len() { all.push(i) }
     for x in 0..skills.len() {

@@ -355,7 +355,7 @@ fn hope_of(a: Look, i: u64, folder: str, to: agents.Want, paths: Vec<facts.Switc
         if agent.id is .Pi && !facts.about(a.facts, paths, agent, i, at).is_empty() { spelled.push(walked[0].clone()) }
         vias.append_move(walked)
     }
-    change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(to), vias, spelled }
+    change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(to), vias, spelled, repo: "", line: "" }
 }
 
 /// Asks for the keys that make each agent stand to the skill as `goal` says, and records a hope for each that loads it. An agent that cannot stand so gets no key.
@@ -551,7 +551,7 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
             folder = next
             rule = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
         }
-        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} ${stood(a, i, folder)} for ${h.agent}"
+        let line = "${h.called()}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} ${stood(a, i, folder)} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }
     out
@@ -664,6 +664,9 @@ fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.E
     provide { Over(texts) } { look(who, home, folder) }
 }
 
+/// Whether look `a` tells if `h` holds: one for another repo alone was worked out from there, see `asks_here`.
+fn seen_from(a: Look, h: change.Hope) -> bool { h.repo.is_empty() || h.repo == a.facts.folder }
+
 /// Whether change `c` puts the skill of `h` where its agent looks, or it is there by a link that waits for it.
 fn brings(a: Look, c: change.Change, h: change.Hope) -> bool needs { disk.Read } {
     let .Some(who) = a.agents.find { x => x.key == h.agent } else { return false }
@@ -689,7 +692,13 @@ fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, dis
             if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${answer.short(a.facts.home, k.folder)}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
         }
     }
-    let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) })
+    let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) && seen_from(after, h) })
+    // A choice for one repo alone is looked at from there.
+    for top in change.repos_of(c) {
+        if top == after.facts.folder { continue }
+        let there = look_with(after.agents, c.home, top, c.edits) catch { std.sys.IoError { path, .. } => return "${answer.short(c.home, path)} cannot be read" }
+        left.append_move(unheld(there, c.hopes.filter { h => h.repo == top }))
+    }
     if !left.is_empty() { return "another setting still decides: ${std.text.join(left, "; ")}" }
     if turns_plugin(c) { overruled(a, c) } else { "" }
 }
@@ -722,7 +731,7 @@ fn edits_of(a: Look, files: Vec<File>) -> Result<(Vec<change.Edit>, str), str> n
 /// `who` and `about` say what was chosen, see `change.Change`: with no skill named, it is for those written for.
 fn plan_of(a: Look, after: Look, asked: str, who: str, about: Vec<str>, edits: Vec<change.Edit>, shown: str, hopes: Vec<change.Hope>) -> Planned needs { disk.Read, disk.Database } {
     if edits.is_empty() {
-        let left = unheld(a, hopes)
+        let left = unheld(a, hopes.filter { h => seen_from(a, h) })
         return if left.is_empty() { .Same } else { .No { why: "This program has nothing it can change, and still ${std.text.join(left, "; ")}." } }
     }
     let c = change.new(asked, a.facts.home, a.facts.folder, edits, hopes)
@@ -730,7 +739,7 @@ fn plan_of(a: Look, after: Look, asked: str, who: str, about: Vec<str>, edits: V
     if !vain.is_empty() { return .No { why: "Nothing was changed, because ${vain}." } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
-    c.hopes.retain { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
+    c.hopes.retain { h => skills.contains(h.called()) }
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
     .Is { plan: Plan { c, after: after.clone(), shown: shown.clone() } }

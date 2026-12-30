@@ -25,29 +25,37 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return .Err(because(vain, [])) }
     let texts = texts_with(c.edits)?
-    let left = provide { Over(texts) } { unmet(c.home, after)? }
+    let alone: Vec<change.Hope> = []
+    let left = provide { Over(texts) } {
+        let files: Vec<File> = []
+        let _ = wanted_repos(r, load_wishes(c.home)?, mut files, mut alone)?
+        unmet(c.home, after)?
+    }
     let unclear = wants_line(left)
     if !unclear.is_empty() { return .Err(because(std.text.strip_suffix(unclear, ".") ?? unclear, [])) }
     let folders = folders_of(chosen(c))
     let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
+    // The same for what it wrote for one repo alone.
+    for h in alone { if !against.contains(h.called()) && c.hopes.any({ x => x.line == h.line && x.want != h.want }) { against.push(h.called()) } }
     if against.is_empty() { .Ok(.None) } else { .Err(because("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }])) }
 }
 
 /// The hopes of `c` for which a person chose how the agent stands to the skill. One that only brought a skill or mended its header asked nothing about that: `apply` does it afterwards, see `with_reach`.
 fn chosen(c: change.Change) -> Vec<change.Hope> { c.hopes.filter { h => h.want is .Some(_) } }
 
-/// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing.
+/// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing, nor does a choice for another repo alone.
 fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } {
     let out: Vec<answer.Left> = []
     let home = a.facts.home
     for h in chosen(c) {
+        if !h.repo.is_empty() && !within(a.facts.folder, h.repo) { continue }
         let .Some(to) = h.want else { continue }
         let .Some(i) = a.agents.find_index { x => x.key == h.agent } else { continue }
         if row_of(a, i, h.folder) is .None { continue }
         for k in 0..a.facts.skills.len() {
             let folder = a.facts.skills[k].folder.clone()
-            if facts.name_of(a.facts.skills[k]) != h.named || !(row_of(a, i, folder) is .Some(row) && row.rule is .Some(rule) && (rule is .Unknown { .. } || (view.state(rule) is .Some(has) && has != to))) { continue }
-            let left = answer.Left { id: .Some(folder.clone()), agent: .Some(h.agent.clone()), why: "In ${answer.short(home, a.facts.folder)} ${h.named} ${stood(a, i, folder)} for ${a.agents[i].name}, at ${answer.short(home, folder)}" }
+            if facts.name_of(a.facts.skills[k]) != h.called() || !(row_of(a, i, folder) is .Some(row) && row.rule is .Some(rule) && (rule is .Unknown { .. } || (view.state(rule) is .Some(has) && has != to))) { continue }
+            let left = answer.Left { id: .Some(folder.clone()), agent: .Some(h.agent.clone()), why: "In ${answer.short(home, a.facts.folder)} ${h.called()} ${stood(a, i, folder)} for ${a.agents[i].name}, at ${answer.short(home, folder)}" }
             if !out.contains(left) { out.push(left) }
         }
     }
@@ -124,7 +132,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     change.keep(r.root, id, t)?
     let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
     let seen = from_here(r, now)
-    let out = answer.done("${did}\n${standing_for(r, seen, now, folders)}${plugins_for(r, seen, now, c)}", changed(was, seen, []))
+    let out = answer.done("${did}\n${if change.alone(c) && !within(r.folder, c.from) { elsewhere_too(r, now, standing(now, folders)) } else { standing_for(r, seen, now, folders) }}${plugins_for(r, seen, now, c)}", changed(was, seen, []))
     only_known(seen, mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }

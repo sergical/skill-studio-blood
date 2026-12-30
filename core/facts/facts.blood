@@ -158,6 +158,11 @@ pub struct Facts {
     unread: Vec<Unread>
 }
 
+/// What is known before anything is read.
+pub fn none() -> Facts {
+    Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], shut: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [] }
+}
+
 /// `path` as a person writes it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.
 pub fn short(home: str, path: str) -> str { if path == home { "~" } else if path.starts_with("${home}/") { "~/${path[home.len() + 1..path.len()]}" } else { path.clone() } }
 

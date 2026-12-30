@@ -1,9 +1,9 @@
 namespace wants
 
-/// `text` once it wishes `w`, or `<unfit>` when a key cannot be set there.
-fn with(text: str, w: Wish) -> str {
+/// `text` once it wishes `w` in `repo`, or `<unfit>` when a key cannot be set there.
+fn with(text: str, repo: str, w: Wish) -> str {
     let out = text.clone()
-    for (place, to) in edits(text, w) { out = keys.set(out, place, to) ?? "<unfit>" }
+    for (place, to) in edits(text, repo, w) { out = keys.set(out, place, to) ?? "<unfit>" }
     out
 }
 
@@ -24,8 +24,16 @@ test "a wish reads back as it was written, in a file of each shape, and all else
         for (text, stays) in shapes {
             let was = read(text)
             assert was.no.is_empty()
+            // For one repo it is the same in a table of that repo, and what the file wants everywhere stays, and the other way round.
+            for repo in ["~/r", "~/src/shop"] {
+                let now = with(text, repo, w)
+                let (back, all) = (read(now), read(text).wishes)
+                assert back.no.is_empty() && (back.in_repo(repo, w.name).all, back.in_repo(repo, w.name).only) == (w.all, w.only.clone()) && back.wishes == all
+                assert text.is_empty() || (stays.all { part => now.contains(part.trim_end()) })
+                assert read(with(now, "", wish("lint rules"))).in_repo(repo, w.name) == back.in_repo(repo, w.name)
+            }
             let old = was.wishes.find { x => x.name == w.name } ?? wish("lint rules")
-            let now = with(text, w)
+            let now = with(text, "", w)
             // Without a choice a new file stays empty.
             if text.is_empty() && w.all is .None && w.only.is_empty() { assert now.is_empty(); continue }
             for part in stays { assert now.contains(part) }
@@ -40,6 +48,7 @@ test "a line that says something else is named, and a file of a later form is le
     assert odd.no.contains("for: pdf, lint, n.")
     assert odd.wishes[3] == Wish { only: [("codex", .Off)], ..wish("ok") } && odd.wishes[4] == Wish { all: .Some(.Ask), ..wish("deep") }
     // A value without quotes is not TOML.
+    assert read("[repos.\"~/r\"]\npdf = \"later\"\n[repos]\nx = \"off\"\n").no.contains("for: pdf, x.")
     assert read("[skills]\npdf = off\n").no.contains("not TOML")
     assert read("form = 2\n[skills]\npdf = { mode = 3 }\n").no.contains("Update Skill Studio")
 }

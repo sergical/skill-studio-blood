@@ -4,11 +4,11 @@ This page covers turning skills on and off, undo, history, the Activity screen
 and review dates. It compares Skill Studio in Rust with the Blood version.
 
 **In short.** Off is now a line in each agent's own settings, so everything
-that moved or copied folders can go. Three jobs are left before switching is
+that moved or copied folders can go. Three jobs were left before switching was
 as good as the Rust app:
 
 1. Write and read off **by name** for Codex and pi, and for Grok by the name of each copy.
-2. Add `--here` (one repo) and `--agent` for all three states.
+2. Add `--here` (one repo) and `--agent` for all three states. Done in steps 7a and 7b.
 3. Give history a form an app window can show, with undo of any one change. Done in step 8.
 
 Already decided, not reopened here: three states (automatic, only when I ask,
@@ -34,7 +34,7 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | "The model may use it, I cannot type it" | A fourth state | Drop. Show it if an author set it; do not offer it | Not offered | S |
 | Off for all agents, and on again | A line in each agent's settings | Keep | Partly. Codex and pi by path, Grok by one name | M |
 | Off for one agent, and on again | Same, for one agent | Keep | Done | S |
-| Off, ask or automatic in one repo (`--here`) | A line only that repo sees | Keep | Missing. Off in a repo is refused; ask and auto edit the repo's copy and are not remembered | L |
+| Off, ask or automatic in one repo (`--here`) | A line only that repo sees | Keep | Done for the agents that have a setting for one repo: Claude Code and OpenCode for every skill, pi, Codex and Grok Build for the repo's own. `ask` only for Claude Code. Remembered, and put back by `apply` | S |
 | Several skills in one command, one undo | Up to 100 names today | Keep, no limit of 100 | Done | S |
 | Choices come back after an update | Puts the choices file back into force | Keep | Done as `apply`; must also run by itself after our own add and update | S |
 | See what would change first (`--check`, `dry_run`) | Changes nothing, not even history | Keep | Done as `--preview` | S |
@@ -107,7 +107,7 @@ copies, reinstalls and back on.
 | Codex | `[[skills.config]]` with `name = "x"`, `enabled = false` * | Same file, `path =` the repo's `SKILL.md` | `core/keys/keys.blood` has no "row by name" place. Today a name row makes the file unreadable or is missed. To turn on, remove name rows **and** path rows of its copies |
 | pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | `-path` and `+path` count only as pi reads them: letter for letter against the path it walks to the skill, no link followed. A path without a sign is a folder pi reads before its usual ones, or one skill. `!x` in the user file does not reach a skill only the repo has |
 | Grok | `[skills] disabled`: the header name. With several copies of that name, also the folder name of each one after the first * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok config does nothing |
-| Claude Code | `skillOverrides.x = "off"`, x is the folder name * | `.claude/settings.local.json` in the repo | Off in a repo also hides a global skill of that name. Plugin skills ignore this setting: say how to turn the plugin off |
+| Claude Code | `skillOverrides.x = "off"`, x is the folder name * | `.claude/settings.local.json` in the repo's main folder, which wins in every worktree | Off in a repo also hides a global skill of that name. Plugin skills ignore this setting: say how to turn the plugin off |
 | OpenCode | `permission.skill.x = "deny"`, x is the folder name * | The repo's `opencode.json` | Read patterns, the newer `permissions` list and `opencode.jsonc` |
 | Cursor | None of its own. Header: `disable-model-invocation: true` plus `user-invocable: false` | Same, in the repo's copy | Only possible as off for all, since Claude Code and Grok obey those lines too. For Cursor alone, offer `ask` and say why |
 
@@ -118,7 +118,7 @@ Rules for all of them:
 - After planning the edit, work out the agent's state again from the new text.
   If another rule still decides, change nothing and name that rule.
 - A repo file shared through git (`.pi/settings.json`, `opencode.json`) changes
-  the choice for teammates. Say so before writing.
+  the choice for teammates. The answer and its preview say so.
 - A Codex or Grok repo choice holds a path. It does not follow a moved repo or
   a second worktree, so the choices file must know the repo and put it back.
 - Codex: also write `allow_implicit_invocation: false`. With both, an open
@@ -182,6 +182,8 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - A change that an earlier test build made in Claude Code's settings although a value there was unknown: `undo` refuses until the value is mended, and names it.
 - A home folder that the person trusts in pi, with pi started in it: pi then also reads `~/.pi/settings.json` as the settings of a project. This program does not read that file.
 - Grok Build's trust file with an empty table for a folder, or a table inside a folder's own, both written by hand: with the first Grok Build trusts no folder and this program goes by the rest, with the second it is the other way round.
+- A repo's skill that is `off --here` for all agents, then `ask --here` while pi or Grok Build does not trust the repo: the saved `off` of that agent goes, since it does not load the skill then. Once the repo is trusted and its line is gone too, that agent offers the skill by itself.
+- Three choices for one skill, each held back by the next: the refusal names the next one, and that one names the third. Taken back newest first, all three go.
 - `apply` refuses as long as the settings or the trust file of any agent cannot be read, also when only another agent needs a change, and names the file. Grok Build's trust file counts only outside the home folder.
 - `redo` says "Done" while the choices file also asks for something, for another agent, that a later settings file of that agent makes impossible. `apply` names it.
 - A choices file that a newer version of this program wrote: the history still offers undo of a change that wrote in it, and undo refuses and says why.
@@ -212,6 +214,19 @@ Left out of step 5, since nobody was seen to have them:
 - A folder that is taken out of pi's list: a later session that reads a file there still counts as a use, since the saved record does not say when a folder left. Older sessions need the folder, so it stays in the record.
 - Cursor also picks up `.cursor/skills` in folders below the one it is started in.
 - pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
+
+From step 7b, a choice for one repo with `--here`:
+
+- A `set` for every folder and a `--here` choice for a skill of one name are undone newest first, whichever came first. This holds back some undos that would do no harm, such as that of a plain `set` under a later choice for another repo's own copy, and the answer gives the undo to run first.
+- A home folder that is itself a git repo: `--here` is refused in it, as it is with `add` and `remove`.
+- A skill that lies only in the own skills folder of a folder below the repo's top: `--here` does not find it, since it looks from the top.
+- A repo that was moved, or a worktree that is gone: its lines stay in the choices file until a person takes them out. `apply` names the folder each time. For Codex and Grok Build the row with the old path stays in the person's file, and no skill is there.
+- `auto --here` can leave an empty object in the repo's settings file or an empty table in the choices file, as an undo out of order can. No agent reads anything into it.
+- A skill in one repo that another repo links to: Codex and Grok Build know it by its real folder, so off in the first is off in the second too, and the answer does not say so.
+- A skill that lies in two checkouts of one repo with another header in each: `apply` goes by the first checkout that has it, the main folder before its worktrees. When that header stands in the way of the choice, `apply` says so and does not try the next checkout.
+- A person's own settings file that is a link into a repo's settings: `show` offers `off` in `can_here` there, and `set --here` then refuses and changes nothing.
+- `look` does not say that lines for one repo are gone. `apply` puts them back.
+- Codex, pi and Grok Build with a repo's own skill and a global one of that name: when the repo's is off, the global one would come in its place. So nothing is written for that agent, and the global copy is named.
 
 A repo's own settings that win over the user's, such as `permission.skill.x = "allow"` in its `opencode.json`, are read since step 7a: see [A repo's own settings](../architecture.md#what-is-read).
 

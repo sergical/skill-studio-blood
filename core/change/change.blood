@@ -18,9 +18,12 @@ fn Turn.back(t: Turn) -> str { match t { .Make => ".dropped", .Undo => "", .Redo
 fn Turn.side(t: Turn) -> Side { match t { .Make => .After, .Undo => .Before, .Redo => .After } }
 
 /// What a change is for: how agent `agent` should stand to the skill in `folder`, whose header says `named`. A `want` of `None` is that it has the skill, however it stands to it.
-/// `vias` are the paths the agent reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`.
+/// `vias` are the paths the agent reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`. `repo` is the top of the checkout that this was asked for alone, and where it is looked at from, and `line` what the agent goes by there: its settings file, and the name or folder that a line in it has for the skill. Both are empty for all others.
 @derive(Eq, Show, std.Json)
-pub struct Hope { agent: str, folder: str, named: str, want: Option<agents.Want>, vias: Vec<str>, spelled: Vec<str> }
+pub struct Hope { agent: str, folder: str, named: str, want: Option<agents.Want>, vias: Vec<str>, spelled: Vec<str>, @std.Json(default) repo: str, @std.Json(default) line: str }
+
+/// What people call its skill: see `facts.name_of`.
+pub fn Hope.called(h: Hope) -> str { if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() } }
 
 /// One key of a file: what it held before the change and what it holds after. `None` is no key there. `skill` is the name of the skill it was written for.
 @derive(Eq, Show, std.Json)
@@ -376,11 +379,13 @@ fn within(path: str, r: str) -> bool { path == r || path.starts_with("${r}/") }
 fn below(reals: Vec<str>, at: str) -> bool { reals.any { r => within(at, r) } }
 fn names_below(reals: Vec<str>, s: Seen) -> Vec<str> { s.named.filter { n => below(reals, n.1) }.map { n => n.0.clone() } }
 
-/// One whole look at the disk as it is, from the home folder, the folder `c` was made in and this one. Each folder an agent reads skills in and each place it reads a skill at is read too, as the agent spells it, for where it leads, also one that another hides.
+/// One whole look at the disk as it is, from the home folder, the folder `c` was made in, this one, and each repo it made a choice for alone. Each folder an agent reads skills in and each place it reads a skill at is read too, as the agent spells it, for where it leads, also one that another hides.
 fn look(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.Database } { provide { disk.Read.Look(disk.found()) } { look_once(who, c) } }
 fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.Database } {
     let seen = std.sync.Shared.new_mutex(Seen { rows: [], named: [], reads: [], missed: [] })
-    let views: Vec<str> = [c.home.clone(), c.from.clone(), disk.Read.resolve(".") ?? c.from.clone()]
+    let views: Vec<str> = [c.home.clone(), c.from.clone()]
+    views.append_move(repos_of(c))
+    views.push(disk.Read.resolve(".") ?? c.from.clone())
     let (rows, named): (Vec<Stand>, Vec<(str, str)>) = ([], [])
     let home = disk.Read.resolve(c.home) ?? c.home.clone()
     // The real place of each folder that holds skills, followed once: every agent has a row for each skill in it.
@@ -402,7 +407,7 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
             if !path.is_empty() && above.lookup_str(dir) is .None { above.insert(dir.clone(), std.path.parent(disk.firm(path)) ?? "") }
             let at = if path.is_empty() { "" } else { std.path.join(above.lookup_str(dir) ?? "", std.path.file_name(path) ?? "") }
             let skill = if r.entry is .Some(e) && f.entries[e].skill is .Some(k) { "${f.skills[k].folder}\n${f.skills[k].name}" } else { "" }
-            let whose = "${if i == 2 { "*" } else { "" }}${views[i]}\t${r.agent}\t${r.name}"
+            let whose = "${if i + 1 == views.len() { "*" } else { "" }}${views[i]}\t${r.agent}\t${r.name}"
             named.push((whose.clone(), at.clone()))
             // One that waits for the person's trust is in its place too.
             let state = if rule is .LeftOut { .. } { "left out" } else if view.state(rule) is .Some(want) { "${want}" } else { continue }
@@ -515,7 +520,7 @@ fn differs(c: Change, reals: Vec<str>, was: Seen, now: Seen, hold: bool) -> Vec<
         }
     }
     for h in if hold { c.hopes.clone() } else { [] } {
-        let got = now.rows.filter { x => x.who.starts_with("${c.from}\t") && x.agent == h.agent && x.skill == "${h.folder}\n${h.named}" }
+        let got = now.rows.filter { x => x.who.starts_with("${if h.repo.is_empty() { c.from } else { h.repo }}\t") && x.agent == h.agent && x.skill == "${h.folder}\n${h.named}" }
         let otherwise = if h.want is .Some(want) { got.any { x => x.state != "${want}" } } else { false }
         if got.is_empty() || otherwise { out.push("${h.agent} would not have ${h.named}${if h.want is .Some(want) { " as asked (${want}), but ${if got.is_empty() { "not at all" } else { got[0].state }}" } else { "" }}") }
     }
@@ -641,9 +646,9 @@ fn taken_back(who: Vec<agents.Agent>, c: Change, file: str, before: str, text: s
 /// Whether an agent's settings with `file` as `next` say of each skill the keys `sets` are about what `before` said, and of every other skill what `now` says: read as every look reads them. A file that is none of an agent's settings here is not answered for. `looks` keeps the look at the disk from each
 /// folder: nothing is written between two of these questions.
 fn settles(who: Vec<agents.Agent>, c: Change, file: str, before: str, now: str, next: str, sets: Vec<Set>, mut looks: Map<str, facts.Facts>) -> bool needs { disk.Read, disk.Database } {
-    let .Some(i) = who.find_index { a => a.settings.contains(file) } else { return false }
-    if !looks.contains_str(c.from) { looks.insert(c.from.clone(), scan.read(c.home, c.from, who)) }
-    let .Some(f) = looks.get_view(c.from) else { return false }
+    let .Some((i, folder)) = reader_of(who, c, file) else { return false }
+    if !looks.contains_str(folder) { looks.insert(folder.clone(), scan.read(c.home, folder, who)) }
+    let .Some(f) = looks.get_view(folder) else { return false }
     let (.Some(old), .Some(as_is), .Some(new)) = (all_with(f, i, who[i], file, before), all_with(f, i, who[i], file, now), all_with(f, i, who[i], file, next)) else { return false }
     let names = sets.map { s => keys.about(s.place) }
     // A setting about a path that may not be followed is about a skill, and it is not known about which.
@@ -663,17 +668,30 @@ fn settles(who: Vec<agents.Agent>, c: Change, file: str, before: str, now: str, 
 /// All that the settings of agent `i`, `a`, say of skills, in the order it goes by them, were `text` what its file `file` holds: one of several files does not decide alone.
 fn all_with(f: facts.Facts, i: u64, a: agents.Agent, file: str, text: str) -> Option<Vec<facts.Switch>> needs { disk.Read } {
     let out: Vec<facts.Switch> = []
-    for at in a.settings { if at == file { out.append_move(scan.switches_of(i, a, f.home, file, text)?) } else { out.append_move(f.switches.filter { w => w.agent == i && w.file == at }) } }
+    for (at, repo) in if a.settings.contains(file) { a.settings.map { x => (x.clone(), "") } } else { scan.sources_of(i, a, f.folder, file) } { if at == file { out.append_move(scan.switches_of(i, a, f.home, file, text)?.map { w => facts.Switch { repo: repo.clone(), ..w.clone() } }) } else { out.append_move(f.switches.filter { w => w.agent == i && w.file == at }) } }
     .Some(out)
 }
 fn says(f: facts.Facts, ws: Vec<facts.Switch>, a: agents.Agent, i: u64, at: u64) -> str {
     if facts.decides(f, ws, a, i, at) is .Some(w) && !facts.leaves_on(w.value) { w.value.clone() } else { "" }
 }
 
+/// The agent, by its number, that goes by the settings file `file` of change `c` in this run, and the folder of a session that does: where the change was made, or the one repo whose own file it is. `None` for a file that is no agent's settings now.
+fn reader_of(who: Vec<agents.Agent>, c: Change, file: str) -> Option<(u64, str)> needs { disk.Read } {
+    if who.find_index({ a => a.settings.contains(file) }) is .Some(i) { return .Some((i, c.from.clone())) }
+    for folder in repos_of(c) { for i in 0..who.len() { for rel in who[i].repo_switch { if file == std.path.join(scan.kept_at(who[i], folder), rel) { return .Some((i, folder.clone())) } } } }
+    .None
+}
+/// The checkouts that `c` made a choice for alone, each by its top.
+pub fn repos_of(c: Change) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.hopes { if !h.repo.is_empty() && !out.contains(h.repo) { out.push(h.repo.clone()) } }
+    out
+}
+
 /// Why the settings file `file`, in which a change set the keys `sets`, is no agent's in this run, and how to run it again: `None` when it is one, holds no agent's settings at all, or has the key of a plugin, which can stand in a repo's own file. For that one `overruled` in the package `app` asks.
-fn elsewhere(who: Vec<agents.Agent>, home: str, file: str, sets: Vec<Set>) -> Option<str> {
-    let id = whose(sets)?
-    if who.any({ a => a.settings.contains(file) }) || (sets[0].place is .Json { at, .. } && !at.contains("skillOverrides")) { return .None }
+fn elsewhere(who: Vec<agents.Agent>, c: Change, file: str, sets: Vec<Set>) -> Option<str> needs { disk.Read } {
+    let (id, home) = (whose(sets)?, c.home.clone())
+    if reader_of(who, c, file) is .Some(_) || (sets[0].place is .Json { at, .. } && !at.contains("skillOverrides")) { return .None }
     let a = who[who.find_index { a => a.id == id }?].clone()
     if agents.here(home, Map.new()).any({ x => x.id == id && x.settings.contains(file) }) {
         let now = std.text.join(a.moved_by, " and ")
@@ -774,7 +792,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 return .None
             }
             // Made again in a file that no agent reads now, it would do nothing.
-            if side is .After && elsewhere(who, c.home, at.asked, sets) is .Some(why) { out.against.push("${at.asked}: ${why}"); return .None }
+            if side is .After && elsewhere(who, c, at.asked, sets) is .Some(why) { out.against.push("${at.asked}: ${why}"); return .None }
             let text = text_at(at.real)? ?? ""
             let read: disk.Print = if live.is is .Nothing { .Nothing } else { disk.print_of(text) }
             if read != live.is { out.changed_since.push(at.asked.clone()); return .None }
@@ -801,7 +819,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 next = if side is .After { with_sets(text, sets, side) } else { taken_back(who, c, at.asked, before, text, sets, lists, mut looks) }
             }
             let .Some(next) = next else {
-                if side is .Before && !lists.is_empty() { out.against.push("${at.asked}: ${elsewhere(who, c.home, at.asked, sets) ?? by_hand(sets, lists)}") } else { out.changed_since.push(at.asked.clone()) }
+                if side is .Before && !lists.is_empty() { out.against.push("${at.asked}: ${elsewhere(who, c, at.asked, sets) ?? by_hand(sets, lists)}") } else { out.changed_since.push(at.asked.clone()) }
                 return .None
             }
             let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live))
@@ -881,8 +899,13 @@ fn entry(root: str, name: str) -> Entry needs { disk.Read } {
 pub fn open_entries(root: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } { folders(root)?.filter { n => is_open(n) }.map { n => entry(root, n) }.filter { x => x.open() } }
 
 /// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one: they name one of the same skills, and are for the same agent or one of them for all. A name is
-/// enough, since agents go by it in every folder: no path is asked, and two repos with a skill of one name stand in each other's way.
-fn same(a: Change, b: Change) -> bool { (a.who == b.who || a.who == "all" || b.who == "all") && a.about.any { name => b.about.contains(name) } }
+/// enough, since agents go by it in every folder: the newest choice counts also where it wrote nothing, and two repos with a skill of one name stand in each other's way. Only two that are both for repos alone need more, since an `apply` can be for several: one skill, agent and repo in both, which is one entry of the wants file, or a `Hope.line` that both go by from two checkouts.
+fn same(a: Change, b: Change) -> bool {
+    (a.who == b.who || a.who == "all" || b.who == "all") && (a.about.any { name => b.about.contains(name) }) && (!alone(a) || !alone(b) || (a.hopes.any { h => b.hopes.any { x => x.line == h.line || (x.repo == h.repo && x.agent == h.agent && x.called() == h.called()) } }))
+}
+
+/// Whether all that `c` asked for was for a repo alone.
+pub fn alone(c: Change) -> bool { !c.hopes.is_empty() && c.hopes.all { h => !h.repo.is_empty() } }
 
 /// The ID and the words of the newest change of `all` that is in effect, came after change `id` and is about the same as that one, `c`. One that cannot be read is passed over: what the disk holds is asked in any case.
 fn later(all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> {
