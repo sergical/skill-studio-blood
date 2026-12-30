@@ -51,8 +51,8 @@ there. What must hold afterwards is one state, not one of several:
 - `undo` and `redo` of a skill turned off for every agent are stopped at each of their calls, and then a person gives Claude Code another model, in the
   settings file the change writes. The same command, asked for again, and the opposite one, each must leave the disk as the whole commands do.
 
-- The 21st removal is stopped at each call it makes once its turn is kept, while the oldest folder is on its way to the Trash, and with a Trash that does not take it, while it gets its place back. Every skill
-  must be whole in one place, the history must offer the undo exactly when it works, and the next removal, itself stopped at each of those calls, must end what was left.
+- The 21st removal is stopped at each call it makes once its turn is kept, while the two copies of the oldest one go to the Trash in their parcel, and with a Trash that refuses it. Every copy must be whole, and
+  the two both here or both in the Trash. While they are here the history must offer the undo, which must work, also when it is stopped while it puts the copies back, and asked for again. The next removal, itself stopped at each of those calls, must send each parcel once and no more.
 
 The state is checked right after the first command that follows a stop, which runs from another folder,
 and again after a second one. Two cases start in a home that has no `.agents` folder yet.
@@ -87,7 +87,7 @@ class Run:
 def run(h, args, cwd=None, at=None, how="after", then=""):
     log = BASE / f"{h.name}.calls"
     log.unlink(missing_ok=True)
-    env = dict(HOME=str(h), PATH=f"{h}/tools:/bin:/usr/bin", TMPDIR=str(BASE), DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
+    env = dict(HOME=str(h), PATH="/bin:/usr/bin", SKILL_STUDIO_TRASH=f"{h}/tools/trash", TMPDIR=str(BASE), DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
     if at:
         env.update(CUT_AT=str(at), CUT_HOW=how, CUT_RUN=then)
     r = subprocess.run([BIN, *args], cwd=cwd or h, env=env, input=CSV if args[0] == "new" else "", capture_output=True, text=True)
@@ -811,7 +811,8 @@ def gone_on(redo, k=0, how="after", other_first=False, want=()):
 
 
 SKILLS = [f"t{n:02}" for n in range(1, 23)]
-TAKES = 'n="$HOME/.Trash/$(basename "$1")"; [ -e "$n" ] || mv "$1" "$n"'
+TAKES = 'echo "$1" >> "$HOME/tools/asked"; mv "$1" "$HOME/.Trash/"'
+REFUSES = 'echo "$1" >> "$HOME/tools/asked"; exit 1'
 
 
 def tree(p):
@@ -819,14 +820,14 @@ def tree(p):
 
 
 def trash_tool(h, does):
-    """The stand-in for the Mac's `trash`, found first on PATH. Only a home with a `.Trash` makes the program ask for one."""
+    """The stand-in for the Mac's `trash`, which `run` names. Only a home with a `.Trash` makes the program ask for one."""
     (h / "tools").mkdir(exist_ok=True)
     (h / "tools/trash").write_text(f"#!/bin/sh\n{does}\n")
     os.chmod(h / "tools/trash", 0o755)
 
 
 def full_home(does):
-    """A home where the newest 20 changes keep a folder, the ID of the oldest, and what each skill holds."""
+    """A home where the newest 20 changes keep a folder, the IDs of the two oldest, and what each skill holds. The first skill has a second copy."""
     h = Path(tempfile.mkdtemp(dir=BASE)).resolve()
     for name in SKILLS:
         at = skill(h / ".agents/skills" / name, name)
@@ -834,10 +835,11 @@ def full_home(does):
         (at / "scripts/run.sh").write_text(name)
         (at / "run").symlink_to("scripts/run.sh")
     was = {name: tree(h / ".agents/skills" / name) for name in SKILLS}
+    shutil.copytree(h / ".agents/skills" / SKILLS[0], h / ".claude/skills" / SKILLS[0], symlinks=True)
     done(h, *(f"remove {name}" for name in SKILLS[:20]))
     (h / ".Trash").mkdir()
     trash_tool(h, does)
-    return h, changes(h)[0], was
+    return h, sorted(changes(h))[:2], was
 
 
 def copies_of(h, name):
@@ -846,32 +848,39 @@ def copies_of(h, name):
 
 
 def handed(does, k, how, then, j=0, jhow="after"):
-    """The 21st removal, stopped at call `k` once its turn is kept, while the oldest folder is on its way to the Trash. Then the folder is whole in one place, and history offers its undo only when it works. The next removal, stopped at its call `j` too, ends what was left."""
+    """The 21st removal, stopped at call `k` once its turn is kept, while the parcel of the oldest is on its way to the Trash. Then history offers its undo when and only when it is still here. That undo, or the next removal, which sends what was not sent yet, is stopped at its call `j` too."""
     global stops
-    h, oldest, was = full_home(does)
+    more = None
+    h, (oldest, second), was = full_home(does)
     r = run(h, ["remove", SKILLS[20]], at=k or None, how=how)
     what = f"the way to the Trash ({'taken' if does == TAKES else 'refused'}), {how} call {k}"
     if k:
         stops += 1
         check(r.fired and (how == "fail" or r.code == -9), f"{what}: the stop did not happen")
     check(not k or how != "fail" or r.code == 0, f"{what}: the removal itself went well, and the command exits with {r.code}", r.said)
+    homes = [h / ".agents/skills" / SKILLS[0], h / ".claude/skills" / SKILLS[0]]
+    taken = lambda name: [p for p in copies_of(h, name) if h / ".Trash" in p.parents]
 
     def whole(when):
         for name in SKILLS:
-            at = copies_of(h, name)
-            check(len(at) == 1 and tree(at[0]) == was[name], f"{what}, {when}: {name} must be whole in one place, and is at {at}")
-        rows = json.loads(run(h, ["history", "--json"]).said)["data"]["changes"]
-        row = next(row for row in rows if row["id"] == oldest)
-        offered = bool(row["next"])
-        check(offered == (run(h, ["undo", oldest, "--preview"]).code == 0) and (offered or "Trash" in row["why"]), f"{what}, {when}: history must offer what undo does, or say where the copy is", str(row))
-        check(offered or not (h / ".agents/skills" / SKILLS[0]).exists(), f"{what}, {when}: undo of a skill that is back is not told of as lost")
-        return offered, [str(p.relative_to(h)).replace(oldest, "ID") for p in copies_of(h, SKILLS[0])]
+            at, many = copies_of(h, name), 2 if name == SKILLS[0] else 1
+            check(len(at) == many and all(tree(p) == was[name] for p in at) and len(taken(name)) in (0, many), f"{what}, {when}: every copy of {name} must be whole, all here or all in the Trash, and they are at {at}")
+        row = next(row for row in json.loads(run(h, ["history", "--json"]).said)["data"]["changes"] if row["id"] == oldest)
+        here = not taken(SKILLS[0])
+        check(bool(row["next"]) == here == (run(h, ["undo", oldest, "--preview"]).code == 0) and (here or "went to the Trash" in row["why"]), f"{what}, {when}: history must offer the undo while the copies are here, and else say where they are", str(row))
+        return here
 
-    offered, at = whole("right after")
-    if then == "undo":
-        back = run(h, ["undo", oldest])
-        check((back.code == 0) == offered == (copies_of(h, SKILLS[0]) == [h / ".agents/skills" / SKILLS[0]]), f"{what}: the undo that history offers must work, and no other", back.said)
-        whole("after the undo")
+    here = whole("right after")
+    at = [str(p.relative_to(h)).replace(oldest, "ID") for p in copies_of(h, SKILLS[0])]
+    if then == "undo" and here:
+        back = more = run(h, ["undo", oldest], at=j or None, how=jhow)
+        if j:
+            what += f", and the undo, {jhow} call {j}"
+            check(more.fired, f"{what}: the stop did not happen")
+            for name in SKILLS[:21]:
+                check(all(tree(p) == was[name] for p in copies_of(h, name)) and len(copies_of(h, name)) == (2 if name == SKILLS[0] else 1), f"{what}: every copy of {name} must be whole", str(copies_of(h, name)))
+            back = run(h, ["undo", oldest])
+        check(back.code == 0 and sorted(copies_of(h, SKILLS[0])) == homes, f"{what}: the undo that history offers must bring both copies back", back.said)
     if then == "next":
         trash_tool(h, TAKES)
         more = run(h, ["remove", SKILLS[21]], at=j or None, how=jhow)
@@ -883,9 +892,12 @@ def handed(does, k, how, then, j=0, jhow="after"):
             more = run(h, ["remove", SKILLS[21]])
         check(more.code == 0, f"{what}: the next removal must work", more.said)
         whole("after the next removal")
-        check(sorted(p.name for p in (h / ".Trash").iterdir()) == SKILLS[:2], f"{what}: after the next removal the two oldest are in the Trash", str(sorted(p.name for p in (h / ".Trash").iterdir())))
+        asked = (h / "tools/asked").read_text().splitlines() if (h / "tools/asked").exists() else []
+        noted = [any((h / ".agents" / OURS / "changes" / i).glob("skill-studio-sent*")) for i in (oldest, second)]
+        check(noted == [True, True] and len(asked) == len(set(asked)) <= 2, f"{what}: each of the two oldest is sent once, and no other", str((noted, asked)))
+        check(k or j or asked and len(taken(SKILLS[1])) == 1, f"{what}: with no stop the second one is in the Trash", str(asked))
     shutil.rmtree(h)
-    return r.calls, more.calls if then == "next" else [], at
+    return r.calls, more.calls if more else [], at
 
 
 def on_the_way(calls):
@@ -963,18 +975,18 @@ def main():
             for k in range(1, way_out(way, 0, "after") + 1):
                 go(pool, way_out, way, k, "after")
                 go(pool, way_out, way, k, "fail")
-        for does in (TAKES, "true") if not QUICK or "handed" in QUICK else ():
+        for does in (TAKES, REFUSES) if not QUICK or "handed" in QUICK else ():
             calls = handed(does, 0, "after", "")[0]
             first = [(go(pool, handed, does, k, how, then), k, how, then) for k in on_the_way(calls) for how in ("after", "fail", "tear") for then in ("undo", "next") if how != "tear" or " write " in calls[k - 1]]
-            # The next removal is stopped at each of its calls too, once for each place where the first stop left the folder.
+            # What comes next is stopped too, the undo at each call by which it puts the copies back: once for each place where the first stop left the copies.
             tried = set()
             for job, k, how, then in first:
                 calls, more, at = got(job, ([], [], []))
-                if then == "next" and more and (tuple(at), len(more)) not in tried:
-                    tried.add((tuple(at), len(more)))
-                    for j in on_the_way(more):
-                        go(pool, handed, does, k, how, "next", j, "after")
-                        go(pool, handed, does, k, how, "next", j, "fail")
+                if more and (tuple(at), len(more), then) not in tried:
+                    tried.add((tuple(at), len(more), then))
+                    for j in on_the_way(more) if then == "next" else range(1, next(n for n, c in enumerate(more, 1) if "/record" in c)):
+                        go(pool, handed, does, k, how, then, j, "after")
+                        go(pool, handed, does, k, how, then, j, "fail")
         for redo in (False, True) if not QUICK or "gone_on" in QUICK else ():
             calls, want = gone_on(redo)
             for k in range(1, len(calls) + 1):
