@@ -576,6 +576,10 @@ HEADERS = {
     "twice": lambda n, more: head(f"name: {n}", "description: a", f"description: Zebra helper {n}", *more), "twice-other": also("license: a", "license: b"),
     "none": bare("license: MIT"), "empty": bare("description:"), "blank": bare('description: ""'), "list": bare("description:", "  - a"), "number": bare("description: 42"),
     "no-name": lambda n, more: head(f"description: Zebra helper {n}", *more), "name-empty": lambda n, more: head("name:", f"description: Zebra helper {n}", *more), "name-number": lambda n, more: head(f"name: {len(n)}", f"description: Zebra helper {n}", *more), "name-hash": lambda n, more: head("name: # TODO", f"description: Zebra helper {n}", *more), "name-other": lambda n, more: head(f"name: {n}-other", f"description: Zebra helper {n}", *more),
+    "alias": lambda n, more: head(f"name: {n}", f"x: &s Zebra helper {n}", "description: *s", *more), "alias-far": also("license: &s MIT", "compatibility: *s", "argument-hint: a: b"), "alias-none": also("compatibility: *s"), "tag-own": about("!!str TEXT"),
+    "folded": lambda n, more: head(f"name: {n}", "description: >-", f"  Zebra helper {n}", "  more", "argument-hint: [a] [b]", *more), "wrapped": lambda n, more: head(f"name: {n}", f"description: Zebra helper {n}", "  more", "argument-hint: [a] [b]", *more), "tab-hash": about("TEXT: a\t# note"),
+    "question-colon": about("? TEXT: a"), "pipe-colon": about("| TEXT: a"), "bullet-colon": about("- TEXT: a"), "at-colon": about("@TEXT: a"), "inner-colon": also("metadata:", "  author: me", "  note: when: needed"), "inner-bracket": also("metadata:", "  a-b: [x] y"), "inner-star": also("metadata:", "  note: *x y"),
+    "beside-inner": lambda n, more: about("TEXT: a")(n, ["metadata:", "  author: me", '  version: "1.0"', *more]), "beside-quotes": also('license: "a \\"b\\" c"', "compatibility: needs: it's"),
     "tools": also("allowed-tools:", "  - Bash", "  - Read"), "meta": also("metadata:", "  n: 3", "  l: [1, {a: b}]"), "meta-text": also("metadata: hello"),
 }
 UNSAID = ("no-header", "none", "empty", "blank", "list", "number", "number-hash", "bracket-whole")
