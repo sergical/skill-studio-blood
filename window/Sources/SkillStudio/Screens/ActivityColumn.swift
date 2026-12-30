@@ -103,7 +103,7 @@ private struct CalendarGrid: View {
                         if days.indices.contains(index) {
                             let day = days[index]
                             DayCell(
-                                day: day, share: most == 0 ? 0 : Double(day.found) / Double(most), isFirst: index == 0, isToday: index == days.count - 1,
+                                day: day, share: most == 0 ? 0 : Double(day.found) / Double(most), isFirst: index == 0, isToday: day.id == activity.month.today,
                                 isChosen: day.id == activity.day, isFocused: isFocused
                             ) {
                                 activity.day = day.id == activity.day ? nil : day.id

@@ -26,7 +26,7 @@ struct SkillStudioApp: App {
                 Button("Look Again") {
                     Task {
                         await browser.library.look()
-                        await browser.recount()
+                        await browser.recount(again: true)
                     }
                 }
                     .keyboardShortcut("r")

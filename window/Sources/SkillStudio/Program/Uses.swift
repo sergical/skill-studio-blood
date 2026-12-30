@@ -1,3 +1,6 @@
+import Foundation
+
+
 /// What `uses` answers: every use of a skill in the last 30 days. One use is one skill in one session on one local day.
 nonisolated struct Uses: Decodable, Hashable, Sendable {
     /// How a use came about, in the program's words.
@@ -11,6 +14,13 @@ nonisolated struct Uses: Decodable, Hashable, Sendable {
         var since: String?
         /// What is missing, as words to put after its name.
         var why: String?
+        /// Whether it may have used skills that are not told, as some of its history could not be read. If not, one of which nothing is known left no history here.
+        var mayHaveMore: Bool
+
+        private enum CodingKeys: String, CodingKey { case id, name, since, why, mayHaveMore = "may_have_more" }
+
+        /// Whether there is, or may be, a use of it.
+        var hasHistory: Bool { since != nil || mayHaveMore }
     }
 
     struct Use: Decodable, Hashable, Sendable {
@@ -45,7 +55,11 @@ nonisolated struct Uses: Decodable, Hashable, Sendable {
     /// The first and the last day, both counted.
     var from: String
     var to: String
+    /// When it was counted, as 2026-12-28T09:15:00+01:00.
+    var counted: String
     var agents: [Heard]
     var uses: [Use]
     var unread: [SkillList.Unread]
+
+    var countedAt: Date? { try? Date(counted, strategy: .iso8601) }
 }

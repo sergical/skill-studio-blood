@@ -19,6 +19,8 @@ struct ActivityPage: View {
     @ViewBuilder private var waiting: some View {
         if activity.trouble == nil {
             ProgressView("Reading what your agents wrote down. The first time can take minutes.").multilineTextAlignment(.center).padding()
+        } else {
+            ContentUnavailableView("Uses are not known yet", systemImage: "calendar", description: Text("They could not be counted."))
         }
     }
 
@@ -33,15 +35,15 @@ struct ActivityPage: View {
                         if day != nil { Button("Show All 30 Days") { activity.day = nil } }
                     }
                     Text(summary(day, tally))
-                    Text(explanation(day)).font(.callout).foregroundStyle(.secondary)
+                    Text(explanation(day)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.bottom, 24)
                 if tally.found > 0 {
                     if day != nil { HourStrip(hours: tally.hours).padding(.bottom, 28) }
                     heading("By skill")
                     ForEach(activity.showsAll ? tally.skills : Array(tally.skills.prefix(Self.first))) { row in
-                        let copy = browser.copy(named: row.id)
-                        UseRow(name: row.id, help: copy == nil ? "Not among the skills here" : "Open this skill", found: row.found, most: tally.skills[0].found, open: copy.map { id in { browser.open(id) } })
+                        let copy = row.copy(in: browser.library.skills)
+                        UseRow(name: row.id, help: copy == nil ? "No agent that used it loads a skill of this name here" : "Open this skill", found: row.found, most: tally.skills[0].found, open: copy.map { id in { browser.open(id) } })
                     }
                     if tally.skills.count > Self.first {
                         Button(activity.showsAll ? "Show the First \(Self.first)" : "Show All \(tally.skills.count.formatted()) Skills") { activity.showsAll.toggle() }.padding(.top, 6)
@@ -80,7 +82,7 @@ struct ActivityPage: View {
         if let agent = activity.lens.agent, let one = activity.unheard.first(where: { $0.id == agent }), let why = one.why { return "\(one.name): \(why)" }
         let use = "One use is one skill in one session on one day."
         guard let day, activity.month.comparison(of: day) != nil, let usual = activity.month.usual(beside: day.id) else { return use }
-        return "\(use) A usual day has \(Month.uses(usual)): the middle one of the other days here that had any."
+        return "\(use) A usual day has \(Month.uses(usual)): the middle one of the other days that had any, without today and days of which not all is known."
     }
 
     /// The last part of a path, with the one before when two would look alike.

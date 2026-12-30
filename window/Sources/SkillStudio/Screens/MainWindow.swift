@@ -33,6 +33,10 @@ struct MainWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await browser.recount() }
         }
+        // The system may tell this on any thread.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            if browser.shelf == .activity { Task { await browser.recount(again: true) } }
+        }
         .onChange(of: browser.shelf == .activity) { _, isOpen in
             if isOpen { Task { await browser.recount() } }
         }

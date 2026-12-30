@@ -57,11 +57,11 @@ final class Browser {
         await recount()
     }
 
-    /// Counts uses while they are shown, and until an agent has a history. Not at other times: it reads logs.
-    func recount() async {
+    /// Counts uses while they are shown, and until an agent has a history. Not at other times: it reads logs. With `again` a count that runs already is not enough.
+    func recount(again: Bool = false) async {
         guard library.hasList, shelf == .activity || !activity.hasSomething else { return }
         let isFirst = library.heard.isEmpty
-        await activity.count()
+        await activity.count(again: again)
         // The page of a skill tells its uses too, and until now nobody knew any.
         if isFirst, activity.trouble == nil { await library.look() }
     }
@@ -70,12 +70,6 @@ final class Browser {
     func open(_ skill: Skill.ID) {
         if shelf == .activity { (shelf, filter) = (.all, "") }
         chosen = skill
-    }
-
-    /// The copy a use is shown at: the one for the whole Mac before that of a repo. Nothing when no skill here has the name.
-    func copy(named name: String) -> Skill.ID? {
-        let copies = library.skills.filter { $0.name == name }
-        return (copies.first { $0.repo == nil } ?? copies.first)?.id
     }
 
     /// Whether something that could not be read may hide more of this shelf.

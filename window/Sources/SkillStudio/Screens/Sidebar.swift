@@ -7,7 +7,7 @@ struct Sidebar: View {
         // A list lets the choice go to nothing; a shelf is always chosen here.
         List(selection: Binding { browser.shelf } set: { if let shelf = $0 { browser.shelf = shelf } }) {
             row("Skills", .all) { Image(systemName: "square.stack.3d.up") }
-            if browser.activity.hasSomething || browser.shelf == .activity {
+            if browser.activity.isOffered || browser.shelf == .activity {
                 Label { Text("Activity") } icon: { Image(systemName: "calendar").foregroundStyle(.secondary) }.tag(Browser.Shelf.activity)
             }
             Section("How agents may use it") {
