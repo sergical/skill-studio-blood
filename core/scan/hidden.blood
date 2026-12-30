@@ -1,0 +1,107 @@
+/// Finds a script that hides the code it runs. The malware of December 2026 in skills held its code as compressed text, unpacked it and ran it, so that nobody who read the script saw
+/// what it did. This looks for that shape: a script that unpacks something and, right beside it, runs text as code. It is a reason to look at the file and no proof, and a script can hide
+/// code in ways that are not known here. So no finding does not mean that a skill is safe.
+namespace scan
+
+/// What a look at the scripts below a skill's folder found, by path from there: those that hide what they run, with the line that runs it, and what was not looked at, with the reason.
+pub struct Scripts { hiding: Vec<(str, u64)>, unseen: Vec<(str, str)> }
+
+/// The most of a script that is read, in megabytes. A longer one is not looked at.
+const MOST: u64 = 16
+
+/// Looks at every script below `folder`, which has to be no skill yet. Whatever lies in it counts, at any depth, but for what git and Finder keep. A link to a file is read where it leads. One to a
+/// folder outside is not followed, since that can be all of the home folder.
+pub fn scripts(folder: str) -> Scripts needs { disk.Read } {
+    let out = Scripts { hiding: [], unseen: [] }
+    look_in(disk.Read.resolve(folder) ?? folder, "", mut std.bytes.Bytes.new(), mut out)
+    out.hiding.sort()
+    out.unseen.sort()
+    out
+}
+
+fn look_in(root: str, under: str, mut data: std.bytes.Bytes, mut out: Scripts) needs { disk.Read } {
+    let all = disk.items(std.path.join(root, under)) catch { std.sys.IoError { kind, .. } => { out.unseen.push((if under.is_empty() { "." } else { under.clone() }, why(kind))); return } }
+    for e in all {
+        if disk.litter().contains(e.name) { continue }
+        let path = if under.is_empty() { e.name.clone() } else { std.path.join(under, e.name) }
+        if e.kind is .Dir { look_in(root, path, mut data, mut out); continue }
+        let at = std.path.join(root, path)
+        let name = e.name.clone()
+        if e.kind is .Symlink {
+            match follow(at) {
+                .Nowhere => continue,
+                .Blocked { kind } => { out.unseen.push((path, why(kind))); continue },
+                .To { to, folder } => {
+                    // What the skill's own folder holds is met there.
+                    let own = to == root || to.starts_with("${root}/")
+                    if folder && !own { out.unseen.push((path, "It is a link to a folder outside the skill")); continue }
+                    if folder || (own && is_script(to)) { continue }
+                    if !is_script(name) { name = to.clone() }
+                    at = to
+                },
+            }
+        }
+        if !is_script(name) { continue }
+        data.clear()
+        disk.Read.read_start(at, MOST * 1024 * 1024 + 1, mut data) catch { std.sys.IoError { kind, .. } => { if !disk.gone(kind) { out.unseen.push((path, why(kind))) }; continue } }
+        if data.len() > MOST * 1024 * 1024 { out.unseen.push((path, "It is larger than ${MOST} MB")) } else if hides_code(name, data) is .Some(line) { out.hiding.push((path, line)) }
+    }
+}
+
+fn is_script(name: str) -> bool { is_js(name) || name.ends_with(".py") }
+fn is_js(name: str) -> bool { [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"].any { x => name.ends_with(x) } }
+
+/// Calls that turn compressed bytes back into text.
+const UNPACK: [str; 9] = ["inflateRawSync", "inflateSync", "gunzipSync", "unzipSync", "brotliDecompressSync", "zlib.decompress", "gzip.decompress", "bz2.decompress", "lzma.decompress"]
+/// Calls that decode base64. Honest scripts are full of them, so they count only in a script with a long block of encoded text.
+const DECODE: [str; 4] = ["atob(", "\"base64\"", "'base64'", "b64decode"]
+/// What runs text as code in Node, wherever it stands.
+const RUN: [str; 5] = ["runInThisContext", "runInNewContext", "new vm.Script", "new Function(", "._compile("]
+/// The shortest run of base64 characters that is a block of encoded text.
+const BLOCK: u64 = 1000
+/// How close to each other, in bytes, unpacking and running stand. Large honest scripts do both in unrelated places: Playwright inflates pictures and compiles checks. In the malware
+/// they were 44 bytes apart, and in 39,947 files of libraries no two were within 1,000 (measured on 22 December 2026).
+const NEAR: u64 = 400
+
+/// The line of the script `name` that runs what is unpacked right beside it, or `None` when there is none.
+fn hides_code(name: str, script: [u8]) -> Option<u64> {
+    let runs: Vec<str> = if is_js(name) { ["eval("] } else { ["exec(", "eval("] }
+    if is_js(name) { for x in RUN { runs.push(x.clone()) } }
+    if !holds(script, runs) { return .None }
+    // Encoded text can stand between the two, as in `eval(Buffer.from("...", "base64"))`, so it is no distance.
+    let code = without_blocks(script)
+    let decode = code.len() < script.len()
+    let first = code.len()
+    for run in runs {
+        let at = std.bytes.find(code, 0, code.len(), run)
+        while at < first {
+            let near = code.view_of()[if at > NEAR { at - NEAR } else { 0 }..std.num.min(code.len(), at + NEAR)]
+            if ((run != "eval(" && run != "exec(") || is_alone(code, at)) && (holds(near, UNPACK) || (decode && holds(near, DECODE))) { first = at }
+            at = std.bytes.find(code, at + 1, code.len(), run)
+        }
+    }
+    if first == code.len() { return .None }
+    let line: u64 = 1
+    for b in code.view_of()[0..first] { if b == '\n' { line += 1 } }
+    .Some(line)
+}
+
+fn holds(text: [u8], words: [str]) -> bool { words.any { w => std.bytes.find(text, 0, text.len(), w) < text.len() } }
+
+/// Whether the call at `at` is one of its own, and no method, as in `regex.exec(`, nor the end of a longer name.
+fn is_alone(code: [u8], at: u64) -> bool { at == 0 || !(is_letter(code[at - 1]) || code[at - 1] == '_' || code[at - 1] == '$' || code[at - 1] == '.') }
+
+fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') }
+fn is_encoded(b: u8) -> bool { is_letter(b) || b == '+' || b == '/' || b == '=' }
+
+/// `script` without its blocks of encoded text. They hold no line break, so every line keeps its number.
+fn without_blocks(script: [u8]) -> std.bytes.Bytes {
+    let (out, from, start): (std.bytes.Bytes, u64, u64) = (std.bytes.Bytes.with_capacity(script.len()), 0, 0)
+    for i in 0..script.len() + 1 {
+        if i < script.len() && is_encoded(script[i]) { continue }
+        if i - start >= BLOCK { out.push_bytes(script[from..start]); from = i }
+        start = i + 1
+    }
+    out.push_bytes(script[from..script.len()])
+    out
+}
