@@ -112,7 +112,8 @@ fn redo(_: str, id: str) -> Settled needs { std.sys.Fs, disk.Read, disk.Database
 /// Asks to stop at question `n`, counted from 0, and not before.
 layer StopAt(n: u64, move asks: std.sync.Shared<std.sync.Mutex<u64>>): Stop { fn asked() -> bool { asks.with_mutex { k => k += 1; k == n + 1 } } }
 
-fn away() -> Change needs { disk.Read } { Change { about: ["pdf"], ..new("away", "/h", "/h", [swap_of(LINK)], [hope("codex", .Auto)]) } }
+/// `remove pdf`: the link and the folder it leads to.
+fn away() -> Change needs { disk.Read } { Change { about: ["pdf"], ..new("remove pdf", "/h", "/h", swaps_of([LINK, SKILL]), []) } }
 
 /// A folder with a skill as a person has it, with a script, a link, and what git and Finder keep there. `/h/r` is a repo without a folder for skills.
 fn source() needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -173,7 +174,7 @@ fn is_ask() -> bool needs { std.sys.Fs } {
     text(FILE) == BODY_ASK && text(POLICY) == "policy:\n  allow_implicit_invocation: false\n" && text(WANTS) == "[skills]\npdf = \"ask\"\n"
 }
 
-fn is_away() -> bool needs { std.sys.Fs } { !there(LINK) && link_at("${ROOT}/1/0.0") }
+fn is_away() -> bool needs { std.sys.Fs } { !there(LINK) && !there(SKILL) && link_at("${ROOT}/1/0.0") && text("${ROOT}/1/1.0/SKILL.md") == BODY && text("${ROOT}/1/1.0/scripts/extract.sh") == SCRIPT }
 
 fn start() needs { std.sys.Fs } fails { std.sys.IoError } {
     library()?
@@ -311,7 +312,7 @@ fn survives() -> bool needs { std.sim.Disk, std.sim.CutSweepTarget } fails { std
     sweep.baseline() && sweep.passed()
 }
 
-test "off, ask and away, each undone and made again, put back every byte and keep no other line of a file" {
+test "off, ask and remove, each undone and made again, put back every byte and keep no other line of a file" {
     provide { std.sys.MemFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never } {
         start()?
         for (c, made) in [(pdf_off(), 0u64), (pdf_ask(), 1u64), (away(), 2u64)] {
@@ -345,7 +346,7 @@ test "losing power at any step of set ask leaves the header, Codex's file and th
     provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Ask, nothing_kept()) } { assert survives()? }
 }
 
-test "losing power at any step of putting a link aside leaves it wholly there or aside" {
+test "losing power at any step of removing a skill leaves its folder and the link to it wholly there or gone" {
     provide { std.sim.SimDisk, std.sys.SimFs, disk.Read.Live, NoDatabase, InMemory, disk.Change.Live, Stop.Never, Cuts([], .Away, nothing_kept()) } { assert survives()? }
 }
 
@@ -510,7 +511,7 @@ test "a turn takes back only what it did itself, stays within the change's folde
         assert apply(ROOT, "2", c)?.ok() && undo(ROOT, "2")?.ok()
         std.sys.Fs.remove(policy)?
         std.sys.Fs.symlink("/h/global.yaml", policy)?
-        assert redo(ROOT, "2")?.against == ["${policy}: it leads to /h/global.yaml now, and led to ${policy} when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew"] && !text("/h/global.yaml").contains("policy")
+        assert redo(ROOT, "2")?.against == ["${policy}: it leads to ~/global.yaml now, and led to ~/repo/skills/pdf/agents/openai.yaml when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew"] && !text("/h/global.yaml").contains("policy")
     }
 }
 
@@ -606,5 +607,5 @@ test "undo names the variable that is set in this run, and every one that could 
     let since = elsewhere(agents.here("/h", set), "/h", "/h/.config/opencode/opencode.json", sets) ?? ""
     assert since.ends_with("Run this again without OPENCODE_CONFIG_DIR") && !since.contains("XDG_CONFIG_HOME")
     let then = elsewhere(usual(), "/h", "/h/alt/opencode/opencode.json", sets) ?? ""
-    assert then.contains("OPENCODE_CONFIG_DIR was set to /h/alt/opencode or XDG_CONFIG_HOME was set to /h/alt when") && then.ends_with("with OPENCODE_CONFIG_DIR=/h/alt/opencode")
+    assert then.contains("OPENCODE_CONFIG_DIR was set to ~/alt/opencode or XDG_CONFIG_HOME was set to ~/alt when") && then.ends_with("with OPENCODE_CONFIG_DIR=/h/alt/opencode")
 }

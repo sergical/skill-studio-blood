@@ -151,7 +151,7 @@ pub struct Facts {
     unread: Vec<Unread>
 }
 
-/// `path` as a person writes it, with `~` for the home folder.
+/// `path` as a person writes it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.
 pub fn short(home: str, path: str) -> str { if path == home { "~" } else if path.starts_with("${home}/") { "~/${path[home.len() + 1..path.len()]}" } else { path.clone() } }
 
 /// The name people know a skill by: the one in its header, or its folder's name when the header has none.

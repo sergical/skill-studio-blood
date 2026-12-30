@@ -94,7 +94,7 @@ Nothing that a person sees. In the code, four things survive:
 
 Folder swaps and their checks (`leads`, `skills_in`, `leans`, `through`, `led`)
 can go from `core/change/change.blood`, if installing and updating do not need
-them. Settle that with the installing page first. `away` can go now.
+them. Settle that with the installing page first. `away` is gone: `remove PATH` took its place.
 
 ## What the by-name rules must cover
 
@@ -193,7 +193,7 @@ Also from step 6, about the comment line that says what `user-invocable` was, se
 
 Also from step 6: history that `beta` wrote before this step is not read, so those changes cannot be taken back. No Blood version was released, so nobody has such a history.
 
-And from step 6: when something puts a second copy back that `away` had moved, that `away` stays in effect, and its undo is refused, since its place is taken.
+And from step 6: when something puts a second copy back that `remove` had taken, that `remove` stays in effect, and its undo is refused, since its place is taken.
 
 Left out of step 5, since nobody was seen to have them:
 

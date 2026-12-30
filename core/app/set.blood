@@ -120,10 +120,11 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let but = if theirs.is_empty() { "" } else { " unless a repo's own ${std.text.join(theirs, " or ")} still ${if theirs.len() == 1 && theirs[0] == "copy" { "has" } else { "have" }} it," }
     let named = if by.any({ j => who[j].key != "cursor" }) { " That is your own setting and goes by name: ${if many { "each skill of these names" } else { "a skill called ${called}" }} is off in every folder,${but} and stays off when it is installed again." } else { "" }
     let header = if i is .None { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
+    let was = before(r, a)
     let made = commit(r, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, files, hopes)?
     let (now, said, made): (Look, str, Option<str>) = match made {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would } => return answer.done(would, changed(a, a, folders)),
+        .Shown { would } => return answer.done(would, unchanged(a, folders)),
         .Same => (a.clone(), "Nothing to change: ${called} already ${if many { "stand" } else { "stands" }} as asked${place}.", .None),
         .Open { now } => {
             change.keep(r.root, id, .Make)?
@@ -137,10 +138,10 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     }
     if !own.is_empty() { said.push(" No wish was stored in ~/${WANTS}${if many { " for ${spoken(own.map { m => m.name.clone() })}" } else { "" }}: git remembers a repo's skills.${std.text.join(own.filter { m => m.global }.map { m => " The global ${m.name} was left alone. To change it: ${at_home(a, m.name, i, to)}." }, "")}") }
     // An agent that stays as it was, though every agent was asked for, is named.
-    let data = changed(a, now, folders)
+    let data = changed(was, now, folders)
     for m in all {
         for j in by {
-            let mine = if m.own { "your own settings turn off every skill of that name. To take that out: ${at_home(a, m.name, .None, .Auto)}" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${m.name} ${wants.word_of(to)} --agent ${who[j].key}" }
+            let mine = if m.own { "your own settings turn off every skill of that name. To take that out: ${at_home(a, m.name, .None, .Auto)}" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${disk.typed(m.name)} ${wants.word_of(to)} --agent ${who[j].key}" }
             for folder in m.folders { if state_of(now, j, folder) is .Some(has) && has != to {
                 let why = if setting_of(now, j, folder) is .Some(w) && !w.repo.is_empty() { "this folder has settings of its own that say so, ${view.set_by(now.facts, w, m.name)}" } else { mine }
                 data.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." })

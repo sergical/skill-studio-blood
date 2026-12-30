@@ -12,6 +12,8 @@ pub fn End.exit(e: End) -> u8 { match e { .Done => 0, .Failed => 1, .WrongUse =>
 /// What the person can do now. `args` run the program, and are empty when a person has to act.
 @derive(Eq, Show, std.Json)
 pub struct Next { say: str, args: Vec<str> }
+/// The command behind what it says, as a person types it. Empty when a person has to act.
+pub fn Next.command(n: Next) -> str { if n.args.is_empty() { "" } else { ": skill-studio ${std.text.join(n.args.map { w => disk.typed(w) }, " ")}" } }
 
 /// `undo` is the ID of the change the command made. Only an answer that is `Done` or `Partial` has it, and `data`, which is
 /// `None` there when the command cannot name everything that changed.
@@ -37,15 +39,9 @@ pub fn print<T: std.Json>(move a: Answer<T>, command: str, json: bool) -> Printe
         return Printed { out: "${tame(std.json.encode(whole), true)}\n", err: "", exit }
     }
     let text = "${a.said.trim_end()}\n"
-    for n in a.next { text.push("${n.say}${if n.args.is_empty() { "" } else { ": skill-studio ${std.text.join(n.args.map { w => typed(w) }, " ")}" }}\n") }
+    for n in a.next { text.push("${n.say}${n.command()}\n") }
     let shown = tame(text, false)
     if a.end is .Done | .Partial { Printed { out: shown, err: "", exit } } else { Printed { out: "", err: shown, exit } }
-}
-
-/// `word` as a person types it in a shell.
-pub fn typed(word: str) -> str {
-    let plain = !word.is_empty() && (std.bytes.of_str(word).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '/' || b == ':' || b == '~' || b == '@' })
-    if plain { word.clone() } else { "'${std.text.replace(word, "'", "'\\''")}'" }
 }
 
 /// `text` without the codes that steer a terminal, which a name or a text from a file may hold. Line ends and tabs stay. In JSON such a code stands only inside a string,

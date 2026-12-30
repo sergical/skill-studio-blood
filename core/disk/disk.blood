@@ -350,18 +350,17 @@ pub fn folder_hash(dir: str, mut data: std.bytes.Bytes) -> Option<[u8; 20]> need
     .Some(git_hash("tree", body))
 }
 
-/// All that the folder `dir` holds but for what is called one of `without`, as one hash: each thing by its path, its bits and what is in it. Unlike git's hash it also tells an empty folder and every bit. Of a folder's
+/// All that the folder `dir` holds but for what is called one of `without`, and the folder's own bits, as one hash: each thing by its path, its bits and what is in it. Unlike git's hash it also tells an empty folder and every bit. Of a folder's
 /// bits those of its owner do not count: see `Change.copy`. Fails when anything in it cannot be read, or is no file, folder or link.
 pub fn whole(dir: str, without: Vec<str>) -> str needs { Read } fails { std.sys.IoError } {
-    let lines: Vec<str> = []
+    let lines: Vec<str> = ["${Read.stat(dir)?.mode & 0o077}"]
     for e in Read.list(dir)? {
         if without.contains(e.name) { continue }
         let path = std.path.join(dir, e.name)
-        let mode = Read.stat(path)?.mode
         lines.push(match e.kind {
-            .Dir => "${e.name}/ ${mode & 0o077} ${whole(path, without)?}",
+            .Dir => "${e.name}/ ${whole(path, without)?}",
             .Other => fail std.sys.io(.Invalid, path),
-            _ => "${e.name} ${if e.kind is .File { mode & 0o777 } else { 0u16 }} ${print(path)?}",
+            _ => "${e.name} ${if e.kind is .File { Read.stat(path)?.mode & 0o777 } else { 0u16 }} ${print(path)?}",
         })
     }
     lines.sort_by { a, b => std.bytes.cmp(a, b) }
@@ -403,4 +402,10 @@ pub fn repo_of(folder: str) -> str needs { Read } {
         return if (std.path.file_name(all) ?? "") == "worktrees" { std.text.strip_suffix(main, "/.git") ?? main.clone() } else { at }
     }
     ""
+}
+
+/// `word` as a person types it in a shell. Every name, path and source in a command that a person copies goes through this.
+pub fn typed(word: str) -> str {
+    let plain = !word.is_empty() && (std.bytes.of_str(word).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '/' || b == ':' || b == '~' || b == '@' })
+    if plain { word.clone() } else { "'${std.text.replace(word, "'", "'\\''")}'" }
 }
