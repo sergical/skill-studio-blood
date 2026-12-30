@@ -38,9 +38,11 @@ private final class Delegate: NSObject, NSApplicationDelegate {
 
     /// The app is out of sight at once, and ends when the change that runs has ended.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        let library = browser.library
+        guard library.isBusy || library.isAskingShell else { return .terminateNow }
         app.windows.forEach { $0.orderOut(nil) }
         Task {
-            await browser.library.finish()
+            await library.finish()
             app.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
