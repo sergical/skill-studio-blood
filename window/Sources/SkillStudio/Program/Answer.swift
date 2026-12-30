@@ -25,7 +25,7 @@ nonisolated struct Answer<Content: Decodable & Sendable>: Decodable, Sendable {
     var end: End
     var said: String
     var undo: String?
-    /// There when something holds now that was asked for: at `done` and `partial`.
+    /// What holds now, at `done` and `partial`. Nothing when a change cannot name all that it changed.
     var content: Content?
 
     private enum Key: String, CodingKey { case form, command, end, said, undo, data }
@@ -42,7 +42,9 @@ nonisolated struct Answer<Content: Decodable & Sendable>: Decodable, Sendable {
         end = try fields.decode(End.self, forKey: .end)
         said = try fields.decode(String.self, forKey: .said)
         undo = try fields.decodeIfPresent(String.self, forKey: .undo)
-        if end == .done || end == .partial { content = try fields.decode(Content.self, forKey: .data) }
+        // The field is always there, also as null. Without it this is no answer.
+        let isEmpty = try fields.decodeNil(forKey: .data)
+        if !isEmpty, end == .done || end == .partial { content = try fields.decode(Content.self, forKey: .data) }
     }
 }
 
@@ -100,9 +102,26 @@ nonisolated struct Skill: Decodable, Identifiable, Hashable, Sendable {
         var agent: Agent.ID
         /// Whether this agent sees this copy of the skill at all.
         var loads: Bool
+        /// Whether this agent looks at this copy and cannot load it, for a fault in its header.
+        var refuses: Bool
         var state: Want?
         var why: String?
         var can: [Want]
+    }
+
+    /// Why some agents cannot load this copy.
+    struct Header: Decodable, Hashable {
+        struct Fault: Decodable, Hashable {
+            /// From the top of SKILL.md.
+            var line: Int
+            var why: String
+            var toDo: String
+            var agents: [Agent.ID]
+
+            private enum CodingKeys: String, CodingKey { case line, why, toDo = "to_do", agents }
+        }
+
+        var faults: [Fault]
     }
 
     /// What `show` and `set` take. The name is not enough: two folders can hold a skill of one name.
@@ -114,10 +133,12 @@ nonisolated struct Skill: Decodable, Identifiable, Hashable, Sendable {
     var path: String
     /// The repo the skill belongs to, or nothing for a skill of the whole Mac.
     var repo: String?
-    /// Changes whenever SKILL.md does.
-    var mark: String
+    /// Changes whenever SKILL.md does. Nothing when that cannot be read.
+    var mark: String?
     var all: Together
     var each: [One]
+    /// Nothing when no agent refuses this copy for its header.
+    var header: Header?
 }
 
 /// What `list` answers.
@@ -126,8 +147,13 @@ nonisolated struct SkillList: Decodable, Sendable {
     struct Unread: Decodable, Hashable, Sendable {
         var path: String
         var why: String
+        /// Those that may see more, or stand otherwise, than the answer says.
+        var agents: [Agent.ID]
 
-        func holds(_ skill: Skill) -> Bool { skill.path == path || skill.path.hasPrefix(path + "/") }
+        /// Whether this may be why the skill is missing: a folder it lies in, or something in its own folder.
+        func holds(_ skill: Skill) -> Bool {
+            skill.path == path || skill.path.hasPrefix(path + "/") || path.hasPrefix(skill.path + "/")
+        }
     }
 
     var agents: [Agent]
@@ -135,21 +161,83 @@ nonisolated struct SkillList: Decodable, Sendable {
     var unread: [Unread]
 }
 
-/// What `show` answers: one skill, of which the window takes the text.
+/// What `show` answers of one copy: its text, and what only a closer look finds.
 nonisolated struct Page: Decodable, Sendable {
-    struct Body: Decodable, Sendable {
-        var id: Skill.ID
-        /// SKILL.md without its header.
-        var text: String
+    struct Record: Decodable, Sendable {
+        /// Empty for a skill made by hand, and nothing when that is not known.
+        var sources: [String]?
+        /// Nothing when that is not known, which is never the same as not used.
+        var used: Used?
     }
 
-    var skills: [Body]
+    struct Used: Decodable, Sendable {
+        var sessions: Int
+        var agents: [Agent.ID]
+        /// The first day from which the number is whole, as 2026-12-01.
+        var since: String?
+        /// The time of the last use. Its first ten letters are the day.
+        var last: String?
+    }
+
+    struct Size: Decodable, Sendable {
+        var files: Int
+        var bytes: Int64
+    }
+
+    struct Scripts: Decodable, Sendable {
+        struct Hiding: Decodable, Hashable, Sendable { var file: String, line: Int, why: String }
+        struct Unseen: Decodable, Hashable, Sendable { var file: String, why: String }
+
+        var mayHide: [Hiding]
+        var notLookedAt: [Unseen]
+
+        private enum CodingKeys: String, CodingKey { case mayHide = "may_hide", notLookedAt = "not_looked_at" }
+    }
+
+    var id: Skill.ID
+    /// SKILL.md without its header.
+    var text: String
+    var record: Record
+    /// Nothing when a folder in it cannot be read.
+    var size: Size?
+    var scripts: Scripts
 }
 
-/// What `set` and `undo` changed, and what they did not.
+/// What `show` answers: a page for each copy that was asked for, and its row as `list` has it.
+nonisolated struct Pages: Decodable, Sendable {
+    var pages: [Page]
+    var rows: [Skill]
+    var unread: [SkillList.Unread]
+
+    private enum Key: String, CodingKey { case skills, unread }
+
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        pages = try fields.decode([Page].self, forKey: .skills)
+        rows = try fields.decode([Skill].self, forKey: .skills)
+        unread = try fields.decode([SkillList.Unread].self, forKey: .unread)
+    }
+}
+
+/// What `history` answers, as far as a redo needs it.
+nonisolated struct History: Decodable, Sendable {
+    struct One: Decodable, Sendable {
+        struct Next: Decodable, Sendable { var args: [String] }
+
+        var id: String
+        /// Why it cannot be taken back or made again.
+        var why: String?
+        var next: [Next]
+    }
+
+    var changes: [One]
+}
+
+/// What `set`, `undo` and `redo` changed, and what they did not.
 nonisolated struct Change: Decodable, Sendable {
     struct Left: Decodable, Hashable, Sendable {
-        var id: Skill.ID
+        /// Nothing when it is about no skill on this Mac.
+        var id: Skill.ID?
         /// Nothing when it concerns all of them.
         var agent: Agent.ID?
         var why: String
@@ -159,5 +247,5 @@ nonisolated struct Change: Decodable, Sendable {
     var skills: [Skill]
     var gone: [Skill.ID]
     /// What a `Partial` did not do.
-    var left: [Left]?
+    var left: [Left]
 }

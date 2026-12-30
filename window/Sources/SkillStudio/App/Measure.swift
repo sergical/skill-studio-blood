@@ -18,7 +18,7 @@
                     NSApp.appearance = NSAppearance(named: theme)
                 }
                 try? await Task.sleep(for: .seconds(3))
-                return NSApp.terminate(nil)
+                return quit()
             }
             watchTurns()
             try? await Task.sleep(for: .seconds(1))
@@ -41,8 +41,13 @@
             report("each arrow key, with its page", steps)
             let look = ContinuousClock.now
             await browser.library.look()
-            print("ask the program and read 438 skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
-            NSApp.terminate(nil)
+            print("ask the program and read \(browser.library.skills.count) skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
+            quit()
+        }
+
+        /// Not from inside a task: the app waits for what it started, and the task would be in its way.
+        private static func quit() {
+            NSApp.perform(#selector(NSApplication.terminate), with: nil, afterDelay: 0)
         }
 
         /// One step for each picture the screen asks for.

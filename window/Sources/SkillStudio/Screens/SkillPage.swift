@@ -3,35 +3,96 @@ import SwiftUI
 struct SkillPage: View {
     let skill: Skill
     let library: Library
+    /// Goes to another copy of this skill.
+    let open: (Skill.ID) -> Void
 
-    @State private var scroll = ScrollPosition(edge: .top)
+    /// What `show` told, and its text as it is drawn.
+    private struct Opened {
+        var page: Page
+        var text: NSAttributedString
+    }
+
+    /// Asked anew when the text is another one, and after every look at the whole list.
+    private struct Question: Hashable {
+        var skill: Skill.ID
+        var mark: String?
+        var look: Date?
+        var tries: Int
+    }
+
+    private static let top = "top"
+
+    @State private var opened: Opened?
+    @State private var trouble: (skill: Skill.ID, words: String)?
+    @State private var tries = 0
+
+    /// Whether what is there is about this skill. That of the skill before is never shown, or read out, under its name.
+    private var isTold: Bool { opened?.page.id == skill.id }
 
     var body: some View {
         // The views stay from skill to skill and only their contents change. Made anew, a page took three times as long.
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                switches
-                SkillFile(skill: skill.id, mark: skill.mark, library: library)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    header.id(Self.top)
+                    if let faults = skill.header?.faults, !faults.isEmpty { FaultsCard(faults: faults, library: library) }
+                    if isTold, let hiding = opened?.page.scripts.mayHide, !hiding.isEmpty { HidingCard(scripts: hiding) }
+                    switches
+                    SkillFacts(
+                        skill: skill, page: isTold ? opened?.page : nil, missing: trouble?.skill == skill.id ? "Not known" : " ", library: library, open: open)
+                    file
+                }
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(.horizontal, 32)
+                .padding(.top, 4)
+                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 720, alignment: .leading)
-            .padding(.horizontal, 32)
-            .padding(.top, 4)
-            .padding(.bottom, 32)
-            .frame(maxWidth: .infinity)
+            .background(Color("Page"))
+            // Not `scrollPosition`: selecting text scrolls the page without its knowing, and then it would stay where it is.
+            .onChange(of: skill.id) { scroll.scrollTo(Self.top, anchor: .bottom) }
         }
-        .background(Color("Page"))
-        .scrollPosition($scroll)
-        .onChange(of: skill.id) { scroll.scrollTo(edge: .top) }
+        .task(id: Question(skill: skill.id, mark: skill.mark, look: library.read, tries: tries)) { await ask() }
+    }
+
+    private func ask() async {
+        do {
+            let page = try await library.page(of: skill.id)
+            // The same text stays as it is drawn, and with it what the person has selected.
+            var text = opened.flatMap { $0.page.id == page.id && $0.page.text == page.text ? $0.text : nil }
+            if text == nil { text = Markdown.draw(await Markdown.parse(page.text)) }
+            guard !Task.isCancelled, let text else { return }
+            (opened, trouble) = (Opened(page: page, text: text), nil)
+        } catch {
+            if !Task.isCancelled { (opened, trouble) = (nil, (skill.id, error.words)) }
+        }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(skill.name).font(.system(size: 24, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            Text(skill.about).fixedSize(horizontal: false, vertical: true)
+            if !skill.about.isEmpty { Text(skill.about).fixedSize(horizontal: false, vertical: true) }
             Text("\(skill.repo == nil ? "Global" : "Project") · \(skill.folder)").font(.callout).foregroundStyle(.secondary)
         }
         .textSelection(.enabled)
+    }
+
+    private var file: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("SKILL.md").font(.callout.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                Divider()
+            }
+            if let trouble, trouble.skill == skill.id {
+                HStack {
+                    Text(trouble.words).foregroundStyle(.secondary).textSelection(.enabled)
+                    Button("Try Again") { tries += 1 }
+                }
+            } else if let opened {
+                ReadingText(text: opened.text).opacity(isTold ? 1 : 0).accessibilityHidden(!isTold)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var switches: some View {
@@ -41,7 +102,7 @@ struct SkillPage: View {
             Divider().padding(.vertical, 4)
             ForEach(skill.each, id: \.agent) { stand in
                 SwitchRow(
-                    name: library.agents.first { $0.id == stand.agent }?.name ?? stand.agent, logo: stand.agent, stand: stand,
+                    name: library.name(of: stand.agent), logo: stand.agent, stand: stand,
                     place: Library.Place(skill: skill.id, agent: stand.agent), library: library)
             }
         }
@@ -65,6 +126,9 @@ private struct SwitchRow: View {
     var body: some View {
         let progress = library.progress(at: place)
         let words = words(isSlow ? progress : nil)
+        // With a state to show, the reason is about a choice that is missing: it waits until somebody asks. Without one it is
+        // the answer itself.
+        let hasState = shown.want != nil && !stand.can.isEmpty
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if let logo { AgentLogo(agent: logo).foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true) }
@@ -72,27 +136,30 @@ private struct SwitchRow: View {
                 Spacer(minLength: 8)
                 if isSlow { ProgressView().controlSize(.small).accessibilityLabel("Waiting for \(name)") }
                 if let words { Text(words).font(.callout).foregroundStyle(.secondary).fontWeight(.regular) }
+                if hasState, let why = stand.why {
+                    MoreButton(name: "More about \(name)", words: why)
+                }
                 if !stand.can.isEmpty {
-                    WantSwitch(label: name, stand: stand, taken: shown.want) { library.press($0, at: place) }
+                    WantSwitch(
+                        label: name, can: library.canChange ? stand.can : [],
+                        why: library.canChange ? stand.why : "Nothing can be changed until the folders of your agents are known and read.", taken: shown.want
+                    ) { library.press($0, at: place) }
                 } else if let state = shown.want {
                     Text(state.title)
                 }
             }
             .frame(minHeight: 24)
-            if let complaint = library.complaints[place] {
-                let words = ([complaint.said] + complaint.left.map(line)).joined(separator: "\n")
-                Label(words, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .fontWeight(.regular)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
+            if !hasState, shown != .unknown, let why = stand.why {
+                Text(why).font(.callout).fontWeight(.regular).foregroundStyle(.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .onAppear { AccessibilityNotification.Announcement(words).post() }
-                // Only while it is this change that `undo` takes back.
-                if let undo = complaint.undo, undo == library.newest?.id {
-                    Button("Undo") { library.undo() }.controlSize(.small).disabled(library.isBusy).fontWeight(.regular)
-                }
+                    .padding(.leading, logo == nil ? 0 : 24)
             }
+            if let note = library.note, note.place == place {
+                Text(note.words).font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
+                    .padding(.leading, logo == nil ? 0 : 24)
+                    .onAppear { AccessibilityNotification.Announcement(note.words).post() }
+            }
+            if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library).fontWeight(.regular) }
         }
         .padding(.vertical, 5)
         // Most answers come within a few frames. A spinner that only flashes would be noise.
@@ -104,76 +171,64 @@ private struct SwitchRow: View {
 
     private var shown: Library.Shown { library.shown(stand, of: place.skill) }
 
-    /// What the switch cannot show by itself. Without a switch that is always the reason.
+    /// What the switch cannot show by itself.
     private func words(_ progress: Library.Progress?) -> String? {
         if let progress { return progress == .working ? "Still working" : "Waiting" }
         return switch shown {
         case .unknown: "Not known at the moment"
-        case .told(nil): stand.why
-        case .told where stand.can.isEmpty: stand.why
-        case .told(.agentOnly): "Only the agent may start it"
-        case .told: nil
+        case .told(.agentOnly) where !stand.can.isEmpty: "Only the agent may start it"
+        case .told(nil): (stand as? Skill.One).map { library.loads($0) == false ? "Not loaded" : "Not known" }
+        default: nil
         }
-    }
-
-    private func line(_ left: Change.Left) -> String {
-        let agent = left.agent.map { id in library.agents.first { $0.id == id }?.name ?? id } ?? "All agents"
-        return "\(agent): \(left.why)"
     }
 }
 
-/// The body of SKILL.md.
-private struct SkillFile: View {
-    let skill: Skill.ID
-    /// Another one means another text.
-    let mark: String
+/// What the program said about a press that did not do all it should.
+private struct Complained: View {
+    let complaint: Library.Complaint
     let library: Library
 
-    private struct Question: Hashable {
-        var skill: Skill.ID
-        var mark: String
-        var tries = 0
+    var body: some View {
+        // When a part was done, the switches show it. What was not done is what the person has to hear.
+        let left = complaint.left.map(line).joined(separator: "\n")
+        let words = left.isEmpty ? complaint.said : left
+        Label {
+            Text(words)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(complaint.undo == nil ? .red : .orange)
+        }
+        .font(.callout)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { AccessibilityNotification.Announcement(words).post() }
+        HStack {
+            if let undo = complaint.undo { Button("Undo") { library.undo(undo) }.controlSize(.small) }
+            if !left.isEmpty { MoreButton(name: "All that was done", words: complaint.said) }
+        }
+        .padding(.leading, 24)
     }
 
-    private enum Reply {
-        case text(NSAttributedString)
-        case trouble(Trouble)
+    private func line(_ left: Change.Left) -> String {
+        let agent = left.agent.map(library.name) ?? "All agents"
+        return left.why.contains(agent) ? left.why : "\(agent): \(left.why)"
     }
+}
 
-    @State private var reply: (skill: Skill.ID, Reply)?
-    @State private var tries = 0
+/// Words that wait until somebody asks for them.
+private struct MoreButton: View {
+    let name: String
+    let words: String
+
+    @State private var isOpen = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("SKILL.md").font(.callout.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-                Divider()
+        Button(name, systemImage: "info.circle") { isOpen = true }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help(name)
+            .popover(isPresented: $isOpen) {
+                Text(words).font(.callout).fontWeight(.regular).textSelection(.enabled)
+                    .frame(width: 340, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(14)
             }
-            Group {
-                switch reply?.1 {
-                case .text(let text): ReadingText(text: text)
-                case .trouble(let trouble):
-                    HStack {
-                        Text(trouble.words).foregroundStyle(.secondary)
-                        Button("Try Again") { tries += 1 }
-                    }
-                case nil: EmptyView()
-                }
-            }
-            // The text of the skill before is never shown, or read out, under this one's name.
-            .opacity(reply?.skill == skill ? 1 : 0)
-            .accessibilityHidden(reply?.skill != skill)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: Question(skill: skill, mark: mark, tries: tries)) {
-            do {
-                let source = try await library.text(of: skill)
-                let parsed = await Markdown.parse(source)
-                guard !Task.isCancelled else { return }
-                reply = (skill, .text(Markdown.draw(parsed)))
-            } catch let error as Trouble {
-                if !Task.isCancelled { reply = (skill, .trouble(error)) }
-            } catch {}
-        }
     }
 }

@@ -2,9 +2,10 @@ import SwiftUI
 
 @main
 struct SkillStudioApp: App {
-    @State private var browser = Browser(library: Library(program: .bundled))
+    @NSApplicationDelegateAdaptor private var delegate: Delegate
 
     var body: some Scene {
+        let browser = delegate.browser
         Window("Skill Studio", id: "main") {
             MainWindow(browser: browser)
                 #if MEASURE
@@ -15,7 +16,7 @@ struct SkillStudioApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            UndoCommands(browser: browser)
+            ChangeCommands(browser: browser)
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }
                     .keyboardShortcut("f")
@@ -25,14 +26,26 @@ struct SkillStudioApp: App {
                     .keyboardShortcut("r")
                 Divider()
             }
-            CommandMenu("Skill") {
-                ForEach(Array(Want.choices.enumerated()), id: \.element) { at, want in
-                    Button("\(want.title), for All Agents") { browser.press(want) }
-                        .keyboardShortcut(KeyEquivalent(Character("\(at + 1)")))
-                        .disabled(!browser.canPress(want))
-                }
-            }
         }
+    }
+}
+
+/// Holds what the window shows, because a change goes on after the window is closed.
+private final class Delegate: NSObject, NSApplicationDelegate {
+    let browser = Browser(library: Library(program: .bundled, shell: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"))
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+
+    /// The app is out of sight at once, and ends when all it started has ended: a change by itself, and the rest is killed.
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        let library = browser.library
+        if library.stop() { return .terminateNow }
+        app.windows.forEach { $0.orderOut(nil) }
+        Task {
+            await library.stopped()
+            app.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }
 
@@ -41,8 +54,9 @@ extension FocusedValues {
     @Entry var isTyping: Bool?
 }
 
-/// Undo takes back the newest change to a skill. While the person types, it is the field's own, as everywhere.
-private struct UndoCommands: Commands {
+/// What changes a skill, or takes a change back. While the person types, Undo and Redo are the field's own, as everywhere, and
+/// no key changes a skill.
+private struct ChangeCommands: Commands {
     let browser: Browser
     @FocusedValue(\.isTyping) private var isTyping
 
@@ -53,9 +67,18 @@ private struct UndoCommands: Commands {
             }
             .keyboardShortcut("z")
             .disabled(isTyping != true && !browser.library.canUndo)
-            Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(isTyping != true)
+            Button("Redo") {
+                if isTyping == true { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } else { browser.redo() }
+            }
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(isTyping != true && !browser.library.canRedo)
+        }
+        CommandMenu("Skill") {
+            ForEach(Array(Want.choices.enumerated()), id: \.element) { at, want in
+                Button("\(want.title), for All Agents") { browser.press(want) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(at + 1)")))
+                    .disabled(isTyping == true || !browser.canPress(want))
+            }
         }
     }
 }

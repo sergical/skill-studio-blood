@@ -1,10 +1,15 @@
 // Drives the open window through the Mac's accessibility interface, the one VoiceOver uses. It moves no pointer.
 //   ax PID tree                     every control: role, name, value, state
+//   ax PID names LIST.json          scrolls through all rows and compares names, folders of twins and states with `list --json`
+//   ax PID open NAME [N]            chooses the Nth row of this name, 1 without it
+//   ax PID button NAME              presses a button of the page
+//   ax PID menu NAME                presses an item of the menu bar, such as Undo
+//   ax PID state "Codex"            prints a switch
 //   ax PID press "Codex" "Off"      presses one part of a switch, and prints the switch before and after
 //   ax PID copy FROM TO             selects the text from one phrase to another, presses Cmd+C, prints what
 //                                   the clipboard got, and puts the old clipboard back
-//   ax PID keys                     arrows, Cmd+F, Escape, Cmd+1/2/3, and what each did
-//   ax PID undo                     Cmd+Z after a press on Codex, and Cmd+Z while words are typed into the filter
+//   ax PID keys                     arrows, Cmd+F, Cmd+1/2/3 while the filter has the keyboard, Escape, and the three again
+//   ax PID undo                     Undo and Redo after a press on Codex, and both while words are typed into the filter
 //   ax PID scroll                   how long the list takes to answer while it is scrolled
 import AppKit
 import ApplicationServices
@@ -54,12 +59,93 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
     usleep(150_000)
 }
 let window = (get(app, kAXWindowsAttribute) as! [AXUIElement])[0]
-func group(_ who: String) -> AXUIElement { find(window) { text($0, kAXRoleAttribute) == "AXRadioGroup" && name($0) == who }! }
+/// Waits for it: a page that was just opened has no tree yet.
+func group(_ who: String) -> AXUIElement {
+    for _ in 0..<40 {
+        if let found = find(window, { text($0, kAXRoleAttribute) == "AXRadioGroup" && name($0) == who }) { return found }
+        usleep(50_000)
+    }
+    print("There is no switch for \(who)."); exit(1)
+}
 func line(_ g: AXUIElement) -> String {
     name(g) + ": " + kids(g).map { "\(name($0))=\(text($0, kAXValueAttribute))\((get($0, kAXEnabledAttribute) as? Bool) == false ? " (closed)" : "")" }.joined(separator: ", ")
 }
 
+let skills = find(window) { text($0, kAXRoleAttribute) == "AXOutline" && name($0) == "Skills" }
+func rows() -> [AXUIElement] { kids(skills!).filter { text($0, kAXRoleAttribute) == "AXRow" } }
+/// What VoiceOver reads of a row. One that is out of sight has no words until the list is scrolled to it.
+func words(_ row: AXUIElement) -> String {
+    var out: [String] = []
+    all(row) { e, _ in out += [name(e), text(e, kAXValueAttribute)].filter { !$0.isEmpty } }
+    return out.joined(separator: ", ")
+}
+
 switch args[2] {
+case "names":
+    struct List: Decodable {
+        struct Data: Decodable { var skills: [Skill], unread: [Unread] }
+        struct Unread: Decodable { var agents: [String] }
+        struct Skill: Decodable { var name: String, about: String, folder: String, all: All, each: [One] }
+        struct One: Decodable { var agent: String, loads: Bool, refuses: Bool, state: String? }
+        struct All: Decodable { var state: String? }
+        var data: Data
+    }
+    let list = try JSONDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: args[3]))).data
+    let (told, doubted) = (list.skills, Set(list.unread.flatMap(\.agents)))
+    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
+    var seen: [Int: String] = [:]
+    for step in 0...60 where seen.count < rows().count {
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 60) as CFNumber)
+        usleep(120_000)
+        for (at, row) in rows().enumerated() where seen[at] == nil { let w = words(row); if !w.isEmpty { seen[at] = w } }
+    }
+    AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0 as CFNumber)
+    var wrong = rows().count == told.count ? 0 : 1
+    let marks = ["ask": "only when I ask", "off": "off", "agent-only": "only the agent may start it"]
+    let none = ["no agent loads it", "not known for every agent", "differs by agent"]
+    /// Automatic has no word of its own in a row.
+    func mark(_ skill: List.Skill) -> String? {
+        if let state = skill.all.state { return marks[state] }
+        let loading = skill.each.filter(\.loads)
+        if loading.isEmpty { return skill.each.contains { !$0.refuses && doubted.contains($0.agent) } ? none[1] : none[0] }
+        return loading.contains { $0.state == nil } ? none[1] : none[2]
+    }
+    for (at, skill) in told.enumerated() {
+        let has = seen[at] ?? "nothing"
+        let isTwin = told.count { $0.name == skill.name } > 1
+        let shown = (Array(marks.values) + none).filter { has.contains(", \($0),") }
+        let isRight = has.hasPrefix(skill.name + ",") && has.contains(skill.about.isEmpty ? "No description" : skill.about) && (!isTwin || has.hasSuffix(skill.folder))
+            && shown == [mark(skill)].compactMap(\.self)
+        if !isRight { wrong += 1; print("row \(at + 1) is \(has.debugDescription), and the program has \(skill.name), \(skill.all.state ?? "null"), \(skill.folder)") }
+    }
+    print("\(rows().count) rows in the window, \(told.count) skills in the list, \(seen.count) rows read, \(wrong) wrong")
+    exit(wrong == 0 ? 0 : 1)
+case "open":
+    let like = args.count > 4 ? Int(args[4])! : 1
+    let at = Array(rows().enumerated().filter { words($0.element).hasPrefix(args[3] + ",") })[like - 1].offset
+    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
+    // The list only guesses how tall rows out of sight are, so it is scrolled until the row is there.
+    func top(_ e: AXUIElement) -> CGFloat {
+        var p = CGPoint.zero
+        if let v = get(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
+        return p.y
+    }
+    let start = top(get(skills!, kAXParentAttribute) as! AXUIElement)
+    for step in 0...100 where !(start + 80..<start + 500).contains(top(rows()[at])) {
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 100) as CFNumber)
+        usleep(20_000)
+    }
+    AXUIElementSetAttributeValue(rows()[at], kAXSelectedAttribute as CFString, kCFBooleanTrue)
+    usleep(500_000)
+    print("row \(at + 1): \(words(rows()[at]))")
+case "button":
+    print(AXUIElementPerformAction(find(window) { ["AXButton", "AXLink"].contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }!, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
+    usleep(500_000)
+case "menu":
+    let item = find(get(app, kAXMenuBarAttribute) as! AXUIElement) { text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] }!
+    print("\(args[3]) is \((get(item, kAXEnabledAttribute) as? Bool) == true ? "open" : "closed"):", AXUIElementPerformAction(item, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
+    usleep(500_000)
+case "state": print(line(group(args[3])))
 case "tree":
     all(window) { e, depth in
         let words = [name(e), text(e, kAXValueAttribute)].map { String($0.prefix(110)).replacingOccurrences(of: "\n", with: "⏎") }
@@ -72,9 +158,13 @@ case "tree":
 case "press":
     print("before  " + line(group(args[3])))
     let part = kids(group(args[3])).first { name($0) == args[4] }!
+    let old = line(group(args[3]))
+    let start = ContinuousClock.now
     let done = AXUIElementPerformAction(part, kAXPressAction as CFString)
-    usleep(300_000)
-    print("after   " + line(group(args[3])) + "   (press: \(done == .success ? "accepted" : "error \(done.rawValue)"))")
+    // A refused one never moves.
+    while line(group(args[3])) == old, ContinuousClock.now - start < .seconds(3) { usleep(10_000) }
+    let took = Int((ContinuousClock.now - start) / .milliseconds(1))
+    print("after   " + line(group(args[3])) + "   (press: \(done == .success ? "accepted" : "error \(done.rawValue)"), \(took) ms)")
     print("all     " + line(group("All agents")))
 case "copy":
     front()
@@ -120,19 +210,24 @@ case "keys":
     key(126); say("up")
     key(3, .maskCommand); say("Cmd+F")
     for k: CGKeyCode in [35, 2, 3] { key(k) }; say("types pdf")
-    key(20, .maskCommand); print("  Cmd+3:", line(group("All agents")))
-    key(19, .maskCommand); print("  Cmd+2:", line(group("All agents")))
-    key(18, .maskCommand); print("  Cmd+1:", line(group("All agents")))
+    func numbers() {
+        for (at, k) in [(3, 20), (2, 19), (1, 18)] {
+            key(CGKeyCode(k), .maskCommand); usleep(500_000)
+            print("  Cmd+\(at):", line(group("All agents")))
+        }
+    }
+    numbers()
     key(53); say("Escape")
     key(125); say("down in the filter")
     key(53); say("Escape again")
     key(125); say("down")
+    numbers()
     back()
 case "undo":
     front()
     func filter() -> String { text(find(window) { text($0, kAXRoleAttribute) == "AXTextField" }!, kAXValueAttribute) }
     AXUIElementPerformAction(kids(group("Codex")).first { name($0) == "Off" }!, kAXPressAction as CFString)
-    usleep(300_000)
+    usleep(600_000)
     print("Off pressed       ", line(group("Codex")))
     key(3, .maskCommand)
     for k: CGKeyCode in [35, 2, 3] { key(k) }
@@ -142,8 +237,14 @@ case "undo":
     key(6, [.maskCommand, .maskShift]); usleep(300_000)
     print("Shift+Cmd+Z       ", filter().debugDescription)
     key(53); key(53)
-    key(6, .maskCommand); usleep(300_000)
-    print("Cmd+Z in the list ", line(group("Codex")))
+    /// The line under the switch, if there is one.
+    func note() -> String { find(window) { text($0, kAXValueAttribute).hasSuffix(": Off") }.map { text($0, kAXValueAttribute) } ?? "" }
+    key(6, .maskCommand); usleep(600_000)
+    print("Cmd+Z in the list ", line(group("Codex")), note())
+    key(6, [.maskCommand, .maskShift]); usleep(600_000)
+    print("Shift+Cmd+Z       ", line(group("Codex")), note())
+    key(6, .maskCommand); usleep(600_000)
+    print("Cmd+Z             ", line(group("Codex")), note())
     back()
 case "scroll":
     let list = find(window) { text($0, kAXRoleAttribute) == "AXOutline" && kids($0).count > 100 || text($0, kAXRoleAttribute) == "AXTable" }!
@@ -159,5 +260,5 @@ case "scroll":
     }
     times.sort()
     print("half under \(times[150]) ms, 99 of 100 under \(times[297]) ms, slowest \(times[300]) ms")
-default: print("tree, press, copy, keys, undo or scroll")
+default: print("tree, names, open, button, press, copy, keys, undo or scroll")
 }

@@ -30,15 +30,31 @@ final class Browser {
         }
     }
 
-    /// Nothing for a state while no state is known.
+    /// Without those that were only seen before. Nothing before the first list, and while nothing is known.
     func count(on shelf: Shelf) -> Int? {
-        if case .want = shelf, library.knowsNothing { return nil }
-        return library.skills.count { holds(shelf, $0) }
+        library.read == nil || library.knowsNothing ? nil : library.skills.count { library.isKnown($0.id) && holds(shelf, $0) }
+    }
+
+    /// A number of skills on a shelf as it is shown, with a plus when there may be more.
+    func words(_ count: Int, on shelf: Shelf) -> String {
+        count.formatted() + (isShort(shelf) ? "+" : "")
+    }
+
+    /// How many of these rows count, and of how many.
+    func tally(_ rows: [Skill]) -> String {
+        guard let all = count(on: .all) else { return "" }
+        let here = rows.count { library.isKnown($0.id) }
+        return "\(here == all ? "" : words(here, on: shelf) + " of ")\(words(all, on: .all)) \(all == 1 ? "skill" : "skills")"
     }
 
     func start() async {
-        await library.look()
-        if chosen == nil { chosen = shown.first?.id }
+        await library.open()
+        if chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
+    }
+
+    /// Whether something that could not be read may hide more of this shelf.
+    func isShort(_ shelf: Shelf) -> Bool {
+        if case .agent(let agent) = shelf { library.doubted.contains(agent) } else { !library.doubted.isEmpty }
     }
 
     func callFilter() {
@@ -55,7 +71,7 @@ final class Browser {
 
     /// Whether the chosen skill can be set to this for all agents.
     func canPress(_ want: Want) -> Bool {
-        chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
+        library.canChange && chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
     }
 
     func press(_ want: Want) {
@@ -65,6 +81,11 @@ final class Browser {
     /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.
     func undo() {
         library.undo { self.chosen = $0.skill }
+    }
+
+    /// Makes it again, and goes there too.
+    func redo() {
+        library.redo { self.chosen = $0.skill }
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
