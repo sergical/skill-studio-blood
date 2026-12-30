@@ -25,6 +25,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
         Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }
         Extra { name: "--scope", takes: "SCOPE", about: "which install of a plugin, when it has more than one: user, project or local" }
+        Extra { name: "--pin", takes: "PIN", about: "the branch, the tag or the commit of a git source to read, and not its newest" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
@@ -72,15 +73,15 @@ fn commands() -> Vec<Command> {
             more: "NAME is a skill: its folder goes, and every link to it. undo brings it all back.\nOr it is the path of one copy too many, or of a dead link, as in ~/.claude/skills/pdf. Or a source, as in owner/repo, for all its skills.\nWithout --here it is about your home folder, and with it about what agents find in this repo from the folder you are in. What you chose for a skill stays, for when it comes back.\nWhat dotagents or npx skills put there they have to take away, and the answer says how.\nOr it is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does that, and there is no undo for it. What the plugin keeps as its data stays.", ..write.clone()
         }
         Command {
-            name: "add", words: ["PATH"], options: ["--here", "--preview"], about: "put a copy of the skill in the folder PATH where every agent on this Mac has it"
-            more: "The copy goes to ~/${SHARED}, or with --here to ${SHARED} of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. The folder at PATH stays as it is, and its .git is not copied.", ..write.clone()
+            name: "add", words: ["SOURCE", "[NAME]"], options: ["--pin", "--here", "--preview"], about: "put a copy of the skill in the folder SOURCE where every agent on this Mac has it, or list the skills of a git repo"
+            more: "SOURCE is a folder on this Mac, or a git repo: owner/repo, a folder in one as in owner/repo/skills, an address on GitHub or skills.sh, or any https or ssh address. What begins with /, ~ or . is always a folder here, and so is anything else that is there.\nA repo's skills are listed, and with NAME and --preview one of them is shown whole, before you have it. NAME may be its folder there. Nothing is changed. Your own git asks, with its logins.\nThe copy goes to ~/${SHARED}, or with --here to ${SHARED} of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. A folder that is copied stays as it is, and its .git is not copied.", ..write.clone()
         }
         Command {
             name: "new", words: ["NAME"], options: ["--here", "--preview"], about: "write a new skill, from the text on standard input, where every agent on this Mac has it"
             more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
-        Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
+        Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
         Command { name: "redo", about: "make the change again that was taken back last", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
@@ -101,7 +102,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -110,7 +111,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", without: "", state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", without: "", state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", pin: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -155,6 +156,8 @@ fn read_words(given: Vec<str>) -> Asked {
         } else if word == "--scope" {
             if value != "user" && value != "project" && value != "local" { out.wrong = "--scope is user, project or local, not ${value}." }
             out.scope = value
+        } else if word == "--pin" {
+            out.pin = value
         } else if word == "--limit" {
             let most = std.num.parse_u64(value) ?? 0
             if most == 0 { out.wrong = "--limit needs a number from 1 up, not ${value}." }

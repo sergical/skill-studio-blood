@@ -26,7 +26,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
 | Add from git: `owner/repo`, a folder in it, a GitHub or skills.sh address, any git address, with a pin | keep | missing | L | `add SOURCE [NAME...]`. Accept the same forms, also a copied browser address with `?` or `#` at its end (`packages/lib/src/skill-source-parse.ts:55`). With no name: list what the repo has, change nothing |
-| See and pick the skills of a repo first | keep | missing | S | Falls out of `fetch`. Rust asks GitHub's API and says so when GitHub cut the list short. `git` has no such limit |
+| See and pick the skills of a repo first | keep | done | S | Falls out of `fetch`. Rust asks GitHub's API and says so when GitHub cut the list short. `git` has no such limit |
 | Choose the method: dotagents, skills.sh or copy | ask | missing | M | See question 1. One way to add is enough for a person |
 | Choose agents, and a link or a copy for each | merge | partly | S | Into `add` and `set`. `add` puts one folder in the shared folder and links it for installed agents that do not read there. `set NAME off --agent X` does the rest. Copies per agent are dropped, as decided |
 | Add to one repo | keep | done | S | `--here`, as for `set` |
@@ -36,7 +36,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Warning about a script that hides the code it runs | keep | missing | S | Look before the skill is put in place, not only after. Say that no warning does not mean safe |
 | Progress, stop, try again | keep | partly | S | Stop between skills, never inside one. Rust's stored operation states go: one process, one answer |
 | Search and popular skills from skills.sh | keep | missing | M | `find WORDS` and the Browse screen. Last in line: no agent or person used it in the logs we have |
-| Read a skill before adding it | keep | missing | S | Part of Browse. For a git source, `add SOURCE NAME --preview` shows the text |
+| Read a skill before adding it | keep | partly | S | Part of Browse. For a git source, `add SOURCE NAME --preview` shows the text |
 | Install counts from skills.sh | merge | missing | S | Show the number where Browse already has it. Drop it on installed skills: 1,190 lines of Rust for one number |
 | The web server that holds the skills.sh key (`apps/server`) | keep | missing | S | Leave it as it is, in TypeScript on Cloudflare: 661 lines, tested, live. Blood's WebAssembly has no network of its own there, so a rewrite would still be TypeScript around it. Only the caller is new |
 
@@ -62,7 +62,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
 | Remove a skill or a whole source, with undo | keep | partly | M | `remove NAME`, `remove PATH` or `remove SOURCE`: see "What `remove` does" below. Missing: a skill that an installer put there, whose record must go too. The answer names the installer's own command until step 22 |
-| Limit on what is kept for undo | keep | missing | S | Rust keeps 20 removed folders and drops old ones. Blood deletes nothing, which is fine for settings but not for whole skills. A change of its own after `remove`: it would be the first code here that takes a kept copy away, so the history has to say so and every stop has to be safe |
+| Limit on what is kept for undo | keep | done | S | As in Rust, the newest 20 changes that keep a whole folder keep it. The folder of an older one goes to the Mac's Trash in a parcel with the skill's name, and `history`, `show` and `undo ID` say when, and how to have the skill again. Settings changes keep everything. How: "More rules" in [architecture.md](../architecture.md#one-function-to-settle-them) |
 
 ### Sources (packs), sharing, repos
 
@@ -102,6 +102,17 @@ What `remove` leaves as it is, because it is rare:
 - `remove .` from inside the skill: it is refused, and the folder it names is not a clear one.
 - A plugin that its marketplace withdrew: `update` asks the marketplace, Claude Code then refuses, and the answer says that nothing was changed, though what the marketplace says of other plugins may be newer now. Its `data` is null, so a reader asks again.
 
+What the limit on kept folders leaves as it is:
+
+- "Put Back" in the Trash returns the parcel to the change's folder, and not the skill to its place. `undo ID` then does that.
+- A command that is killed while macOS moves its parcel to the Trash, and an `undo` of that same removal in the same moment: one copy may stay and another be in the Trash. Both are whole.
+- A clock that was set back: what was removed before may count as the newest, and what came after goes first, but never the change just made.
+- A kept folder that someone moved out of the change's folder by hand counts among the 20, until its turn to go.
+- A change that the Trash did not take is not sent again, so its folder stays for good.
+- `undo` without an ID stops at a choice for a skill whose folder is gone, and says why. The changes before it can be taken back by their IDs.
+- An empty folder `skill-studio-trash` stays in the change's folder.
+- An `add` that `redo` had to copy anew, since the folder above it was made again meanwhile, keeps the first copy in the change's folder. It is not counted.
+
 What `redo` leaves as it is:
 
 - `redo --preview` run in a repo with a folder that cannot be read is refused, though `redo` would find that everything is made again already.
@@ -135,6 +146,17 @@ What `add` and `new` leave as it is, because it is rare:
 - The person gives the added skill's folder itself, not a file in it, other permissions: `undo` takes it all the same. It goes into the change's folder and is not lost.
 - An agent's settings file appears in the last moment, while `add` or `undo` runs: it is kept, and the command says `Partial` although all of its own was taken back.
 - The added skill holds another one of its own name, or two of one name: it is put in place, and an agent that looks that deep lists both.
+
+What `add` for a git repo leaves as it is:
+
+- What a source sends within the 30 seconds of a request is not limited, as with `git clone`: git tells the size of a file only once it has it. It lies in the folder for temporary files and is deleted at the end. What is shown of it is limited to 2,000 files and 50 MB.
+- A program that keeps git's logins may write its own file again after a login worked, such as git's `store` does. That is git's, as with any `git fetch`.
+- A SKILL.md that is a link, or that is written `skill.md`: not listed.
+- A repo inside the repo (a submodule) is not looked in, and a skill with one in its folder is shown without it.
+- An address of a folder on GitLab or another server, copied from the browser: refused by that server. Give the repo's address and the folder's path as NAME.
+- `owner/repo@pdf`, which `npx skills` takes for a skill called `pdf`: what stands behind the `@` is a pin here, as it is for dotagents.
+- A skill that says `internal: true` under `metadata`, which `npx skills` hides: listed.
+- A `%20` in a copied address is not read as a space.
 
 What the commands for plugins leave as they are:
 
@@ -182,6 +204,25 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | A choice was made for the skill after `add` | `undo` takes back the choice first. `undo ID` of the `add` is refused until then, and names that choice | The rule every change goes by: a later one about the same skill stands in the way |
 | Finder left a `.DS_Store` in it | `undo` works | That is no edit |
 | `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |
+
+### What `add` does with a git repo
+
+`add SOURCE` lists the skills of a repo, and `add SOURCE NAME --preview` shows one whole. Both write nothing. Decided on 30 December:
+
+| When | Then | Why |
+|---|---|---|
+| The word starts with `/`, `~` or `.`, has no `/` and no `:`, or something is there | It is a path, as before. So `add tools/pdf` takes the folder `tools/pdf` when there is one here, and else asks GitHub for the repo `tools/pdf` | A path can be typed with Tab. When there is no such repo either, the answer says both |
+| `owner/repo`, `owner/repo/folder`, a page of a repo, folder or SKILL.md on GitHub, a skill's page on skills.sh, any https or ssh address | It is a source. What stands behind `?` or `#` of a web address is dropped | These are what a person can copy |
+| A pin: `--pin v1.2`, `owner/repo@v1.2`, or in `/tree/v1.2/` | That branch, tag or commit is read, and no newer one | `outdated` and the records say `pin` too |
+| `/tree/fix/it/skills/pdf` | `fix` is tried first. When there is no such pin, the repo is asked for its branches and tags, and the one that fits is taken | git never has a branch `fix` beside one called `fix/it` |
+| NAME has a `/` | It is a folder, counted from the top of the repo, also when the address names one | The list names each skill so |
+| A skill has more than 2,000 files or 50 MB | It is not shown, and the answer says the limit | Of 590 skills in nine public repos the largest had 312 files, and the heaviest 5.6 MB |
+| A file is kept in Git LFS | The skill cannot be added, and `why` names the file | git starts no program of the person's for a file here, so there is only the note of where the file is |
+| A login in the address | Refused, without repeating it | git has saved logins of its own |
+| A folder with a SKILL.md | Listed, unless it lies inside another skill, or, above any folder called `skills`, in a hidden folder or one for tests, examples or builds. When the repo has no other skills, those of the last two kinds are listed too | `skills/.curated/pdf` is meant for others, `.claude/skills/release` mostly for those who work on the repo. What is not listed is named, and can be read by its folder |
+| ... beside `npx skills` 1.13 and dotagents 3.5 | In six of nine public repos all three list the same. Of `microsoft/skills`, which keeps 208 in `.github`, `npx skills` lists 13 and dotagents none | The two look in fixed folders, and also list `.claude/skills` beside `skills/` |
+| Two skills with one name | Both are listed with their folders, and the folder can be given as NAME | The two tools silently take the first |
+| `agents/*.md` | Named in one line as not installed | They are helper agents, not skills |
 
 ### What `remove` does
 

@@ -109,6 +109,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     if barred(shut_to(r, c, mut looks), r.home) is .Some(no) { return no }
     let choices = load_wishes(r.home)?
     if (!undo && !choices.no.is_empty()) || (choices.later && change.paths(c).contains(std.path.join(r.home, WANTS))) { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
+    if !r.preview { change.unpack(r.root, x.name)? }
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
     let whole = if undo { c.clone() } else { change.from_kept(r.root, x.name, c)? }

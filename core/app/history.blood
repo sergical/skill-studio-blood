@@ -75,7 +75,7 @@ fn redoes(r: Run, id: str) -> bool needs { disk.Read, disk.Database } fails { st
 fn stands(r: Run, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>, mut looks: Map<str, facts.Facts>) -> (answer.Stands, str, Vec<answer.Next>) needs { disk.Read, disk.Database } {
     let id = change.id_in(x.name)
     let open = x.open()
-    let never = if redo == .Some(id.clone()) { refusal_of(r, x, .Redo, all, mut looks) } else { SINCE }
+    let never = if redo == .Some(id.clone()) || change.in_trash(r.root, x.name) is .Some(_) { refusal_of(r, x, .Redo, all, mut looks) } else { SINCE }
     let again: Vec<answer.Next> = if never.is_empty() { [make_again()] } else { [] }
     if x.ending == ".undone" { return (.TakenBack, never, again) }
     if x.ending == ".dropped" { return (.TakenBack, "It did not finish, and all it had made was taken back.", []) }

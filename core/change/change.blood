@@ -87,11 +87,11 @@ pub layer Stop.Signal(w: view std.sys.SignalWatcher): Stop needs { std.sys.Signa
 }
 
 /// What came of a turn. Nothing was touched for `changed_since`, paths on neither side, `held`, paths an unfinished change holds, or, once all was exchanged back, `against`, what `differs` says. Where an edit `failed`, or the turn was `stopped` before the next one, the others were put back, but for those `stuck`.
-/// Nothing was touched either for `later`, the ID and the words of the newest change in effect that came later and is about the same, see `same`. An undo that finds everything `back` already has nothing to exchange, and only ends the change.
+/// Nothing was touched either for `later`, the ID and the words of the newest change in effect that came later and is about the same, see `same`. An undo that finds everything `back` already has nothing to exchange, and only ends the change. With `trashed` the folders it would put back are no longer kept, and beside `later` nothing else was asked.
 @derive(Eq, Show)
-pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str>, later: Option<(str, str)>, back: bool }
-const CLEAN: Settled = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: .None, back: false }
-pub fn Settled.ok(s: Settled) -> bool { !s.stopped && s.later is .None && s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
+pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str>, later: Option<(str, str)>, back: bool, trashed: Option<Gone> }
+const CLEAN: Settled = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: .None, back: false, trashed: .None }
+pub fn Settled.ok(s: Settled) -> bool { !s.stopped && s.trashed is .None && s.later is .None && s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
 
 /// The text of the file at `path`, or `None` when no file is there. A file that is there and cannot be read, or is no text, fails: it is never taken for an empty one.
 pub fn text_at(path: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
@@ -279,9 +279,9 @@ fn sits(dir: str, c: Change, f: Flip, made: bool) -> bool needs { disk.Read } {
     let (live, spare) = if made { (f.new.clone(), f.live.clone()) } else { (f.live.clone(), f.new.clone()) }
     let (e, at) = (c.edits[f.edit].clone(), mark(at_of(c, f)))
     // What was moved still leads to whom it led, on the side it is on.
-    let leads_there = if e is .Swap { led, .. } && asks_led(e) { led != "?" && [spot_of(e).real, std.path.join(dir, f.spare)].any { p => leads(e, p) == led } } else { true }
+    let leads_there = if e is .Swap { led, .. } && asks_led(e) { led != "?" && [spot_of(e).real, spare_of(dir, c, f)].any { p => leads(e, p) == led } } else { true }
     // The spare holds what the record says and is no second name of the live file, which holds its side but for the bits a person may change.
-    let held = spare == mark(std.path.join(dir, f.spare)) && (spare.is is .Nothing || spare != at) && Mark { mode: live.mode, ..at } == live
+    let held = spare == mark(spare_of(dir, c, f)) && (spare.is is .Nothing || spare != at) && Mark { mode: live.mode, ..at } == live
     own(e) && leads_there && held
 }
 
@@ -590,7 +590,7 @@ fn past(dir: str, c: Change) -> Option<Past> needs { disk.Read } fails { std.sys
 
 /// Whether exchange `f`, the newest one with its spare, was made and not taken back: then the spare no longer holds what was made for the spot, whatever became of the spot. One that leaves nothing at
 /// the spot has an empty spare before, and also after when the saved copy is gone: then the spot tells.
-fn went(dir: str, c: Change, f: Flip) -> bool needs { disk.Read } { mark(std.path.join(dir, f.spare)) != f.new || (f.new.is is .Nothing && mark(at_of(c, f)).is is .Nothing) }
+fn went(dir: str, c: Change, f: Flip) -> bool needs { disk.Read } { mark(spare_of(dir, c, f)) != f.new || (f.new.is is .Nothing && mark(at_of(c, f)).is is .Nothing) }
 
 /// The newest exchange of edit `i` that was made, and whether its turn put the edit in effect. A turn that was stopped may have left one it never made.
 fn newest(dir: str, c: Change, p: Past, i: u64) -> Option<(Flip, bool)> needs { disk.Read } {
@@ -602,7 +602,7 @@ fn newest(dir: str, c: Change, p: Past, i: u64) -> Option<(Flip, bool)> needs { 
 }
 
 /// Where what flip `f` took from its spot is now, in the change's folder `dir`.
-fn tucked(dir: str, c: Change, f: Flip) -> str { "${std.path.join(dir, f.spare)}${if f.top.is_empty() { "" } else { spot_of(c.edits[f.edit]).real[f.top.len()..].clone() }}" }
+fn tucked(dir: str, c: Change, f: Flip) -> str needs { disk.Read } { "${spare_of(dir, c, f)}${if f.top.is_empty() { "" } else { spot_of(c.edits[f.edit]).real[f.top.len()..].clone() }}" }
 
 /// Change `c`, kept in the folder `name` and taken back, with each folder it put in place to be made from the copy it kept of that: what it was made from first may be gone.
 pub fn from_kept(root: str, name: str, c: Change) -> Change needs { disk.Read } fails { std.sys.IoError } {
@@ -723,8 +723,8 @@ fn rewritten(text: str, sets: Vec<Set>, side: Side) -> str {
 /// What a key holds, in words. A string in a list reads as the empty text.
 pub fn value(v: Option<str>) -> str { match v { .None => "not set", .Some(x) => if x.is_empty() { "listed" } else { x.clone() } } }
 
-/// Whether `path` leads to nothing. One that cannot be followed may lead to something.
-fn gone(path: str) -> bool needs { disk.Read } { try { let _ = disk.Read.resolve(path)?; false } catch { std.sys.IoError { kind, .. } => kind is .NotFound || kind is .NotDir } }
+/// Whether `path` leads to nothing. One that cannot be followed may lead to something. The system may also follow a path to where nothing is.
+fn gone(path: str) -> bool needs { disk.Read } { try { nothing(disk.Read.resolve(path)?) } catch { std.sys.IoError { kind, .. } => kind is .NotFound || kind is .NotDir } }
 
 /// The highest folder above `real` that is not there, or `real` itself where they all are, or where something `live` is: see `Flip`.
 fn above(real: str, live: Mark) -> str needs { disk.Read } {
@@ -744,7 +744,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
     let bits = 0o644u32
     let whole = own(e)
     if was is .Some((f, after)) {
-        if whole && sits(dir, c, f, true) && (live.mode == f.live.mode || live.mode == 0 || f.live.mode == 0) && (f.top.is_empty() || live.mode != 0 || mark("${std.path.join(dir, f.spare)}${at.real[f.top.len()..at.real.len()]}").mode == f.bits) { turned = .Some(Flip { edit: i, spare: f.spare.clone(), live: mark(at_of(c, f)), new: f.live.clone(), top: f.top.clone(), bits: if live.mode != 0 { live.mode } else { f.bits } }) }
+        if whole && sits(dir, c, f, true) && (live.mode == f.live.mode || live.mode == 0 || f.live.mode == 0) && (f.top.is_empty() || live.mode != 0 || mark("${spare_of(dir, c, f)}${at.real[f.top.len()..at.real.len()]}").mode == f.bits) { turned = .Some(Flip { edit: i, spare: f.spare.clone(), live: mark(at_of(c, f)), new: f.live.clone(), top: f.top.clone(), bits: if live.mode != 0 { live.mode } else { f.bits } }) }
         if live.is is .Nothing && f.bits != 0 { bits = f.bits.to_u32() & 0o777u32 }
     }
     match e {
@@ -757,7 +757,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
         .Put { was: held, what, .. } => {
             let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live))
             // Taken back, and the folders that went with it are there again: it is made anew from what was put aside.
-            let kept = if was is .Some((f, after)) && !after && turned is .None && mark(std.path.join(dir, f.spare)) == f.live { tucked(dir, c, f) } else { "" }
+            let kept = if was is .Some((f, after)) && !after && turned is .None && mark(spare_of(dir, c, f)) == f.live { tucked(dir, c, f) } else { "" }
             if (was is .None || !kept.is_empty()) && whole && live.is == held && side is .After {
                 let made = "${std.path.join(dir, spare)}${at.real[top.len()..at.real.len()]}"
                 let source = if what is .Folder { from, .. } && kept.is_empty() { from.clone() } else { kept.clone() }
@@ -779,13 +779,19 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             // What was put where nothing was, and is gone since, is taken back already.
             if side is .Before && whole && f.live.is is .Nothing && live.is is .Nothing { return .None }
             // Someone put more into the folder made for it, or Finder looked at it: it goes alone, and that folder stays.
-            if side is .Before && whole && same && mark(std.path.join(dir, f.spare)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
+            if side is .Before && whole && same && mark(spare_of(dir, c, f)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
             if side is .Before && whole { out.against.push("${at.asked}: it was changed since it was put there, and taking it back would take that along. Move it to another place to keep it, or delete it, and then undo again") } else { out.changed_since.push(at.asked.clone()) }
             .None
         }
         .Keys { sets, lists, .. } => {
-            // A file that is gone, as an old version of a skill is, holds none of the keys that were not there before.
-            if side is .Before && gone(at.asked) && gone(at.real) && (sets.all { s => s.was is .None }) { return .None }
+            if side is .Before && gone(at.asked) && gone(at.real) {
+                // A skill whose folder is gone can be anywhere now, with what the change wrote in it.
+                let up = std.path.parent(at.asked) ?? ""
+                let of_skill = match sets[0].place { .Yaml { .. } => std.path.parent(up) ?? "", .Head | .Header { .. } | .Before { .. } | .Meta { .. } => up, _ => "" }
+                if !of_skill.is_empty() && gone(of_skill) { out.against.push("${at.asked}: it is not there any more, so what this change wrote in it cannot be taken back. If the skill was moved, move it back to go on"); return .None }
+                // A file that is gone holds none of the keys that were not there before.
+                if sets.all({ s => s.was is .None }) { return .None }
+            }
             if !whole {
                 let there = disk.Read.resolve(at.asked) ?? ""
                 if there.is_empty() { out.changed_since.push(at.asked.clone()) } else { out.against.push("${at.asked}: it leads to ${facts.short(c.home, there)} now, and led to ${facts.short(c.home, at.real)} when this was changed. No other file is written for it. Make it lead there again to go on, or set the skill anew") }
@@ -907,12 +913,12 @@ fn same(a: Change, b: Change) -> bool {
 /// Whether all that `c` asked for was for a repo alone.
 pub fn alone(c: Change) -> bool { !c.hopes.is_empty() && c.hopes.all { h => !h.repo.is_empty() } }
 
-/// The ID and the words of the newest change of `all` that is in effect, came after change `id` and is about the same as that one, `c`. One that cannot be read is passed over: what the disk holds is asked in any case.
-fn later(all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> {
+/// The ID and the words of the newest change of `all` that is in effect, came after change `id` and is about the same as that one, `c`. One that cannot be read is passed over, and one whose folders went to the Trash, as it can never be taken back first: what the disk holds is asked in any case.
+fn later(root: str, all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> needs { disk.Read } {
     let at = all.len()
     while at > 0 && std.text.cmp(id_in(all[at - 1].name), id) is .Greater {
         at -= 1
-        if all[at].ending.is_empty() && over(all[at].kept, c) is .Some(asked) { return .Some((id_in(all[at].name), asked)) }
+        if all[at].ending.is_empty() && over(all[at].kept, c) is .Some(asked) && in_trash(root, all[at].name) is .None { return .Some((id_in(all[at].name), asked)) }
     }
     .None
 }
@@ -930,6 +936,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     let from = std.path.join(root, name)
     let .Some(p) = past(from, c)? else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
     let on = turning(name)
+    if in_trash(root, name) is .Some(g) { return Ready { n: p.count, held: [], seen: [], flips: [], out: Settled { trashed: .Some(g), later: later(root, all, id_in(name), c), ..CLEAN } } }
     if on is .Some(_) && p.last is .None { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
     let stopped: Option<Step> = if on is .Some(_) && p.ending.is_empty() { p.last } else { .None }
     let resumed = stopped is .Some(s) && s.turn == t
@@ -941,7 +948,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     let mine: Vec<bool> = []
     for i in 0..c.edits.len() { mine.push(ours(from, c, p, i)) }
     if resumed && stopped is .Some(s) { p.kept.push(s.clone()) }
-    let out = Settled { later: later(all, id_in(name), c), ..CLEAN }
+    let out = Settled { later: later(root, all, id_in(name), c), ..CLEAN }
     if !out.ok() { return Ready { n, held: [], seen: [], flips: [], out } }
     out.changed_since = strangers(c, t is .Undo)
     out.held = held(all, name, c)
@@ -1117,20 +1124,20 @@ pub fn revert(who: Vec<agents.Agent>, root: str, id: str, t: Turn) -> Left needs
     end(who, root, id, load(root, id, t.during())?, t)? ?? { fail std.sys.io(.Invalid, turn_file(at(root, id, t.during()), 0)) }
 }
 
-/// The change of `all` that `undo` takes back: the newest one in effect. See `Entry.settled`.
-pub fn to_undo(all: Vec<Entry>) -> Option<str> {
+/// The change of `all` that `undo` takes back: the newest one in effect whose folders are not in the Trash. See `Entry.settled`.
+pub fn to_undo(root: str, all: Vec<Entry>) -> Option<str> needs { disk.Read } {
     let best: Option<str> = .None
-    for x in all { if x.settled().is_empty() { best = .Some(id_in(x.name)) } }
+    for x in all { if x.settled().is_empty() && in_trash(root, x.name) is .None { best = .Some(id_in(x.name)) } }
     best
 }
 
 /// The change of `all` that `redo` makes again: the one taken back last, unless a change was made since. So undo, undo, redo, redo ends where it began, in whatever order the changes were made,
-/// and after a new command there is nothing to redo.
+/// and after a new command there is nothing to redo. One whose folders are in the Trash is stepped over.
 pub fn to_redo(root: str, all: Vec<Entry>) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
     let (best, last): (Option<str>, str) = (.None, "")
     for x in all { if !(x.settled() == ".draft" || x.settled() == ".dropped") { last = id_in(x.name) } }
     for x in all {
-        if x.settled() != ".undone" { continue }
+        if x.settled() != ".undone" || in_trash(root, x.name) is .Some(_) { continue }
         // The last turn that was kept is the undo, whatever came of a redo since.
         let .Is { c } = x.kept else { continue }
         let kept = (past(std.path.join(root, x.name), c)? ?? { continue }).kept
