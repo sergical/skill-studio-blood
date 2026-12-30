@@ -53,9 +53,17 @@ pub struct Skill {
     links: Option<Links>
 }
 
-/// What is on record about a skill, in the answers of `list` and `show` alone. `sources` are the names of those it comes from: none when it was made by hand, `None` when that is not known. `used` is `None` when that is not known.
+/// What is on record about a skill, in the answers of `list` and `show` alone. `sources` are the names of those it comes from: none when it was made by hand, `None` when that is not known. `used` is `None` when that is not known. `by_agent` has the same of each agent alone, in the answer of `list` for all of them.
 @derive(Eq, Show, std.Json)
-pub struct Record { sources: Option<Vec<str>>, used: Option<Count> }
+pub struct Record {
+    sources: Option<Vec<str>>
+    used: Option<Count>
+    @std.Json(omit_empty)
+    by_agent: Option<Vec<By>>
+}
+/// The uses by one agent, as `list --agent` has them.
+@derive(Eq, Show, std.Json)
+pub struct By { agent: str, used: Option<Count> }
 
 /// What a look at the scripts in a skill's folder found, in the answers of `show` and `list --problems` alone: those that may hide the code they run, and what was not looked at. With both empty nothing was found, which does not mean that the skill is safe.
 @derive(Eq, Show, std.Json)
