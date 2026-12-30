@@ -41,6 +41,18 @@ test "a key is the key only at its place, not where its text stands elsewhere" {
     assert put(put(open, rule, .Some("\"deny\"")), rule, .None) == open
 }
 
+test "a key goes below a list over several lines, and an entry goes out of such a list wherever it stands" {
+    let repos = "[options]\nadded_repos = [\n  \"~/a\", # first\n  \"~/b\", # second\n]\n"
+    let (hidden, added): (Place, Place) = (.TomlItem { at: ["options"], key: "hidden_repos", item: "~/b" }, .TomlItem { at: ["options"], key: "added_repos", item: "~/a" })
+    assert put(repos, hidden, .Some("")) == "${repos}hidden_repos = [\"~/b\"]\n"
+    assert put(repos, added, .None) == std.text.replace(repos, "\"~/a\", ", "")
+    assert put("[options]\nadded_repos = [\"~/a\", \"~/b\", \"~/a\"]\n", added, .None) == "[options]\nadded_repos = [\"~/b\"]\n"
+    // Grok Build's settings, and Codex's with another key after such a list.
+    let grok = "[skills]\npaths = [\n  \"/x\",\n]\n"
+    assert put("${grok}\n[ui]\nx = 1\n", .TomlItem { at: ["skills"], key: "disabled", item: "pdf" }, .Some("")) == "${grok}disabled = [\"pdf\"]\n\n[ui]\nx = 1\n"
+    assert put(grok, .NameRow { name: "pdf" }, .Some("false")) == "${grok}\n[[skills.config]]\nname = \"pdf\"\nenabled = false\n"
+}
+
 test "a key is found however the person wrote it, and keeps its comment when it changes" {
     // A table name in quotes, a key in single quotes, tabs, Windows line ends, a comment after the value.
     let wants = "[ \"skills\" ] # mine\r\n'pdf'\t=\t\"off\" # quiet\r\nnotes = \"ask\"\r\n"
