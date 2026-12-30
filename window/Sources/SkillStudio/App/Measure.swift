@@ -42,7 +42,34 @@
             let look = ContinuousClock.now
             await browser.library.look()
             print("ask the program and read \(browser.library.skills.count) skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
+            await activity(browser)
             quit()
+        }
+
+        /// The first count waits on the open screen, so its turn has all from the data to the drawn calendar.
+        private static func activity(_ browser: Browser) async {
+            let activity = browser.activity
+            func busy(_ change: () async -> Void) async -> Double {
+                turns = []
+                await change()
+                try? await Task.sleep(for: .milliseconds(150))
+                return turns.max() ?? 0
+            }
+            browser.shelf = .activity
+            let start = ContinuousClock.now
+            let first = await busy { await activity.count() }
+            print("Activity: \(activity.tally.found) uses of \(activity.tally.skills.count) skills counted, read and grouped in \((ContinuousClock.now - start) / .milliseconds(1) - 150) ms, longest turn with drawing \(first) ms")
+            report("open Activity again", [await busy { browser.shelf = .all }, await busy { browser.shelf = .activity }].suffix(1))
+            var days: [Double] = []
+            for by in [-1, -1, -7, -7, 1, 1, 7, -1, -1, -1, -7, 1] { days.append(await busy { activity.step(by) }) }
+            report("each arrow key in the calendar", days)
+            var lenses: [Double] = []
+            for agent in activity.heard { lenses.append(await busy { activity.lens.agent = agent.id }) }
+            for kind in Uses.Kind.allCases { lenses.append(await busy { activity.lens = .init(kind: kind) }) }
+            report("each filter", lenses)
+            (activity.lens, activity.day, activity.showsAll) = (.init(), nil, true)
+            try? await Task.sleep(for: .milliseconds(300))
+            report("scroll all skills of 30 days", await scroll())
         }
 
         /// Not from inside a task: the app waits for what it started, and the task would be in its way.

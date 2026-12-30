@@ -3,7 +3,7 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 2,456 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 3,182 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20), with a program that made its skills up.
@@ -25,10 +25,22 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/closed-folder-dark.png)
 ![macOS does not tell of changes](../../window/shots/not-followed-light.png)
 ![The same in the dark](../../window/shots/not-followed-dark.png)
+![Activity: thirty days](../../window/shots/activity-light.png)
+![The same in the dark](../../window/shots/activity-dark.png)
+![One day of it](../../window/shots/activity-day-light.png)
+![The same in the dark](../../window/shots/activity-day-dark.png)
+![An agent whose uses are not known](../../window/shots/activity-not-known-light.png)
+![The same in the dark](../../window/shots/activity-not-known-dark.png)
+![Claude Code's history cannot be read, so no day is whole](../../window/shots/activity-unreadable-light.png)
+![The same in the dark](../../window/shots/activity-unreadable-dark.png)
+![The first count failed](../../window/shots/activity-failed-light.png)
+![The same in the dark](../../window/shots/activity-failed-dark.png)
+![First start without any history: no Activity in the sidebar](../../window/shots/activity-first-start-light.png)
+![The same in the dark](../../window/shots/activity-first-start-dark.png)
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 14 tests, 15 s (they wait for programs that hang or do not stop), no window
+window/run.sh test                # 19 tests, 18 s (they wait for programs that hang or do not stop), no window
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -67,6 +79,24 @@ Where a path is a link macOS would follow the folder it leads to, so the folder 
 | Links | Each within about 0.1 s: a skill edited behind a link inside a plugin's folder of Codex; the link that `CODEX_HOME` goes through replaced in one move, and an edit where it leads then. 200 writes to a log there caused no look. The same link replaced by one to the same place and then by another one, and its folder moved aside with a new one put at its name: heard. 200 files made beside the link caused no look. 400 links in one folder take one open file |
 | macOS refuses to tell of changes | The window says so in one line. Try Again asks macOS again: the line went and the next edit was heard |
 | 400 skills linked from another folder | macOS opens a file for each folder over each path, 4,600 here. An app gets 256, and then nothing was watched and nothing said so. Now the app asks for more room when it starts |
+
+## Activity
+
+Step 30a, on 30 December, on the made-up home with a month of sessions of Claude Code, Codex and pi that
+[history.py](../../window/checks/history.py) wrote. The window takes the rows of `uses --json` ([json.md](../json.md)) and only groups them by
+day, hour, skill and repo, in [Month.swift](../../window/Sources/SkillStudio/State/Month.swift).
+
+| Asked | Seen |
+|---|---|
+| A day's number equals `uses --json` | 398 uses in 30 days, each day the same. Also a test, for all agents, one agent and one kind of start, and for the busiest day by hour, skill and repo |
+| A usual day | The middle one of the other days that had a use, without today and days of which not all is known, when there are at least five. "3.1 times a usual day" from 1.5 times on, "Quieter than a usual day" up to 0.6, else "About a usual day". A day of which not all is known is only ever "At least 3 times a usual day", and today is never called quiet. The page says what a usual day is. Also a test |
+| By hour | `uses` gives one row for each skill, session and day, with the time of its last use. So a session counts in that hour only, and the page says so |
+| Not known | An agent without a known history shows "–" on each day, never 0, and its `why`. So does a day before `since`; when other agents had uses on it, their number has a "+". An agent that left no history takes nothing from the others; one whose history cannot be read (`may_have_more`) makes no day whole, seen with the logs of Claude Code closed. Also a test |
+| A skill's link | Opens the copy that the agent which used it loads, of the repo it was used in before one for the whole Mac. No link when there is no such copy here. Also a test |
+| Without any history | No Activity in the sidebar. When the first count failed it is there, and says why |
+| When it counts | At the start as long as no agent is known to have a history, when Activity is opened, when the person comes back to the window with Activity open, when a new day begins, and with Look Again there. One count at a time, and the old numbers stay. Look Again during a count starts one more after it. The time shown is that of the program. Not at every look, because counting reads logs. The system's notice of a new day was posted by hand, and one more count ran |
+| Keys | Arrows walk the calendar and the page follows, Escape goes back to all days. Read through the accessibility interface: each day says its date and number, each hour too. VoiceOver itself was not listened to |
+| Speed with 440 skills and 19,452 uses, on a busy Mac (load 8) | From the data to the drawn page 63 to 68 ms in 5 runs. Opening Activity with its numbers there 59 to 104 ms. A new count until it is drawn 380 to 410 ms, of which the program takes about 190. An arrow key 14 to 17 ms, 29 at most. A filter 26 ms, 48 at most. Scrolling all skills: 184 pictures at 60 a second, none late |
 
 ## Evidence
 

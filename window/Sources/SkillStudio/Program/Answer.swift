@@ -160,8 +160,12 @@ nonisolated struct SkillList: Decodable, Sendable {
         }
     }
 
+    /// What the last count of uses knew. Nothing when there was none.
+    struct Counted: Decodable, Sendable { var agents: [Uses.Heard] }
+
     var agents: [Agent]
     var skills: [Skill]
+    var counted: Counted?
     var unread: [Unread]
     /// Where a change, there or below, can change this answer.
     var watch: [String]

@@ -161,7 +161,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 ```json
 {
   "found": 230,
-  "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }] },
+  "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null, "may_have_more": false }] },
   "watch": ["/Users/me/.agents/skills", "/Users/me/.codex/config.toml", "/Users/me/.grok"]
 }
 ```
@@ -420,7 +420,7 @@ name it asks only for that skill or that source.
 ```json
 {
   "from": "2026-11-30", "to": "2026-12-29", "here": null, "counted": "2026-12-29T14:03:22+01:00",
-  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }],
+  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null, "may_have_more": false }],
   "skills": [
     { "name": "pdf", "used": { "sessions": 2, "typed": 0, "called": 1, "read": 2, "agents": ["codex"], "since": "2026-11-30", "last": "2026-12-28T09:15:00+01:00" } },
     { "name": "notes", "used": { "sessions": 0, "typed": 0, "called": 0, "read": 0, "agents": [], "since": "2026-11-30", "last": null } },
@@ -439,11 +439,14 @@ name it asks only for that skill or that source.
   so it can be later than `from`. `since` of an agent is the first whole day from which all its uses are known, by its logs and our own record, and null when that is none.
   It is never later than 29 days ago for an agent with a log. A use from before it is still shown.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
+  **`may_have_more`** is true when the agent left a history that could not be read, or not all of it, or one of other days alone: then no number of its uses is whole, on any day. With `since` null and `may_have_more` false
+  it left no history here, and takes nothing from the numbers of the others. What another Mac could not read is not in it: only that Mac's own answer says so.
   An agent whose folder was moved by a variable such as `CODEX_HOME` is one agent here, with the sessions of both folders.
   A log that the agent deleted or moved to its archive after it was counted changes none of this.
 - **`skills`** are those used in that time, and those an agent sees from this folder, a plugin's as `tools:lint`. A use of `tools:lint` is never one of another skill called `lint`, also when the model left out the name of the plugin. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
 - **`uses`** has one row for each skill, session and local day, newest first, so a day's number is its count of rows, and a session that used a skill on two days has two rows. `sessions` counts it once. `at`
   is the last use on that day. A session of a helper counts as the one that started it.
+- **`kinds`** is how the session used the skill: `typed` when the person named it in a message, as `/pdf`; `called` when the agent started it with its own tool for skills; `read` when the agent opened its `SKILL.md`, also with a command such as `cat`. One row can have several.
 - **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.
 - Sessions started in a temporary folder outside the home are left out: they are test runs.
 
