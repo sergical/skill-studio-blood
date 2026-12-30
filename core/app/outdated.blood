@@ -117,6 +117,8 @@ fn repos(all: Vec<answer.Origin>) -> u64 {
     out.len()
 }
 
+fn to_get_git() -> answer.Next { answer.Next { say: "To get git, run this in a terminal and agree to Apple's tools: xcode-select --install", args: [] } }
+
 /// What `outdated` answers. `room` is an empty folder for what is fetched.
 fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { tools.Tools, disk.Read, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
     let meant = plan.named(a.facts, name)
@@ -139,6 +141,6 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
     for u in lost { out.push("  ${closed(u, home)}\n") }
     for o in found { out.push(aged(o, home)) }
     let next = answer.allow(lost)
-    if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(answer.Next { say: "To get git, run this in a terminal and agree to Apple's tools: xcode-select --install", args: [] }) }
+    if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(to_get_git()) }
     answer.Answer { next, ..answer.done(out, answer.Outdated { checked: local_time(std.sys.Clock.wall().ns)?, newer: fresh.len(), moved, sources: found, unread: answer.unread(home, a.agents, lost) }) }
 }

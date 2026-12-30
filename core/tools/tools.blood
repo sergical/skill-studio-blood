@@ -2,9 +2,9 @@
 /// program's process group, so whoever ends that ends it too.
 namespace tools
 
-/// A program of the person's own. The step that needs another one adds it here.
+/// A program of the person's own. The step that needs another one adds it here. `PlainGit` is git without the person's settings, for what asks no server and so needs no login: a setting can name a program that git starts for a file.
 @derive(Eq, Show, Copy)
-pub enum Tool { Git, Claude }
+pub enum Tool { Git, PlainGit, Claude }
 
 /// What a program did: the number it exited with, 255 when a signal ended it, and what it printed.
 @derive(Eq, Show)
@@ -27,13 +27,14 @@ const OUR_GIT: [str; 4] = ["GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCK
 /// The programs as they are found in `dirs`, the value of `PATH`.
 pub layer Tools.Live(dirs: str): Tools needs { std.sys.Process, std.sys.Fs } {
     fn run(tool: Tool, args: Vec<str>, folder: str, seconds: u64) -> Ran fails { std.sys.IoError } {
-        let name = match tool { .Git => "git", .Claude => "claude" }
+        let name = match tool { .Git | .PlainGit => "git", .Claude => "claude" }
         let at = dirs.split(":").find_index { d => d.starts_with("/") && (std.sys.Fs.exists(std.path.join(d, name)) ?? false) } ?? { fail std.sys.io(.NotFound, name) }
         let path = std.path.join(dirs.split(":")[at], name)
         // Without Apple's tools, their `git` opens a window that offers to install them.
         if path == "/usr/bin/git" && ended("xcode-select", ["-p"], "", 10)?.code != 0 { fail std.sys.io(.NotFound, name) }
         let all: Vec<str> = [q.clone() for q in QUIET]
-        if tool is .Git { for q in OUR_GIT { all.push(q.clone()) } }
+        if tool is .Git | .PlainGit { for q in OUR_GIT { all.push(q.clone()) } }
+        if tool is .PlainGit { all.append_move(["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null"]) }
         all.push(path)
         all.append_cloned(args)
         ended("/usr/bin/env", all, folder, seconds)?

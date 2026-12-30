@@ -49,6 +49,7 @@ skill-studio uses                 how often each skill was used in the last 30 d
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
 skill-studio add ./pdf            put a copy of a skill's folder where every agent on this Mac has it (also: --here, for this repo)
+skill-studio add owner/repo       which skills a git repo has (also: --pin, a folder in it, and NAME --preview to read one before you have it)
 skill-studio new pdf              the same for a new skill, from the text on standard input
 skill-studio set pdf off --here   off in this repo alone, for the agents that can do that. The others are named (also: ask, auto)
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
@@ -107,7 +108,7 @@ in its signature.
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
 | `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
-| `fetch` | What a source has, by git: where a pin leads now, the files of a commit, and how an installed skill stands to them | `Read`, `Tools` |
+| `fetch` | What a source has, by git: where a pin leads now, the files of a commit, which skills it offers, and how an installed skill stands to them | `Read`, `Tools`, the folder for temporary files |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | What the wants file says, and the keys that make it say something else | nothing |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
@@ -250,9 +251,10 @@ entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write an
 | Claude Code | `~/.claude/plugins/installed_plugins.json`, or the same beside its settings where `CLAUDE_CONFIG_DIR` moved them, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
 | Codex | `plugins/cache/MARKETPLACE/NAME/VERSION` in `~/.codex`, or where `CODEX_HOME` says, and `[plugins."name@marketplace"]` in its `config.toml` | The plugin's own folder |
 
-**The network** is used by `outdated`, through the person's own `git`, and by `update` for a plugin, through `claude`. For `outdated`: one request for each source brings the newest commit and the installed one without the files in them; a second one brings
+**The network** is used by `outdated` and by `add` for a git repo, through the person's own `git`, and by `update` for a plugin, through `claude`. For `outdated`: one request for each source brings the newest commit and the installed one without the files in them; a second one brings
 the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23
-addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves.
+addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves. For `add owner/repo`: one request for the names of all files, and one for every SKILL.md. Measured on 30 December: 9 skills
+took 1.2 s and 64 KB, 216 took 1.6 s and 1.3 MB. git itself then writes the files into the folder for temporary files, without the person's git settings and with the repo's own attributes off: no filter such as Git LFS is started, and each file has the hash it has in the repo.
 
 Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 layouts, and the same for a live folder and for a copy. "The entry" is the plugin's own in the marketplace's list.
 
