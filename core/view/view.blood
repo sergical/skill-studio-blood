@@ -92,7 +92,7 @@ pub struct Copies { name: str, folders: Vec<str>, same: Option<bool> }
 pub struct Fill { agent: u64, from: From, skills: u64, chars: u64 }
 
 /// What the list of an agent that has a limit for it, Claude Code or Codex, shows of that. `listed` is what it takes, in characters for Claude Code and in tokens for Codex. `cut` descriptions were shortened, and `capped` ones are longer than the agent
-/// gives of any. `by_name` skills came without one: `lost` are those of which a file here has a description, and `asked` those for which the person's settings want the name alone. `missing` were left out for want of room,
+/// gives of any. `by_name` skills came without one: `lost` are those of which a file here has a description, and `asked` those for which the person's settings want the name alone. at least `missing` were left out for want of room,
 /// `None` when that is not known, as always of a list of Codex that has names alone. `described` says that the list has any description at all.
 @derive(Eq, Show, std.Json)
 pub struct Budget { agent: u64, listed: u64, cut: u64, capped: u64, by_name: u64, lost: u64, asked: u64, missing: Option<u64>, described: bool }

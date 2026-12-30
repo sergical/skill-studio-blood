@@ -62,7 +62,7 @@ fn differences(a: Look, agent: u64, room: Option<Room>) -> str {
         let parts: Vec<str> = []
         if b.cut > 0 { parts.push("${b.cut} descriptions were cut (${some(cut)})") }
         if b.lost > 0 { parts.push("${b.lost} skills were given by name only (${some(bare)})") }
-        if (b.missing ?? 0) > 0 { parts.push("${b.missing ?? 0} skills were left out") }
+        if (b.missing ?? 0) > 0 { parts.push("at least ${b.missing ?? 0} skills were left out") }
         if b.full() { out.push("  Did not fit for ${who}: ${std.text.join(parts, ", ")}.\n") } else if !b.described && b.by_name > 0 { out.push("  ${who} gave every skill by name only: its list holds no descriptions. Codex 0.176 and later do that.\n") }
     }
     if !long.is_empty() { out.push("  Longer than ${who} gives of any description: ${some(long)}. It gives ${a.facts.longest} characters.\n") }

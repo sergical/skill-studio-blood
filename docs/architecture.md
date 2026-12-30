@@ -427,19 +427,20 @@ All of this was found out on 30 December 2026. "Asked" means in a throwaway home
 
 OpenCode 2.6.7 and pi 1.12.0 have no limit: each gave 300 descriptions of 1,000 characters whole (asked). Cursor and Grok Build write no list down, and whether they have a limit is not known.
 
-- **`all` never makes a list worse.** When the last list in this folder was written with the settings of today and no description was shortened or left out, there is nothing to change and nothing is offered, whatever an estimate says. The settings
-  are those of today when none of the agent's settings files was written after the list.
+- **`all` never makes a list worse.** When the last list in this folder was written with the settings of today, has every skill that the agent loads now, and no description was shortened or left out, the limit stays, whatever an estimate says. The settings
+  are those of today when none of the agent's settings files was written after the list. Whether Codex gives descriptions goes by its settings alone, since another version may have written the list.
 - Else it goes by an estimate. **A limit is a ceiling, not a cost**: a higher one only lets through what is there. So `all` needs no exact value. It takes what every skill's own file has, and from the last list only the skills without a file here,
   and adds a quarter. When the limit that counts in this folder holds that, there is nothing to change.
 - **Claude Code** then gets the share that holds it on the smallest context its models have, 200,000 tokens, in whole hundredths. So it holds on a larger one too.
 - **Codex** gets descriptions, and the most tokens it takes, 10,000. `model_context_window` counts only up to the most the model can have, which is 272,000 for some, so also with that setting a list that fits into 10,000 gets that limit.
 - **A list of Codex that needs more than 10,000** has no limit that holds it. Without one, a model with more than 500,000 tokens of context has more room, and any other has less. Which model it will be is not known, so `all` then sets a limit only where the
-  person has one already, or where the last list shows that it had less without one. When the limit is 10,000 already, `limit codex none` is offered. It takes the limit out and keeps the descriptions, while `default` takes both keys out, which gives names alone.
+  person has one already, or where the last list shows that it had less without one. When the limit is 10,000 already and the settings ask for a context of more than 500,000, `limit codex none` is offered. When they name no context, the answer only mentions it. It takes the limit out and keeps the descriptions, while `default` takes both keys out, which gives names alone.
 - Whether everything came whole is what the next list shows. The report says of a list only what is in it, and that a count is not known where it is not. A name without a description in a list that was far from full is not the limit's doing, nor is one
   the person's settings ask for, nor one of Codex while its descriptions are off. After a change of the settings that is known only of those the person asked for.
-- Codex leaves whole skills out when not even the names fit. How many is known only with the settings of today, and when they set a limit or the names fit into the least it has, 2,000 tokens.
+- Codex leaves whole skills out when not even the names fit. At least how many is known only with the settings of today, and when they set a limit or the names fit into the least it has, 2,000 tokens. Those that came with Codex are not counted.
 - **What goes before the person's own file is named, and nothing is written**, since it would not count.
 - The cost is about what the whole list takes more than the last one in this folder, in tokens. Claude Code itself takes 3 characters for one.
+- Accepted: the limit is the person's own and holds in every repo, so 10,000, which helps a model with a small context, can be less than the default of one with more than 500,000 tokens. `limit codex all` says so when it writes the number.
 - Accepted: with `skills.config = []` as a dotted key in Codex's settings the edit is refused, with its reason.
 
 ### How the rules are checked

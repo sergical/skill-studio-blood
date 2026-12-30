@@ -2,7 +2,7 @@
 namespace answer
 
 /// What the newest list shows that the agent wrote down, `in_folder` when that was in this folder and else in another one. `size` is what it takes. `cut` descriptions were shortened, `capped` ones are longer than the agent gives of any, `by_name`
-/// skills came without one, of which `not_by_limit` for another reason than the limit, and `missing` were left out of the list for want of room. The last two are `None` when that is not known.
+/// skills came without one, of which `not_by_limit` for another reason than the limit, and at least `missing` were left out of the list for want of room. The last two are `None` when that is not known.
 @derive(Eq, Show, std.Json)
 pub struct Given { at: str, version: str, in_folder: bool, skills: u64, size: u64, cut: u64, capped: u64, by_name: u64, not_by_limit: Option<u64>, missing: Option<u64> }
 
