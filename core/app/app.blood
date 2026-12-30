@@ -101,14 +101,14 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if !asked.writes && name != "uses" && not_counted<bool>(g, asked) is .Some(no) { return answer.print(no, name, json) }
     if name == "agents" && !asked.writes { return answer.print(list_agents(g, home, folder)?, name, json) }
     let shell_room = std.sys.Env.var(sources.CLAUDE_ROOM) ?? ""
+    let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "", shell_room }
     if name == "look" {
         let (a, all) = look_with_uses(who, home, folder)
-        return answer.print(summary(a, uses.tally(all), home, shell_room), name, json)
+        return answer.print(summary(a, uses.tally(all), r), name, json)
     }
     if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
     if name == "repo" && !asked.writes { return answer.print(list_repos(who, home)?, name, json) }
     if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
-    let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "", shell_room }
     if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }
     if name == "limit" && !asked.writes { return answer.print(show_limit(r, asked.words[0]), name, json) }
     if name == "advice" { return answer.print(advice(r, asked.limit)?, name, json) }

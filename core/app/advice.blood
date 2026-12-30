@@ -140,7 +140,7 @@ fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { d
         let said = if x.typed > 0 { "you started it in ${plural(x.typed, "session")} ${when}, and no agent did by itself" } else { "nobody used it ${when}" }
         let whom = called_all(x.by.map { i => a.agents[i].clone() })
         let costs = if x.chars == 0 { "" } else { ". Its description, ${plural(x.chars, "character")}, is in every session of ${whom}" }
-        advised.push(answer.Advice { name: x.name.clone(), ids: x.folders.clone(), reason: if x.typed > 0 { .OnlyTyped } else { .Unused }, typed: x.typed, chars: x.chars, agents: x.by.map { i => a.agents[i].key.clone() }, why: "${said}${costs}.", next: set_all(if to is .Off { "To turn it off" } else { "To have it only when you ask" }, x.name, to) })
+        advised.push(answer.Advice { name: x.name.clone(), ids: x.folders.clone(), reason: if x.typed > 0 { .OnlyTyped } else { .Unused }, typed: x.typed, chars: x.chars, agents: x.by.map { i => a.agents[i].key.clone() }, why: "${said}${costs}.", next: set_all(if to is .Off { "Turn it off" } else { "Have it only when you ask" }, x.name, to) })
     }
     // What fills the most sessions comes first.
     advised.sort_by { x, y => match (y.chars * y.agents.len()).cmp(x.chars * x.agents.len()) { .Equal => std.text.cmp(x.name, y.name), other => other } }
