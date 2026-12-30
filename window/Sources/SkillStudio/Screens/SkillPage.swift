@@ -121,7 +121,6 @@ private struct SwitchRow: View {
     let library: Library
 
     @State private var isSlow = false
-    @State private var isExplaining = false
 
     var body: some View {
         let progress = library.progress(at: place)
@@ -137,13 +136,7 @@ private struct SwitchRow: View {
                 if isSlow { ProgressView().controlSize(.small).accessibilityLabel("Waiting for \(name)") }
                 if let words { Text(words).font(.callout).foregroundStyle(.secondary).fontWeight(.regular) }
                 if hasState, let why = stand.why {
-                    Button("More about \(name)", systemImage: "info.circle") { isExplaining = true }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .popover(isPresented: $isExplaining) {
-                            Text(why).font(.callout).fontWeight(.regular).textSelection(.enabled)
-                                .frame(width: 320, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(14)
-                        }
+                    MoreButton(name: "More about \(name)", words: why)
                 }
                 if !stand.can.isEmpty {
                     WantSwitch(label: name, stand: stand, taken: shown.want) { library.press($0, at: place) }
@@ -157,20 +150,7 @@ private struct SwitchRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, logo == nil ? 0 : 24)
             }
-            if let complaint = library.complaints[place] {
-                let words = ([complaint.said] + complaint.left.map(line)).joined(separator: "\n")
-                Label(words, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .fontWeight(.regular)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onAppear { AccessibilityNotification.Announcement(words).post() }
-                // Only while it is this change that `undo` takes back.
-                if let undo = complaint.undo, undo == library.newest?.id {
-                    Button("Undo") { library.undo() }.controlSize(.small).disabled(library.isBusy).fontWeight(.regular)
-                }
-            }
+            if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library).fontWeight(.regular) }
         }
         .padding(.vertical, 5)
         // Most answers come within a few frames. A spinner that only flashes would be noise.
@@ -192,9 +172,57 @@ private struct SwitchRow: View {
         default: nil
         }
     }
+}
+
+/// What the program said about a press that did not do all it should.
+private struct Complained: View {
+    let complaint: Library.Complaint
+    let library: Library
+
+    var body: some View {
+        // When a part was done, the switches show it. What was not done is what the person has to hear.
+        let left = complaint.left.map(line).joined(separator: "\n")
+        let words = left.isEmpty ? complaint.said : left
+        Label {
+            Text(words)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(complaint.undo == nil ? .red : .orange)
+        }
+        .font(.callout)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { AccessibilityNotification.Announcement(words).post() }
+        HStack {
+            // Only while it is this change that `undo` takes back.
+            if let undo = complaint.undo, undo == library.newest?.id {
+                Button("Undo") { library.undo() }.controlSize(.small).disabled(library.isBusy)
+            }
+            if !left.isEmpty { MoreButton(name: "All that was done", words: complaint.said) }
+        }
+        .padding(.leading, 24)
+    }
 
     private func line(_ left: Change.Left) -> String {
         let agent = left.agent.map(library.name) ?? "All agents"
-        return "\(agent): \(left.why)"
+        return left.why.contains(agent) ? left.why : "\(agent): \(left.why)"
+    }
+}
+
+/// Words that wait until somebody asks for them.
+private struct MoreButton: View {
+    let name: String
+    let words: String
+
+    @State private var isOpen = false
+
+    var body: some View {
+        Button(name, systemImage: "info.circle") { isOpen = true }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help(name)
+            .popover(isPresented: $isOpen) {
+                Text(words).font(.callout).fontWeight(.regular).textSelection(.enabled)
+                    .frame(width: 340, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(14)
+            }
     }
 }

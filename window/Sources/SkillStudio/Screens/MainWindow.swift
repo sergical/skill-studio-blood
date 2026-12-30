@@ -14,7 +14,9 @@ struct MainWindow: View {
             if let id = browser.chosen, let skill = browser.library.skill(id) {
                 SkillPage(skill: skill, library: browser.library) { browser.chosen = $0 }
             } else if browser.library.read != nil {
-                ContentUnavailableView("No skill chosen", systemImage: "square.stack.3d.up")
+                ContentUnavailableView("No skill chosen", systemImage: "square.stack.3d.up").background(Color("Page"))
+            } else {
+                Color("Page").ignoresSafeArea()
             }
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)

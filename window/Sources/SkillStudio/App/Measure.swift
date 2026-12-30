@@ -41,7 +41,7 @@
             report("each arrow key, with its page", steps)
             let look = ContinuousClock.now
             await browser.library.look()
-            print("ask the program and read 438 skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
+            print("ask the program and read \(browser.library.skills.count) skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
             NSApp.terminate(nil)
         }
 

@@ -30,8 +30,9 @@ final class Browser {
         }
     }
 
-    /// Nothing for a state while no state is known.
+    /// Nothing before the first list, and for a state while no state is known.
     func count(on shelf: Shelf) -> Int? {
+        if library.read == nil { return nil }
         if case .want = shelf, library.knowsNothing { return nil }
         return library.skills.count { holds(shelf, $0) }
     }

@@ -112,16 +112,22 @@ case "names":
     exit(wrong == 0 ? 0 : 1)
 case "open":
     let like = args.count > 4 ? Int(args[4])! : 1
+    let at = Array(rows().enumerated().filter { words($0.element).hasPrefix(args[3] + ",") })[like - 1].offset
     let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
-    var found: [Int] = []
-    for step in 0...60 where found.count < like {
-        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 60) as CFNumber)
-        usleep(80_000)
-        for (at, row) in rows().enumerated() where !found.contains(at) && words(row).hasPrefix(args[3] + ",") { found.append(at) }
+    // The list only guesses how tall rows out of sight are, so it is scrolled until the row is there.
+    func top(_ e: AXUIElement) -> CGFloat {
+        var p = CGPoint.zero
+        if let v = get(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
+        return p.y
     }
-    AXUIElementSetAttributeValue(rows()[found[like - 1]], kAXSelectedAttribute as CFString, kCFBooleanTrue)
+    let start = top(get(skills!, kAXParentAttribute) as! AXUIElement)
+    for step in 0...100 where !(start + 80..<start + 500).contains(top(rows()[at])) {
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 100) as CFNumber)
+        usleep(20_000)
+    }
+    AXUIElementSetAttributeValue(rows()[at], kAXSelectedAttribute as CFString, kCFBooleanTrue)
     usleep(500_000)
-    print("row \(found[like - 1] + 1): \(words(rows()[found[like - 1]]))")
+    print("row \(at + 1): \(words(rows()[at]))")
 case "button":
     print(AXUIElementPerformAction(find(window) { ["AXButton", "AXLink"].contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }!, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
@@ -142,9 +148,13 @@ case "tree":
 case "press":
     print("before  " + line(group(args[3])))
     let part = kids(group(args[3])).first { name($0) == args[4] }!
+    let old = line(group(args[3]))
+    let start = ContinuousClock.now
     let done = AXUIElementPerformAction(part, kAXPressAction as CFString)
-    usleep(300_000)
-    print("after   " + line(group(args[3])) + "   (press: \(done == .success ? "accepted" : "error \(done.rawValue)"))")
+    // A refused one never moves.
+    while line(group(args[3])) == old, ContinuousClock.now - start < .seconds(3) { usleep(10_000) }
+    let took = Int((ContinuousClock.now - start) / .milliseconds(1))
+    print("after   " + line(group(args[3])) + "   (press: \(done == .success ? "accepted" : "error \(done.rawValue)"), \(took) ms)")
     print("all     " + line(group("All agents")))
 case "copy":
     front()

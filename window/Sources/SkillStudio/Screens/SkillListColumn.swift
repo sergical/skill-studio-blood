@@ -36,7 +36,7 @@ struct SkillListColumn: View {
                     .onSubmit { focus = .list }
                 if library.isShellSilent {
                     TroubleBar(
-                        words: "Your shell did not tell its settings in time. If you moved the folder of an agent, its skills may be missing here, and a change may go to the wrong file.",
+                        words: "Your shell did not answer in time. If you moved the folder of an agent, its skills may be missing here, and a change may go to the wrong file.",
                         library: library)
                 }
                 if let read = library.read {
