@@ -179,7 +179,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 
 `list --all-repos` has the skills of the home folder, as `list` gives them there, and for each repo of [`repo`](#repos) the rows that `list --here` gives in it. It does not matter where it runs.
 
-- **Each row of a repo has it in `repo`**, and a command about that row takes `--repo` with it. No copy is there twice.
+- **Each row of a repo has it in `repo`**, and a command about that row takes `--repo` with it. There is one row for each `path` and `repo`: a plugin's skill that two repos have lies in one folder, and can be on in one of them and off in the other.
 - Every other option works on all rows, before `--sort` and `--limit`. `--not claude` goes by what Claude Code has in the folder the row is from. `--here` leaves out the home folder.
 - **`unread`** has what cannot be read in any of them. One closed repo hides no other.
 - **`watch`** has the paths of all of them, also those where a repo without skills would have its first one.
@@ -197,7 +197,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 ```
 
 - **A repo is known** when a session was started in it or below it, as the last `uses` found, or when it was added. `last` is the day of the last session, or null, and `added` whether `repo add` put it there.
-- It is in `repos` while it is there and has a skill of its own, in a folder that some agent reads when it is started at the repo's top. `skills` is how many, without those of plugins. An added one that is gone or has none is in `empty`.
+- It is in `repos` while it is there and has a skill of its own, in a folder where some agent looks in any repo, such as `.claude/skills`. `skills` is how many. Those of plugins, and those that only pi's settings lead to, do not count. An added one that is gone or has none is in `empty`, and one that cannot be read is in `unread`. While the choices file cannot be read, or is one of a later version, it is not known which repos are hidden: then `repos` is empty, and `unread` has that file.
 - **A worktree** is no repo of its own: its main folder counts. Outside git the folder itself does. The home folder is never one, nor is a folder for temporary files outside it.
 - **`hidden`** are those that `repo hide` took out. They stay out after new sessions, until `repo add`.
 - **`counted`** is the time of the last `uses` on this Mac, or null when it did not run here since this program keeps where sessions were started. Then `next` holds `uses`.

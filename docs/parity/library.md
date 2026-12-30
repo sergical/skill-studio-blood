@@ -82,6 +82,9 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 - Outside git each folder counts for itself, also one below another. When both have skills both are listed, and no skill is there twice.
 - A worktree, or a path through a link, that a person writes into `added_repos` by hand counts as it is written. `repo add` writes the main folder.
 - A session that began in a repo which could not be read during the count is kept by the folder it names, and not by its repo.
+- A repo whose only skills are a plugin's, or lie where only pi's settings lead, its own or the person's, is not a repo here: `repo add` leaves it out too. In a repo with others, `list --all-repos` has those as well, and the number in `repo` does not.
+- The day of the last session goes by the time of its log file.
+- `--source ADDRESS` goes by the name of the source that has it. Two hosts with a repo of one name are both meant.
 - Only this Mac's record counts. The sessions of another Mac, whose record may lie beside it, name folders that are not here.
 
 ### Screens (the app shows the program's JSON)

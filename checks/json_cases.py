@@ -1458,6 +1458,43 @@ def all_my_repos():
     case("a record of the version before asks for uses first, and then a repo of a saved use is known without its log", ["uses"] in [n["args"] for n in asked["next"]] and asked["data"]["counted"] is None and known().get("~/src/new") == (1, False, today), [asked, known()])
 
 
+def what_a_repo_goes_by():
+    # When these fail: `known_repos` or `track` in core/app/repo.blood, `scan.own`, `row_key`, or `change.taken_back`.
+    home = new_home(); src, wants = home / "src", home / ".agents/wants.toml"; mine = '[options]\nadded_repos = [\n  "~/src/c", # mine\n  "~/src/c",\n]\n'
+    for name in "abc": (src / name / ".git").mkdir(parents=True); skill_at(src / name, f".claude/skills/{name}", name)
+    def lists(): return tomllib.loads(wants.read_text())["options"]
+    def folders(): return [r["folder"] for r in ask(home, "repo")["data"]["repos"]]
+    wants.write_text(mine); once = folders(); hid = ask(home, "repo", "hide", str(src / "c")); left = lists() if hid["end"] == "Done" else {}
+    case("a repo that is listed twice, over several lines, is one repo, and repo hide takes it out", once == ["~/src/c"] and left == {"added_repos": [], "hidden_repos": ["~/src/c"]} and "# mine" in wants.read_text(), [once, hid])
+    for do, to in (("add", "added_repos"), ("hide", "hidden_repos")):
+        wants.write_text(mine.replace("added_repos", to)); first = ask(home, "repo", do, str(src / "a")); ask(home, "repo", do, str(src / "b")); own = ["~/src/c"] * 2
+        back = ask(home, "undo", first["undo"]); less = lists(); again = ask(home, "redo")
+        case(f"undo and redo of one repo {do} leave the entries beside it", (back["end"], less, again["end"], lists()) == ("Done", {to: ["~/src/b", *own]}, "Done", {to: ["~/src/b", "~/src/a", *own]}) and "# mine" in wants.read_text(), [back, less, again])
+
+    wants.write_text('[options]\nadded_repos = ["~/src/a", "~/src/b", "~/src/p", "~/src/q"]\n'); lint = skill_at(home, ".claude/plugins/cache/shop/tools/1.0.0/skills/lint", "lint"); top = lint.parents[2]; (src / "p/.git").mkdir(parents=True)
+    (top / ".claude-plugin").mkdir(); (top / ".claude-plugin/plugin.json").write_text('{"name":"tools","version":"1.0.0"}')
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "project", "projectPath": str(src / n), "installPath": str(top), "version": "1.0.0"} for n in "abp"]}}))
+    for name, on in (("a", "true"), ("b", "false"), ("p", "true")): (src / name / ".claude").mkdir(exist_ok=True); (src / name / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":%s}}' % on)
+    (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["~/src/q/skills"]}'); (src / "q/.git").mkdir(parents=True); skill_at(src / "q", "skills/quiz", "quiz")
+    every = lambda *args: [(s["name"], s["repo"]) for s in ask(home, "list", "--all-repos", *args)["data"]["skills"] if s["repo"]]
+    case("a plugin that is on in one repo and off in another has a row for each", every("--state", "off", "--agent", "claude") == [("tools:lint", str(src / "b"))] and every("tools:lint") == [("tools:lint", str(src / n)) for n in "ab"], every())
+    no = ask(home, "repo", "add", str(src / "p"), str(src / "q")); case("repo, repo add and list --all-repos agree that a repo with no skill in a usual folder of its own is none", no["end"] == "Failed" and folders() == ["~/src/a", "~/src/b"] and {r for _, r in every()} == {str(src / "a"), str(src / "b")}, [no, folders(), every()])
+    # OpenCode's history is read by sqlite3, and this one says when it is asked.
+    db = home / ".local/share/opencode/opencode.db"; db.parent.mkdir(parents=True); db.write_text(""); (home / "own").mkdir(); (home / "own/sqlite3").write_text('#!/bin/sh\ntouch "$HOME/own/asked"\necho "[]"\n'); (home / "own/sqlite3").chmod(0o755)
+    for args in (["repo"], ["list", "--all-repos"]): ask(home, *args, path=f"{home}/own:/usr/bin:/bin"); case(f"{' '.join(args)} asks for no history of an agent", not (home / "own/asked").exists()); (home / "own/asked").unlink(missing_ok=True)
+
+    was = files(home); no = [ask(home, *args) for args in (["remove", "pdf", "--repo", ""], ["set", "pdf", "off", "--agent", ""], ["list", "--source", ""], ["add", "./pdf", "--pin", " "], ["repo", "hide", ""], ["undo", ""])]
+    case("an empty word or value is wrong, and nothing runs", {a["end"] for a in no} == {"WrongUse"} and files(home) == was, no)
+    case("list --all-repos is the same with --repo", ask(home, "list", "--all-repos", "--repo", str(src / "a")) == ask(home, "list", "--all-repos"))
+
+    (home / "shut/x/.git").mkdir(parents=True); skill_at(home / "shut/x", ".claude/skills/x", "x"); wants.write_text('[options]\nadded_repos = ["~/shut/x", "~/src/a"]\n')
+    with closed(home / "shut"): shut = ask(home, "repo"); case("an added repo in a closed folder is one that cannot be read, not one without skills", shut["data"]["empty"] == [] and [u["path"] for u in shut["data"]["unread"]] == [str(home / "shut/x")] and folders() == ["~/src/a"], shut)
+    (home / ".claude/projects/-p").mkdir(parents=True); (home / ".claude/projects/-p/s.jsonl").write_text(json.dumps({"type": "user", "message": {"content": "hello"}, "cwd": str(src / "b"), "sessionId": "s", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}, separators=(",", ":")) + "\n")
+    ask(home, "uses"); found = folders(); wants.write_text('form = 2\n[options]\nhidden_repos = ["~/src/b"]\n'); later = ask(home, "repo")
+    with closed(wants): shut = ask(home, "repo")
+    case("while the choices file does not tell which repos are hidden none is looked at, and the answer says why", found == ["~/shut/x", "~/src/a", "~/src/b"] and all(a["data"]["repos"] == [] and [u["path"] for u in a["data"]["unread"]] == [str(wants)] and "hidden" in a["said"] for a in (later, shut)), [found, later, shut])
+
+
 def one_plugin_of_two_agents():
     """Claude Code and Codex each have a plugin of the same name. What is asked of one is never done to, or told of, the other."""
     home = new_home(("pdf",)); lints = {}
@@ -1591,6 +1628,7 @@ def keeping_the_newest():
 
 with tempfile.TemporaryDirectory() as BASE:
     all_my_repos()
+    what_a_repo_goes_by()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
