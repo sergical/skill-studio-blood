@@ -174,11 +174,18 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
     out.push("Needs you\n")
     let needs = if lost.is_empty() { "" } else { "  This is not the whole answer. ${lost.len()} ${if lost.len() == 1 { "thing" } else { "things" }} could not be read, so a skill may be missing or a state not known:\n" }
     for u in lost { needs.push("  ${closed(u, home)}\n") }
+    // One line for all the agents that refuse one copy for one reason.
+    let broken: Vec<(str, str, u64, Vec<str>)> = []
     for r in a.view.rows {
-        if r.rule is .Some(.Broken { why }) {
-            needs.push("  Broken for ${a.agents[r.agent].name}: ${r.name}, ${why} (${answer.short(home, a.facts.entries[r.entry ?? 0].path)})\n")
-        }
+        let (.Some(.Broken { why }), .Some(e)) = (r.rule.clone(), r.entry) else { continue }
+        let k = a.facts.entries[e].skill
+        if broken.find_index({ x => x.1 == why && (x.2 == e || (k is .Some(_) && a.facts.entries[x.2].skill == k)) }) is .Some(i) { broken[i].3.push(a.agents[r.agent].name.clone()) } else { broken.push((r.name.clone(), why.clone(), e, [a.agents[r.agent].name.clone()])) }
     }
+    for (name, why, e, whom) in broken {
+        let help = if a.facts.entries[e].skill is .Some(k) && facts_against(a, k) && mending(a, k) is .Ok(_) { ". To mend it: skill-studio fix ${disk.typed(name_to_fix(a, k))}" } else { "" }
+        needs.push("  Broken for ${spoken(whom)}: ${name}, ${why} (${answer.short(home, a.facts.entries[e].path)})${help}\n")
+    }
+    for k in 0..a.facts.skills.len() { if view.for_nobody(a.facts, a.view.rows, k) { needs.push("  ${facts.name_of(a.facts.skills[k])}: ${answer.NOBODY} (${answer.short(home, a.facts.skills[k].folder)})\n") } }
     let none = wants.read("")
     let w = try { load_wishes(home)? } catch {
         e => {

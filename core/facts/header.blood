@@ -27,8 +27,7 @@ fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
     }
 }
 
-/// A header that is not valid YAML, read line by line as most agents do: `key: the rest of the line`. A
-/// description with a colon in it is the usual cause. The header stays marked as not valid.
+/// A header with a line that cannot be mended, read line by line as most agents do: `key: the rest of the line`.
 fn loosely(y: [u8], skill: Skill) -> Skill {
     let out = skill.clone()
     for line in std.text.from_utf8_lossy(y).split("\n") {
@@ -59,17 +58,26 @@ pub fn hand_edits(text: str, stop: Option<bool>) -> Vec<(keys.Place, Option<str>
     if own { [(hand_mark(), .None), (hand_key(), was)] } else { [(hand_key(), .Some(if was == .Some("false") { "true" } else { "false" })), (hand_mark(), .Some(was ?? keys.NOT_SET))] }
 }
 
-/// The skill in `folder`, whose `SKILL.md` holds `src`. Its `sidecar_ask_only`, `changed` and `hash` are not in that text, so they are left empty.
+/// The skill in `folder`, whose `SKILL.md` holds `src`. Its `sidecar_ask_only`, `changed` and `hash` are not in that text, so they are left empty. A header with a fault is read as its writer meant it, which is what an agent that loads it all the same makes of it.
 pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     let skill = Skill {
-        folder: folder.clone(), name: "", description: "", header: .Missing, ask_only: false,
+        folder: folder.clone(), name: "", description: "", header: .Missing, flaws: [], ask_only: false,
         sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, never_by_hand: false, cut: false, bytes: src.len(), changed: 0, hash: "",
     }
-    let .Some(head) = front(src) else { return skill }
-    skill.header = .NotYaml
+    let good = front(src)
+    let mended = ""
+    if !(good is .Some(head) && strict(head, mut y) is .None && values(head, y).is_empty()) {
+        let text = std.text.from_utf8_lossy(src)
+        let x = mend(text, mut y)
+        skill.flaws = x.flaws
+        if x.yaml.is_empty() { return skill }
+        skill.header = if keys.reads(text, hand_key()) { .Good } else { .NotYaml }
+        mended = x.yaml
+    } else { skill.header = .Good }
+    let own = std.bytes.of_str(mended)
+    let head: [u8] = if mended.is_empty() { good ?? src[0..0] } else { own.view_of() }
     yaml.Doc.parse_bytes_view_into(head, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return loosely(head, skill) }
     let .Some(root) = y.doc.root_id() else { return skill }
-    skill.header = .Good
     skill.name = text_at(y.doc, head, root, "name")
     skill.description = text_at(y.doc, head, root, "description")
     skill.ask_only = text_at(y.doc, head, root, "disable-model-invocation") == "true"
@@ -85,7 +93,7 @@ pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
 }
 
 /// How the header of skill `s` alone makes agent `a` stand to it. An agent that obeys both lines does not have a skill that neither the model nor the person can start. Codex does not read it.
-pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want { if a.asks_by_sidecar || !s.ask_only { .Auto } else if s.not_by_hand && a.obeys_hand { .Off } else { .Ask } }
+pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want { if withheld(a, s) is .Some(_) { .Ask } else if a.asks_by_sidecar || !s.ask_only || overlooked(a, s) { .Auto } else if s.not_by_hand && a.obeys_hand { .Off } else { .Ask } }
 
 /// The file beside a `SKILL.md` that only Codex reads.
 pub const SIDECAR: str = "agents/openai.yaml"

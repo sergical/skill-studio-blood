@@ -20,6 +20,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--not", takes: "AGENT", about: "without the skills that this agent has too" }
         Extra { name: "--state", takes: "STATE", about: "only those that are ${STATES} for the agent, or for any" }
         Extra { name: "--not-used", takes: "", about: "only those without a use in that time. One of which that is not known is left out" }
+        Extra { name: "--problems", takes: "", about: "only those that some agent refuses, or whose state is not known" }
         Extra { name: "--source", takes: "NAME", about: "only those from this source, or ${BY_HAND}" }
         Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
         Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }
@@ -42,7 +43,7 @@ fn commands() -> Vec<Command> {
             more: "NAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.", ..read.clone()
         }
         Command {
-            name: "list", words: ["[TEXT]"], options: ["--agent", "--not", "--state", "--not-used", "--days", "--source", "--here", "--sort", "--limit"], about: "every skill agents see from here, with its state, uses and source"
+            name: "list", words: ["[TEXT]"], options: ["--agent", "--not", "--state", "--problems", "--not-used", "--days", "--source", "--here", "--sort", "--limit"], about: "every skill agents see from here, with its state, uses and source"
             more: "TEXT is looked for in the name and the description. With --agent only the skills that agent has: it loads them, and they are not off.\nUses are those of the last count. skill-studio uses counts again.", ..read.clone()
         }
         Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
@@ -57,6 +58,10 @@ fn commands() -> Vec<Command> {
         Command {
             name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
             more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo: edits the repo's copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, also after a reinstall\nSeveral skills are one change, which one undo takes back. When one name is wrong nothing is changed.\nWith --agent the choice is for that agent alone, where it has a setting that no other agent reads. Else the answer says who would change with it.\nNAME may be a plugin of Claude Code with its marketplace, as in tools@shop. It is auto or off as a whole, and stands alone in the command.", ..write.clone()
+        }
+        Command {
+            name: "fix", words: ["NAME"], options: ["--preview"], about: "mend the header of a skill that an agent refuses, with the smallest change that makes it load"
+            more: "NAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.", ..write.clone()
         }
         Command {
             name: "update", words: ["NAME"], options: ["--scope", "--preview"], about: "bring a plugin of Claude Code to its newest version. There is no undo for it"
@@ -96,7 +101,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, state: str, not_used: bool, diff: bool, source: str, sort: str, scope: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -105,7 +110,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", without: "", state: "", not_used: false, diff: false, source: "", sort: "name", scope: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", without: "", state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -126,6 +131,7 @@ fn read_words(given: Vec<str>) -> Asked {
         out.let_go = out.let_go || word == "--let-go"
         out.here = out.here || word == "--here"
         out.not_used = out.not_used || word == "--not-used"
+        out.problems = out.problems || word == "--problems"
         out.diff = out.diff || word == "--diff"
         if known[at].takes.is_empty() { continue }
         if i == given.len() || given[i].starts_with("-") {

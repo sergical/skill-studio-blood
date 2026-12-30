@@ -31,7 +31,7 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
                 }
                 out.push(answer.Skill {
                     id: folder.clone(), name: "${s.short()}:${k.name}", about: skill.description, folder: answer.short(a.facts.home, folder), path: folder.clone(), repo: s.repo.clone(), mark: answer.mark_of(folder)
-                    all: answer.together(each), each, record: .None, size: .None, text: .None
+                    all: answer.together(each), header: if answer.header(a.agents, skill, each) is .Some(h) { .Some(answer.Header { why: .Some("It is part of the plugin ${s.name}, whose next version would write over it. Ask its author to mend it."), ..h }) } else { .None }, each, record: .None, size: .None, text: .None
                 })
             }
         }
@@ -82,6 +82,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     rows.retain { s =>
         if asked.state.is_empty() { if only is .Some(i) { has(s, i) } else { true } } else { s.each.any { e => (only is .None || e.agent == asked.agent) && e.loads && state_word(e.state) == asked.state } }
     }
+    if asked.problems { rows.retain { s => s.each.any { e => e.refuses || (e.loads && e.state is .None) } } }
     let unsure = if asked.not_used { rows.count { s => uses_of(s) is .None } } else { 0 }
     if asked.not_used { rows.retain { s => uses_of(s) == .Some(0) } }
     // A number that is not known comes after all that are.
@@ -89,6 +90,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     let found = rows.len()
     if asked.limit is .Some(n) && n < found { rows = rows.slice(0, n) }
 
+    rows = if asked.json { with_can(a, rows) } else { with_fix(a, rows) }
     let lost = not_read(a, from)
     let next = answer.allow(lost)
     let out = "${if found == total { plural(total, "skill") } else { "${found} of ${plural(total, "skill")}" }} from ${if folder == home { "your home folder" } else { answer.short(home, folder) }}${if rows.len() < found { ", the first ${rows.len()} here" } else { "" }}.\n"
@@ -105,7 +107,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     if only is .Some(i) && off > 0 { out.push("${off} more ${if off == 1 { "is" } else { "are" }} off for ${who[i].name}. To see them, add --state off.\n") }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {
-        agents: answer.agents_of(who), skills: if asked.json { with_can(a, rows) } else { rows }, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }
+        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }
     }) }
 }
 
@@ -123,13 +125,14 @@ fn in_words(a: Look, s: answer.Skill, only: Option<u64>) -> str {
         let word = if s.each[i].state is .None { "not known" } else { state_word(s.each[i].state) }
         if groups.find_index({ g => g.0 == word }) is .Some(k) { groups[k].1.push(a.agents[i].name.clone()) } else { groups.push((word, [a.agents[i].name.clone()])) }
     }
+    if s.all.why == .Some(answer.NOBODY) { return "nobody can start it" }
     if groups.is_empty() { return "no agent loads it" }
     groups.sort_by { x, y => y.1.len().cmp(x.1.len()) }
     let first = groups[0].0.clone()
     std.text.join(groups.map { g => if g.0 == first { first.clone() } else { "${g.0} for ${spoken(g.1)}" } }, ", ")
 }
 
-/// `rows` as text: name, uses, state and source, and the folder of those that share a name.
+/// `rows` as text: name, uses, state and source, the folder of those that share a name, and why an agent refuses one.
 fn table(a: Look, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
     let words = rows.map { s => in_words(a, s, only) }
     let (wide, long): (u64, u64) = (0, 0)
@@ -140,6 +143,7 @@ fn table(a: Look, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
         let from = if s.record is .Some(r) && r.sources is .Some(all) { if all.is_empty() { "by hand" } else { std.text.join(all.map { n => answer.short(a.facts.home, n) }, ", ") } } else { "not known" }
         let twice = rows.count { x => x.name == s.name } > 1
         out.push("  ${padded(s.name, wide)}  ${if uses_of(s) is .Some(n) { right(n, 5) } else { "    ?" }}  ${padded(words[i], long)}  ${from}${if s.repo is .Some(_) { ", this repo's" } else { "" }}${if twice { ", in ${s.folder}" } else { "" }}\n")
+        for line in header_lines(a, s) { out.push("      ${line}\n") }
     }
     out
 }

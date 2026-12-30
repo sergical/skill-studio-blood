@@ -15,9 +15,17 @@ pub struct Agent { id: str, name: str }
 @derive(Eq, Show, std.Json)
 pub struct Together { state: Option<State>, why: Option<str>, can: Vec<State> }
 
-/// How one agent stands to one copy of a skill. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known.
+/// One fault in the header of a SKILL.md, in line `line` of the file, for which `agents` do not load it: `why` says what it is, and `to_do` what a person writes instead.
 @derive(Eq, Show, std.Json)
-pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Vec<State> }
+pub struct Fault { line: u64, why: str, to_do: str, agents: Vec<str> }
+
+/// The faults of one header, and whether `fix` mends them, or why it does not.
+@derive(Eq, Show, std.Json)
+pub struct Header { faults: Vec<Fault>, can_fix: bool, why: Option<str> }
+
+/// How one agent stands to one copy of a skill. `refuses` says that it looks at this copy and cannot load it. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known.
+@derive(Eq, Show, std.Json)
+pub struct Stand { agent: str, loads: bool, refuses: bool, state: Option<State>, why: Option<str>, can: Vec<State> }
 
 /// One copy of a skill. `id` is what `show` and `set` take for this copy alone: the real path of its folder, though a reader does not look inside it. `mark` changes with any byte of its SKILL.md, and is `None` when that cannot be read, and `text` is there only in the answer of `show`.
 @derive(Eq, Show, std.Json)
@@ -31,6 +39,8 @@ pub struct Skill {
     mark: Option<str>
     all: Together
     each: Vec<Stand>
+    /// `None` when no agent refuses this copy for its header.
+    header: Option<Header>
     @std.Json(omit_empty)
     record: Option<Record>
     @std.Json(omit_empty)
@@ -105,8 +115,21 @@ pub fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
         .None => .Some(NOT_THERE),
         _ => .None,
     }
-    Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), state, why, can: [] }
+    Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), refuses: rule is .Some(.Broken { .. }), state, why, can: [] }
 }
+
+/// The faults in the header of skill `s` for which one of the agents that look at it, by `each`, does not load it. Whether they can be mended is for `fix` to say.
+pub fn header(who: Vec<agents.Agent>, s: facts.Skill, each: Vec<Stand>) -> Option<Header> {
+    let faults: Vec<Fault> = []
+    for x in s.flaws {
+        let by = who.filter { g => facts.refuses(g, x) && each.any { e => e.agent == g.key && e.refuses } }
+        if !by.is_empty() { faults.push(Fault { line: x.line, why: x.why.clone(), to_do: x.to_do.clone(), agents: by.map { g => g.key.clone() } }) }
+    }
+    if faults.is_empty() { .None } else { .Some(Header { faults, can_fix: false, why: .None }) }
+}
+
+/// Why a skill is off for everyone whose own settings have nothing against it: see `view.for_nobody`.
+pub const NOBODY: str = "Nobody can start it on this Mac: in its SKILL.md disable-model-invocation: true keeps the agents from it, and user-invocable: false keeps you from it. Set it to ask to start it yourself, or to auto for the agents."
 
 /// How the agents of `each` stand to one skill together.
 pub fn together(each: Vec<Stand>) -> Together {
@@ -131,16 +154,18 @@ pub fn in_order(a: Skill, b: Skill) -> std.Ordering { match std.text.cmp(std.tex
 
 /// The skills of `f` that lie in `folders`, by name and then by path. `f` is one look at the disk and `v` what was worked out from it.
 pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec<str>) -> Vec<Skill> needs { disk.Read } {
-    let all = rules(f, v)
+    let by = rules(f, v)
     let out: Vec<Skill> = []
     for k in 0..f.skills.len() {
         let s = f.skills[k]
         if !folders.contains(s.folder) { continue }
         let each: Vec<Stand> = []
-        for i in 0..who.len() { each.push(stand(who[i].key, f.home, all[k][i])) }
+        for i in 0..who.len() { each.push(stand(who[i].key, f.home, by[k][i])) }
+        let all = together(each)
+        if view.for_nobody(f, v.rows, k) { all.why = .Some(NOBODY) }
         out.push(Skill {
             id: s.folder.clone(), name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if facts.in_repo(f, k) { .Some(f.root.clone()) } else { .None }, mark: mark_of(s.folder)
-            all: together(each), each, record: .None, size: .None, text: .None
+            all, header: header(who, s, each), each, record: .None, size: .None, text: .None
         })
     }
     out.sort_by { a, b => in_order(a, b) }

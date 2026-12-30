@@ -136,6 +136,8 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let data = changed(was, now, folders)
     for m in all {
         for j in by {
+            let kept = m.folders.find { folder => facts.withheld(who[j], skill_at(now, folder)) is .Some(_) }
+            if to is .Auto && kept is .Some(folder) && !off_there(now, j, folder) { data.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(who[j].key.clone()), why: cannot(now, j, m.name, folder, to).why }); continue }
             let why = if m.own { "your own settings turn off every skill of that name. To take that out: skill-studio set ${disk.typed(m.name)} auto, from your home folder" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${disk.typed(m.name)} ${wants.word_of(to)} --agent ${who[j].key}" }
             for folder in m.folders { if state_of(now, j, folder) is .Some(has) && has != to { data.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(who[j].key.clone()), why: "${m.name} stays off for ${who[j].name}: ${why}." }) } }
         }

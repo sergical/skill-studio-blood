@@ -12,11 +12,13 @@ fn is_name(name: str) -> bool {
 /// Why skill `s` is not put in place, as what comes after its name, or `None`: some agent would not load it, or not find it by its name.
 fn flaw(s: facts.Skill) -> Option<str> {
     let lines = "Begin SKILL.md with these lines, each with words of your own:\n---\nname: ${std.path.file_name(s.folder) ?? "pdf"}\ndescription: What it does, and when an agent should use it.\n---"
-    if s.header is .Missing { return .Some("has no header. ${lines}") }
-    if s.header is .NotYaml { return .Some("has a header that is not valid YAML. The usual cause is a colon in the description: put the whole description in quotes.") }
+    let who = agents.all()
+    for x in s.flaws {
+        let by = who.filter { a => facts.refuses(a, x) }
+        if !by.is_empty() { return .Some("would not be loaded by ${spoken(by.map { a => a.name.clone() })}: ${x.why}. ${x.to_do}") }
+    }
     if s.name.is_empty() { return .Some("has no name in its header. ${lines}") }
     if !is_name(s.name) { return .Some("is called ${s.name} in its header. A name has only a to z, 0 to 9 and single hyphens between them, and at most 64 of them.") }
-    if s.description.trim().is_empty() { return .Some("has no description in its header, and most agents skip a skill without one. ${lines}") }
     .None
 }
 

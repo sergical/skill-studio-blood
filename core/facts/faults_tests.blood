@@ -1,0 +1,19 @@
+namespace facts
+
+test "a header is mended in the lines with a fault alone, and then no agent refuses it" {
+    let cases: Vec<(str, str)> = [
+        ("---\nname: pdf\ndescription: Read. Use when: asked\n---\n", "---\nname: pdf\ndescription: \"Read. Use when: asked\"\n---")
+        ("---\nname: pdf\ndescription: Read \"it\": now\n  and: later # x\nlicense: MIT\n---\n", "---\nname: pdf\ndescription: 'Read \"it\": now\n  and: later # x'\nlicense: MIT\n---")
+        ("---\nname: pdf\ndescription: Read\nargument-hint: [a] [b]\n---\n", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a] [b]\"\n---")
+        ("---\nname: pdf\ndescription: \"Read\nmetadata:\n\tby: me\n ---\n", "---\nname: pdf\ndescription: \"Read\"\nmetadata:\n  by: me\n---")
+    ]
+    let y = Yaml.new()
+    for (text, want) in cases {
+        let x = mend(text, mut y)
+        assert x.head == want
+        assert !x.flaws.is_empty()
+        let after = skill_in("/h/pdf", std.bytes.of_str("${x.head}\nBody.\n"), mut y)
+        assert after.flaws.is_empty()
+        assert after.name == "pdf"
+    }
+}

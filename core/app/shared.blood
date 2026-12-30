@@ -490,6 +490,7 @@ fn told(e: change.Edit) -> str {
     let out = ""
     if e is .Keys { sets, .. } {
         for s in sets {
+            if s.place is .Head { out.push(lines_changed(s.was ?? "", s.now ?? "")); continue }
             out.push("    ${keys.name(s.place)}: ${change.value(s.was)} -> ${change.value(s.now)}\n")
         }
     }

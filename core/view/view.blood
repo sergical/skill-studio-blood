@@ -97,11 +97,18 @@ pub fn set_by(f: facts.Facts, w: facts.Switch, known: str) -> str {
     "${w.key}${wide} in ${std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone()}"
 }
 
+const BOTH: str = "disable-model-invocation and user-invocable in its SKILL.md"
+
+/// Whether nobody can start skill `k`, neither a person nor a model, since its author's header keeps both from it: so for every agent on this Mac that loads it.
+pub fn for_nobody(f: facts.Facts, rows: Vec<Row>, k: u64) -> bool {
+    let has = rows.filter { r => f.here[r.agent] && r.entry is .Some(e) && f.entries[e].skill == .Some(k) && r.rule is .Some(rule) && state(rule) is .Some(_) }
+    f.skills[k].never_by_hand && !has.is_empty() && has.all { r => r.rule == .Some(.Off { by: BOTH }) }
+}
+
 /// Agent `a`'s rule for skill `s`, entry `at`, which it calls `name`. `first` holds the skills it met before, by name.
 pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: u64, name: str, first: Map<str, str>) -> Rule {
     let known = f.names[agent][at].clone()
-    if a.needs_valid_header && s.header is .NotYaml { return .Broken { why: "its header is not valid YAML" } }
-    if a.needs_description && s.description.is_empty() { return .Broken { why: "its header has no description" } }
+    if facts.refused(a, s) is .Some(x) { return .Broken { why: x.why } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
     if f.unread.find({ u => u.of is .Settings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${facts.short(f.home, if u.by.is_empty() { u.path } else { u.by })}, cannot be read: ${u.why}" } }
     if facts.decides(f, f.switches.filter { w => w.agent == agent }, a, agent, at) is .Some(w) {
@@ -116,15 +123,17 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
 
 /// Agent `a`'s rule for skill `s` by what stands in the skill's own folder, when no setting is about it: always so for a plugin's skill.
 pub fn by_files(a: agents.Agent, s: facts.Skill) -> Rule {
+    if facts.refused(a, s) is .Some(x) { return .Broken { why: x.why } }
+    if facts.withheld(a, s) is .Some(x) { return .WhenAsked { by: x.why } }
     let says = facts.by_header(a, s)
-    if says is .Off { return .Off { by: "disable-model-invocation and user-invocable in its SKILL.md" } }
+    if says is .Off { return .Off { by: BOTH } }
     // OpenCode puts its own key in the header's metadata above the header's key. Codex reads neither.
     let own = a.id is .OpenCode && !s.opencode_auto.is_empty()
     if a.asks_by_sidecar && s.sidecar_ask_only is .None { return .Unknown { why: "its ${facts.SIDECAR} cannot be read" } }
     let asks = if a.asks_by_sidecar { s.sidecar_ask_only == .Some(true) } else if own { s.opencode_auto == "false" } else { says is .Ask }
     let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
     if asks { return .WhenAsked { by } }
-    if s.not_by_hand && a.obeys_hand { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
+    if s.not_by_hand && a.obeys_hand && !facts.overlooked(a, s) { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
 }
 
 /// One row per skill the agent reaches on disk, in the order the agent prefers its folders.

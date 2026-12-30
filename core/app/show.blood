@@ -67,7 +67,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let home = r.home
     let (a, all) = look_with_uses(r.who, home, r.folder)
     let from = sources.read(a.facts, a.agents, r.state)
-    let (out, blocked) = ("", false)
+    let (out, blocked, offers): (str, bool, Vec<answer.Next>) = ("", false, [])
     let brought = of_plugins(a, mut from)
     let count = last_count(a, all, 0, .None, brought)?
     let one = copy_at(a, brought, name)
@@ -110,6 +110,12 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let apart = a.agents.filter { g => !copies.is_empty() && copies.all { c => c.each.any { e => e.agent == g.key && e.why == .Some(answer.NOT_THERE) } } }.map { g => g.name.clone() }
     if !apart.is_empty() && !blocked { out.push("Not where ${spoken(apart)} ${if apart.len() == 1 { "looks" } else { "look" }}.\n") }
     for c in mut copies { c.record = .Some(record_of(from, count, c)); c.size = size_of(c.path) }
+    for c in copies {
+        if c.all.why is .Some(why) && why.starts_with(answer.NOBODY) { out.push("${answer.NOBODY}\n") }
+        let .Some(h) = c.header else { continue }
+        for x in h.faults { if !x.to_do.is_empty() { out.push("${x.to_do}\n") } }
+        if h.can_fix { offers.push(answer.Next { say: "Or have that done", args: ["fix", if copies.len() > 1 { c.path.clone() } else { c.name.clone() }] }) } else if h.why is .Some(why) { out.push("skill-studio fix does not do that here. ${why}\n") }
+    }
     // Two copies of one name share their uses.
     let told_uses: Vec<str> = []
     for c in copies {
@@ -144,6 +150,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
         copies[i].text = .Some(facts.body(std.text.from_utf8_lossy(start)))
     }
     let next = answer.allow(lost)
+    next.append_move(offers)
     here.commands = from.commands(name)
     // A change to a plugin is one to each of its skills. This program changes none of Codex's, so what is in the history under that name is about another agent's.
     let about: Vec<str> = []

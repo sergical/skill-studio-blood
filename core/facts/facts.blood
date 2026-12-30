@@ -31,7 +31,12 @@ pub enum Kind {
 pub struct Entry { place: u64, name: str, path: str, kind: Kind, skill: Option<u64>, nested: agents.Nested }
 
 @derive(Eq, Show, Copy, std.Json)
-pub enum Header { Good, Missing, NotYaml }
+pub enum Header {
+    Good
+    Missing
+    /// Not written so that this program can change a key in it.
+    NotYaml
+}
 
 /// One real folder with a `SKILL.md`.
 @derive(Eq, Show, std.Json)
@@ -40,6 +45,8 @@ pub struct Skill {
     name: str
     description: str
     header: Header
+    /// Every fault in its header, also one that no agent minds: see `refused`, `withheld` and `overlooked`.
+    flaws: Vec<Flaw>
     /// The header says to use it only when the person asks.
     ask_only: bool
     /// `agents/openai.yaml` inside the skill says the same, which is where Codex looks. `None` when that file cannot be read.
