@@ -14,7 +14,9 @@ pub fn Installer.agent(i: Installer) -> Option<agents.Id> { match i { .ClaudePlu
 pub fn Installer.has_plugins(i: Installer) -> bool { i.agent() is .Some(_) }
 
 /// The names of files that are in a source and that this installer never copies, in whatever folder of a skill they are.
-pub fn Installer.leaves_out(i: Installer) -> Vec<str> { if i is .NpxSkills { ["metadata.json"] } else { [] } }
+pub fn Installer.leaves_out(i: Installer) -> Vec<str> { if i is .NpxSkills { LACKS } else { [] } }
+/// What one of Skill Studio's own may lack too, since `own` took it over as `npx skills` had left it. The next version brings them.
+pub const LACKS: Vec<str> = ["metadata.json"]
 
 /// What a skill is held at. `pin` is what the record asks for: a commit, a branch or a tag, and `None` for the newest. `commit` is what is installed. `version` is the
 /// number that a plugin or an npm package has.
@@ -156,10 +158,10 @@ fn bare_host(s: str) -> str { let low = std.text.lower(s); std.text.strip_prefix
 /// What a record has to say at `place`, or no longer has to for `None`, once `skill` is taken away. `skill` is empty for what is about a whole source.
 pub struct Say { file: str, skill: str, place: keys.Place, to: Option<str> }
 
-/// What the records of source `s` have to say once its skills `names` are taken away, and with `all` the source too. `None` when a record cannot be read as its installer writes it.
-pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
+/// What the records of source `s` have to say once its skills `names` are taken away, and with `all` the source too. `known` and `every` are as for `dotagents_says`. `None` when a record cannot be read as its installer writes it.
+pub fn Source.without(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, str)> = [], every: bool = false) -> Option<Vec<Say>> needs { disk.Read } {
     match s.installer {
-        .Dotagents => dotagents_says(s, names, all),
+        .Dotagents => dotagents_says(s, names, all, known, every),
         .NpxSkills => if npx_version(s.records[0]) == 0 { .None } else { .Some(names.map { n => Say { file: s.records[0].clone(), skill: n.clone(), place: .Object { at: ["skills"], key: n.clone() }, to: .None } }) },
         _ => .None,
     }
@@ -248,8 +250,8 @@ fn common(all: Vec<At>) -> At {
     }
 }
 
-/// One record as it is gathered: whose it is, its files, and the places its installer puts skills in.
-struct Record { installer: Installer, repo: Option<str>, files: Vec<str>, places: Vec<u64> }
+/// One record as it is gathered: whose it is, its files, and the places its installer puts skills in. `others` are those where one lies only when none is in `places`, as one that `own` took over where `npx skills` had put it for one agent alone.
+struct Record { installer: Installer, repo: Option<str>, files: Vec<str>, places: Vec<u64>, others: Vec<u64> = [] }
 
 /// Adds the sources that the rows of one record name, one for each source however it is spelled, with the folders of their skills.
 fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
@@ -264,6 +266,7 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
         if mine[at].takes is .None { mine[at].takes = row.takes.clone() }
         if row.skill.is_empty() { continue }
         let lies: Option<Vec<str>> = match row.installed { .Some(true) => folders(f, r.places, row.skill, r.installer), .Some(false) => .Some([]), .None => .None }
+        if lies is .Some(none) && none.is_empty() && !r.others.is_empty() { lies = folders(f, r.others, row.skill, r.installer) }
         // The wants file is a person's own, and its line stays when they delete the folder.
         let installed: Option<bool> = if r.installer is .SkillStudio { if lies is .Some(f) { .Some(!f.is_empty()) } else { .None } } else { row.installed }
         has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed, folders: lies, tree: row.tree.clone(), before: row.before.clone() })
@@ -332,8 +335,8 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
         let repo: Option<str> = if mac { .None } else { .Some(dir.clone()) }
         let (shared, all) = (places_at(f, who, dir, true), places_at(f, who, dir, false))
         let base = if mac { std.path.join(dir, ".agents") } else { dir.clone() }
-        gather(f, Record { installer: .SkillStudio, repo: repo.clone(), files: [std.path.join(f.home, agents.WANTS)], places: shared.clone() }, studio_rows(studio, f.home, dir), mut out.sources)
-        if closed { open.append_cloned(shared) }
+        gather(f, Record { installer: .SkillStudio, repo: repo.clone(), files: [std.path.join(f.home, agents.WANTS)], places: shared.clone(), others: all.clone() }, studio_rows(studio, f.home, dir), mut out.sources)
+        if closed { open.append_cloned(all) }
         let before = out.unread.len()
         let rows = dotagents_rows(base, mut out.unread)
         let files: Vec<str> = []

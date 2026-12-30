@@ -413,6 +413,22 @@ def dotagents_update(h):
     return "update csv"
 
 
+# An installer's record lets go of a skill that a person edited: `agents.toml`, `agents.lock` and the choices file change, and a link in the skill.
+def dotagents_own(h):
+    dotagents_update(h)
+    csv, cache = h / ".agents/skills/csv", h / ".local/dotagents/acme/kit/src/csv"
+    shutil.copytree(csv, cache, symlinks=True)
+    (csv / "guide.md").symlink_to(cache / "SKILL.md")
+    return "own csv"
+
+
+# The folder that holds a person's edit, which stands nowhere else, is exchanged.
+def original(h):
+    npx_update(h)
+    with open(h / ".agents/skills/csv/SKILL.md", "a") as f: f.write("Mine.\n")
+    return "update csv --original"
+
+
 # The key by which a row is told from others, its source, changes with it.
 def dotagents_move(h):
     dotagents_update(h)
@@ -447,7 +463,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_move, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_own, original, dotagents_move, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

@@ -178,7 +178,7 @@ fn doubts_of(a: Look, from: sources.Origins, address: str, bare: bool, scripts: 
     let key = sources.key_of(address)
     let c = load_wishes(a.facts.home) catch { std.sys.IoError { .. } => wants.read("") }
     let known = c.wishes.any({ w => put_here(w, key, a.facts.home) }) || c.repos.any({ r => r.wishes.any { w => put_here(w, key, facts.at_home(a.facts.home, r.folder)) } })
-        || from.sources.any({ s => s.repo is .None && !s.installer.has_plugins() && s.is_at(address) && (s.skills ?? []).any({ k => k.installed == .Some(true) && !(k.folders ?? []).is_empty() }) })
+        || from.sources.any({ s => (s.repo is .None || s.installer is .SkillStudio) && !s.installer.has_plugins() && s.is_at(address) && (s.skills ?? []).any({ k => k.installed == .Some(true) && !(k.folders ?? []).is_empty() }) })
     let out: Vec<answer.Doubt> = []
     if !known { out.push(.NewSource) }
     if bare { out.push(.BareCommit) }

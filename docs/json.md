@@ -120,6 +120,7 @@ What each command adds:
 | `add SOURCE` for a git repo | The skills it has, see [Skills of a git repo](#skills-of-a-git-repo). Nothing is written, so `undo` is null |
 | `find` | See [Skills of skills.sh](#skills-of-skillssh) |
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
+| `own` | The same as `set`. When every skill is the person's already, `end` is `Done`, `undo` null, and `skills` empty |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. `problems`: the same for a window, see [What needs the person](#what-needs-the-person). And `unread`. When an agent's list had no room for every description, the frame's `next` holds the command that makes it, `limit claude all`, or `limit claude` where that alone does not do. The same goes for `show` of a skill that lost its description |
@@ -310,7 +311,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 - **`at`**: `pin` is what the record asks for, a commit, branch or tag, and null when it asks for the newest. `commit` is what is installed, and `version` a number
   that a plugin or an npm package has. For a source each is null when its skills differ. A plugin that is read live has the version its files have now, and no `commit`.
 - **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
-- **`tree`** of a skill is there only when its record has no commit: the hash git gave its folder in the source when it was installed, as older versions of `npx skills` wrote it.
+- **`tree`** of a skill is there only when its record has no commit: the hash git gave its folder in the source when it was installed, as older versions of `npx skills` wrote it. `own` takes it over.
 - **`before`** of a skill is there only when `update --from` moved it: the source it came from until then, as `--from` takes it. Only Skill Studio's own record has it.
 - **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
   installs for agents Skill Studio does not know. **`installed`** is false for a skill that
@@ -371,7 +372,7 @@ name it asks only for that skill or that source.
 - **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. When that is the installed one, `moved` is null and `why` says that the list may be old: `update` asks for it
   again. This tells what the source has, not whether Claude Code would update the plugin: that goes by the plugin's version and needs `claude`. Codex's plugins are in none of the entries, because Codex does not write down their commit.
 
-- **`next`** has the `update` commands for the skills that may be updated, whoever installed them, and for a pinned one those that move it. A commit in dotagents' `ref` is no pin: dotagents writes one for nearly every source.
+- **`next`** has the `update` commands for the skills that may be updated, whoever installed them, and for a pinned one those that move it. For one that was edited and that an installer writes over it has `own`, with the reason in `say`. A commit in dotagents' `ref` is no pin: dotagents writes one for nearly every source.
 
 ## Updates
 
@@ -391,6 +392,7 @@ name it asks only for that skill or that source.
 - **`came` and `went`** name the skills inside this one that the new version has and the old one had not, and the other way round.
 - **`turned`** has each agent that counts and stands to the skill, or to the one inside it that `name` says, otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.
 - **`before`** is there only for a skill that `--from` moves: the source it came from until then. `from` is a commit of that one, and `to` one of `source`.
+- **`given_up`** is there only with `--original`: the files that the person had edited, added or deleted, by their paths in the skill, which are the source's from then on. It is empty for a skill that was not edited, and not there when it is not known which files were. The preview has it too.
 
 ## Skills of a git repo
 
@@ -493,7 +495,7 @@ name it asks only for that skill or that source.
 }
 ```
 
-- **`kind`**, in the order of the list: `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
+- **`kind`**, in the order of the list: `claimed`, a skill that is the person's own is still in an installer's record, so its next run writes over it; `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
   `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that could not be read, or not in full, and what may be missing for it; `list`, an agent's newest list had no room for all.
 - **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. Neither repeats what the author of a skill wrote, but for a word before a colon in its header.
 - **`name`** is null when it is about no skill, and a dead link's own name. **`ids`** are its copies, as in `list`, and empty for a dead link. **`at`** are the files or folders, and `agents` those it is about, empty when that is all or none in particular.

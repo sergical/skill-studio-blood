@@ -20,11 +20,16 @@ fn entries(from: sources.Origins, name: str, folders: Vec<str>, home: str) -> Ve
         // A plugin may bring no skill and still be installed at a commit.
         if !one && s.installer is .ClaudePlugin { out.push(entry(s, s.at)) }
         for k in s.skills ?? [] {
-            if k.installed == .Some(false) || (one && !is_meant(s, k, name, folders)) { continue }
+            if k.installed == .Some(false) || (one && !is_meant(s, k, name, folders)) || only_lies(from, s, k) { continue }
             enter(mut out, s, k, home)?
         }
     }
     out
+}
+
+/// Whether `s` only wrote down where its skill `k` lies, as `sync` of dotagents does with each one that its own list does not name, while another record of `from` says where that is from.
+fn only_lies(from: sources.Origins, s: sources.Source, k: sources.Skill) -> bool needs { disk.Read } {
+    s.is_original(k) && from.sources.any { o => o != s && (o.skills ?? []).any { x => x.installed == .Some(true) && (x.folders ?? []).any { f => (k.folders ?? []).contains(f) } } }
 }
 
 /// Puts the skill `k` of `s` in the entry of `all` that it belongs to, with every copy of it on this Mac, whose home folder is `home`.
@@ -38,7 +43,7 @@ fn entry(s: sources.Source, at: sources.At) -> Entry {
     Entry {
         of: s.clone()
         shown: answer.Origin { installer: s.installer, name: s.name.clone(), address: s.address.clone(), repo: s.repo.clone(), scope: s.scope.clone(), pin: at.pin.clone(), commit: at.commit.clone(), newest: .None, moved: .None, why: .None, skills: [] }
-        held: fetch.Held { follow: if s.installer is .ClaudePlugin && at.pin is .Some(p) && p.len() == 40 { .Offered { commit: p.clone() } } else { .Pin { name: at.pin.clone() } }, commit: at.commit.clone(), left_out: s.installer.leaves_out(), exact: s.installer is .SkillStudio, skills: [] }
+        held: fetch.Held { follow: if s.installer is .ClaudePlugin && at.pin is .Some(p) && p.len() == 40 { .Offered { commit: p.clone() } } else { .Pin { name: at.pin.clone() } }, commit: at.commit.clone(), left_out: if s.installer is .SkillStudio { sources.LACKS } else { s.installer.leaves_out() }, exact: s.installer is .SkillStudio, skills: [] }
     }
 }
 
@@ -126,15 +131,17 @@ fn repos(all: Vec<answer.Origin>) -> u64 {
 
 fn to_get_git() -> answer.Next { answer.Next { say: "To get git, run this in a terminal and agree to Apple's tools: xcode-select --install", args: [] } }
 
-/// The commands that bring the skills in `found` that have a newer version to it: one for those of the home folder, one for those of this repo, and what a pinned one takes. With a `name` only what that means was asked.
+/// The commands that keep what a person edited in the skills in `found`, where their installer writes over it, and those that bring the ones that have a newer version to it: one for those of the home folder, one for those of this repo, and what a pinned one takes. With a `name` only what that means was asked.
 fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { std.sys.Fs } {
     let out: Vec<answer.Next> = []
     for here in [false, true] {
-        let names: Vec<str> = []
+        let (names, edited, runs): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
         for o in found { for k in o.skills {
+            if o.installer is .Dotagents | .NpxSkills && (o.repo is .Some(_)) == here && k.edited == .Some(true) && !edited.contains(k.name) { edited.push(k.name.clone()); let run = its_run(o.installer); if !runs.contains(run) { runs.push(run) } }
             if o.installer.has_plugins() || (o.repo is .Some(_)) != here || k.state != .Some(.Newer) { continue }
-            match may(o, k, .None, false) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
+            match may(o, k, .None, false, false, false) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
         } }
+        if !edited.is_empty() { out.push(to_own("To keep what you edited in ${spoken(edited)}, since ${spoken(runs)} ${if runs.len() == 1 { "writes" } else { "write" }} over it", edited, here)) }
         if names.is_empty() { continue }
         let args: Vec<str> = ["update"]
         if names.len() < 6 { args.append_cloned(names) } else { args.push(if name.is_empty() { "--all" } else { sources.public(name) }) }
@@ -168,5 +175,11 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
     let next = answer.allow(lost)
     if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(to_get_git()) }
     next.append_move(can_update(found, name))
+    for (k, by) in claimed(from.sources) {
+        if !(found.any { o => o.installer is .SkillStudio && o.skills.any { x => x.name == k.name } }) { continue }
+        let (said, way) = claim(k, by, home)
+        out.push("${said}.\n")
+        if !(next.any { n => n.args.contains("own") && n.args.contains(k.name) }) { next.push(way) }
+    }
     answer.Answer { next, ..answer.done(out, answer.Outdated { checked: local_time(std.sys.Clock.wall().ns)?, newer: fresh.len(), moved, sources: found, unread: answer.unread(home, a.agents, lost) }) }
 }
