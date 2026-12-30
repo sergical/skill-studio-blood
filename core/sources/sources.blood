@@ -4,7 +4,7 @@ namespace sources
 
 @derive(Eq, Show, Copy, std.Json)
 @std.Json(rename_all: "kebab-case")
-pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin, ClaudeCode }
+pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin, ClaudeCode, SkillStudio }
 
 /// The name of the one source of `ClaudeCode`: the skills it brings itself and keeps in the folder `synced` of its own skills. No record names them.
 const CLAUDE_CODE: str = "Claude Code"
@@ -119,7 +119,8 @@ fn pinned(source: str) -> (str, str) {
     ("${source[0..from]}${before}", cut(cut(pin, "?").0, "#").0)
 }
 
-/// One spelling for the many of one source: `owner/repo`, its address with https or ssh, with `.git` or without. Letter case counts, except on GitHub. A plugin's
+/// One spelling for the many of one source: `owner/repo`, its address with https or ssh, with `.git` or without. Letter case counts, except on GitHub.
+/// Another user than `git` is an account with repos of its own, but on GitHub all users have the same ones. A plugin's
 /// `name@marketplace` stays as it is.
 pub fn key_of(source: str) -> str {
     let s = pinned(no_login(std.text.strip_prefix(source.trim(), "git:") ?? source.trim())).0
@@ -127,7 +128,10 @@ pub fn key_of(source: str) -> str {
     let web = s.contains("://")
     if web { s = cut(s, "://").1 }
     // The user of ssh, as in ssh://git@host/repo and git@host:owner/repo. Without `://` the path starts at a colon.
-    if (web || cut(s, "/").0.contains(":")) && cut(s, "/").0.contains("@") { s = cut(s, "@").1 }
+    if (web || cut(s, "/").0.contains(":")) && cut(s, "/").0.contains("@") {
+        let (user, rest) = cut(s, "@")
+        if user == "git" || ["github.com/", "github.com:"].any({ x => std.text.lower(rest).starts_with(x) }) { s = rest }
+    }
     if !web && cut(s, "/").0.contains(":") { s = "${cut(s, ":").0}/${cut(s, ":").1}" }
     while s.len() > 1 && s.ends_with("/") { s = s[0..s.len() - 1].clone() }
     s = std.text.strip_suffix(s, ".git") ?? s
@@ -139,6 +143,9 @@ pub fn Source.is_called(s: Source, word: str) -> bool {
     let key = key_of(no_at(word))
     key == key_of(s.name) || (s.address is .Some(a) && key == key_of(a)) || (s.installer.has_plugins() && s.name.starts_with("${word}@"))
 }
+
+/// Whether source `s` is the one at `address`, by its own address alone: `team/tools` may be a repo on GitHub and another one on GitLab.
+pub fn Source.is_at(s: Source, address: str) -> bool { s.address is .Some(a) && key_of(a) == key_of(address) }
 
 /// The text of the record at `path`, or `None` when there is none. One that is there and cannot be read is added to `lost`, and gives `None` too.
 fn text_of(path: str, mut lost: Vec<facts.Unread>) -> Option<str> needs { disk.Read } {
@@ -214,7 +221,9 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
         if mine[at].takes is .None { mine[at].takes = row.takes.clone() }
         if row.skill.is_empty() { continue }
         let lies: Option<Vec<str>> = match row.installed { .Some(true) => folders(f, r.places, row.skill, r.installer), .Some(false) => .Some([]), .None => .None }
-        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed: row.installed, folders: lies, tree: row.tree.clone() })
+        // The wants file is a person's own, and its line stays when they delete the folder.
+        let installed: Option<bool> = if r.installer is .SkillStudio { if lies is .Some(f) { .Some(!f.is_empty()) } else { .None } } else { row.installed }
+        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed, folders: lies, tree: row.tree.clone() })
     }
     for i in 0..mine.len() {
         if !has[i].is_empty() { mine[i].at = common(has[i].map { s => s.at.clone() }) }
@@ -273,11 +282,15 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
     let dirs = dirs_of(f)
     // The places where a record that cannot be read may name any skill.
     let open: Vec<u64> = []
+    let studio = studio_file(f.home, mut out.unread)
+    let closed = !out.unread.is_empty()
     for dir in dirs {
         let mac = dir == f.home
         let repo: Option<str> = if mac { .None } else { .Some(dir.clone()) }
         let (shared, all) = (places_at(f, who, dir, true), places_at(f, who, dir, false))
         let base = if mac { std.path.join(dir, ".agents") } else { dir.clone() }
+        gather(f, Record { installer: .SkillStudio, repo: repo.clone(), files: [std.path.join(f.home, agents.WANTS)], places: shared.clone() }, studio_rows(studio, f.home, dir), mut out.sources)
+        if closed { open.append_cloned(shared) }
         let before = out.unread.len()
         let rows = dotagents_rows(base, mut out.unread)
         let files: Vec<str> = []

@@ -22,8 +22,9 @@ pub shareable service Tools {
 const QUIET: [str; 5] = ["GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=/usr/bin/false", "SSH_ASKPASS_REQUIRE=force", "GCM_INTERACTIVE=never"]
 
 /// More for the git that this program starts itself. A file that was not asked for is not fetched one by one, and messages are in English, because `fetch` reads them.
-/// An address comes from a record that somebody else may have written. For a kind git does not know it would start any program called `git-remote-` and that kind, so only these are allowed.
-const OUR_GIT: [str; 4] = ["GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_ALLOW_PROTOCOL=https:http:ssh:git"]
+/// An address comes from a record that somebody else may have written. For a kind git does not know it would start any program called `git-remote-` and that kind, so only these are allowed, and `http` when that is what it is asked for: a server with https
+/// could else send git on to one that nobody checks. No server can send it on to `git`, but a person's own `insteadOf` may.
+const OUR_GIT: [str; 3] = ["GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0"]
 
 /// The programs as they are found in `dirs`, the value of `PATH`, but for `trash`, which is the one at that path: a person may have another of that name.
 pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.sys.Fs } {
@@ -35,7 +36,10 @@ pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.
         // Without Apple's tools, their `git` opens a window that offers to install them.
         if path == "/usr/bin/git" && ended("xcode-select", ["-p"], "", 10)?.code != 0 { fail std.sys.io(.NotFound, name) }
         let all: Vec<str> = [q.clone() for q in QUIET]
-        if tool is .Git | .PlainGit { for q in OUR_GIT { all.push(q.clone()) } }
+        if tool is .Git | .PlainGit {
+            for q in OUR_GIT { all.push(q.clone()) }
+            all.push("GIT_ALLOW_PROTOCOL=https:ssh:git${if args.any({ a => std.text.lower(a).starts_with("http://") }) { ":http" } else { "" }}")
+        }
         if tool is .PlainGit { all.append_move(["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null"]) }
         all.push(path)
         all.append_cloned(args)

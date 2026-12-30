@@ -8,6 +8,9 @@ pub struct Typed { name: str, address: str, pin: Option<str>, inside: str, skill
 
 const FORMS: str = "A source is owner/repo, a folder in one as in owner/repo/skills/pdf, an address on GitHub or skills.sh, or any https or ssh address of git."
 
+/// Whether `host`, with or without a port, is this Mac itself.
+fn is_here(host: str) -> bool { ["127.0.0.1", "localhost"].any { x => cut(host, ":").0 == x } }
+
 /// Whether `word` is spelled as a source, so that it is one when nothing on this Mac is at it. What starts with `/`, `~` or `.` is always a path.
 pub fn is_source(word: str) -> bool { !(["/", "~", "."].any { x => word.starts_with(x) }) && (word.contains("/") || word.contains(":")) }
 
@@ -37,10 +40,11 @@ fn spelled(given: str) -> Result<Typed, str> {
     if web { rest = without_tab(rest); word = "${scheme}://${rest}" }
     if no_login(word) != word { return .Err("There is a login in that address. Leave it out: git uses the logins that it has saved itself, such as those in the Mac's keychain.") }
     if scheme == "file" { return .Err("That is a folder on this Mac. Give its path, as in ~/src/pdf.") }
-    if !scheme.is_empty() && !web && scheme != "ssh" && scheme != "git" { return .Err("Skill Studio asks sources with https, http, ssh and git, and not with ${scheme}. ${FORMS}") }
+    if !scheme.is_empty() && !web && scheme != "ssh" { return .Err("Skill Studio asks sources with https and ssh, and not with ${scheme}. ${FORMS}") }
     let (host, path) = cut(rest, "/")
     host = std.text.strip_prefix(std.text.lower(host), "www.") ?? std.text.lower(host)
     if web && (host == "github.com" || host == "skills.sh") { return on_github(path, "", host) }
+    if scheme == "http" && !is_here(host) { return .Err("With http nobody checks who answers, so anyone on the way could send another skill. Give the address with https.") }
     if scheme.is_empty() && !cut(word, "/").0.contains(":") { let (path, pin) = cut(word, "@"); return on_github(path, pin, "") }
     if word.starts_with("-") || rest.starts_with("-") || word.contains(" ") { return .Err("That is no address. ${FORMS}") }
     while word.ends_with("/") { word = word[0..word.len() - 1].clone() }

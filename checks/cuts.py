@@ -63,7 +63,7 @@ at a flush: the stop at the call before it left the same disk.
 It fails when the library is not loaded, when a stop that was asked for did not happen, and when
 nothing was checked.
 """
-import concurrent.futures, hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile
+import atexit, concurrent.futures, hashlib, json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 
 BIN, LIB, BASE = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
@@ -326,6 +326,36 @@ def undo_add(h):
     return "undo"
 
 
+def served():
+    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, once, and gives the settings by which git finds it there as acme/kit on GitHub."""
+    if "at" not in GIT:
+        plain_add(BASE / "acme/kit")
+        clean = dict(PATH="/bin:/usr/bin", HOME=str(BASE), GIT_CONFIG_GLOBAL="/dev/null")
+        for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x"): subprocess.run(["git", "-C", str(BASE / "acme/kit"), *args.split()], env=clean, check=True)
+        with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
+        server = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env=clean, stderr=subprocess.DEVNULL)
+        atexit.register(server.terminate)
+        time.sleep(1)
+        GIT["at"] = f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/\n'
+    return GIT["at"]
+
+
+GIT = {}
+
+
+# The same skill from a git repo, with the line that says so in the wants file, which is new too.
+def git_add(h):
+    home(h)
+    (h / ".claude").mkdir()
+    (h / ".gitconfig").write_text(served())
+    return "add acme/kit csv --trust"
+
+
+def undo_git(h):
+    done(h, git_add(h))
+    return "undo"
+
+
 # The first skill in the shared folder, which is not there yet.
 def first_new(h):
     no_shared(h)
@@ -347,7 +377,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

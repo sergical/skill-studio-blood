@@ -105,14 +105,14 @@ pub enum Edit { Keys { at: Spot, sets: Vec<Set> }, Swap { at: Spot, was: disk.Pr
 pub shareable service Tools { fn run(tool: Tool, args: Vec<str>, folder: str, seconds: u64) -> Ran fails { std.sys.IoError }; }
 ```
 
-The choices file, fixed in step 6. `from`, `at` and `all` can never be the name of an agent. A file with a higher `form` than the program
+The choices file, fixed in step 6. `from`, `path`, `at`, `pin` and `all` can never be the name of an agent. A file with a higher `form` than the program
 knows is not changed, and the answer says to update. Steps 12 and 19 use the options.
 
 ```toml
 form = 1
 [skills]
 notes = "ask"
-pdf = { all = "ask", codex = "off", from = "owner/repo", at = "3f2c9e1" }
+pdf = { all = "ask", codex = "off", from = "owner/repo", path = "skills/pdf", at = "<whole commit>", pin = "v1" }
 [repos."~/src/shop"]
 deploy = "off"
 [options]
@@ -120,8 +120,9 @@ added_repos = ["~/src/new"]
 hidden_repos = ["~/src/old"]
 hidden_agents = ["grok"]
 no_history = ["cursor"]
-trusted_sources = ["owner/repo"]
 ```
+
+There is no list of trusted sources: a source is known while a skill of it is on this Mac by the person's own records, which the program reads anyway. A list would be a second truth, and one that stays after the last skill is gone.
 
 **The JSON is fixed in [json.md](../json.md)**, from what the Swift trial needed and a review of it. Step 3 builds the frame, the exit
 numbers and stopping between edits; step 6 the answer of `set`; step 9 the skills, `show` and `show --diff`. It wins where the sketch above

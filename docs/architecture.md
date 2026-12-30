@@ -50,6 +50,7 @@ skill-studio uses pdf             the same for one skill, with the last sessions
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
 skill-studio add ./pdf            put a copy of a skill's folder where every agent on this Mac has it (also: --here, for this repo)
 skill-studio add owner/repo       which skills a git repo has (also: --pin, a folder in it, and NAME --preview to read one before you have it)
+skill-studio add owner/repo pdf   put that skill on this Mac, and write down where it is from (also: --pin, --here, --trust)
 skill-studio new pdf              the same for a new skill, from the text on standard input
 skill-studio set pdf off --here   off in this repo alone, for the agents that can do that. The others are named (also: ask, auto)
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
@@ -106,7 +107,7 @@ in its signature.
 | `facts` | Folders, settings, install records and the agents' own lists for one place, as flat tables, and what a text of one of them says | nothing |
 | `scan` | Fills those tables from the disk, and names what cannot be read. Finds scripts that may hide code | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
-| `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
+| `sources` | The installers' records, and what the wants file says Skill Studio got: each source with its skills, and what no record names. One reader for each installer | `Read` |
 | `tools` | Starts the person's own programs, `git` and `claude`, and `trash` of macOS: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, which skills it offers, and how an installed skill stands to them | `Read`, `Tools`, the folder for temporary files |
 | `view` | What each agent sees, why, and what is wrong | nothing |
@@ -594,9 +595,11 @@ form = 1
 [skills]
 code-review = "ask"
 pdf = { all = "ask", codex = "off" }
+tax = { from = "owner/repo", path = "skills/tax", at = "3f2c9e1…", pin = "v1" }
 ```
 
-One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one.
+One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
+that was asked for. They are never agents. `add` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
 
 | Value | Meaning |
 |---|---|
@@ -748,6 +751,7 @@ pub enum Edit {
 | `remove ~/.cursor/skills/pdf` | Swap that path with nothing |
 | `remove pdf` | The same for each link to the skill, and then for its folder |
 | `add ./pdf` | Put a copy of the folder at `~/.agents/skills/pdf`, and a link to it in the skills folder of each agent on this Mac that does not look there |
+| `add owner/repo pdf` | The same with the folder that was fetched, and the line in the wants file that says where it is from |
 
 In the code the kinds are `Keys`, `Swap` for what is put aside, and `Put` for a folder or a link that comes in place of nothing or of what was there. What `Put` places is made in the change's folder first,
 flushed, and compared with what it was made from. Then one move puts it in place, with the folders above it when they are not there yet. So a power cut leaves all of it or nothing, and `undo` takes those
@@ -943,21 +947,14 @@ There are no tests that two implementations agree, because there is one implemen
 
 ## Room for install and update
 
-A line in the wants file can also say where a skill comes from and which version you accepted:
+A line in the wants file says where `add` got a skill and which version you accepted, see [What you want](#what-you-want).
 
-```toml
-[skills]
-pdf = { from = "anthropics/skills", at = "3f2c9e1", all = "ask" }
-my-pdf = { from = "~/src/my-skills/pdf" }
-```
-
-Then `apply` fetches a folder that is missing or has another version, and swaps it in like any other edit.
+Later `apply` fetches a folder that is missing or has another version, and swaps it in like any other edit.
 Installing is adding a line, updating is moving `at`, removing is deleting the line, and your own version is a
-source that is your own folder. This needs one new part, `fetch`, which starts the system's `git`. It needs no new
-kind of edit, no new record and no new undo. A skill that an installer's record already names stays with that
+source that is your own folder. It needs no new kind of edit, no new record and no new undo. A skill that an installer's record already names stays with that
 installer.
 
-It is not in the first version, because the evidence points elsewhere. The owner's list of sources in git already
+That part of `apply` is not in the first version, because the evidence points elsewhere. The owner's list of sources in git already
 drives an installer. All 53 update checks logged on this Mac reported an error, 51 of them because of one source that
 needs its own sign-in. In Skill Studio's own benchmark, updating showed almost no gain over doing it by hand.
 
