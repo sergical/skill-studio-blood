@@ -115,6 +115,7 @@ What each command adds:
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | How the copies differ, see [Copies](#copies) |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
+| `add SOURCE` for a git repo | The skills it has, see [Skills of a git repo](#skills-of-a-git-repo). Nothing is written, so `undo` is null |
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
@@ -304,6 +305,31 @@ name it asks only for that skill or that source.
 - **Which addresses are asked:** those with `https`, `http`, `ssh` and `git`. A path and a `file:` address are a folder on this Mac, and nothing is fetched from them. One of another kind is not known.
 - **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. When that is the installed one, `moved` is null and `why` says that the list may be old: `update` asks for it
   again. This tells what the source has, not whether Claude Code would update the plugin: that goes by the plugin's version and needs `claude`. Codex's plugins are in none of the entries, because Codex does not write down their commit.
+
+## Skills of a git repo
+
+`add SOURCE` lists what a repo has, and `add SOURCE NAME --preview` shows one skill whole, before it is on this Mac. Both only read. `--pin` names a branch, a tag or a whole commit. How a source can be spelled is in
+[install.md](parity/install.md#what-add-does-with-a-git-repo). A word that is a path on this Mac is no source: `add` then answers as in the table above, which has `agents` and no `source`.
+
+```json
+{
+  "source": { "name": "owner/repo", "address": "https://github.com/owner/repo", "pin": "main", "commit": "3f2c9e1…", "inside": "." },
+  "skills": [{
+    "name": "pdf", "about": "…", "inside": "skills/pdf", "can_add": true, "why": null, "here": [{ "folder": "/Users/me/.agents/skills/pdf", "same_source": true }],
+    "skill_md": "---\nname: pdf\n…", "files": [{ "path": "SKILL.md", "bytes": 2048, "link": null }], "scripts": { "may_hide": [], "not_looked_at": [] }
+  }],
+  "left_out": [".claude/skills/release"], "helpers": ["agents/reviewer.md"],
+  "unread": []
+}
+```
+
+- **`source.name`** is what `add` takes for it: `owner/repo` on GitHub, else the address. `pin` is null for the default branch, `commit` is the one that was read, and `inside` the folder that was looked in, `.` for all of it. With `/tree/fix/it/skills` in an address, `pin` is `fix/it` when the repo has that branch.
+- **`skills`** go by their path. `name` is that of the header, or of the folder when the header has none. Two may have one name: `inside` tells them apart, and `add` takes it as NAME, with `./` before it when it has no `/`.
+- **`can_add`** is false when `add` would refuse the skill, and `why` then says why. A list goes by the header alone. A preview has all files, so it also knows of a link that leads out of the skill.
+- **`here`** are the skills of that name on this Mac. It is empty when there is none, unless `unread` is not. `same_source` is null when it is not known where that one is from.
+- **`skill_md`, `files` and `scripts`** are there only in a preview of one skill. `skill_md` is the whole file with its header, unlike `text` of `show`. `link` is where a link leads. `scripts` are those of [Scripts that may hide code](#scripts-that-may-hide-code), and both lists empty does not mean safe.
+- **`left_out`** are the folders of skills that are not meant to be picked, by the rule in install.md. Each can be read by its folder. **`helpers`** are files of helper agents, which Skill Studio does not install.
+- It is `Failed` when the source cannot be read, has no such pin, folder or skill, or has several of that name: `next` then holds the preview of each. `said` has the reason and never a login.
 
 ## Uses
 
