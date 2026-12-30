@@ -80,7 +80,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
 - **`refuses`** is true when the agent looks at this copy and cannot load it for a fault in its header. `loads` is then false.
 - **`header`** is null when no agent refuses the copy for its header. Else it is `{ "faults": [{ "line": 3, "why": "…", "to_do": "…", "agents": ["pi"] }], "can_fix": true, "why": null }`. `line` counts from the top of SKILL.md, `why` says what is
-  wrong, and `to_do` what a person would write instead. **`can_fix` is exactly whether `fix` with this ID mends it**, and when it is false `why` says why not. What the agents make of each fault is in
+  wrong, and `to_do` what a person would write instead. **`can_fix` is exactly whether `fix` with this ID mends it**, by the plan that `fix --preview` shows, and when it is false `why` says why not. What the agents make of each fault is in
   [architecture.md](architecture.md#what-each-agent-makes-of-a-header).
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
   when it does not load it or, under `all`, when the agents differ. With `loads` true it is null when it is not known, because the agent's

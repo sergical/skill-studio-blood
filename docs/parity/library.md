@@ -133,7 +133,7 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - pi reads `.pi/skills` inside sub-folders. The walk needs a limit on depth and count, and must never start at `/` or the home. `host/discovery.rs:159`, `:244`.
 
 **Headers**
-- The `---` lines may have spaces around them. A missing second `---` is one error at the end of the file, not several about missing fields. Error lines count from the top of the file. `core/frontmatter.rs:129`. Done; spaces before a `---` do stop some agents, see [the table](../architecture.md#what-each-agent-makes-of-a-header).
+- The `---` lines may have spaces after them. A missing second `---` is one error at the end of the file, not several about missing fields. Error lines count from the top of the file. `core/frontmatter.rs:129`. Done; spaces before a `---` do stop some agents, see [the table](../architecture.md#what-each-agent-makes-of-a-header).
 - An unquoted `: ` in a description is not valid YAML, and pi refuses it, while Claude Code, Codex, OpenCode and Grok Build mend it themselves. So it is broken for pi alone. `core/skill_health.rs:143`, `core/frontmatter.rs:215`. Done.
 - `allowed-tools` may be a list, and `metadata` may hold anything. Neither is an error. `core/frontmatter.rs:20`.
 - `disable-model-invocation: true` with `user-invocable: false` means nobody can start it. Say so. `core/frontmatter.rs:105`. Done; OpenCode and pi still list it for the person.

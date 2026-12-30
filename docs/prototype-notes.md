@@ -225,7 +225,8 @@ the search for "a saved file that fits" and the guess at which edits a turn "mad
   alike, so the command that settles may run anywhere. Of what is seen only from the folder a command
   runs in, the list holds that an agent has each skill, and the two looks of one run are compared on
   that: a skill an agent there gains is not judged, one it loses keeps the turn open. A skill that the change itself gave an
-  agent, by a new folder or by a header that `fix` mended, may go again when the change is taken back. With about 180 skills a record is about 50 KB.
+  agent, by a new folder or by a header that `fix` mended for it, may go again when the change is taken back. An agent that
+  a person let read the mended skill later is not one of those: then the change stays open. With about 180 skills a record is about 50 KB.
 - **What was asked for is checked with the same look.** When the second look does not show each agent
   standing to the skill as the command asked, the exchanges are made back.
 - **`away` is held to the same rule, for what it moves.** A change made for no skill is for what agents

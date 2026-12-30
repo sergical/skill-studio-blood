@@ -360,32 +360,36 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | The header | Claude Code | Codex | pi | OpenCode | Grok Build | `fix` |
 |---|---|---|---|---|---|---|
 | No header | loads | refuses | refuses | by hand | loads | what to write |
-| Empty line above the first `---` | loads, deaf | refuses | refuses | by hand | loads | yes |
-| Space before the first `---` | loads, deaf | loads | refuses | by hand | loads | yes |
-| Space before the second `---` | loads | loads | refuses | refuses | loads, deaf | yes |
+| Empty line above the first `---` | loads, deaf | refuses | refuses | by hand | loads | what to write |
+| Space before the first `---` | loads, deaf | loads | refuses | by hand | loads | what to write |
+| Space before the second `---` | loads | loads | refuses | refuses | loads, deaf | what to write |
+| `----` or `--- text` in the place of the second `---` | loads | refuses | loads | loads | loads | what to write |
 | No second `---` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
-| A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | yes |
+| A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | what to write |
 | `: ` in a text without quotes, on one line | loads | loads | refuses | loads | loads | yes |
+| The same, and a comment at the start of the next line | loads | loads | refuses | loads | loads | yes |
+| The same, and ` #` on the line, or an indented comment below it | loads | loads | refuses | loads | loads | what to write |
 | The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | refuses | loads | yes |
-| A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | yes |
+| A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
 | `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
 | The same after a key with a hyphen, or with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
 | `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
 | A text that starts with `@` or a backquote | loads | loads | refuses | refuses | loads | yes |
-| A text that starts with `*`, `%`, `>`, `\|`, `- `, `? `, `,` or `& ` | loads | refuses | refuses | refuses | loads | yes |
-| A text that starts with `!word` | loads | loads | loads | refuses | loads | yes |
-| A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | yes |
-| A tab as indentation | loads | refuses | refuses | loads | loads, deaf | yes |
-| A known key with spaces before it, or `description:text` | loads, deaf | refuses | refuses | refuses | loads, deaf | yes |
+| A text that starts with `*`, `%`, `>`, `\|`, `,` or `& ` | loads | refuses | refuses | refuses | loads | yes |
+| A text that starts with `- ` or `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A text that starts with `!word` | loads | loads | loads | refuses | loads | what to write |
+| A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A tab as indentation | loads | refuses | refuses | loads | loads, deaf | what to write |
+| A known key with spaces before it, or `description:text` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A line that is no key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | `name`, `description` or `metadata` twice | loads | refuses | refuses | refuses | loads | what to write |
 | Another key twice | loads | loads | refuses | refuses | loads | what to write |
 | No description | loads | refuses | refuses | by hand | loads | what to write |
 | `description:` with nothing after it | loads | refuses | refuses | refuses | loads | what to write |
 | `description: ""` | loads | refuses | refuses | loads | loads | what to write |
-| A number, or true or false, as the description | loads | loads | refuses | refuses | loads | yes |
+| A number, or true or false, as the description | loads | loads | refuses | refuses | loads | what to write |
 | `name:` with nothing after it | loads | loads | loads | refuses | loads | what to write |
-| A number as the name | loads | loads | loads | refuses | loads | yes |
+| A number as the name | loads | loads | loads | refuses | loads | what to write |
 | A name of more than 64 characters | loads | refuses | loads | loads | loads | what to write |
 | `metadata:` with a text or a list | loads | refuses | loads | loads | loads | what to write |
 
@@ -393,8 +397,16 @@ All of them load a header with spaces after either `---`, with Windows line ends
 with a description of more than 1024 characters. None of that is a problem here.
 
 The table is data: the faults are `Fault` in [agents.blood](../core/agents/agents.blood), and each agent's row there names those it `refuses`, `withholds` its model from, and `overlooks` the header with.
-[faults.blood](../core/facts/faults.blood) finds them, says each in words, and mends what takes no guess. A text goes into quotes with all that stands on its line, also a part behind ` #`, since that is how the agents
-that load it read it. `list`, `show`, `look` and `fix` all ask the same function whether `fix` can do it.
+[faults.blood](../core/facts/faults.blood) finds them, says each in words, and mends one kind alone: a text on one line, of any key but `name`, that needs quotes and nothing else. In quotes, each agent that loaded the
+skill has the same name and description as before, and the cases `headers` compare them. All else is for a person, because it has more than one reading:
+
+- **Where the header ends.** `fences` in [keys.blood](../core/keys/keys.blood) says it for reading, `show`, the preview and writing alike: a fence is a whole line `---`, with only spaces after it. With an indented `---` or a `----`
+  above the next one, agents do not agree, so neither `fix` nor `set` writes in that file. No byte below the header changes.
+- **What the text is.** Agents that load the skill keep ` # note` on the line in the description, and a YAML reader takes it for a comment. Of a number, Claude Code shows `1` for `1.0`. Some leave out `!word`.
+- **What the skill is called.** For `name: 42`, Codex and Grok Build say 42, and Claude Code and pi go by the folder.
+- **An agent that is deaf there** has another description now than it would have after a repair.
+
+`list`, `show`, `look`, `set` and `fix` go by one plan, `repair` in [fix.blood](../core/app/fix.blood). They offer `fix` just when its preview would do it, and only a skill with a fault costs that time.
 
 With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code, Cursor and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.
 
@@ -771,7 +783,7 @@ More rules:
 | `off` for Cursor | It has no such setting and shares the folder with others. `set pdf off` hides the skill by two header lines, and `--agent cursor off` is refused, because Claude Code and Grok Build obey those lines too |
 | A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off, `set tools@shop off` |
 | A name that means two different skills | Both paths, and the command with a path |
-| `fix` of a header that lacks something only a person knows, such as a description | What to write, and where |
+| `fix` of a header that has more than one reading, or lacks something only a person knows, such as a description | What to write, and where |
 | `fix` of a skill in a folder that is no agent's own, or of a plugin | Who has to mend it. `set` and `remove` go by the same rule |
 | `fix` where the mended copy would hide another that the agent has now | Both copies. Take one away first |
 | Two disks | The swap needs both paths on one disk. The answer says which folder is on another |
