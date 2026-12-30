@@ -124,7 +124,7 @@ def one_skill(home, repo):
 
 def added(repo, first, last):
     """The skills are put on this Mac: `saw` has no script, `hammer` has one that may hide code, and nothing of the repo is here at first."""
-    home = BASE / "own"; (home / ".claude").mkdir(parents=True); wants = home / ".agents/wants.toml"; mine = 'form = 1\n\n# mine\n[skills]\nzed = { claude-code = "ask" } # why\n'; write(wants, mine)
+    home = BASE / "own"; (home / ".claude").mkdir(parents=True); wants = home / ".agents/wants.toml"; mine = 'form = 1\n\n# mine\n[skills]\nzed = { claude-code = "ask" } # why\n'; write(wants, mine); write(home / ".agents/skills/zed/SKILL.md", text_of("zed"))
     def now(): return {p: x for p, x in all_of(home).items() if "skill-studio-blood" not in p}
     def do(*args, at=home): r = subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig")}, capture_output=True, text=True, timeout=300); return json.loads(r.stdout)
     def line(name, path, at, pin="", more=""): return f'{name} = {{ {more}from = "acme/kit", path = "{path}", at = "{at}"{pin and f', pin = "{pin}"'} }}\n'
@@ -142,10 +142,12 @@ def added(repo, first, last):
     back, again = [], []
     for i in reversed(range(len(steps))): do("undo"); back.append(now() == seen[i])
     for i in range(len(steps)): do("redo"); again.append(now() == seen[i + 1])
+    for _ in steps: do("undo")
+    # Another skill was chosen for since: then the line alone is put back, not the file.
+    b, x = do("remove", "saw"), do("set", "zed", "ask", "--agent", "codex"); do("undo", b["undo"]); back.append(line("saw", inside, last) in wants.read_text() and 'codex = "ask"' in wants.read_text()); do("undo", x["undo"]); back.append(now() == seen[0])
     case(f"undo of each of {len(steps)} commands leaves every file byte for byte as before it, and redo as after it", ends == ["Done"] * len(steps) and all(back + again), [ends, back, again, texts])
     case("a choice stands beside where the skill is from, and stays when that goes", texts[2] == mine + line("saw", inside, last, more='all = "ask", ').replace(" }", ', codex = "off" }') + line("nail", "skills/nail", first, "v1.0") and texts[7] == mine + 'saw = "auto"\n', texts)
     # When these fail: core/sources/skill_studio.blood, or `at` in the comparison of app/outdated.blood.
-    for _ in steps: do("undo")
     do("set", "saw", "ask"); same, twice = do("outdated"), do("add", "acme/kit", "saw"); app = home / "app"; app.mkdir(); git(app, "init", "-q"); there = do("add", "acme/kit", "skills/nail", "--here", at=app); new = commit(repo, {f"{inside}/SKILL.md": text_of("saw", "New.\n")}); other = do("add", "acme/kit", "saw")
     known = do("sources", at=app)["data"]["sources"]; moved = do("outdated", at=app); text = run(home, "outdated").stdout
     case("sources, show and list know it, the line for one repo stands under that repo, and what `set` wrote is no other version", [(s["installer"], s["name"], s["repo"], [k["name"] for k in s["skills"]]) for s in known] == [("skill-studio", "acme/kit", None, ["saw"]), ("skill-studio", "acme/kit", str(app), ["nail"])] and "by Skill Studio from acme/kit" in run(home, "show", "saw").stdout and "saw" in run(home, "list", "--source", "acme/kit").stdout and '[repos."~/app"]\nnail = { from' in wants.read_text() and there["end"] == "Done" and "The same: saw" in str(same["said"]) and "Newer: saw" in text, [known, there, same["said"], moved["said"], wants.read_text()])
@@ -153,11 +155,11 @@ def added(repo, first, last):
     case("the same version again changes nothing, and another one is refused with the commit that is here", twice["end"] == "Done" and "Nothing to change" in twice["said"] and other["end"] == "Failed" and f"at commit {last[:7]}, and the one you ask for is at commit {new[:7]}" in other["said"], [twice, other])
     gone = do("remove", "acme/kit", "--here", at=app), do("remove", "acme/kit")
     case("remove SOURCE takes what came from it here, and no line says it any more", [g["end"] for g in gone] == ["Done"] * 2 and "from =" not in wants.read_text() and not place.exists() and not (app / ".agents/skills/nail").exists(), [gone, wants.read_text()])
-    odd = BASE / "acme/ways"; commit(odd, {"skills/lead/SKILL.md": text_of("lead"), "skills/lead/a.txt": "a\n", "skills/two/SKILL.md": text_of("two")}); (odd / "skills/lead/up").symlink_to("."); (odd / "skills/lead/out").symlink_to("up/../../two")
+    odd = BASE / "acme/ways"; commit(odd, {"skills/lead/SKILL.md": text_of("lead"), "skills/lead/a.txt": "a\n", "skills/two/SKILL.md": text_of("two")}); (odd / "skills/lead/up").symlink_to("."); (odd / "skills/lead/out").symlink_to("up/../two")
     blob = git(odd, "hash-object", "-w", "skills/lead/a.txt"); commit(odd, {}); git(odd, "update-index", "--add", "--cacheinfo", f"100644,{blob},skills/two/x.md", "--cacheinfo", f"100644,{git(odd, 'hash-object', '-w', 'skills/two/SKILL.md')},skills/two/X.md"); git(odd, "commit", "-qm", "x")
     way, path, two = do("add", "acme/ways", "lead", "--trust"), do("add", str(odd / "skills/lead")), do("add", "acme/ways", "two", "--trust")
     # When this fails: `leading_out`, or `Shelf.tree` and where `whole` asks it.
-    case("a link that leads out by way of another one is refused, from a repo and from a folder, and so is a skill with two names that are one file here", all(x["end"] == "Failed" and w in x["said"] for x, w in ((way, "out -> up/../../two"), (path, "out -> up/../../two"), (two, "are not those of the repo"))), [way, path, two])
+    case("a link that leads out by way of another one is refused, from a repo and from a folder, and so is a skill with two names that are one file here", all(x["end"] == "Failed" and w in x["said"] for x, w in ((way, "out -> up/../two"), (path, "out -> up/../two"), (two, "are not those of the repo"))), [way, path, two])
 
 
 def refused(home, slow):
