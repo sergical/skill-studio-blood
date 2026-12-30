@@ -841,6 +841,8 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             if next is .None {
                 if !(sets.all { s => keys.reads(text, s.place) }) { fail std.sys.io(.Invalid, at.real) }
                 if holds(text, sets, side) { return .None }
+                // Two rows for one skill would leave it to the installer which of them counts.
+                if side is .Before && sets.find({ s => !(s.was is .None) && keys.taken(text, s.place) }) is .Some(s) { out.against.push("${at.asked}: it has another row for ${keys.name(s.place)} now. Take that one out to go on, or leave it as it is"); return .None }
                 if !holds(text, sets, if side is .After { .Before } else { .After }) { out.against.push("${at.asked}: ${rewritten(text, sets, side)}"); return .None }
                 next = if side is .After { with_sets(text, sets, side) } else { taken_back(who, c, at.asked, before, text, sets, lists, mut looks) }
             }
@@ -861,6 +863,13 @@ pub fn paths(c: Change) -> Vec<str> {
     let out: Vec<str> = []
     for e in c.edits { out.append_move([spot_of(e).asked, spot_of(e).real]) }
     for h in c.hopes { out.append_cloned(h.vias) }
+    out
+}
+
+/// What `c` sets in each text file: its real place, the key's place, and what that held before and holds after.
+pub fn said(c: Change) -> Vec<(str, keys.Place, Option<str>, Option<str>)> {
+    let out: Vec<(str, keys.Place, Option<str>, Option<str>)> = []
+    for e in c.edits { if e is .Keys { at, sets, .. } { for s in sets { out.push((at.real.clone(), s.place.clone(), s.was.clone(), s.now.clone())) } } }
     out
 }
 

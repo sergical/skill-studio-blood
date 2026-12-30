@@ -14,6 +14,12 @@ fn skill_rows(items: Vec<Item>, name: str, source: str) -> Vec<Vec<str>> {
     rows.map { it => it.path.clone() }
 }
 
+/// Whether the row that `p` is about is not there, and one for the same skill from another source is.
+pub fn taken(text: str, p: Place) -> bool {
+    let (.SkillRow { name, .. }, .Some(items)) = (p.clone(), toml(text)) else { return false }
+    name != "*" && get(text, p) is .None && items.any { it => it.kind is .Rows && it.path.len() == 2 && it.path[0] == "skills" && says(items, it.path, "name", name) }
+}
+
 /// The entry in the `exclude` of the one row that `But` is about. `None` when there is not one such row.
 fn but_at(text: str, source: str, name: str) -> Option<Place> {
     let rows = skill_rows(toml(text)?, "*", source)

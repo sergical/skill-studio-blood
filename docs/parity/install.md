@@ -113,6 +113,10 @@ What `remove` leaves as it is, because it is rare:
 - A comment between the first and the last line of a row in `agents.toml` goes with the row, and `undo` brings it back. A comment above the row stays.
 - Two sources in `agents.toml` that both take every skill, and that both have one of the same name: only the one the skill came from lets go of it, since what the other one has is not known without asking it.
 - Plugins and subagents of a source in `agents.toml` stay when the source goes.
+- The lines of `.agents/.gitignore`: when that file changed since, `undo` puts the skill's line at its end. The order of rules that contradict each other can then be another one than before.
+- A `.agents/.gitignore` that cannot be read: it is left as it is, and so may go on hiding a later skill of that name from git.
+- A record that a newer version of its installer wrote anew between `remove` and `undo`: `undo` puts the entry back the way it was written before.
+- A link that `npx skills` made for an agent we do not know, in a folder that a link leads to, such as a `~/.config` kept elsewhere: it stays, and leads to nothing.
 - `npx skills update --discover` offers every skill of a source that is not installed, so also one that was removed. It does so after its own `remove` too.
 - A plugin that its marketplace withdrew: `update` asks the marketplace, Claude Code then refuses, and the answer says that nothing was changed, though what the marketplace says of other plugins may be newer now. Its `data` is null, so a reader asks again.
 
@@ -319,13 +323,16 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | The agent's whole skills folder is a link to a checkout | The skill in it stays, the answer names it, and is `Partial` when an agent still has the skill from there. When nothing else is left to take, it is refused | The same |
 | `npx skills` or dotagents put the skill there | It goes, with its links, and in the same change what their records say of it, also when both name it, or one of them and Skill Studio. The answer names each file. For a source, all its skills, its rows and its entries go. No installer runs, so no Node and no network are needed | The record would bring the skill back at the next `install`. `undo` brings all of it back as it was |
 | ... in a repo | The answer says that `agents.toml` or `skills-lock.json` is usually shared through git, so that others lose the skill too once this is committed | The file belongs to everyone who works there |
-| ... and `npx skills` linked it for an agent we do not know | That link goes too. What is no link, such as a repo's own `data/skills/NAME`, stays and is named | The link would be dead, and the folder may be the original |
+| ... and `npx skills` linked it for an agent we do not know | That link goes too, when it leads to the skill's own folder and no folder on the way to it is a link. What is no link, such as a repo's own `data/skills/NAME`, stays and is named | The link would be dead, and the folder may be the original |
 | ... and only a link or one of several copies goes | The record stays, and the answer says that the installer may put it back | The skill is still installed |
 | ... and dotagents only wrote down where it lay (`path:skills/NAME`), as its `sync` does with every skill made by hand | It goes like any skill made by hand, with its row and its entry. The answer says that this is the only copy, and that `undo` brings it back | Nothing is deleted: the folder is kept as after any removal. dotagents' own `remove` deletes it for good |
 | ... and dotagents copied it from another folder on this Mac (`path:own/NAME`) | The copy goes. The folder it was copied from is not touched | That one is the person's |
 | ... and the record is of a newer version, or written in another form than the installer's own, such as rows in braces | Refused before anything moves, with the file and the installer's own command | Nobody else's file is changed on a guess |
 | ... and the path is a link the person made to a skill of dotagents | The link goes | dotagents has no record of it |
-| An installer's record cannot be read | Refused, and named, with the installer's own command | The skill may be the installer's |
+| ... and with `--here` a record in the repo is a link to a file outside it | Refused, and where it leads is named | `--here` never writes outside the repo |
+| ... and `undo` comes when `agents.toml` has a row for that skill from another source | Refused, and that row is named | With two rows for one skill dotagents installs both, and the old one can win |
+| ... and `redo` comes when the lists changed, so that `remove` would now write something else in them | Refused, and `remove` is offered | A new row for all skills of the source would bring the skill back |
+| An installer's record cannot be read, for the Mac or, with `--here`, in the repo | No skill is removed there, also when another record names it. The file is named, with that installer's own command. A dead link still goes by its path | That record may name the skill too, and its installer would bring it back |
 | Claude Code brings the skill itself | Refused, and `set NAME off` is offered | It would put it back |
 | A skill of a plugin, by its name or its ID | Refused, with `remove tools@shop`, or for Codex with its own command | Claude Code would load it again |
 | ... and the path or the name is that of a link the person made to it | The link goes, and the answer says that the plugin still has the skill | The link is the person's, the folder is the plugin's |

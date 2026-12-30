@@ -1117,7 +1117,8 @@ def removing_from_a_repo():
     words = [shlex.split(line) for a in no for line in a["said"].split("\n") if line.startswith("  cd ")]; case("for a record of a newer version nothing is written, and the installer's command can be pasted, with a space in names and folders", [a["end"] for a in no] == ["Failed"] * 2 and all_of(home) == was and [w[w.index("remove") + 1] for w in words] + [words[-1][1]] == ["Tax Forms", "My Tax", str(repo)], no); lock(home / ".agents/.skill-lock.json", "acme/kit", "Tax Forms")
     # `npx skills` names a skill's folder in its own way, so its record and the name in the header say whose it is. A repo's own folder of skills, where its own remove deletes, is left alone. When these fail: `folders` in the package `sources`, or `npx_spots`.
     odd = ("Cafe\u0301 Tool", "\u7a0e\u91d1 2026"); skill_at(home, repo / "data/skills/my-tax", "My Tax"); [skill_at(home, repo / ".agents/skills" / folder, name) for folder, name in zip(("caf-tool", "2026"), odd)]; lock(repo / "skills-lock.json", "acme/kit", "My Tax", *odd)
-    done = [of(repo, "remove", name, "--here") for name in ("My Tax", *odd)]; case("a skill is the installer's by its name, whatever its folder is called, and the repo's own folders of skills stay", [a["end"] for a in done] == ["Done"] * 3 and json.loads((repo / "skills-lock.json").read_text())["skills"] == {} and (repo / "data/skills/my-tax/SKILL.md").exists() and "~/my shop/data/skills/my-tax stays" in done[0]["said"], done)
+    link = repo / ".trae/skills/caf-tool"; link.parent.mkdir(parents=True); link.symlink_to("../../.agents/skills/caf-tool")
+    done = [of(repo, "remove", name, "--here") for name in ("My Tax", *odd)]; case("a skill is the installer's by its name, whatever its folder is called, a link to that folder goes, and the repo's own folders of skills stay", [a["end"] for a in done] == ["Done"] * 3 and not link.is_symlink() and json.loads((repo / "skills-lock.json").read_text())["skills"] == {} and (repo / "data/skills/my-tax/SKILL.md").exists() and "~/my shop/data/skills/my-tax stays" in done[0]["said"], done)
     # Codex has the repo's copy by a link in the home folder. When this fails: the first lines of `removal`.
     skill_at(home, "my shop/.claude/skills/pdf", "pdf"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to(repo / ".agents/skills/pdf"); was = all_of(home); no = of(repo, "remove", str(repo / ".agents/skills/pdf"), "--here"); same = all_of(home) == was
     case("with --here a link in the home folder is not taken, and named when it would lead to nothing", no["end"] == "Failed" and "~/.codex/skills/pdf is a link to it" in no["said"] and same, no); (home / ".codex/skills/pdf").unlink(missing_ok=True); shutil.rmtree(repo / ".claude")
@@ -1249,6 +1250,26 @@ def removing_what_an_installer_put_there():
     toml.write_text('version = 1\nskills = [{ name = "pdf", source = "acme/kit" }]\n'); lock.write_text(f"version = 1\n\n{table('pdf')}"); skill_at(home, ".agents/skills/pdf", "pdf"); was = all_of(home); no = ask(home, "remove", "pdf")
     case("a record that cannot be changed safely stops it, and the installer's own command is named", no["end"] == "Failed" and all_of(home) == was and "@sentry/dotagents remove pdf -y" in no["said"] and "~/.agents/agents.toml" in no["said"], no)
 
+
+def removing_beside_what_others_wrote():
+    def of(*args): return json.loads(program(repo, home, *args).stdout)
+    # A repo where dotagents and `npx skills` both put saw. What is asked of each record is asked before anything moves.
+    home = new_home(("pdf",)); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/.agents/skills/saw", "saw"); toml, npx = repo / "agents.toml", repo / "skills-lock.json"
+    first = 'version = 1\n\n[[skills]]\nname = "saw"\nsource = "acme/kit"\n'; toml.write_text(first); (repo / "agents.lock").write_text('version = 1\n\n[skills.saw]\nsource = "acme/kit"\nresolved_url = "https://github.com/acme/kit.git"\nresolved_path = "skills/saw"\n')
+    entry = {"source": "acme/kit", "sourceType": "github", "skillPath": "skills/saw/SKILL.md"}; ours = json.dumps({"version": 1, "skills": {"saw": entry}})
+    # When this fails: the look at `change.under` after `struck` in `removal`.
+    (home / "shared.json").write_text(ours); npx.symlink_to("../shared.json"); was = all_of(home); no = of("remove", "saw", "--here"); case("with --here a record that leads out of the repo is not written, and where it leads is named", no["end"] == "Failed" and "~/shop/skills-lock.json leads out of" in no["said"] and "~/shared.json" in no["said"] and all_of(home) == was, no); npx.unlink()
+    # When this fails: `unread_record`, or `sides` in `removal`.
+    npx.write_text(json.dumps({"version": 99, "skills": {"saw": entry}})); was = all_of(home); no = of("remove", "saw", "--here"); case("a record that cannot be read stops it, also when another one that can be read names the skill", no["end"] == "Failed" and "~/shop/skills-lock.json cannot be read" in no["said"] and "skills remove saw --yes" in no["said"] and all_of(home) == was, no)
+    # A person's folder that a hidden one leads to, and a link to one file of the skill. When this fails: `npx_spots`, or `links` in `removal`.
+    npx.write_text(ours); (repo / "mine/skills").mkdir(parents=True); (repo / ".settings").symlink_to("mine"); (repo / ".trae/skills").mkdir(parents=True); (repo / ".void/skills").mkdir(parents=True); links = [repo / "mine/skills/saw", repo / ".trae/skills/saw", repo / ".void/skills/saw"]
+    for link, to in zip(links, ("", "/SKILL.md", "")): link.symlink_to("../../.agents/skills/saw" + to)
+    done = of("remove", "saw", "--here"); case("only a link to the skill's own folder, in a real folder, counts as one that npx skills made", done["end"] == "Done" and [x.is_symlink() for x in links] == [True, True, False], done)
+    # The person took another source for it since. When this fails: `taken` in core/keys/records.blood.
+    rest = toml.read_text(); toml.write_text(rest + '\n[[skills]]\nname = "saw"\nsource = "other/kit"\n'); was = all_of(home); no = of("undo"); case("undo puts no second row beside a newer one for the same skill", no["end"] == "Failed" and "another row for skills.saw" in no["said"] and all_of(home) == was, no); toml.write_text(rest); of("undo")
+    # The person asked for all skills of the source since. When this fails: `same_removal`.
+    toml.write_text(first + '\n[[skills]]\nname = "*"\nsource = "acme/kit"\n'); was = all_of(home); no = of("redo"); same = all_of(home) == was; done = of("remove", "saw", "--here")
+    case("redo is refused when the lists would now be changed in another way, and remove does it", no["end"] == "Failed" and same and [n["args"] for n in no["next"]] == [["remove", "saw", "--here"]] and done["end"] == "Done" and [(k["name"], k.get("exclude")) for k in tomllib.loads(toml.read_text())["skills"]] == [("*", ["saw"])], [no, done, toml.read_text()])
 
 
 def removing_by_id():
@@ -1888,6 +1909,7 @@ with tempfile.TemporaryDirectory() as BASE:
     removing()
     removing_by_id()
     removing_what_an_installer_put_there()
+    removing_beside_what_others_wrote()
     removing_from_a_repo()
     removing_what_leads_elsewhere()
     what_cannot_be_read()
