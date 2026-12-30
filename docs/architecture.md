@@ -283,7 +283,7 @@ took 1.2 s and 64 KB, 216 took 1.6 s and 1.3 MB. git itself then writes the file
   - `curl` reads no settings of the person (`-q`), follows no redirect, takes only https, and gives up after 15 seconds or 1 MB. A proxy that the shell names is used. One that the person set with a login gets that login, as from `git` and `npx`.
   - What comes back is somebody else's text. A row whose name or source has a sign that steers a terminal, a second line or signs that cannot be seen is left out and counted, and only `owner/repo` on GitHub gets a command.
   - There is no cache here: the server keeps each answer for five minutes. An answer took 1.1 and 1.4 s on 30 December.
-  - The variable `SKILL_STUDIO_SERVER` names another server. It is there for the checks: `http` is taken for 127.0.0.1 alone, and no address with a login.
+  - The variable `SKILL_STUDIO_SERVER` is there for the checks, and takes only a server on this Mac: `http://127.0.0.1:PORT`.
 
 Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 layouts, and the same for a live folder and for a copy. "The entry" is the plugin's own in the marketplace's list.
 

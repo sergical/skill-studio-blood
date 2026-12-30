@@ -148,8 +148,8 @@ pub fn Source.is_at(s: Source, address: str) -> bool { s.address is .Some(a) && 
 pub fn Source.is_site(s: Source, host: str) -> Option<bool> {
     let .Some(address) = s.address else { return .None }
     let (site, at) = (bare_host(host), bare_host(key_of(address)))
-    if site == bare_host(s.name) || site == at { return .Some(true) }
-    if site.contains("/") || site.contains(":") || cut(at, "/").0 == site { .None } else { .Some(false) }
+    if site.contains("/") || site.contains(":") { return .None }
+    if site == bare_host(s.name) || site == at { .Some(true) } else if cut(at, "/").0 == site { .None } else { .Some(false) }
 }
 fn bare_host(s: str) -> str { let low = std.text.lower(s); std.text.strip_prefix(low, "www.") ?? low }
 

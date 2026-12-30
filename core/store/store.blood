@@ -26,12 +26,12 @@ pub struct Page { skills: Vec<Found>, left_out: u64 }
 
 /// The first `most` skills for `words`, or the most installed ones when that is empty.
 pub fn find(server: str, words: str, most: u64) -> Page needs { tools.Tools } fails { Unknown } {
-    let base = if sources.typed(server, "") is .Ok(t) { t.address.clone() } else { fail Unknown { why: "The address in SKILL_STUDIO_SERVER cannot be asked. It has to begin with https:// and hold no login." } }
-    let url = "${base}/api/v1/skills"
+    let port = std.num.parse_u64(std.text.strip_prefix(server, "http://127.0.0.1:") ?? "") ?? 0
+    if server != SERVER && port == 0 { fail Unknown { why: "SKILL_STUDIO_SERVER is there for the checks, and names only a server on this Mac: http://127.0.0.1:PORT." } }
+    let url = "${server}/api/v1/skills"
     if words.is_empty() { url.push("?view=all-time&page=0&per_page=${most}") } else { url.push("/search?limit=${most}&q="); std.enc.push_percent(mut url, words, .Component) }
     // `-q` comes first: curl then reads no settings of the person, which could add a login or a cookie. Without `--location` no redirect is followed. A proxy that the shell names is used.
-    // `typed` lets `http` through only when the whole host is 127.0.0.1 or localhost, and no login. A name could still be looked up, so only the first one is asked so.
-    let proto = if base.starts_with("http://127.0.0.1") { "=http" } else { "=https" }
+    let proto = if port > 0 { "=http" } else { "=https" }
     let args: Vec<str> = ["-q", "--silent", "--show-error", "--globoff", "--proto", proto, "--max-time", "${LIMIT}", "--max-filesize", "${LARGEST}", "--user-agent", "skill-studio", "--header", "DNT: 1", "--write-out", "\n%{http_code} %header{retry-after}", "--url", url]
     let ran = tools.Tools.run(.Curl, args, "", LIMIT + 5) catch { std.sys.IoError { kind, .. } => fail Unknown { why: if kind is .TimedOut { LATE } else { "The Mac's own curl, which asks for this, could not be started: ${kind}." } } }
     if ran.code == 28 { fail Unknown { why: LATE } }
