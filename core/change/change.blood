@@ -899,9 +899,9 @@ fn entry(root: str, name: str) -> Entry needs { disk.Read } {
 pub fn open_entries(root: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } { folders(root)?.filter { n => is_open(n) }.map { n => entry(root, n) }.filter { x => x.open() } }
 
 /// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one: they name one of the same skills, and are for the same agent or one of them for all. A name is
-/// enough, since agents go by it in every folder: the newest choice counts also where it wrote nothing, and two repos with a skill of one name stand in each other's way. Only two that are both for one repo alone need more: that repo, whose choices are kept together, or a `Hope.line` that both go by from two checkouts.
+/// enough, since agents go by it in every folder: the newest choice counts also where it wrote nothing, and two repos with a skill of one name stand in each other's way. Only two that are both for repos alone need more, since an `apply` can be for several: one skill, agent and repo in both, which is one entry of the wants file, or a `Hope.line` that both go by from two checkouts.
 fn same(a: Change, b: Change) -> bool {
-    (a.who == b.who || a.who == "all" || b.who == "all") && (a.about.any { name => b.about.contains(name) }) && (!alone(a) || !alone(b) || (a.hopes.any { h => b.hopes.any { x => x.repo == h.repo || x.line == h.line } }))
+    (a.who == b.who || a.who == "all" || b.who == "all") && (a.about.any { name => b.about.contains(name) }) && (!alone(a) || !alone(b) || (a.hopes.any { h => b.hopes.any { x => x.line == h.line || (x.repo == h.repo && x.agent == h.agent && x.called() == h.called()) } }))
 }
 
 /// Whether all that `c` asked for was for a repo alone.

@@ -693,6 +693,11 @@ def one_repo_alone():
     home = two_repos(); first = at(home, "a", "set", "pdf", "off", "--here", "--agent", "opencode")["undo"]; (home / "a/opencode.json").unlink(); (home / "a/opencode.jsonc").write_text('{"permission":{"skill":{"pdf":"allow"}}}')
     again = at(home, "a", "set", "pdf", "off", "--here", "--agent", "opencode"); no = at(home, "a", "undo", first)
     case("a choice for a repo is not taken back under a later one kept in another file", again["end"] == "Done" and no["end"] == "Failed" and no["next"][0]["args"] == ["undo", again["undo"]], [again, no])
+    # One `apply` puts back another skill here and this skill elsewhere.
+    home = two_repos(); one = lambda where, name, to: at(home, where, "set", name, to, "--here", "--agent", "opencode"); one("a", "notes", "off"); one("b", "pdf", "off"); one("a", "pdf", "off"); mine = one("a", "pdf", "auto")["undo"]
+    for name in ("a", "b"): (home / name / "opencode.json").write_text("{}")
+    put = ask(home, "apply"); back = at(home, "a", "undo", mine)
+    case("an apply for another skill of this repo, and for this skill in another repo, holds no choice back", put["undo"] and back["end"] == "Done" and [states(home, *x)["opencode"] for x in (("a", "pdf"), ("a", "notes"), ("b", "pdf"))] == ["off"] * 3, [put, back])
     # What was asked of all leaves the choice of each agent that cannot do it. The lines go, as on a new Mac.
     home = two_repos(); (home / "a/.claude").mkdir(); (home / "a/.claude/skills").symlink_to("../.agents/skills"); at(home, "a", "set", "own", "off", "--here", "--agent", "pi"); at(home, "a", "set", "own", "ask", "--here"); one = tomllib.loads((home / ".agents/wants.toml").read_text())["repos"]["~/a"]["own"]; (home / "a/.pi/settings.json").unlink(); ask(home, "apply"); after = states(home, "a", "own")
     home = two_repos(); at(home, "a", "set", "pdf", "off", "--here"); at(home, "a", "set", "pdf", "ask", "--here"); all_of = tomllib.loads((home / ".agents/wants.toml").read_text())["repos"]["~/a"]["pdf"]
