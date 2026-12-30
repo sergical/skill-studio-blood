@@ -28,13 +28,13 @@ fn claimed(from: Vec<sources.Source>) -> Vec<(sources.Skill, sources.Source)> ne
     let out: Vec<(sources.Skill, sources.Source)> = []
     for s in from {
         if !(s.installer is .SkillStudio) { continue }
-        for k in s.skills ?? [] { for f in k.folders ?? [] { for (o, _) in holders(from, k.name, f, .Some(s.clone()), .Some(k.clone()), s.repo is .Some(_)) { out.push((k.clone(), o.clone())) } } }
+        for k in s.skills ?? [] { for f in k.folders ?? [] { for (o, _) in holders(from, k.name, f, .Some(s.clone()), .Some(k.clone()), s.repo is .Some(_)) { if !(out.any { x => x.0 == k && x.1.records == o.records }) { out.push((k.clone(), o.clone())) } } } }
     }
     out
 }
 /// What to say of one of these, and what to do.
 fn claim(k: sources.Skill, by: sources.Source, home: str) -> (str, answer.Next) {
-    ("${k.name} is yours, and ${spoken(by.records.map { f => answer.short(home, f) })} ${if by.records.len() == 1 { "names" } else { "name" }} it again, so ${its_run(by.installer)} writes over it", to_own("To keep ${k.name} as it is here", [k.name.clone()], by.repo is .Some(_)))
+    ("${k.name} is yours, but ${spoken(by.records.map { f => answer.short(home, f) })} ${if by.records.len() == 1 { "asks" } else { "ask" }} for it too, so ${its_run(by.installer)} writes over it", to_own("To keep ${k.name} as it is here", [k.name.clone()], by.repo is .Some(_)))
 }
 
 /// Where the skill `k` of the installer's source `s` came from, as Skill Studio writes it down. `None` when that is no git repo, such as another folder on this Mac.

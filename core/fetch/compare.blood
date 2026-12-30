@@ -204,6 +204,22 @@ fn settable(base: Vec<Item>, path: str) -> Option<str> {
     .None
 }
 
+/// The files in `folder` that a person edited, added or deleted since the skill was installed, which `s` has at `inside`, with all its texts: by the same rules as `compare`, and `left_out` and `exact` as there.
+pub fn Shelf.edited(s: Shelf, inside: str, folder: str, left_out: Vec<str>, exact: bool) -> Vec<str> needs { disk.Read, tools.Tools } fails { std.sys.IoError, Unknown } {
+    let (base, links) = s.repo.copied(s.all, inside, [])
+    let (out, now): (Vec<str>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
+    for c in changes(folder, base, links, left_out)?.0 {
+        if c.text && settable(base, c.path) is .Some(name) {
+            now.clear()
+            disk.Read.read_into(c.at, mut now)?
+            let (was, has) = (if c.was.is_empty() { "" } else { s.repo.text(c.was)? }, std.text.from_utf8_lossy(now))
+            if if exact { is_set(name, was, has) } else { alike(name, was, has) } { continue }
+        }
+        out.push(c.path.clone())
+    }
+    out
+}
+
 /// Whether `set` may have made all of `all`: it writes in two files of a skill, and makes the second one when it is not there.
 fn may_be_ours(base: Vec<Item>, all: Vec<Change>) -> bool { all.all { c => c.text && settable(base, c.path) is .Some(_) } }
 

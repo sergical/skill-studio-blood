@@ -126,7 +126,7 @@ struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, b
 @derive(std.Json)
 struct Seen { agents: Vec<Tally>, needs: Vec<str>, unread: Vec<answer.Unread> }
 
-fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
+fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str, state: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
     let local = a.facts.folder != home
     let from = sources.plugins(a.facts, a.agents)
     let brought = of_plugins(a, mut from)
@@ -195,9 +195,17 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer
             none
         }
     }
+    let next = answer.allow(unread)
+    // The records are read only where one of a skill that is the person's own may be at odds with an installer's.
+    if w.wishes.any({ x => x.came is .Some(_) }) || w.repos.any({ p => p.wishes.any { x => x.came is .Some(_) } }) {
+        for (k, by) in claimed(sources.read(a.facts, a.agents, state).sources) {
+            let (said, way) = claim(k, by, home)
+            needs.push("  ${said}\n")
+            next.push(way)
+        }
+    }
     needs.push(unmet_line(a, w))
     needs.push(disagree(a, w.wishes))
-    let next = answer.allow(unread)
     for agent in 0..a.agents.len() {
         let room = room_in(a, agent, shell_room, brought, true)
         needs.push(differences(a, agent, room))

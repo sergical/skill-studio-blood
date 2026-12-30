@@ -104,7 +104,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     let shell_room = std.sys.Env.var(sources.CLAUDE_ROOM) ?? ""
     if name == "look" {
         let (a, all) = look_with_uses(who, home, folder)
-        return answer.print(summary(a, uses.tally(all), home, shell_room), name, json)
+        return answer.print(summary(a, uses.tally(all), home, shell_room, std.sys.Env.var("XDG_STATE_HOME") ?? ""), name, json)
     }
     if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
     if name == "repo" && !asked.writes { return answer.print(list_repos(who, home)?, name, json) }
@@ -137,7 +137,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     }
     if name == "update" {
         if is_of_plugin(r, asked, look(who, home, folder)) {
-            if asked.all || asked.here || asked.newest || asked.trust || !asked.pin.is_empty() || !asked.from.is_empty() || asked.words.len() != 1 { return answer.print(answer.refused<answer.Changed>(.WrongUse, "A plugin is updated alone, as in update tools@shop, with --scope and --preview."), name, json) }
+            if asked.all || asked.here || asked.newest || asked.original || asked.trust || !asked.pin.is_empty() || !asked.from.is_empty() || asked.words.len() != 1 { return answer.print(answer.refused<answer.Changed>(.WrongUse, "A plugin is updated alone, as in update tools@shop, with --scope and --preview."), name, json) }
             return heard(r, asked, .Nothing)?
         }
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?

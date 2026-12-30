@@ -100,7 +100,7 @@ def kept():
     # When this fails: `others` of `Record` in sources/sources.blood, or `spots_of`.
     case("one that npx skills put there for one agent alone stays in that agent's folder, and update finds it", a["end"] == b["end"] == "Done" and "Newer." in (edit_at / "SKILL.md").read_text() and not (home / ".agents/skills").exists(), [a, b])
 
-    home = new("hash", "npx"); file = home / ".agents/.skill-lock.json"; file.write_text(re.sub(r'\s+"commit": "\w+",', "", file.read_text())); edit(home); a = do(home, "own", "pdf", "csv"); told = {k["name"]: k["edited"] for s in do(home, "outdated")["data"]["sources"] for k in s["skills"]}; b = do(home, "update", "csv"); text = (home / ".agents/wants.toml").read_text()
+    home = new("hash", "npx"); file = home / ".agents/.skill-lock.json"; file.write_text(re.sub(r'\s+"commit": "\w+",', "", file.read_text())); edit(home); a = do(home, "own", "pdf", "csv"); told = {k["name"]: k["edited"] for s in do(home, "outdated")["data"]["sources"] for k in s["skills"] if s["installer"] == "skill-studio"}; b = do(home, "update", "csv"); text = (home / ".agents/wants.toml").read_text()
     # When this fails: `tree` of `Came` in wants/wants.blood, or `came_of`.
     case("from a record without a commit the hash of the folder is kept, which tells what was edited, and an update puts the commit in its place", a["end"] == b["end"] == "Done" and told == {"pdf": True, "csv": False} and re.search(r"csv = .*at = ", text) and text.count("tree = ") == 1, [a, told, b, text])
 
@@ -127,6 +127,49 @@ def elsewhere():
     case("the file from which chezmoi writes agents.toml is named, and so is the one that a link leads to", "from ~/.local/share/chezmoi/private_dot_agents/agents.toml.tmpl" in a["said"] and "is a link to ~/dots/agents.toml" in b["said"] and 'exclude = ["pdf"]' in (home / "dots/agents.toml").read_text() and file.is_symlink(), [a, b])
 
 
+def original():
+    for of in ("npx", "dot"):
+        home = new("original-" + of, of); do(home, "set", "pdf", "ask"); edit(home); write(home / ".agents/skills/pdf/extra.txt", "e\n"); was = now(home); shared = home / ".agents/skills/pdf"
+        all = do(home, "outdated"), do(home, "update", "pdf"), do(home, "update", "--all", "--preview")
+        said = [["own", "pdf"] in offers(a) and any("writes over it" in n["say"] for n in a["next"]) for a in all]
+        # When this fails: `can_update` in app/outdated.blood, or `may` in app/update.blood.
+        case(f"{of}: outdated and update say that the installer writes over an edit, and offer own", said == [True] * 3 and ["update", "pdf", "--original"] in offers(all[1]) and now(home) == was, all)
+        look = do(home, "update", "pdf", "--original", "--preview"); held = now(home) == was; a = do(home, "update", "pdf", "--original"); text = (shared / "SKILL.md").read_text()
+        # When this fails: `Shelf.edited` in fetch/compare.blood, or `read_new`.
+        case("... --original brings the newest without the edits, its preview names their files, and the choice stays", held and [x["data"]["updates"][0]["given_up"] for x in (look, a)] == [["SKILL.md", "extra.txt"]] * 2 and "would be given up: SKILL.md and extra.txt" in look["said"] and "Newer." in text and "Mine." not in text and "disable-model-invocation: true" in text and not (shared / "extra.txt").exists() and ["undo"] == offers(a)[0][:1], [look, a, text])
+        do(home, "undo"); first = now(home) == was; do(home, "own", "pdf"); mine = now(home); do(home, "update", "pdf", "--original"); do(home, "undo"); second = now(home) == mine; do(home, "undo")
+        case("... and undo brings back every byte, also of own and --original, the newest first", [first, second, now(home) == was] == [True] * 3, [first, second])
+        do(home, "update", "pdf", "--original"); edit(home); a = do(home, "update", "pdf", "--original")
+        case("... and with nothing newer it still gives up the edit", a["end"] == "Done" and "Mine." not in (shared / "SKILL.md").read_text(), a)
+    home = new("wrong", "npx"); edit(home); was = now(home); codes = [start(home, home, PROGRAM, "update", *w, "--original").returncode for w in (["--all"], ["acme/kit"])]
+    case("... and it is never for all, or for a whole source", 0 not in codes and now(home) == was, codes)
+
+
+def taken_back():
+    home = new("back", "dot"); file = home / ".agents/agents.toml"; old = file.read_text(); do(home, "own", "pdf"); edit(home); quiet = do(home, "look"); file.write_text(old); seen = do(home, "look"), do(home, "show", "pdf"), do(home, "outdated", "pdf"); do(home, "own", "pdf"); after = do(home, "look")
+    # When this fails: `claimed` in app/own.blood.
+    case("when another program brings back the old agents.toml, look, show and outdated say that the next install writes over the skill, and own mends it", all_done(seen) and ["own" in offers(a)[0] and "ask for it too" in a["said"] for a in seen] == [True] * 3 and "for it too" not in quiet["said"] + after["said"] and "Mine." in (home / ".agents/skills/pdf/SKILL.md").read_text(), [quiet, seen, after])
+
+
+def real():
+    """What the installers themselves do next. `npm` puts them into a folder of their own, and they get the source from the daemon."""
+    tools = BASE / "tools"; tools.mkdir(); start(tools, BASE, "npm", "install", "--prefix", tools, "--cache", BASE / "npm", "--no-audit", "--no-fund", "skills@1.13.1", "@sentry/dotagents@3.5.0"); bins = tools / "node_modules/.bin"
+    dot, npx = ([str(bins / "dotagents")], [str(bins / "skills")])
+    # A repo of a teammate has the skill from git alone.
+    home = new("real-dot", "dot"); d = home / ".agents"; start(home, home, *dot, "install"); edit(home); a = do(home, "own", "pdf"); runs = [start(home, home, *dot, w) for w in ("install", "sync", "install")]; text = (d / "skills/pdf/SKILL.md").read_text()
+    # When this fails: the installer does something new. See what it wrote, and then `dotagents_says` or `without`.
+    case("dotagents: install, sync and install leave the edited skill alone, and bring the newest of the others", a["end"] == "Done" and [r.returncode for r in runs] == [0] * 3 and "Mine." in text and "Newer." in (d / "skills/csv/SKILL.md").read_text(), [a, [r.stdout + r.stderr for r in runs], text])
+    b = do(home, "outdated", "pdf"), do(home, "look"); case("... and pdf is still ours alone after sync", [s["installer"] for s in b[0]["data"]["sources"]] == ["skill-studio"] and "for it too" not in b[1]["said"], b)
+    home = new("real-none", "dot"); edit(home); start(home, home, *dot, "install"); case("... and without own it writes over the edit", "Mine." not in (home / ".agents/skills/pdf/SKILL.md").read_text())
+
+    home = BASE / "homes/real-npx"; (home / ".claude").mkdir(parents=True); start(home, home, *npx, "add", "acme/kit", "--global", "--yes", "--agent", "claude-code", "cursor", "--skill", "pdf", "csv"); lock = home / ".agents/.skill-lock.json"; there = lock.exists() and set(json.loads(lock.read_text())["skills"])
+    commit({"skills/pdf/steps.txt": "three\n", "skills/csv/SKILL.md": text_of("csv", "Third.\n")}); edit(home); a = do(home, "own", "pdf"); run = start(home, home, *npx, "update", "--global", "--yes")
+    case("npx skills: update leaves the edited skill alone, and brings the newest of the other", there == {"pdf", "csv"} and a["end"] == "Done" and run.returncode == 0 and "Mine." in (home / ".agents/skills/pdf/SKILL.md").read_text() and "two" in (home / ".agents/skills/pdf/steps.txt").read_text() and "Third." in (home / ".agents/skills/csv/SKILL.md").read_text(), [there, a, run.stdout + run.stderr])
+
+    home = new("real-repo", "dot", at="p"); top = home / "p"; edit(top); do(home, "own", "pdf", "--here", at=top); git(top, "add", "-A"); git(top, "commit", "-qm", "own"); mate = home / "mate"; git(home, "clone", "-q", str(top), str(mate)); run = start(mate, home, *dot, "--project", "install")
+    case("in a repo a teammate gets the edited skill through git, and their next install leaves it and brings the others", run.returncode == 0 and "Mine." in (mate / ".agents/skills/pdf/SKILL.md").read_text() and (mate / ".agents/skills/csv/SKILL.md").exists(), run.stdout + run.stderr)
+
+
 if __name__ == "__main__":
     for d in (ROOM, KIT): d.mkdir(parents=True)
     with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
@@ -137,6 +180,7 @@ if __name__ == "__main__":
     OLD = BASE / "old"; git(BASE, "clone", "-q", str(KIT), str(OLD)); LAST = commit({f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in NAMES} | {"skills/pdf/steps.txt": "two\n"})
     daemon = subprocess.Popen(["git", "daemon", "--export-all", "--reuseaddr", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE / 'srv'}"], env=env(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.5)
     try:
-        taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere()
+        if "--real" in sys.argv: real()
+        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); taken_back()
     finally: daemon.terminate(); daemon.wait(); shutil.rmtree(BASE)
     print(f"{len(wrong)} wrong"); sys.exit(1 if wrong else 0)
