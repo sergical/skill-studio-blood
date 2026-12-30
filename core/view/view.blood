@@ -14,6 +14,10 @@ pub enum Rule {
     /// Another skill with the same name comes first for this agent. `by` is that skill's folder.
     Hidden { by: str }
     Broken { why: str }
+    /// For OpenCode: only some of its own agents load the skill, and pick it by themselves, or with `ask` only when asked. `by` names them, and the setting.
+    InSome { by: str, ask: bool }
+    /// The agent leaves out what the current folder has for it, `until` the person trusts the repo there.
+    LeftOut { until: str }
     /// What decides cannot be read.
     Unknown { why: str }
 }
@@ -27,6 +31,8 @@ pub fn state(rule: Rule) -> Option<agents.Want> {
         .Off { .. } => .Some(.Off),
         .Hidden { .. } => .None,
         .Broken { .. } => .None,
+        .InSome { ask, .. } => .Some(if ask { .Ask } else { .Auto }),
+        .LeftOut { .. } => .None,
         .Unknown { .. } => .None,
     }
 }
@@ -94,7 +100,7 @@ pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, bud
 /// The setting `w` that decides about a skill its agent knows as `known`: the key, the pattern when it is about more than this skill or the path that keeps it on, and the file.
 pub fn set_by(f: facts.Facts, w: facts.Switch, known: str) -> str {
     let wide = if w.means is .Name { pattern } && pattern != known { " \"${pattern}\"" } else if w.means is .Path { spelled, .. } && w.value == "on" { " \"${if w.key == "skills list" { "+" } else { "" }}${spelled}\"" } else { "" }
-    "${w.key}${wide} in ${std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone()}"
+    "${w.key}${wide} in ${if w.repo.is_empty() { std.text.strip_prefix(w.file, "${f.home}/") ?? w.file.clone() } else { facts.short(f.home, w.file) }}"
 }
 
 const BOTH: str = "disable-model-invocation and user-invocable in its SKILL.md"
@@ -110,7 +116,7 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
     let known = f.names[agent][at].clone()
     if facts.refused(a, s) is .Some(x) { return .Broken { why: x.why } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
-    if f.unread.find({ u => u.of is .Settings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${facts.short(f.home, if u.by.is_empty() { u.path } else { u.by })}, cannot be read: ${u.why}" } }
+    if f.unread.find({ u => u.of is .Settings | .RepoSettings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${facts.short(f.home, if u.by.is_empty() { u.path } else { u.by })}, cannot be read: ${u.why}" } }
     if facts.decides(f, f.switches.filter { w => w.agent == agent }, a, agent, at) is .Some(w) {
         let by = set_by(f, w, known)
         if w.value == "off" { return .Off { by } }
@@ -118,7 +124,14 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
         // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
         if !facts.leaves_on(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
     }
-    by_files(a, s)
+    let rule = by_files(a, s)
+    if !(a.id is .OpenCode) || !(rule is .Offered | .WhenAsked { .. }) { return rule }
+    let each = facts.own_agents(f.switches.filter { w => w.agent == agent }, known)
+    let loads = each.filter { x => !(x.1 is .Some(w) && w.value == "off") }
+    if loads.len() == each.len() { return rule }
+    // Named by the setting that lets the first of them, or else by the one that keeps another from it.
+    let by = if loads[0].1 is .Some(_) { loads[0].1.clone() } else { each[each.find_index { x => x.1 is .Some(w) && w.value == "off" } ?? 0].1 }
+    .InSome { by: "only in its own agent${if loads.len() == 1 { "" } else { "s" }} ${std.text.join(loads.map { x => x.0.clone() }, ", ")}${if by is .Some(w) { " (${set_by(f, w, known)})" } else { "" }}", ask: rule is .WhenAsked { .. } }
 }
 
 /// Agent `a`'s rule for skill `s` by what stands in the skill's own folder, when no setting is about it: always so for a plugin's skill.
@@ -159,9 +172,10 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
             let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() || (a.id is .Pi && s.flaws.any({ x => x.fault is .NameNotText })) { e.name.clone() } else { s.name.clone() }
             let way = f.ways.find { w => w.agent == agent && w.place == place }
             let path = "${if way is .Some(w) { w.path } else { "" }}${e.path[f.places[place].path.len()..e.path.len()]}/"
-            let rule: Rule = if a.id is .Grok && agents.left_out(path, name) { .Broken { why: "Grok Build takes a skill of this name in another agent's folder for one that agent came with, and leaves it out" } } else { rule_of(f, agent, a, s, entry, name, first) }
+            let left = !f.shut[agent].is_empty() && way is .Some(w) && w.project
+            let rule: Rule = if left { .LeftOut { until: f.shut[agent].clone() } } else if a.id is .Grok && agents.left_out(path, name) { .Broken { why: "Grok Build takes a skill of this name in another agent's folder for one that agent came with, and leaves it out" } } else { rule_of(f, agent, a, s, entry, name, first) }
             // pi leaves out what its settings turn off before it looks for two of one name, so the next copy may have the name.
-            if !(rule is .Broken { .. }) && !(rule is .Hidden { .. }) && !(a.id is .Pi && rule is .Off { .. }) { first.insert(name.clone(), s.folder.clone()) }
+            if !(rule is .Broken { .. } | .Hidden { .. } | .LeftOut { .. }) && !(a.id is .Pi && rule is .Off { .. }) { first.insert(name.clone(), s.folder.clone()) }
             rows.push(Row { agent, entry: .Some(entry), name, from: from.clone(), rule: .Some(rule), given: .None, differs: .None })
         }
     }
@@ -180,7 +194,7 @@ pub fn given_of(given: str, full: str) -> Given {
 /// Which of the three things happened when the rule and the list disagree, or `None` when they agree.
 pub fn differs_of(rule: Rule, given: Given, changed: bool) -> Option<Why> {
     if rule is .Unknown { .. } { return .None }
-    let offered = rule is .Offered | .AgentOnly { .. }
+    let offered = rule is .Offered | .AgentOnly { .. } | .InSome { ask: false, .. }
     let listed = !(given is .Absent)
     if offered != listed { return .Some(if changed { .ChangedSince } else { .RuleOutOfDate }) }
     if offered && !(given is .Described) { return .Some(.ListFull) }

@@ -8,7 +8,7 @@ fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoErro
 }
 
 /// Why change `c` should not be made again, by `a`, the look now, and what can be done about it. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
-/// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now.
+/// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. A change is made again as it was made, so all of it is asked for the folder it was made in: see `otherwise` for the one the command runs in.
 /// Of a removal it is what `remove` itself asks, and the removal comes back.
 fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let x = match same_removal(r, a, c)? { .Ok(x) => x, .Err(no) => return .Err(no) }
@@ -20,10 +20,42 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let left = provide { Over(texts) } { unmet(c.home, after)? }
     let unclear = wants_line(left)
     if !unclear.is_empty() { return .Err(because(std.text.strip_suffix(unclear, ".") ?? unclear, [])) }
-    // A change that only brought a skill asked nothing about how an agent stands to it: `apply` does that afterwards, see `with_reach`.
-    let folders = folders_of(c.hopes.filter { h => h.want is .Some(_) })
+    let folders = folders_of(chosen(c))
     let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
     if against.is_empty() { .Ok(.None) } else { .Err(because("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }])) }
+}
+
+/// The hopes of `c` for which a person chose how the agent stands to the skill. One that only brought a skill or mended its header asked nothing about that: `apply` does it afterwards, see `with_reach`.
+fn chosen(c: change.Change) -> Vec<change.Hope> { if change.mends(c) { [] } else { c.hopes.filter { h => h.want is .Some(_) } } }
+
+/// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing.
+fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } {
+    let out: Vec<answer.Left> = []
+    let home = a.facts.home
+    for h in chosen(c) {
+        let .Some(to) = h.want else { continue }
+        let .Some(i) = a.agents.find_index { x => x.key == h.agent } else { continue }
+        if row_of(a, i, h.folder) is .None { continue }
+        for k in 0..a.facts.skills.len() {
+            let folder = a.facts.skills[k].folder.clone()
+            if facts.name_of(a.facts.skills[k]) != h.named || !(row_of(a, i, folder) is .Some(row) && row.rule is .Some(rule) && (rule is .Unknown { .. } || (view.state(rule) is .Some(has) && has != to))) { continue }
+            let left = answer.Left { id: .Some(folder.clone()), agent: .Some(h.agent.clone()), why: "In ${answer.short(home, a.facts.folder)} ${h.named} ${stood(a, i, folder)} for ${a.agents[i].name}, at ${answer.short(home, folder)}" }
+            if !out.contains(left) { out.push(left) }
+        }
+    }
+    if !turns_plugin(c) { return out }
+    for s in sources.plugins(a.facts, a.agents).sources {
+        let .Some(p) = s.plugin else { continue }
+        for e in c.edits {
+            let .Keys { sets, .. } = e else { continue }
+            let .Some(asked) = sets.find { x => s.installer is .ClaudePlugin && x.place == sources.switch_of(s.name) } else { continue }
+            let to: sources.Power = if asked.now == .Some("true") { .Auto } else { .Off }
+            if p.state == .Some(to) { continue }
+            let left = answer.Left { id: .None, agent: .Some("claude"), why: "In ${answer.short(home, a.facts.folder)} ${s.name} is ${match p.state { .Some(.Auto) => "on", .Some(.Off) => "off", .None => "not known to be on or off" }} for Claude Code${if p.by is .Some(by) { ", by ${answer.short(home, by)}" } else { "" }}" }
+            if !out.contains(left) { out.push(left) }
+        }
+    }
+    out
 }
 
 fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["redo"] } }
@@ -50,32 +82,32 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let .Some(x) = all.find { x => change.id_in(x.name) == id && x.ending != ".draft" } else { return no_change(id) }
     let .Is { c } = x.kept else { return unusable(id, x.kept.why()) }
     if x.ending == ".let-go" { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to take back: what it had made then is as any other setting.") }
-    // The person is told how it stands where the change was made, and a reader gets what is otherwise in the list it has here.
-    let before = look(r.who, r.home, c.from)
-    let here = if r.folder == c.from { before.clone() } else { look(r.who, r.home, r.folder) }
+    let there = look(r.who, r.home, c.from)
+    let here = from_here(r, there)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", unchanged(here, folders_of(c.hopes)))
         if redoes(r, id)? { out.next.push(make_again()) }
         return out
     }
-    let lost = before.facts.unread.filter { u => change.bars(r.who, c, u) }
-    for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
-    if barred(lost, r.home) is .Some(no) { return no }
+    let looks: Map<str, facts.Facts> = Map.new()
+    if barred(shut_to(r, c, mut looks), r.home) is .Some(no) { return no }
     let choices = load_wishes(r.home)?
     if (!undo && !choices.no.is_empty()) || (choices.later && change.paths(c).contains(std.path.join(r.home, WANTS))) { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
-    let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, before, change.from_kept(r.root, x.name, c)?)? }
+    let whole = if undo { c.clone() } else { change.from_kept(r.root, x.name, c)? }
+    let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, there, whole)? }
     let removal = match asks { .Ok(x) => x, .Err(no) => return no }
     if r.preview {
         let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }
         let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", unchanged(here, []))
-        return if removal is .Some(x) { x.told(out) } else if !undo && change.puts(c) { with_reach(r, before, c, out)? } else { out }
+        if undo { return out }
+        if removal is .Some(x) { return x.told(out) }
+        if r.folder != c.from { let texts = texts_with(whole.edits)?; out = partly(out, provide { Over(texts) } { otherwise(look(r.who, r.home, r.folder), whole) }) }
+        return if change.puts(c) { with_reach(r, there, c, out)? } else { out }
     }
-    let plugins = if turns_plugin(c) { sources.plugins(before.facts, before.agents).sources } else { [] }
-    let was = rows(here)
+    let was = before(r, here)
     change.give_up(r.root, x.name, id, t)?
     let done = change.go(r.who, r.root, id, t, when)?
     if !done.ok() { return in_the_way(done, r.home) }
@@ -83,12 +115,12 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let folders = folders_of(c.hopes)
     change.keep(r.root, id, t)?
     let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
-    let seen = if r.folder == c.from { now.clone() } else { look(r.who, r.home, r.folder) }
-    let after = if turns_plugin(c) { sources.plugins(now.facts, now.agents).sources } else { [] }
-    let out = answer.done("${did}\n${if !undo && change.puts(c) { standing_at(r, now, folders) } else { standing(now, folders) }}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", changed(was, seen, []))
-    add_turned(seen, turned(plugins, after), mut out)
+    let seen = from_here(r, now)
+    let out = answer.done("${did}\n${standing_for(r, seen, now, folders)}${plugins_for(r, seen, now, c)}", changed(was, seen, []))
+    only_known(seen, mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
+    if !undo && r.folder != c.from { out = partly(out, otherwise(seen, whole)) }
     if removal is .Some(x) { x.told(out) } else if !undo && change.puts(c) { with_reach(r, now, c, out)? } else { out }
 }
 

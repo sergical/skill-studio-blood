@@ -334,8 +334,8 @@ fn touched(who: Vec<agents.Agent>, c: Change) -> Vec<u64> {
     out
 }
 
-/// Whether `u`, which could not be read, may decide what comes of change `c`.
-pub fn bars(who: Vec<agents.Agent>, c: Change, u: facts.Unread) -> bool { u.bars(touched(who, c)) }
+/// Whether `u`, which could not be read, may decide what comes of change `c`. Settings that a repo has of its own say nothing of what the change wrote: `redo` asks for itself what comes of it there.
+pub fn bars(who: Vec<agents.Agent>, c: Change, u: facts.Unread) -> bool { !(u.of is .RepoSettings) && u.bars(touched(who, c)) }
 
 /// The files change `c` writes keys in that are there and cannot be read: none of them is taken for one without those keys.
 pub fn shut(c: Change) -> Vec<facts.Unread> needs { disk.Read } {
@@ -404,9 +404,10 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
             let skill = if r.entry is .Some(e) && f.entries[e].skill is .Some(k) { "${f.skills[k].folder}\n${f.skills[k].name}" } else { "" }
             let whose = "${if i == 2 { "*" } else { "" }}${views[i]}\t${r.agent}\t${r.name}"
             named.push((whose.clone(), at.clone()))
-            let .Some(state) = view.state(rule) else { continue }
+            // One that waits for the person's trust is in its place too.
+            let state = if rule is .LeftOut { .. } { "left out" } else if view.state(rule) is .Some(want) { "${want}" } else { continue }
             let words = "${who[r.agent].name} would stand otherwise to ${r.name}${if at.is_empty() { "" } else { " at ${facts.short(c.home, at)}" }}, seen from ${facts.short(c.home, views[i])}"
-            rows.push(Stand { who: whose, agent: who[r.agent].key.clone(), state: "${state}", skill, at, words })
+            rows.push(Stand { who: whose, agent: who[r.agent].key.clone(), state, skill, at, words })
         }
     }
     let out = seen.with_mutex { s => Seen { rows: rows.clone(), named: named.clone(), reads: s.reads.clone(), missed: s.missed.clone() } }
@@ -423,6 +424,8 @@ fn owns(c: Change, reals: Vec<str>, path: str, real: str) -> bool needs { disk.R
 pub fn takes(c: Change) -> bool { only_moves(c) && c.edits.any { e => e is .Swap { was, led, .. } && (!(was is .Link { .. }) || !led.trim().is_empty()) } }
 /// Whether `c` only puts things aside, as `remove` does. What it puts in place is its own, also when no agent was to have it.
 fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
+/// Whether `c` mends the header of a skill, as `fix` does.
+pub fn mends(c: Change) -> bool { c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place is .Head } } }
 pub fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }
 
 /// Whether following `path`, link by link, comes by one of `reals` on the way: where it ends does not matter, nor whether anything is there. `known` keeps the answers of one look:
@@ -448,7 +451,7 @@ fn by_name(c: Change) -> bool {
 
 /// Whether row `t` is of a skill that `c` gave to its agent: at a place where it put something and no skill was, or one whose header it mended, for an agent that it was mended for. An agent that came to read that one later is not one of those.
 fn brought(c: Change, t: Stand) -> bool {
-    let mended = c.hopes.any { h => h.agent == t.agent && t.skill.starts_with("${h.folder}\n") } && c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place is .Head } }
+    let mended = mends(c) && c.hopes.any { h => h.agent == t.agent && t.skill.starts_with("${h.folder}\n") }
     mended || c.edits.any { e => e is .Put { at, was, .. } && !(was is .Folder { .. }) && within(t.at, at.real) }
 }
 

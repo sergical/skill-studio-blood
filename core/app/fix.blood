@@ -24,7 +24,8 @@ fn mended(a: Look, k: u64) -> Result<str, No> needs { disk.Read } {
     if head.is_empty() { return .Err(No { why: "What to write there is yours to say.\n${std.text.join(s.flaws.filter({ x => whom.any { i => facts.refuses(a.agents[i], x) } }).map { x => x.to_do.clone() }, "\n")}", next: [] }) }
     let shut = elsewhere(a, meant_by(a, plan.Aim { name: name.clone(), files: plan.targets(a.facts, name, own), mixed: [] }, own, false, []), s.folder)
     if !shut.is_empty() { return .Err(No { why: shut, next: [] }) }
-    if !may_go(a, s.folder, true) { return .Err(No { why: "${answer.short(home, s.folder)} is no agent's own folder: a link or a setting leads there. Whoever keeps that folder has to mend it there.", next: [] }) }
+    // One that settings name holds what a person writes, or is it, and mending that takes nothing away.
+    if !may_go(a, s.folder, false) && !(a.facts.ways.any { w => !w.named.is_empty() && disk.firm(w.path) == s.folder }) { return .Err(No { why: "${answer.short(home, s.folder)} is no agent's own folder: a link leads there. Whoever keeps that folder has to mend it there.", next: [] }) }
     for i in whom {
         let (.Some(at), false) = (a.rows[k][i], a.agents[i].keeps_same_name) else { continue }
         for r in at + 1..a.view.rows.len() {
@@ -101,14 +102,17 @@ fn fix(r: Run, id: str, typed: str) -> answer.Answer<answer.Changed> needs { dis
     }
     let name = facts.name_of(a.facts.skills[meant[0]])
     let broken = meant.filter { k => !against(a, k).is_empty() }
-    if broken.is_empty() { return answer.done("Nothing to mend: no agent that looks where ${name} is refuses it for its header.", unchanged(a, meant.map { k => a.facts.skills[k].folder.clone() })) }
+    // An agent that leaves the whole folder out until the person trusts it would not have the skill by this either.
+    let waits = ""
+    for i in 0..a.agents.len() { if meant.any({ k => a.rows[k][i] is .Some(at) && a.view.rows[at].rule is .Some(.LeftOut { .. }) && facts.refused(a.agents[i], a.facts.skills[k]) is .Some(_) }) { waits.push(" ${a.agents[i].name} leaves it out ${a.facts.shut[i]}, and will refuse its header then. Run this again after that.") } }
+    if broken.is_empty() { return answer.done("Nothing to mend: no agent that looks where ${name} is refuses it for its header${if waits.is_empty() { "" } else { " now" }}.${waits}", unchanged(a, meant.map { k => a.facts.skills[k].folder.clone() })) }
     let folders = broken.map { k => a.facts.skills[k].folder.clone() }
     let whom = a.agents.filter { g => broken.any { k => against(a, k).any { i => a.agents[i].key == g.key } } }.map { g => g.name.clone() }
     let plan = match repair(a, broken, "fix ${if one is .Some(_) { answer.short(r.home, folders[0]) } else { name }}") { .Err(nos) => return declined(nos), .Ok(plan) => plan }
     let found = a.facts.entries.filter { e => folders.contains(behind(a, e)) }
     let note = std.text.join(installed(a, from, found).map { x => "It came by ${installer(x.0.installer)}, from ${answer.short(r.home, x.0.name)}: its next update may bring the fault back, until its author mends it there.\n" }, "")
     if r.preview { return answer.done("${plan.would()}${note}", unchanged(a, folders)) }
-    let was = rows(a)
+    let was = before(r, a)
     let shown = plan.shown.clone()
     match make(r, id, plan)? {
         .Open { now } => {

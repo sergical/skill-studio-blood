@@ -4,3 +4,4 @@ out/
 research/
 /app
 .build/
+__pycache__/

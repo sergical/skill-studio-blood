@@ -175,6 +175,9 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - A copy that vanishes while `show` reads it: asking again gives the right answer.
 - Claude Code also skips a settings file whose `model`, `env`, `permissions.allow` or `skillListingBudgetFraction` has the wrong type. This program looks only at `skillOverrides` and `enabledPlugins`, and shows and changes the skills of such a file as if it counted.
 - A change that an earlier test build made in Claude Code's settings although a value there was unknown: `undo` refuses until the value is mended, and names it.
+- A home folder that the person trusts in pi, with pi started in it: pi then also reads `~/.pi/settings.json` as the settings of a project. This program does not read that file.
+- Grok Build's trust file with an empty table for a folder, or a table inside a folder's own, both written by hand: with the first Grok Build trusts no folder and this program goes by the rest, with the second it is the other way round.
+- `apply` refuses as long as the settings or the trust file of any agent cannot be read, also when only another agent needs a change, and names the file. Grok Build's trust file counts only outside the home folder.
 - `redo` says "Done" while the choices file also asks for something, for another agent, that a later settings file of that agent makes impossible. `apply` names it.
 - A choices file that a newer version of this program wrote: the history still offers undo of a change that wrote in it, and undo refuses and says why.
 
@@ -195,9 +198,9 @@ And from step 6: when something puts a second copy back that `remove` had taken,
 
 Left out of step 5, since nobody was seen to have them:
 
-- Grok Build leaves out a repo's skills until the person trusts the repo. The state is what it offers once that is done.
+- pi and Grok Build leave out a repo's skills until the person trusts the repo, and the answers say so.
 - Grok Build looks into hidden folders inside a folder of skills too. No other agent does, and Blood does not.
-- `[skills] paths` of Grok Build, OpenCode's rules for one of its own agents, its settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
+- `[skills] paths` of Grok Build, OpenCode's settings for a whole company, and those in `OPENCODE_CONFIG_CONTENT`.
 - A variable that holds a relative path.
 - A rule of OpenCode with `{env:NAME}` or `{file:PATH}`, and a pattern of pi with `/`, brackets, `**` or `!!`: the state is "not known" and names the entry. `undo` leaves a rule alone once a person wrote a comment inside it, and says what to take out.
 - In a folder pi's list names, as in its usual ones: a loose `.md` file that pi takes for a skill, what a `.gitignore` there leaves out, and skills more than six folders deep. An entry that starts with `file://`, or picks with `*` or `?` from the folders named: the state is "not known".
@@ -205,7 +208,7 @@ Left out of step 5, since nobody was seen to have them:
 - Cursor also picks up `.cursor/skills` in folders below the one it is started in.
 - pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
 
-Left to step 7, since that reads a repo's settings: a repo's own settings that win over the user's, such as `permission.skill.x = "allow"` in its `opencode.json`.
+A repo's own settings that win over the user's, such as `permission.skill.x = "allow"` in its `opencode.json`, are read since step 7a: see [A repo's own settings](../architecture.md#what-is-read).
 
 ## Behaviour worth keeping
 

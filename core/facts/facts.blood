@@ -11,9 +11,10 @@ pub struct Place {
     project: bool
 }
 
-/// One path by which an agent reaches a place. Agents whose folders lead to one place each have their own.
+/// One path by which an agent reaches a place, in the order it goes by them. Agents whose folders lead to one place each have their own. `project` says that only the current folder leads it there, and
+/// `named` is the settings file that names the folder, empty for a usual one, and `entry` how one of a repo's spells it there.
 @derive(Eq, Show, std.Json)
-pub struct Way { agent: u64, place: u64, path: str }
+pub struct Way { agent: u64, place: u64, path: str, project: bool, named: str, entry: str }
 
 @derive(Eq, Show, Copy, std.Json)
 pub enum Kind {
@@ -72,10 +73,10 @@ pub struct Skill {
 @derive(Eq, Show, std.Json)
 pub enum Means { Name { pattern: str }, Path { real: Option<str>, spelled: str } }
 
-/// One setting about a skill, in the settings file `file` of agent `agent`, under `key` there. `value` is `off`, or another word as the agent has it. `repo` is the repo it holds in,
-/// and empty when it holds on the whole Mac. The last one that fits a skill counts.
+/// One setting about a skill, in the settings file `file` of agent `agent`, under `key` there. `value` is `off`, or another word as the agent has it. `repo` is the folder whose own settings file it stands in,
+/// and empty when it is one of the person's, for the whole Mac. The last one that fits a skill counts. `within` is the one of OpenCode's own agents it is for, and empty when it is for them all: see `own_agents`.
 @derive(Eq, Show, std.Json)
-pub struct Switch { agent: u64, file: str, key: str, means: Means, value: str, repo: str }
+pub struct Switch { agent: u64, file: str, key: str, means: Means, value: str, repo: str, within: str }
 
 /// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the description as given (empty when it gave
 /// the name alone), the skill's file when the list names it, and the number of characters the whole entry takes in the list.
@@ -106,6 +107,8 @@ pub enum Lost {
     Skills
     /// How an agent stands to every skill: its settings.
     Settings
+    /// The same, for a session in the current folder alone: settings that a repo has of its own.
+    RepoSettings
     /// How Codex stands to one skill: the file beside its `SKILL.md`.
     Sidecar
     /// Whether two copies of a skill are the same.
@@ -120,7 +123,7 @@ pub enum Lost {
 pub struct Unread { path: str, by: str, why: str, privacy: bool, of: Lost, agents: Vec<u64> }
 
 /// Whether a skill may be missing, or a state not known, because of it.
-pub fn Unread.hides(u: Unread) -> bool { u.of is .Skills | .Settings | .Sidecar }
+pub fn Unread.hides(u: Unread) -> bool { u.of is .Skills | .Settings | .RepoSettings | .Sidecar }
 
 /// THE LINE between what stops a write and what does not, see docs/architecture.md: a write that decides how the agents `whom` stand to a skill is stopped by what may
 /// hide a skill or a setting from one of those agents, and by nothing else.
@@ -137,6 +140,8 @@ pub struct Facts {
     /// For each agent, the places it reads, most important first.
     reads: Vec<Vec<u64>>
     ways: Vec<Way>
+    /// For each agent, why it leaves out all that the current folder has for it, such as a repo that the person does not trust there yet. Empty when it does not.
+    shut: Vec<str>
     entries: Vec<Entry>
     skills: Vec<Skill>
     /// For each agent, the name its settings know each of the `entries` by, `called`. For an item it does not load, the name it would use.
@@ -152,6 +157,9 @@ pub struct Facts {
     listed: Vec<Listed>
     unread: Vec<Unread>
 }
+
+/// `path` as a person writes it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.
+pub fn short(home: str, path: str) -> str { if path == home { "~" } else if path.starts_with("${home}/") { "~/${path[home.len() + 1..path.len()]}" } else { path.clone() } }
 
 /// The name people know a skill by: the one in its header, or its folder's name when the header has none.
 pub fn name_of(s: Skill) -> str {
@@ -184,12 +192,12 @@ pub fn in_repo(f: Facts, k: u64) -> bool { f.folder != f.home && f.skills[k].fol
 pub fn reaches(a: agents.Agent, e: Entry) -> bool { looks(a, e.nested) }
 pub fn looks(a: agents.Agent, nested: agents.Nested) -> bool { nested is .No || a.nested is .Everywhere || (a.nested is .Grouped && nested is .Grouped) }
 
-/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name` and pi's list may name by one of `spots`. OpenCode and pi take a pattern, where `*` is any text and `?` one letter,
+/// Whether setting `w` of agent `a` is about skill `s`, which the agent's settings know as `name` and pi's list may name by one of `spots`. Grok Build takes a path for all that lies below it too. OpenCode and pi take a pattern, where `*` is any text and `?` one letter,
 /// and pi holds it against the file `SKILL.md` too.
 pub fn fits(w: Switch, a: agents.Agent, s: Skill, name: str, spots: Vec<str>) -> bool {
     match w.means {
         .Name { pattern } => by_pattern(a, pattern, name),
-        .Path { real, .. } => if a.id is .Pi { real is .Some(text) && spots.contains(text) } else { real == .Some(s.folder.clone()) },
+        .Path { real, .. } => real is .Some(at) && if a.id is .Pi { spots.contains(at) } else { at == s.folder || (a.id is .Grok && s.folder.starts_with("${at}/")) },
     }
 }
 
@@ -201,36 +209,41 @@ pub fn walked(f: Facts, i: u64, at: u64) -> Vec<str> {
 
 fn by_pattern(a: agents.Agent, pattern: str, name: str) -> bool { pattern == name || ((a.id is .OpenCode || a.id is .Pi) && keys.globs(pattern, name)) || (a.id is .Pi && keys.globs(pattern, "SKILL.md")) }
 
-/// Every way in which the list of pi, agent `i`, `a`, can spell the path by which pi reaches entry `at`, itself or its file: whole, and from the folder above that folder of skills, which is how `pi config` writes one, or, for a
-/// folder that pi's settings name, from the folder of those settings. pi goes by the first path that leads it to a skill, whatever it finds on a second one, and follows no link in it. A path that only
-/// the current folder leads to comes before the others, and the list, which is about the whole Mac, says nothing of what pi finds there: then there is `None`.
-fn spellings(f: Facts, a: agents.Agent, i: u64, at: u64) -> Option<Vec<str>> {
-    let (ways, own) = (f.ways.filter { w => w.agent == i && w.place == f.entries[at].place }, a.folders())
-    if ways.is_empty() || ways.any({ w => !own.contains(w.path) }) { return .None }
-    let way = ways[0].clone()
+/// Every way in which pi's lists can spell the path `way` by which pi, agent `i`, reaches entry `at`, itself or its file: whole, and from the folder above that folder of skills, which is how `pi config` writes one, or, for a
+/// folder that pi's settings name, from the folder of those settings.
+fn spellings(f: Facts, i: u64, at: u64, way: Way) -> Vec<str> {
     let path = walked(f, i, at)[0].clone()
-    let rel = std.path.relative(std.path.parent(if a.named.contains(way.path) { a.switch_file } else { way.path }) ?? "/", path)
-    .Some([path, "${path}/SKILL.md", rel, "${rel}/SKILL.md"])
+    let rel = std.path.relative(std.path.parent(if way.named.is_empty() { way.path } else { way.named }) ?? "/", path)
+    [path, "${path}/SKILL.md", rel, "${rel}/SKILL.md"]
 }
 
-/// The settings among `ws` that are about entry `at` for agent `i`, `a`.
+/// The settings among `ws` that are about entry `at` for agent `i`, `a`. pi goes by the first path that leads it to a skill, whatever it finds on a second one, and follows no link in it. What only the current folder leads it
+/// to comes first. A repo's list is about that alone, and the person's own about all the rest. A folder that the repo's list names is a setting too: what is in it is on, whatever the person's own says.
 pub fn about(f: Facts, ws: Vec<Switch>, a: agents.Agent, i: u64, at: u64) -> Vec<Switch> {
     let .Some(k) = f.entries[at].skill else { return [] }
-    let spots: Vec<str> = []
-    if a.id is .Pi { let .Some(known) = spellings(f, a, i, at) else { return [] }; spots = known }
-    ws.filter { w => fits(w, a, f.skills[k], f.names[i][at], spots) }
+    if !(a.id is .Pi) { return ws.filter { w => fits(w, a, f.skills[k], f.names[i][at], []) } }
+    let .Some(way) = f.ways.find { w => w.agent == i && w.place == f.entries[at].place } else { return [] }
+    let spots = spellings(f, i, at, way)
+    let out: Vec<Switch> = if way.project && !way.named.is_empty() { [Switch { agent: i, file: way.named.clone(), key: "skills", means: .Path { real: .None, spelled: way.entry.clone() }, value: "on", repo: f.folder.clone(), within: "" }] } else { [] }
+    out.append_move(ws.filter { w => w.repo.is_empty() != way.project && fits(w, a, f.skills[k], f.names[i][at], spots) })
+    out
 }
 
-/// The one of those that decides: the last.
+/// The one of those that decides: the last. For OpenCode it is one that leaves the skill to one of its own agents, where there is such an agent: the skill is off only when none of them loads it.
 pub fn decides(f: Facts, ws: Vec<Switch>, a: agents.Agent, i: u64, at: u64) -> Option<Switch> {
+    if a.id is .OpenCode {
+        let each = own_agents(ws, f.names[i][at])
+        if each.is_empty() { return .None }
+        return each[each.find_index { x => !(x.1 is .Some(w) && w.value == "off") } ?? 0].1.clone()
+    }
     let all = about(f, ws, a, i, at)
     if all.is_empty() { .None } else { .Some(all[all.len() - 1].clone()) }
 }
 
-/// What the settings `ws` of agent `a` say of a skill they know as `name`, by the last one that fits. Empty when none does.
+/// What the settings `ws` of agent `a` say of a skill they know as `name`, by the last one that fits, and for OpenCode by those for all its own agents. Empty when none does.
 pub fn said_of(ws: Vec<Switch>, a: agents.Agent, name: str) -> str {
     let out = ""
-    for w in ws { if w.means is .Name { pattern } && by_pattern(a, pattern, name) { out = w.value.clone() } }
+    for w in ws { if w.within.is_empty() && w.means is .Name { pattern } && by_pattern(a, pattern, name) { out = w.value.clone() } }
     out
 }
 

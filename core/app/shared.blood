@@ -63,6 +63,8 @@ fn say(rule: view.Rule, home: str) -> str {
         .AgentOnly { by } => "on its own, and not by you (${by})",
         .Hidden { by } => "hidden by ${answer.short(home, by)}",
         .Broken { why } => "broken: ${why}",
+        .InSome { by, ask } => "${if ask { "only when asked" } else { "on its own" }}, ${by}",
+        .LeftOut { until } => "left out ${until}",
         .Unknown { why } => "not known: ${why}",
     }
 }
@@ -124,7 +126,7 @@ fn missing<T>(a: Look, home: str, names: Vec<str>) -> answer.Answer<T> { missing
 fn missing_of<T>(a: Look, home: str, names: Vec<str>, more: Vec<str>) -> answer.Answer<T> {
     let known = a.facts.skills.map { s => facts.name_of(s) }
     known.append_cloned(more)
-    let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings || (u.of is .History && !u.agents.is_empty()) }
+    let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings | .RepoSettings || (u.of is .History && !u.agents.is_empty()) }
     let said = names.map { name => {
         let shown = sources.public(name)
         if lost.is_empty() { "There is no skill called ${shown}.${if closest(known, name) is .Some(x) { " Did you mean ${x}?" } else { "" }}" } else if a.facts.entries.any({ e => e.kind is .Blocked && e.name == name }) { "${shown} is there, but it cannot be read." } else { "No skill called ${shown} is among those that could be read. It may be in what could not be read." }
@@ -264,9 +266,11 @@ fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
 
 /// Whether agent `i`'s own settings turn the skill in `folder` off, not its header.
 fn off_there(a: Look, i: u64, folder: str) -> bool {
-    let now = plan.known(a.facts, a.agents[i], i, [folder.clone()]).now
-    !now.is_empty() && now[now.len() - 1].value == "off"
+    setting_of(a, i, folder) is .Some(w) && w.value == "off"
 }
+
+/// The setting that decides how agent `i` stands to the skill in `folder`, or `None` when none is about it.
+fn setting_of(a: Look, i: u64, folder: str) -> Option<facts.Switch> { facts.decides(a.facts, a.facts.switches.filter { w => w.agent == i }, a.agents[i], i, row_of(a, i, folder)?.entry?) }
 
 /// The folders of all copies that a person means by `name`: of the skills agents find in their folders, and of those that plugins `brought`, which go by `lint` as well as by `tools:lint`.
 fn copies_named(a: Look, brought: Vec<answer.Skill>, name: str) -> Vec<str> {
@@ -505,10 +509,11 @@ fn told(e: change.Edit) -> str {
 /// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
 struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str }
 
-/// The path a person typed as `given`, from the folder `folder` that the command runs in.
+/// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
 fn typed_path(home: str, folder: str, given: str) -> str {
     let path = facts.at_home(home, given)
-    if path.starts_with("/") { path } else { std.path.join(folder, path) }
+    let parts = (if path.starts_with("/") { path } else { std.path.join(folder, path) }).split("/").filter { p => !p.is_empty() && p != "." }
+    "/${std.text.join(parts, "/")}"
 }
 
 /// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
@@ -519,6 +524,18 @@ fn next_copy(a: Look, i: u64, folder: str) -> Option<str> {
         if r.entry is .Some(e) && a.facts.entries[e].skill is .Some(k) && a.facts.skills[k].folder != folder && facts.name_of(a.facts.skills[k]) == name { return .Some(a.facts.skills[k].folder.clone()) }
     }
     .None
+}
+
+/// How agent `i` stands to the skill in `folder`, as what comes after its name, with the setting that says so.
+fn stood(a: Look, i: u64, folder: str) -> str {
+    let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
+    // A setting that leaves the skill on is no part of its rule, so it is named here.
+    let by = ""
+    if rule is .Some(.Offered | .AgentOnly { .. } | .WhenAsked { .. }) && setting_of(a, i, folder) is .Some(w) && facts.leaves_on(w.value) {
+        let named = view.set_by(a.facts, w, plan.known(a.facts, a.agents[i], i, [folder.clone()]).names[0])
+        by = if rule is .Some(.WhenAsked { .. }) { ", and not off, by ${named}," } else { " (${named})" }
+    }
+    "is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by}"
 }
 
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope, and off holds only when no other copy takes its place.
@@ -534,10 +551,7 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
             folder = next
             rule = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
         }
-        // A setting that leaves the skill on is no part of its rule, so it is named here.
-        let known = plan.known(a.facts, a.agents[i], i, [folder.clone()])
-        let by = if rule is .Some(.Offered | .AgentOnly { .. }) && !known.now.is_empty() { " (${view.set_by(a.facts, known.now[known.now.len() - 1], known.names[0])})" } else { "" }
-        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by} for ${h.agent}"
+        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} ${stood(a, i, folder)} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }
     out
@@ -569,26 +583,35 @@ fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
     out
 }
 
-/// Every skill of look `a` as a reader's list has it. What a row accepts depends on files too, so a command that writes asks this before it does.
-fn rows(a: Look) -> Vec<answer.Skill> needs { disk.Read, disk.Database } { with_can(a, answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })) }
+/// What a reader's lists hold: each skill, also of plugins, and each plugin.
+struct Rows { skills: Vec<answer.Skill>, plugins: Vec<sources.Source> }
 
-/// The part of its answer that every command that writes has, for a reader whose list is `was`: each skill whose row in look `now` is another one, and those in the folders `also`. `gone` are the IDs of those that are no
-/// more. One that lies in what cannot be read now is not called gone.
-fn changed(was: Vec<answer.Skill>, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read, disk.Database } {
-    let skills = rows(now)
-    let gone = was.filter { s => !now.at.contains_str(s.path) && !(hiding(now.facts.unread).any { u => within(s.path, u.path) || within(u.path, s.path) }) }.map { s => s.id.clone() }
-    skills.retain { s => also.contains(s.path) || !was.contains(s) }
-    if !gone.is_empty() {
-        // A link to a skill of a plugin is gone, and the plugin still brings the skill: it is one of the plugin's now, under its whole name.
-        let from = sources.plugins(now.facts, now.agents)
-        for b in of_plugins(now, mut from) { if gone.contains(b.path) { gone.retain { g => g != b.path }; skills.push(b.clone()) } }
-        skills.sort_by { a, b => answer.in_order(a, b) }
-    }
-    answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: [], left: [] }
+fn rows(a: Look) -> (Rows, Vec<facts.Unread>) needs { disk.Read, disk.Database } {
+    let from = sources.plugins(a.facts, a.agents)
+    let skills = with_can(a, answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() }))
+    skills.append_move(of_plugins(a, mut from))
+    skills.sort_by { x, y => answer.in_order(x, y) }
+    (Rows { skills, plugins: from.sources }, from.unread)
+}
+
+/// The lists of a reader in the folder of look `a` before the command writes, which it asks first: what a row accepts depends on files too. A preview needs none.
+fn before(r: Run, a: Look) -> Rows needs { disk.Read, disk.Database } { if r.preview { Rows { skills: [], plugins: [] } } else { rows(a).0 } }
+
+/// The part of its answer that every command that writes has, for a reader whose lists were `was`: each skill whose row in look `now` is another one, those in the folders `also`, and each plugin that is otherwise.
+/// `gone` are the IDs of those that are no more. One that lies in what cannot be read now is not called gone. Both looks are from the folder the command runs in.
+fn changed(was: Rows, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read, disk.Database } {
+    let (has, shut) = rows(now)
+    shut.append_move(hiding(now.facts.unread))
+    let gone = was.skills.filter { s => !(has.skills.any { h => h.id == s.id }) && !(shut.any { u => within(s.path, u.path) || within(u.path, s.path) }) }.map { s => s.id.clone() }
+    let skills = has.skills.filter { s => also.contains(s.path) || !was.skills.contains(s) }
+    answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: turned(was.plugins, has.plugins), left: [] }
 }
 
 /// The same part when nothing was written, with the skills in `folders` as they are.
 fn unchanged(a: Look, folders: Vec<str>) -> answer.Changed needs { disk.Read, disk.Database } { answer.Changed { agents: answer.agents_of(a.agents), skills: with_can(a, answer.skills(a.facts, a.view, a.agents, folders)), gone: [], plugins: [], left: [] } }
+
+/// The look of a reader in the folder the command runs in, when `a` is one from the folder a change is made in.
+fn from_here(r: Run, a: Look) -> Look needs { disk.Read, disk.Database } { if r.folder == a.facts.folder { a.clone() } else { look(r.who, r.home, r.folder) } }
 
 /// Names the change, so that it never takes back another one made since.
 fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }
