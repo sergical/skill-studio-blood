@@ -1416,12 +1416,16 @@ def keeping_the_newest():
     def go(home, *args): return ask(home, *args, path=f"{home}/own:/usr/bin:/bin", more={"SKILL_STUDIO_TRASH": f"{home}/tools/trash"})
     def rows(home): return {c["id"]: c for c in go(home, "history", "--limit", "99")["data"]["changes"]}
     def tree(at): return [(str(p.relative_to(at)), oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "") for p in [at, *sorted(at.rglob("*"))]]
-    def trash(home): return sorted(p.name for p in (home / ".Trash").iterdir())
+    def trash(home): return sorted(re.sub(r", \d[^)]*\)$", ")", p.name) for p in (home / ".Trash").iterdir())
     def in_trash(home, name): return [p.parent for p in sorted((home / ".Trash").rglob("SKILL.md")) if f"name: {name}\n" in p.read_text()]
     def asked(home): return (home / "tools/asked").read_text().splitlines() if (home / "tools/asked").exists() else []
     def removed(home, some): return [go(home, "remove", name)["undo"] for name in some]
     def called(*some): return [f"{name} (kept by Skill Studio)" for name in some]
     def loads(home, name): return [(e["loads"], e["state"]) for s in go(home, "show", name)["data"]["skills"] for e in s["each"]]
+    def follow(home, why):
+        """Does what an answer says brings a skill back from the Trash: its two lines, as they are, in a shell."""
+        lines = [l.strip().replace("skill-studio undo", f"'{PROGRAM}' undo") for l in why.splitlines() if l.startswith("  mv ") or l.startswith("  skill-studio undo ")]
+        return len(lines) == 2 and subprocess.run(["sh", "-ec", "\n".join(lines)], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin", "SKILL_STUDIO_TRASH": f"{home}/tools/trash"}, capture_output=True, text=True).returncode == 0
     today = lambda: time.strftime("%Y-%m-%d")
 
     # When these fail: `trim` or `in_trash` in core/change/kept.blood, or `ready`, which asks for it.
@@ -1429,7 +1433,7 @@ def keeping_the_newest():
     off = go(home, "set", "s01", "off")["undo"]; other = go(home, "set", "s22", "off")["undo"]; was = tree(first), loads(home, "s01")
     day = today(); ids = removed(home, names[:20]); before = trash(home); last = go(home, "remove", names[20]); ids.append(last["undo"]); seen = rows(home); gone = seen[ids[0]]
     case("the 21st removal sends the first folder to the Trash, whole and in a parcel with the skill's name", (before, trash(home), last["end"]) == ([], called("s01"), "Done") and tree(in_trash(home, "s01")[0]) == was[0], [before, trash(home), last["said"]])
-    case("the history says when its copy went to the Trash and how to have the skill again, and offers nothing for it", gone["state"] == "in-effect" and gone["next"] == [] and any(f"went to the Trash on {d}, as “{called('s01')[0]}”" in gone["why"] for d in (day, today())) and "skill-studio add FOLDER" in gone["why"] and all(seen[i]["next"] for i in ids[1:]), gone)
+    case("the history says when its copy went to the Trash and how to have the skill again, and offers nothing for it", gone["state"] == "in-effect" and gone["next"] == [] and any(f"went to the Trash on {d}, as “{next((home / '.Trash').iterdir()).name}”" in gone["why"] for d in (day, today())) and f"skill-studio undo {ids[0]}" in gone["why"] and all(seen[i]["next"] for i in ids[1:]), gone)
     no = [go(home, "undo", ids[0]), go(home, "undo", ids[0], "--preview"), go(home, "show", "s01")]
     case("undo of it and show say the same, and offer nothing that cannot work", [a["end"] for a in no] == ["Failed"] * 3 and all("went to the Trash" in a["said"] for a in no) and all(n["args"][0] != "undo" for a in no for n in a["next"]), no)
     # Undo and redo around the limit: a folder that comes back leaves the count, and what was turned last is the newest.
@@ -1437,8 +1441,13 @@ def keeping_the_newest():
     case("undo and redo around the limit send nothing more, and the newest 20 can all be taken back", now == called("s01") and ends == ["Done"] * 24 and all((home / ".agents/skills" / n / "SKILL.md").exists() for n in names[1:]), [now, ends])
     # When this fails: `to_undo`.
     past = go(home, "undo"); case("undo steps over a removal whose folder is in the Trash, and takes back the change before it", past["end"] == "Done" and rows(home)[other]["state"] == "taken-back" and rows(home)[ids[0]]["state"] == "in-effect", past)
-    out = home / "Desktop/s01"; out.parent.mkdir(); in_trash(home, "s01")[0].rename(out); added = go(home, "add", str(out)); link = home / ".claude/skills/s01"
-    case("add with the folder out of the Trash brings the skill back as it was, with the link for Claude Code", added["end"] == "Done" and link.is_symlink() and link.resolve() == first and (tree(first), loads(home, "s01")) == was, [added, was])
+    link = home / ".claude/skills/s01"; went = follow(home, no[0]["said"])
+    case("the two lines of that answer bring the skill back as it was, with the link for Claude Code", went and trash(home) == [] and link.is_symlink() and link.resolve() == first and (tree(first), loads(home, "s01")) == was, [no[0]["said"], was])
+
+    # Two versions of one name, removed on one day, and one has a link that leads out of it. When this fails: `parcel` has one name for both, or `reasons` names another way back.
+    home = a_home(claude=["s02"]); (home / ".agents/shared.md").write_text("for all"); both = [home / folder / "skills/s01" for folder in (".agents", ".claude")]; (both[0] / "more.md").symlink_to("../../shared.md"); skill_at(home, both[1], "s01"); (both[1] / "SKILL.md").write_text("---\nname: s01\ndescription: another version\n---\n"); was = [tree(at) for at in both]
+    two = [go(home, "remove", "~/.claude/skills/s01")["undo"], go(home, "remove", "s01")["undo"]]; removed(home, names[1:21]); seen = rows(home); sent = trash(home); went = [follow(home, seen[i]["why"]) for i in reversed(two)]
+    case("two versions of a skill are told apart in the Trash, and each comes back to its own place, also with a link that leads out of it", sent == called("s01", "s01") and went == [True, True] and [tree(at) for at in both] == was, [sent, went, [seen[i] for i in two]])
 
     # Two copies of one skill, and a Trash that takes one thing alone. When this fails: `parcel`, or one call for each folder.
     home = a_home('[ -e "$HOME/.Trash/one" ] || mv "$1" "$HOME/.Trash/one"', claude=["s02"]); shutil.copytree(home / ".agents/skills/s01", home / ".claude/skills/s01"); ids = removed(home, names[:21]); row = rows(home)[ids[0]]
@@ -1450,12 +1459,12 @@ def keeping_the_newest():
         held = go(home, "undo", off); case(f"when {how}, its undo is offered and the choice before it is held back", len(asked(home)) == 1 and trash(home) == [] and [n["args"] for n in seen[ids[0]]["next"]] == [["undo", ids[0]]] and not seen[off]["next"] and held["end"] == "Failed" and "a later change is about the same" in held["said"], [asked(home), seen[ids[0]], seen[off], held])
         tool(home, takes); go(home, "remove", "s22"); sent = trash(home); back = go(home, "undo", ids[0]); then = [tree(at) if at.exists() else "" for at in both]; old = go(home, "undo", off)
         case(f"when {how}, it is not sent again, undo brings both copies back, and then the choice can be taken back", sent == called("s02") and back["end"] == old["end"] == "Done" and then == was, [sent, back, old])
-    home = a_home(); ids = removed(home, names[:21]); (home / ".Trash" / trash(home)[0]).rename(asked(home)[0]); row = rows(home)[ids[0]]; go(home, "remove", "s22"); sent = trash(home); back = go(home, "undo", ids[0])
+    home = a_home(); ids = removed(home, names[:21]); next((home / ".Trash").iterdir()).rename(asked(home)[0]); row = rows(home)[ids[0]]; go(home, "remove", "s22"); sent = trash(home); back = go(home, "undo", ids[0])
     case("after Put Back in the Finder undo is offered and works, and the next removal does not send it again", [n["args"] for n in row["next"]] == [["undo", ids[0]]] and sent == called("s02") and back["end"] == "Done" and (home / ".agents/skills/s01/SKILL.md").exists(), [row, sent, back])
 
     # What `undo` took out again is a folder kept too, and the newest one, however old its change is.
     home = a_home(); [skill_at(home, home / "src" / name, name) for name in ("early", "extra")]; early = go(home, "add", "src/early")["undo"]; go(home, "undo"); add = go(home, "add", "src/extra")["undo"]; removed(home, names[:20]); row = rows(home)[early]
-    case("an add that was taken back long ago gives its folder too, and the history says why it cannot be made again", trash(home) == called("early") and row["state"] == "taken-back" and row["next"] == [] and "made again" in row["why"] and "went to the Trash" in row["why"], [trash(home), row])
+    case("an add that was taken back long ago gives its folder too, and the history says why it cannot be made again", trash(home) == called("early") and row["state"] == "taken-back" and row["next"] == [] and "made again" in row["why"] and "went to the Trash" in row["why"] and "skill-studio add FOLDER" in row["why"], [trash(home), row])
     took = go(home, "undo", add); now = trash(home); again = go(home, "redo")
     case("an old add that was just taken back keeps its folder for redo, and the oldest removal gives way", (took["end"], now, again["end"]) == ("Done", called("early", "s01"), "Done") and (home / ".agents/skills/extra/SKILL.md").exists(), [took, now, again])
     # When this fails: `to_redo`.

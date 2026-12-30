@@ -4,17 +4,17 @@ namespace change
 /// How many changes keep their folders: those whose last turn is the newest.
 pub const MOST: u64 = 20
 
-/// What a change says of its folders that are in the Trash: the day they were sent, and the name of the parcel there.
+/// What a change says of its folders that are in the Trash: the day they were sent, the name of the parcel there, and `from`, the folder it was in. `undone` is whether the change was taken back.
 @derive(Eq, Show)
-pub struct Gone { day: str, name: str }
+pub struct Gone { day: str, name: str, from: str, undone: bool }
 
 /// The change `c` in the folder `name` that keeps folders: what its last turn was called, and for each of them the exchange that took it from its spot.
 struct Keeper { name: str, when: str, c: Change, flips: Vec<Flip> }
 
-/// The one folder in which all that change `c` keeps goes to the Trash, so all of it is here or none. A person knows it there by its name. It lies in a folder of its own, where no name of a skill can be taken for one of the records.
+/// The one folder in which all that change `c` keeps goes to the Trash, so all of it is here or none. A person knows it there by its name, and the ID in it makes it the only one of that name. It lies in a folder of its own, where no name of a skill can be taken for one of the records.
 fn parcel(dir: str, c: Change) -> str {
     let name = if c.edits.find({ e => !(e is .Keys { .. }) }) is .Some(e) { std.path.file_name(path_of(e)) ?? "" } else { "" }
-    std.path.join(std.path.join(dir, "skill-studio-trash"), "${name} (kept by Skill Studio)")
+    std.path.join(std.path.join(dir, "skill-studio-trash"), "${name} (kept by Skill Studio, ${id_in(std.path.file_name(dir) ?? "")})")
 }
 /// The note that the parcel was sent, with the day. It is sent once: what the Trash did not take, and what a person put back, stays from then on.
 fn sent_file(dir: str) -> str { std.path.join(dir, "skill-studio-sent-to-trash") }
@@ -45,7 +45,9 @@ pub fn in_trash(root: str, name: str) -> Option<Gone> needs { disk.Read } {
     let dir = std.path.join(root, name)
     let day = (text_at(sent_file(dir)) ?? .None)?
     let k = keeper(root, name)?
-    if k.flips.all({ f => nothing(spare_of(dir, k.c, f)) }) { .Some(Gone { day, name: std.path.file_name(parcel(dir, k.c)) ?? "" }) } else { .None }
+    if k.flips.any({ f => !nothing(spare_of(dir, k.c, f)) }) { return .None }
+    let at = parcel(dir, k.c)
+    .Some(Gone { day, name: std.path.file_name(at) ?? "", from: std.path.parent(at) ?? "", undone: name.ends_with(".undone") })
 }
 
 /// Puts what is in the parcel of the change in the folder `name` back at its places. Undo and redo do this first.

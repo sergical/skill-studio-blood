@@ -105,8 +105,10 @@ What `remove` leaves as it is, because it is rare:
 What the limit on kept folders leaves as it is:
 
 - "Put Back" in the Trash returns the parcel to the change's folder, and not the skill to its place. `undo ID` then does that.
+- A command that is killed while macOS moves its parcel to the Trash, and an `undo` of that same removal in the same moment: one copy may stay and another be in the Trash. Both are whole.
+- A clock that was set back: what was removed before may count as the newest, and what came after goes first, but never the change just made.
+- A kept folder that someone moved out of the change's folder by hand counts among the 20, until its turn to go.
 - A change that the Trash did not take is not sent again, so its folder stays for good.
-- `add` gives a skill to every agent. One that was removed from the folder of a single agent comes back for all.
 - `undo` without an ID stops at a choice for a skill whose folder is gone, and says why. The changes before it can be taken back by their IDs.
 - An empty folder `skill-studio-trash` stays in the change's folder.
 - An `add` that `redo` had to copy anew, since the folder above it was made again meanwhile, keeps the first copy in the change's folder. It is not counted.
