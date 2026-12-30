@@ -13,8 +13,7 @@ struct Look {
     view: view.View
     at: Map<str, u64>
     rows: Vec<Vec<Option<u64>>>
-    /// Uses as the last run of `uses` counted them, on every machine that keeps its index here.
-    uses: Vec<uses.Count>
+    /// The records of every machine that keeps its index here, without the uses themselves.
     counted: Vec<uses.Index>
 }
 
@@ -22,9 +21,16 @@ fn look(who: Vec<agents.Agent>, home: str, folder: str) -> Look needs { disk.Rea
 
 /// A look, and every use its counts are made from.
 fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
+    let lost: Vec<facts.Unread> = []
+    let counted = uses.load(std.path.join(home, USES), mut lost)
+    look_by(who, home, folder, counted, lost)
+}
+
+/// The same with the records of uses `counted`, of which `lost` could not be read.
+fn look_by(who: Vec<agents.Agent>, home: str, folder: str, counted: Vec<uses.Index>, lost: Vec<facts.Unread>) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let worked = view.work_out(found, who)
-    let counted = uses.load(std.path.join(home, USES), mut found.unread)
+    found.unread.append_cloned(lost)
     // Every name an agent uses for a skill leads to the name in its header. Two agents may use one name
     // for different skills, so a name counts for the agent that uses it.
     let alias: Map<str, str> = Map.new()
@@ -38,8 +44,6 @@ fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<
         }
     }
     let all = uses.all_uses(counted, home, alias)
-    // The uses themselves are long, and stand in `all`.
-    for index in mut counted { for s in mut index.seen { s.hits.clear() } }
     let (at, rows): (Map<str, u64>, Vec<Vec<Option<u64>>>) = (Map.new(), [])
     for k in 0..found.skills.len() {
         at.insert(found.skills[k].folder.clone(), k)
@@ -48,7 +52,7 @@ fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<
     for r in 0..worked.rows.len() {
         if worked.rows[r].entry is .Some(e) && found.entries[e].skill is .Some(k) && rows[k][worked.rows[r].agent] is .None { rows[k][worked.rows[r].agent] = .Some(r) }
     }
-    (Look { agents: who.clone(), facts: found, view: worked, at, rows, uses: uses.tally(all), counted }, all)
+    (Look { agents: who.clone(), facts: found, view: worked, at, rows, counted: counted.map { x => uses.without_hits(x) } }, all)
 }
 
 fn day(time: str) -> str {

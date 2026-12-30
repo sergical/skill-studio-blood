@@ -7,6 +7,24 @@ const VERSION: str = "0.0.1"
 /// How long a command that writes waits for another one to end.
 const WAIT: i64 = 2
 
+/// The folder this program runs in, for `--repo`: git, relative paths and all else then go by that one.
+extern service Folder { fn chdir(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "chdir"; }
+
+/// Goes to the folder that a person typed after `--repo`, or says why not.
+fn go_to(typed: str) -> str needs { Folder, std.sys.Env } {
+    try { let _ = Folder.chdir(std.bytes.of_str("${facts.at_home(std.sys.Env.var("HOME") ?? "", typed)}\0"))?; "" } catch { std.os.Errno { code } => {
+        let kind = std.sys.io_of(code, typed).kind
+        if disk.gone(kind) { "There is no folder ${typed}." } else { "The folder ${typed} cannot be opened: ${kind}." }
+    } }
+}
+
+/// `p`, which was asked for with `--repo`, with what the commands in it need when they are run from elsewhere.
+fn from_there(move p: answer.Printed, folder: str) -> answer.Printed {
+    let line = "Run these commands with --repo ${disk.typed(folder)}, or in that folder.\n"
+    if p.out.contains("skill-studio ") { p.out.push(line) } else if p.err.contains("skill-studio ") { p.err.push(line) }
+    p
+}
+
 @derive(std.Json)
 struct Version { version: str }
 
@@ -27,7 +45,7 @@ fn write(r: Run, asked: Asked, by: Option<Brought>) -> answer.Answer<answer.Chan
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(r.root, change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "add" { if by is .Some(b) { place(r, new, b.command(), b.folder, asked.here, by)? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Some(b) { place(r, new, b.command(), b.folder, asked.here, by)? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if id is .Some(x) && !r.preview { try { change.trim(r.root, r.home, x, new, local_time(std.sys.Clock.wall().ns)?[0..10])? } catch { std.sys.IoError { .. } => {} } }
@@ -67,10 +85,11 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "list" && json { return answer.print(list_to_follow(home, folder, asked, told)?, name, json) }
     let who = scan.here(home, told)
     if name == "look" {
-        let a = look(who, home, folder)
-        return answer.print(summary(a, home), name, json)
+        let (a, all) = look_with_uses(who, home, folder)
+        return answer.print(summary(a, uses.tally(all), home), name, json)
     }
     if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
+    if name == "repo" && !asked.writes { return answer.print(list_repos(who, home)?, name, json) }
     if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
     let r = Run { who: who.clone(), home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
     if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }
@@ -142,11 +161,13 @@ fn start(asked: Asked) -> answer.Printed
     // is about the global skills only.
     let here = std.sys.Fs.resolve(".") ?? home.clone()
     let folder = if here == (std.sys.Fs.resolve(home) ?? home.clone()) { home.clone() } else { here }
-    try { run(home, folder, asked)? } catch { e => answer.print(answer.refused<bool>(.Failed, "${e.path}: ${e.kind}."), asked.command, asked.json) }
+    let out = try { run(home, folder, asked)? } catch { e => answer.print(answer.refused<bool>(.Failed, "${e.path}: ${e.kind}."), asked.command, asked.json) }
+    if asked.repo.is_empty() || asked.json { out } else { from_there(out, answer.short(home, folder)) }
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Signals } {
     let asked = read_words(std.os.args())
+    if asked.wrong.is_empty() && !asked.repo.is_empty() { asked.wrong = provide { Folder } { go_to(asked.repo) } }
     // While a repo is read nothing is written, and git would not hear a stop that this program watches for: `run` watches once git is done.
     if asked.wrong.is_empty() && asked.command == "add" && is_from_git(asked.words[0]) { asked.writes = false }
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.

@@ -52,6 +52,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   `undo`, and `said` names what stays and how.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
 - Without `--json`, `said` and `next` are printed as text: `Done` and `Partial` to stdout, the others to stderr.
+- `--repo PATH` with any command is the same as running it in the folder PATH, and so is the answer. A reader that runs an entry of `next` adds the same `--repo`. When PATH is no folder, the answer is `WrongUse`.
 - `--help` and `--version` answer as the commands `help` and `version`. With no command, the answer is that of `look`.
 
 ## Skills
@@ -120,6 +121,8 @@ What each command adds:
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
+| `repo` | See [Repos](#repos) |
+| `repo add`, `repo hide` | The same as `set`, with every list empty: no skill changed. A reader asks `repo` and `list --all-repos` again |
 | `history` | See [History](#history) |
 | `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
 
@@ -149,7 +152,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 
 ## List
 
-`list [TEXT]` with any of `--agent`, `--not`, `--state`, `--problems`, `--not-used`, `--days`, `--source`, `--here`, `--sort` and `--limit`. It reads, and counts nothing. Beside `agents`, `skills` and `unread` it has:
+`list [TEXT]` with any of `--agent`, `--not`, `--state`, `--problems`, `--not-used`, `--days`, `--source`, `--here`, `--sort`, `--limit` and `--all-repos`. It reads, and counts nothing. Beside `agents`, `skills` and `unread` it has:
 
 ```json
 {
@@ -171,6 +174,34 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` gives the copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that may hide code](#scripts-that-may-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
 - **`--source`** takes a source by any name that `show` takes for it, or `by-hand`.
+
+### Every repo
+
+`list --all-repos` has the skills of the home folder, as `list` gives them there, and for each repo of [`repo`](#repos) the rows that `list --here` gives in it. It does not matter where it runs.
+
+- **Each row of a repo has it in `repo`**, and a command about that row takes `--repo` with it. No copy is there twice.
+- Every other option works on all rows, before `--sort` and `--limit`. `--not claude` goes by what Claude Code has in the folder the row is from. `--here` leaves out the home folder.
+- **`unread`** has what cannot be read in any of them. One closed repo hides no other.
+- **`watch`** has the paths of all of them, also those where a repo without skills would have its first one.
+- Before `uses` ran here, only added repos are known: `said` says so, and `next` holds `uses`.
+
+## Repos
+
+`repo` answers which repos `list --all-repos` looks at. It reads no log of an agent.
+
+```json
+{
+  "repos": [{ "repo": "/Users/me/src/shop", "folder": "~/src/shop", "skills": 12, "added": false, "last": "2026-12-29" }],
+  "empty": ["/Users/me/src/new"], "hidden": ["/Users/me/src/old"], "unread": [], "counted": "2026-12-29T14:03:22+01:00"
+}
+```
+
+- **A repo is known** when a session was started in it or below it, as the last `uses` found, or when it was added. `last` is the day of the last session, or null, and `added` whether `repo add` put it there.
+- It is in `repos` while it is there and has a skill of its own, in a folder that some agent reads when it is started at the repo's top. `skills` is how many, without those of plugins. An added one that is gone or has none is in `empty`.
+- **A worktree** is no repo of its own: its main folder counts. Outside git the folder itself does. The home folder is never one, nor is a folder for temporary files outside it.
+- **`hidden`** are those that `repo hide` took out. They stay out after new sessions, until `repo add`.
+- **`counted`** is the time of the last `uses` on this Mac, or null when it did not run here since this program keeps where sessions were started. Then `next` holds `uses`.
+- `repo add PATH...` leaves out each folder that has no skill of its own, and `said` names it: so `repo add ~/src/*` works. It is `Failed` when none is left, or when a path is not there.
 
 ## Scripts that may hide code
 

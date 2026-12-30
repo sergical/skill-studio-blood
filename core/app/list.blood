@@ -58,24 +58,67 @@ fn not_read(a: Look, from: sources.Origins) -> Vec<facts.Unread> {
 /// Whether agent `i` has skill `s`: it loads it, and it is not off. One of which that is not known is among them, and its row says so.
 fn has(s: answer.Skill, i: u64) -> bool { s.each[i].loads && s.each[i].state != .Some(.Off) }
 
-fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
-    let (a, all) = look_with_uses(who, home, folder)
-    let from = sources.read(a.facts, a.agents, std.sys.Env.var("XDG_STATE_HOME") ?? "")
+/// What `list` finds from one folder: the look, each skill with its record, the names of those that the agent of `--not` has, those of the sources that `--source` means, what could not be read, and the period of the uses.
+struct Part { a: Look, rows: Vec<answer.Skill>, theirs: Vec<str>, named: Vec<str>, lost: Vec<facts.Unread>, count: Option<answer.Counted> }
+
+/// What every part goes by: the records of uses `counted`, of which `lost` could not be read, the name of this Mac, and what `XDG_STATE_HOME` says.
+struct Asker { who: Vec<agents.Agent>, home: str, asked: Asked, counted: Vec<uses.Index>, lost: Vec<facts.Unread>, machine: str, state: str }
+
+/// The part for `folder`. With `own` only the rows of the repo there.
+fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
+    let (who, asked) = (q.who.clone(), q.asked.clone())
+    let (a, all) = look_by(who, q.home, folder, q.counted, q.lost)
+    let from = sources.read(a.facts, a.agents, q.state)
     let brought = of_plugins(a, mut from)
     let rows = answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })
-    let (only, without) = (who.find_index { g => g.key == asked.agent }, who.find_index { g => g.key == asked.without })
-    let count = last_count(a, all, asked.period.days, only, brought)?
-    rows.append_move(brought)
-    let total = rows.len()
+    rows.append_cloned(brought)
+    let theirs: Vec<str> = if who.find_index({ g => g.key == asked.without }) is .Some(j) { rows.filter { s => has(s, j) }.map { s => s.name.clone() } } else { [] }
+    if own {
+        // The uses of all other skills are counted once, for the home folder.
+        let names: Map<str, bool> = Map.new()
+        rows.retain { s => s.repo is .Some(_) }
+        for s in rows { names.insert(s.name.clone(), true) }
+        all.retain { u => names.contains_str(u.skill) }
+    }
+    let count = last_count(a, q.machine, all, asked.period.days, who.find_index { g => g.key == asked.agent }, brought)?
     for s in mut rows { s.record = .Some(record_of(from, count, s)) }
-
-    let theirs: Vec<str> = if without is .Some(j) { rows.filter { s => has(s, j) }.map { s => s.name.clone() } } else { [] }
     let named = from.sources.filter { s => s.is_called(asked.source) }.map { s => s.name.clone() }
+    let not = not_read(a, from)
+    Part { a, rows, theirs, named, lost: not, count: if count is .Some((c, _)) { .Some(c) } else { .None } }
+}
+
+/// The rows that lie in the repo `top`, or what kept them from being read.
+fn part_of_repo(q: Asker, top: str) -> Result<Part, Option<facts.Unread>> needs { disk.Read, disk.Database, std.sys.Clock } {
+    try { .Ok(part_of(q, top, true)?) } catch { std.sys.IoError { kind, path } => .Err(scan.unread(path, kind, .Skills, [])) }
+}
+
+/// `list`: from `folder`, or with `--all-repos` from the home folder and each repo that is known.
+fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    let only = who.find_index { g => g.key == asked.agent }
+    let q = Asker { who: who.clone(), home: home.clone(), asked: asked.clone(), counted: [], lost: [], machine: this_machine(), state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
+    q.counted = uses.load(std.path.join(home, USES), mut q.lost)
+    let known = if asked.all_repos { known_repos(who, home, q.counted) } else { Known { repos: [], empty: [], hidden: [], lost: [], sure: true } }
+    let parts: Vec<Part> = [part_of(q, if asked.all_repos { home } else { folder }, false)?]
+    let found = std.tasks.par_map(known.repos) { k => part_of_repo(q, k.path) }
+    found.reverse()
+    for _ in 0..known.repos.len() {
+        let x = found.pop() ?? .Err(.None)
+        match move x { .Ok(p) => parts.push(p), .Err(.Some(u)) => known.lost.push(u), .Err(.None) => {} }
+    }
+    // Every row once, and by its path the part it is from.
+    let (rows, from): (Vec<answer.Skill>, Map<str, u64>) = ([], Map.new())
+    let repos: u64 = 0
+    for p in 0..parts.len() {
+        for s in parts[p].rows { if !from.contains_str(s.path) { from.insert(s.path.clone(), p); rows.push(s.clone()) } }
+        if p > 0 && !parts[p].rows.is_empty() { repos += 1 }
+        for u in parts[p].lost { if !known.lost.contains(u) { known.lost.push(u.clone()) } }
+    }
+    let total = rows.len()
     let text = std.text.lower(if asked.words.is_empty() { "" } else { asked.words[0] })
     rows.retain { s =>
         let of: Option<Vec<str>> = if s.record is .Some(r) { r.sources } else { .None }
-        (text.is_empty() || std.text.lower(s.name).contains(text) || std.text.lower(s.about).contains(text)) && !theirs.contains(s.name) && (!asked.here || s.repo is .Some(_))
-            && (asked.source.is_empty() || (of is .Some(names) && if asked.source == BY_HAND { names.is_empty() } else { names.any { n => named.contains(n) } }))
+        (text.is_empty() || std.text.lower(s.name).contains(text) || std.text.lower(s.about).contains(text)) && !parts[from.lookup_str(s.path) ?? 0].theirs.contains(s.name) && (!asked.here || s.repo is .Some(_))
+            && (asked.source.is_empty() || (of is .Some(names) && if asked.source == BY_HAND { names.is_empty() } else { names.any { n => parts.any { p => p.named.contains(n) } } }))
     }
     // The skills an agent has off are left out of what it has, and counted.
     let off = if only is .Some(i) && asked.state.is_empty() { rows.count { s => s.each[i].loads && !has(s, i) } } else { 0 }
@@ -89,30 +132,42 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     }
     let unsure = if asked.not_used { rows.count { s => uses_of(s) is .None } } else { 0 }
     if asked.not_used { rows.retain { s => uses_of(s) == .Some(0) } }
-    // A number that is not known comes after all that are.
-    if asked.sort == "uses" { rows.sort_by { x, y => match (uses_of(x), uses_of(y)) { (.Some(n), .Some(m)) => if n == m { answer.in_order(x, y) } else { m.cmp(n) }, (.Some(_), .None) => .Less, (.None, .Some(_)) => .Greater, _ => answer.in_order(x, y) } } } else { rows.sort_by { x, y => answer.in_order(x, y) } }
+    put_in_order(mut rows, asked.sort)
     let found = rows.len()
     if asked.limit is .Some(n) && n < found { rows = rows.slice(0, n) }
 
-    rows = if asked.json { with_can(a, rows) } else { with_fix(a, rows) }
-    let lost = not_read(a, from)
+    let picked = rows.clone()
+    rows.clear()
+    for p in 0..parts.len() {
+        let mine = picked.filter { s => from.lookup_str(s.path) == .Some(p) }
+        rows.append_move(if asked.json { with_can(parts[p].a, mine) } else { with_fix(parts[p].a, mine) })
+    }
+    put_in_order(mut rows, asked.sort)
+    let lost = known.lost
     let next = answer.allow(lost)
-    let out = "${if found == total { plural(total, "skill") } else { "${found} of ${plural(total, "skill")}" }} from ${if folder == home { "your home folder" } else { answer.short(home, folder) }}${if rows.len() < found { ", the first ${rows.len()} here" } else { "" }}.\n"
-    let said = if count is .Some((c, _)) {
+    let out = "${if found == total { plural(total, "skill") } else { "${found} of ${plural(total, "skill")}" }} from ${if asked.all_repos { "your home folder and ${plural(repos, "repo")}" } else if folder == home { "your home folder" } else { answer.short(home, folder) }}${if rows.len() < found { ", the first ${rows.len()} here" } else { "" }}.\n"
+    let count = parts[0].count.clone()
+    if !known.sure { out.push("${NO_REPOS}\n"); next.push(count_first()) }
+    let said = if count is .Some(c) {
         "Uses ${if only is .Some(i) { "by ${who[i].name} " } else { "" }}${if c.from is .Some(first) { "from ${first} to ${c.to}" } else { "in all known time" }}, as counted ${day(c.at)}. ? is not known.\n"
     } else {
         // What was counted and cannot be read is named above.
-        if uses_lost(a).is_empty() { next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] }) }
+        if known.sure && uses_lost(parts[0].a).is_empty() { next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] }) }
         ""
     }
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
     for u in lost { out.push("${closed(u, home)}\n") }
-    if !rows.is_empty() { out.push("${said}${table(a, rows, only)}") }
+    if !rows.is_empty() { out.push("${said}${table(home, parts, from, rows, only)}") }
     if only is .Some(i) && off > 0 { out.push("${off} more ${if off == 1 { "is" } else { "are" }} off for ${who[i].name}. To see them, add --state off.\n") }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {
-        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }, watch: []
+        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: count, watch: []
     }) }
+}
+
+/// Sorts `rows` by their names, or by their uses: a number that is not known comes after all that are.
+fn put_in_order(mut rows: Vec<answer.Skill>, by: str) {
+    if by == "uses" { rows.sort_by { x, y => match (uses_of(x), uses_of(y)) { (.Some(n), .Some(m)) => if n == m { answer.in_order(x, y) } else { m.cmp(n) }, (.Some(_), .None) => .Less, (.None, .Some(_)) => .Greater, _ => answer.in_order(x, y) } } } else { rows.sort_by { x, y => answer.in_order(x, y) } }
 }
 
 /// The word of `--source` for the skills that no installer's record names.
@@ -136,25 +191,28 @@ fn in_words(a: Look, s: answer.Skill, only: Option<u64>) -> str {
     std.text.join(groups.map { g => if g.0 == first { first.clone() } else { "${g.0} for ${spoken(g.1)}" } }, ", ")
 }
 
-/// `rows` as text: name, uses, state and source, the folder of those that share a name, and why an agent refuses one.
-fn table(a: Look, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
-    let words = rows.map { s => in_words(a, s, only) }
+/// `rows` as text: name, uses, state and source, the folder of those that share a name, and why an agent refuses one. `of` says from which of `parts` each is. Of several parts, a row of a repo names it, and so does each command about it.
+fn table(home: str, parts: Vec<Part>, of: Map<str, u64>, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
+    let words = rows.map { s => in_words(parts[0].a, s, only) }
     let (wide, long): (u64, u64) = (0, 0)
     for i in 0..rows.len() { wide = std.num.max(wide, std.num.min(rows[i].name.len(), 40)); long = std.num.max(long, std.num.min(words[i].len(), 40)) }
     let out = "  ${padded("name", wide)}   uses  ${padded("state", long)}  from\n"
     for i in 0..rows.len() {
         let s = rows[i]
-        let from = if s.record is .Some(r) && r.sources is .Some(all) { if all.is_empty() { "by hand" } else { std.text.join(all.map { n => answer.short(a.facts.home, n) }, ", ") } } else { "not known" }
+        let from = if s.record is .Some(r) && r.sources is .Some(all) { if all.is_empty() { "by hand" } else { std.text.join(all.map { n => answer.short(home, n) }, ", ") } } else { "not known" }
+        let part = of.lookup_str(s.path) ?? 0
+        let top = if part > 0 { answer.short(home, parts[part].a.facts.folder) } else { "" }
         let twice = rows.count { x => x.name == s.name } > 1
-        out.push("  ${padded(s.name, wide)}  ${if uses_of(s) is .Some(n) { right(n, 5) } else { "    ?" }}  ${padded(words[i], long)}  ${from}${if s.repo is .Some(_) { ", this repo's" } else { "" }}${if twice { ", in ${s.folder}" } else { "" }}\n")
-        for line in fault_lines(a, s, true) { out.push("      ${line}\n") }
-        for line in script_lines(a.facts.home, s.name, s.path, s.scripts, false) { out.push("      ${line}\n") }
+        out.push("  ${padded(s.name, wide)}  ${if uses_of(s) is .Some(n) { right(n, 5) } else { "    ?" }}  ${padded(words[i], long)}  ${from}${if !top.is_empty() { ", of ${top}" } else if s.repo is .Some(_) { ", this repo's" } else { "" }}${if twice { ", in ${s.folder}" } else { "" }}\n")
+        let more = fault_lines(parts[part].a, s, true)
+        more.append_move(script_lines(home, s.name, s.path, s.scripts, false))
+        for line in more { out.push("      ${line}${if !top.is_empty() && line.contains("skill-studio ") { " --repo ${disk.typed(top)}" } else { "" }}\n") }
     }
     out
 }
 
 /// `list`, with the paths where a change can change its answer. All that is read for it is noted, also what says where the agents look.
-fn list_to_follow(home: str, folder: str, asked: Asked, told: Map<str, str>) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+fn list_to_follow(home: str, folder: str, asked: Asked, told: Map<str, str>) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     let seen = disk.notes()
     defer std.sync.Shared.release_mutex(move seen)
     let (out, but) = provide { disk.Read.Noted(seen.share()) } {
