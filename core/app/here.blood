@@ -95,9 +95,9 @@ fn want_here(a: Look, m: Meant, x: Asks, to: agents.Want, mut files: Vec<File>, 
     for folder in x.folders { hopes.push(change.Hope { repo: a.facts.root.clone(), line: "${files[at].live}\n${if by_path { folder } else { m.name }}", spelled: if by_path { [folder.clone()] } else { [] }, ..hope_of(a, x.agent, folder, to, []) }) }
 }
 
-/// The choices of `w`, the wish for the repo of `h`, that stay when every agent is asked for another and those in `got` alone get it: the ones an agent has a line for, or may have where that cannot be told now.
+/// The choices of `w`, the wish for the repo of `h`, that stay when every agent is asked for another and those in `got` alone get it: the ones that wait, see `waits`, that an agent has a line for, or may have where that cannot be told now.
 fn staying(h: Here, m: Meant, w: wants.Wish, got: Vec<u64>) -> Vec<(str, agents.Want)> needs { disk.Read } {
-    let out: Vec<(str, agents.Want)> = []
+    let out = w.only.filter { x => waits(h.a, x.0) }
     for j in 0..h.a.agents.len() {
         let key = h.a.agents[j].key.clone()
         if got.contains(j) || h.kept[j].folder != h.a.facts.root { continue }

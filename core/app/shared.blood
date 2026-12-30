@@ -752,6 +752,7 @@ fn plan_of(a: Look, after: Look, asked: str, who: str, about: Vec<str>, edits: V
         return if left.is_empty() { .Same } else { .No { why: "This program has nothing it can change, and still ${std.text.join(left, "; ")}." } }
     }
     let c = change.new(asked, a.facts.home, a.facts.folder, edits, hopes)
+    c.counted = a.agents.map { g => g.key.clone() }
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return .No { why: "Nothing was changed, because ${vain}." } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
@@ -768,23 +769,24 @@ fn foreseen(who: Vec<agents.Agent>, a: Look, plan: Plan) -> str needs { disk.Rea
     if no.ok() { "" } else { trouble(no, a.facts.home) }
 }
 
-/// Makes `plan` as the change `id`.
-fn make(r: Run, id: str, move plan: Plan) -> Made needs { disk.Read, disk.Change, change.Stop } fails { std.sys.IoError } {
-    let done = change.begin(r.all, r.root, id, plan.c)?
-    if done.ok() { .Open { now: plan.after } } else { .Refused { why: trouble(done, r.home) } }
+/// Begins `c` as the change `id`, or for a preview says what stands in its way. Every command that makes a change goes through here, so its preview asks what the command asks, and of every agent.
+fn begun(r: Run, id: str, c: change.Change) -> change.Settled needs { disk.Read, disk.Change, change.Stop } fails { std.sys.IoError } {
+    if r.preview { change.foreseen(r.all, r.root, "", c, .Make)? } else { change.begin(r.all, r.root, id, c)? }
 }
 
-/// Makes the wanted keys as the change `id`, or with `preview` only says what it would be, and checks what came of it. See `plan_of`.
+/// Makes `plan` as the change `id`, or with `preview` only says what it would be.
+fn make(r: Run, id: str, move plan: Plan) -> Made needs { disk.Read, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let done = begun(r, id, plan.c)?
+    if !done.ok() { .Refused { why: trouble(done, r.home) } } else if r.preview { .Shown { would: "${plan.would().trim_end()}${also_hidden(r, plan.c)}\n", now: plan.after } } else { .Open { now: plan.after } }
+}
+
+/// Makes the wanted keys as the change `id`, see `plan_of` and `make`.
 fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let (edits, shown) = match edits_of(a, files) { .Err(why) => return .Refused { why }, .Ok(x) => x }
     match plan_of(a, if edits.is_empty() { a.clone() } else { look_with(a.agents, r.home, r.folder, edits)? }, asked, who, about, edits, shown, hopes) {
         .No { why } => .Refused { why },
         .Same => .Same,
-        .Is { plan } => {
-            if !r.preview { return make(r, id, plan)? }
-            let no = foreseen(r.all, a, plan)?
-            if no.is_empty() { .Shown { would: "${plan.would().trim_end()}${also_hidden(r, plan.c)}\n", now: plan.after } } else { .Refused { why: no } }
-        }
+        .Is { plan } => make(r, id, plan)?,
     }
 }

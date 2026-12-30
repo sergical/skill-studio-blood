@@ -23,10 +23,13 @@ fn elsewhere(a: Look, m: Meant, folder: str) -> str {
     }
 }
 
+/// Whether the choice for agent `key` alone waits for it: it does not count now, so nothing asked of all is asked of it, and its choice stays when a line is written anew.
+fn waits(a: Look, key: str) -> bool { !(a.agents.any { g => g.key == key }) }
+
 /// The wish for `m` once agent `i`, or every agent for `None`, is asked to stand as `to`.
 fn next_wish(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> wants.Wish {
-    // What an agent that does not count now was given alone waits for it. Off for one agent stays when the others are to wait until asked.
-    let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => !(a.agents.any { g => g.key == x.0 }) || (to is .Ask && x.1 is .Off && x.0 != "cursor") }, ..m.wish.clone() } }
+    // Off for one agent stays when the others are to wait until asked.
+    let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => waits(a, x.0) || (to is .Ask && x.1 is .Off && x.0 != "cursor") }, ..m.wish.clone() } }
     // What only the shared header can say is no choice of this agent's own: an author's next version may say otherwise, and nothing could hold against that.
     wants.for_one(m.wish, a.agents[j].key, to, a.agents[j].alone.contains(to))
 }

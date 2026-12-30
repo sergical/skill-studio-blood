@@ -47,6 +47,9 @@ fn is_here(q: Question, u: uses.Use, root: str) -> bool {
     if q.repo.is_empty() || u.repo.is_empty() { within(u.folder, q.root) || within(u.folder, root) } else { u.repo == q.repo }
 }
 
+/// Why nothing is counted for agent `a`.
+fn not_read_as(a: agents.Agent) -> str { "its history is not read: ${a.no_history}" }
+
 /// What is known of each agent's uses up to the day `to`, by the indexes in `a`. `fresh` is the one of this machine, and `lost` what could not be read.
 fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<std.time.Date>, to: std.time.Date, today: std.time.Date) -> Vec<History> needs { std.sys.Clock } fails { std.sys.IoError } {
     let out: Vec<History> = []
@@ -71,7 +74,7 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
         let undecoded: u64 = 0
         for s in fresh.seen { if s.agent == name && s.undecoded > 0 && !(from is .Some(f) && date_of(s.modified)? < f) { undecoded += s.undecoded } }
         let (why, closed) = if !a.agents[i].no_history.is_empty() {
-            ("its history is not read: ${a.agents[i].no_history}", true)
+            (not_read_as(a.agents[i]), true)
         } else if fresh.unknown.find({ u => u.agent == name }) is .Some(u) {
             (u.why, true)
         } else if lost.any({ u => u.of is .History && (u.agents.contains(i) || u.agents.is_empty()) }) {
@@ -240,9 +243,9 @@ fn last_count(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option
 fn this_machine() -> str needs { std.sys.Env } { std.text.replace(std.sys.Env.hostname() ?? "this-mac", "/", "-") }
 
 /// Reads the logs that are new or changed, saves this machine's index, and gives the uses that were asked for, of every machine that keeps its index in the same folder.
-fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
+fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
     needs { disk.Read, disk.Database, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
-    let now = std.sys.Clock.wall()
+    let (who, now) = (g.who.clone(), std.sys.Clock.wall())
     let today = date_of(now.ns)?
     let p = asked.period
     if p.since is .Some(d) && d > today { return answer.refused(.WrongUse, "--since is after today, so there is no day to count.") }
@@ -257,7 +260,10 @@ fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> a
         .None => uses.empty(machine),
     }
     let lost: Vec<facts.Unread> = []
-    let fresh = uses.refresh(who, home, old, now, mut lost)
+    // The hidden ones stand last, as ones whose history is not read, so that the record says so of them.
+    let every = who.clone()
+    every.append_move(g.hidden.map { a => agents.Agent { no_history: "it is hidden", ..a.clone() } })
+    let fresh = uses.refresh(every, home, old, now, mut lost)
     uses.Record.save(file, std.json.encode(fresh))?
     let (a, all) = look_with_uses(who, home, folder)
     add_untold(a, fresh, "It does not say which session it is of", mut lost)

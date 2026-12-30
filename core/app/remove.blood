@@ -247,6 +247,7 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     if whole is .None { for (s, k) in installed(a, from, found.filter { e => in_one(spots, behind(a, e)) }, true) { gone.append_cloned(k); its = s.repo.clone() } }
     if !gone.is_empty() { match recorded(a, if its is .Some(top) { answer.short(r.home, top) } else { "" }, gone, .None)? { .Err(no) => return .Err(answer.refused(.Failed, no)), .Ok(edit) => edits.append_move(edit) } }
     let c = change.new("remove ${if one { answer.short(r.home, typed_path(r.home, r.folder, word)) } else { sources.public(word) }}${if here { " --here" } else { "" }}", r.home, a.facts.folder, edits, [])
+    c.counted = r.who.map { g => g.key.clone() }
     c.about.append_cloned(names.filter { name => !name.is_empty() })
     for e in a.facts.entries {
         if !in_one(spots, disk.firm(e.path)) { continue }
@@ -326,7 +327,7 @@ fn remove(r: Run, id: str, word: str, here: bool, scope: str) -> answer.Answer<a
     let x = match removal(r, now, word, here, r.folder)? { .Ok(x) => x, .Err(no) => return no }
     let c = x.change.clone()
     let was = before(r, now)
-    let no = if r.preview { change.foreseen(r.all, r.root, "", c, .Make)? } else { change.begin(r.all, r.root, id, c)? }
+    let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if !r.preview { change.keep(r.root, id, .Make)? }
     let out = if r.preview { answer.done("${c.asked} would take away ${x.what}. Nothing was changed.", unchanged(now, [])) } else { answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took away ${x.what}.", changed(was, look(r.who, r.home, r.folder), [])) } }

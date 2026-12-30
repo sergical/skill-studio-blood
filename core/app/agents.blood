@@ -4,17 +4,15 @@ namespace app
 /// `all` is every agent there is: an undo, and what may not break, go by those. `who` are those that count: every answer and every new setting goes by those. `hidden` are those a person hid, and `absent` those that are not found here.
 struct Agents { all: Vec<agents.Agent>, who: Vec<agents.Agent>, hidden: Vec<agents.Agent>, absent: Vec<agents.Agent> }
 
-/// THE RULE for which of `all`, see `scan.here`, count: those found on this Mac that the person did not hide. With none found all do, and hiding every one that is found hides none.
-/// While the choices file does not tell, none is hidden, and no history is read.
+/// THE RULE for which of `all`, see `scan.here`, count: those found on this Mac that the person did not hide. With none of the others found all of them do, and hiding every one there is hides none.
+/// While the lists in the choices file cannot be read, none is hidden, and no history is read. A line about a skill there that cannot be read changes nothing of this.
 fn counting(home: str, all: Vec<agents.Agent>) -> Agents needs { disk.Read } {
     let c = choices_now(home)
     let all = all.map { a => agents.Agent { no_history: if c.hidden is .None { "~/${WANTS} does not tell whether it may be" } else if c.no_history.contains(a.key) { "you turned that off" } else { "" }, ..a.clone() } }
-    let found = all.filter { a => scan.is_found(a) }
-    let here = if found.is_empty() { all.clone() } else { found.clone() }
-    let hidden = all.filter { a => c.hidden_agents.contains(a.key) }
-    let who = here.filter { a => !c.hidden_agents.contains(a.key) }
-    if who.is_empty() { who = here; hidden.clear() }
-    Agents { absent: all.filter { a => !(found.any { f => f.id == a.id }) && !(hidden.any { h => h.id == a.id }) }, all, who, hidden }
+    let (hidden, others): (Vec<agents.Agent>, Vec<agents.Agent>) = (all.filter { a => c.hidden_agents.contains(a.key) }, all.filter { a => !c.hidden_agents.contains(a.key) })
+    if others.is_empty() { others = all.clone(); hidden.clear() }
+    let found = others.filter { a => scan.is_found(a) }
+    Agents { absent: others.filter { a => !(found.any { f => f.id == a.id }) }, who: if found.is_empty() { others } else { found }, all, hidden }
 }
 
 /// The choices file as it is now, also when it cannot be opened: `no` then says so.
@@ -39,13 +37,16 @@ fn not_counted<T>(g: Agents, asked: Asked) -> Option<answer.Answer<T>> {
     .None
 }
 
-/// The one sentence that names hidden agents, after what a change does: those of `r` that read a file it writes, or a folder it puts something in or takes it from. Empty when there are none.
+/// The one sentence that names hidden agents, after what a change does: those of `r` whose own setting it writes, that read a file it writes, or a folder it puts something in or takes it from. Empty when there are none.
 fn also_hidden(r: Run, c: change.Change) -> str needs { disk.Read } {
     if r.hidden.is_empty() { return "" }
     let f = scan.read_now(c.home, c.from, r.hidden)
     let paths = change.paths(c).map { p => disk.firm(p) }
-    let reach = change.touched(r.hidden, c).filter { i =>
-        paths.any { p => r.hidden[i].settings.any({ s => disk.firm(s) == p }) || f.reads[i].any({ at => (std.path.parent(p) ?? "") == f.places[at].real }) || f.entries.any({ e => e.skill is .Some(k) && f.reads[i].contains(e.place) && within(p, f.skills[k].folder) }) }
+    let touched = change.touched(r.hidden, c)
+    let reach: Vec<u64> = []
+    for i in 0..r.hidden.len() {
+        let its = c.edits.any { e => e is .Keys { sets, .. } && change.whose(sets) == .Some(r.hidden[i].id) }
+        if its || (touched.contains(i) && paths.any { p => f.reads[i].any({ at => (std.path.parent(p) ?? "") == f.places[at].real }) || f.entries.any({ e => e.skill is .Some(k) && f.reads[i].contains(e.place) && within(p, f.skills[k].folder) }) }) { reach.push(i) }
     }
     if reach.is_empty() { "" } else { "\nThis also touches ${called_all(reach.map { i => r.hidden[i].clone() })}, which ${if reach.len() == 1 { "is hidden: it uses" } else { "are hidden: they use" }} the same files." }
 }
@@ -57,27 +58,28 @@ fn list_agents(g: Agents, home: str, folder: str) -> answer.Answer<answer.Agents
     let (a, all) = look_by(g.who, home, provide { disk.Read.Look(disk.found()) } { scan.read_now(home, folder, g.who) }, counted, lost)
     let from = sources.plugins(a.facts, a.agents)
     let skills = answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })
-    skills.append_move(of_plugins(a, mut from))
-    let machine = this_machine()
-    let mine = counted.find { x => x.machine == machine }
+    let brought = of_plugins(a, mut from)
+    skills.append_cloned(brought)
+    // What is known of each one's uses, as `list` and `show` have it.
+    let count: Option<answer.Counted> = if last_count(a, this_machine(), all, 0, .None, brought)? is .Some((c, _)) { .Some(c) } else { .None }
     let (rows, wide): (Vec<answer.Counting>, u64) = ([], 0)
     for i in 0..g.who.len() {
         let w = g.who[i]
         wide = std.num.max(wide, w.name.len())
         let last: i64 = 0
         for u in all { if u.agent == w.name { last = std.num.max(last, u.at) } }
-        let why = if !w.no_history.is_empty() { "its history is not read: ${w.no_history}" } else if mine is .Some(x) && x.unknown.find({ u => u.agent == w.name }) is .Some(u) { u.why } else { "" }
-        rows.push(answer.Counting { id: w.key.clone(), name: w.name.clone(), skills: skills.count { s => has(s, i) }, last: if last == 0 { .None } else { .Some(std.time.format_date(date_of(last)?)) }, history: w.no_history.is_empty(), why: some_text(why) })
+        let why: Option<str> = if count is .Some(c) { c.agents[i].why.clone() } else if w.no_history.is_empty() { .None } else { .Some("${not_read_as(w)}.") }
+        rows.push(answer.Counting { id: w.key.clone(), name: w.name.clone(), skills: skills.count { s => has(s, i) }, last: if last == 0 { .None } else { .Some(std.time.format_date(date_of(last)?)) }, history: w.no_history.is_empty(), why })
     }
-    let out = if g.absent.len() == g.all.len() { "No agent was found on this Mac, so every answer is about all of them.\n" } else { "${plural(rows.len(), "agent")} on this Mac.\n" }
-    for x in rows { out.push("  ${padded(x.name, wide)}  ${padded(x.id, 8)}  ${right(x.skills, 3)} ${padded(if x.skills == 1 { "skill" } else { "skills" }, 6)}  ${if x.last is .Some(d) { "last used one ${d}${if x.why is .None { "" } else { ", " }}" } else if mine is .Some(_) && x.why is .None { "no use found" } else { "" }}${x.why ?? ""}".trim_end()); out.push("\n") }
+    let none = g.absent.len() == rows.len()
+    let out = if none { "No agent${if g.hidden.is_empty() { "" } else { " that is not hidden" }} was found on this Mac, so every answer is about all ${if g.hidden.is_empty() { "of them" } else { "others" }}.\n" } else { "${plural(rows.len(), "agent")} on this Mac.\n" }
+    for x in rows { out.push("  ${padded(x.name, wide)}  ${padded(x.id, 8)}  ${right(x.skills, 3)} ${padded(if x.skills == 1 { "skill" } else { "skills" }, 6)}  ${if x.last is .Some(d) { "last used one ${d}${if x.why is .None { "" } else { ", " }}" } else if count is .Some(_) && x.why is .None { "no use found" } else { "" }}${std.text.strip_suffix(x.why ?? "", ".") ?? ""}".trim_end()); out.push("\n") }
     if !g.hidden.is_empty() { out.push("Hidden: ${called_all(g.hidden)}\n") }
-    if !g.absent.is_empty() && g.absent.len() < g.all.len() { out.push("Not found on this Mac: ${called_all(g.absent)}\n") }
+    if !g.absent.is_empty() && !none { out.push("Not found on this Mac: ${called_all(g.absent)}\n") }
     for u in not_read(a, from) { out.push("${closed(u, a.agents, home)}\n") }
     let next: Vec<answer.Next> = if g.hidden.is_empty() { [] } else { [show_again(g.hidden)] }
-    if mine is .None { next.push(answer.Next { say: "To see when each was last used", args: ["uses"] }) }
-    let when: Option<str> = if mine is .Some(x) { .Some(local_time((std.time.parse_rfc3339(x.ran) catch { std.Malformed { .. } => std.time.Timestamp { ns: 0 } }).ns)?) } else { .None }
-    answer.Answer { next, ..answer.done(out, answer.Agents { agents: rows, hidden: answer.agents_of(g.hidden), absent: answer.agents_of(g.absent), unread: answer.unread(home, a.agents, not_read(a, from)), counted: when }) }
+    if count is .None { next.push(answer.Next { say: "To see when each was last used", args: ["uses"] }) }
+    answer.Answer { next, ..answer.done(out, answer.Agents { agents: rows, hidden: answer.agents_of(g.hidden), absent: answer.agents_of(g.absent), unread: answer.unread(home, a.agents, not_read(a, from)), counted: if count is .Some(c) { .Some(c.at) } else { .None } }) }
 }
 
 /// `agents hide KEY...` and, with `show`, `agents show KEY...`: writes into the lists of the choices file which agents do not count, or with `history` whose history is not read. To show one takes it out of both.
@@ -85,13 +87,15 @@ fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) ->
     let files: Vec<File> = []
     let choices = choices_in(mut files, r.home)?
     if !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
-    let these = r.all.filter { a => given.contains(a.key) }
-    let names = called_all(these)
     if !show && !history && r.who.all({ a => given.contains(a.key) }) { return answer.refused(.Failed, "Nothing was changed, because no agent would be left: ${called_all(r.who)} ${if r.who.len() == 1 { "is the only one that counts" } else { "are all that count" }}.") }
+    // Of those that stand so already nothing is written.
+    let these = r.all.filter { a => given.contains(a.key) && (if show { choices.hidden_agents.contains(a.key) || choices.no_history.contains(a.key) } else { !(if history { choices.no_history } else { choices.hidden_agents }).contains(a.key) }) }
+    let a = look(r.who, r.home, r.folder)
+    if these.is_empty() { return answer.done("Nothing to change. ${std.text.join(r.all.filter { g => given.contains(g.key) }.map { g => "${g.name} ${if history { "has its history left out already" } else if !show { "is hidden already" } else if r.who.any({ w => w.id == g.id }) { "counts already, with its history" } else { "is not hidden: it was not found on this Mac" }}." }, " ")}", unchanged(a, [])) }
+    let names = called_all(these)
     let lists: Vec<str> = if history { [wants.NO_HISTORY] } else if show { [wants.HIDDEN_AGENTS, wants.NO_HISTORY] } else { [wants.HIDDEN_AGENTS] }
     let text = files[0].old.clone() ?? ""
     for a in these { for to in lists { for (place, value) in wants.listing_agent(text, to, a.key, show) { want(mut files, std.path.join(r.home, WANTS), "", place, value)? } } }
-    let a = look(r.who, r.home, r.folder)
     let asked = "agents ${if show { "show" } else { "hide" }} ${std.text.join(these.map { a => a.key.clone() }, " ")}${if history { " --history" } else { "" }}"
     let was = before(r, a)
     match commit(r, id, a, asked, "all", these.map { a => a.key.clone() }, files, [])? {
@@ -101,10 +105,11 @@ fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) ->
         .Open { .. } => change.keep(r.root, id, .Make)?,
     }
     let now = look(counting(r.home, r.all).who, r.home, r.folder)
+    let (back, away) = (these.filter { a => now.agents.any { g => g.id == a.id } }, these.filter { a => !(now.agents.any { g => g.id == a.id }) })
     let next: Vec<answer.Next> = [take_back(id)]
     if show { next.push(answer.Next { say: "To count what it did meanwhile", args: ["uses"] }) }
     if show && !unmet(r.home, now)?.names.is_empty() { next.push(answer.Next { say: "Make it stand as ~/${WANTS} says", args: ["apply"] }) }
-    let said = if show { "${names} ${if these.len() == 1 { "counts" } else { "count" }} again, with ${if these.len() == 1 { "its" } else { "their" }} history." }
+    let said = if show { "${if back.is_empty() { "" } else { "${called_all(back)} ${if back.len() == 1 { "counts" } else { "count" }} again, with ${if back.len() == 1 { "its" } else { "their" }} history. " }}${if away.is_empty() { "" } else { "${called_all(away)} ${if away.len() == 1 { "is" } else { "are" }} not hidden any more, and will count once found on this Mac." }}".trim_end().clone() }
         else if history { "The history of ${names} is not read from now on, and what ${if these.len() == 1 { "it" } else { "they" }} used is not known. What was counted before is kept." }
         else { "Hidden: ${names}. No answer is about ${if these.len() == 1 { "it" } else { "them" }} from now on, and no choice is written there. What stands in ${if these.len() == 1 { "its" } else { "their" }} settings stays." }
     // A choice for one of these alone waits in the file.

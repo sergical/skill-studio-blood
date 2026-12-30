@@ -7,10 +7,13 @@ fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoErro
     wanted(a, load_wishes(home)?, mut files, mut hopes)?
 }
 
-/// Why change `c` should not be made again, by `a`, the look now, and what can be done about it. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
+/// Why change `c` should not be made again, by a look now, and what can be done about it. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
 /// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. A change is made again as it was made, so all of it is asked for the folder it was made in: see `otherwise` for the one the command runs in.
 /// Of a removal it is what `remove` itself asks, and the removal comes back. Of a mended header it is what `fix` asks.
-fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+/// It is asked of the agents that counted when it was made and of those that count now, so that hiding one since does not stand in the way. What the wants file asks now is a question about those that count now alone.
+fn unwelcome(all: Run, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let r = Run { who: all.all.filter { g => c.counted.is_empty() || c.counted.contains(g.key) || all.who.any { w => w.id == g.id } }, ..all.clone() }
+    let a = look(r.who, c.home, c.from)
     let x = match same_removal(r, a, c)? { .Ok(x) => x, .Err(no) => return .Err(no) }
     if x is .Some(_) { return .Ok(x) }
     if change.mends(c) {
@@ -18,7 +21,7 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
         // Only the agents it is recorded for may lose the skill again when it is stopped halfway.
         return match repair(a, k, c.asked) {
             .Err(no) => .Err(offered_from(r, c.from, declined([no]))),
-            .Ok(plan) => if plan.c.hopes == c.hopes.filter({ h => r.who.any { g => g.key == h.agent } }) { .Ok(.None) } else { .Err(offered_from(r, c.from, because("other agents would have ${name_at(a, c.hopes[0].folder)} by it now than did then", [answer.Next { say: "Mend it for those", args: ["fix", called_alone(a, k)] }]))) }
+            .Ok(plan) => if plan.c.hopes == c.hopes { .Ok(.None) } else { .Err(offered_from(r, c.from, because("other agents would have ${name_at(a, c.hopes[0].folder)} by it now than did then", [answer.Next { say: "Mend it for those", args: ["fix", called_alone(a, k)] }]))) }
         }
     }
     let after = look_with(r.who, c.home, c.from, c.edits)?
@@ -28,8 +31,8 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let alone: Vec<change.Hope> = []
     let left = provide { Over(texts) } {
         let files: Vec<File> = []
-        let _ = wanted_repos(r, load_wishes(c.home)?, mut files, mut alone)?
-        unmet(c.home, after)?
+        let _ = wanted_repos(all, load_wishes(c.home)?, mut files, mut alone)?
+        unmet(c.home, look(all.who, c.home, c.from))?
     }
     let unclear = wants_line(left)
     if !unclear.is_empty() { return .Err(because(std.text.strip_suffix(unclear, ".") ?? unclear, [])) }
@@ -113,8 +116,10 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let sure = change.check(r.all, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
     let whole = if undo { c.clone() } else { change.from_kept(r.root, x.name, c)? }
-    let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, there, whole)? }
+    let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, whole)? }
     let removal = match asks { .Ok(x) => x, .Err(no) => return no }
+    // What is true after it is told of those that count now.
+    if removal is .Some(_) { removal = match same_removal(r, there, whole)? { .Ok(x) => x, .Err(_) => .None } }
     if r.preview {
         let no = if sure.back { sure } else { change.foreseen(r.all, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }

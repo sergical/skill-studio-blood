@@ -1234,12 +1234,10 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
         if since > 0 && !closed { out.known.push(Known { agent: who[i].name.clone(), since, until: now.ns }) }
     }
     out.places.append_move(aside)
-    for k in old.known {
-        if is_read(who, k.agent) { continue }
-        out.known.push(k.clone())
-        // Shown again, it is not known until it is counted.
-        if !out.unknown.any({ u => u.agent == k.agent }) { out.unknown.push(Unknown { agent: k.agent.clone(), why: "its history was not read at the last count", part: true }) }
-    }
+    // Each agent that is here, or was known, and was passed over is not known until a count reads it.
+    let passed = who.filter { a => !a.no_history.is_empty() && scan.is_found(a) }.map { a => a.name.clone() }
+    for k in old.known { if !is_read(who, k.agent) { out.known.push(k.clone()); passed.push(k.agent.clone()) } }
+    for name in passed { if !out.unknown.any({ u => u.agent == name }) { out.unknown.push(Unknown { agent: name.clone(), why: "its history was not read at the last count", part: true }) } }
     out
 }
 

@@ -255,6 +255,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
         if old is .Some(_) { match recorded(a, repo, [name.clone()], .None)? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) } }
     }
     let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
+    c.counted = r.who.map { g => g.key.clone() }
     c.about.push(name.clone())
     let vain = in_vain(a, a, c)
     if !vain.is_empty() {
@@ -270,7 +271,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     let seen = from_here(r, a)
     if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_for(r, seen, a, [lies.clone()])}", unchanged(seen, [lies.clone()])))? }
     let was = before(r, seen)
-    let no = if r.preview { change.foreseen(r.all, r.root, "", c, .Make)? } else { change.begin(r.all, r.root, id, c)? }
+    let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if r.preview {
         let out = answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.${also_hidden(r, c)}", unchanged(seen, []))
