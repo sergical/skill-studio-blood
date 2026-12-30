@@ -131,7 +131,7 @@ struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, b
 @derive(std.Json)
 struct Seen { agents: Vec<Tally>, needs: Vec<str>, unread: Vec<answer.Unread> }
 
-fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
+fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
     let local = a.facts.folder != home
     let from = sources.plugins(a.facts, a.agents)
     let brought = of_plugins(a, mut from)
@@ -158,6 +158,7 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
         }
         // A plugin's skills count as in `list`.
         for s in brought {
+            if s.each[agent].refuses { n.broken += 1 }
             if !s.each[agent].loads { continue }
             if s.repo is .Some(_) { n.here += 1 }
             match s.each[agent].state { .Some(.Auto | .AgentOnly) => n.auto += 1, .Some(.Ask) => n.ask += 1, .Some(.Off) => n.off += 1, .None => n.unknown += 1 }
@@ -174,16 +175,20 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read } {
     out.push("Needs you\n")
     let needs = if lost.is_empty() { "" } else { "  This is not the whole answer. ${lost.len()} ${if lost.len() == 1 { "thing" } else { "things" }} could not be read, so a skill may be missing or a state not known:\n" }
     for u in lost { needs.push("  ${closed(u, home)}\n") }
-    // One line for all the agents that refuse one copy for one reason.
+    let faulty = a.facts.skills.filter { s => !s.flaws.is_empty() }.map { s => s.folder.clone() }
+    let bad = with_fix(a, answer.skills(a.facts, a.view, a.agents, faulty))
+    bad.append_cloned(brought)
+    for s in bad { for line in fault_lines(a, s, true) { needs.push("  ${line}\n") } }
+    // What else stops a copy, such as a link that leads nowhere: one line for all the agents and one reason.
     let broken: Vec<(str, str, u64, Vec<str>)> = []
     for r in a.view.rows {
         let (.Some(.Broken { why }), .Some(e)) = (r.rule.clone(), r.entry) else { continue }
         let k = a.facts.entries[e].skill
+        if k is .Some(s) && facts.refused(a.agents[r.agent], a.facts.skills[s]) is .Some(_) { continue }
         if broken.find_index({ x => x.1 == why && (x.2 == e || (k is .Some(_) && a.facts.entries[x.2].skill == k)) }) is .Some(i) { broken[i].3.push(a.agents[r.agent].name.clone()) } else { broken.push((r.name.clone(), why.clone(), e, [a.agents[r.agent].name.clone()])) }
     }
     for (name, why, e, whom) in broken {
-        let help = if a.facts.entries[e].skill is .Some(k) && facts_against(a, k) && mending(a, k) is .Ok(_) { ". To mend it: skill-studio fix ${disk.typed(name_to_fix(a, k))}" } else { "" }
-        needs.push("  Broken for ${spoken(whom)}: ${name}, ${why} (${answer.short(home, a.facts.entries[e].path)})${help}\n")
+        needs.push("  Broken for ${spoken(whom)}: ${name}, ${why} (${answer.short(home, a.facts.entries[e].path)})\n")
     }
     for k in 0..a.facts.skills.len() { if view.for_nobody(a.facts, a.view.rows, k) { needs.push("  ${facts.name_of(a.facts.skills[k])}: ${answer.NOBODY} (${answer.short(home, a.facts.skills[k].folder)})\n") } }
     let none = wants.read("")

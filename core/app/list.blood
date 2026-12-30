@@ -143,7 +143,7 @@ fn table(a: Look, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
         let from = if s.record is .Some(r) && r.sources is .Some(all) { if all.is_empty() { "by hand" } else { std.text.join(all.map { n => answer.short(a.facts.home, n) }, ", ") } } else { "not known" }
         let twice = rows.count { x => x.name == s.name } > 1
         out.push("  ${padded(s.name, wide)}  ${if uses_of(s) is .Some(n) { right(n, 5) } else { "    ?" }}  ${padded(words[i], long)}  ${from}${if s.repo is .Some(_) { ", this repo's" } else { "" }}${if twice { ", in ${s.folder}" } else { "" }}\n")
-        for line in header_lines(a, s) { out.push("      ${line}\n") }
+        for line in fault_lines(a, s, true) { out.push("      ${line}\n") }
     }
     out
 }

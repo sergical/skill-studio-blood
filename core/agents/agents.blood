@@ -31,6 +31,8 @@ pub enum Fault {
     IndentedEnd
     /// There is no second `---`.
     NoEnd
+    /// It has more behind it, as in `----`.
+    LongEnd
     /// A byte order mark, which no editor shows, stands before the first `---`.
     Mark
     /// A text without quotes, on one line, with a colon and a space in it.
@@ -43,6 +45,8 @@ pub enum Fault {
     Sign
     /// One that starts with another sign that YAML gives a meaning, such as `*` or `%`.
     Special
+    /// One that starts with `- ` or `? `.
+    Dash
     /// One that starts with `!`: YAML takes the first word away.
     Tag
     /// A quote that is not closed, or closed too early.
@@ -141,7 +145,7 @@ pub fn all() -> Vec<Agent> {
             settings: [".claude/settings.json"], logs: ".claude/projects",
             names_by_folder: true, trips_on_hyphens: false, withholds: [],
             refuses: [],
-            overlooks: [.LateStart, .IndentedStart, .ColonLast, .Quote, .Indented, .NoSpace, .Junk],
+            overlooks: [.LateStart, .IndentedStart, .ColonLast, .Dash, .Quote, .Indented, .NoSpace, .Junk],
             asks_by_sidecar: false, obeys_hand: true, alone: [.Ask, .Off], keeps_same_name: false,
             checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos"),
         },
@@ -151,7 +155,7 @@ pub fn all() -> Vec<Agent> {
             project_first: true, switch_file: ".codex/config.toml",
             settings: [".codex/config.toml"], logs: ".codex/sessions",
             names_by_folder: false, trips_on_hyphens: false, withholds: [],
-            refuses: [.NoHeader, .LateStart, .NoEnd, .Mark, .ColonLast, .Special, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .LongName, .Metadata],
+            refuses: [.NoHeader, .LateStart, .NoEnd, .LongEnd, .Mark, .ColonLast, .Special, .Dash, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .LongName, .Metadata],
             overlooks: [],
             asks_by_sidecar: true, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: true,
             checked: checked("0.180.0", "asked: `codex debug prompt-input` in a throwaway home with test skills, in a repo two folders deep, with nested skills and an agents/openai.yaml"),
@@ -164,7 +168,7 @@ pub fn all() -> Vec<Agent> {
             project_first: true, switch_file: ".config/opencode/opencode.json",
             settings: [".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"], logs: ".local/share/opencode/opencode.db",
             names_by_folder: true, trips_on_hyphens: true, withholds: [.NoHeader, .LateStart, .IndentedStart, .NoDescription],
-            refuses: [.IndentedEnd, .NoEnd, .Sign, .Special, .Tag, .Quote, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .EmptyDescription, .ListDescription, .NumberDescription, .NameNotText],
+            refuses: [.IndentedEnd, .NoEnd, .Sign, .Special, .Dash, .Tag, .Quote, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .EmptyDescription, .ListDescription, .NumberDescription, .NameNotText],
             overlooks: [],
             asks_by_sidecar: false, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: false,
             checked: checked("2.6.6", "not asked: 2.6.6 prints its skills only to a model. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill"),
@@ -175,7 +179,7 @@ pub fn all() -> Vec<Agent> {
             project_first: true, switch_file: ".pi/agent/settings.json",
             settings: [".pi/agent/settings.json"], logs: ".pi/agent/sessions",
             names_by_folder: false, trips_on_hyphens: false, withholds: [],
-            refuses: [.NoHeader, .LateStart, .IndentedStart, .IndentedEnd, .NoEnd, .Colon, .ColonLast, .Bracket, .Sign, .Special, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .NumberDescription],
+            refuses: [.NoHeader, .LateStart, .IndentedStart, .IndentedEnd, .NoEnd, .Colon, .ColonLast, .Bracket, .Sign, .Special, .Dash, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .NumberDescription],
             overlooks: [],
             asks_by_sidecar: false, obeys_hand: false, alone: [.Off], keeps_same_name: false,
             checked: checked("1.11.0", "read: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill"),
@@ -197,7 +201,7 @@ pub fn all() -> Vec<Agent> {
             settings: [".grok/config.toml"], logs: ".grok/sessions",
             names_by_folder: false, trips_on_hyphens: false, withholds: [],
             refuses: [],
-            overlooks: [.IndentedEnd, .Mark, .ColonLast, .Quote, .Tab, .Indented, .NoSpace, .Junk],
+            overlooks: [.IndentedEnd, .Mark, .ColonLast, .Dash, .Quote, .Tab, .Indented, .NoSpace, .Junk],
             asks_by_sidecar: false, obeys_hand: true, alone: [.Off], keeps_same_name: false,
             checked: checked("1.0.122", "asked: `grok inspect --json` in throwaway homes, two folders below the top of a repo it trusts. In a folder it does not trust yet it leaves out the skills of the repo"),
         },

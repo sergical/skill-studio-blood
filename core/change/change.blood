@@ -446,13 +446,10 @@ fn by_name(c: Change) -> bool {
     c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => match s.place { .Json { .. } | .Rule { .. } | .TomlItem { .. } | .NameRow { .. } => true, .JsonItem { item, .. } => item.starts_with("!"), _ => false } } }
 }
 
-/// Whether row `t` is of a skill that `c` gives to agents that did not have it: at a place where it put something and no skill was, or one whose header it mended.
+/// Whether row `t` is of a skill that `c` gave to its agent: at a place where it put something and no skill was, or one whose header it mended, for an agent that it was mended for. An agent that came to read that one later is not one of those.
 fn brought(c: Change, t: Stand) -> bool {
-    c.edits.any { e => match e {
-        .Put { at, was, .. } => !(was is .Folder { .. }) && within(t.at, at.real)
-        .Keys { at, sets, .. } => (sets.any { s => s.place is .Head }) && t.skill.starts_with("${std.path.parent(at.real) ?? ""}\n")
-        .Swap { .. } => false
-    } }
+    let mended = c.hopes.any { h => h.agent == t.agent && t.skill.starts_with("${h.folder}\n") } && c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place is .Head } }
+    mended || c.edits.any { e => e is .Put { at, was, .. } && !(was is .Folder { .. }) && within(t.at, at.real) }
 }
 
 /// What of look `s` is not the change's own to change, and, after a `+`, that an agent has each skill at all, each as a short hash, for a turn's record to keep and for two looks of one run to be compared by. Of what is seen from this folder alone, after a `*`, only that an agent has each skill.

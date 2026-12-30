@@ -73,7 +73,12 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     // What each skill can do is known only when all of it could be read. Then every reason is said at once.
     if barred(stops(a, by, guessed), r.home) is .Some(no) { if gone.is_empty() && nos.is_empty() { return no } } else {
         for m in all {
-            if refusal(a, m, i, to)? is .Some(no) { nos.push(no); continue }
+            if refusal(a, m, i, to)? is .Some(no) {
+                let faulty = m.folders.map { folder => a.at.lookup_str(folder) ?? 0 }.filter { k => !(a.facts.skills[k].header is .Good) && !against(a, k).is_empty() }
+                if !faulty.is_empty() && repair(a, faulty, "fix") is .Ok(_) { no.next.push(answer.Next { say: "To mend its header first", args: ["fix", m.name.clone()] }) }
+                nos.push(no)
+                continue
+            }
             for x in 0..typed.len() {
                 let .Some(k) = ids[x] else { continue }
                 if names[x] != m.name { continue }

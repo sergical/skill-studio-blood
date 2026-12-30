@@ -103,8 +103,8 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let copies = with_can(a, answer.skills(a.facts, a.view, a.agents, meant))
     brought.retain { b => meant.contains(b.path) }
     for b in brought {
-        let i = a.agents.find_index { g => b.each.any { e => e.agent == g.key && e.loads } } ?? 0
-        if !(a.view.rows.any { row => row.agent == i && row.name == b.name }) { out.push("${a.agents[i].name}: ${match b.each[i].state { .Some(.Auto) => "on its own", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "on its own, and not by you", .None => "not known" }}, at ${b.folder}\n") }
+        let i = a.agents.find_index { g => b.each.any { e => e.agent == g.key && (e.loads || e.refuses) } } ?? 0
+        if !(a.view.rows.any { row => row.agent == i && row.name == b.name }) { out.push("${a.agents[i].name}: ${match b.each[i].state { .Some(.Auto) => "on its own", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "on its own, and not by you", .None => if b.each[i].refuses { "broken" } else { "not known" } }}, at ${b.folder}\n") }
     }
     copies.append_move(brought)
     let apart = a.agents.filter { g => !copies.is_empty() && copies.all { c => c.each.any { e => e.agent == g.key && e.why == .Some(answer.NOT_THERE) } } }.map { g => g.name.clone() }
@@ -113,8 +113,9 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     for c in copies {
         if c.all.why is .Some(why) && why.starts_with(answer.NOBODY) { out.push("${answer.NOBODY}\n") }
         let .Some(h) = c.header else { continue }
-        for x in h.faults { if !x.to_do.is_empty() { out.push("${x.to_do}\n") } }
-        if h.can_fix { offers.push(answer.Next { say: "Or have that done", args: ["fix", if copies.len() > 1 { c.path.clone() } else { c.name.clone() }] }) } else if h.why is .Some(why) { out.push("skill-studio fix does not do that here. ${why}\n") }
+        for line in fault_lines(a, c, false) { out.push("${line}\n") }
+        for x in h.faults { out.push("${x.to_do}\n") }
+        if h.can_fix { offers.push(answer.Next { say: "Or have that done", args: ["fix", if a.at.lookup_str(c.path) is .Some(k) { called_alone(a, k) } else { c.path.clone() }] }) } else if h.why is .Some(why) && !(h.faults.any { x => why.contains(x.to_do) }) { out.push("skill-studio fix does not do that here. ${why}\n") }
     }
     // Two copies of one name share their uses.
     let told_uses: Vec<str> = []

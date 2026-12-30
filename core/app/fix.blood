@@ -1,8 +1,6 @@
-/// `fix`: the header of a skill that an agent refuses, mended with the smallest edit.
+/// `fix`: the header of a skill that an agent refuses, with the text at fault put in quotes. Where that is not the one way to read it, a person mends it.
 namespace app
 
-/// Whether an agent refuses skill `k` for its header.
-fn facts_against(a: Look, k: u64) -> bool { !against(a, k).is_empty() }
 /// The agents that look at skill `k` and do not load it for a fault in its header.
 fn against(a: Look, k: u64) -> Vec<u64> {
     let out: Vec<u64> = []
@@ -10,17 +8,18 @@ fn against(a: Look, k: u64) -> Vec<u64> {
     out
 }
 
-/// What `fix` is given for skill `k` alone: its name, or its folder when others have that name too.
-fn name_to_fix(a: Look, k: u64) -> str {
+/// What `fix` and `show` are given for skill `k` alone: its name, or its folder when others have that name too.
+fn called_alone(a: Look, k: u64) -> str {
     let s = a.facts.skills[k]
-    if a.facts.skills.any({ x => x.folder != s.folder && facts.name_of(x) == facts.name_of(s) }) { answer.short(a.facts.home, s.folder) } else { facts.name_of(s) }
+    if a.facts.skills.any({ x => x.folder != s.folder && facts.name_of(x) == facts.name_of(s) }) { s.folder.clone() } else { facts.name_of(s) }
 }
 
-/// The header of skill `k` as it is and as `fix` writes it, or why it does not. Every offer of `fix` asks this, and so does `fix` itself.
-fn mending(a: Look, k: u64) -> Result<(str, str), No> needs { disk.Read } {
+/// The header of skill `k` as `fix` writes it, or why it does not.
+fn mended(a: Look, k: u64) -> Result<str, No> needs { disk.Read } {
     let (s, home, whom) = (a.facts.skills[k].clone(), a.facts.home.clone(), against(a, k))
     let (name, own) = (facts.name_of(s), facts.in_repo(a.facts, k))
-    for x in s.flaws { if !x.mends && whom.any({ i => facts.refuses(a.agents[i], x) }) { return .Err(No { why: "What to write there is yours to say.", next: [] }) } }
+    let theirs = s.flaws.filter { x => !x.mends }
+    if !theirs.is_empty() { return .Err(No { why: "What to write there is yours to say.\n${std.text.join(theirs.map { x => x.to_do.clone() }, "\n")}", next: [] }) }
     let shut = elsewhere(a, meant_by(a, plan.Aim { name: name.clone(), files: plan.targets(a.facts, name, own), mixed: [] }, own, false, []), s.folder)
     if !shut.is_empty() { return .Err(No { why: shut, next: [] }) }
     if !may_go(a, s.folder, true) { return .Err(No { why: "${answer.short(home, s.folder)} is no agent's own folder: a link or a setting leads there. Whoever keeps that folder has to mend it there.", next: [] }) }
@@ -29,44 +28,63 @@ fn mending(a: Look, k: u64) -> Result<(str, str), No> needs { disk.Read } {
         for r in at + 1..a.view.rows.len() {
             let x = a.view.rows[r]
             if x.agent == i && x.name == a.view.rows[at].name && x.rule is .Some(rule) && view.state(rule) is .Some(_) && x.entry is .Some(e) {
-                let other = a.facts.entries[e].path.clone()
-                return .Err(No { why: "${a.agents[i].name} has another ${name} now, at ${answer.short(home, other)}, and would take this one in its place. Take one of the two away first.", next: [answer.Next { say: "Take this one away", args: ["remove", s.folder.clone()] }] })
+                return .Err(No { why: "${a.agents[i].name} has another ${name} now, at ${answer.short(home, a.facts.entries[e].path)}, and would take this one in its place. Take one of the two away first.", next: [answer.Next { say: "Take this one away", args: ["remove", s.folder.clone()] }] })
             }
         }
     }
-    let file = std.path.join(s.folder, "SKILL.md")
-    let text = (change.text_at(file) catch { std.sys.IoError { kind, .. } => return .Err(No { why: "${answer.short(home, file)}: ${kind}.", next: [] }) }) ?? ""
+    let text = (change.text_at(std.path.join(s.folder, "SKILL.md")) catch { std.sys.IoError { kind, .. } => return .Err(No { why: "SKILL.md: ${kind}.", next: [] }) }) ?? ""
     let y = facts.Yaml.new()
     let head = facts.mend(text, mut y).head
-    let after = facts.skill_in(s.folder, std.bytes.of_str(keys.set(text, .Head, .Some(head.clone())) ?? text), mut y)
-    // The mended header is read again: no agent minds it, and it says what the old one meant.
-    if whom.any({ i => facts.refused(a.agents[i], after) is .Some(_) }) || after.name != s.name || after.description != s.description { return .Err(No { why: "It cannot be mended without guessing.", next: [] }) }
-    .Ok((keys.get(text, .Head) ?? "", head))
+    // The new header is read again: nothing is wrong with it, and it says what the old one did.
+    let after = facts.skill_in(s.folder, std.bytes.of_str(keys.set(text, .Head, .Some(head.clone())) ?? ""), mut y)
+    if !after.flaws.is_empty() || after.name != s.name || after.description != s.description { return .Err(No { why: "SKILL.md is not written in a way this program can change safely.", next: [] }) }
+    .Ok(head)
 }
 
-/// What a person writes to mend the header of skill `k` for the agents that refuse it.
-fn by_hand(a: Look, k: u64) -> str {
-    let s = a.facts.skills[k]
-    std.text.join(s.flaws.filter { x => against(a, k).any { i => facts.refuses(a.agents[i], x) } }.map { x => x.to_do.clone() }, "\n")
+/// The change that mends the header of each of the skills `all`, checked as every change is before it is made, or why there is none. Every offer of `fix` asks this for what it offers, and so does `fix` itself.
+fn repair(a: Look, all: Vec<u64>, asked: str) -> Result<Plan, Vec<No>> needs { disk.Read, disk.Database } {
+    let (nos, files, whom, folders): (Vec<No>, Vec<File>, Vec<u64>, Vec<str>) = ([], [], [], [])
+    for k in all { for i in against(a, k) { if !whom.contains(i) { whom.push(i) } } }
+    let lost = stops(a, whom, false)
+    if !lost.is_empty() { return .Err([No { why: "It depends on ${answer.short(a.facts.home, lost[0].path)}, which cannot be read: ${lost[0].why}.", next: answer.allow(lost) }]) }
+    let names: Vec<str> = []
+    try {
+        for k in all {
+            let (folder, name) = (a.facts.skills[k].folder.clone(), facts.name_of(a.facts.skills[k]))
+            if !names.contains(name) { names.push(name.clone()) }
+            match mended(a, k) { .Err(no) => nos.push(no), .Ok(head) => { want(mut files, std.path.join(folder, "SKILL.md"), name, .Head, .Some(head))?; folders.push(folder) } }
+        }
+        if !nos.is_empty() { return .Err(nos) }
+        let (edits, shown) = match edits_of(a, files) { .Err(why) => return .Err([refusing(why)]), .Ok(x) => x }
+        // Held to what each agent makes of the new header.
+        let after = look_with(a.agents, a.facts.home, a.facts.folder, edits)?
+        let hopes: Vec<change.Hope> = []
+        for folder in folders { for i in 0..a.agents.len() { if state_of(after, i, folder) is .Some(to) { hopes.push(hope_of(a, i, folder, to, [])) } } }
+        let no = match plan_of(a, after, asked, "all", names, edits, shown, hopes) {
+            .No { why } => why,
+            .Same => "No agent would load it: another copy comes first.",
+            .Is { plan } => { let no = foreseen(a, plan)?; if no.is_empty() { return .Ok(plan) }; no }
+        }
+        .Err([refusing(no)])
+    } catch { std.sys.IoError { kind, path } => .Err([No { why: "${answer.short(a.facts.home, path)}: ${kind}.", next: [] }]) }
 }
+
+/// The refusal of a whole command as the reason alone.
+fn refusing(why: str) -> No { No { why: std.text.strip_prefix(why, "Nothing was changed, because ") ?? why, next: [] } }
 
 /// The lines that are otherwise in a header, before and after.
 fn lines_changed(was: str, now: str) -> str {
     let (old, new, out) = (was.split("\n"), now.split("\n"), "")
-    // Only empty lines above the first `---` are ever taken out.
-    let gone = old.len() - new.len()
-    if gone > 0 { out.push("    the ${plural(gone, "empty line")} above the first --- ${if gone == 1 { "goes" } else { "go" }}\n") }
-    for i in 0..new.len() { if old[i + gone] != new[i] { out.push("    line ${i + gone + 1} before: ${std.text.replace(old[i + gone], keys.BOM, "(byte order mark)").trim_end()}\n    line ${i + gone + 1} after:  ${new[i].trim_end()}\n") } }
+    for i in 0..new.len() { if old[i] != new[i] { out.push("    line ${i + 1} before: ${old[i].trim_end()}\n    line ${i + 1} after:  ${new[i].trim_end()}\n") } }
     out
 }
 
-/// Why agents refuse `s`, one line for each fault with the file and what mends it.
-fn header_lines(a: Look, s: answer.Skill) -> Vec<str> {
+/// Why agents refuse `s`, one line for each fault with the file, and with `help` the command that mends it or says what to write. `list`, `look` and `show` all say it so.
+fn fault_lines(a: Look, s: answer.Skill, help: bool) -> Vec<str> {
     let .Some(h) = s.header else { return [] }
-    let out = h.faults.map { x => "${spoken(a.agents.filter { g => x.agents.contains(g.key) }.map { g => g.name.clone() })} cannot load it: ${x.why} (${s.folder}/SKILL.md)" }
-    let called = disk.typed(if a.at.lookup_str(s.path) is .Some(k) { name_to_fix(a, k) } else { s.name.clone() })
-    out.push(if h.can_fix { "To mend it: skill-studio fix ${called}" } else { "What to write instead: skill-studio show ${called}" })
-    out
+    let called = disk.typed(if a.at.lookup_str(s.path) is .Some(k) { answer.short(a.facts.home, called_alone(a, k)) } else { s.name.clone() })
+    let more = if !help { "" } else if h.can_fix { ". To mend it: skill-studio fix ${called}" } else { ". What to write: skill-studio show ${called}" }
+    h.faults.map { x => "Broken for ${spoken(a.agents.filter { g => x.agents.contains(g.key) }.map { g => g.name.clone() })}: ${s.name}, ${x.why} (${s.folder}/SKILL.md)${more}" }
 }
 
 /// `fix NAME`: mends every copy of the skill that some agent refuses, or the one in the folder `typed`, as one change.
@@ -86,46 +104,22 @@ fn fix(r: Run, id: str, typed: str) -> answer.Answer<answer.Changed> needs { dis
         return answer.refused(.Failed, "Nothing was changed. ${if theirs[0].header is .Some(h) { h.why ?? "" } else { "No agent refuses ${theirs[0].name} for its header." }}")
     }
     let name = facts.name_of(a.facts.skills[meant[0]])
-    let broken = meant.filter { k => facts_against(a, k) }
+    let broken = meant.filter { k => !against(a, k).is_empty() }
     if broken.is_empty() { return answer.done("Nothing to mend: no agent that looks where ${name} is refuses it for its header.", unchanged(a, meant.map { k => a.facts.skills[k].folder.clone() })) }
-    let whom: Vec<u64> = []
-    for k in broken { for i in against(a, k) { if !whom.contains(i) { whom.push(i) } } }
-    if barred(stops(a, whom, false), r.home) is .Some(no) { return no }
-    let (nos, files, texts, folders): (Vec<No>, Vec<File>, Vec<(str, str)>, Vec<str>) = ([], [], [], [])
-    for k in broken {
-        let folder = a.facts.skills[k].folder.clone()
-        let file = std.path.join(folder, "SKILL.md")
-        match mending(a, k) {
-            .Err(no) => nos.push(No { why: "${answer.short(r.home, file)}: ${no.why}\n${by_hand(a, k)}", next: no.next }),
-            .Ok((_, head)) => {
-                want(mut files, file, name, .Head, .Some(head.clone()))?
-                texts.push((file, keys.set(files[files.len() - 1].old.clone() ?? "", .Head, .Some(head)) ?? ""))
-                folders.push(folder)
-            }
-        }
-    }
-    if !nos.is_empty() { return declined(nos) }
-    // The change is held to what each agent makes of the mended header.
-    let after = provide { Over(texts) } { look(r.who, r.home, r.folder) }
-    let hopes: Vec<change.Hope> = []
-    for folder in folders { for i in 0..a.agents.len() {
-        let .Some(to) = state_of(after, i, folder) else { continue }
-        let vias: Vec<str> = []
-        for at in 0..a.facts.entries.len() { if a.facts.entries[at].skill is .Some(s) && a.facts.skills[s].folder == folder { vias.append_move(facts.walked(a.facts, i, at)) } }
-        hopes.push(change.Hope { agent: a.agents[i].key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(to), vias, spelled: [] })
-    } }
-    if hopes.is_empty() { return answer.refused(.Failed, "Nothing was changed. No agent would load ${name} with its header mended: another copy comes first.") }
+    let folders = broken.map { k => a.facts.skills[k].folder.clone() }
+    let whom = a.agents.filter { g => broken.any { k => against(a, k).any { i => a.agents[i].key == g.key } } }.map { g => g.name.clone() }
+    let plan = match repair(a, broken, "fix ${if one is .Some(_) { answer.short(r.home, folders[0]) } else { name }}") { .Err(nos) => return declined(nos), .Ok(plan) => plan }
     let found = a.facts.entries.filter { e => folders.contains(behind(a, e)) }
     let note = std.text.join(installed(a, from, found).map { x => "It came by ${installer(x.0.installer)}, from ${answer.short(r.home, x.0.name)}: its next update may bring the fault back, until its author mends it there.\n" }, "")
-    let was = if r.preview { [] } else { rows(a) }
-    match commit(r, id, a, "fix ${if one is .Some(_) { answer.short(r.home, folders[0]) } else { name }}", "all", [name.clone()], files, hopes)? {
-        .Refused { why } => answer.refused(.Failed, why),
-        .Shown { would } => answer.done("${would}${note}", unchanged(a, folders)),
-        .Same => answer.done("Nothing to change.", unchanged(a, folders)),
+    if r.preview { return answer.done("${plan.would()}${note}", unchanged(a, folders)) }
+    let was = rows(a)
+    let shown = plan.shown.clone()
+    match make(r, id, plan)? {
         .Open { now } => {
             change.keep(r.root, id, .Make)?
-            let lines = std.text.join(files.map { f => "  ${answer.short(r.home, f.live)}\n${lines_changed(keys.get(f.old ?? "", .Head) ?? "", f.wanted[0].value ?? "")}" }, "")
-            answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("Mended the header of ${name}, for ${spoken(whom.map { i => a.agents[i].name.clone() })}.\n${lines}${note}${standing(now, folders)}", changed(was, now, folders)) }
+            answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("Mended the header of ${name}, for ${spoken(whom)}.\n${shown}${note}${standing(now, folders)}", changed(was, now, folders)) }
         }
+        .Refused { why } => answer.refused(.Failed, why),
+        _ => answer.done("Nothing to change.", unchanged(a, folders)),
     }
 }

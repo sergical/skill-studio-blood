@@ -1,19 +1,50 @@
 namespace facts
 
-test "a header is mended in the lines with a fault alone, and then no agent refuses it" {
-    let cases: Vec<(str, str)> = [
-        ("---\nname: pdf\ndescription: Read. Use when: asked\n---\n", "---\nname: pdf\ndescription: \"Read. Use when: asked\"\n---")
-        ("---\nname: pdf\ndescription: Read \"it\": now\n  and: later # x\nlicense: MIT\n---\n", "---\nname: pdf\ndescription: 'Read \"it\": now\n  and: later # x'\nlicense: MIT\n---")
-        ("---\nname: pdf\ndescription: Read\nargument-hint: [a] [b]\n---\n", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a] [b]\"\n---")
-        ("---\nname: pdf\ndescription: \"Read\nmetadata:\n\tby: me\n ---\n", "---\nname: pdf\ndescription: \"Read\"\nmetadata:\n  by: me\n---")
+const BODY: str = "\nNote: a: b\n\n---\n\nMore: [x] y\n"
+
+test "a header is mended only where that has one reading, and no byte below it is another" {
+    // Each header, and as `fix` writes it, or the line and the kind of its first fault where a person has to mend it.
+    let cases: Vec<(str, str, u64, agents.Fault)> = [
+        ("---\nname: pdf\ndescription: Read. Use when: asked\n---", "---\nname: pdf\ndescription: \"Read. Use when: asked\"\n---", 3, .Colon)
+        ("---\r\nname: pdf\r\ndescription: Read \"it\": now\r\nlicense: MIT\r\n---\r", "---\r\nname: pdf\r\ndescription: 'Read \"it\": now'\r\nlicense: MIT\r\n---\r", 3, .Colon)
+        ("---\nname: pdf\ndescription: Read\nargument-hint: [a] [b]\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a] [b]\"\n---", 4, .Bracket)
+        ("---\nname: pdf\ndescription: Read: a file\n# note: mine\nlicense: MIT\n---", "---\nname: pdf\ndescription: \"Read: a file\"\n# note: mine\nlicense: MIT\n---", 3, .Colon)
+        ("---\nname: pdf\ndescription: *Read* it\n---", "---\nname: pdf\ndescription: \"*Read* it\"\n---", 3, .Special)
+        // Agents do not agree where these end or begin.
+        ("---\nname: pdf\ndescription: Read\n ---", "", 4, .IndentedEnd)
+        ("---\nname: pdf\ndescription: Read\n----", "", 4, .LongEnd)
+        ("\n---\nname: pdf\ndescription: Read: it\n---", "", 2, .LateStart)
+        ("\u{FEFF}---\nname: pdf\ndescription: Read: it\n---", "", 1, .Mark)
+        // Some of them read another text now than they would in quotes, or it is not clear what the text is.
+        ("---\nname: pdf\ndescription: Read: it # soon\n---", "", 3, .Colon)
+        ("---\nname: pdf\ndescription: Read: it\n  # soon\n---", "", 3, .Colon)
+        ("---\nname: pdf\ndescription: Read: it\n  and more\n---", "", 3, .ColonLast)
+        ("---\nname: pdf\ndescription: - Read it\n---", "", 3, .Dash)
+        ("---\nname: pdf\ndescription: 42 # soon\n---", "", 3, .NumberDescription)
+        ("---\nname: pdf\ndescription: \"Read\n---", "", 3, .Quote)
+        ("---\nname: 42\ndescription: Read: it\n---", "", 3, .Colon)
+        ("---\nname: # TODO\ndescription: Read\n---", "", 2, .NameNotText)
+        ("---\nname: a: b\ndescription: Read\n---", "", 2, .Colon)
     ]
     let y = Yaml.new()
-    for (text, want) in cases {
+    for (head, want, line, fault) in cases {
+        let text = "${head}\n${BODY}"
         let x = mend(text, mut y)
         assert x.head == want
-        assert !x.flaws.is_empty()
-        let after = skill_in("/h/pdf", std.bytes.of_str("${x.head}\nBody.\n"), mut y)
-        assert after.flaws.is_empty()
-        assert after.name == "pdf"
+        assert x.flaws[0].line == line
+        assert x.flaws[0].fault == fault
+        assert body(text) == BODY
+        if want.is_empty() { continue }
+        let new = keys.set(text, .Head, .Some(x.head)) ?? ""
+        assert new == "${want}\n${BODY}"
+        let (was, now) = (skill_in("/h/pdf", std.bytes.of_str(text), mut y), skill_in("/h/pdf", std.bytes.of_str(new), mut y))
+        assert now.flaws.is_empty()
+        assert (now.name, now.description) == (was.name, was.description)
     }
+}
+
+test "a header that no line ends is at fault in the last line of its file" {
+    let y = Yaml.new()
+    let x = mend("---\nname: pdf\ndescription: Read\n\nSteps.\n", mut y)
+    assert (x.flaws[0].line, x.flaws.len()) == (5, 1)
 }

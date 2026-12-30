@@ -156,7 +156,7 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
             met.push(skill)
             let s = f.skills[skill]
             let known = f.names[agent][entry]
-            let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() { e.name.clone() } else { s.name.clone() }
+            let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() || (a.id is .Pi && s.flaws.any({ x => x.fault is .NameNotText })) { e.name.clone() } else { s.name.clone() }
             let way = f.ways.find { w => w.agent == agent && w.place == place }
             let path = "${if way is .Some(w) { w.path } else { "" }}${e.path[f.places[place].path.len()..e.path.len()]}/"
             let rule: Rule = if a.id is .Grok && agents.left_out(path, name) { .Broken { why: "Grok Build takes a skill of this name in another agent's folder for one that agent came with, and leaves it out" } } else { rule_of(f, agent, a, s, entry, name, first) }

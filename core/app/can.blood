@@ -109,7 +109,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
     for x in aims_of(a, goal) {
         let s = skill_at(a, x.folder)
         let writes = (x.write && x.after != s) || (a.agents.find_index({ g => g.id is .OpenCode }) is .Some(j) && x.each[j] is .Some(t) && plan.opencode_says(x.after, t) is .Some(_))
-        if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely${if s.flaws.is_empty() || s.header is .Missing { ".${NO_HEADER}" } else { ": ${s.flaws[0].why}. ${s.flaws[0].to_do}" }}", next: if s.flaws.any({ f => f.mends }) { [answer.Next { say: "To mend its header first", args: ["fix", m.name.clone()] }] } else { [] } }) }
+        if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely${if s.header is .Missing { ".${NO_HEADER}" } else if s.flaws.is_empty() { "." } else { ": ${s.flaws[0].why}. ${s.flaws[0].to_do}" }}", next: [] }) }
     }
     if !m.own {
         for j in by { if (m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) && plan.stays_by(a.facts, a.agents[j], j, m.folders, goal.each[j] == .Some(.Off)) is .Some(w) { return .Some(No { why: "Another setting still decides: ${m.name} is ${if w.value == "off" { "off" } else { "on" }} (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: [] }) } }
@@ -131,8 +131,8 @@ fn declined(nos: Vec<No>) -> answer.Answer<answer.Changed> {
     for no in nos {
         for n in no.next {
             // `set NAME auto` and the same for another skill are `set NAME NAME auto`.
-            let at = out.next.find_index { x => x.say == n.say && !n.args.is_empty() && x.args[x.args.len() - 1] == n.args[2] }
-            let .Some(k) = at else { out.next.push(n.clone()); continue }
+            let at = out.next.find_index { x => x.say == n.say && n.args.len() == 3 && n.args[0] == "set" && x.args[x.args.len() - 1] == n.args[2] }
+            let .Some(k) = at else { if !out.next.contains(n) { out.next.push(n.clone()) }; continue }
             let last = out.next[k].args.len() - 1
             out.next[k].args[last] = n.args[1].clone()
             out.next[k].args.push(n.args[2].clone())
@@ -141,17 +141,21 @@ fn declined(nos: Vec<No>) -> answer.Answer<answer.Changed> {
     out
 }
 
-/// `skills` of look `a`, each with whether `fix` mends its header, and why not.
-fn with_fix(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read } {
+/// `skills` of look `a`, each that has a fault with whether `fix` mends it, and why not. One plan for all of them takes a few looks at the disk, and one for each takes that for each: so it is asked first, and says yes for each.
+fn with_fix(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read, disk.Database } {
+    let faulty: Vec<u64> = []
+    for s in skills { if s.header is .Some(_) && a.at.lookup_str(s.path) is .Some(k) && mended(a, k) is .Ok(_) { faulty.push(k) } }
+    let all = faulty.len() > 1 && repair(a, faulty, "fix") is .Ok(_)
     for s in mut skills {
         let (.Some(h), .Some(k)) = (s.header.clone(), a.at.lookup_str(s.path)) else { continue }
-        s.header = .Some(match mending(a, k) { .Ok(_) => answer.Header { can_fix: true, why: .None, ..h }, .Err(no) => answer.Header { can_fix: false, why: .Some(no.why), ..h } })
+        if all && faulty.contains(k) { s.header = .Some(answer.Header { can_fix: true, ..h }); continue }
+        s.header = .Some(match repair(a, [k], "fix") { .Ok(_) => answer.Header { can_fix: true, why: .None, ..h }, .Err(nos) => answer.Header { can_fix: false, why: .Some(nos[0].why.clone()), ..h } })
     }
     skills
 }
 
 /// `skills`, as `answer.skills` gives them for look `a`, with what `set` accepts for each row, and why not the rest.
-fn with_can(a: Look, move given: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read } {
+fn with_can(a: Look, move given: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read, disk.Database } {
     let skills = with_fix(a, given)
     let choices = try { load_wishes(a.facts.home)? } catch { std.sys.IoError { kind, .. } => wants.Choices { wishes: [], no: "cannot be read: ${kind}.", later: false } }
     let all: Vec<u64> = []

@@ -41,6 +41,7 @@ there. What must hold afterwards is one state, not one of several:
   move that follows it. The links must lead to their skills when the command ends and after two more.
 - A file of the person's comes to the place of a new link just before the move that puts the link there. It must
   stay, and the command must fail.
+- `fix` mends a header, is killed, and then a person links that skill for pi, which could not read it before. The next command must not take it away from pi.
 - The command that takes the turn back is itself stopped at each of its calls, once by a kill and once
   by a refused call: after the kill alone, and after each thing a person did above, read-only files included. So it is also stopped
   in the middle of looking at what it took back. Stops after which it makes the very same calls are tried once.
@@ -635,6 +636,24 @@ def filled():
     shutil.rmtree(h)
 
 
+def read_later():
+    """`fix` of a skill of Codex's own is killed right before its record gets its ending. Then a person links the skill for pi, which reads it only since it is mended. `apply` must not take the mended header away from pi, and must say that the change is still open."""
+    def leaf(h):
+        file = skill(h / ".codex/skills/leaf", "leaf") / "SKILL.md"
+        file.write_text("---\nname: leaf\ndescription: * Read a leaf\n---\nLeaf.\n")
+        return "fix leaf"
+    h, cmd = fresh(leaf)
+    k = next(i for i, call in enumerate(run(h, cmd).calls) if call.endswith("turn.0.kept"))
+    shutil.rmtree(h)
+    h, cmd = fresh(leaf)
+    run(h, cmd, at=k)
+    (h / ".pi/agent/skills").mkdir(parents=True)
+    (h / ".pi/agent/skills/leaf").symlink_to("../../../.codex/skills/leaf")
+    r = run(h, ["apply"])
+    check('"* Read a leaf"' in (h / ".codex/skills/leaf/SKILL.md").read_text() and any(s in r.said for s in SAID_OPEN), "a stopped fix, and then pi given the skill: apply takes the mended header away, or does not say that the change is open", r.said)
+    shutil.rmtree(h)
+
+
 def deep(case, whole, k, j, how):
     """A kill after call `k`, the next command stopped at its call `j`, then two commands."""
     h, cmd = fresh(case)
@@ -843,6 +862,8 @@ def main():
                     go(pool, raced, case, whole, again[3], j)
         if not QUICK or "plain_add" in QUICK:
             go(pool, filled)
+        if not QUICK or "plain_fix" in QUICK:
+            go(pool, read_later)
         for way in ([], ["--let-go"]) if not QUICK or "stuck" in QUICK else ():
             for k in range(1, way_out(way, 0, "after") + 1):
                 go(pool, way_out, way, k, "after")
