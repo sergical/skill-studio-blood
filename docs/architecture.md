@@ -465,7 +465,7 @@ three that were timed took half a second or less. Codex prints everything it wou
 
 ### What each agent makes of a header
 
-Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.6.7, pi 1.12.0 and Grok Build 1.0.122, each in a
+Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`, and of OpenCode again on 30 December: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.7.0, pi 1.12.0 and Grok Build 1.0.122, each in a
 home of its own, with a stand-in for its model. Cursor needs an account and was not asked: that it refuses nothing is a guess.
 
 - **refuses**: neither its model nor the person gets the skill.
@@ -483,22 +483,23 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | what to write |
 | `: ` in a text without quotes, on one line | loads | loads | refuses | loads | loads | yes |
 | The same, and a comment on the line, after a space or a tab, or in the next line | loads | loads | refuses | loads | loads | what to write |
-| The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | refuses | loads | yes |
+| The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | loads | loads | yes |
 | A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
 | `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
-| The same after a key with a hyphen, or with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
+| The same with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
 | `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
-| A text that starts with `@` or a backquote | loads | loads | refuses | refuses | loads | yes |
-| A text that starts with `%`, `]` or `}` | loads | refuses | refuses | refuses | loads | yes |
-| A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | refuses | loads | what to write |
-| A text that starts with `- ` or `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A text that starts with `@` or a backquote | loads | loads | refuses | loads | loads | yes |
+| A text that starts with `%`, `]` or `}` | loads | refuses | refuses | loads | loads | yes |
+| A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | loads | loads | what to write |
+| A text that starts with `- ` | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
+| A text that starts with `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A sign at the start and `: ` in the text too | loads | loads | refuses | loads | loads | as for the sign, and yes for `- ` |
 | The same with `? ` at the start | loads | loads | refuses | refuses | loads | yes |
 | The same with `\|` or `>` at the start | loads | refuses | refuses | loads | loads | what to write |
 | `: `, `@` or `[x] text` in a line below a key, such as `  note: when: needed` below `metadata:` | loads, deaf | loads | refuses | refuses | loads, deaf | what to write |
 | Another fault in a line below a key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A text folded over lines with `>` or `\|`, beside a fault in another line | loads, deaf | as for the fault | as for the fault | as for the fault | loads, deaf | what to write |
-| A text that starts with `!word` | loads | loads | loads | refuses | loads | what to write |
+| A text that starts with `!word` | loads | loads | loads | loads | loads | what to write |
 | A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A tab as indentation | loads | refuses | refuses | loads | loads, deaf | what to write |
 | A known key with spaces before it, or `description:text` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
@@ -513,6 +514,8 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | A number as the name | loads | loads | loads | refuses | loads | what to write |
 | A name of more than 64 characters | loads | refuses | loads | loads | loads | what to write |
 | `metadata:` with a text or a list | loads | refuses | loads | loads | loads | what to write |
+
+OpenCode puts a text that is not valid YAML in a safe form itself, line by line. Since 2.7.0 it does so for any such text, and before only for one with a colon and not after a key with a hyphen. An older OpenCode refuses more than this table says.
 
 All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in it, with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's or with capitals in it, with `allowed-tools` as a list, with any keys below `metadata`, and
 with a description of more than 1024 characters. None of that is a problem here.
