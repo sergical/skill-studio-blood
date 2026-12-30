@@ -222,7 +222,7 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | A pin: `--pin v1.2`, `owner/repo@v1.2`, or in `/tree/v1.2/` | That branch, tag or commit is read, and no newer one | `outdated` and the records say `pin` too |
 | The pin is a branch and a tag | The tag is taken, and the answer says so | `git fetch` and `git rev-parse` do the same, and so does `outdated` |
 | The pin is `pull/5/head`, or anything else that is no branch, no tag and no whole commit | "no commit, branch or tag" | GitHub keeps the pull requests of strangers under the owner's name |
-| An address with `git://` | Refused | Nobody checks who answers it |
+| An address with `git://`, or with `http://` unless it is this Mac itself | Refused. An `http://` page of GitHub or skills.sh is read with https | Nobody checks who answers it |
 | `/tree/fix/it/skills/pdf` | `fix` is tried first. When there is no such pin, the repo is asked for its branches and tags, and the one that fits is taken | git never has a branch `fix` beside one called `fix/it` |
 | NAME has a `/` | It is a folder, counted from the top of the repo, also when the address names one | The list names each skill so |
 | A skill has more than 2,000 files or 50 MB | It is not shown, and the answer says the limit | Of 590 skills in nine public repos the largest had 312 files, and the heaviest 5.6 MB |
