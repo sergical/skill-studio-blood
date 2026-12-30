@@ -491,7 +491,7 @@ final class LibraryTests {
         }
     }
 
-    /// The one test in which macOS itself has to tell. It loses events while many programs write, so the edit is made anew each second until one of them is heard:
+    /// The one test in which macOS itself has to tell. It loses events while many programs write, once 19 of 20, so the edit is made anew ten times a second until one of them is heard:
     /// it shows that macOS reaches us, and does not prove that no edit is missed. That our side drops none is in the test above, and coming back to the window reads all again.
     @Test func `an edit is shown through the real events of macOS, also after macOS had refused to tell`() async throws {
         await library.open()
@@ -610,7 +610,7 @@ final class LibraryTests {
     /// each second, as by a person who saves once more, until it is there.
     private func until(_ isSo: () -> Bool, again: () throws -> Void = {}, at place: SourceLocation = #_sourceLocation) async throws {
         for step in 0..<3000 where !isSo() {
-            if step % 50 == 0 { try again() }
+            if step % 5 == 0 { try again() }
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(isSo(), sourceLocation: place)
