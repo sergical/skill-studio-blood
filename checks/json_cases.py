@@ -977,6 +977,11 @@ def which_agents_count():
     rows = ask(few, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
     case("an agent that is not on this Mac is in no answer, and agents names it", ids(rows["agents"]) == ids(ask(few, "list")["data"]["agents"]) == ["claude", "codex"] and ids(rows["absent"]) == ["opencode", "pi", "cursor", "grok"] and "Cursor" not in run(few, "look").stdout + run(few, "show", "pdf").stdout, rows)
 
+    # When these fail: `list_agents`, or `read_words`.
+    half = new_home(agents=(".claude", ".codex", ".cursor")); said = run(half, "agents").stdout
+    case("with half of the agents found, agents counts those and names the others", said.startswith("3 agents on this Mac.") and "Not found on this Mac: OpenCode, pi and Grok Build" in said, said)
+    no = ask(half, "agents", "show", "cursor", "--history"); case("agents show takes no --history, and names the command without it", no["end"] == "WrongUse" and no["next"][0]["args"] == ["agents", "show", "cursor"], no)
+
     # One session of Claude Code and one of Cursor that read pdf. A skill of the repo, so that every command has something to do.
     home = new_home(("pdf", "notes")); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
     read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md"), "path": str(home / ".agents/skills/pdf/SKILL.md")}}
@@ -1027,6 +1032,9 @@ def skills_no_agent_loads():
     other = ask(home, "add", "src/pdf"); ways = [next((n["args"] for n in a["next"] if n["args"][0] == "add"), None) for a in (shown, there)]
     made = [json.loads(program(at, home, *args).stdout)["end"] if args else None for at, args in zip((home, repo), ways)]
     case("add of another one of that name names the one that is there, and the way show gives makes it load", other["end"] == "Failed" and ".agents/skills/pdf" in other["said"] and made == ["Done", "Done"] and (home / ".claude/skills/pdf/SKILL.md").is_file() and (repo / ".claude/skills/own/SKILL.md").is_file(), [other, ways, made])
+    (home / "dot").mkdir(); (home / ".agents/skills/tax").rename(home / "dot/tax"); (home / ".agents/skills/tax").symlink_to("../../dot/tax"); skill_at(repo, "pkg/.agents/skills/deep", "deep"); far = json.loads(program(repo / "pkg", home, "show", "deep").stdout); led = next((n["args"] for n in ask(home, "show", "tax")["next"] if n["args"][0] == "add"), None)
+    case("show offers add only for a copy that the shared folder add writes to has or leads to, and that makes it load", "No agent on this Mac loads it" in far["said"] and not any(n["args"][0] == "add" for n in far["next"]) and led and ask(home, *led)["end"] == "Done" and (home / ".claude/skills/tax/SKILL.md").is_file(), [far, led])
+    ask(home, "undo"); (home / ".agents/skills/tax").unlink(); (home / "dot/tax").rename(home / ".agents/skills/tax")
     gone = [ask(home, "remove", name)["end"] for name in ("pdf", "tax")]
     case("remove takes such a skill, with and without a link to it", gone == ["Done", "Done"] and not any(os.path.lexists(home / at) for at in (".agents/skills/pdf", ".claude/skills/pdf", ".agents/skills/tax")), gone)
 

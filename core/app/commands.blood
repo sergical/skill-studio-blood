@@ -23,7 +23,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--not-used", takes: "", about: "only those without a use in that time. One of which that is not known is left out" }
         Extra { name: "--problems", takes: "", about: "only those that some agent refuses, whose state is not known, or with a script that may hide the code it runs or was not looked at. That a skill is not among them does not mean it is safe" }
         Extra { name: "--source", takes: "NAME", about: "only those from this source, or ${BY_HAND}" }
-        Extra { name: "--history", takes: "", about: "only its history: it is not read, and what the agent used is not known" }
+        Extra { name: "--history", takes: "", about: "for hide: only its history. It is not read, and what the agent used is not known" }
         Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
         Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }
         Extra { name: "--scope", takes: "SCOPE", about: "which install of a plugin, when it has more than one: user, project or local" }
@@ -225,7 +225,8 @@ fn read_words(given: Vec<str>) -> Asked {
     if out.command == "agents" {
         for i in 1..out.words.len() { let key = agent_key(out.words[i]); if key.is_empty() { out.wrong = "There is no agent ${out.words[i]}. AGENT is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }; out.words[i] = key }
         if out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "agents ${out.words[0]} needs AGENT." }
-        if out.words.is_empty() && out.history { out.wrong = "--history goes with agents hide or agents show." }
+        if out.words.is_empty() && out.history { out.wrong = "--history goes with agents hide." }
+        if out.words.len() > 1 && out.words[0] == "show" && out.history && out.wrong.is_empty() { out.wrong = "agents show takes no --history: it brings an agent back with its history." }
     }
     if out.command == "repo" && out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "repo ${out.words[0]} needs PATH." }
     // Without a word, `repo` and `agents` only look.
@@ -245,6 +246,7 @@ fn wrong_use(a: Asked) -> answer.Answer<bool> {
     let all = commands()
     let at = all.find_index { c => c.name == a.command } ?? all.len()
     let out: answer.Answer<bool> = answer.refused(.WrongUse, if at == all.len() { sources.public(a.wrong) } else { "${sources.public(a.wrong)} Usage: ${usage(all[at])}" })
+    if a.command == "agents" && a.history && a.words.len() > 1 && a.words[0] == "show" && !a.words.contains("") { out.next.push(answer.Next { say: "Show it again, with its history", args: { let args: Vec<str> = ["agents"]; args.append_cloned(a.words); args } }) }
     out.next.push(answer.Next { say: "Help", args: if at == all.len() { ["--help"] } else { [all[at].name.clone(), "--help"] } })
     out
 }

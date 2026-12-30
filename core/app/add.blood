@@ -123,10 +123,20 @@ fn reach_of(r: Run, a: Look, base: str, name: str) -> Reach needs { disk.Read } 
     out
 }
 
-/// The shared folder that skill `s` of look `a` lies in under its own name, when no agent there looks in it: then `add` of it makes the links that are missing.
-fn for_none(a: Look, s: answer.Skill) -> Option<facts.Way> {
+/// Where `add` of skill `s` of look `a`, which no agent there loads, would find it in place: the home folder, or the repo's top, with whether that takes `--here`. `None` when neither shared folder leads to this copy under its own name, since `add` would then put a second one there.
+fn for_none(a: Look, s: answer.Skill) -> Option<(str, bool)> needs { disk.Read } {
     if !(s.each.all { e => e.why == .Some(answer.NOT_THERE) }) { return .None }
-    a.facts.shared.find { w => s.path == std.path.join(a.facts.places[w.place].real, s.name) }
+    for (base, here) in [(a.facts.home.clone(), false), (a.facts.root.clone(), a.facts.root != a.facts.home)] {
+        if a.facts.shared.any({ w => w.path == std.path.join(base, SHARED) }) && (disk.Read.resolve(std.path.join(base, "${SHARED}/${s.name}")) ?? "") == s.path { return .Some((base.clone(), here)) }
+    }
+    .None
+}
+
+/// Whether `add` of skill `s`, which is in the shared folder of `base` already, makes the links that `reach` has: it refuses what it would refuse from any folder, and makes none when one cannot be made.
+fn makes_links(r: Run, base: str, here: bool, s: answer.Skill, reach: Reach) -> bool needs { disk.Read } {
+    if reach.links.is_empty() || reach.taken is .Some(_) || (here && leads_out(r, base) is .Some(_)) { return false }
+    let source = source_of(r, base, s.path, s.name) catch { std.sys.IoError { .. } => return false }
+    source.no.is_empty()
 }
 
 /// How the agents stand to the skills in `folders`, by the look `here` from the folder the command runs in, which the lists of its answer are from too. Only of a skill that is not found there it says how it is `there`, where the change was made.

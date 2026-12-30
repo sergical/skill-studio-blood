@@ -71,7 +71,7 @@ fn list_agents(g: Agents, home: str, folder: str) -> answer.Answer<answer.Agents
         let why: Option<str> = if count is .Some(c) { c.agents[i].why.clone() } else if w.no_history.is_empty() { .None } else { .Some("${not_read_as(w)}.") }
         rows.push(answer.Counting { id: w.key.clone(), name: w.name.clone(), skills: skills.count { s => has(s, i) }, last: if last == 0 { .None } else { .Some(std.time.format_date(date_of(last)?)) }, history: w.no_history.is_empty(), why })
     }
-    let none = g.absent.len() == rows.len()
+    let none = !(g.who.any { a => scan.is_found(a) })
     let out = if none { "No agent${if g.hidden.is_empty() { "" } else { " that is not hidden" }} was found on this Mac, so every answer is about all ${if g.hidden.is_empty() { "of them" } else { "others" }}.\n" } else { "${plural(rows.len(), "agent")} on this Mac.\n" }
     for x in rows { out.push("  ${padded(x.name, wide)}  ${padded(x.id, 8)}  ${right(x.skills, 3)} ${padded(if x.skills == 1 { "skill" } else { "skills" }, 6)}  ${if x.last is .Some(d) { "last used one ${d}${if x.why is .None { "" } else { ", " }}" } else if count is .Some(_) && x.why is .None { "no use found" } else { "" }}${std.text.strip_suffix(x.why ?? "", ".") ?? ""}".trim_end()); out.push("\n") }
     if !g.hidden.is_empty() { out.push("Hidden: ${called_all(g.hidden)}\n") }

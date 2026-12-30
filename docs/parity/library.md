@@ -89,6 +89,9 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 - With no agent on this Mac, `agents --json` has the same ones in `agents` and in `absent`: they count because none was found. The text says so in one line.
 - A skill that is called like an agent, such as `cursor`: undo of a choice for it that was made before `agents hide cursor` takes that for a later change of the skill, and asks to take it back first.
 - `can_fix` in `list` and `show` asks only the agents that count. With a hidden one whose folder cannot be read the offer is there, and `fix` and its preview refuse it and say why.
+- `redo` of an update that was made before pi was found here, with pi hidden since: it puts back a version that pi cannot load. `show` and `agents show pi` say so.
+- An agent hidden or installed while `add`, `new` or `update` reads its source: the version is judged by the agents that counted at the start. Asking again gives the right answer.
+- `redo` of `agents hide` after the only other agent was taken off this Mac: hiding every agent hides none, so nothing breaks.
 - A repo that only a hidden agent worked in stays among the repos: the record keeps folders without the agent. `repo hide` takes it out.
 - `--source ADDRESS` goes by the name of the source that has it. Two hosts with a repo of one name are both meant.
 - Only this Mac's record counts. The sessions of another Mac, whose record may lie beside it, name folders that are not here.
