@@ -32,7 +32,8 @@ pub struct Repo { folder: str, wishes: Vec<Wish> }
 
 /// What the file asks for. `no` says why nothing may be done by it and nothing written into it, as words to put after its name, and is empty otherwise.
 /// `later` says that it is because a later version of this program wrote the file. `added` and `hidden` are repos to list, and not to, as the file spells their folders. `hidden` is `None` when the file does not tell.
-pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool, added: Vec<str> = [], hidden: Option<Vec<str>> = .None }
+/// `hidden_agents` are the agents that do not count, by their short names, and `no_history` those whose history is not read.
+pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool, added: Vec<str> = [], hidden: Option<Vec<str>> = .None, hidden_agents: Vec<str> = [], no_history: Vec<str> = [] }
 
 /// What the file wants of the skill called `name` in the repo at `folder` alone.
 pub fn Choices.in_repo(c: Choices, folder: str, name: str) -> Wish {
@@ -56,12 +57,14 @@ pub fn read(text: str) -> Choices {
         out.no = "is not TOML this program can read. A value stands in quotes, as in pdf = \"ask\", and no skill has two lines."
         return out
     }
-    let (.Some(added), .Some(hidden)) = (keys.items(text, ["options"], ADDED), keys.items(text, ["options"], HIDDEN)) else {
-        out.no = "has repos under [options] in a way this program cannot read. Write a list, as in ${HIDDEN} = [\"~/src/old\"]."
+    let (.Some(added), .Some(hidden), .Some(agents_off), .Some(no_history)) = (keys.items(text, ["options"], ADDED), keys.items(text, ["options"], HIDDEN), keys.items(text, ["options"], HIDDEN_AGENTS), keys.items(text, ["options"], NO_HISTORY)) else {
+        out.no = "has repos or agents under [options] in a way this program cannot read. Write a list, as in ${HIDDEN} = [\"~/src/old\"]."
         return out
     }
     out.added = added
     out.hidden = .Some(hidden)
+    out.hidden_agents = agents_off
+    out.no_history = no_history
     let bad: Vec<str> = []
     out.wishes = wishes_in(found, mut bad)
     let folders: Vec<str> = []
@@ -133,6 +136,17 @@ pub fn edits(text: str, repo: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
 /// The lists of repos in `[options]`.
 pub const ADDED: str = "added_repos"
 pub const HIDDEN: str = "hidden_repos"
+
+/// The lists of agents there: those that do not count, and those whose history is not read.
+pub const HIDDEN_AGENTS: str = "hidden_agents"
+pub const NO_HISTORY: str = "agents_without_history"
+
+/// The keys that put agent `key` in the list `to` of the file, which holds `text`, or with `off` take it out.
+pub fn listing_agent(text: str, to: str, key: str, off: bool) -> Vec<(keys.Place, Option<str>)> {
+    let out: Vec<(keys.Place, Option<str>)> = if text.trim().is_empty() { [(.Toml { at: [], key: "form" }, .Some(FORM))] } else { [] }
+    out.push((.TomlItem { at: ["options"], key: to.clone(), item: key.clone() }, if off { .None } else { .Some("") }))
+    out
+}
 
 /// The keys that put the repo `folder` in the list `to` of the file, which holds `text`, and take each of `off`, as spelled there, out of the other one.
 pub fn listing(text: str, to: str, folder: Option<str>, off: Vec<str>) -> Vec<(keys.Place, Option<str>)> {

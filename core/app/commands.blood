@@ -23,6 +23,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--not-used", takes: "", about: "only those without a use in that time. One of which that is not known is left out" }
         Extra { name: "--problems", takes: "", about: "only those that some agent refuses, whose state is not known, or with a script that may hide the code it runs or was not looked at. That a skill is not among them does not mean it is safe" }
         Extra { name: "--source", takes: "NAME", about: "only those from this source, or ${BY_HAND}" }
+        Extra { name: "--history", takes: "", about: "only its history: it is not read, and what the agent used is not known" }
         Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
         Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }
         Extra { name: "--scope", takes: "SCOPE", about: "which install of a plugin, when it has more than one: user, project or local" }
@@ -62,6 +63,10 @@ fn commands() -> Vec<Command> {
         Command {
             name: "repo", words: ["[add|hide]", "[PATH...]"], options: ["--preview"], writes: true, about: "the repos you work in, for list --all-repos. Or add some, or hide some"
             more: "A repo is known when an agent was started in it, as skill-studio uses finds, or when you add it, and is shown while it has a skill of its own. Its worktrees count as the repo.\nadd takes several, as in skill-studio repo add ~/src/*, and leaves out those without a skill. hide keeps one out, also after new sessions, until you add it again. Nothing in a repo is changed.", ..read.clone()
+        }
+        Command {
+            name: "agents", words: ["[hide|show]", "[AGENT...]"], options: ["--history", "--preview"], writes: true, about: "the agents on this Mac. Or hide some, or show them again"
+            more: "One that is hidden is in no answer and no count, and no choice is written there. A file it shares with another agent may still change, and the answer then says so.\nWhat was counted of it is kept, and comes back with show, which also has its history read again.", ..read.clone()
         }
         Command {
             name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--here", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
@@ -109,7 +114,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, trust: bool, period: Period, here: bool, limit: Option<u64>, let_go: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, trust: bool, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -118,7 +123,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", without: "", repo: "", all_repos: false, state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", pin: "", trust: false, period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", without: "", repo: "", all_repos: false, state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", pin: "", trust: false, period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, history: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -137,6 +142,7 @@ fn read_words(given: Vec<str>) -> Asked {
         added.push(word.clone())
         out.preview = out.preview || word == "--preview"
         out.let_go = out.let_go || word == "--let-go"
+        out.history = out.history || word == "--history"
         out.here = out.here || word == "--here"
         out.all_repos = out.all_repos || word == "--all-repos"
         out.not_used = out.not_used || word == "--not-used"
@@ -209,9 +215,14 @@ fn read_words(given: Vec<str>) -> Asked {
     if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
+    if out.command == "agents" {
+        for i in 1..out.words.len() { let key = agent_key(out.words[i]); if key.is_empty() { out.wrong = "There is no agent ${out.words[i]}. AGENT is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }; out.words[i] = key }
+        if out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "agents ${out.words[0]} needs AGENT." }
+        if out.words.is_empty() && out.history { out.wrong = "--history goes with agents hide or agents show." }
+    }
     if out.command == "repo" && out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "repo ${out.words[0]} needs PATH." }
-    // Without a word, `repo` only looks.
-    out.writes = c.writes && !(out.command == "repo" && out.words.is_empty())
+    // Without a word, `repo` and `agents` only look.
+    out.writes = c.writes && !((out.command == "repo" || out.command == "agents") && out.words.is_empty())
     if out.words.len() > c.words.len() + more { out.wrong = "${c.name} does not take the word ${out.words[c.words.len()]}." }
     out
 }

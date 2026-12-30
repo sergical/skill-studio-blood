@@ -18,7 +18,7 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
         // Only the agents it is recorded for may lose the skill again when it is stopped halfway.
         return match repair(a, k, c.asked) {
             .Err(no) => .Err(offered_from(r, c.from, declined([no]))),
-            .Ok(plan) => if plan.c.hopes == c.hopes { .Ok(.None) } else { .Err(offered_from(r, c.from, because("other agents would have ${name_at(a, c.hopes[0].folder)} by it now than did then", [answer.Next { say: "Mend it for those", args: ["fix", called_alone(a, k)] }]))) }
+            .Ok(plan) => if plan.c.hopes == c.hopes.filter({ h => r.who.any { g => g.key == h.agent } }) { .Ok(.None) } else { .Err(offered_from(r, c.from, because("other agents would have ${name_at(a, c.hopes[0].folder)} by it now than did then", [answer.Next { say: "Mend it for those", args: ["fix", called_alone(a, k)] }]))) }
         }
     }
     let after = look_with(r.who, c.home, c.from, c.edits)?
@@ -110,15 +110,15 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let choices = load_wishes(r.home)?
     if !undo && !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     if !r.preview { change.unpack(r.root, x.name)? }
-    let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
+    let sure = change.check(r.all, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
     let whole = if undo { c.clone() } else { change.from_kept(r.root, x.name, c)? }
     let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, there, whole)? }
     let removal = match asks { .Ok(x) => x, .Err(no) => return no }
     if r.preview {
-        let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c, t)? }
+        let no = if sure.back { sure } else { change.foreseen(r.all, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }
-        let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", unchanged(here, []))
+        let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.${also_hidden(r, c)}", unchanged(here, []))
         if undo { return out }
         if removal is .Some(x) { return x.told(out) }
         if r.folder != c.from { let texts = texts_with(whole.edits)?; out = partly(out, provide { Over(texts) } { otherwise(look(r.who, r.home, r.folder), whole) }) }
@@ -126,8 +126,10 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     }
     let was = before(r, here)
     change.give_up(r.root, x.name, id, t)?
-    let done = change.go(r.who, r.root, id, t, when)?
+    let done = change.go(r.all, r.root, id, t, when)?
     if !done.ok() { return in_the_way(done, r.home) }
+    // It may be the one that says which agents count.
+    let r = Run { who: counting(r.home, r.all).who, ..r.clone() }
     let now = look(r.who, r.home, c.from)
     let folders = folders_of(c.hopes)
     change.keep(r.root, id, t)?

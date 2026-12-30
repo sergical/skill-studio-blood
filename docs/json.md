@@ -96,6 +96,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`why`** is a sentence when something needs one: why the agent does not load it, such as a repo that the person does not trust in it yet, why a choice is missing in `can`, or which of OpenCode's own agents alone load it.
 - **A plugin's skill** is in `list` and `show` as `tools:lint`, one row for each folder. Its own agent stands to it as the plugin and the skill's header say, and for every other `loads` is false. Its `can` is empty: `set tools@shop` switches the plugin as a
   whole. A plugin's commands are in [Sources](#sources), and those that Codex and Claude Code have built in are in no answer.
+- **`agents`** has the agents that count: found on this Mac, and not hidden with `agents hide`. No other one is in an answer, but for one sentence in `said` when a change touches files that a hidden agent uses too. `--agent` with another one is `Failed`, and for a hidden one `next` holds `agents show`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
 - **`unread`** holds what could not be read and may hide a skill or a state. **What the answer says of skills and their states is complete exactly when it is empty.** What was not looked at in a skill's scripts is in [`not_looked_at`](#scripts-that-may-hide-code) alone. A reader does not
   count a skill that lies there as gone. `path` is the real place: a folder that holds skills, a skill's folder, or a file in one such as its SKILL.md. So an entry is about a
@@ -122,6 +123,8 @@ What each command adds:
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
 | `repo` | See [Repos](#repos) |
+| `agents` | `agents`: those that count, as in every other answer, each with `skills`, how many `list --agent` has, `last`, the day it last used one, or null, `history`, whether its history is read, and `why` its uses are not known, or null. `hidden` and `absent`: those a person hid, and those not found on this Mac, each with `id` and `name`. `counted`: when uses were last counted, or null. And `unread` |
+| `agents hide`, `agents show` | The same as `set`, with the agents that count from now on in `agents`. Every row has another `each` then, so `skills` holds them all, and `gone` those that only a hidden agent has |
 | `repo add`, `repo hide` | The same as `set`, with every list empty: no skill changed. A reader asks `repo` and `list --all-repos` again |
 | `history` | See [History](#history) |
 | `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |

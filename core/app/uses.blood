@@ -70,7 +70,9 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
         // A log that last changed before the period holds no use in it.
         let undecoded: u64 = 0
         for s in fresh.seen { if s.agent == name && s.undecoded > 0 && !(from is .Some(f) && date_of(s.modified)? < f) { undecoded += s.undecoded } }
-        let (why, closed) = if fresh.unknown.find({ u => u.agent == name }) is .Some(u) {
+        let (why, closed) = if !a.agents[i].no_history.is_empty() {
+            ("its history is not read: ${a.agents[i].no_history}", true)
+        } else if fresh.unknown.find({ u => u.agent == name }) is .Some(u) {
             (u.why, true)
         } else if lost.any({ u => u.of is .History && (u.agents.contains(i) || u.agents.is_empty()) }) {
             ("some of its history cannot be read", true)
@@ -261,6 +263,7 @@ fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> a
     add_untold(a, fresh, "It does not say which session it is of", mut lost)
     // The record of another Mac that cannot be read belongs to no agent, and its uses are missing here.
     lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })
+    let fresh = uses.only(fresh, who)
     let known = histories(a, fresh, lost, from, to, today)?
 
     let name = if asked.words.is_empty() { "" } else { asked.words[0].clone() }
@@ -287,17 +290,17 @@ fn count_uses(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> a
     // Of one skill, only the agents that can load it or used it matter.
     let matter: Vec<u64> = []
     for i in 0..a.agents.len() { if q.only == .Some(i) || (q.only is .None && (q.name.is_empty() || about.any({ x => x.by.contains(i) }) || out.skills.any({ s => s.used is .Some(c) && c.agents.contains(a.agents[i].key) }))) { matter.push(i) } }
-    answer.Answer { next, ..answer.done(uses_text(home, q, p, out, matter, lost), out) }
+    answer.Answer { next, ..answer.done(uses_text(a.agents, home, q, p, out, matter, lost), out) }
 }
 
 /// The answer as a person reads it. `matter` are the agents to say something about.
-fn uses_text(home: str, q: Question, p: Period, u: answer.Uses, matter: Vec<u64>, lost: Vec<facts.Unread>) -> str {
+fn uses_text(who: Vec<agents.Agent>, home: str, q: Question, p: Period, u: answer.Uses, matter: Vec<u64>, lost: Vec<facts.Unread>) -> str {
     let when = if u.from is .Some(first) {
         "${if p.since is .None && p.until is .None { "in the last ${p.days} days, " } else { "" }}${first} to ${u.to}"
     } else { "in all known time${if p.until is .Some(_) { " up to ${u.to}" } else { "" }}${if u.uses.is_empty() { "" } else { ", the first on ${u.uses[u.uses.len() - 1].at[0..10]}" }}" }
-    let who = if q.only is .Some(i) { ", by ${u.agents[i].name}" } else { "" }
+    let whom = if q.only is .Some(i) { ", by ${u.agents[i].name}" } else { "" }
     let place = if q.here { ", in ${answer.short(home, q.root)} and ${if q.repo.is_empty() { "below" } else { "its worktrees" }}" } else { "" }
-    let out = "Uses${if q.name.is_empty() { "" } else { " of ${q.name}" }} ${when}${who}${place}. Counted ${day(u.counted)}. One use is one session in which the skill was typed, called or read as a file.\n"
+    let out = "Uses${if q.name.is_empty() { "" } else { " of ${q.name}" }} ${when}${whom}${place}. Counted ${day(u.counted)}. One use is one session in which the skill was typed, called or read as a file.\n"
     let (none, unknown): (Vec<str>, Vec<str>) = ([], [])
     if u.skills.is_empty() && !q.name.is_empty() && q.only is .Some(i) { out.push("${u.agents[i].name} cannot load ${q.name} from here, and no use of it by ${u.agents[i].name} is known.\n") }
     if !u.uses.is_empty() { out.push("  total  typed called   read  skill (agents)\n") }
@@ -323,7 +326,7 @@ fn uses_text(home: str, q: Question, p: Period, u: answer.Uses, matter: Vec<u64>
         if h.why is .Some(_) { out.push("Not all is known for ${h.name}: ${why}\n") }
     }
     if !lost.is_empty() { out.push("This is not the whole answer: a skill may have been used more often.\n") }
-    for x in lost { out.push("${closed(x, home)}\n") }
+    for x in lost { out.push("${closed(x, who, home)}\n") }
     if !none.is_empty() { out.push("Seen by an agent from here, with no use found:\n${listed(none)}") }
     if !unknown.is_empty() { out.push("Seen by an agent from here. Whether they were used is not known: no agent that can load them left a history of that time, or some of it could not be read:\n${listed(unknown)}") }
     out

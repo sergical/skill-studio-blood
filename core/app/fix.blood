@@ -56,7 +56,7 @@ fn repair(a: Look, k: u64, asked: str) -> Result<Plan, No> needs { disk.Read, di
         let no = match plan_of(a, after, asked, "all", [facts.name_of(s)], edits, shown, hopes) {
             .No { why } => why,
             .Same => "Its header is mended already.",
-            .Is { plan } => { let no = foreseen(a, plan)?; if no.is_empty() { return .Ok(plan) }; no }
+            .Is { plan } => { let no = foreseen(a.agents, a, plan)?; if no.is_empty() { return .Ok(plan) }; no }
         }
         .Err(refusing(no))
     } catch { std.sys.IoError { kind, path } => .Err(No { why: "${answer.short(a.facts.home, path)}: ${kind}.", next: [] }) }

@@ -138,7 +138,7 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
     lost.append_cloned(from.unread)
     let out = if found.is_empty() { "No installer's record names a source to ask.\n" } else { "${plural(fresh.len(), "skill")} with a newer version. Of ${plural(repos(found), "source")}, ${moved} moved on and ${repos(found.filter { o => o.newest is .None })} not known.\n" }
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
-    for u in lost { out.push("  ${closed(u, home)}\n") }
+    for u in lost { out.push("  ${closed(u, a.agents, home)}\n") }
     for o in found { out.push(aged(o, home)) }
     let next = answer.allow(lost)
     if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(to_get_git()) }

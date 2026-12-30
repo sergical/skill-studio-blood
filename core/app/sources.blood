@@ -85,7 +85,7 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
     let lost = hiding(a.facts.unread)
     lost.append_cloned(from.unread)
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
-    for u in lost { out.push("  ${closed(u, home)}\n") }
+    for u in lost { out.push("  ${closed(u, a.agents, home)}\n") }
     let last: Vec<str> = []
     for s in from.sources {
         if s.records != last { out.push("From ${installer(s.installer)}${if s.records.is_empty() { "" } else { ", by ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}" }}\n") }
@@ -111,7 +111,7 @@ fn no_source<T>(a: Look, from: sources.Origins, home: str, name: str) -> answer.
     // It may stand in a record that cannot be read, as much as in anything else that cannot.
     let lost = a.facts.unread.clone()
     lost.append_cloned(from.unread)
-    answer.Answer { next: answer.allow(lost), ..answer.refused(.Failed, "No skill or source called ${sources.public(name)} is among those that could be read. It may be in what could not be read:\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}") }
+    answer.Answer { next: answer.allow(lost), ..answer.refused(.Failed, "No skill or source called ${sources.public(name)} is among those that could be read. It may be in what could not be read:\n${std.text.join(lost.map { u => closed(u, a.agents, home) }, "\n")}") }
 }
 
 /// One command of a plugin and its file.
@@ -138,7 +138,7 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
     }
     let lost = hiding(a.facts.unread)
     lost.append_cloned(from.unread)
-    for u in lost { out.push("${closed(u, home)}\n") }
+    for u in lost { out.push("${closed(u, a.agents, home)}\n") }
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
     here.sources = found
     answer.Answer { next: answer.allow(lost), ..answer.done(out, here) }

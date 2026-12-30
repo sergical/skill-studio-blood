@@ -34,10 +34,10 @@ fn write(r: Run, asked: Asked, by: Option<Brought>) -> answer.Answer<answer.Chan
     if asked.let_go { return let_go(r, asked.words[0]) catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed. ${path}: ${kind}.") } }
     // A preview writes nothing, so it also sends nothing back.
     try {
-        if !r.preview && !change.found(r.who, r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
+        if !r.preview && !change.found(r.all, r.root, change.new("", r.home, r.folder, [], []))? { return answer.refused(.Failed, "Nothing was changed, because the folder for changes, ~/${CHANGES}, cannot be made: an agent reads its settings or a skill through it.") }
         // What an earlier change does to the skills when it is settled here is in no list of this run.
         let settles = !r.preview && !change.open_entries(r.root)?.is_empty()
-        let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.who, r.root)? }
+        let left = if r.preview { change.Left { changed_since: [], stuck: [], unread: [], against: [] } } else { change.recover(r.all, r.root)? }
         // The change this run is about, if there is one, is known before anything is made, so what came of it can be asked however the command ends.
         let turn: change.Turn = if asked.command == "undo" { .Undo } else if asked.command == "redo" { .Redo } else { .Make }
         let new = change.id_at(std.sys.Clock.wall().ns)
@@ -45,13 +45,14 @@ fn write(r: Run, asked: Asked, by: Option<Brought>) -> answer.Answer<answer.Chan
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(r.root, change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Some(b) { place(r, new, b.command(), b.folder, asked.here, by)? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Some(b) { place(r, new, b.command(), b.folder, asked.here, by)? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if id is .Some(x) && !r.preview { try { change.trim(r.root, r.home, x, new, local_time(std.sys.Clock.wall().ns)?[0..10])? } catch { std.sys.IoError { .. } => {} } }
         if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
         if came.open && (out.end is .Done | .Partial || !broke.is_empty()) { out.said = "${out.said.trim_end()}\n${OPEN}" }
         if out.end is .Failed && change.Stop.asked() { out.said = "The command was asked to stop. ${out.said}" }
+        if id is .Some(x) && !r.preview && (out.end is .Done | .Partial) && !r.hidden.is_empty() && change.entries(r.root)?.find({ e => change.id_in(e.name) == x }) is .Some(e) && e.kept is .Is { c } { out.said = "${out.said.trim_end()}${also_hidden(r, c)}" }
         // It failed and could not put everything back: `undo` with the ID of the change, which stays open, does.
         if id is .Some(x) && out.end is .Failed && !(came.made is .Nothing) { out = answer.Answer { end: .Partial, said: out.said.clone(), next: [take_back(x)], undo: .Some(x.clone()), data: .None } }
         if settles { out.data = .None }
@@ -83,7 +84,10 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     let told: Map<str, str> = Map.new()
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
     if name == "list" && json { return answer.print(list_to_follow(home, folder, asked, told)?, name, json) }
-    let who = scan.here(home, told)
+    let g = counting(home, scan.here(home, told))
+    let who = g.who
+    if not_counted<bool>(g, asked) is .Some(no) { return answer.print(no, name, json) }
+    if name == "agents" && !asked.writes { return answer.print(list_agents(g, home, folder)?, name, json) }
     if name == "look" {
         let (a, all) = look_with_uses(who, home, folder)
         return answer.print(summary(a, uses.tally(all), home), name, json)
@@ -91,7 +95,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
     if name == "repo" && !asked.writes { return answer.print(list_repos(who, home)?, name, json) }
     if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
-    let r = Run { who: who.clone(), home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
+    let r = Run { who: who.clone(), all: g.all, hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
     if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }
     if name == "sources" {
         let a = look(who, home, folder)
@@ -128,7 +132,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     }
     if name == "new" {
         let text = given_text()?
-        if unwritten(asked.words[0], text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }
+        if unwritten(who, asked.words[0], text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
         r.made = std.path.join(std.sys.Fs.resolve(room)?, asked.words[0])

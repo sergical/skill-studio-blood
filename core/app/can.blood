@@ -25,8 +25,8 @@ fn elsewhere(a: Look, m: Meant, folder: str) -> str {
 
 /// The wish for `m` once agent `i`, or every agent for `None`, is asked to stand as `to`.
 fn next_wish(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> wants.Wish {
-    // Off for one agent stays when the others are to wait until asked.
-    let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => to is .Ask && x.1 is .Off && x.0 != "cursor" }, ..m.wish.clone() } }
+    // What an agent that does not count now was given alone waits for it. Off for one agent stays when the others are to wait until asked.
+    let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => !(a.agents.any { g => g.key == x.0 }) || (to is .Ask && x.1 is .Off && x.0 != "cursor") }, ..m.wish.clone() } }
     // What only the shared header can say is no choice of this agent's own: an author's next version may say otherwise, and nothing could hold against that.
     wants.for_one(m.wish, a.agents[j].key, to, a.agents[j].alone.contains(to))
 }
@@ -67,7 +67,7 @@ fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
     let agent = a.agents[i]
     if to is .Auto && facts.withheld(agent, skill_at(a, folder)) is .Some(x) { return No { why: "${agent.name} never starts ${name} by itself, because ${x.why}. ${x.to_do}", next: [] } }
     if to is .Off {
-        return No { why: "${agent.name} has no setting that turns one skill off. Only two lines in the skill's own header hide it there, and Claude Code and Grok Build obey them too, so ${name} cannot be off for ${agent.name} alone.", next: [set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)] }
+        return No { why: "${agent.name} has no setting that turns one skill off. Only two lines in the skill's own header hide it there, and other agents obey them too, so ${name} cannot be off for ${agent.name} alone.", next: [set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)] }
     }
     if to is .Ask && agent.alone.contains(.Ask) {
         return No { why: "user-invocable: false in the SKILL.md of ${name} keeps a person from starting it in ${agent.name}. Only when you ask would leave nobody able to start it there.", next: [set_all("For every agent, which makes that line true", name, .Ask)] }

@@ -19,14 +19,14 @@ struct Look {
 
 fn look(who: Vec<agents.Agent>, home: str, folder: str) -> Look needs { disk.Read } {
     let lost: Vec<facts.Unread> = []
-    let counted = uses.load(std.path.join(home, USES), mut lost)
+    let counted = records(home, who, mut lost)
     look_by(who, home, provide { disk.Read.Look(disk.found()) } { scan.read_now(home, folder, who) }, counted, lost).0
 }
 
 /// A look with the list each agent wrote down, and every use its counts are made from.
 fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
     let lost: Vec<facts.Unread> = []
-    let counted = uses.load(std.path.join(home, USES), mut lost)
+    let counted = records(home, who, mut lost)
     look_by(who, home, provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }, counted, lost)
 }
 
@@ -120,8 +120,7 @@ fn names_of(a: Look, row: view.Row) -> Vec<str> {
 fn hiding(all: Vec<facts.Unread>) -> Vec<facts.Unread> { all.filter { u => u.hides() } }
 
 /// One thing that could not be read: its real place, how it was reached, why, and which agents would have been told something by it.
-fn closed(u: facts.Unread, home: str) -> str {
-    let whom = agents.all()
+fn closed(u: facts.Unread, whom: Vec<agents.Agent>, home: str) -> str {
     "Could not read ${answer.short(home, u.path)}${if u.by.is_empty() { "" } else { ", where ${answer.short(home, u.by)} leads" }}: ${u.why}${if u.agents.is_empty() { "" } else { " (for ${std.text.join(u.agents.map { i => whom[i].name.clone() }, ", ")})" }}"
 }
 
@@ -141,7 +140,7 @@ fn missing_of<T>(a: Look, home: str, names: Vec<str>, more: Vec<str>) -> answer.
         if lost.is_empty() { "There is no skill called ${shown}.${if closest(known, name) is .Some(x) { " Did you mean ${x}?" } else { "" }}" } else if a.facts.entries.any({ e => e.kind is .Blocked && e.name == name }) { "${shown} is there, but it cannot be read." } else { "No skill called ${shown} is among those that could be read. It may be in what could not be read." }
     } }
     if lost.is_empty() { return answer.refused(.Failed, std.text.join(said, " ")) }
-    let out: answer.Answer<T> = answer.refused(.Failed, "${std.text.join(said, " ")}\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}")
+    let out: answer.Answer<T> = answer.refused(.Failed, "${std.text.join(said, " ")}\n${std.text.join(lost.map { u => closed(u, a.agents, home) }, "\n")}")
     out.next = answer.allow(lost)
     out
 }
@@ -523,8 +522,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
-struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str }
+/// One command that changes the disk, for the agents `who`, which are those of `all` that count: see `counting`. A change is made and taken back by `all`. `hidden` are those a person hid. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
+struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str }
 
 /// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
 fn typed_path(home: str, folder: str, given: str) -> str {
@@ -559,7 +558,8 @@ fn stood(a: Look, i: u64, folder: str) -> str {
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
     let out: Vec<str> = []
     for h in hopes {
-        let i = a.agents.find_index { x => x.key == h.agent } ?? 0
+        // One that does not count now has no say in it.
+        let .Some(i) = a.agents.find_index { x => x.key == h.agent } else { continue }
         let folder = h.folder.clone()
         let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
         if rule is .Some(r) && (h.want is .None || view.state(r) == h.want) {
@@ -763,14 +763,14 @@ fn plan_of(a: Look, after: Look, asked: str, who: str, about: Vec<str>, edits: V
 }
 
 /// Why `plan` would not be made now, in the words of a refusal, or empty: something holds or bars what it writes.
-fn foreseen(a: Look, plan: Plan) -> str needs { disk.Read } fails { std.sys.IoError } {
-    let no = change.foreseen(a.agents, std.path.join(a.facts.home, CHANGES), "", plan.c, .Make)?
+fn foreseen(who: Vec<agents.Agent>, a: Look, plan: Plan) -> str needs { disk.Read } fails { std.sys.IoError } {
+    let no = change.foreseen(who, std.path.join(a.facts.home, CHANGES), "", plan.c, .Make)?
     if no.ok() { "" } else { trouble(no, a.facts.home) }
 }
 
 /// Makes `plan` as the change `id`.
 fn make(r: Run, id: str, move plan: Plan) -> Made needs { disk.Read, disk.Change, change.Stop } fails { std.sys.IoError } {
-    let done = change.begin(r.who, r.root, id, plan.c)?
+    let done = change.begin(r.all, r.root, id, plan.c)?
     if done.ok() { .Open { now: plan.after } } else { .Refused { why: trouble(done, r.home) } }
 }
 
@@ -783,8 +783,8 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
         .Same => .Same,
         .Is { plan } => {
             if !r.preview { return make(r, id, plan)? }
-            let no = foreseen(a, plan)?
-            if no.is_empty() { .Shown { would: plan.would(), now: plan.after } } else { .Refused { why: no } }
+            let no = foreseen(r.all, a, plan)?
+            if no.is_empty() { .Shown { would: "${plan.would().trim_end()}${also_hidden(r, plan.c)}\n", now: plan.after } } else { .Refused { why: no } }
         }
     }
 }

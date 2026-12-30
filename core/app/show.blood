@@ -101,7 +101,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     if meant.is_empty() && blocked && named.is_empty() { return missing(a, home, [name.clone()]) }
     let lost = not_read(a, from)
     if !lost.is_empty() { out.push("This may not be the whole answer.\n") }
-    for u in lost { out.push("${closed(u, home)}\n") }
+    for u in lost { out.push("${closed(u, a.agents, home)}\n") }
     for k in 0..a.facts.skills.len() { if a.facts.skills[k].cut && meant.contains(a.facts.skills[k].folder) { out.push("${long(a.facts.skills[k], home)}\n") } }
     let copies = with_can(a, answer.skills(a.facts, a.view, a.agents, meant))
     with_here(a, mut copies)

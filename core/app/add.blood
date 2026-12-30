@@ -10,9 +10,8 @@ fn is_name(name: str) -> bool {
 }
 
 /// Why skill `s` is not put in place, as what comes after its name, and what to write instead, or `None`: some agent would not load it, or not find it by its name.
-fn flaw(s: facts.Skill) -> Option<(str, str)> {
+fn flaw(who: Vec<agents.Agent>, s: facts.Skill) -> Option<(str, str)> {
     let lines = "Begin SKILL.md with these lines, each with words of your own:\n---\nname: ${std.path.file_name(s.folder) ?? "pdf"}\ndescription: What it does, and when an agent should use it.\n---"
-    let who = agents.all()
     for x in s.flaws {
         let by = who.filter { a => facts.refuses(a, x) }
         if !by.is_empty() { return .Some(("would not be loaded by ${spoken(by.map { a => a.name.clone() })}: ${x.why}.", x.to_do.clone())) }
@@ -68,7 +67,7 @@ fn source_of(r: Run, base: str, from: str, what: str) -> Source needs { disk.Rea
     let .Some(text) = text else { out.no = "${what} holds no SKILL.md, so it is not the folder of a skill."; return out }
     let yaml = facts.Yaml.new()
     let skill = facts.skill_in(from, std.bytes.of_str(text), mut yaml)
-    if flaw(skill) is .Some((why, to_do)) { out.no = "${what} ${why} ${to_do}"; return out }
+    if flaw(r.who, skill) is .Some((why, to_do)) { out.no = "${what} ${why} ${to_do}"; return out }
     out.name = skill.name
     let shared = std.path.join(base, SHARED)
     // Asked before all of it is read: it may be the whole home folder.
@@ -265,10 +264,10 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     let seen = from_here(r, a)
     if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_for(r, seen, a, [lies.clone()])}", unchanged(seen, [lies.clone()])))? }
     let was = before(r, seen)
-    let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
+    let no = if r.preview { change.foreseen(r.all, r.root, "", c, .Make)? } else { change.begin(r.all, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if r.preview {
-        let out = answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", unchanged(seen, []))
+        let out = answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.${also_hidden(r, c)}", unchanged(seen, []))
         if by is .Some(b) {
             let (args, ask) = (b.asked.clone(), !there && !b.doubts.is_empty())
             if ask { args.push("--trust") }
@@ -286,12 +285,12 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
 }
 
 /// Why `text` cannot be the skill that `new NAME` writes, before anything is made, or `None`.
-fn unwritten(name: str, text: str) -> Option<str> {
+fn unwritten(who: Vec<agents.Agent>, name: str, text: str) -> Option<str> {
     if !is_name(name) { return .Some("a skill's name has only a to z, 0 to 9 and single hyphens between them, and at most 64 of them, so not ${name}.") }
     if text.trim().is_empty() { return .Some("new reads the text of the skill from standard input, and there was none. For what you have copied: pbpaste | skill-studio new ${name}") }
     let yaml = facts.Yaml.new()
     let skill = facts.skill_in(name, std.bytes.of_str(text), mut yaml)
-    if flaw(skill) is .Some((why, to_do)) { return .Some("the text ${why} ${to_do}") }
+    if flaw(who, skill) is .Some((why, to_do)) { return .Some("the text ${why} ${to_do}") }
     if skill.name != name { return .Some("the header of the text says it is called ${skill.name}, not ${name}. Give both the same name.") }
     .None
 }

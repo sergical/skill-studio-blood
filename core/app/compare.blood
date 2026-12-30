@@ -89,7 +89,7 @@ fn compare(a: Look, name: str) -> answer.Answer<answer.Compared> needs { disk.Re
     lost.append_cloned(from.unread)
     let title = name_in_look(a, brought, first)
     let out = if !new.is_empty() { "" } else if lost.is_empty() { "There is one copy of ${title}, at ${answer.short(home, first)}. So there is nothing to compare.\n" } else { "Of ${title} only what is at ${answer.short(home, first)} could be read, so nothing was compared.\n" }
-    if !lost.is_empty() { out.push("This may not be every copy.\n${std.text.join(lost.map { u => closed(u, home) }, "\n")}\n") }
+    if !lost.is_empty() { out.push("This may not be every copy.\n${std.text.join(lost.map { u => closed(u, a.agents, home) }, "\n")}\n") }
     for n in new {
         if n.files.is_empty() { out.push("${answer.short(home, first)} and ${n.folder} are the same.\n"); continue }
         out.push("- ${answer.short(home, first)}\n+ ${n.folder}\n")

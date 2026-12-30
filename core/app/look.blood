@@ -169,13 +169,13 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str) -> answer.Answer<Seen> nee
         out.push(list_line(a, agent))
         counts.push(n)
         let told = a.facts.told.any { t => t.agent == agent }
-        if !told { if a.facts.unread.any({ u => u.of is .History && u.agents.contains(agent) }) { kept.push(a.agents[agent].name.clone()) } else { unknown.push(a.agents[agent].name.clone()) } }
+        if !told && !a.agents[agent].no_history.is_empty() { out.push("    What it gave the model is not known, since its history is not read: ${a.agents[agent].no_history}.\n") } else if !told { if a.facts.unread.any({ u => u.of is .History && u.agents.contains(agent) }) { kept.push(a.agents[agent].name.clone()) } else { unknown.push(a.agents[agent].name.clone()) } }
     }
     if !unknown.is_empty() { out.push("  Not known what ${std.text.join(unknown, ", ")} gave the model: no list written down for this folder.\n") }
     if !kept.is_empty() { out.push("  Not known what ${std.text.join(kept, ", ")} gave the model: its history cannot be read.\n") }
     out.push("Needs you\n")
     let needs = if lost.is_empty() { "" } else { "  This is not the whole answer. ${lost.len()} ${if lost.len() == 1 { "thing" } else { "things" }} could not be read, so a skill may be missing or a state not known:\n" }
-    for u in lost { needs.push("  ${closed(u, home)}\n") }
+    for u in lost { needs.push("  ${closed(u, a.agents, home)}\n") }
     let copies = a.facts.skills.map { s => (facts.name_of(s), s.folder.clone()) }
     for s in brought { copies.push((s.name.clone(), s.path.clone())) }
     for (name, folder) in copies { for line in script_lines(home, name, folder, .Some(scripts_of(folder)), false) { needs.push("  ${line}\n") } }
@@ -203,7 +203,7 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str) -> answer.Answer<Seen> nee
     needs.push(unmet_line(a, w))
     needs.push(disagree(a, w.wishes))
     for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
-    for u in unread { if !u.hides() { needs.push("  ${closed(u, home)}\n") } }
+    for u in unread { if !u.hides() { needs.push("  ${closed(u, a.agents, home)}\n") } }
     for s in a.facts.skills { if s.cut { needs.push("  ${long(s, home)}\n") } }
     for c in a.view.duplicated {
         needs.push("  Doubled: ${c.name}, ${if c.same is .Some(same) { if same { "same content" } else { "different content" } } else { "not known whether they are the same" }}:")

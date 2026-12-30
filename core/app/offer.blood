@@ -77,7 +77,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
         disk.Read.read_start(std.path.join(std.path.join(files, d), "SKILL.md"), facts.LONGEST, mut text)?
         let skill = facts.skill_in(if d == "." { "/${t.name}" } else { "/${d}" }, text, mut yaml)
         let called = facts.name_of(skill)
-        let why: Option<str> = if flaw(skill) is .Some((no, _)) { .Some("${called} ${no}") } else { .None }
+        let why: Option<str> = if flaw(r.who, skill) is .Some((no, _)) { .Some("${called} ${no}") } else { .None }
         all.push(answer.Offered { name: called.clone(), about: skill.description.clone(), inside: d.clone(), can_add: why is .None, why, here: twins(a, from, called, t.address), skill_md: .None, files: .None, scripts: .None, blocked: .None })
     }
     let count = all.len()
@@ -120,7 +120,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
         if all.len() == 1 { next.push(answer.Next { say: "To read it before you have it", args: words_for(source, all[0].inside, asked.here) }) } else { out.push("To read one before you have it: skill-studio ${std.text.join(words_for(source, "", asked.here).map { w => disk.typed(w) }, " ")} ${if s.inside == "." { "NAME" } else { "FOLDER" }} --preview\n") }
     }
     if !lost.is_empty() { out.push("What of it is on this Mac may not be all told.\n") }
-    for u in lost { out.push("${closed(u, r.home)}\n") }
+    for u in lost { out.push("${closed(u, r.who, r.home)}\n") }
     answer.Answer { next, ..answer.done(out, answer.Offer { source, skills: all, left_out: s.left_out.clone(), helpers: s.helpers.clone(), trust, unread: answer.unread(r.home, a.agents, lost) }) }
 }
 

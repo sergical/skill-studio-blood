@@ -141,7 +141,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     if by.any({ j => who[j].id is .Pi | .Cursor }) { theirs.push("copy") }
     let but = if theirs.is_empty() { "" } else { " unless a repo's own ${std.text.join(theirs, " or ")} still ${if theirs.len() == 1 && theirs[0] == "copy" { "has" } else { "have" }} it," }
     let named = if by.any({ j => who[j].key != "cursor" }) { " That is your own setting and goes by name: ${if many { "each skill of these names" } else { "a skill called ${called}" }} is off in every folder,${but} and stays off when it is installed again." } else { "" }
-    let header = if i is .None { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
+    let header = if i is .None && who.any({ g => g.id is .Cursor }) { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
     let was = before(r, a)
     let made = commit(r, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, files, hopes)?
     let (now, said, made): (Look, str, Option<str>) = match made {
@@ -162,7 +162,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     for m in all { for repo in choices.repos {
         let w = choices.in_repo(repo.folder, m.name)
         let words: Vec<str> = if w.all is .Some(all) { [wants.word_of(all)] } else { [] }
-        for (key, own) in w.only { words.push("${wants.word_of(own)} for ${std.text.join(who.filter { g => g.key == key }.map { g => g.name.clone() }, "")}") }
+        for (key, own) in w.only { if who.any({ g => g.key == key }) { words.push("${wants.word_of(own)} for ${std.text.join(who.filter { g => g.key == key }.map { g => g.name.clone() }, "")}") } }
         if !m.own && !words.is_empty() { said.push(" ${repo.folder} keeps a choice of its own for ${m.name}: ${spoken(words)}.") }
     } }
     // An agent that stays as it was, though every agent was asked for, is named.
