@@ -158,7 +158,7 @@ fn junk(line: u64, key: str) -> Flaw { Flaw { fault: .Junk, line, key: key.clone
 /// The flaw of the key whose lines are `from..to`. In `lines` its text is put in quotes, as it is mended and as it is read. `first` is the number of `lines[0]` in the file.
 fn flaw_in(mut lines: Vec<str>, from: u64, to: u64, first: u64) -> Flaw {
     let line = lines[from].trim().clone()
-    let (key, indent) = (key_in(line), lines[from][0..lines[from].len() - lines[from].trim_start().len()].clone())
+    let key = key_in(line)
     let after = line[if key.is_empty() { 0 } else { key.len() + 1 }..line.len()].clone()
     let (text, there) = (after.trim().clone(), "line ${first + from} of its SKILL.md")
     // Lines that the text goes on in. A comment is none, though some agents take an indented one into the text.
@@ -185,8 +185,9 @@ fn flaw_in(mut lines: Vec<str>, from: u64, to: u64, first: u64) -> Flaw {
         flaw.fault = if more.is_empty() && whole.contains(": ") { .Colon } else { .ColonLast }
         flaw.why = "the text after ${key}: in ${there} has a colon in it, and no quotes around it"
     } else if sign == "-" || sign == "?" { flaw.fault = .Dash }
-    let end = if lines[from].ends_with("\r") { "\r" } else { "" }
-    lines[from] = if key.is_empty() { "" } else { "${indent}${key}:${if text.is_empty() { "" } else { " ${in_quotes(text)}" }}${end}" }
+    // The blanks before and behind the text stay as they are.
+    let (whole_line, end) = (lines[from].clone(), lines[from].trim_end().len())
+    if key.is_empty() { lines[from] = "" } else if !text.is_empty() { lines[from] = "${whole_line[0..end - text.len()]}${if flaw.fault is .NoSpace { " " } else { "" }}${in_quotes(text)}${whole_line[end..whole_line.len()]}" }
     for i in more { lines[i] = "" }
     if text.contains(" #") || text.contains("\t#") { flaw.to_do.push(" Whether what stands behind the # belongs to it is yours to say.") } else if quoted(flaw.fault) && more.is_empty() { flaw.to_do = "Write line ${flaw.line} so:\n${lines[from].trim_end()}" }
     flaw

@@ -7,6 +7,7 @@ test "a header is mended only where that has one reading, and no byte below it i
     let cases: Vec<(str, str, u64, agents.Fault)> = [
         ("---\nname: pdf\ndescription: Read. Use when: asked\n---", "---\nname: pdf\ndescription: \"Read. Use when: asked\"\n---", 3, .Colon)
         ("---\r\nname: pdf\r\ndescription: Read \"it\": now\r\nlicense: MIT\r\n---\r", "---\r\nname: pdf\r\ndescription: 'Read \"it\": now'\r\nlicense: MIT\r\n---\r", 3, .Colon)
+        ("---\r\nname: pdf\r\ndescription:   Read: it \t\r\n---\r", "---\r\nname: pdf\r\ndescription:   \"Read: it\" \t\r\n---\r", 3, .Colon)
         ("---\nname: pdf\ndescription: Read\nargument-hint: [a] [b]\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a] [b]\"\n---", 4, .Bracket)
         ("---\nname: pdf\ndescription: Read: a file\n# note: mine\nlicense: MIT\n---", "", 3, .Colon)
         ("---\nname: pdf\nmetadata:\n  author: me\ndescription: %Read it\n---", "---\nname: pdf\nmetadata:\n  author: me\ndescription: \"%Read it\"\n---", 5, .Special)
