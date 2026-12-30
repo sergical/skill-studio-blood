@@ -65,7 +65,7 @@ struct Part { a: Look, rows: Vec<answer.Skill>, theirs: Vec<str>, named: Vec<str
 struct Asker { who: Vec<agents.Agent>, home: str, asked: Asked, counted: Vec<uses.Index>, lost: Vec<facts.Unread>, machine: str, state: str }
 
 /// The part for `folder`. With `own` only the rows of the repo there.
-fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
+fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, std.sys.Clock } fails { std.sys.IoError } {
     let (who, asked) = (q.who.clone(), q.asked.clone())
     let (a, all) = look_by(who, q.home, provide { disk.Read.Look(disk.found()) } { scan.read_now(q.home, folder, who) }, q.counted, q.lost)
     let from = sources.read(a.facts, a.agents, q.state)
@@ -88,7 +88,7 @@ fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, disk.Dat
 }
 
 /// The rows that lie in the repo `top`, or what kept them from being read.
-fn part_of_repo(q: Asker, top: str) -> Result<Part, Option<facts.Unread>> needs { disk.Read, disk.Database, std.sys.Clock } {
+fn part_of_repo(q: Asker, top: str) -> Result<Part, Option<facts.Unread>> needs { disk.Read, std.sys.Clock } {
     try { .Ok(part_of(q, top, true)?) } catch { std.sys.IoError { kind, path } => .Err(scan.unread(path, kind, .Skills, [])) }
 }
 

@@ -50,7 +50,7 @@ fn shorts(home: str, paths: Vec<str>) -> Vec<str> { paths.map { p => facts.short
 fn own_skills(who: Vec<agents.Agent>, home: str, top: str) -> (u64, Vec<facts.Unread>) needs { disk.Read } { provide { disk.Read.Look(disk.found()) } { scan.own(home, top, who) } }
 
 /// `repo`: every repo that `list --all-repos` looks at, and why.
-fn list_repos(who: Vec<agents.Agent>, home: str) -> answer.Answer<answer.Repos> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+fn list_repos(who: Vec<agents.Agent>, home: str) -> answer.Answer<answer.Repos> needs { disk.Read, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     let lost: Vec<facts.Unread> = []
     let counted = uses.load(std.path.join(home, USES), mut lost)
     let known = known_repos(who, home, counted)
