@@ -151,6 +151,8 @@ nonisolated struct SkillList: Decodable, Sendable {
         var agents: [Agent.ID]
         /// Whether macOS keeps the program out, which only a person can change, in System Settings.
         var privacy: Bool
+        /// The path as a person reads it.
+        var place: String { (path as NSString).abbreviatingWithTildeInPath }
 
         /// Whether this may be why the skill is missing: a folder it lies in, or something in its own folder.
         func holds(_ skill: Skill) -> Bool {

@@ -123,6 +123,14 @@ The number after each rule is the line in the Rust file named in its heading or 
 - Notice sleep by comparing the clock with uptime; check fully on focus (1769).
 - "Operation not permitted" is the macOS privacy block and can be fixed in System Settings. "Permission denied" is not that (3016).
 
+Accepted for now, in the window:
+
+- A build or a download inside a skill's own folder is a change of that skill: one look after the other until it ends.
+- A disk that tells macOS nothing, such as some network disks, is read again only by Look Again, after sleep or with the next change elsewhere.
+- Uses are counted from logs, which are not watched. A new use shows with the next look.
+- A change made in the window is heard from the disk too, so one look follows it.
+- When the program still fails after the one try by itself, the next change on the disk or Try Again asks it again.
+
 **Window**
 
 - Subscribe to changes before the first read; the newer result wins (`D/hooks/useSkillSnapshot.ts` 44).

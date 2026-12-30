@@ -3,7 +3,7 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 2,270 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 2,410 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20), with a program that made its skills up.
@@ -21,10 +21,12 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![A folder that could not be read: Not known, and at least so many](../../window/shots/unread.png)
 ![A change made again](../../window/shots/redo.png)
 ![One change runs, the next one waits](../../window/shots/working.png)
+![macOS keeps the app out of a folder](../../window/shots/closed-folder-light.png)
+![The same in the dark](../../window/shots/closed-folder-dark.png)
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 10 tests, 13 s (they wait for programs that hang or do not stop), no window
+window/run.sh test                # 12 tests, 14 s (they wait for programs that hang or do not stop), no window
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -46,6 +48,20 @@ window/run.sh test                # 10 tests, 13 s (they wait for programs that 
 | Quit or close during a change | The window goes at once and the app ends when the change has: 2.3 s with a change that took 2.5 s. The press that waited was not started. All that only reads is killed: with a `list` that took 30 s the app was gone after 0.2 s, and the `list` with it |
 | Opened from the Dock | The login shell is asked for its whole environment, so the window needs no list of variables. With an empty `.zshrc` that takes 9 ms. Until it has told, nothing is read, also not by Look Again, and after 2 s the window says what it waits for. After 15 s the shell is ended and the usual folders are shown with every switch, the menu and Undo closed, until "Try Again" gets an answer or the person presses "Use the Usual Folders". After an answer they open with the list from the folders it told of, not before |
 | Speed with 202 skills | `list` 79 ms, `show` 12 ms. First window after 0.24 s, the list 0.24 s later. Scrolling lost no picture |
+
+## Following the disk
+
+Step 29, on 30 December, on the same made-up home. `list` names the paths where a change can change its answer (`watch` in
+[json.md](../json.md)), 59 in this home. [Watch.swift](../../window/Sources/SkillStudio/State/Watch.swift) hears from macOS of changes there and nowhere else.
+
+| Asked | Seen |
+|---|---|
+| A skill saved as editors do | `ax PID follow` saved the open skill ten times, in its place and by a new file renamed over it, from 2nd to last row, through a link to a folder elsewhere. The row had it after 221 ms at most, the page after 275 ms. The list's scroll place, the page's, the chosen row and the keyboard stayed |
+| Commands in a terminal, folders that come and go | `set`, `add`, `remove`, `undo`; a skill folder made and deleted; the first skill of an agent that had no skills folder; a link to a skill elsewhere, an edit there, and that folder deleted; `config.toml` edited; all of `~/.claude` moved away and back. Each was there within a second |
+| Ten minutes of agents' logs | 45,007 writes to 13 files of six agents: no look, so nothing to draw, and 1.8 s of processor time in all. An edit after another 40 s of it was heard |
+| Killed during a look, crashing, hanging | The old list stayed, with one line and Try Again. It tried once more by itself 5 s later and then no more. A hang shows after 10 s |
+| A folder that macOS keeps closed | With an answer made up by the stand-in: the line in the pictures. The button opened "Files & Folders" in System Settings for a folder in Documents. "Permission denied" keeps its own line, without that button |
+| 400 skills linked from another folder | macOS opens a file for each folder over each path, 4,600 here. An app gets 256, and then nothing was watched and nothing said so. Now the app asks for more room when it starts |
 
 ## Evidence
 

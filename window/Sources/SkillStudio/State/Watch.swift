@@ -1,4 +1,5 @@
 import CoreServices
+import Darwin
 
 /// Hears from macOS of every change at some paths or below them, also at those where nothing is yet.
 final class Watch {
@@ -11,6 +12,11 @@ final class Watch {
 
     init(changed: @escaping () -> Void) {
         self.changed = changed
+        // macOS opens a file for every folder over each path. It gives an app 256, and watches nothing when they do not do.
+        var room = rlimit()
+        getrlimit(RLIMIT_NOFILE, &room)
+        room.rlim_cur = max(room.rlim_cur, min(room.rlim_max, 50_000))
+        if setrlimit(RLIMIT_NOFILE, &room) != 0 { Log.program.error("no room for more open files") }
     }
 
     isolated deinit { stop() }

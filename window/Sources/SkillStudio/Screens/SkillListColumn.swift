@@ -54,7 +54,7 @@ struct SkillListColumn: View {
                 let blocked = library.unread.filter(\.privacy)
                 if let first = blocked.first {
                     TroubleBar(
-                        words: "macOS keeps Skill Studio out of \(blocked.count == 1 ? first.path : "\(blocked.count) folders, such as \(first.path)"), so skills may be missing here. You can allow it in System Settings.",
+                        words: "macOS keeps Skill Studio out of \(blocked.count == 1 ? first.place : "\(blocked.count) folders, such as \(first.place)"), so skills may be missing here. You can allow it in System Settings.",
                         browser: browser, blocked: first.path)
                 }
                 let closed = library.unread.filter { !$0.privacy }
@@ -199,11 +199,13 @@ private struct TroubleBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
                     if let blocked { Button("Open System Settings") { openURL(settings(for: blocked)) } }
-                    Button("Try Again") { Task { await browser.start() } }
-                    if browser.library.isShellSilent { Button("Use the Usual Folders") { browser.library.useUsualFolders() } }
+                    Group {
+                        Button("Try Again") { Task { await browser.start() } }
+                        if browser.library.isShellSilent { Button("Use the Usual Folders") { browser.library.useUsualFolders() } }
+                    }
+                    .disabled(browser.library.isLooking)
                 }
                 .controlSize(.small)
-                .disabled(browser.library.isLooking)
             }
         }
         .padding(10)
@@ -225,7 +227,7 @@ private struct UnreadBar: View {
     var body: some View {
         DisclosureGroup {
             ForEach(unread, id: \.path) { one in
-                Text("\(one.path): \(one.why)\(one.agents.isEmpty ? "" : " For \(one.agents.map(name).formatted(.list(type: .and))).")")
+                Text("\(one.place): \(one.why)\(one.agents.isEmpty ? "" : " For \(one.agents.map(name).formatted(.list(type: .and))).")")
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .lineLimit(4)
