@@ -13,7 +13,7 @@ struct MainWindow: View {
         } detail: {
             if let id = browser.chosen, let skill = browser.library.skill(id) {
                 SkillPage(skill: skill, library: browser.library) { browser.chosen = $0 }
-            } else if browser.library.read != nil {
+            } else if browser.library.hasList {
                 ContentUnavailableView("No skill chosen", systemImage: "square.stack.3d.up").background(Color("Page"))
             } else {
                 Color("Page").ignoresSafeArea()
@@ -21,6 +21,10 @@ struct MainWindow: View {
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 860, minHeight: 480)
+        // Nobody hears of a change while the Mac sleeps.
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            Task { await browser.library.look() }
+        }
         .task {
             await browser.start()
             #if MEASURE

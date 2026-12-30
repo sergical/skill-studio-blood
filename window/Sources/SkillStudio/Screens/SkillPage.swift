@@ -12,12 +12,24 @@ struct SkillPage: View {
         var text: NSAttributedString
     }
 
-    /// Asked anew when the text is another one, and after every look at the whole list.
-    private struct Question: Hashable {
-        var skill: Skill.ID
-        var mark: String?
-        var look: Date?
-        var tries: Int
+    /// Asks anew when the text is another one, and after every look at the whole list. Apart from the page, which is not drawn
+    /// again for a look that changed nothing.
+    private struct Asking: ViewModifier {
+        struct Question: Hashable {
+            var skill: Skill.ID
+            var mark: String?
+            var look: Date?
+            var tries: Int
+        }
+
+        let skill: Skill
+        let library: Library
+        let tries: Int
+        let ask: () async -> Void
+
+        func body(content: Content) -> some View {
+            content.task(id: Question(skill: skill.id, mark: skill.mark, look: library.read, tries: tries)) { await ask() }
+        }
     }
 
     private static let top = "top"
@@ -52,12 +64,13 @@ struct SkillPage: View {
             // Not `scrollPosition`: selecting text scrolls the page without its knowing, and then it would stay where it is.
             .onChange(of: skill.id) { scroll.scrollTo(Self.top, anchor: .bottom) }
         }
-        .task(id: Question(skill: skill.id, mark: skill.mark, look: library.read, tries: tries)) { await ask() }
+        .modifier(Asking(skill: skill, library: library, tries: tries, ask: ask))
     }
 
     private func ask() async {
         do {
             let page = try await library.page(of: skill.id)
+            if trouble == nil, opened?.page == page { return }
             // The same text stays as it is drawn, and with it what the person has selected.
             var text = opened.flatMap { $0.page.id == page.id && $0.page.text == page.text ? $0.text : nil }
             if text == nil { text = Markdown.draw(await Markdown.parse(page.text)) }

@@ -44,14 +44,21 @@ struct SkillListColumn: View {
                             : "Your shell did not answer. These are the skills in the usual folders. If you moved the folder of an agent, a change would go to the wrong file, so nothing can be changed yet.",
                         browser: browser)
                 }
-                if let read = library.read {
-                    if let trouble = library.trouble {
+                if library.hasList {
+                    if let trouble = library.trouble, let read = library.read {
                         TroubleBar(words: "\(trouble.words) This is the list from \(read.formatted(date: .omitted, time: .shortened)).", browser: browser)
                     } else if let remark = library.remark {
                         TroubleBar(words: remark, browser: browser)
                     }
                 }
-                if !library.unread.isEmpty { UnreadBar(unread: library.unread, name: library.name) }
+                let blocked = library.unread.filter(\.privacy)
+                if let first = blocked.first {
+                    TroubleBar(
+                        words: "macOS keeps Skill Studio out of \(blocked.count == 1 ? first.path : "\(blocked.count) folders, such as \(first.path)"), so skills may be missing here. You can allow it in System Settings.",
+                        browser: browser, blocked: first.path)
+                }
+                let closed = library.unread.filter { !$0.privacy }
+                if !closed.isEmpty { UnreadBar(unread: closed, name: library.name) }
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
@@ -62,7 +69,7 @@ struct SkillListColumn: View {
         .navigationSubtitle(browser.tally(shown))
         .focusedSceneValue(\.isTyping, focus == .filter)
         .onChange(of: browser.filterCalls) { focus = .filter }
-        .onChange(of: library.read == nil, initial: true) { focus = .list }
+        .onChange(of: library.hasList, initial: true) { focus = .list }
     }
 
     private var title: String {
@@ -74,7 +81,7 @@ struct SkillListColumn: View {
     }
 
     @ViewBuilder private var empty: some View {
-        if let trouble = library.trouble, library.read == nil {
+        if let trouble = library.trouble, !library.hasList {
             ContentUnavailableView {
                 Label("Your skills could not be read", systemImage: "exclamationmark.triangle")
             } description: {
@@ -86,7 +93,7 @@ struct SkillListColumn: View {
             ContentUnavailableView.search(text: browser.filter)
         } else if case .want = browser.shelf, library.knowsNothing {
             ContentUnavailableView("Not known at the moment", systemImage: "questionmark")
-        } else if library.read != nil {
+        } else if library.hasList {
             ContentUnavailableView(browser.isShort(browser.shelf) ? "No skills here that could be read" : "No skills here", systemImage: "square.stack.3d.up")
         } else {
             ProgressView(isShellSlow ? "Waiting for your shell, which knows where your agents keep their skills" : "Reading your skills")
@@ -177,6 +184,9 @@ private struct FilterField: View {
 private struct TroubleBar: View {
     let words: String
     let browser: Browser
+    /// A place that macOS keeps closed.
+    var blocked: String?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -188,6 +198,7 @@ private struct TroubleBar: View {
                     .lineLimit(7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
+                    if let blocked { Button("Open System Settings") { openURL(settings(for: blocked)) } }
                     Button("Try Again") { Task { await browser.start() } }
                     if browser.library.isShellSilent { Button("Use the Usual Folders") { browser.library.useUsualFolders() } }
                 }
@@ -197,6 +208,12 @@ private struct TroubleBar: View {
         }
         .padding(10)
         .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
+    }
+    /// The page where a person can let the app in: the one for the three folders and for other disks, or that for all the rest.
+    private func settings(for path: String) -> URL {
+        let own = [URL.desktopDirectory, .documentsDirectory, .downloadsDirectory].map(\.path) + ["/Volumes"]
+        let page = own.contains { path == $0 || path.hasPrefix($0 + "/") } ? "FilesAndFolders" : "AllFiles"
+        return URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_\(page)")!
     }
 }
 

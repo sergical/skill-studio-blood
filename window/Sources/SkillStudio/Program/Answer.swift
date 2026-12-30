@@ -149,6 +149,8 @@ nonisolated struct SkillList: Decodable, Sendable {
         var why: String
         /// Those that may see more, or stand otherwise, than the answer says.
         var agents: [Agent.ID]
+        /// Whether macOS keeps the program out, which only a person can change, in System Settings.
+        var privacy: Bool
 
         /// Whether this may be why the skill is missing: a folder it lies in, or something in its own folder.
         func holds(_ skill: Skill) -> Bool {
@@ -159,18 +161,20 @@ nonisolated struct SkillList: Decodable, Sendable {
     var agents: [Agent]
     var skills: [Skill]
     var unread: [Unread]
+    /// Where a change, there or below, can change this answer.
+    var watch: [String]
 }
 
 /// What `show` answers of one copy: its text, and what only a closer look finds.
-nonisolated struct Page: Decodable, Sendable {
-    struct Record: Decodable, Sendable {
+nonisolated struct Page: Decodable, Hashable, Sendable {
+    struct Record: Decodable, Hashable, Sendable {
         /// Empty for a skill made by hand, and nothing when that is not known.
         var sources: [String]?
         /// Nothing when that is not known, which is never the same as not used.
         var used: Used?
     }
 
-    struct Used: Decodable, Sendable {
+    struct Used: Decodable, Hashable, Sendable {
         var sessions: Int
         var agents: [Agent.ID]
         /// The first day from which the number is whole, as 2026-12-01.
@@ -179,12 +183,12 @@ nonisolated struct Page: Decodable, Sendable {
         var last: String?
     }
 
-    struct Size: Decodable, Sendable {
+    struct Size: Decodable, Hashable, Sendable {
         var files: Int
         var bytes: Int64
     }
 
-    struct Scripts: Decodable, Sendable {
+    struct Scripts: Decodable, Hashable, Sendable {
         struct Hiding: Decodable, Hashable, Sendable { var file: String, line: Int, why: String }
         struct Unseen: Decodable, Hashable, Sendable { var file: String, why: String }
 
