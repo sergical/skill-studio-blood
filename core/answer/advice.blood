@@ -1,0 +1,19 @@
+/// What `advice` answers, as docs/json.md has it: the skills worth changing, each with the reason and the command.
+namespace answer
+
+/// Why a skill is worth changing. `Unused`: nobody used it. `OnlyTyped`: the person started it, and no agent did by itself.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Reason { Unused, OnlyTyped }
+
+/// One skill worth changing. `ids` are its copies, `agents` those that have it on their own, and `chars` how long its description is, which each of their sessions gets.
+@derive(Eq, Show, std.Json)
+pub struct Advice { name: str, ids: Vec<str>, reason: Reason, typed: u64, chars: u64, agents: Vec<str>, why: str, next: Next }
+
+/// The skills `names` that no agent started by itself either, and why nothing is advised for them.
+@derive(Eq, Show, std.Json)
+pub struct LeftOut { names: Vec<str>, why: str }
+
+/// `counted` is what the uses are counted from, and `None` when there is no count that is new enough: then nothing is advised.
+@derive(Eq, Show, std.Json)
+pub struct Advised { advice: Vec<Advice>, left_out: Vec<LeftOut>, counted: Option<Counted> }

@@ -55,21 +55,22 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
     let out: Vec<History> = []
     for i in 0..a.agents.len() {
         let name = a.agents[i].name
-        // Of several machines, the one whose history starts last.
-        let at: i64 = 0
+        // Of several machines, the one whose history starts last, when one of them counted up to `to`: a record proves nothing after the day it was made.
+        let (at, whole): (i64, bool) = (0, false)
         for index in a.counted {
             if index.unknown.any({ u => u.agent == name && !u.part }) { continue }
-            // The last stretch that began by then. On this Mac it has to hold that day whole, or up to this count.
+            // The last stretch that began by then, and whether it holds that day whole, or up to this count.
             let (since, reached): (i64, bool) = (0, false)
             for k in index.known {
                 if k.agent != name || (since > 0 && date_of(k.since)? >= to) { continue }
                 let end = date_of(k.until)?
                 since = k.since
-                reached = index.machine != fresh.machine || end > to || end == today
+                reached = end > to || end == today
             }
-            if reached { at = std.num.max(at, since) }
+            if reached { whole = true }
+            if reached || index.machine != fresh.machine { at = std.num.max(at, since) }
         }
-        let since: Option<std.time.Date> = if at == 0 { .None } else { .Some(std.time.add_days(date_of(at)?, 1)) }
+        let since: Option<std.time.Date> = if !whole { .None } else { .Some(std.time.add_days(date_of(at)?, 1)) }
         // A log that last changed before the period holds no use in it.
         let undecoded: u64 = 0
         for s in fresh.seen { if s.agent == name && s.undecoded > 0 && !(from is .Some(f) && date_of(s.modified)? < f) { undecoded += s.undecoded } }
@@ -163,7 +164,7 @@ fn add_untold(a: Look, fresh: uses.Index, why: str, mut lost: Vec<facts.Unread>)
 
 fn heard_of(a: Look, known: Vec<History>) -> Vec<answer.Heard> {
     let out: Vec<answer.Heard> = []
-    for i in 0..a.agents.len() { out.push(answer.Heard { id: a.agents[i].key.clone(), name: a.agents[i].name.clone(), since: written(known[i].since), why: if known[i].why.is_empty() { .None } else { .Some("${known[i].why}.") } }) }
+    for i in 0..a.agents.len() { out.push(answer.Heard { id: a.agents[i].key.clone(), name: a.agents[i].name.clone(), since: written(known[i].since), why: if known[i].why.is_empty() { .None } else { .Some("${known[i].why}.") }, may_have_more: known[i].closed }) }
     out
 }
 
@@ -221,6 +222,11 @@ fn uses_lost(a: Look) -> Vec<facts.Unread> { a.facts.unread.filter { u => u.of i
 
 /// What the last `uses` on this Mac, `machine`, counted for each skill that agents see from here, by its name, with those that plugins `brought` and without reading a log: the uses in the `days` up to the day of that count, 0 for all known time, by every agent or by `only` one. `None` when it never ran here, or its record cannot be read.
 fn last_count(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option<u64>, brought: Vec<answer.Skill>) -> Option<(answer.Counted, Map<str, Option<answer.Count>>)> needs { std.sys.Clock } fails { std.sys.IoError } {
+    match last_known(a, machine, all, days, only, brought)? { .Some((c, by_name, _)) => .Some((c, by_name)), .None => .None }
+}
+
+/// `last_count`, with what was known then of the history of each agent.
+fn last_known(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option<u64>, brought: Vec<answer.Skill>) -> Option<(answer.Counted, Map<str, Option<answer.Count>>, Vec<History>)> needs { std.sys.Clock } fails { std.sys.IoError } {
     let .Some(fresh) = a.counted.find { index => index.machine == machine } else { return .None }
     let ran = try { std.time.parse_rfc3339(fresh.ran)?.ns } catch { std.Malformed { .. } => return .None }
     let to = date_of(ran)?
@@ -237,7 +243,7 @@ fn last_count(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option
         let name = if x < about.len() { about[x].name.clone() } else { u.name.clone() }
         if u.name == name || !by_name.contains_str(name) { by_name.insert(name, u.used.clone()) }
     }
-    .Some((answer.Counted { from: written(from), to: std.time.format_date(to), at: local_time(ran)?, agents: heard_of(a, known) }, by_name))
+    .Some((answer.Counted { from: written(from), to: std.time.format_date(to), at: local_time(ran)?, agents: heard_of(a, known) }, by_name, known))
 }
 
 fn this_machine() -> str needs { std.sys.Env } { std.text.replace(std.sys.Env.hostname() ?? "this-mac", "/", "-") }
@@ -264,8 +270,14 @@ fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<
     let every = who.clone()
     every.append_move(g.hidden.map { a => agents.Agent { no_history: "it is hidden", ..a.clone() } })
     let fresh = uses.refresh(every, home, old, now, mut lost)
+    let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
+    let here: Vec<str> = []
+    for k in 0..found.skills.len() { if !facts.in_repo(found, k) { here.push(found.skills[k].folder.clone()) } }
+    uses.found_skills(mut fresh, here, now.ns, hiding(found.unread).is_empty())
     uses.Record.save(file, std.json.encode(fresh))?
-    let (a, all) = look_with_uses(who, home, folder)
+    let unsure: Vec<facts.Unread> = []
+    let counted_by = records(home, who, mut unsure)
+    let (a, all) = look_by(who, home, found, counted_by, unsure)
     add_untold(a, fresh, "It does not say which session it is of", mut lost)
     // The record of another Mac that cannot be read belongs to no agent, and its uses are missing here.
     lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })

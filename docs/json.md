@@ -123,6 +123,7 @@ What each command adds:
 | `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
+| `advice` | See [Advice](#advice) |
 | `repo` | See [Repos](#repos) |
 | `agents` | `agents`: those that count, as in every other answer, each with `skills`, how many `list --agent` has, `last`, the day it last used one, or null, `history`, whether its history is read, and `why` its uses are not known, or null, in the words `uses` has for it. `hidden` and `absent`: those a person hid, and those not found on this Mac, each with `id` and `name`. `counted`: when uses were last counted, or null. And `unread` |
 | `agents hide`, `agents show` | `show` takes an agent out of both lists, the hidden ones and those whose history is not read, so `--history` is for `hide` alone: with `show` it is `WrongUse`, and `next` has the `show` without it. Else the same as `set`, with the agents that count from now on in `agents`. Every row has another `each` then, so `skills` holds them all, and `gone` those that only a hidden agent has. After it, and after `undo` or `redo` of one, a reader asks `list` again: the uses in every `record` and what `list` says of plugins go by the agents that count, and no answer of a command that writes has those |
@@ -161,7 +162,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 ```json
 {
   "found": 230,
-  "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }] },
+  "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null, "may_have_more": false }] },
   "watch": ["/Users/me/.agents/skills", "/Users/me/.codex/config.toml", "/Users/me/.grok"]
 }
 ```
@@ -420,7 +421,7 @@ name it asks only for that skill or that source.
 ```json
 {
   "from": "2026-11-30", "to": "2026-12-29", "here": null, "counted": "2026-12-29T14:03:22+01:00",
-  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null }],
+  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null, "may_have_more": false }],
   "skills": [
     { "name": "pdf", "used": { "sessions": 2, "typed": 0, "called": 1, "read": 2, "agents": ["codex"], "since": "2026-11-30", "last": "2026-12-28T09:15:00+01:00" } },
     { "name": "notes", "used": { "sessions": 0, "typed": 0, "called": 0, "read": 0, "agents": [], "since": "2026-11-30", "last": null } },
@@ -439,13 +440,38 @@ name it asks only for that skill or that source.
   so it can be later than `from`. `since` of an agent is the first whole day from which all its uses are known, by its logs and our own record, and null when that is none.
   It is never later than 29 days ago for an agent with a log. A use from before it is still shown.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
+  **`may_have_more`** is true when the agent left a history that could not be read, or not all of it, or one of other days alone: then no number of its uses is whole, on any day. With `since` null and `may_have_more` false
+  it left no history here, and takes nothing from the numbers of the others. What another Mac could not read is not in it: only that Mac's own answer says so.
   An agent whose folder was moved by a variable such as `CODEX_HOME` is one agent here, with the sessions of both folders.
   A log that the agent deleted or moved to its archive after it was counted changes none of this.
 - **`skills`** are those used in that time, and those an agent sees from this folder, a plugin's as `tools:lint`. A use of `tools:lint` is never one of another skill called `lint`, also when the model left out the name of the plugin. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.
 - **`uses`** has one row for each skill, session and local day, newest first, so a day's number is its count of rows, and a session that used a skill on two days has two rows. `sessions` counts it once. `at`
   is the last use on that day. A session of a helper counts as the one that started it.
+- **`kinds`** is how the session used the skill: `typed` when the person named it in a message, as `/pdf`; `called` when the agent started it with its own tool for skills; `read` when the agent opened its `SKILL.md`, also with a command such as `cat`. One row can have several.
 - **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.
 - Sessions started in a temporary folder outside the home are left out: they are test runs.
+
+## Advice
+
+`advice` gives the skills worth changing, each with the command. It reads, and counts nothing: it goes by the last `uses`. The rules are in [usage.md](parity/usage.md#what-advice-says).
+
+```json
+{
+  "advice": [{
+    "name": "pdf", "ids": ["/Users/me/.agents/skills/pdf"], "reason": "unused", "typed": 0, "chars": 312, "agents": ["claude", "codex"],
+    "why": "nobody used it in the 30 days to 2026-12-30. Its description, 312 characters, is in every session of Claude Code and Codex.",
+    "next": { "say": "To turn it off", "args": ["set", "pdf", "off"] }
+  }],
+  "left_out": [{ "names": ["notes"], "why": "Another skill names it and may need it. skill-studio show NAME says which." }],
+  "counted": { "from": "2026-12-01", "to": "2026-12-30", "at": "2026-12-30T09:12:44+01:00", "agents": [] }
+}
+```
+
+- **`advice`** has all of them, what fills the most sessions first, also those that the text leaves out without `--limit`. `reason` is `unused`, or `only-typed`: the person started it in `typed` sessions, and no agent did by itself.
+- **`next`** is the command that does it. `set` accepts it as the answer was made, and after it the same advice is not given again. `why` goes after the name of the skill.
+- **`ids`** are all copies of that name: a choice goes by name. **`agents`** are those that have it on their own now and left a history here, and `chars` is the length of its description, in characters.
+- **`left_out`** are the skills that no agent started by itself either, and that nothing is advised for, by the reason. Not in it are those the person chose something for with `set`, those of plugins, and those no agent has on its own.
+- **`counted`** is as in [List](#list). An agent in it that left no history is taken as not used. It is null when nothing was counted, or not in the last 7 days. Then both lists are empty, and `next` of the answer holds `uses`.
 
 ## History
 

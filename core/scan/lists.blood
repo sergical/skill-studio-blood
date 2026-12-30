@@ -1,4 +1,4 @@
-/// The newest skill list each agent wrote down for a folder, found in its logs.
+/// The newest skill list each agent wrote down for a folder, or in any with an empty one, found in its logs.
 namespace scan
 
 /// The items in `dir`, where agent `agent` keeps logs. One that may not be read is history that is not known, not a folder without logs.
@@ -6,15 +6,22 @@ fn logs_in(dir: str, agent: u64, mut out: facts.Facts) -> Vec<std.sys.DirEntry> 
     disk.items(dir) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(dir, kind, .History, [agent])); [] } }
 }
 
+/// The folder `name` in `dir`, where agent `agent` keeps logs, or with an empty name every one there.
+fn folders_of(dir: str, name: str, agent: u64, mut out: facts.Facts) -> Vec<str> needs { disk.Read } {
+    if !name.is_empty() { return [std.path.join(dir, name)] }
+    logs_in(dir, agent, mut out).filter { e => e.kind is .Dir }.map { e => std.path.join(dir, e.name) }
+}
+
 /// Claude Code writes a `skill_listing` record at the start of a session, and a shorter one when skills are added later. The newest log of this folder gives the list.
 fn read_claude_list(agent: u64, logs_dir: str, folder: str, mut out: facts.Facts) needs { disk.Read } {
-    let dir = std.path.join(logs_dir, facts.claude_slug(folder))
     let logs: Vec<str> = []
     let times: Vec<i64> = []
-    for e in logs_in(dir, agent, mut out) {
-        if !e.name.ends_with(".jsonl") { continue }
-        logs.push(std.path.join(dir, e.name))
-        times.push(changed(std.path.join(dir, e.name)))
+    for dir in folders_of(logs_dir, if folder.is_empty() { "" } else { facts.claude_slug(folder) }, agent, mut out) {
+        for e in logs_in(dir, agent, mut out) {
+            if !e.name.ends_with(".jsonl") { continue }
+            logs.push(std.path.join(dir, e.name))
+            times.push(changed(std.path.join(dir, e.name)))
+        }
     }
     // The list with the newest time wins, whichever log holds it: a log changes again when an old session
     // is resumed, and a session that only just started may hold no list yet. Logs are tried from the one
@@ -36,7 +43,7 @@ fn read_claude_list(agent: u64, logs_dir: str, folder: str, mut out: facts.Facts
         let start: Option<facts.Told> = .None
         for rec in recs {
             let .Some(a) = rec.get_view("attachment") else { continue }
-            if facts.text(a, "type") != "skill_listing" || facts.text(rec, "cwd") != folder { continue }
+            if facts.text(a, "type") != "skill_listing" || (!folder.is_empty() && facts.text(rec, "cwd") != folder) { continue }
             let names: Vec<str> = []
             if a.get_view("names") is .Some(.List { items }) {
                 for i in 0..items.len() { names.push(items[i].as_str() ?? "") }
@@ -73,7 +80,7 @@ fn read_codex_list(agent: u64, logs_dir: str, folder: str, mut out: facts.Facts)
     let logs: Vec<str> = []
     logs_under(logs_dir, agent, mut logs, mut out)
     logs.sort_by { a, b => std.text.cmp(std.path.file_name(b) ?? "", std.path.file_name(a) ?? "") }
-    let here = "\"cwd\":\"${folder}\""
+    let here = if folder.is_empty() { "\"cwd\":" } else { "\"cwd\":\"${folder}\"" }
     for i in 0..std.num.min(logs.len(), 400) {
         let map = disk.Read.map(logs[i]) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(logs[i], kind, .History, [agent])); continue } }
         let found = facts.codex_list_in(agent, map.view_of(), here, logs[i], mut out)
@@ -84,15 +91,15 @@ fn read_codex_list(agent: u64, logs_dir: str, folder: str, mut out: facts.Facts)
 
 /// pi keeps a folder of logs per working folder, and writes its whole system prompt into each log.
 fn read_pi_list(agent: u64, logs_dir: str, folder: str, mut out: facts.Facts) needs { disk.Read } {
-    if !folder.starts_with("/") { return }
-    let name = std.text.replace(folder[1..folder.len()].clone(), "/", "-")
-    let dir = std.path.join(logs_dir, "--${name}--")
-    let newest = ""
-    for e in logs_in(dir, agent, mut out) {
-        if e.name.ends_with(".jsonl") && std.text.cmp(e.name, newest) is .Greater { newest = e.name.clone() }
+    if !folder.is_empty() && !folder.starts_with("/") { return }
+    let name = if folder.is_empty() { "" } else { "--${std.text.replace(folder[1..folder.len()].clone(), "/", "-")}--" }
+    let (newest, log) = ("", "")
+    for dir in folders_of(logs_dir, name, agent, mut out) {
+        for e in logs_in(dir, agent, mut out) {
+            if e.name.ends_with(".jsonl") && std.text.cmp(e.name, newest) is .Greater { newest = e.name.clone(); log = std.path.join(dir, e.name) }
+        }
     }
     if newest.is_empty() { return }
-    let log = std.path.join(dir, newest)
     let map = disk.Read.map(log) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(log, kind, .History, [agent])); return } }
     let recs = facts.records(map.view_of(), "<available_skills>", 1)
     std.ReadMap.close(move map) ?? {}
@@ -115,7 +122,7 @@ pub fn no_answer(db: str, agent: u64) -> facts.Unread needs { disk.Read } {
 fn read_opencode_list(agent: u64, db: str, folder: str, mut out: facts.Facts) needs { disk.Read, disk.Database } {
     let _ = disk.Read.stat(db) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(db, kind, .History, [agent])); return } }
     let key = r#"'$."core/skill-guidance"'"#
-    let sql = "select s.time_created as at, s.version as version, b.value as list from session_v2 s join instruction_state i on i.session_id = s.id join instruction_blob b on b.hash = json_extract(i.current_values, ${key}) where s.directory = '${std.text.replace(folder, "'", "''")}' order by s.time_created desc limit 1"
+    let sql = "select s.time_created as at, s.version as version, b.value as list from session_v2 s join instruction_state i on i.session_id = s.id join instruction_blob b on b.hash = json_extract(i.current_values, ${key}) ${if folder.is_empty() { "" } else { "where s.directory = '${std.text.replace(folder, "'", "''")}'" }} order by s.time_created desc limit 1"
     let answer = disk.Database.query(db, sql) catch {
         std.sys.IoError { .. } => { add(mut out.unread, .Some(no_answer(db, agent))); return }
     }
