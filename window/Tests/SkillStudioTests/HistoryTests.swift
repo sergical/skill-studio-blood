@@ -67,7 +67,8 @@ extension LibraryTests {
 
     @Test func `a change is made again alone, and not the one that a terminal took back since`() async throws {
         let browser = Browser(library: library)
-        browser.shelf = .all
+        // Not on a shelf with skills: it counts and looks in the background, and the rows here rest after that until the window has read them again.
+        browser.shelf = .activity
         await browser.start()
         let codex = try place("api-docs", "codex")
         library.press(.off, at: codex)
@@ -95,13 +96,13 @@ extension LibraryTests {
         _ = try await program.set(docs, to: .off, for: nil)
         _ = try await program.take(["agents", "hide", "pi"])
         let browser = Browser(library: library)
-        browser.shelf = .all
+        browser.shelf = .activity
         await browser.start()
         #expect(!library.agents.contains { $0.id == "pi" })
         browser.shelf = .changes
         browser.change = try row(browser, "set changelog off").id
         #expect(browser.chosen == notes)
-        browser.shelf = .all
+        browser.shelf = .activity
         browser.chosen = docs
         browser.shelf = .changes
         #expect(browser.chosen == notes)
@@ -128,7 +129,7 @@ extension LibraryTests {
         there.folder = shop
         let library = Library(program: there)
         let browser = Browser(library: library)
-        browser.shelf = .all
+        browser.shelf = .activity
         await browser.start()
         await browser.reread()
         let row = try #require(browser.history.changes.first { $0.id == made })
@@ -177,7 +178,7 @@ extension LibraryTests {
         let edited = try Data(contentsOf: settings)
 
         let browser = Browser(library: library)
-        browser.shelf = .all
+        browser.shelf = .activity
         await browser.start()
         browser.shelf = .changes
         let open = try #require(browser.history.unfinished.first)
