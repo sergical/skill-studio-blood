@@ -1404,11 +1404,58 @@ def one_plugin_of_two_agents():
     case("a plugin asked of an agent that does not have it is refused, with no command for the agent that does", all(a["end"] == "Failed" and a["next"] == [] and "codex plugin" not in a["said"] and "no other agent" not in a["said"] and "is a plugin of" in a["said"] for a in other), other)
 
 
+def keeping_the_newest():
+    """Of the folders that changes keep, those of the newest 20 stay and older ones go to the Trash. `trash` here is a stand-in found on PATH, and only a home with a `.Trash` uses one: no check may reach the real one."""
+    names = [f"s{n:02}" for n in range(1, 23)]
+    def a_home(trash='n="$HOME/.Trash/$(basename "$1")"; while [ -e "$n" ]; do n="$n 2"; done; mv "$1" "$n"'):
+        home = new_home(names); (home / ".Trash").mkdir(); tool(home, trash); return home
+    def tool(home, does): (home / "tools").mkdir(exist_ok=True); (home / "tools/trash").write_text(f'#!/bin/sh\necho "$1" >> "$HOME/tools/asked"\n{does}\n'); (home / "tools/trash").chmod(0o755)
+    def go(home, *args): return ask(home, *args, path=f"{home}/tools:/usr/bin:/bin")
+    def rows(home): return {c["id"]: c for c in go(home, "history", "--limit", "99")["data"]["changes"]}
+    def tree(at): return [(str(p.relative_to(at)), oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "") for p in [at, *sorted(at.rglob("*"))]]
+    def trash(home): return sorted(p.name for p in (home / ".Trash").iterdir())
+    today = lambda: time.strftime("%Y-%m-%d")
+
+    # When these fail: `trim` or `hand_over` in core/change/kept.blood, or `ready`, which asks for it.
+    home = a_home(); first = home / ".agents/skills/s01"; (first / "scripts").mkdir(); (first / "scripts/run.sh").write_text("echo a\n"); (first / "scripts/run.sh").chmod(0o755); (first / "run").symlink_to("scripts/run.sh"); (first / "scripts").chmod(0o750); off = go(home, "set", "s01", "off")["undo"]; was = tree(first)
+    day = today(); ids = [go(home, "remove", name)["undo"] for name in names[:20]]; before = trash(home); last = go(home, "remove", names[20]); ids.append(last["undo"]); seen = rows(home); gone = seen[ids[0]]
+    case("the 21st removal hands the first folder to the Trash, whole and by the skill's name", (before, trash(home), last["end"]) == ([], ["s01"], "Done") and tree(home / ".Trash/s01") == was, [before, trash(home), last["said"]])
+    case("the history says that its copy went to the Trash, when, and where it belongs, and offers nothing for it", gone["state"] == "in-effect" and gone["next"] == [] and any(f"went to the Trash on {d}" in gone["why"] for d in (day, today())) and "~/.agents/skills/s01" in gone["why"] and all(seen[i]["next"] for i in ids[1:]), gone)
+    no = [go(home, "undo", ids[0]), go(home, "undo", ids[0], "--preview"), go(home, "show", "s01")]
+    case("undo of it and show say the same, and offer nothing that cannot work", [a["end"] for a in no] == ["Failed"] * 3 and all("went to the Trash" in a["said"] for a in no) and all(n["args"][0] != "undo" for a in no for n in a["next"]), no)
+    old = go(home, "undo", off); case("a change before it about the same skill can still be taken back", [n["args"] for n in seen[off]["next"]] == [["undo", off]] and old["end"] == "Done", [seen[off], old])
+    # Undo and redo around the limit: a folder that comes back leaves the count, and what was turned last is the newest.
+    ends = [go(home, *args)["end"] for args in (("undo", ids[1]), ("redo",), ("undo", ids[1]), ("remove", names[21]))]; now = trash(home); ends += [go(home, "undo", i)["end"] for i in ids[2:]]
+    case("undo and redo around the limit send nothing more, and the newest 20 can all be taken back", now == ["s01"] and ends == ["Done"] * 23 and all((home / ".agents/skills" / n / "SKILL.md").exists() for n in names[1:21]), [now, ends])
+
+    # What `undo` took out again is a folder kept too, and the newest one, however old its change is.
+    home = a_home(); [skill_at(home, home / "src" / name, name) for name in ("early", "extra")]; early = go(home, "add", "src/early")["undo"]; go(home, "undo"); add = go(home, "add", "src/extra")["undo"]; [go(home, "remove", name) for name in names[:20]]; row = rows(home)[early]
+    case("an add that was taken back long ago gives its folder too, and the history says why it cannot be made again", trash(home) == ["early"] and row["state"] == "taken-back" and row["next"] == [] and "made again" in row["why"] and "went to the Trash" in row["why"], [trash(home), row])
+    took = go(home, "undo", add); now = trash(home); again = go(home, "redo")
+    case("an old add that was just taken back keeps its folder for redo, and the oldest removal gives way", (took["end"], now, again["end"]) == ("Done", ["early", "s01"], "Done") and (home / ".agents/skills/extra/SKILL.md").exists(), [took, now, again])
+
+    # Nothing takes it: no such tool, one that ends well and moves nothing, or a home without a Trash.
+    for how in ("no tool", "a tool that does nothing", "no Trash"):
+        home = a_home("true")
+        if how == "no tool": (home / "tools/trash").unlink()
+        if how == "no Trash": (home / ".Trash").rmdir()
+        path = f"{home}/tools:/bin" if how == "no tool" else f"{home}/tools:/usr/bin:/bin"
+        done = [ask(home, "remove", name, path=path) for name in names[:21]]; ways = [bool(c["next"]) for c in rows(home).values()]; asked = (home / "tools/asked").exists(); back = go(home, "undo", done[0]["undo"])
+        case(f"with {how} the folder stays, the command says Done, and undo works", [a["end"] for a in done] == ["Done"] * 21 and "Trash" not in done[-1]["said"] and all(ways) and asked == (how == "a tool that does nothing") and back["end"] == "Done", [done[-1], ways, asked, back])
+        if how == "a tool that does nothing": tool(home, 'mv "$1" "$HOME/.Trash/"'); go(home, "remove", "s01"); go(home, "remove", "s22"); case("the next removal tries again, and takes all that are too many", trash(home) == ["s02", "s03"], trash(home))
+
+    # Two removals whose undo was stopped before it wrote down what it does, so the next command cannot settle it. One is let go of.
+    home = a_home(); ids = [go(home, "remove", name)["undo"] for name in names[:2]]; root = home / ".agents/skill-studio-blood/changes"; [(root / i).rename(root / f"{i}.undoing") for i in ids]; free = go(home, "undo", ids[1], "--let-go")
+    kept = [root / f"{ids[0]}.undoing", root / f"{ids[1]}.let-go"]; were = [tree(k) for k in kept]; ends = [go(home, "remove", name)["end"] for name in names[2:]]; early = trash(home); skill_at(home, ".agents/skills/more", "more"); go(home, "remove", "more")
+    case("a change that did not finish, or was let go of, is not touched and not counted", [tree(k) for k in kept] == were and all(any(k.glob("*/SKILL.md")) for k in kept) and (free["end"], set(ends), early, trash(home)) == ("Done", {"Done"}, [], ["s03"]), [free, ends, early, trash(home)])
+
+
 with tempfile.TemporaryDirectory() as BASE:
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
     add_and_new()
+    keeping_the_newest()
     removing()
     removing_by_id()
     removing_from_a_repo()

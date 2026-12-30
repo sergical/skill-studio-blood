@@ -87,11 +87,11 @@ pub layer Stop.Signal(w: view std.sys.SignalWatcher): Stop needs { std.sys.Signa
 }
 
 /// What came of a turn. Nothing was touched for `changed_since`, paths on neither side, `held`, paths an unfinished change holds, or, once all was exchanged back, `against`, what `differs` says. Where an edit `failed`, or the turn was `stopped` before the next one, the others were put back, but for those `stuck`.
-/// Nothing was touched either for `later`, the ID and the words of the newest change in effect that came later and is about the same, see `same`. An undo that finds everything `back` already has nothing to exchange, and only ends the change.
+/// Nothing was touched either for `later`, the ID and the words of the newest change in effect that came later and is about the same, see `same`. An undo that finds everything `back` already has nothing to exchange, and only ends the change. With `trashed` the folders it would put back are no longer kept, and nothing else was asked.
 @derive(Eq, Show)
-pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str>, later: Option<(str, str)>, back: bool }
-const CLEAN: Settled = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: .None, back: false }
-pub fn Settled.ok(s: Settled) -> bool { !s.stopped && s.later is .None && s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
+pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str>, later: Option<(str, str)>, back: bool, trashed: Option<Gone> }
+const CLEAN: Settled = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: .None, back: false, trashed: .None }
+pub fn Settled.ok(s: Settled) -> bool { !s.stopped && s.trashed is .None && s.later is .None && s.changed_since.is_empty() && s.failed.is_empty() && s.stuck.is_empty() && s.held.is_empty() && s.against.is_empty() }
 
 /// The text of the file at `path`, or `None` when no file is there. A file that is there and cannot be read, or is no text, fails: it is never taken for an empty one.
 pub fn text_at(path: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
@@ -907,12 +907,12 @@ fn same(a: Change, b: Change) -> bool {
 /// Whether all that `c` asked for was for a repo alone.
 pub fn alone(c: Change) -> bool { !c.hopes.is_empty() && c.hopes.all { h => !h.repo.is_empty() } }
 
-/// The ID and the words of the newest change of `all` that is in effect, came after change `id` and is about the same as that one, `c`. One that cannot be read is passed over: what the disk holds is asked in any case.
-fn later(all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> {
+/// The ID and the words of the newest change of `all` that is in effect, came after change `id` and is about the same as that one, `c`. One that cannot be read is passed over, and one whose folders went to the Trash, as it can never be taken back first: what the disk holds is asked in any case.
+fn later(root: str, all: Vec<Entry>, id: str, c: Change) -> Option<(str, str)> needs { disk.Read } {
     let at = all.len()
     while at > 0 && std.text.cmp(id_in(all[at - 1].name), id) is .Greater {
         at -= 1
-        if all[at].ending.is_empty() && over(all[at].kept, c) is .Some(asked) { return .Some((id_in(all[at].name), asked)) }
+        if all[at].ending.is_empty() && over(all[at].kept, c) is .Some(asked) && !(all[at].kept is .Is { c: n } && in_trash(root, all[at].name, n) is .Some(_)) { return .Some((id_in(all[at].name), asked)) }
     }
     .None
 }
@@ -930,6 +930,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     let from = std.path.join(root, name)
     let .Some(p) = past(from, c)? else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
     let on = turning(name)
+    if on is .None && sent(from, p.kept.len()) is .Some(g) { return Ready { n: p.count, held: [], seen: [], flips: [], out: Settled { trashed: .Some(g), ..CLEAN } } }
     if on is .Some(_) && p.last is .None { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
     let stopped: Option<Step> = if on is .Some(_) && p.ending.is_empty() { p.last } else { .None }
     let resumed = stopped is .Some(s) && s.turn == t
@@ -941,7 +942,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     let mine: Vec<bool> = []
     for i in 0..c.edits.len() { mine.push(ours(from, c, p, i)) }
     if resumed && stopped is .Some(s) { p.kept.push(s.clone()) }
-    let out = Settled { later: later(all, id_in(name), c), ..CLEAN }
+    let out = Settled { later: later(root, all, id_in(name), c), ..CLEAN }
     if !out.ok() { return Ready { n, held: [], seen: [], flips: [], out } }
     out.changed_since = strangers(c, t is .Undo)
     out.held = held(all, name, c)
