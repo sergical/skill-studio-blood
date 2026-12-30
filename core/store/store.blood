@@ -1,0 +1,90 @@
+/// What skills.sh has. It is asked through Skill Studio's own server, which holds the key for it and keeps each answer for five minutes. Only the words of the person go there.
+namespace store
+
+pub const SERVER: str = "https://api.useskillstudio.com"
+
+/// The most skills that the server gives in one answer.
+pub const MOST: u64 = 100
+
+/// How many seconds an answer may take. The server gives skills.sh 8 of them.
+const LIMIT: u64 = 15
+
+/// The most bytes of an answer. One of 100 skills has 30,000.
+const LARGEST: u64 = 1_048_576
+
+/// Why skills.sh could not be asked, as a sentence.
+@derive(Eq, Show)
+pub struct Unknown { why: str }
+
+/// One skill of skills.sh. `address` is that of its git repo, and `None` when its source is no repo on GitHub, such as a web site. Nothing in it steers a terminal or hides in a line.
+@derive(Eq, Show)
+pub struct Found { name: str, source: str, address: Option<str>, installs: Option<u64> }
+
+/// The skills in the order of skills.sh, and how many of its rows were none that can be shown.
+@derive(Eq, Show)
+pub struct Page { skills: Vec<Found>, left_out: u64 }
+
+/// The first `most` skills for `words`, or the most installed ones when that is empty.
+pub fn find(server: str, words: str, most: u64) -> Page needs { tools.Tools } fails { Unknown } {
+    let port = std.num.parse_u64(std.text.strip_prefix(server, "http://127.0.0.1:") ?? "") ?? 0
+    if server != SERVER && port == 0 { fail Unknown { why: "SKILL_STUDIO_SERVER is there for the checks, and names only a server on this Mac: http://127.0.0.1:PORT." } }
+    let url = "${server}/api/v1/skills"
+    if words.is_empty() { url.push("?view=all-time&page=0&per_page=${most}") } else { url.push("/search?limit=${most}&q="); std.enc.push_percent(mut url, words, .Component) }
+    // `-q` comes first: curl then reads no settings of the person, which could add a login or a cookie. Without `--location` no redirect is followed. A proxy that the shell names is used.
+    let proto = if port > 0 { "=http" } else { "=https" }
+    let args: Vec<str> = ["-q", "--silent", "--show-error", "--globoff", "--proto", proto, "--max-time", "${LIMIT}", "--max-filesize", "${LARGEST}", "--user-agent", "skill-studio", "--header", "DNT: 1", "--write-out", "\n%{http_code} %header{retry-after}", "--url", url]
+    let ran = tools.Tools.run(.Curl, args, "", LIMIT + 5) catch { std.sys.IoError { kind, .. } => fail Unknown { why: if kind is .TimedOut { LATE } else { "The Mac's own curl, which asks for this, could not be started: ${kind}." } } }
+    if ran.code == 28 { fail Unknown { why: LATE } }
+    if ran.code == 63 { fail Unknown { why: "The answer was larger than any list of skills is, so it was not read." } }
+    if ran.code != 0 { fail Unknown { why: "Skill Studio's server could not be reached. Is this Mac online? ${ran.err.trim().split("\n")[0]}." } }
+    let end = ran.out.rfind("\n") ?? 0
+    let body = ran.out[0..end].clone()
+    let last = ran.out[end..ran.out.len()].trim().split(" ")
+    if last[0] != "200" { fail Unknown { why: refusal(last[0], if last.len() > 1 { last[1] } else { "" }, body) } }
+    listed(body, most) ?? { fail Unknown { why: "The answer was not a list of skills." } }
+}
+
+const LATE: str = "There was no answer within ${LIMIT} seconds. Try again in a moment."
+
+/// Why there is no list, by the `status` of the answer, how many seconds it says to `wait`, and what it says itself.
+fn refusal(status: str, wait: str, body: str) -> str {
+    let seconds = std.num.parse_u64(wait) ?? 0
+    let again = if seconds > 0 { "Try again in ${seconds} seconds." } else { "Try again in a moment." }
+    if status == "429" { return "There were too many requests for now. ${again}" }
+    if status.starts_with("3") { return "The server sends on to another address, and that is not followed." }
+    let whole = std.json.decode_value_bytes(std.bytes.of_str(body), 8) catch { std.json.Bad { .. } => std.json.Value.Null }
+    // skills.sh has a sentence in `message`, and our server in `error`.
+    let said = if whole.get_view("message") is .Some(_) { facts.text(whole, "message") } else { facts.text(whole, "error") }
+    let why = if is_plain(said) { "The server says: ${std.text.strip_suffix(said, ".") ?? said}." } else { "The server answered with error ${status}." }
+    // Words that it does not take, it does not take later either.
+    if status.starts_with("4") { why } else { "${why} ${again}" }
+}
+
+/// The list in `body`, or `None` when that is none. A row without a name or a source that can be shown, or with a name that `add` would take for a folder or an option, is left out.
+fn listed(body: str, most: u64) -> Option<Page> {
+    let whole = std.json.decode_value_bytes(std.bytes.of_str(body), 8) catch { std.json.Bad { .. } => return .None }
+    let .Some(data) = whole.get_view("data") else { return .None }
+    let .List { items } = data else { return .None }
+    let out = Page { skills: [], left_out: 0 }
+    for i in 0..items.len() {
+        let row = items[i]
+        if out.skills.len() == most { break }
+        let (name, source) = (facts.text(row, "name"), facts.text(row, "source"))
+        if !is_plain(name) || !is_plain(source) || name.contains("/") || name.starts_with("-") { out.left_out += 1; continue }
+        let installs: Option<u64> = if row.get_view("installs") is .Some(n) { n.as_u64() } else { .None }
+        out.skills.push(Found { address: address_of(source, facts.text(row, "sourceType")), name, source, installs })
+    }
+    .Some(out)
+}
+
+/// The address of `source`, when that is `owner/repo` on GitHub and nothing more.
+fn address_of(source: str, kind: str) -> Option<str> {
+    if kind != "github" { return .None }
+    match sources.typed(source, "") { .Ok(t) => if t.name == source && t.address == "https://github.com/${source}" { .Some(t.address.clone()) } else { .None }, .Err(_) => .None }
+}
+
+/// Whether `text` is one short line that shows all it holds: no sign that steers a terminal, turns the direction of the text or takes no room.
+fn is_plain(text: str) -> bool {
+    for c in text.chars() { if c < 32 || (c >= 127 && c < 160) || c == 0xad || c == 0x61c || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xe0000 && c <= 0xe007f) { return false } }
+    !text.is_empty() && text.len() <= 200 && text.trim() == text
+}

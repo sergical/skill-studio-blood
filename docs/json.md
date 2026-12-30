@@ -118,6 +118,7 @@ What each command adds:
 | `show --diff` | How the copies differ, see [Copies](#copies) |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `add SOURCE` for a git repo | The skills it has, see [Skills of a git repo](#skills-of-a-git-repo). Nothing is written, so `undo` is null |
+| `find` | See [Skills of skills.sh](#skills-of-skillssh) |
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
@@ -418,6 +419,28 @@ name it asks only for that skill or that source.
 - **`blocked`** is there only in a preview, when something on this Mac keeps `add` from putting the skill here, such as another skill of the name: the sentence for the person. `next` then has the way out, and else the command that adds it, with `--trust` when it takes that and `--here` when that was asked.
 - **`left_out`** are the folders of skills that are not meant to be picked, by the rule in install.md. Each can be read by its folder. **`helpers`** are files of helper agents, which Skill Studio does not install.
 - It is `Failed` when the source cannot be read, has no such pin, folder or skill, when a skill to preview has more than 2,000 files or 50 MB, or when several have that name: `next` then holds the preview of each. `said` has the reason and never a login.
+
+## Skills of skills.sh
+
+`find WORDS` gives what skills.sh has for these words, in its order, and `find` its most installed skills. `--limit` is 10 without it, and at most 100. It needs the network and stores nothing.
+
+```json
+{
+  "words": "pdf",
+  "skills": [{
+    "name": "pdf", "source": "owner/repo", "address": "https://github.com/owner/repo", "installs": 260238,
+    "here": [{ "folder": "/Users/me/.agents/skills/pdf", "same_source": true }]
+  }],
+  "left_out": 0, "unread": []
+}
+```
+
+- **`words`** is what was sent, and empty for the most installed ones. `skills` is empty when skills.sh has none, and that is `Done`.
+- **`address`** is null when the source is no repo on GitHub, such as a web site: then `add` cannot take the skill. Else `add SOURCE NAME --preview` shows it whole, and `next` has that for the first three that are not here from the same source. skills.sh gives no description in a list.
+- **`installs`** counts what `npx skills` told skills.sh, and is null when the answer has none.
+- **`here`** is as in [Skills of a git repo](#skills-of-a-git-repo), and worked out on this Mac. For a skill from a web site `same_source` is also null when the record names something else at that host, such as a git repo.
+- **`left_out`** counts the rows that cannot be shown as they are, because the name or the source would change the line it stands in, or is none.
+- It is `Failed` without a network, when there is no answer in time, when the answer is not a list, and when there were too many requests. `said` has the reason, with how long to wait when the server says that.
 
 ## Uses
 

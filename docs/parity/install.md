@@ -35,10 +35,10 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Trust question for a repo not used before | keep | done | S | Once per source, for every method. The answer names the repo; `--trust` agrees. Without it nothing is written |
 | Warning about a script that hides the code it runs | keep | done | S | Look before the skill is put in place, not only after. Say that no warning does not mean safe |
 | Progress, stop, try again | keep | partly | S | Stop between skills, never inside one. Rust's stored operation states go: one process, one answer |
-| Search and popular skills from skills.sh | keep | missing | M | `find WORDS` and the Browse screen. Last in line: no agent or person used it in the logs we have |
-| Read a skill before adding it | keep | partly | S | Part of Browse. For a git source, `add SOURCE NAME --preview` shows the text |
-| Install counts from skills.sh | merge | missing | S | Show the number where Browse already has it. Drop it on installed skills: 1,190 lines of Rust for one number |
-| The web server that holds the skills.sh key (`apps/server`) | keep | missing | S | Leave it as it is, in TypeScript on Cloudflare: 661 lines, tested, live. Blood's WebAssembly has no network of its own there, so a rewrite would still be TypeScript around it. Only the caller is new |
+| Search and popular skills from skills.sh | keep | partly | M | `find WORDS`, and `find` for the most installed ones, are done. The Browse screen is step 31. No agent or person used it in the logs we have |
+| Read a skill before adding it | keep | partly | S | Part of Browse. For a git source, `add SOURCE NAME --preview` shows the text, and `find` names that command. A skill that skills.sh has from a web site cannot be read or added |
+| Install counts from skills.sh | merge | done | S | `find` shows the number. Drop it on installed skills: 1,190 lines of Rust for one number |
+| The web server that holds the skills.sh key (`apps/server`) | keep | done | S | Leave it as it is, in TypeScript on Cloudflare: 661 lines, tested, live. Blood's WebAssembly has no network of its own there, so a rewrite would still be TypeScript around it. Only the caller is new: `core/store` |
 
 ### Keep skills up to date
 
