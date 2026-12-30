@@ -20,7 +20,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--not", takes: "AGENT", about: "without the skills that this agent has too" }
         Extra { name: "--state", takes: "STATE", about: "only those that are ${STATES} for the agent, or for any" }
         Extra { name: "--not-used", takes: "", about: "only those without a use in that time. One of which that is not known is left out" }
-        Extra { name: "--problems", takes: "", about: "only those that some agent refuses, whose state is not known, or with a script that hides the code it runs. That a skill is not among them does not mean it is safe" }
+        Extra { name: "--problems", takes: "", about: "only those that some agent refuses, whose state is not known, or with a script that may hide the code it runs or was not looked at. That a skill is not among them does not mean it is safe" }
         Extra { name: "--source", takes: "NAME", about: "only those from this source, or ${BY_HAND}" }
         Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
         Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }

@@ -1,50 +1,60 @@
-/// Finds a script that hides the code it runs. The malware of December 2026 in skills held its code as compressed text, unpacked it and ran it, so that nobody who read the script saw
-/// what it did. This looks for that shape: a script that unpacks something and, right beside it, runs text as code. It is a reason to look at the file and no proof, and a script can hide
-/// code in ways that are not known here. So no finding does not mean that a skill is safe.
+/// Finds a script that may hide the code it runs. The malware of December 2026 in skills held its code as compressed text, unpacked it and ran it, so that nobody who read the script saw
+/// what it did. This looks for that shape: the names of calls that unpack something and, right beside them, of calls that run text as code. Names alone are no proof, also since they can stand in a
+/// comment, and a script can hide code in ways that are not known here. So a finding is a reason to read the file, and no finding does not mean that a skill is safe.
 namespace scan
 
-/// What a look at the scripts below a skill's folder found, by path from there: those that hide what they run, with the line that runs it, and what was not looked at, with the reason.
-pub struct Scripts { hiding: Vec<(str, u64)>, unseen: Vec<(str, str)> }
+/// What a look at the scripts below a skill's folder found, by path from there: those that may hide what they run, with the line that would run it, and what was not looked at, with the reason.
+pub struct Scripts { may_hide: Vec<(str, u64)>, unseen: Vec<(str, str)> }
 
-/// The most of a script that is read, in megabytes. A longer one is not looked at.
+/// How many files are looked at in one skill, and how many megabytes of scripts are read.
+const FILES: u64 = 2000
 const MOST: u64 = 16
 
-/// Looks at every script below `folder`, which has to be no skill yet. Whatever lies in it counts, at any depth, but for what git and Finder keep. A link to a file is read where it leads. One to a
-/// folder outside is not followed, since that can be all of the home folder.
+/// Looks at the scripts below `folder`, which has to be no skill yet, but for what git and Finder keep. Those nearest to it come first, so that a full `node_modules` keeps no script of the skill itself
+/// from being read. Only plain files are opened. No link is followed: what it leads to in the skill is met there, and what lies outside is another's.
 pub fn scripts(folder: str) -> Scripts needs { disk.Read } {
-    let out = Scripts { hiding: [], unseen: [] }
-    look_in(disk.Read.resolve(folder) ?? folder, "", mut std.bytes.Bytes.new(), mut out)
-    out.hiding.sort()
+    let (root, out, data) = (disk.Read.resolve(folder) ?? folder, Scripts { may_hide: [], unseen: [] }, std.bytes.Bytes.new())
+    let (dirs, next, met, room): (Vec<str>, u64, u64, u64) = ([""], 0, 0, MOST * 1024 * 1024)
+    while next < dirs.len() {
+        let under = dirs[next].clone()
+        next += 1
+        let all = disk.items(std.path.join(root, under)) catch { std.sys.IoError { kind, .. } => { out.unseen.push((if under.is_empty() { "." } else { under }, why(kind))); continue } }
+        all.retain { e => !disk.litter().contains(e.name) }
+        all.sort_by { x, y => std.text.cmp(x.name, y.name) }
+        for e in all { if e.kind is .Dir { dirs.push(below(under, e.name)) } }
+        all.retain { e => !(e.kind is .Dir) }
+        for i in 0..all.len() {
+            let (path, script) = (below(under, all[i].name), is_script(all[i].name))
+            let (at, plain) = (std.path.join(root, path), script && all[i].kind is .File)
+            let len = if plain { disk.Read.stat(at)?.len } else { 0 } catch { std.sys.IoError { kind, .. } => { out.unseen.push((path, why(kind))); continue } }
+            if met == FILES || (len > room && len <= MOST * 1024 * 1024) {
+                out.unseen.push((path, "The look at this skill ended here, at its limit of ${FILES} files and ${MOST} MB of scripts. Left out are this file, others in its folder (${all.len() - i - 1}), and folders with all in them (${dirs.len() - next})"))
+                next = dirs.len()
+                break
+            }
+            met += 1
+            let no = if all[i].kind is .Symlink { leads_out(root, at) } else if script && !plain { "It is no plain file" } else if len > MOST * 1024 * 1024 { "It is larger than ${MOST} MB" } else { "" }
+            if !no.is_empty() { out.unseen.push((path, no)); continue }
+            if !plain { continue }
+            room -= len
+            data.clear()
+            disk.Read.read_start(at, len, mut data) catch { std.sys.IoError { kind, .. } => { out.unseen.push((path, why(kind))); continue } }
+            if hides_code(path, data) is .Some(line) { out.may_hide.push((path, line)) }
+        }
+    }
+    out.may_hide.sort()
     out.unseen.sort()
     out
 }
 
-fn look_in(root: str, under: str, mut data: std.bytes.Bytes, mut out: Scripts) needs { disk.Read } {
-    let all = disk.items(std.path.join(root, under)) catch { std.sys.IoError { kind, .. } => { out.unseen.push((if under.is_empty() { "." } else { under.clone() }, why(kind))); return } }
-    for e in all {
-        if disk.litter().contains(e.name) { continue }
-        let path = if under.is_empty() { e.name.clone() } else { std.path.join(under, e.name) }
-        if e.kind is .Dir { look_in(root, path, mut data, mut out); continue }
-        let at = std.path.join(root, path)
-        let name = e.name.clone()
-        if e.kind is .Symlink {
-            match follow(at) {
-                .Nowhere => continue,
-                .Blocked { kind } => { out.unseen.push((path, why(kind))); continue },
-                .To { to, folder } => {
-                    // What the skill's own folder holds is met there.
-                    let own = to == root || to.starts_with("${root}/")
-                    if folder && !own { out.unseen.push((path, "It is a link to a folder outside the skill")); continue }
-                    if folder || (own && is_script(to)) { continue }
-                    if !is_script(name) { name = to.clone() }
-                    at = to
-                },
-            }
-        }
-        if !is_script(name) { continue }
-        data.clear()
-        disk.Read.read_start(at, MOST * 1024 * 1024 + 1, mut data) catch { std.sys.IoError { kind, .. } => { if !disk.gone(kind) { out.unseen.push((path, why(kind))) }; continue } }
-        if data.len() > MOST * 1024 * 1024 { out.unseen.push((path, "It is larger than ${MOST} MB")) } else if hides_code(name, data) is .Some(line) { out.hiding.push((path, line)) }
+fn below(under: str, name: str) -> str { if under.is_empty() { name.clone() } else { std.path.join(under, name) } }
+
+/// Why what the link at `at` leads to is not looked at, or nothing when it lies in the skill, is not there, or is no script.
+fn leads_out(root: str, at: str) -> str needs { disk.Read } {
+    match follow(at) {
+        .Nowhere => "",
+        .Blocked { kind } => why(kind),
+        .To { to, folder } => if to == root || to.starts_with("${root}/") { "" } else if folder { "It is a link to a folder outside the skill" } else if is_script(at) || is_script(to) { "It is a link to a file outside the skill" } else { "" },
     }
 }
 
@@ -63,7 +73,7 @@ const BLOCK: u64 = 1000
 /// they were 44 bytes apart, and in 39,947 files of libraries no two were within 1,000 (measured on 22 December 2026).
 const NEAR: u64 = 400
 
-/// The line of the script `name` that runs what is unpacked right beside it, or `None` when there is none.
+/// The line of the script `name` that may run what is unpacked right beside it, or `None` when there is none.
 fn hides_code(name: str, script: [u8]) -> Option<u64> {
     let runs: Vec<str> = if is_js(name) { ["eval("] } else { ["exec(", "eval("] }
     if is_js(name) { for x in RUN { runs.push(x.clone()) } }

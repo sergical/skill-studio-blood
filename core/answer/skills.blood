@@ -55,12 +55,12 @@ pub struct Skill {
 @derive(Eq, Show, std.Json)
 pub struct Record { sources: Option<Vec<str>>, used: Option<Count> }
 
-/// What a look at the scripts in a skill's folder found, in the answers of `show` and `list --problems` alone: those that hide the code they run, and what was not looked at. With both empty nothing was found, which does not mean that the skill is safe.
+/// What a look at the scripts in a skill's folder found, in the answers of `show` and `list --problems` alone: those that may hide the code they run, and what was not looked at. With both empty nothing was found, which does not mean that the skill is safe.
 @derive(Eq, Show, std.Json)
-pub struct Scripts { hiding: Vec<Hiding>, not_looked_at: Vec<NotLookedAt> }
-/// The script `file`, by its path from the skill's folder, unpacks text and runs it in line `line`.
+pub struct Scripts { may_hide: Vec<MayHide>, not_looked_at: Vec<NotLookedAt> }
+/// The script `file`, by its path from the skill's folder, may unpack text and run it as code in line `line`.
 @derive(Eq, Show, std.Json)
-pub struct Hiding { file: str, line: u64, why: str }
+pub struct MayHide { file: str, line: u64, why: str }
 @derive(Eq, Show, std.Json)
 pub struct NotLookedAt { file: str, why: str }
 

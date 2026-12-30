@@ -238,18 +238,22 @@ def scripts_that_hide_code():
     # The same script in a plugin's own copy, which counts too.
     tool = home / ".claude/plugins/cache/shop/tools/1"; skill_at(home, ".claude/plugins/cache/shop/tools/1/skills/pdf", "pdf"); (tool / "skills/pdf/run.py").write_text("import zlib\n\nexec(zlib.decompress(DATA))\n")
     (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
-    # What is not looked at in another skill: a script that is closed, one that is too long, and a folder outside the skill. A link to a script elsewhere is read.
-    notes = home / ".agents/skills/notes"; (notes / "closed.js").write_text("1"); (home / "shared").mkdir(); (notes / "lib").symlink_to(home / "shared"); (home / "far.js").write_text(helper.read_text()); (notes / "near.js").symlink_to(home / "far.js")
+    # What is not looked at in another skill: a script that is closed, one that is too long, a pipe, which a program that opens it waits on for ever, and links out of the skill to a folder and to a script. A link to a script of its own is met there.
+    notes = home / ".agents/skills/notes"; (notes / "closed.js").write_text("1"); (home / "shared").mkdir(); (notes / "lib").symlink_to(home / "shared"); (home / "far.js").write_text(helper.read_text()); (notes / "near.js").symlink_to(home / "far.js"); (notes / "own.js").symlink_to("closed.js"); os.mkfifo(notes / "pipe.js")
     with open(notes / "long.py", "w") as long: long.truncate(17 * 1024 * 1024)
     with closed(notes / "closed.js"): found, looked = ask(home, "list", "--problems"), ask(home, "look")
     rows = {s["name"]: s["scripts"] for s in found["data"]["skills"]}
-    case("list --problems has each skill with a script that hides its code, a plugin's too, with the file and the line", {n: [(x["file"], x["line"]) for x in r["hiding"]] for n, r in rows.items()} == {"pdf": [("node_modules/helper/index.js", 2)], "tools:pdf": [("run.py", 3)], "notes": [("near.js", 2)]}, found)
+    case("list --problems has each skill with a script that hides its code, a plugin's too, with the file and the line", {n: [(x["file"], x["line"]) for x in r["may_hide"]] for n, r in rows.items()} == {"pdf": [("node_modules/helper/index.js", 2)], "tools:pdf": [("run.py", 3)], "notes": []}, found)
     unseen = {x["file"]: x["why"] for x in rows["notes"]["not_looked_at"]}
-    case("what was not looked at is said, with the reason", sorted(unseen) == ["closed.js", "lib", "long.py"] and "Permission denied" in unseen["closed.js"] and "outside" in unseen["lib"] and "16 MB" in unseen["long.py"], unseen)
-    shown, clean = ask(home, "show", str(skill)), ask(home, "show", "csv"); line = "Hidden code: pdf, node_modules/helper/index.js, line 2. It unpacks text and runs it as code"
-    case("look, show and list --problems say the same of it, and ask a person to look", all(line in t and "Look at this file" in t for t in (looked["said"], shown["said"], found["said"])) and any("tools:pdf, run.py, line 3" in n for n in looked["data"]["needs"]) and any("Not looked at for hidden code: notes, closed.js" in n and "2 more files" in n for n in looked["data"]["needs"]), [looked, shown])
-    case("show has what the look at the scripts found, also when that is nothing, and list without --problems does not look", shown["data"]["skills"][0]["scripts"] == rows["pdf"] and clean["data"]["skills"][0]["scripts"] == {"hiding": [], "not_looked_at": []} and not any("scripts" in s for s in ask(home, "list")["data"]["skills"]), [shown, clean])
+    case("what was not looked at is said, with the reason", sorted(unseen) == ["closed.js", "lib", "long.py", "near.js", "pipe.js"] and "Permission denied" in unseen["closed.js"] and "folder outside" in unseen["lib"] and "file outside" in unseen["near.js"] and "no plain file" in unseen["pipe.js"] and "16 MB" in unseen["long.py"], unseen)
+    shown, clean = ask(home, "show", str(skill)), ask(home, "show", "csv"); line = "May hide code: pdf, node_modules/helper/index.js, line 2. This line may unpack text and run it as code. Read the file before anything runs it."
+    case("look, show and list --problems say the same of it, and ask a person to read the file", all(line in t for t in (looked["said"], shown["said"], found["said"])) and any("tools:pdf, run.py, line 3" in n for n in looked["data"]["needs"]) and any("Not looked at for hidden code: notes, closed.js" in n and "4 more files" in n for n in looked["data"]["needs"]), [looked, shown])
+    case("show has what the look at the scripts found, also when that is nothing, and list without --problems does not look", shown["data"]["skills"][0]["scripts"] == rows["pdf"] and clean["data"]["skills"][0]["scripts"] == {"may_hide": [], "not_looked_at": []} and not any("scripts" in s for s in ask(home, "list")["data"]["skills"]), [shown, clean])
     case("a warning stops no other command", ask(home, "set", "pdf", "ask")["end"] == "Done", shown)
+    # A skill with more than is looked at: what lies nearest to its folder is read first, and the answer says where the look ended. `z.js` comes after `node_modules` by name.
+    many = home / ".agents/skills/csv"; (many / "node_modules/a/b").mkdir(parents=True); (many / "z.js").write_text(helper.read_text())
+    for i in range(2100): (many / f"node_modules/a/{i:04}.js").write_text("1")
+    x = ask(home, "show", "csv")["data"]["skills"][0]["scripts"]; case("a skill with very many files is looked at from its own folder inwards, up to a limit that the answer names", [f["file"] for f in x["may_hide"]] == ["z.js"] and [f["file"] for f in x["not_looked_at"]] == ["node_modules/a/1997.js"] and "2000 files" in x["not_looked_at"][0]["why"] and "others in its folder (102), and folders with all in them (1)" in x["not_looked_at"][0]["why"], x)
 
 
 def faults_in_a_header():

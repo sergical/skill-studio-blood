@@ -85,7 +85,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     // Only this filter reads the scripts, so that every other `list` stays as fast.
     if asked.problems {
         for s in mut rows { s.scripts = .Some(scripts_of(s.path)) }
-        rows.retain { s => !script_lines(home, s.name, s.path, s.scripts, false).is_empty() || s.each.any { e => e.refuses || (e.loads && e.state is .None) } }
+        rows.retain { s => (s.scripts is .Some(x) && !(x.may_hide.is_empty() && x.not_looked_at.is_empty())) || s.each.any { e => e.refuses || (e.loads && e.state is .None) } }
     }
     let unsure = if asked.not_used { rows.count { s => uses_of(s) is .None } } else { 0 }
     if asked.not_used { rows.retain { s => uses_of(s) == .Some(0) } }
