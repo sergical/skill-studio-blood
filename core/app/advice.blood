@@ -10,8 +10,8 @@ const FEW: u64 = 10
 /// A skill that no agent started by itself, with all copies of it. `by` are the agents that have it on their own.
 struct Idle { name: str, folders: Vec<str>, by: Vec<u64>, typed: u64, chars: u64 }
 
-/// THE PROOF that agent `i` is known for the whole period from `first` on: its history was read, with no gap.
-fn all_known(c: answer.Counted, i: u64, first: str) -> bool { c.agents[i].why is .None && c.agents[i].since is .Some(d) && std.text.cmp(d, first) != .Greater }
+/// Whether an agent left no history at all here. It is taken as not used: it neither proves nor stops an advice.
+fn left_none(h: History) -> bool { h.since is .None && !h.closed }
 
 /// THE PROOF that skill `k` was here before the day `first`: a count by then saw it, or nothing in its folder came or went since, nor any link to it. When a folder last changed, unlike when it was made, no program can set back:
 /// unpacking an archive gives a new folder an old birthday.
@@ -54,12 +54,12 @@ fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { d
     let (a, all) = look_by(r.who, r.home, found, counted_by, unread)
     let (from, choices) = (sources.plugins(a.facts, a.agents), choices_now(r.home))
     let brought = of_plugins(a, mut from)
-    let count = last_count(a, this_machine(), all, PERIOD, .None, brought)?
+    let count = last_known(a, this_machine(), all, PERIOD, .None, brought)?
     let today = date_of(std.sys.Clock.wall().ns)?
     let again = answer.Next { say: "Count uses", args: ["uses"] }
     let none = answer.Advised { advice: [], left_out: [], counted: .None }
     let lost = not_read(a, from)
-    let Some((c, used)) = count else { return answer.Answer { next: [again], ..answer.done("Advice goes by the uses of the last ${PERIOD} days, and ${if uses_lost(a).is_empty() { "they are not counted yet" } else { "what was counted cannot be read" }}.\n", none) } }
+    let Some((c, used, known)) = count else { return answer.Answer { next: [again], ..answer.done("Advice goes by the uses of the last ${PERIOD} days, and ${if uses_lost(a).is_empty() { "they are not counted yet" } else { "what was counted cannot be read" }}.\n", none) } }
     let to = std.time.parse_date(c.to) catch { std.Malformed { .. } => today }
     if std.time.add_days(to, FRESH) < today { return answer.Answer { next: [again], ..answer.done("Advice goes by the uses of the last ${PERIOD} days, and they were last counted on ${c.to}.\n", none) } }
     let (first, day_one) = (c.from.clone() ?? "", std.time.add_days(to, 1 - PERIOD.to_i64()))
@@ -70,26 +70,31 @@ fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { d
     for name in by_name.keys_view() {
         let copies = by_name.lookup_str(name) ?? []
         let folders = copies.map { k => a.facts.skills[k].folder.clone() }
-        let (by, loads): (Vec<u64>, Vec<u64>) = ([], [])
+        let (on, loads): (Vec<u64>, Vec<u64>) = ([], [])
         for i in 0..a.agents.len() {
             if folders.any({ f => state_of(a, i, f) is .Some(_) }) { loads.push(i) }
-            if folders.any({ f => state_of(a, i, f) == .Some(.Auto) }) { by.push(i) }
+            if folders.any({ f => state_of(a, i, f) == .Some(.Auto) }) { on.push(i) }
         }
+        let by = on.filter { i => !left_none(known[i]) }
         let n: Option<answer.Count> = used.lookup_str(name) ?? .None
-        if by.is_empty() || (n is .Some(u) && u.called + u.read > 0) || choices.wishes.any({ w => (w.all is .Some(_) || !w.only.is_empty()) && (w.name == name || folders.any { f => (std.path.file_name(f) ?? "") == w.name }) }) { continue }
-        let gap = loads.find { i => !all_known(c, i, first) }
-        if gap is .Some(i) {
-            leave(mut out, "Whether ${a.agents[i].name} used it is not known: ${if c.agents[i].why is .Some(why) { why } else { "its uses are known only since ${c.agents[i].since ?? "today"}." }} If you do not use that agent: skill-studio agents hide ${a.agents[i].key}.", name)
-        } else if copies.any({ k => facts.in_repo(a.facts, k) || !disk.repo_of(a.facts.skills[k].folder).is_empty() }) {
-            leave(mut out, "In a git repo, which others may share.", name)
+        if on.is_empty() || (n is .Some(u) && u.called + u.read > 0) || choices.wishes.any({ w => (w.all is .Some(_) || !w.only.is_empty()) && (w.name == name || folders.any { f => (std.path.file_name(f) ?? "") == w.name }) }) { continue }
+        // THE PROOF that no use is missing is the one `list --not-used` goes by, `whole_since`, here for the whole period.
+        let whole = n is .Some(u) && u.since is .Some(d) && std.text.cmp(d, first) != .Greater
+        if copies.any({ k => facts.in_repo(a.facts, k) }) {
+            leave(mut out, "A skill of this repo, where others decide too.", name)
+        } else if by.is_empty() {
+            leave(mut out, "No agent that has it on its own left a history on this Mac.", name)
+        } else if !whole {
+            let i = loads.find { i => known[i].closed } ?? loads.find { i => c.agents[i].since is .Some(d) && std.text.cmp(d, first) == .Greater } ?? by[0]
+            leave(mut out, "Whether ${a.agents[i].name} used it is not known: ${if c.agents[i].why is .Some(why) { why } else { "its history starts on ${c.agents[i].since ?? c.to}." }} If you do not use ${a.agents[i].name}: skill-studio agents hide ${a.agents[i].key}.", name)
         } else if copies.any({ k => !(was_here(a, seen, k, day_one) catch { std.sys.IoError { .. } => false }) }) {
-            leave(mut out, "Perhaps here for less than ${PERIOD} days: new, or installed again.", name)
+            leave(mut out, "Perhaps new: nothing proves that it was here for all ${PERIOD} days.", name)
         } else if folders.find({ f => not_told(a, by, f) is .Some(_) }) is .Some(f) {
             leave(mut out, not_told(a, by, f) ?? "", name)
         } else { idle.push(Idle { name: name.clone(), folders, by, typed: if n is .Some(u) { u.typed } else { 0 }, chars: facts.chars(skill_at(a, folders[0]).description.trim()) }) }
     }
     let (named, closed_texts): (Map<str, bool>, Vec<(str, str)>) = if idle.is_empty() { (Map.new(), []) } else { named_by_others(a, brought) }
-    for x in idle { if named.contains_str(x.name) { leave(mut out, "Named by another skill.", x.name) } }
+    for x in idle { if named.contains_str(x.name) { leave(mut out, "Another skill names it and may need it. skill-studio show NAME says which.", x.name) } }
     idle.retain { x => !named.contains_str(x.name) }
     let about: Vec<str> = []
     for x in idle { about.append_cloned(x.folders) }
@@ -110,12 +115,20 @@ fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { d
     advised.sort_by { x, y => match (y.chars * y.agents.len()).cmp(x.chars * x.agents.len()) { .Equal => std.text.cmp(x.name, y.name), other => other } }
     out.sort_by { x, y => y.names.len().cmp(x.names.len()) }
     let shown = advised.slice(0, std.num.min(advised.len(), limit ?? FEW))
-    let text = "${if advised.is_empty() { "No skill is" } else { "${plural(advised.len(), "skill")} ${if advised.len() == 1 { "is" } else { "are" }}" }} worth changing, by the uses from ${first} to ${c.to}, counted ${day(c.at)}.\n"
+    let held: u64 = 0
+    for x in out { held += x.names.len() }
+    let span = "from ${first} to ${c.to}"
+    let text = if !advised.is_empty() { "${plural(advised.len(), "skill")} ${if advised.len() == 1 { "is" } else { "are" }} worth changing, by the uses ${span}, counted ${day(c.at)}.\n"
+    } else if held > 0 { "Nothing to advise, by the uses ${span}, counted ${day(c.at)}.\n"
+    } else { "Nothing to advise, by the uses counted ${day(c.at)}: each skill that agents may start by themselves was started by one ${span}, stands as you chose it, or comes with a plugin.\n" }
+    let silent: Vec<agents.Agent> = []
+    for i in 0..a.agents.len() { if left_none(known[i]) { silent.push(a.agents[i].clone()) } }
+    if !silent.is_empty() { text.push("${called_all(silent)} left no history on this Mac and ${if silent.len() == 1 { "is" } else { "are" }} taken as not used.\n") }
     for x in shown { text.push("  ${x.name}: ${x.why} ${x.next.say}${x.next.command()}\n") }
     if shown.len() < advised.len() { text.push("  and ${advised.len() - shown.len()} more. To see all: skill-studio advice --limit ${advised.len()}\n") }
     if !advised.is_empty() { text.push("To keep one as it is, and not be told again: skill-studio set NAME auto\n") }
     for (folder, why) in if advised.is_empty() { [] } else { closed_texts } { text.push("Whether ${answer.short(r.home, folder)} names one of them is not known: ${why}.\n") }
-    if !out.is_empty() { text.push("No agent started these by itself either, and nothing is advised for them:\n") }
+    if held > 0 { text.push("${plural(held, if advised.is_empty() { "skill" } else { "more skill" })} that no agent is known to have started by itself ${if held == 1 { "is" } else { "are" }} held back:\n") }
     for x in out { text.push("  ${x.names.len()} (${some(x.names)}): ${x.why}\n") }
     for u in lost { text.push("${closed(u, a.agents, r.home)}\n") }
     answer.Answer { next: answer.allow(lost), ..answer.done(text, answer.Advised { advice: advised, left_out: out, counted: .Some(c) }) }

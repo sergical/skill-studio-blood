@@ -57,10 +57,11 @@ Of the length of a description it says how many characters every session gets. I
 
 It says nothing of a skill that the person chose something for with `set`. So `set NAME auto` keeps one as it is and ends the advice. It names, with the reason, each skill it advises nothing about although no agent started it by itself:
 
-- **An agent that has it is not known for all 30 days**: its history is closed or not read, it left none, or it starts later. `agents hide` takes an agent out that is not used.
+- **Its uses are not known for all 30 days**, by rule 23, the one `list --not-used` goes by: the history of an agent that can load it is closed, not read or read in part, or starts later. `agents hide` takes an agent out that is not used.
+- **No agent that has it on its own left a history.** An agent without any is taken as not used: it neither proves nor stops an advice, and the answer names it, so that the person can object.
 - **It may be here for less than 30 days.** Two things prove that it was here: `uses` writes down when a count first found each skill's folder, or nothing came into or went from that folder, and no link to it was made, since the period began. The second goes by the time macOS calls the change time, which no program can set
   back. The time a folder was made is no proof: unpacking an archive, `cp -p` and `touch` give a new folder an old one. Of the installers' records only that of `npx skills` has days, so none is asked.
-- **It lies in a git repo**, the person's own too: whether others share it is not known.
+- **It is a skill of the current repo**, where others decide too: its `repo` in the JSON is not null. A skill in the home's folders is the person's own, also when those are kept in git.
 - **An agent did not give its model the whole description** in its newest list, of whatever folder, or no list of it was found. Cursor and Grok Build write none, so of those it is not known.
 - **Another skill names it**, by the rules of step 11.
 - **`set` would refuse it.**
@@ -71,6 +72,7 @@ Accepted, because it is rare:
 
 - `dotagents install` writes every skill it lists again. Until `uses` has run for 30 days, those count as perhaps new.
 - A skill that was off, by hand or by a change taken back within the 30 days, can be called unused for all of them.
+- A skill that is linked from a home folder to a project's repo counts as the home's. The advised `set` may write into its folder there, as `--preview` shows.
 - When the files of another skill cannot all be read, the advice stands, and the answer says that this one may name it.
 - The advice goes by a count that may be 7 days old. It gives the days.
 

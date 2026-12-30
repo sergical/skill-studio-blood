@@ -221,6 +221,11 @@ fn uses_lost(a: Look) -> Vec<facts.Unread> { a.facts.unread.filter { u => u.of i
 
 /// What the last `uses` on this Mac, `machine`, counted for each skill that agents see from here, by its name, with those that plugins `brought` and without reading a log: the uses in the `days` up to the day of that count, 0 for all known time, by every agent or by `only` one. `None` when it never ran here, or its record cannot be read.
 fn last_count(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option<u64>, brought: Vec<answer.Skill>) -> Option<(answer.Counted, Map<str, Option<answer.Count>>)> needs { std.sys.Clock } fails { std.sys.IoError } {
+    match last_known(a, machine, all, days, only, brought)? { .Some((c, by_name, _)) => .Some((c, by_name)), .None => .None }
+}
+
+/// `last_count`, with what was known then of the history of each agent.
+fn last_known(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option<u64>, brought: Vec<answer.Skill>) -> Option<(answer.Counted, Map<str, Option<answer.Count>>, Vec<History>)> needs { std.sys.Clock } fails { std.sys.IoError } {
     let .Some(fresh) = a.counted.find { index => index.machine == machine } else { return .None }
     let ran = try { std.time.parse_rfc3339(fresh.ran)?.ns } catch { std.Malformed { .. } => return .None }
     let to = date_of(ran)?
@@ -237,7 +242,7 @@ fn last_count(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option
         let name = if x < about.len() { about[x].name.clone() } else { u.name.clone() }
         if u.name == name || !by_name.contains_str(name) { by_name.insert(name, u.used.clone()) }
     }
-    .Some((answer.Counted { from: written(from), to: std.time.format_date(to), at: local_time(ran)?, agents: heard_of(a, known) }, by_name))
+    .Some((answer.Counted { from: written(from), to: std.time.format_date(to), at: local_time(ran)?, agents: heard_of(a, known) }, by_name, known))
 }
 
 fn this_machine() -> str needs { std.sys.Env } { std.text.replace(std.sys.Env.hostname() ?? "this-mac", "/", "-") }

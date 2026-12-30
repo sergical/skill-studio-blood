@@ -459,16 +459,16 @@ name it asks only for that skill or that source.
     "why": "nobody used it in the 30 days to 2026-12-30. Its description, 312 characters, is in every session of Claude Code and Codex.",
     "next": { "say": "To turn it off", "args": ["set", "pdf", "off"] }
   }],
-  "left_out": [{ "names": ["notes"], "why": "Named by another skill." }],
+  "left_out": [{ "names": ["notes"], "why": "Another skill names it and may need it. skill-studio show NAME says which." }],
   "counted": { "from": "2026-12-01", "to": "2026-12-30", "at": "2026-12-30T09:12:44+01:00", "agents": [] }
 }
 ```
 
 - **`advice`** has all of them, what fills the most sessions first, also those that the text leaves out without `--limit`. `reason` is `unused`, or `only-typed`: the person started it in `typed` sessions, and no agent did by itself.
 - **`next`** is the command that does it. `set` accepts it as the answer was made, and after it the same advice is not given again. `why` goes after the name of the skill.
-- **`ids`** are all copies of that name: a choice goes by name. **`agents`** are those that have it on their own now, and `chars` is the length of its description, in characters.
+- **`ids`** are all copies of that name: a choice goes by name. **`agents`** are those that have it on their own now and left a history here, and `chars` is the length of its description, in characters.
 - **`left_out`** are the skills that no agent started by itself either, and that nothing is advised for, by the reason. Not in it are those the person chose something for with `set`, those of plugins, and those no agent has on its own.
-- **`counted`** is as in [List](#list). It is null when nothing was counted, or not in the last 7 days. Then both lists are empty, and `next` of the answer holds `uses`.
+- **`counted`** is as in [List](#list). An agent in it that left no history is taken as not used. It is null when nothing was counted, or not in the last 7 days. Then both lists are empty, and `next` of the answer holds `uses`.
 
 ## History
 
