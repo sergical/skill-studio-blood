@@ -44,7 +44,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 21 tests, about half a minute, no window. Two wait for macOS to tell of a file change: they fail while `fseventsd` is overloaded, as by `checks/cuts.py`
+window/run.sh test                # 24 tests, half a minute, no window. Two wait for macOS to tell of a file change: they fail while `fseventsd` is overloaded, as by `checks/cuts.py`
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -60,7 +60,7 @@ window/run.sh test                # 21 tests, about half a minute, no window. Tw
 | `data` null | A change of another skill was left unfinished. The next press settled it, and its answer had no `data`: the window asked for the whole list and showed Off after 0.43 s, with no complaint. No switch shows a state from the moment that answer is there until the new list is |
 | Copy across paragraphs | From a paragraph over a link, a heading and a numbered list into its bullets, with bold and the link's address |
 | Undo | By the change's ID, one after the other, back to the first one made in this window. The button under a `Partial` takes back that change, also after others; when a later one stands on it, the program's sentence says which |
-| Redo | Shift+Cmd+Z makes again what was taken back last, until another change is made. A press that changes nothing leaves it open, and so does a `history` that broke, because nothing was written. The program's `redo` takes no ID, so the window first asks `history` whether that one is still the next, and shows its reason if not. Off, Cmd+Z, Shift+Cmd+Z and Cmd+Z again on Codex left the old bytes. A line at the switch says "Taken back: Off" or "Made again: Off" |
+| Redo | Shift+Cmd+Z makes again what was taken back last, by its ID, until another change is made. A press that changes nothing leaves it open. When a terminal took back another change since, the program refuses and its reason is shown. Off, Cmd+Z, Shift+Cmd+Z and Cmd+Z again on Codex left the old bytes. A line at the switch says "Taken back: Off" or "Made again: Off" |
 | A page newer than the list | `show` gives the whole row, and it goes into the list, unless a change or a list came in between. A skill that is gone by then calls for a new list |
 | A place that cannot be read | An agent that `unread` names is "Not known" where it does not load a copy, and the counts read "198+". A skill that was only seen before stays in the list and is in no number |
 | Quit or close during a change | The window goes at once and the app ends when the change has: 2.3 s with a change that took 2.5 s. The press that waited was not started. All that only reads is killed: with a `list` that took 30 s the app was gone after 0.2 s, and the `list` with it |
@@ -111,12 +111,12 @@ one, so a press on "Take it back" is seen at the switch. All about a change is f
 |---|---|
 | What can be done | The buttons of `next` with its words, or `why` in their place, two lines of it until the row is chosen. Set, removed, an older one taken back, one that a later change holds, and one that did not finish are tests with the real program |
 | Not finished | Above all others, and in the sidebar as "1 not finished" |
-| A press | Goes into the one queue of all changes of the window. A second one on the same change is none, also until the history was read again. The row and the skill were new 0.75 s after the press. A refusal stands at the row, and no file was changed: also a test |
-| Cmd+Z, Shift+Cmd+Z | Stay the changes of this window, the newest first. One that a button took back is made again by Shift+Cmd+Z, at the switch it was made at |
-| Which are read | The newest 50 first, then all, since one that did not finish may be an old one. 309 changes took the program 0.2 s. Read again after every change of the window and every look while they are shown |
-| The page of a skill | "Last changes" under the facts, closed at first, with the last three of that name. They are read only when it is opened |
-| Keys | The rows have the keyboard at once, arrows go through them, and the menu "Change" has the buttons of the chosen row, the first with Cmd+Return. Read through the accessibility interface: each row says what, which skill and how it stands, each button what it is about. VoiceOver itself was not listened to |
-| Speed with 309 changes | Opening kept the window busy for 117 to 157 ms, as long with 50 of them; going to another screen takes 75 to 100. An arrow key with its page 23 ms, 31 at most. Scrolling all: 525 pictures at 60 a second, none late |
+| A press | Goes into the one queue of all changes of the window, with the words of `next`, which name the change: the program makes that one again or none, also when a terminal took back another one since. After any change or look the buttons rest until the rows are read again, and after a reading that failed until Try Again helped. A refusal stands at the row, and no file was changed. All of it but Try Again is in tests |
+| Cmd+Z, Shift+Cmd+Z | Stay the changes of this window, the newest first. One that a button took back is made again by Shift+Cmd+Z, at the switch it was made at. One that was made again only in part is in effect, so the next Cmd+Z takes it back: also a test |
+| Which are read | The newest 50, with every older one that did not finish, and twice as many when the person comes to the last row. Read again after every change of the window and every look, whatever is shown, so the first change ever made in a terminal brought "Changes" into the sidebar at once. A reading that something overtakes is ended |
+| The page of a skill | "Last changes" under the facts, closed at first, with the last three of that skill or its plugin, as `show` tells them |
+| Keys | The rows have the keyboard at once, arrows go through them, and the menu "Change" has the buttons of the chosen row, the first with Cmd+Return. Read through the accessibility interface: "Take it back: Turned off pdf, Today, 12:57 PM · Codex". VoiceOver itself was not listened to |
+| Speed with 302 changes and 400 skills | Opening keeps the window busy for 133 to 179 ms. The program takes 0.32 s for the newest 50 and 1.05 s for all, the same as before this step. From a press until every row, skill and button is new: 1.7 s for the newest, 2.1 s for one of the oldest after scrolling to the end. An arrow key with its page 25 to 63 ms. Scrolling all: 472 pictures at 60 a second, none late |
 
 ## Evidence
 

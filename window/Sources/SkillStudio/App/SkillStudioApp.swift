@@ -88,12 +88,12 @@ private struct ChangeCommands: Commands {
         }
         // The buttons of the chosen row, for who has no mouse.
         CommandMenu("Change") {
-            let change = browser.shelf == .changes ? browser.history.changes.first { $0.id == browser.change } : nil
+            let change = browser.shelf == .changes ? browser.row : nil
             if let change, !change.next.isEmpty {
                 ForEach(Array(change.next.enumerated()), id: \.element) { at, way in
                     Button(way.say) { browser.history.take(way, of: change) }
                         .keyboardShortcut(at == 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        .disabled(!browser.library.canChange || browser.history.isStale(change))
+                        .disabled(!browser.library.canChange || browser.history.isResting)
                 }
             } else {
                 Button(change == nil ? "Choose One in Changes" : "Nothing Can Be Done With This One") {}.disabled(true)

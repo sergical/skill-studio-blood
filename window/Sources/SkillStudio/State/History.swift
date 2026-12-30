@@ -1,77 +1,72 @@
 import Foundation
 import Observation
 
-/// The changes of the past, the newest first: of all skills, or of those with one name.
+/// The changes of the past, the newest first.
 ///
-/// The program judges each of them anew each time, so the newest come first and are shown at once, and then the rest. It is asked again after every change
-/// of this window and every look, while somebody sees it.
+/// The program judges each of them anew each time, so only the newest are asked for, with every older one that did not finish, and more when the person
+/// comes to the end. It is asked again after every change of this window and every look.
 @Observable
 final class History {
-    /// How many are asked for first.
-    static let first = 50
-
     private let library: Library
-    /// Of which skill, or nothing for all.
-    private let name: String?
-    private let limit: Int
+    private var limit = 50
     private(set) var changes: [Past] = []
     /// Whether an answer came at all.
     private(set) var hasRead = false
     private(set) var trouble: Trouble?
-    /// The last change of this window that the rows know of.
-    private var known = -1
+    /// What had happened when the rows were asked for, and what has happened now.
+    private var known: [Int] = []
+    private var now: [Int] { [library.moment.changes, library.moment.looks, calls] }
+    private var calls = 0
     private var reading: Task<Void, Never>?
-    /// Whether something changed since the reading that runs began.
-    private var isDue = false
-    /// Whether the next reading is of all of them.
-    private var needsAll = false
+    /// The question that has no answer yet.
+    private var asking: Task<Result<[Past], Trouble>, Never>?
 
-    /// With a name only the newest few are read.
-    init(library: Library, name: String? = nil, limit: Int = History.first) {
-        (self.library, self.name, self.limit) = (library, name, limit)
+    init(library: Library) {
+        self.library = library
     }
 
     /// Whether the sidebar names it.
     var isOffered: Bool { !changes.isEmpty || trouble != nil }
     var unfinished: [Past] { changes.filter { $0.state == .unfinished } }
+    /// Whether there may be older ones.
+    private(set) var hasMore = false
+    /// Whether the rows may be those from before. Then nothing can be pressed in them.
+    var isResting: Bool { trouble != nil || known != now }
 
-    /// One reading at a time, and one more when this was called meanwhile. With `newest` the older ones are left as they were.
-    func read(newest: Bool = false) async {
-        if reading != nil { isDue = true }
-        if !newest { needsAll = true }
+    /// Reads them as they are after this call. A question that something overtook is given up. While this window changes something there is none: its end calls for it again.
+    func read() async {
+        calls += 1
+        asking?.cancel()
         let task = reading ?? Task {
-            repeat {
-                isDue = false
-                let newest = !needsAll
-                needsAll = false
-                await readOnce(newest: newest)
-            } while isDue
+            while known != now, !library.isBusy {
+                let asked = now
+                let question = Task { () -> Result<[Past], Trouble> in
+                    do throws(Trouble) { return .success(try await library.history(limit: limit)) } catch { return .failure(error) }
+                }
+                asking = question
+                let answer = await question.value
+                guard asked == now, !library.isBusy else { continue }
+                switch answer {
+                case .success(let told): (changes, hasMore, hasRead, trouble) = (told, told.count >= limit, true, nil)
+                case .failure(let error): trouble = error
+                }
+                known = asked
+            }
             reading = nil
         }
         reading = task
         await task.value
     }
 
-    private func readOnce(newest: Bool) async {
-        let turn = library.changes
-        do throws(Trouble) {
-            let first = try await library.history(of: name, limit: limit)
-            let isAll = first.count < limit || name != nil
-            // Until the rest is there, what is older stays as it was. An ID begins with its time.
-            let older = isAll ? [] : changes.filter { $0.id < first.last!.id }
-            (changes, hasRead, trouble) = (first + older, true, nil)
-            if !isAll, !newest { changes = try await library.history(of: nil, limit: nil) }
-            if isAll || !newest { known = turn }
-        } catch { trouble = error }
-    }
-
-    /// Whether this one is being changed, or was and has not been read again. Its buttons are then those from before.
-    func isStale(_ change: Past) -> Bool {
-        library.progress(at: .change(change.id)) != nil || library.turned[change.id].map { $0 > known } ?? false
+    /// The person came to the last row.
+    func readMore() async {
+        guard hasMore, !isResting else { return }
+        limit *= 2
+        await read()
     }
 
     /// Does what the program offered for a change.
     func take(_ way: Past.Way, of change: Past) {
-        if !isStale(change) { library.take(way, of: change) }
+        if !isResting { library.take(way, of: change) }
     }
 }

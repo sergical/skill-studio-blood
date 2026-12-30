@@ -22,13 +22,17 @@ final class Browser {
     var shelf: Shelf = .all {
         didSet {
             keepChoiceInSight()
-            if shelf == .changes, oldValue != .changes, change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
+            if shelf == .changes, oldValue != .changes {
+                if change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
+                turnPage()
+            }
         }
     }
     var filter = "" { didSet { keepChoiceInSight() } }
     var chosen: Skill.ID?
     /// The row in the history. Its first skill is then the chosen one.
-    var change: Past.ID? { didSet { if change != oldValue, let row = history.changes.first(where: { $0.id == change }) { chosen = row.words(library.name).skills.lazy.compactMap { self.copy($0) }.first } } }
+    var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
+    var row: Past? { history.changes.first { $0.id == change } }
     /// Goes up when the menu asks for the filter field.
     private(set) var filterCalls = 0
 
@@ -78,14 +82,23 @@ final class Browser {
         if isFirst, activity.trouble == nil { await library.look() }
     }
 
-    /// Reads what was changed: all of it while it is shown, else the newest, so that the sidebar can tell whether there is something, and what did not finish.
+    /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish.
     func reread() async {
-        if library.hasList { await history.read(newest: shelf != .changes) }
+        guard library.hasList else { return }
+        await history.read()
+        // The skill of the chosen row may be there again.
+        if shelf == .changes, chosen.flatMap(library.skill) == nil { turnPage() }
     }
 
-    /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows.
+    /// Goes to the page of the first skill of the chosen row.
+    private func turnPage() {
+        if let row { chosen = row.words(library.name).skills.lazy.compactMap { self.copy($0) }.first }
+    }
+
+    /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows, and no row is chosen there that is not about it.
     func open(_ skill: Skill.ID) {
         if shelf == .activity { (shelf, filter) = (.all, "") }
+        if shelf == .changes, let row, let name = library.skill(skill)?.name, !row.words(library.name).skills.contains(name) { change = nil }
         chosen = skill
     }
 

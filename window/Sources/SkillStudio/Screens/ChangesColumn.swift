@@ -34,13 +34,18 @@ struct ChangesColumn: View {
         }
         .background(Color("Page"))
         .navigationTitle("Changes")
-        .navigationSubtitle(history.changes.isEmpty ? "" : "\(history.changes.count.formatted()) \(history.changes.count == 1 ? "change" : "changes")")
+        .navigationSubtitle(history.changes.isEmpty ? "" : "\(history.hasMore ? "The newest " : "")\(history.changes.count.formatted()) \(history.changes.count == 1 ? "change" : "changes")")
     }
 
     private func rows(_ changes: [Past]) -> some View {
         ForEach(changes) { change in
-            ChangeRow(change: change, history: browser.history, library: browser.library, isWhole: browser.change == change.id, copy: browser.copy) { browser.open($0) }
-                .padding(.vertical, 4)
+            ChangeRow(change: change, library: browser.library, isWhole: browser.change == change.id, isResting: browser.history.isResting, copy: browser.copy) {
+                browser.change = change.id
+                browser.open($0)
+            }
+            .padding(.vertical, 4)
+            // One that did not finish stands above, however old it is.
+            .onAppear { if change.id == browser.history.changes.last(where: { $0.state != .unfinished })?.id { Task { await browser.history.readMore() } } }
         }
     }
 }
@@ -53,10 +58,11 @@ struct BelowTitle: View {
 /// One change: what, to which skills, for whom and when, how it stands, and what the program offers to do about it or why there is nothing.
 struct ChangeRow: View {
     let change: Past
-    let history: History
     let library: Library
     /// Whether all of a long reason and of many names is shown.
     let isWhole: Bool
+    /// Whether something happened since the row was read. Its buttons are then those from before.
+    let isResting: Bool
     /// The page of a skill of this name, if there is one.
     let copy: (String) -> Skill.ID?
     let open: (Skill.ID) -> Void
@@ -66,6 +72,8 @@ struct ChangeRow: View {
     var body: some View {
         let words = change.words(library.name)
         let progress = library.progress(at: .change(change.id))
+        // Two changes of one skill differ by agent and time.
+        let spoken = "\(words.whole), \(Past.title(of: change.day)), \(meta(words))"
         let isBack = change.state == .takenBack || change.state == .letGo
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
@@ -82,18 +90,18 @@ struct ChangeRow: View {
             if !change.next.isEmpty {
                 HStack {
                     ForEach(change.next, id: \.self) { way in
-                        Button(way.say) { history.take(way, of: change) }
-                            .accessibilityLabel("\(way.say): \(words.whole)")
+                        Button(way.say) { library.take(way, of: change) }
+                            .accessibilityLabel("\(way.say): \(spoken)")
                     }
                 }
                 .controlSize(.small)
-                .disabled(!library.canChange || history.isStale(change))
+                .disabled(!library.canChange || isResting || progress != nil)
             }
             if let complaint = library.complaints[.change(change.id)] { Complained(complaint: complaint, library: library) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(words.whole), \(change.state.title)")
+        .accessibilityLabel("\(spoken), \(change.state.title)")
     }
 
     private func names(_ skills: [String]) -> some View {
@@ -126,7 +134,7 @@ extension Past {
     }
 
     static func title(of day: String) -> String {
-        guard let date = Month.date(day), let today = Month.date(Date.now.formatted(.iso8601.year().month().day())) else { return "Day not known" }
+        guard let date = Month.date(day), let today = Month.date(Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())) else { return "Day not known" }
         switch today.timeIntervalSince(date) / 86400 {
         case 0: return "Today"
         case 1: return "Yesterday"
@@ -136,22 +144,18 @@ extension Past {
     }
 }
 
-/// The last changes of a skill, read only once somebody opens them.
+/// The last changes of a skill, as its page told them.
 struct SkillChanges: View {
     let skill: Skill
+    /// Nothing when they are not known.
+    let changes: [Past]?
+    /// What had happened when the page was asked for. Bound, so that the page is not drawn again for each look.
+    @Binding var known: Library.Moment?
     let library: Library
     let copy: (String) -> Skill.ID?
     let open: (Skill.ID) -> Void
 
     @State private var isOpen = false
-    @State private var history: (name: String, of: History)?
-
-    private struct Question: Hashable {
-        var name: String
-        var isOpen: Bool
-        var changes: Int
-        var look: Date?
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -165,14 +169,19 @@ struct SkillChanges: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(isOpen ? "Open" : "Closed")
-            if isOpen, let history, history.name == skill.name {
+            if isOpen {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let trouble = history.of.trouble { Text(trouble.words) }
-                    if history.of.hasRead, history.of.changes.isEmpty { Text("Skill Studio did not change \(skill.name) yet.") }
-                    ForEach(history.of.changes) { change in
-                        ChangeRow(change: change, history: history.of, library: library, isWhole: true, copy: { $0 == skill.name ? nil : copy($0) }, open: open)
+                    if let changes {
+                        if changes.isEmpty { Text("Skill Studio did not change \(skill.name) yet.") }
+                        ForEach(changes) { change in
+                            ChangeRow(
+                                change: change, library: library, isWhole: true, isResting: known != library.moment, copy: { $0 == skill.name ? nil : copy($0) }, open: open
+                            )
                             .padding(.vertical, 8)
-                        if change.id != history.of.changes.last?.id { Divider() }
+                            if change.id != changes.last?.id { Divider() }
+                        }
+                    } else {
+                        Text("Not known")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,10 +190,5 @@ struct SkillChanges: View {
             }
         }
         .font(.callout)
-        .task(id: Question(name: skill.name, isOpen: isOpen, changes: library.changes, look: library.read)) {
-            guard isOpen else { return }
-            if history?.name != skill.name { history = (skill.name, History(library: library, name: skill.name, limit: 3)) }
-            await history?.of.read()
-        }
     }
 }

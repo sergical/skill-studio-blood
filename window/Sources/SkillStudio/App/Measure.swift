@@ -81,20 +81,24 @@
                 return turns.max() ?? 0
             }
             report("open Changes", [await busy { browser.shelf = .changes }])
+            await takeBack(browser.history.changes.first { $0.next.first?.args.first == "undo" }, "the newest", browser)
             let start = ContinuousClock.now
-            await browser.history.read()
+            while browser.history.hasMore || browser.history.isResting { await browser.history.readMore(); try? await Task.sleep(for: .milliseconds(5)) }
             print("Changes: \(browser.history.changes.count) read in \((ContinuousClock.now - start) / .milliseconds(1)) ms")
             report("leave and open Changes again", [await busy { browser.shelf = .all }, await busy { browser.shelf = .changes }].suffix(1))
             var rows: [Double] = []
             for change in browser.history.changes.prefix(20) { rows.append(await busy { browser.change = change.id }) }
             report("each row, with the page of its skill", rows)
             report("scroll all changes", await scroll())
-            if let change = browser.history.changes.last(where: { $0.next.first?.args.first == "undo" }), let way = change.next.first {
-                let start = ContinuousClock.now
-                browser.history.take(way, of: change)
-                while browser.history.isStale(change) { try? await Task.sleep(for: .milliseconds(5)) }
-                print("take back an old one until its row and its skill are new: \((ContinuousClock.now - start) / .milliseconds(1)) ms")
-            }
+            await takeBack(browser.history.changes.last { $0.next.first?.args.first == "undo" }, "one of the oldest", browser)
+        }
+
+        private static func takeBack(_ change: Past?, _ which: String, _ browser: Browser) async {
+            guard let change, let way = change.next.first else { return }
+            let start = ContinuousClock.now
+            browser.history.take(way, of: change)
+            while browser.library.isBusy || browser.history.isResting { try? await Task.sleep(for: .milliseconds(5)) }
+            print("take back \(which) until its row and its skill are new: \((ContinuousClock.now - start) / .milliseconds(1)) ms")
         }
 
         /// Not from inside a task: the app waits for what it started, and the task would be in its way.

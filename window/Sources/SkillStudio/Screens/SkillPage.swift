@@ -14,13 +14,14 @@ struct SkillPage: View {
         var text: NSAttributedString
     }
 
-    /// Asks anew when the text is another one, and after every look at the whole list. Apart from the page, which is not drawn
+    /// Asks anew when the text is another one, and after every change and every look at the whole list. Apart from the page, which is not drawn
     /// again for a look that changed nothing.
     private struct Asking: ViewModifier {
         struct Question: Hashable {
             var skill: Skill.ID
             var mark: String?
             var look: Date?
+            var changes: Int
             var tries: Int
         }
 
@@ -30,7 +31,7 @@ struct SkillPage: View {
         let ask: () async -> Void
 
         func body(content: Content) -> some View {
-            content.task(id: Question(skill: skill.id, mark: skill.mark, look: library.read, tries: tries)) { await ask() }
+            content.task(id: Question(skill: skill.id, mark: skill.mark, look: library.read, changes: library.changes, tries: tries)) { await ask() }
         }
     }
 
@@ -39,6 +40,8 @@ struct SkillPage: View {
     @State private var opened: Opened?
     @State private var trouble: (skill: Skill.ID, words: String)?
     @State private var tries = 0
+    /// What had happened when the page was asked for.
+    @State private var known: Library.Moment?
 
     /// Whether what is there is about this skill. That of the skill before is never shown, or read out, under its name.
     private var isTold: Bool { opened?.page.id == skill.id }
@@ -54,7 +57,7 @@ struct SkillPage: View {
                     switches
                     SkillFacts(
                         skill: skill, page: isTold ? opened?.page : nil, missing: trouble?.skill == skill.id ? "Not known" : " ", library: library, open: open)
-                    SkillChanges(skill: skill, library: library, copy: copy, open: open)
+                    SkillChanges(skill: skill, changes: isTold ? opened?.page.changes : nil, known: $known, library: library, copy: copy, open: open)
                     file
                 }
                 .frame(maxWidth: 720, alignment: .leading)
@@ -71,14 +74,20 @@ struct SkillPage: View {
     }
 
     private func ask() async {
+        // The end of what this window changes now asks again.
+        if library.isBusy, isTold { return }
+        let now = library.moment
         do {
             let page = try await library.page(of: skill.id)
-            if trouble == nil, opened?.page == page { return }
+            if trouble == nil, opened?.page == page {
+                known = now
+                return
+            }
             // The same text stays as it is drawn, and with it what the person has selected.
             var text = opened.flatMap { $0.page.id == page.id && $0.page.text == page.text ? $0.text : nil }
             if text == nil { text = Markdown.draw(await Markdown.parse(page.text)) }
             guard !Task.isCancelled, let text else { return }
-            (opened, trouble) = (Opened(page: page, text: text), nil)
+            (opened, trouble, known) = (Opened(page: page, text: text), nil, now)
         } catch {
             if !Task.isCancelled { (opened, trouble) = (nil, (skill.id, error.words)) }
         }

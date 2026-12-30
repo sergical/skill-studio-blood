@@ -50,7 +50,13 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
     }
 
     /// The agents that its words name.
-    var named: [Agent.ID] { agents + (asked?.hasPrefix("agents ") == true ? skills : []) }
+    var named: [Agent.ID] {
+        let words = asked?.split(separator: " ").map(String.init) ?? []
+        return agents + (words.first == "agents" ? skills : words.first == "limit" ? Array(words.dropFirst().prefix(1)) : [])
+    }
+
+    /// Whether it is about which agents count or which repos are looked at.
+    var isAboutList: Bool { ["agents", "repo"].contains(asked?.split(separator: " ").first) }
 
     func words(_ name: (Agent.ID) -> String) -> Words {
         guard let asked else { return Words(title: "A change whose record cannot be read") }
@@ -78,7 +84,7 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
             }
             return Words(title: title, skills: skills, place: repo)
         case "add": return Words(title: "Added", skills: skills, place: places())
-        case "new": return Words(title: "Wrote", skills: skills, place: repo)
+        case "new": return Words(title: "Created", skills: skills, place: repo)
         case "fix": return Words(title: "Mended the header", skills: skills, place: places())
         case "update": return Words(title: "Updated", skills: skills, place: places())
         case "remove": return Words(title: "Removed", skills: skills, place: places())
@@ -88,6 +94,16 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
             if typed.contains("--history") { return Words(title: "Stopped reading the history of \(who)") }
             if about.first == "hide" { return Words(title: "Hid \(who)") }
             if about.first == "show" { return Words(title: "Showed \(who) again") }
+        case "limit":
+            guard about.count == 2 else { break }
+            let list = "\(name(about[0]))’s list"
+            let title = switch about[1] {
+            case "all": "Raised the limit of \(list)"
+            case "default": "Back to the usual limit of \(list)"
+            case "none": "Took your own limit of \(list) out"
+            default: "Set the limit of \(list) to \(about[1])"
+            }
+            return Words(title: title)
         case "repo":
             let folders = skills.formatted(.list(type: .and))
             if about.first == "add" { return Words(title: "Added \(skills.count == 1 ? "a repo" : "repos") to look at", place: folders) }

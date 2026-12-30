@@ -55,12 +55,7 @@ nonisolated struct Program: Sendable {
         try await ask(changing(["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? [])))
     }
 
-    /// Takes one change back. Answers as `set` does.
-    func undo(_ change: String) async throws(Trouble) -> Reply<Change?> {
-        try await take(["undo", change])
-    }
-
-    /// Does what the program itself offered in the `next` of a change. Answers as `set` does.
+    /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
     func take(_ args: [String]) async throws(Trouble) -> Reply<Change?> {
         try await ask(changing(args))
     }
@@ -71,24 +66,11 @@ nonisolated struct Program: Sendable {
         return names.agents + names.hidden + names.absent
     }
 
-    /// The changes of the skills called `name`, or of all, and only the newest ones with a limit.
-    func history(of name: String? = nil, limit: Int? = nil) async throws(Trouble) -> [Past] {
-        let reply: Reply<Pasts?> = try await ask(reading(["history"] + (name.map { [$0] } ?? []) + (limit.map { ["--limit", "\($0)"] } ?? [])))
+    /// The newest changes, and every older one that did not finish.
+    func history(limit: Int) async throws(Trouble) -> [Past] {
+        let reply: Reply<Pasts?> = try await ask(reading("history", "--limit", "\(limit)"))
         guard let pasts = reply.content else { throw .unreadable }
         return pasts.changes
-    }
-
-    /// Makes one change again that was taken back. The program's `redo` takes no ID: it makes that one again which was taken
-    /// back last, also in a terminal. So the history is asked first whether it is this one, and else why it cannot be.
-    func redo(_ change: String) async throws(Trouble) -> Reply<Change?> {
-        let changes: [Past]
-        // Nothing is written yet, however this one ends.
-        do { changes = try await history() } catch { throw .refused(error.words) }
-        let one = changes.first { $0.id == change }
-        guard let one, one.next.contains(where: { $0.args == ["redo"] }) else {
-            throw .refused(one?.why ?? "It cannot be made again, because something else was changed or taken back since.")
-        }
-        return try await take(["redo"])
     }
 
     /// This program with everything in its environment that a new terminal window of the person has. An app opened from the

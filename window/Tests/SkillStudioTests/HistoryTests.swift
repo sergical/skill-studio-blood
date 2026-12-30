@@ -45,7 +45,7 @@ extension LibraryTests {
         // Not by its old button either, before the history was read again.
         browser.history.take(removed.next[0], of: removed)
         #expect(!library.isBusy)
-        #expect(try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).split(separator: "\n").count { $0 == "undo" } == 1)
+        #expect(try runs("undo") == 1)
         await browser.reread()
         #expect(try row(browser, "remove audit-fonts").state == .takenBack)
 
@@ -58,6 +58,81 @@ extension LibraryTests {
         try await settle()
         #expect(state(codex) == .off)
         #expect(browser.chosen == codex.skill)
+    }
+
+    @Test func `a change is made again alone, and not the one that a terminal took back since`() async throws {
+        let browser = Browser(library: library)
+        await browser.start()
+        let codex = try place("api-docs", "codex")
+        library.press(.off, at: codex)
+        library.undo()
+        try await settle()
+        await browser.reread()
+        let row = try row(browser, "set api-docs off --agent codex")
+        let again = try #require(row.next.first { $0.args == ["redo", row.id] })
+        let other = try place("pdf", "codex")
+        let made = try #require(try await program.set(other.skill, to: .off, for: "codex").undo)
+        _ = try await program.take(["undo", made])
+        // Before the window heard of it: then its button rests.
+        library.take(again, of: row)
+        try await settle()
+        #expect(library.complaints[.change(row.id)]?.said.contains("a change was made or taken back since") == true)
+        await library.look()
+        #expect(state(codex) == .automatic)
+        #expect(state(other) == .automatic)
+    }
+
+    @Test func `beside the chosen row is the page of its skill, and an agent that is shown again is there at once`() async throws {
+        await library.look()
+        let (docs, notes) = (try place("api-docs", nil).skill, try place("changelog", nil).skill)
+        _ = try await program.set(notes, to: .off, for: nil)
+        _ = try await program.set(docs, to: .off, for: nil)
+        _ = try await program.take(["agents", "hide", "pi"])
+        let browser = Browser(library: library)
+        await browser.start()
+        #expect(!library.agents.contains { $0.id == "pi" })
+        browser.shelf = .changes
+        browser.change = try row(browser, "set changelog off").id
+        #expect(browser.chosen == notes)
+        browser.shelf = .all
+        browser.chosen = docs
+        browser.shelf = .changes
+        #expect(browser.chosen == notes)
+        // Another skill, from a link on the page.
+        browser.open(docs)
+        #expect(browser.chosen == docs && browser.change == nil)
+
+        let hidden = try row(browser, "agents hide pi")
+        #expect(hidden.words(library.name).title == "Hid pi")
+        browser.history.take(hidden.next[0], of: hidden)
+        try await settle()
+        #expect(library.agents.contains { $0.id == "pi" })
+    }
+
+    @Test func `a change that is made again only in part is in effect, and the next Undo takes it back`() async throws {
+        // This repo has a skill of the same name, which pi loads there.
+        try write("shop/.agents/skills/api-docs/SKILL.md", "---\nname: api-docs\ndescription: The shop's own.\n---\n")
+        try FileManager.default.createDirectory(at: home.appending(path: "shop/.git"), withIntermediateDirectories: true)
+        let shop = home.appending(path: "shop").path
+        try write(".pi/agent/trust.json", "{\"\(shop)\": true}")
+        await library.look()
+        let made = try #require(try await program.set(try place("api-docs", "pi").skill, to: .off, for: "pi").undo)
+        var there = program
+        there.folder = shop
+        let library = Library(program: there)
+        let browser = Browser(library: library)
+        await browser.start()
+        let row = try #require(browser.history.changes.first { $0.id == made })
+        browser.history.take(row.next[0], of: row)
+        try await settle(library)
+        #expect(library.canRedo && !library.canUndo)
+        library.redo()
+        try await settle(library)
+        #expect(library.complaints[.change(made)]?.left.map(\.agent) == ["pi"])
+        #expect(library.canUndo && !library.canRedo)
+        library.undo()
+        try await settle(library)
+        #expect(library.canRedo && !library.canUndo)
     }
 
     @Test func `an unfinished change is told apart with its ways out, and one that is refused says so and changes nothing`() async throws {
