@@ -39,20 +39,30 @@ pub enum Fault {
     Colon
     /// One that ends in a colon, or has a colon and goes on in the next line.
     ColonLast
+    /// One that has a colon only in a line that it goes on in.
+    ColonBelow
     /// One that starts with something in brackets and goes on behind them.
     Bracket
-    /// One that starts with `@`, a backquote or a bracket that Codex puts in quotes itself, and OpenCode does not.
+    /// One that starts with `@` or a backquote.
     Sign
+    /// The name or the description, when it starts with `? ` or with something in brackets, and a colon comes later: OpenCode takes that for a list or for keys. At another key it is a `Bracket`.
+    Pair
+    /// One that starts with a bracket that is not closed.
+    Open
     /// One that starts with another sign that YAML gives a meaning, such as `*` or `%`.
     Special
-    /// One that starts with `- ` or `? `.
+    /// One that starts with `- `, or with `? ` at another key than the name and the description.
     Dash
+    /// One of those two that starts with `? ` and has no colon.
+    Question
     /// One that starts with `!`: YAML takes the first word away.
     Tag
     /// One that starts with `|` or `>` and has a colon, all on one line.
     Block
-    /// A text in a line below a key, such as `metadata:`, that is not in quotes and has one of the faults `Colon`, `Bracket` and `Sign`.
+    /// A text in a line below a key, such as `metadata:`, that is not in quotes and has one of the faults `Colon`, `Bracket`, `Sign` and `Open`.
     Below
+    /// One there that starts with something in brackets or with `? `, and a colon comes later.
+    BelowPair
     /// A text folded over lines with `|` or `>`, in a header that is not YAML for a fault elsewhere.
     Folded
     /// A quote that is not closed, or closed too early.
@@ -144,8 +154,6 @@ pub struct Agent {
     names_by_folder: bool
     /// The faults in a header for which it does not load the skill.
     refuses: Vec<Fault>
-    /// It mends a text with a colon or a bracket itself, but not that of a key with a hyphen, such as `argument-hint`: there it refuses the skill.
-    trips_on_hyphens: bool
     /// The faults with which it loads the skill, and never offers it to its model: only a person can start it.
     withholds: Vec<Fault>
     /// The faults with which it loads the skill, and goes by nothing its header says.
@@ -164,7 +172,7 @@ pub struct Agent {
     checked: Checked
 }
 
-/// What a row says of a header's faults was asked of each agent itself on 2026-12-29, by the cases `headers` of checks/agents/e2e.py: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.6.7, pi 1.12.0 and Grok Build 1.0.122. Cursor needs an account, so that it refuses none is a guess.
+/// What a row says of a header's faults was asked of each agent itself on 2026-12-29, and of OpenCode on 2026-12-30, by the cases `headers` of checks/agents/e2e.py: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.7.0, pi 1.12.0 and Grok Build 1.0.122. Cursor needs an account, so that it refuses none is a guess.
 fn checked(version: str, how: str) -> Checked { Checked { version: version.clone(), date: "2026-12-25", how: how.clone() } }
 
 /// The file with a person's choices, relative to the home folder. No agent reads it.
@@ -179,9 +187,9 @@ pub fn all() -> Vec<Agent> {
             settings: [".claude/settings.json"], logs: ".claude/projects",
             repo_switch: [".claude/settings.local.json"], repo_own: false,
             repo_settings: [RepoFiles { files: [".claude/settings.json", ".claude/settings.local.json"], reach: .Folder }, RepoFiles { files: [".claude/settings.local.json"], reach: .Main }], trust: "",
-            names_by_folder: true, trips_on_hyphens: false, withholds: [],
+            names_by_folder: true, withholds: [],
             refuses: [],
-            overlooks: [.LateStart, .IndentedStart, .ColonLast, .Dash, .Below, .Folded, .Quote, .Indented, .NoSpace, .Junk],
+            overlooks: [.LateStart, .IndentedStart, .ColonLast, .ColonBelow, .Dash, .Question, .Below, .BelowPair, .Folded, .Quote, .Indented, .NoSpace, .Junk],
             asks_by_sidecar: false, starts_ask: false, obeys_hand: true, alone: [.Ask, .Off], keeps_same_name: false,
             checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos. A repo's settings: asked on 2026-12-29 with a stand-in model, see checks/agents/repos.py. Its limit for the list, skillListingBudgetFraction and SLASH_COMMAND_TOOL_CHAR_BUDGET: asked on 2026-12-30 with a stand-in model; the administrator's files are from its documents"),
         },
@@ -192,8 +200,8 @@ pub fn all() -> Vec<Agent> {
             settings: [".codex/config.toml"], logs: ".codex/sessions",
             repo_switch: [], repo_own: true,
             repo_settings: [], trust: "",
-            names_by_folder: false, trips_on_hyphens: false, withholds: [],
-            refuses: [.NoHeader, .LateStart, .NoEnd, .LongEnd, .Mark, .ColonLast, .Special, .Dash, .Block, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .LongName, .Metadata],
+            names_by_folder: false, withholds: [],
+            refuses: [.NoHeader, .LateStart, .NoEnd, .LongEnd, .Mark, .ColonLast, .ColonBelow, .Special, .Dash, .Question, .Block, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .LongName, .Metadata],
             overlooks: [],
             asks_by_sidecar: true, starts_ask: false, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: true,
             checked: checked("0.180.0", "asked: `codex debug prompt-input` in a throwaway home with test skills, in a repo two folders deep, with nested skills and an agents/openai.yaml. On 2026-12-29: its list has a repo's skills whether the repo is trusted or not, and a repo's .codex/config.toml says nothing of skills, but in a trusted one it can set the limit for the list. That limit, skills.max_context_tokens and features.omit_skill_descriptions: read in its code at rust-v0.180.0 and asked the same way on 2026-12-30; the administrator's files are from the code alone"),
@@ -207,11 +215,11 @@ pub fn all() -> Vec<Agent> {
             settings: [".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"], logs: ".local/share/opencode/opencode.db",
             repo_switch: ["opencode.json", "opencode.jsonc"], repo_own: false,
             repo_settings: [RepoFiles { files: ["opencode.json", "opencode.jsonc"], reach: .Up }, RepoFiles { files: [".opencode/opencode.json", ".opencode/opencode.jsonc", ".opencode"], reach: .Up }], trust: "",
-            names_by_folder: true, trips_on_hyphens: true, withholds: [.NoHeader, .LateStart, .IndentedStart, .NoDescription],
-            refuses: [.IndentedEnd, .NoEnd, .Sign, .Special, .Dash, .Below, .Tag, .Quote, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .EmptyDescription, .ListDescription, .NumberDescription, .NameNotText],
+            names_by_folder: true, withholds: [.NoHeader, .LateStart, .IndentedStart, .NoDescription],
+            refuses: [.IndentedEnd, .NoEnd, .ColonBelow, .Pair, .Open, .Question, .Below, .Quote, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .EmptyDescription, .ListDescription, .NumberDescription, .NameNotText],
             overlooks: [],
             asks_by_sidecar: false, starts_ask: true, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: false,
-            checked: checked("2.6.7", "asked with a stand-in model on 2026-12-29: the settings of a repo and the rules of its own agents, see checks/agents/repos.py. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill. No limit for its list: asked on 2026-12-30 with 300 skills of 1,000 characters"),
+            checked: checked("2.7.0", "asked, at first of 2.6.7, with a stand-in model on 2026-12-29: the settings of a repo and the rules of its own agents, see checks/agents/repos.py. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill. No limit for its list: asked on 2026-12-30 with 300 skills of 1,000 characters"),
         },
         Agent {
             id: .Pi, name: "pi", key: "pi", reads: [".pi/agent/skills", ".agents/skills"], named: [], moved_by: [], project_reads: [".pi/skills", ".agents/skills"],
@@ -220,8 +228,8 @@ pub fn all() -> Vec<Agent> {
             settings: [".pi/agent/settings.json"], logs: ".pi/agent/sessions",
             repo_switch: [".pi/settings.json"], repo_own: true,
             repo_settings: [RepoFiles { files: [".pi/settings.json"], reach: .Folder }], trust: ".pi/agent/trust.json",
-            names_by_folder: false, trips_on_hyphens: false, withholds: [],
-            refuses: [.NoHeader, .LateStart, .IndentedStart, .IndentedEnd, .NoEnd, .Colon, .ColonLast, .Bracket, .Sign, .Special, .Dash, .Block, .Below, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .NumberDescription],
+            names_by_folder: false, withholds: [],
+            refuses: [.NoHeader, .LateStart, .IndentedStart, .IndentedEnd, .NoEnd, .Colon, .ColonLast, .ColonBelow, .Bracket, .Sign, .Pair, .Open, .Special, .Dash, .Question, .Block, .Below, .BelowPair, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .NumberDescription],
             overlooks: [],
             asks_by_sidecar: false, starts_ask: false, obeys_hand: false, alone: [.Off], keeps_same_name: false,
             checked: checked("1.12.0", "asked with a stand-in model on 2026-12-29: a repo's settings, and trust. The rest was read in 1.11.0: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill. No limit for its list: asked on 2026-12-30 with 300 skills of 1,000 characters"),
@@ -232,7 +240,7 @@ pub fn all() -> Vec<Agent> {
             walks_up: [], to_top: false, nested: .Everywhere, project_first: true, switch_file: "", settings: [], logs: "",
             repo_switch: [], repo_own: true,
             repo_settings: [], trust: "",
-            names_by_folder: false, trips_on_hyphens: false, withholds: [],
+            names_by_folder: false, withholds: [],
             refuses: [],
             overlooks: [],
             asks_by_sidecar: false, starts_ask: false, obeys_hand: true, alone: [], keeps_same_name: false,
@@ -245,9 +253,9 @@ pub fn all() -> Vec<Agent> {
             settings: [".grok/config.toml"], logs: ".grok/sessions",
             repo_switch: [], repo_own: true,
             repo_settings: [], trust: ".grok/trusted_folders.toml",
-            names_by_folder: false, trips_on_hyphens: false, withholds: [],
+            names_by_folder: false, withholds: [],
             refuses: [],
-            overlooks: [.IndentedEnd, .Mark, .ColonLast, .Dash, .Below, .Folded, .Quote, .Tab, .Indented, .NoSpace, .Junk],
+            overlooks: [.IndentedEnd, .Mark, .ColonLast, .ColonBelow, .Dash, .Question, .Below, .BelowPair, .Folded, .Quote, .Tab, .Indented, .NoSpace, .Junk],
             asks_by_sidecar: false, starts_ask: false, obeys_hand: true, alone: [.Off], keeps_same_name: false,
             checked: checked("1.0.122", "asked: `grok inspect --json` in throwaway homes, two folders below the top of a repo it trusts. In a repo it does not trust yet it leaves out the skills of the repo, by the entry for the top of its main folder alone. A repo's .grok/config.toml says nothing of skills"),
         },
