@@ -74,6 +74,13 @@ nonisolated struct Program: Sendable {
         return Reply(said: reply.said, undo: nil, isPartial: reply.isPartial, content: told)
     }
 
+    /// How much room an agent has for its list of skills. Refused, with the reason, for one without a limit that is known.
+    func limit(of agent: Agent.ID) async throws(Trouble) -> Reply<Limit> {
+        let reply: Reply<Limit?> = try await ask(reading("limit", agent))
+        guard let limit = reply.content else { throw .unreadable }
+        return Reply(said: reply.said, undo: nil, isPartial: reply.isPartial, next: reply.next, content: limit)
+    }
+
     func agents() async throws(Trouble) -> [Agent] {
         let reply: Reply<AgentNames?> = try await ask(reading("agents"))
         guard let names = reply.content else { throw .unreadable }
@@ -148,7 +155,7 @@ nonisolated struct Program: Sendable {
         if answer.form > Answer<Content>.knownForm { throw .newer }
         guard answer.command == command.words[0], answer.end.exit == number else { throw .unreadable }
         guard answer.end == .done || answer.end == .partial else { throw .refused(answer.said) }
-        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, content: answer.content)
+        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, next: answer.next, content: answer.content)
     }
 
     /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
@@ -193,7 +200,9 @@ nonisolated struct Program: Sendable {
             watch.cancel()
             await clear(group)
             if Task.isCancelled { throw .silent }
-            Log.program.error("\(name, privacy: .public) did not run: \(error)")
+            // What kind of error it was, and nothing with a path in it.
+            let kind = (error as? SubprocessError).map { "\($0.code), \($0.underlyingError.map { "\($0)" } ?? "no reason")" } ?? "\(type(of: error))"
+            Log.program.error("\(name, privacy: .public) did not run: \(kind, privacy: .public)")
             throw (error as? SubprocessError)?.code == .executableNotFound ? .missing : .crashed
         }
     }

@@ -100,6 +100,39 @@ fn Room.came_whole(m: Room) -> bool {
     m.in_folder && m.list is .Some(b) && b.described && !b.full() && !new
 }
 
+/// A skill in the whole list of an agent, with the whole description that its own file has. `known` is false when no description is known, and `bare` when the last list had its name alone.
+struct Share { name: str, id: Option<str>, size: u64, known: bool, bare: bool }
+
+/// What the whole list is made of: every skill that the agent has on its own now, and those that only its last list knows.
+fn Room.parts(m: Room) -> Vec<Share> needs { disk.Read } {
+    let (who, out): (agents.Agent, Vec<Share>) = (m.who(), [])
+    for r in m.a.view.rows {
+        if r.agent != m.agent { continue }
+        if r.entry is .Some(e) {
+            if m.a.facts.entries[e].skill is .Some(k) && r.rule is .Some(rule) && view.state(rule) is .Some(.Auto) {
+                out.push(Share { name: r.name.clone(), id: .Some(m.a.facts.skills[k].folder.clone()), size: m.line(r, if view.by_name_only(m.a.facts, who, m.agent, e) { 0 } else { view.full_size(who, m.a.facts, m.a.facts.skills[k]) }), known: true, bare: false })
+            }
+            continue
+        }
+        if m.brought.any({ s => s.name == r.name && s.each[m.agent].loads }) { continue }
+        let .Some(l) = m.a.facts.listed.find({ l => l.agent == m.agent && l.name == r.name }) else { continue }
+        let described = r.given is .Some(.Described)
+        let whole = if described { 0 } else { m.whole_of(r.name) }
+        out.push(Share { name: r.name.clone(), id: .None, size: if whole == 0 { view.taken(who, l) } else { m.line(r, whole) }, known: described || whole > 0, bare: r.given is .Some(.NameOnly) })
+    }
+    for s in m.brought { if s.each[m.agent].state is .Some(.Auto | .AgentOnly) { out.push(Share { name: s.name.clone(), id: .Some(s.id.clone()), size: view.line_of(who, s.name, s.name, m.whole_of(s.name)), known: true, bare: false }) } }
+    out
+}
+
+/// The few skills that take the most of the whole list.
+fn longest_of(parts: Vec<Share>) -> Vec<answer.Filling> {
+    let all = parts.clone()
+    all.sort_by { x, y => if x.size == y.size { x.name.cmp(y.name) } else { y.size.cmp(x.size) } }
+    let out: Vec<answer.Filling> = []
+    for p in all { if out.len() < 5 { out.push(answer.Filling { name: p.name.clone(), id: p.id.clone(), size: p.size }) } }
+    out
+}
+
 /// THE RULE for `all`. When the last list here was written with the settings of today and came whole, its limit does, whatever an estimate says. Else it goes by what every skill's own file has, and by that list for nothing but the
 /// skills that have no file here, and adds a quarter. A limit costs nothing by itself, a higher one only lets through what is there.
 fn Room.need(m: Room) -> Need needs { disk.Read } {
@@ -114,19 +147,10 @@ fn Room.need(m: Room) -> Need needs { disk.Read } {
     }
     // For what is not known.
     let (sum, spare): (u64, u64) = (0, if m.list is .None { BUILT_IN } else { 0 })
-    for r in m.a.view.rows {
-        if r.agent != m.agent { continue }
-        if r.entry is .Some(e) {
-            if m.a.facts.entries[e].skill is .Some(k) && r.rule is .Some(rule) && view.state(rule) is .Some(.Auto) { sum += m.line(r, if view.by_name_only(m.a.facts, who, m.agent, e) { 0 } else { view.full_size(who, m.a.facts, m.a.facts.skills[k]) }) }
-            continue
-        }
-        if m.brought.any({ s => s.name == r.name && s.each[m.agent].loads }) { continue }
-        let .Some(l) = m.a.facts.listed.find({ l => l.agent == m.agent && l.name == r.name }) else { continue }
-        let whole = if r.given is .Some(.Described) { 0 } else { m.whole_of(r.name) }
-        sum += if whole == 0 { view.taken(who, l) } else { m.line(r, whole) }
-        if whole == 0 && !(r.given is .Some(.Described)) && !(covered && r.given is .Some(.NameOnly)) { spare += m.a.facts.longest }
+    for p in m.parts() {
+        sum += p.size
+        if !p.known && !(covered && p.bare) { spare += m.a.facts.longest }
     }
-    for s in m.brought { if s.each[m.agent].state is .Some(.Auto | .AgentOnly) { sum += view.line_of(who, s.name, s.name, m.whole_of(s.name)) } }
     takes = std.num.max(takes, sum)
     let wants = (takes + if codex { spare / 4 } else { spare }) * 5 / 4
     if !codex {
@@ -219,7 +243,8 @@ fn show_limit(r: Run, key: str) -> answer.Answer<answer.Limit> needs { disk.Read
     let value: Option<str> = if codex && l.size.value is .Some(_) { .Some("${m.said()}") } else { l.size.value.clone() }
     let unit = if codex { "tokens" } else if l.in_characters { "characters" } else { "fraction" }
     let of = if unit == "fraction" { "of the model's context" } else { unit }
-    let out = "${who.name}'s list of skills may take ${if value is .Some(v) { "${v} ${of}, set by ${answer.short(home, l.size.by)}" } else if codex { "2% of the model's context, which is its default" } else { "${CLAUDE_USUAL} ${of}, which is its default" }}.\n"
+    let room = if value is .Some(v) { "${v} ${of}, set by ${answer.short(home, l.size.by)}" } else if codex { "2% of the model's context, which is its default" } else { "${CLAUDE_USUAL} ${of}, which is its default" }
+    let out = "${who.name}'s list of skills may take ${room}.\n"
     let list: Option<answer.Given> = .None
     if codex && n.names { out.push("It gives the names alone, without descriptions, ${if l.omits.value is .None { "as Codex does since version 0.176 unless its settings say otherwise" } else { "set by ${answer.short(home, l.omits.by)}" }}.\n") }
     if m.list is .Some(b) {
@@ -239,7 +264,7 @@ fn show_limit(r: Run, key: str) -> answer.Answer<answer.Limit> needs { disk.Read
         if b.missing is .None { out.push(" Whether it left out any skill for want of room is not known.") }
         if m.in_folder && !m.same { out.push(" Its settings changed since, so the next list may differ.") }
         out.push("${sentence(b.capped, "description", "is longer than ${longest} characters, the most it gives of any", "are longer than ${longest} characters, the most it gives of any")}\n")
-        list = .Some(answer.Given { at: told.at, version: told.version, in_folder: m.in_folder, skills: in_all, size: b.listed, cut: b.cut, capped: b.capped, by_name: b.by_name, not_by_limit: other, missing: b.missing })
+        list = .Some(answer.Given { at: told.at, version: told.version, in_folder: m.in_folder, skills: in_all, whole: in_all - std.num.min(in_all, b.cut + b.capped + b.by_name), size: b.listed, cut: b.cut, capped: b.capped, by_name: b.by_name, not_by_limit: other, missing: b.missing })
     } else { out.push("${if who.no_history.is_empty() { "It has not written down a list yet" } else { "What its last list held is not known, since its history is not read: ${who.no_history}" }}.\n") }
     let (writes, next): (bool, Vec<answer.Next>) = (n.size is .Some(_) || n.names, [])
     let why: Option<str> = if writes { m.overruled(n) } else { .None }
@@ -251,7 +276,7 @@ fn show_limit(r: Run, key: str) -> answer.Answer<answer.Limit> needs { disk.Read
     if l.size.by == who.switch_file || l.omits.by == who.switch_file { next.push(answer.Next { say: "Back to its default${if codex { ", without descriptions" } else { "" }}", args: ["limit", key.clone(), "default"] }) }
     next.append_move(answer.allow(l.lost))
     let all: Option<str> = if writes && why is .None { .Some((n.size ?? value ?? "none").clone()) } else { .None }
-    answer.Answer { next, ..answer.done(out, answer.Limit { agent: answer.Agent { id: key.clone(), name: who.name.clone() }, value, unit, set_by: if l.size.by.is_empty() { .None } else { .Some(l.size.by.clone()) }, descriptions: !(codex && n.names), list, takes: n.takes, all, costs: if writes { m.costs(n) } else { .None }, why }) }
+    answer.Answer { next, ..answer.done(out, answer.Limit { agent: answer.Agent { id: key.clone(), name: who.name.clone() }, value, unit, room, set_by: if l.size.by.is_empty() { .None } else { .Some(l.size.by.clone()) }, descriptions: !(codex && n.names), list, takes: n.takes, longest: longest_of(m.parts()), all, costs: if writes { m.costs(n) } else { .None }, why }) }
 }
 
 /// `limit AGENT all|VALUE|none|default`: writes the limit into the person's own settings of that agent, or takes it out. For Codex every word but `default` turns the descriptions on.

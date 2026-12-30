@@ -19,7 +19,7 @@ struct HomeColumn: View {
                 if let trouble = history.trouble ?? home.trouble {
                     TroubleBar(words: "\(trouble.words)\(home.hasRead ? " This is what was known before." : "")", browser: browser) { await browser.reread() }
                 }
-                said(needs + advice)
+                Said(rows: needs + advice, agent: nil, browser: browser)
             }
             .padding(.horizontal, 12)
             if !browser.library.hasList {
@@ -48,26 +48,6 @@ struct HomeColumn: View {
         .background(Color("Page"))
         .navigationTitle("Home")
         .navigationSubtitle("")
-    }
-
-    /// What the last press on Home did, and what was said about one whose row is gone.
-    @ViewBuilder private func said(_ rows: [Home.Item]) -> some View {
-        let library = browser.library
-        let places = Set(rows.flatMap(\.places))
-        if let note = library.note, case .offer = note.place {
-            HStack(alignment: .firstTextBaseline) {
-                Text(note.words).font(.callout).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                if library.newest == note.place { Button("Undo") { browser.undo() }.controlSize(.small).disabled(library.isBusy) }
-            }
-            .padding(.vertical, 6)
-            .onChange(of: note.words, initial: true) { AccessibilityNotification.Announcement(note.words).post() }
-        }
-        ForEach(library.complaints.keys.filter { if case .offer = $0 { !places.contains($0) } else { false } }.sorted { "\($0)" < "\($1)" }, id: \.self) { place in
-            if let complaint = library.complaints[place] {
-                VStack(alignment: .leading, spacing: 4) { Complained(complaint: complaint, library: library, history: browser.history) }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
     }
 
     @ViewBuilder private var nothing: some View {
@@ -103,6 +83,44 @@ struct HomeColumn: View {
     }
 }
 
+/// What the last press on this page did, Home or that of an agent, and what was said about one whose row is gone.
+struct Said: View {
+    let rows: [Home.Item]
+    /// Nothing on Home.
+    let agent: Agent.ID?
+    let browser: Browser
+
+    private func isHere(_ place: Library.Place) -> Bool {
+        if case .offer(_, let pressed) = place { browser.library.page(of: pressed) == agent } else { false }
+    }
+    private var note: (place: Library.Place, words: String)? {
+        if let note = browser.library.note, isHere(note.place) { note } else { nil }
+    }
+    private var gone: [Library.Place] {
+        let places = Set(rows.flatMap { $0.places(on: agent) })
+        return browser.library.complaints.keys.filter { isHere($0) && !places.contains($0) }.sorted { "\($0)" < "\($1)" }
+    }
+    var isEmpty: Bool { note == nil && gone.isEmpty }
+
+    var body: some View {
+        let library = browser.library
+        if let note {
+            HStack(alignment: .firstTextBaseline) {
+                Text(note.words).font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if library.newest == note.place { Button("Undo") { browser.undo() }.controlSize(.small).disabled(library.isBusy) }
+            }
+            .padding(.vertical, 6)
+            .onChange(of: note.words, initial: true) { AccessibilityNotification.Announcement(note.words).post() }
+        }
+        ForEach(gone, id: \.self) { place in
+            if let complaint = library.complaints[place] {
+                VStack(alignment: .leading, spacing: 4) { Complained(complaint: complaint, library: library, history: browser.history) }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
 /// The skills that the program advises nothing for, by its reason.
 private struct HeldBack: View {
     let held: [Advised.Held]
@@ -132,13 +150,13 @@ private struct HeldBack: View {
 }
 
 /// One reason with its skills, one change that did not finish, or one advice.
-private struct HomeRow: View {
+struct HomeRow: View {
     let item: Home.Item
     let browser: Browser
     /// Whether all names and paths are shown.
     let isWhole: Bool
 
-    private static let few = 3
+    static let few = 3
 
     private var library: Library { browser.library }
 
@@ -151,6 +169,8 @@ private struct HomeRow: View {
             case .advice(let advice):
                 name(advice.name, advice.ids.first).fontWeight(.semibold)
                 detail(advice.why.prefix(1).uppercased() + advice.why.dropFirst())
+            // Its words stand above it.
+            case .room: EmptyView()
             }
             // The words are the program's, so nobody knows how long they are.
             ViewThatFits(in: .horizontal) {
@@ -158,7 +178,7 @@ private struct HomeRow: View {
                 VStack(alignment: .leading, spacing: 4) { buttons }
             }
             .controlSize(.small)
-            ForEach(item.places, id: \.self) { place in
+            ForEach(item.places(on: browser.page?.agent), id: \.self) { place in
                 if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library, history: nil) }
             }
         }
@@ -231,12 +251,13 @@ private struct HomeRow: View {
         case .change(let change): "Not finished: \(change.words(library.name).whole)"
         case .need(let problems): ([problems[0].say] + (problems.count == 1 ? problems.compactMap(\.name) : ["\(problems.count) \(problems[0].name == nil ? "places" : "skills")"])).joined(separator: ", ")
         case .advice(let advice): advice.name
+        case .room: "Its list of skills"
         }
     }
 }
 
 /// The button of one command that the program offers. While it runs, and while the rows are read again, it rests.
-private struct WayButton: View {
+struct WayButton: View {
     let way: Past.Way
     let item: Home.Item
     let about: [String]
@@ -251,7 +272,7 @@ private struct WayButton: View {
                 Button("Open System Settings") { openURL(TroubleBar.settings(for: (place as NSString).expandingTildeInPath)) }
             }
         } else {
-            let progress = library.progress(at: item.place(of: way))
+            let progress = library.progress(at: item.place(of: way, on: browser.page?.agent))
             Button(progress.map { $0 == .working ? "Still Working" : "Waiting" } ?? way.say) { browser.home.take(way, of: item, about: about) }
                 .accessibilityLabel(([way.say] + about + [folder].compactMap(\.self)).joined(separator: ": "))
                 .disabled(!library.canChange || browser.home.rests(item) || progress != nil)
@@ -283,23 +304,26 @@ private struct CopyButton: View {
     }
 }
 
-/// The buttons of the chosen row of Home, for who has no mouse.
+/// The buttons of the chosen row of Home, or of the page of an agent, for who has no mouse.
 struct HomeCommands: View {
     let browser: Browser
+    /// While the person types no key changes anything.
+    let isTyping: Bool
 
     var body: some View {
-        let row = browser.home.row
-        if let row {
-            let offers = row.offers
-            ForEach(offers, id: \.self) { offer in
-                Button(offer.title) { browser.home.take(offer.way, of: row, about: offer.names) }
-                    // Of several, nobody could tell which one a key does.
-                    .keyboardShortcut(offers.count == 1 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                    .disabled(!browser.library.canChange || browser.home.rests(row) || browser.library.progress(at: row.place(of: offer.way)) != nil)
-            }
-            if let text = row.prompt { Button("Copy for an Agent") { Prompt.copy(text) }.keyboardShortcut("c", modifiers: [.command, .shift]) }
+        let offers = browser.offers
+        ForEach(offers, id: \.offer) { item, offer in
+            Button(offer.title) { browser.home.take(offer.way, of: item, about: offer.names) }
+                // Of several, nobody could tell which one a key does.
+                .keyboardShortcut(offers.count == 1 ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                .disabled(isTyping || !browser.library.canChange || browser.home.rests(item) || browser.library.progress(at: item.place(of: offer.way, on: browser.page?.agent)) != nil)
         }
-        if row == nil { Button("Choose One in Home") {}.disabled(true) }
+        if browser.page == .all {
+            if let text = browser.home.row?.prompt { Button("Copy for an Agent") { Prompt.copy(text) }.keyboardShortcut("c", modifiers: [.command, .shift]) }
+            if browser.home.row == nil { Button("Choose One in Home") {}.disabled(true) }
+        } else if offers.isEmpty {
+            Button("Nothing to Do Here") {}.disabled(true)
+        }
     }
 }
 

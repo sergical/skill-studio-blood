@@ -1805,6 +1805,9 @@ def the_limit_of_a_list():
     # Before an update Codex gave every description, and now its settings alone say that it gives none. When this fails: `names` in `Room.need` goes by the last list.
     config.write_text("[skills]\nmax_context_tokens = 9000\n"); codex_gave("\n".join(f"- {n}: {long[n][:1021]}... (file: {home}/.agents/skills/{n}/SKILL.md)" for n in names), "0.175.0"); a = there("limit", "codex"); done = there("limit", "codex", "all")
     case("a list that an older Codex wrote with descriptions does not hide that it gives none now", a["data"]["descriptions"] is False and ["limit", "codex", "all"] in [n["args"] for n in a["next"]] and bool(done["undo"]) and "omit_skill_descriptions = false" in config.read_text(), [a, done])
+    # The page of an agent in the window. When this fails: `Room.parts`, or `whole` in `show_limit`.
+    (home / ".agents/skills/zl3/SKILL.md").write_text("---\nname: zl3\ndescription: Short.\n---\nBody\n"); own.write_text('{"skillListingBudgetFraction": 0.001}'); listed(names[5:]); d = there("limit", "claude")["data"]; g = d["list"]
+    case("the parts of a list add up, and the skills that take the most of it are named with their size", (g["skills"], g["whole"] + g["cut"] + g["capped"] + g["by_name"], g["by_name"], len(d["longest"])) == (10, 10, 5, 5) and "zl3" not in [x["name"] for x in d["longest"]] and all(x["id"] == str(home / ".agents/skills" / x["name"]) and x["size"] > 1000 for x in d["longest"]) and d["room"] == "0.001 of the model's context, set by ~/.claude/settings.json", d)
     # When this fails: `no_limit`, or `limit` takes an agent for one with a limit.
     others = {k: there("limit", k, "all") for k in ("pi", "opencode", "cursor", "grok")}; case("an agent without a known limit is refused with the reason", all(a["end"] == "Failed" and ("has no limit" in a["said"]) == (k in ("pi", "opencode")) for k, a in others.items()), others)
 

@@ -35,8 +35,8 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **See each skill as described, cut, name only or left out** (`listing`, "What it sees") | keep, only from lists that agents wrote | done for Claude Code, Codex, pi, OpenCode; Cursor and Grok say "not known" | S |
-| **See what fills the list** (largest skills and packs) | keep | done | S |
+| **See each skill as described, cut, name only or left out** (`listing`, "What it sees") | keep, only from lists that agents wrote | how many of each stands on the page of an agent in the window. Done for Claude Code, Codex, pi, OpenCode; Cursor and Grok say "not known" | S |
+| **See what fills the list** (largest skills and packs) | keep | done, and in the window on the page of an agent, with the five that take most | S |
 | **Try another limit and see who gains** | merge into one line: "this value shows all of them". No prediction per skill | done for Claude Code and Codex: `limit claude`, `limit codex`. pi and OpenCode have no limit, for Cursor and Grok Build it is not known | - |
 | **Save or take back the limit** from the app | keep: one more key for the existing settings edit and undo. The only decision known to come from this product's output | done: `limit claude all`, a value or `default`, with undo. See [how each agent counts](../architecture.md#the-limit-of-an-agents-list) | - |
 | **Compare two agents** | merge into `list --agent A --not B` and the coverage grid | partly: "agents disagree" lines | S |

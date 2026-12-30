@@ -16,12 +16,14 @@ final class Activity {
     private(set) var whole = Month.Tally()
     /// How many uses were found of each agent that left a history, with a plus when there may be more.
     private(set) var byAgent: [Agent.ID: String] = [:]
+    /// Which skills those were, the most used first.
+    private(set) var skillsByAgent: [Agent.ID: [Month.SkillRow]] = [:]
     /// Of the chosen day, or of all.
     private(set) var tally = Month.Tally()
     private var counting: Task<Void, Never>?
     /// Whether the count that runs may miss what was asked for since it began.
     private var isDue = false
-    /// Whether only Home waits for the count that runs.
+    /// Whether only Home or the page of an agent waits for the count that runs.
     private var isForHome = false
 
     var lens = Month.Lens() { didSet { if lens != oldValue { group() } } }
@@ -58,7 +60,7 @@ final class Activity {
         // One that was stopped has no numbers for who asks now.
         while let counting, counting.isCancelled { await counting.value }
         isForHome = forHome && (isForHome || !isCounting)
-        if again, isCounting { isDue = true }
+        if again { askAgain() }
         let count = counting ?? Task {
             repeat {
                 isDue = false
@@ -75,7 +77,10 @@ final class Activity {
         await count.value
     }
 
-    /// Stops the count that runs, if nothing but Home waits for it.
+    /// One more count follows the one that runs, if one does.
+    func askAgain() { if isCounting { isDue = true } }
+
+    /// Stops the count that runs, if nothing but Home or the page of an agent waits for it.
     func leaveHome() { if isForHome { counting?.cancel() } }
 
     /// Goes some days on in the calendar, as the arrow keys do. The first press chooses the last day.
@@ -89,11 +94,13 @@ final class Activity {
     private func sum() {
         guard let told else { return }
         whole = Month(told, .init()).tally(of: nil)
-        byAgent = Dictionary(uniqueKeysWithValues: told.agents.filter(\.hasHistory).map { agent in
+        (byAgent, skillsByAgent) = ([:], [:])
+        for agent in told.agents where agent.hasHistory {
             let month = Month(told, .init(agent: agent.id))
-            let found = month.tally(of: nil).found
-            return (agent.id, found.formatted() + (month.days.allSatisfy(\.isWhole) ? "" : "+"))
-        })
+            let tally = month.tally(of: nil)
+            byAgent[agent.id] = tally.found.formatted() + (month.days.allSatisfy(\.isWhole) ? "" : "+")
+            skillsByAgent[agent.id] = tally.skills
+        }
     }
 
     private func group() {

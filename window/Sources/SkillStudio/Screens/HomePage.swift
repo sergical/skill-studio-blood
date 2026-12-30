@@ -29,7 +29,7 @@ struct HomePage: View {
                             let copy = row.copy(in: browser.library.skills)
                             UseRow(name: row.id, help: copy == nil ? "The copy that was used is not among the skills here" : "Open this skill", found: row.found, most: used[0].found, open: copy.map { id in { browser.open(id) } })
                         }
-                        Button("Show All Activity") { browser.shelf = .activity }.controlSize(.small).padding(.top, 8)
+                        Button("Show All Activity") { browser.openActivity() }.controlSize(.small).padding(.top, 8)
                     }
                 }
                 if !browser.library.agents.isEmpty {
@@ -69,8 +69,7 @@ struct HomePage: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .background(Color("Card"), in: .rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+        .card()
     }
 
     private func row(_ agent: Agent) -> some View {
@@ -83,7 +82,7 @@ struct HomePage: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     AgentLogo(agent: agent.id).foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
-                    Button(agent.name) { browser.shelf = shelf }.buttonStyle(.link)
+                    Button(agent.name) { browser.openPage(of: agent.id) }.buttonStyle(.link)
                         .help("Show its skills")
                         .accessibilityLabel("\(agent.name), \(skills) skills, \(automatic) automatic, \(uses.map { "\($0) uses in 30 days" } ?? "uses not known")\(isFull ? ", its list is over its limit" : "")")
                 }
