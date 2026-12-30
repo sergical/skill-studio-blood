@@ -5,7 +5,8 @@ import Foundation
 final class Watch {
     private var paths: [String] = []
     private var stream: FSEventStreamRef?
-    private var links: [any DispatchSourceFileSystemObject] = []
+    /// Those that hold the links on the way.
+    private var folders: [any DispatchSourceFileSystemObject] = []
     private let changed: () -> Void
 
     /// The number of the newest change on this Mac. What `follow` gets from before a look, so that nothing after that is missed.
@@ -27,15 +28,9 @@ final class Watch {
         guard stream == nil || new != paths else { return true }
         stop()
         // For a link macOS would watch the folder it leads to, and never tell when the link leads elsewhere.
-        let isLink = Dictionary(grouping: new) { (try? FileManager.default.destinationOfSymbolicLink(atPath: $0)) != nil }
-        for path in isLink[true] ?? [] {
-            let file = open(path, O_SYMLINK | O_EVTONLY)
-            guard file >= 0 else { return refused() }
-            let link = DispatchSource.makeFileSystemObjectSource(fileDescriptor: file, eventMask: [.delete, .rename], queue: .main)
-            link.setEventHandler { [weak self] in self?.changed() }
-            link.setCancelHandler { close(file) }
-            link.resume()
-            links.append(link)
+        let isLink = Dictionary(grouping: new) { Self.lead($0) != nil }
+        for (folder, links) in Dictionary(grouping: isLink[true] ?? [], by: { ($0 as NSString).deletingLastPathComponent }) {
+            guard mind(links, in: folder) else { return refused() }
         }
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
@@ -54,6 +49,30 @@ final class Watch {
         return true
     }
 
+    /// Hears when one of these links leads elsewhere, or their folder is another one. The folder is kept open and not the links, since it stays when they are replaced.
+    /// It may be the home folder, where programs write all day: what changes no link there is no change.
+    private func mind(_ links: [String], in folder: String) -> Bool {
+        let file = open(folder, O_EVTONLY)
+        guard file >= 0 else { return false }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: file, eventMask: [.write, .rename, .delete], queue: .main)
+        var before = links.map(Self.lead)
+        source.setEventHandler { [weak self, unowned source] in
+            let now = links.map(Self.lead)
+            guard now != before || !source.data.isDisjoint(with: [.rename, .delete]) else { return }
+            before = now
+            // The next look has all of it watched anew, also when its paths are the same.
+            self?.paths = []
+            self?.changed()
+        }
+        source.setCancelHandler { close(file) }
+        source.resume()
+        folders.append(source)
+        return true
+    }
+
+    /// Where a link leads. Nothing for what is no link.
+    private static func lead(_ path: String) -> String? { try? FileManager.default.destinationOfSymbolicLink(atPath: path) }
+
     private func refused() -> Bool {
         Log.program.error("the disk is not watched")
         stop()
@@ -62,8 +81,8 @@ final class Watch {
 
     private func stop() {
         paths = []
-        links.forEach { $0.cancel() }
-        links = []
+        folders.forEach { $0.cancel() }
+        folders = []
         guard let stream else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)

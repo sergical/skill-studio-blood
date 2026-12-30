@@ -463,6 +463,41 @@ final class LibraryTests {
         try await until { library.skills.contains { $0.about == "Heard again." } }
     }
 
+    @Test(arguments: ["replaced twice", "its folder replaced"])
+    func `the link that an agent's folder goes through may be replaced, and other files beside it are nothing to look at`(how: String) async throws {
+        let files = FileManager.default
+        func link(_ at: String, to name: String) throws { try files.createSymbolicLink(atPath: home.appending(path: at).path, withDestinationPath: "../moved/\(name)") }
+        func move(_ from: String, over to: String) { #expect(rename(home.appending(path: from).path, home.appending(path: to).path) == 0) }
+        for name in ["a", "b"] { try write("moved/\(name)/skills/in-\(name)/SKILL.md", "---\nname: in-\(name)\ndescription: Here.\n---\n") }
+        for folder in ["way", "new"] { try files.createDirectory(at: home.appending(path: folder), withIntermediateDirectories: false) }
+        try link("way/now", to: "a")
+        var moved = program
+        moved.environment = program.environment.updating(["CODEX_HOME": home.appending(path: "way/now").path])
+        let library = Library(program: moved)
+        await library.open()
+        #expect(library.skills.contains { $0.name == "in-a" })
+        // Not one of what happened before.
+        try await Task.sleep(for: .milliseconds(700))
+        if how == "replaced twice" {
+            try link("new/now", to: "a")
+            move("new/now", over: "way/now")
+            try await Task.sleep(for: .milliseconds(300))
+            try link("new/now", to: "b")
+            move("new/now", over: "way/now")
+        } else {
+            try link("new/now", to: "b")
+            move("way", over: "aside")
+            move("new", over: "way")
+        }
+        try await until { library.skills.contains { $0.name == "in-b" } }
+
+        try await Task.sleep(for: .milliseconds(700))
+        let runs = try runs()
+        for number in 0..<200 { try write("way/\(number).txt", "x") }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(try self.runs() == runs)
+    }
+
     @Test func `a look waits for the change that runs, and one that failed is tried once more`() async throws {
         let library = Library(program: program, retryAfter: .milliseconds(300))
         await library.open()

@@ -3,7 +3,7 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 2,437 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 2,456 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20), with a program that made its skills up.
@@ -28,7 +28,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 13 tests, 14 s (they wait for programs that hang or do not stop), no window
+window/run.sh test                # 14 tests, 15 s (they wait for programs that hang or do not stop), no window
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -55,7 +55,7 @@ window/run.sh test                # 13 tests, 14 s (they wait for programs that 
 
 Step 29, on 30 December, on the same made-up home. `list` names the paths where a change can change its answer (`watch` in
 [json.md](../json.md)), 60 in this home. [Watch.swift](../../window/Sources/SkillStudio/State/Watch.swift) hears from macOS of changes there and nowhere else.
-Where a path is a link macOS would follow the folder it leads to, so the link itself is kept open and tells when it is replaced.
+Where a path is a link macOS would follow the folder it leads to, so the folder that holds the link is kept open, and asked where its links lead when an entry in it comes or goes.
 
 | Asked | Seen |
 |---|---|
@@ -64,7 +64,7 @@ Where a path is a link macOS would follow the folder it leads to, so the link it
 | Ten minutes of agents' logs | 45,007 writes to 13 files of six agents: no look, so nothing to draw, and 1.8 s of processor time in all. An edit after another 40 s of it was heard |
 | Killed during a look, crashing, hanging | The old list stayed, with one line and Try Again. It tried once more by itself 5 s later and then no more. A hang shows after 10 s |
 | A folder that macOS keeps closed | With an answer made up by the stand-in: the line in the pictures. The button opened "Files & Folders" in System Settings for a folder in Documents. "Permission denied" keeps its own line, without that button |
-| Links | Each within about 0.1 s: a skill edited behind a link inside a plugin's folder of Codex; the link that `CODEX_HOME` goes through replaced in one move, and an edit where it leads then. 200 writes to a log there caused no look |
+| Links | Each within about 0.1 s: a skill edited behind a link inside a plugin's folder of Codex; the link that `CODEX_HOME` goes through replaced in one move, and an edit where it leads then. 200 writes to a log there caused no look. The same link replaced by one to the same place and then by another one, and its folder moved aside with a new one put at its name: heard. 200 files made beside the link caused no look. 400 links in one folder take one open file |
 | macOS refuses to tell of changes | The window says so in one line. Try Again asks macOS again: the line went and the next edit was heard |
 | 400 skills linked from another folder | macOS opens a file for each folder over each path, 4,600 here. An app gets 256, and then nothing was watched and nothing said so. Now the app asks for more room when it starts |
 
