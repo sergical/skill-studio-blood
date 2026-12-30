@@ -66,10 +66,10 @@ pub struct MayHide { file: str, line: u64, why: str }
 @derive(Eq, Show, std.Json)
 pub struct NotLookedAt { file: str, why: str }
 
-/// Which other skills the text of a copy names, `None` when that is not known, and which name it, in the answer of `show` alone. `not_known` are the copies, this one too, whose files could not all be read.
+/// Which other skills the text of a copy names, `None` when that is not known, and which name it, in the answer of `show` alone. `not_known` are the copies, this one too, whose files could not all be read, and what lies closed where skills are.
 @derive(Eq, Show, std.Json)
 pub struct Links { to: Option<Vec<Link>>, from: Vec<Link>, not_known: Vec<NotKnown> }
-/// `skill` is the one at the other end, and `ids` its copies: none for one that is not on this Mac. `line` and `text` are `None` for a link on the disk.
+/// `skill` is the one at the other end, and `ids` its copies: none when no copy is found from here. `line` and `text` are `None` for a link on the disk.
 @derive(Eq, Show, std.Json)
 pub struct Link { skill: str, ids: Vec<str>, how: links.How, file: str, line: Option<u64>, text: Option<str> }
 @derive(Eq, Show, std.Json)

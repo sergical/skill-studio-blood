@@ -31,12 +31,8 @@ fn all_copies(a: Look) -> Vec<Copy> needs { disk.Read } {
     let from = sources.plugins(a.facts, a.agents)
     copies_in(a, of_plugins(a, mut from))
 }
-/// The agents whose model can start a skill called `name`.
-fn starters(all: Vec<Copy>, name: str) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for c in all { if c.name == name { for i in c.starts { if !out.contains(i) { out.push(i) } } } }
-    out
-}
+/// Whether the model of agent `i` can start a copy of the skill `name`.
+fn starts(all: Vec<Copy>, name: str, i: u64) -> bool { all.any { c => c.name == name && c.starts.contains(i) } }
 fn names_in(all: Vec<Copy>) -> links.Names { links.names(all.map { c => (c.name.clone(), std.path.file_name(c.folder) ?? "") }) }
 /// The words by which a text can mean the skill `name`.
 fn words_of(all: Vec<Copy>, name: str) -> Vec<str> {
@@ -45,7 +41,7 @@ fn words_of(all: Vec<Copy>, name: str) -> Vec<str> {
     out
 }
 
-/// The links in the files of copy `c` and on the disk below it, or why they are not known. With `words`, only a file that has one of them is looked at.
+/// Every link in the files of copy `c` and on the disk below it, or why they are not known. With `words`, only a file that has one of them is looked at.
 fn links_of(all: Vec<Copy>, names: links.Names, c: Copy, words: Vec<str>) -> Result<Vec<links.Link>, str> needs { disk.Read } {
     let (found, data): (Vec<links.Link>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
     let (dirs, next, met): (Vec<(str, u64)>, u64, u64) = ([("", 0)], 0, 0)
@@ -58,23 +54,24 @@ fn links_of(all: Vec<Copy>, names: links.Names, c: Copy, words: Vec<str>) -> Res
         for e in items {
             if facts.skipped(e.name) { continue }
             let path = if under.is_empty() { e.name.clone() } else { "${under}/${e.name}" }
-            let (at, folder) = (std.path.join(c.folder, path), e.kind is .Dir)
+            let (at, kind) = (std.path.join(c.folder, path), e.kind)
             if e.kind is .Symlink {
                 let to = disk.Read.resolve(at) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Err("${path} cannot be read: ${kind}") } }
                 // What is in the skill is met there.
                 if within(to, c.folder) { continue }
                 let other = all.find { o => within(to, o.folder) }
-                if other is .Some(o) && o.name != c.name { found.push(links.Link { to: o.name.clone(), how: .Reads, folder: to.clone(), file: path.clone(), line: 0, text: "" }) }
-                folder = (disk.Read.stat(to) catch { std.sys.IoError { kind, .. } => return .Err("${path} cannot be read: ${kind}") }).kind is .Dir
-                if folder && other is .Some(_) { continue }
-                if folder { return .Err("${path} is a link to a folder outside the skill, which is not read") }
+                if other is .Some(o) && o.name != c.name { found.push(links.Link { to: o.name.clone(), how: .Reads, path: "", file: path.clone(), line: 0, text: "" }) }
+                kind = (disk.Read.stat(to) catch { std.sys.IoError { kind, .. } => return .Err("${path} cannot be read: ${kind}") }).kind
+                if kind is .Dir && other is .Some(_) { continue }
+                if kind is .Dir { return .Err("${path} is a link to a folder outside the skill, which is not read") }
             }
-            if folder {
+            if kind is .Dir {
                 if deep == LEVELS { return .Err("it has folders more than ${LEVELS} deep") }
                 dirs.push((path, deep + 1))
                 continue
             }
-            if !std.text.lower(e.name).ends_with(".md") { continue }
+            // To open a named pipe would wait for ever.
+            if !(kind is .File) || !std.text.lower(e.name).ends_with(".md") { continue }
             if met == PAGES { return .Err("it has more than ${PAGES} Markdown files") }
             met += 1
             data.clear()
@@ -83,23 +80,24 @@ fn links_of(all: Vec<Copy>, names: links.Names, c: Copy, words: Vec<str>) -> Res
             if words.is_empty() || words.any({ w => std.bytes.find(data, 0, data.len(), w) < data.len() }) { found.append_move(links.read(names, c.name, path, std.text.from_utf8_lossy(data))) }
         }
     }
-    .Ok(links.strongest(found))
+    .Ok(found)
 }
 
-/// Puts into each of `copies` which skills of `all` its text names, and which name it.
-fn with_links(all: Vec<Copy>, mut copies: Vec<answer.Skill>) needs { disk.Read, std.tasks.Tasks } {
+/// Puts into each of `copies` which skills of `all` its text names, and which name it. Of what is `closed` that is not known.
+fn with_links(all: Vec<Copy>, closed: Vec<facts.Unread>, mut copies: Vec<answer.Skill>) needs { disk.Read, std.tasks.Tasks } {
     let names = names_in(all)
     // Copies of one name are named by the same texts.
     let heard: Map<str, (Vec<answer.Link>, Vec<answer.NotKnown>)> = Map.new()
     for s in mut copies {
         if !heard.contains_str(s.name) {
-            let (from, lost, words): (Vec<answer.Link>, Vec<answer.NotKnown>, Vec<str>) = ([], [], words_of(all, s.name))
+            let (from, words): (Vec<answer.Link>, Vec<str>) = ([], words_of(all, s.name))
+            let lost = closed.filter { u => u.of is .Skills }.map { u => answer.NotKnown { id: std.text.strip_suffix(u.path, "/SKILL.md") ?? u.path.clone(), why: "it cannot be read: ${u.why}" } }
             let others = all.filter { c => c.name != s.name }
             let read = std.tasks.par_map(others) { c => links_of(all, names, c, words) }
             for k in 0..others.len() {
                 let c = others[k]
                 let found = match read[k] { .Ok(x) => x, .Err(why) => { lost.push(answer.NotKnown { id: c.folder.clone(), why: why.clone() }); continue } }
-                let .Some(x) = found.find { x => x.to == s.name } else { continue }
+                let .Some(x) = links.strongest(found).find { x => x.to == s.name } else { continue }
                 let one = shown_link(x, c.name, [c.folder.clone()])
                 // Two copies of one skill have the same line.
                 if from.find_index({ o => answer.Link { ids: one.ids.clone(), ..o.clone() } == one }) is .Some(i) { from[i].ids.push(c.folder.clone()) } else { from.push(one) }
@@ -110,7 +108,7 @@ fn with_links(all: Vec<Copy>, mut copies: Vec<answer.Skill>) needs { disk.Read, 
         let (from, not_known) = heard.lookup_str(s.name) ?? ([], [])
         let own = Copy { name: s.name.clone(), folder: s.path.clone(), loads: [], starts: [] }
         let to: Option<Vec<answer.Link>> = match links_of(all, names, own, []) {
-            .Ok(found) => .Some(found.map { x => shown_link(x, x.to, all.filter { c => c.name == x.to }.map { c => c.folder.clone() }) }),
+            .Ok(found) => .Some(links.strongest(found).map { x => shown_link(x, x.to, all.filter { c => c.name == x.to }.map { c => c.folder.clone() }) }),
             .Err(why) => { not_known.push(answer.NotKnown { id: s.path.clone(), why }); .None },
         }
         s.links = .Some(answer.Links { to, from, not_known })
@@ -132,7 +130,7 @@ fn link_lines(home: str, copies: Vec<answer.Skill>) -> str {
         if own is .Some(x) { out.push("Which skills ${which} names is not known: ${x.why}.\n") }
         if l.to is .Some(to) {
             out.push(if to.is_empty() { "${which} names no other skill.\n" } else { "${which} names:\n" })
-            for x in to { out.push("  ${x.skill}: ${if x.how is .Mentions { "" } else { "needs it, " }}${does(x.how, "it")}${if x.ids.is_empty() { ", and it is not on this Mac" } else { "" }}. ${spot(x.file, x.line)}${if x.text is .Some(t) { ": ${t}" } else { "" }}\n") }
+            for x in to { out.push("  ${x.skill}: ${if x.how is .Mentions { "" } else { "needs it, " }}${does(x.how, "it")}${if x.ids.is_empty() { ", and no copy of it is found from here" } else { "" }}. ${spot(x.file, x.line)}${if x.text is .Some(t) { ": ${t}" } else { "" }}\n") }
         }
         if told.contains(s.name) { continue }
         told.push(s.name.clone())
@@ -144,60 +142,59 @@ fn link_lines(home: str, copies: Vec<answer.Skill>) -> str {
     out
 }
 
-/// Whether the folder that link `x` in copy `c` leads into is no longer there without the places `gone`. A path goes from where an agent finds the skill, which may be a link to its folder.
-fn cut_off(a: Look, c: Copy, x: links.Link, gone: Vec<str>) -> bool needs { disk.Read } {
-    if x.line == 0 { return in_one(gone, x.folder) }
+/// Whether the path of link `x`, as it stands in copy `c`, leads to something for agent `i` of look `a`: from where it finds that skill, which may be a link, or from the skill's real folder, where a shell takes it from.
+fn leads(a: Look, i: u64, c: Copy, x: links.Link) -> bool needs { disk.Read } {
     let from: Vec<str> = [c.folder.clone()]
-    for e in a.facts.entries { if e.skill is .Some(k) && a.facts.skills[k].folder == c.folder { from.push(e.path.clone()) } }
-    let there = from.map { p => std.path.join(std.path.parent(p) ?? "/", x.folder) }.filter { p => !(disk.Read.resolve(p) ?? "").is_empty() }
-    !there.is_empty() && there.all { p => in_one(gone, disk.firm(p)) || in_one(gone, disk.Read.resolve(p) ?? "") }
+    for e in a.facts.entries { if e.skill is .Some(k) && a.facts.skills[k].folder == c.folder && a.facts.reads[i].contains(e.place) { from.push(e.path.clone()) } }
+    from.any { p => try { let _ = disk.Read.stat(disk.Read.resolve(if x.line == 0 { std.path.join(p, x.file) } else { std.path.join(std.path.parent(p) ?? "/", x.path) })?)?; true } catch { std.sys.IoError { .. } => false } }
 }
 
 /// How many skills a warning names.
 const NAMED: u64 = 5
 
-/// The skills in `all`, the copies of look `a`, whose text tells an agent to do what does not work `when` it is so: to start a skill of `lost`, for the agents there that can no longer start it, or to read files in the places `gone`. Empty when there is none. It is said, and stops nothing.
-/// Whether such a skill is of use without it depends on what it wants of the other, so that is not said.
-fn stops_working(a: Look, all: Vec<Copy>, lost: Vec<(str, Vec<u64>)>, gone: Vec<str>, when: str) -> str needs { disk.Read } {
-    if gone.is_empty() && lost.all({ l => l.1.is_empty() }) { return "" }
-    let (names, words): (links.Names, Vec<str>) = (names_in(all), [])
-    for (name, _) in lost { words.append_move(words_of(all, name)) }
+/// The skills whose text tells an agent to do what worked in the look `was` and does not in `now`, the one after a change of the skills `names` that takes away what lies in `gone`: to start a skill, or to read a file. Empty when there is none. It is said, and stops nothing.
+/// Both looks are from the folder of who asks. Whether such a skill is of use without it depends on what it wants of the other, so that is not said.
+fn stops_working(was: Look, now: Look, gone: Vec<str>, names: Vec<str>, when: str) -> str needs { disk.Read } {
+    let (before, after) = (all_copies(was), all_copies(now))
+    // Only a file with one of these words can name what no longer works, and only these agents can start less.
+    let (words, fewer): (Vec<str>, Vec<u64>) = (gone.map { p => std.path.file_name(p) ?? "" }, [])
+    for c in before {
+        let lost = c.starts.filter { i => !starts(after, c.name, i) }
+        if !lost.is_empty() { words.append_move(words_of(before, c.name)); fewer.append_move(lost) }
+    }
+    if words.is_empty() { return "" }
+    let known = names_in(before)
     let (said, closed, whom, told): (Vec<str>, Vec<str>, Vec<u64>, Vec<str>) = ([], [], [], [])
-    let (starts, reads) = (false, false)
-    for c in all {
-        if in_one(gone, c.folder) || !(c.loads.any { i => !gone.is_empty() || lost.any { l => l.1.contains(i) } }) { continue }
-        let found = match links_of(all, names, c, words) { .Ok(x) => x, .Err(why) => { closed.push("${c.name}, since ${why}"); continue } }
+    let (start, read) = (false, false)
+    for c in after {
+        if !(c.loads.any { i => !gone.is_empty() || fewer.contains(i) }) { continue }
+        let found = match links_of(before, known, c, words) { .Ok(x) => x, .Err(why) => { closed.push("${c.name}, since ${why}"); continue } }
         for x in found {
-            let who: Vec<u64> = match x.how {
-                .Starts => if lost.find({ l => l.0 == x.to }) is .Some(l) { c.loads.filter { i => l.1.contains(i) } } else { [] },
-                .Reads => if !gone.is_empty() && cut_off(a, c, x, gone) { c.loads.clone() } else { [] },
-                .Mentions => [],
-            }
+            let who = c.loads.filter { i => match x.how {
+                .Starts => starts(before, x.to, i) && !starts(after, x.to, i),
+                .Reads => !gone.is_empty() && leads(was, i, c, x) && !(provide { Without(gone.clone()) } { leads(now, i, c, x) }),
+                .Mentions => false,
+            } }
             if who.is_empty() { continue }
-            if x.how is .Starts { starts = true } else { reads = true }
+            if x.how is .Starts { start = true } else { read = true }
             // One line of each skill is enough here, and `show` has them all.
-            if !told.contains(c.name) { told.push(c.name.clone()); said.push("${c.name} (${if lost.len() > 1 { "${x.to}, " } else { "" }}${spot(x.file, if x.line == 0 { .None } else { .Some(x.line) })})") }
+            if !told.contains(c.name) { told.push(c.name.clone()); said.push("${c.name} (${if names.len() > 1 { "${x.to}, " } else { "" }}${spot(x.file, if x.line == 0 { .None } else { .Some(x.line) })})") }
             for i in who { if !whom.contains(i) { whom.push(i) } }
         }
     }
     whom.sort()
     let out: Vec<str> = []
     if !said.is_empty() {
-        let (it, its) = if lost.len() > 1 { ("one of them", "their files") } else { ("it", "its files") }
-        let what = if !reads { "use ${it}" } else if !starts { "read ${its}" } else { "use ${it} or read ${its}" }
+        let (it, its) = if names.len() > 1 { ("one of them", "their files") } else { ("it", "its files") }
+        let what = if !read { "use ${it}" } else if !start { "read ${its}" } else { "use ${it} or read ${its}" }
         let first = said.slice(0, std.num.min(said.len(), NAMED))
         if said.len() > NAMED { first.push("${said.len() - NAMED} more") }
-        let all_of = if said.len() > NAMED { " ${spoken(lost.map { l => "skill-studio show ${disk.typed(l.0)}" })} ${if lost.len() == 1 { "names" } else { "name" }} them all${if gone.is_empty() { "" } else { " while ${if lost.len() == 1 { "it is" } else { "they are" }} there" }}." } else { "" }
-        out.push("${when}, ${said.len()} ${if said.len() == 1 { "skill still tells" } else { "skills still tell" }} ${spoken(whom.map { i => a.agents[i].name.clone() })} to ${what}, which then does not work: ${spoken(first)}.${all_of}")
+        let all_of = if said.len() > NAMED { " ${spoken(names.map { n => "skill-studio show ${disk.typed(n)}" })} ${if names.len() == 1 { "names" } else { "name" }} them all${if gone.is_empty() { "" } else { " while ${if names.len() == 1 { "it is" } else { "they are" }} there" }}." } else { "" }
+        out.push("${when}, ${said.len()} ${if said.len() == 1 { "skill still tells" } else { "skills still tell" }} ${spoken(whom.map { i => now.agents[i].name.clone() })} to ${what}, which then does not work: ${spoken(first)}.${all_of}")
     }
     if !closed.is_empty() { out.push("Whether ${if closed.len() == 1 { "this skill needs" } else { "these skills need" }} it is not known: ${std.text.join(closed, "; ")}.") }
     std.text.join(out, " ")
 }
 
-/// The same for the skills `names`, which agents `by` are now to have as `to`. One that goes off with them is not named.
-fn stopped_by(a: Look, names: Vec<str>, by: Vec<u64>, to: agents.Want) -> str needs { disk.Read } {
-    let all = all_copies(a)
-    let lost = names.map { n => (n.clone(), starters(all, n).filter { i => by.contains(i) && !can_start(a.agents[i], to) }) }
-    if to is .Off { for c in mut all { if names.contains(c.name) { c.loads.retain { i => !by.contains(i) } } } }
-    stops_working(a, all, lost, [], if to is .Off { "With ${spoken(names)} off" } else { "With ${spoken(names)} only when asked" })
-}
+/// The same after `set` of `names`, which moves nothing. To let an agent start a skill stops none.
+fn stopped_by(was: Look, now: Look, names: Vec<str>, to: agents.Want) -> str needs { disk.Read } { if to is .Auto { "" } else { stops_working(was, now, [], names, "With ${spoken(names)} ${if to is .Off { "off" } else { "only when asked" }}") } }

@@ -6,9 +6,9 @@ namespace links
 @std.Json(rename_all: "kebab-case")
 pub enum How { Mentions, Reads, Starts }
 
-/// Line `line` of `file` names the skill `to`. For a path, `folder` is the folder it leads into, the one beside the skill's own. A link on the disk has no line, and `folder` is then where it leads.
+/// Line `line` of `file` names the skill `to`. `path` is where a path leads, from the folder that the skill's own lies in, and else empty. A link on the disk has no line, and is `file` itself.
 @derive(Eq, Show)
-pub struct Link { to: str, how: How, folder: str, file: str, line: u64, text: str }
+pub struct Link { to: str, how: How, path: str, file: str, line: u64, text: str }
 
 /// The name of each skill, by every word that means it.
 pub struct Names { by: Map<str, str> }
@@ -54,7 +54,7 @@ pub fn read(all: Names, me: str, file: str, text: str) -> Vec<Link> {
         let line = raw.trim()
         if line.starts_with("```") || line.starts_with("~~~") { code = !code; continue }
         if code || line.is_empty() { continue }
-        for x in in_line(all, me, file, line) { if x.0 != me { out.push(Link { to: x.0.clone(), how: x.1, folder: x.2.clone(), file: file.clone(), line: n, text: first(line, SHOWN) }) } }
+        for x in in_line(all, me, file, line) { if x.0 != me { out.push(Link { to: x.0.clone(), how: x.1, path: x.2.clone(), file: file.clone(), line: n, text: first(line, SHOWN) }) } }
     }
     out
 }
@@ -70,17 +70,19 @@ pub fn strongest(found: Vec<Link>) -> Vec<Link> {
 pub fn order(a: How, name: str, b: How, other: str) -> std.Ordering { if (a is .Mentions) == (b is .Mentions) { std.text.cmp(name, other) } else if b is .Mentions { .Less } else { .Greater } }
 fn rank(how: How) -> u64 { match how { .Mentions => 0, .Reads => 1, .Starts => 2 } }
 
-/// The skills that one line names, how, and for a path the folder it leads into.
+/// The skills that one line names, how, and for a path where it leads, see `Link`.
 fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
     let out: Vec<(str, How, str)> = []
     // A name inside a path is judged as the path, and not again as a name.
     let rest = line.clone()
     for (from, to) in paths(line) {
         rest = "${rest[0..from]}${std.text.repeat(" ", to - from)}${rest[to..rest.len()]}"
-        let .Some(folder) = beside(file, line[from..to]) else { continue }
-        let known = all.meant(me, folder)
-        if refused(line, from) || (known is .None && !line[from..to].ends_with("/SKILL.md")) { continue }
-        out.push((known ?? folder.clone(), if maybe(line, from, to) { .Mentions } else { .Reads }, folder))
+        let .Some(path) = beside(file, line[from..to]) else { continue }
+        let folder = path.split("/")[0].clone()
+        let (known, how): (Option<str>, How) = (all.meant(me, folder), if maybe(line, from, to) { .Mentions } else { .Reads })
+        // A skill that is not there is shown only when it is needed.
+        if refused(line, from) || (known is .None && (how is .Mentions || !path.ends_with("/SKILL.md"))) { continue }
+        out.push((known ?? folder, how, path))
     }
     for (at, end, name) in started(rest) {
         let known = all.meant(me, name)
@@ -88,19 +90,22 @@ fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
         let how: How = if maybe(rest, at, end) { .Mentions } else { .Starts }
         if known is .Some(_) || how is .Starts { out.push((known ?? name.clone(), how, "")) }
     }
-    let (b, start): ([u8], u64) = (std.bytes.of_str(rest), 0)
+    let (b, start, says): ([u8], u64, bool) = (std.bytes.of_str(rest), 0, rest.contains(" skill"))
     for i in 0..b.len() + 1 {
         if i < b.len() && in_word(b[i]) { continue }
         // What stands before a colon and a word is a plugin.
         if i + 1 < b.len() && b[i] == ':' && in_word(b[i + 1]) { start = i + 1; continue }
-        if i > start && all.by.contains_str(rest[start..i]) && !file.starts_with("${rest[start..i]}/") && named(rest, start, i) {
+        if i > start && (says || all.by.contains_str(rest[start..i])) && !file.starts_with("${rest[start..i]}/") && named(rest, start, i) {
             // `tools:lint` names the skill of that plugin, where it is there.
             let from = start
             if start > 0 && b[start - 1] == ':' { from -= 1; while from > 0 && in_word(b[from - 1]) { from -= 1 } }
             let word = if from < start && all.by.contains_str(rest[from..i]) { rest[from..i].clone() } else { rest[start..i].clone() }
             // The text of a link leads to its address: that is read, as a path or not at all.
             let how: How = if verb(told(rest, from)) > 0 && !past(rest, i).starts_with("(") && !maybe(rest, from, i) { .Starts } else { .Mentions }
-            if all.meant(me, word) is .Some(to) && !refused(rest, from) { out.push((to, how, "")) }
+            let known = all.meant(me, word)
+            // One that is not there is known for a skill only by the word after it: "run `make`" names none.
+            if known is .None && !(how is .Starts && marked(rest, start, i) && is_name(rest[from..i]) && is_skill(past(rest, i))) { start = i + 1; continue }
+            if !refused(rest, from) { out.push((known ?? rest[from..i].clone(), how, "")) }
         }
         start = i + 1
     }
@@ -123,12 +128,12 @@ fn paths(line: str) -> Vec<(u64, u64)> {
     out
 }
 
-/// The folder beside the skill's own that `path` in its file `file` leads into, or `None` when it stays inside, goes further up, or names no file there.
+/// Where `path` in the file `file` of a skill leads, from the folder that the skill's own lies in, or `None` when it stays inside, goes further up, or names no file there.
 fn beside(file: str, path: str) -> Option<str> {
     let (parts, ups) = (path.split("/"), file.split("/").len())
     if parts.len() < ups + 2 { return .None }
     for i in 0..parts.len() { if (parts[i] == "..") != (i < ups) || parts[i].is_empty() || parts[i] == "." { return .None } }
-    .Some(parts[ups].clone())
+    .Some(std.text.join(parts.slice(ups, parts.len()), "/"))
 }
 
 /// What `line` has the agent start, as in `call the Skill tool with "pdf"`, and `twice, for "pdf" and "docx"`: where that begins, and where each name ends.
@@ -160,17 +165,23 @@ fn started(line: str) -> Vec<(u64, u64, str)> {
     out
 }
 
-/// Whether the word from `start` to `end` in `line` stands there as the name of a skill, and not as a word like any other: `/pdf`, `tools:pdf`, `pdf skill`, or marked as code, bold or a link.
+/// Whether `next`, what comes after a name, goes on with the word "skill".
+fn is_skill(next: str) -> bool { let b = std.bytes.of_str(next); next.starts_with(" skill") && (b.len() == 6 || !in_word(b[6])) }
+
+/// Whether the word from `start` to `end` in `line` stands there as the name of a skill, and not as a word like any other: `marked`, or as in `pdf skill`.
 fn named(line: str, start: u64, end: u64) -> bool {
+    let next = past(line, end)
+    !line[0..start].ends_with("npx ") && !next.starts_with(" cli") && !next.starts_with(" command") && (next.starts_with(" skill") || marked(line, start, end))
+}
+/// Whether it is written as `/pdf` or `tools:pdf`, or as code, bold or a link.
+fn marked(line: str, start: u64, end: u64) -> bool {
     let before = line[0..start]
     let after = line[end..line.len()]
-    let next = past(line, end)
-    if before.ends_with("npx ") || next.starts_with(" cli") || next.starts_with(" command") { return false }
     let b = std.bytes.of_str(before)
     let last = if b.is_empty() { ' ' } else { b[b.len() - 1] }
     let above = if b.len() < 2 { ' ' } else { b[b.len() - 2] }
     let typed = last == '/' && !after.starts_with("/") && std.bytes.of_str(" \t`*[('\"").contains(above)
-    typed || next.starts_with(" skill") || (last == ':' && is_letter(above)) || (last == '`' && after.starts_with("`")) || (last == '[' && after.starts_with("]")) || (before.ends_with("**") && after.starts_with("**"))
+    typed || (last == ':' && is_letter(above)) || (last == '`' && after.starts_with("`")) || (last == '[' && after.starts_with("]")) || (before.ends_with("**") && after.starts_with("**"))
 }
 
 /// What stands before `at` in its sentence, in small letters.

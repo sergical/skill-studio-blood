@@ -1325,7 +1325,7 @@ def who_needs_it():
     # When this fails: `links.read`, or `with_links`. A skill that is needed and not there has no ID.
     line = "Read `../docx/SKILL.md` first, then `../ocr/SKILL.md`."; shown = ask(home, "show", "pdf"); links = shown["data"]["skills"][0].get("links")
     case("show has the skills that pdf needs, and those that need or name it, each with its line", links == {"to": [link("docx", "reads", 5, line), link("ocr", "reads", 5, line)], "from": [link("check", "starts", 5, "Once done, use `pdf` to review the work."), link("letters", "reads", 5, "Read [the forms](../pdf/forms.md)."), link("report", "starts", 5, 'Call the Skill tool with "pdf".'), link("shared", "reads", None, None, "forms.md"), link("index", "mentions", 5, "- `pdf`: makes PDFs")], "not_known": []}
-        and "ocr: needs it, reads a file of it, and it is not on this Mac. SKILL.md, line 5: Read" in shown["said"] and "links" not in ask(home, "list")["data"]["skills"][0], links)
+        and "ocr: needs it, reads a file of it, and no copy of it is found from here. SKILL.md, line 5: Read" in shown["said"] and "links" not in ask(home, "list")["data"]["skills"][0], links)
 
     # When these fail: `stops_working`, or `starts_ask` in the table of agents. Off moves no folder, so a skill that reads a file of pdf is not named.
     def named(answer): return {name for name in ("check", "report", "letters", "shared", "index") if f" {name} (SKILL.md, line 5)" in answer["said"] or f" {name} (forms.md, a link on the disk)" in answer["said"]}
@@ -1350,6 +1350,43 @@ def who_needs_it():
     own, other, off = ask(home, "show", "manuals")["data"]["skills"][0].get("links"), ask(home, "show", "pdf")["data"]["skills"][0].get("links"), ask(home, "set", "pdf", "off", "--preview")
     lost = [{"id": str(real / "manuals"), "why": "it has more than 1000 Markdown files"}]
     case("the links of a skill with too many files are not known, and are not called none", own and (own["to"], own["not_known"], other["not_known"]) == (None, lost, lost) and "needs it is not known: manuals, since it has more than 1000 Markdown files." in off["said"], [own, other, off["said"]])
+
+
+def what_worked_before():
+    """A warning names what worked from the folder one stands in and then does not: skills of a repo, two copies of pdf, files that were never there, and what cannot be read."""
+    home = new_home(("pdf",)); real, shop = home / ".agents/skills", home / "shop"; (shop / ".git").mkdir(parents=True); (shop / "web").mkdir()
+    def says(at, name, text): (at / name).mkdir(parents=True, exist_ok=True); (at / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n{text}\n")
+    def there(at, *args): return json.loads(program(at, home, *args).stdout)["said"]
+    says(shop / ".claude/skills", "bill", "Use the `pdf` skill."); says(shop / "web/.claude/skills", "page", "Use the `pdf` skill.")
+
+    # When these fail: the looks that `stops_working` gets in `removal`, `set_here` and `set`.
+    gone = there(shop, "remove", "pdf", "--preview")
+    case("remove in a repo names the skill of that repo that starts pdf", "1 skill still tells Claude Code to use it, which then does not work: bill (SKILL.md, line 5)." in gone, gone)
+    below = there(shop / "web", "set", "pdf", "off", "--here", "--preview")
+    case("set --here below the top of a repo names the skill that lies there", "page (SKILL.md, line 5)" in below, below)
+    says(shop / ".agents/skills", "pdf", "Of the shop."); says(real, "report", "Use the `pdf` skill.")
+    both = there(shop, "set", "pdf", "ask", "--preview")
+    case("an agent that still has another copy of pdf to start is not named", "disable-model-invocation" in both and "Codex to use it" not in both and "still tell" not in both, both)
+
+    # When these fail: `leads`, or `links_of` gives not every link.
+    says(real, "report", "Use the `pdf` skill.\nRead `../pdf/SKILL.md`."); says(real, "letters", "Read `../pdf/template.md`."); ask(home, "set", "pdf", "off")
+    gone = ask(home, "remove", "pdf", "--preview")["said"]
+    case("with pdf off, remove names a skill for the file that it reads, and none for a file that was never there", "to read its files, which then does not work: report (SKILL.md, line 6)." in gone and "letters" not in gone, gone)
+    (home / ".claude/skills").unlink(); own = home / ".claude/skills"; says(own, "pdf", "Of Claude."); (own / "pdf/template.md").write_text("Dear\n"); (own / "letters").symlink_to(real / "letters")
+    gone = ask(home, "remove", str(own / "pdf"), "--preview")["said"]
+    case("a file that is reached by the link in one folder alone is named for the agents that look there", "1 skill still tells Claude Code, OpenCode and Grok Build to read its files, which then does not work: letters (SKILL.md, line 5)." in gone, gone)
+
+    # When this fails: `closed` in `with_links`. What cannot be read may name pdf.
+    with closed(real / "letters/SKILL.md"):
+        shown = ask(home, "show", "report"); links = shown["data"]["skills"][0]["links"]
+        case("a skill that cannot be read is not known to name nothing", [x["id"] for x in links["not_known"]] == [str(real / "letters")] and "No other skill that could be read names report." in shown["said"], shown["said"])
+
+    # When this fails: `links_of` opens what is no file, and waits for ever.
+    os.mkfifo(real / "report/x.md"); ended = []
+    for args in (["show", "pdf"], ["set", "pdf", "auto"], ["set", "pdf", "off"], ["undo"], ["remove", str(own / "pdf")], ["undo"]):
+        try: ended.append(subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, timeout=10).returncode)
+        except subprocess.TimeoutExpired: ended.append("waits")
+    case("a named pipe in a skill holds nothing up", ended == [0] * 6, ended)
 
 
 def copies_repos_and_plugins():
@@ -1585,6 +1622,7 @@ with tempfile.TemporaryDirectory() as BASE:
     copies_repos_and_plugins()
     list_and_show()
     who_needs_it()
+    what_worked_before()
     add_and_new()
     keeping_the_newest()
     removing()

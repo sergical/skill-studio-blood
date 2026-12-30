@@ -112,7 +112,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let apart = a.agents.filter { g => !copies.is_empty() && copies.all { c => c.each.any { e => e.agent == g.key && e.why == .Some(answer.NOT_THERE) } } }.map { g => g.name.clone() }
     if !apart.is_empty() && !blocked { out.push("Not where ${spoken(apart)} ${if apart.len() == 1 { "looks" } else { "look" }}.\n") }
     for c in mut copies { c.record = .Some(record_of(from, count, c)); c.size = size_of(c.path); c.scripts = .Some(scripts_of(c.path)) }
-    with_links(linked, mut copies)
+    with_links(linked, lost, mut copies)
     for c in copies {
         if c.all.why is .Some(why) && why.starts_with(answer.NOBODY) { out.push("${answer.NOBODY}\n") }
         for line in script_lines(home, c.name, c.path, c.scripts, true) { out.push("${line}\n") }

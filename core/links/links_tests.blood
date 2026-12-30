@@ -20,6 +20,10 @@ test "a line of a skill says which other skill it needs, and which it only names
         // The name leads to a path, so the file is read. And one that is only for where it is there.
         ("ads", "references/creative-research-automation.md", "hand off to [competitor-profiling](../../competitor-profiling/SKILL.md).", [("competitor-profiling", .Reads)])
         ("security-review", "SKILL.md", "| GitHub Actions workflows | Use the `gha-security-review` skill if available; otherwise `references/supply-chain.md` |", [("gha-security-review", .Mentions)])
+        // One that is not there is needed when the line says that it is a skill. Else the word may be any command, and a file of it that is read only where it is there is no need.
+        ("brainstorming", "SKILL.md", "4. Invoke the superpowers:executing-plans skill.", [("superpowers:executing-plans", .Starts)])
+        ("brainstorming", "SKILL.md", "Run `pnpm` first, and use the right skill.", [])
+        ("brainstorming", "SKILL.md", "If installed, read `../ocr/SKILL.md`.", [])
         // What is only named.
         ("ask-matt", "SKILL.md", "- **`/prototype`** is a small, throwaway program that answers one design question", [("prototype", .Mentions)])
         ("lark-apps", "references/lark-apps-role.md", "多维表格 / Base 的角色与权限走 `lark-base`；设置谁能访问应用走 `+access-scope-*`，不要路由到本命令域。", [("lark-base", .Mentions)])

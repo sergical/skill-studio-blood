@@ -579,8 +579,8 @@ fn standing(a: Look, folders: Vec<str>) -> str {
 }
 
 /// What came of asking for keys: why not, what it would change, nothing since the disk has it all, or the change, which is made and still open for the caller to keep
-/// or take back, with the look at the disk after it.
-enum Made { Refused { why: str }, Shown { would: str }, Same, Open { now: Look } }
+/// or take back. `now` is the look at the disk after it.
+enum Made { Refused { why: str }, Shown { would: str, now: Look }, Same, Open { now: Look } }
 
 fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
     let out: Vec<str> = []
@@ -772,7 +772,7 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
         .Is { plan } => {
             if !r.preview { return make(r, id, plan)? }
             let no = foreseen(a, plan)?
-            if no.is_empty() { .Shown { would: plan.would() } } else { .Refused { why: no } }
+            if no.is_empty() { .Shown { would: plan.would(), now: plan.after } } else { .Refused { why: no } }
         }
     }
 }

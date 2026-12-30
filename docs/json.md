@@ -204,12 +204,12 @@ Each row of `show` has `links`: which other skills the text of that copy names, 
 - **`how`** is `starts`: the text has the agent start the other skill, by a call of the Skill tool or by a verb right before its name, as in "Use the `pdf` skill", `reads`: it has the agent read a file in the other's folder, or a link in its folder leads into that one, or `mentions`: all else. **The first two mean that it needs the other skill.** One that only `reads`
   still works while the other is off, since off moves no folder.
 - **`skill` and `ids`** say which skill is at the other end: in `to` the one that is named, in `from` the one whose text it is. A text names a skill, never one copy of it, and which copy an agent then takes is for that agent. So `ids` in `to` are all copies of that name, and
-  **with no `ids` the skill is not on this Mac**. In `to` that is only so for one that is needed: a name that is merely mentioned and that no skill has is left out. In `from` they are the copies with this same line.
+  **with no `ids` no copy is found from this folder**: it may lie in another repo. In `to` that is only so for one that is needed, by a path to its SKILL.md, a call of the Skill tool, or a line that calls it a skill, as "Invoke the `pdf` skill". A name that is merely mentioned and that no skill has is left out. In `from` they are the copies with this same line.
 - **`file`** is the path from the folder of the skill whose text it is. `line` counts from the top of the file, and `text` is that line, at most 200 letters of it. Both are null for a link on the disk. Of several lines the first of the strongest kind is given: `starts`, then `reads`, then `mentions`.
 - **`to` is null when it is not known**, never empty: not all the Markdown files of this copy could be read, or there are more than 1,000, or they lie more than 16 folders deep. Then `not_known` says why, under the ID of this copy.
-- **`not_known`** also has each other skill of which that is so. When it is not empty, `from` may leave one of these out.
+- **`not_known`** also has each other skill of which that is so, and each skill or folder of skills in `unread`, by its path there without `/SKILL.md`. When it is not empty, `from` may leave one of these out.
 - **Order.** The needed first, then by name.
-- **Every other answer leaves `links` out.** When after `set … off`, `set … ask` or `remove` the text of another skill still has an agent do what then does not work, `said` names that skill, in the preview too, and `end` stays what it is. Of more than five it names five, says how many more there are, and `show` has them all.
+- **Every other answer leaves `links` out.** When the text of another skill tells an agent to do what works before a `set … off`, `set … ask` or `remove` and not after it, for the folder the command runs in, `said` names that skill, in the preview too, and `end` stays what it is. Of more than five it names five, says how many more there are, and `show` has them all.
 
 ## Copies
 

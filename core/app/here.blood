@@ -200,8 +200,9 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
     if !shared.is_empty() { notes.push("Note: ${std.text.join(shared, ", and ")}. All who work in this repo share that once it is in git.") }
     // Below the top an agent may go by something else, which the preview, the change and the same again all say.
     let edits: Vec<change.Edit> = if edits_of(a, files) is .Ok(x) { x.0 } else { [] }
-    let below = if top == r.folder { [] } else { otherwise(look_with(r.who, home, r.folder, edits)?, change.new(asked, home, top, [], hopes)) }
-    let stops = stopped_by(a, all.map { m => m.name.clone() }, by.filter { j => written.any { x => x.agent == j } }, to)
+    let after = look_with(r.who, home, r.folder, edits)?
+    let below = if top == r.folder { [] } else { otherwise(after, change.new(asked, home, top, [], hopes)) }
+    let stops = stopped_by(from, after, all.map { m => m.name.clone() }, to)
     if !stops.is_empty() { notes.push(stops) }
     let was = before(r, from)
     let at_top = Run { folder: top.clone(), ..r.clone() }
@@ -209,7 +210,7 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
     let now = match made {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would } => return partly(answer.Answer { end, said: "${would.trim_end()}\n${"${std.text.join(notes, " ")}${whys_of(left)}".trim()}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) }, below),
+        .Shown { would, .. } => return partly(answer.Answer { end, said: "${would.trim_end()}\n${"${std.text.join(notes, " ")}${whys_of(left)}".trim()}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) }, below),
         .Same => return partly(answer.Answer { end, said: "${"Nothing to change: ${spoken(all.map { m => m.name.clone() })} already ${if all.len() > 1 { "stand" } else { "stands" }} as asked in ${answer.short(home, top)}. ${std.text.join(notes, " ")}${whys_of(left)}".trim_end()}\n${standing(a, folders)}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) }, below),
         .Open { now } => { change.keep(r.root, id, .Make)?; now }
     }

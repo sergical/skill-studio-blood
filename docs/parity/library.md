@@ -166,12 +166,13 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - A skill that lists many others is an index. It never causes a warning. `core/skill_links.rs:238`.
 - A skill whose files could not be read has links "not known", not "none". Limit the walk to 1,000 files and 16 levels. `core/ops_skill_links.rs:24`, `:600`.
 - Done: `core/links`, which has the rules, and `core/app/links.blood`, which reads the files. A need is one of two: the text has the agent start the other skill, or read a file of it. Off moves no folder here, so it stops only the first; `remove` stops both.
+  A warning compares the look before with the look after, both from the folder one stands in: a start works for an agent that can start any copy of that name, and a read when its path leads to something, from the link where the agent finds the skill or from the skill's real folder.
   What "ask" stops is in [switching.md](switching.md#ask-and-automatic-for-one-agent).
 - **What counts as a start**, decided on 30 December 2026: a call of the Skill tool, and a verb right before the marked name, as in "Use the `pdf` skill" or "Invoke the tools:pdf skill". The verbs are `use`, `run`, `invoke`, `load`, `start`, `follow`, `apply` and "hand off to". Today's app knows
   only the call and warns of none of the others. In ten public repos `use` has 93 links, `invoke` 39, `run` 15, "hand off to" 13, `load` 8, `follow` 2 and `start` 1. `apply` has none there and stands in skills people use. Left out: `launch`, `trigger` and `read` stand before no name there, and
-  `call` before one, which says what other skills do. The text of a link to a path, as in "hand off to [pdf](../pdf/SKILL.md)", is read and not started.
-- **Compared with 0.5.6** on 30 December 2026, on the 350 skills of those ten repos in one throw-away home. It has 1,160 links and `show` 1,156, and 1,150 of them are between the same two skills. Of these 992 have the same strength. The other 158 are starts for `show`: 154 are mentions in 0.5.6 and 4 are needs by a path,
-  where a line in plain words starts the skill too. So 19 starts became 177. Six links name a skill by its folder, whose header has another name: 0.5.6 gives the folder's name, and `show` that of the skill. The last four of 0.5.6 are no names of a skill: in `/trailmark:taint-trace-run` a plugin stands before the colon.
+  `call` before one, which says what other skills do. The text of a link to a path, as in "hand off to [pdf](../pdf/SKILL.md)", is read and not started. A name that no skill here has is a start only when the word "skill" comes after it, or every "run `pnpm`" would be one.
+- **Compared with 0.5.6** on 30 December 2026, on the 350 skills of those ten repos in one throw-away home. It has 1,160 links and `show` 1,159, and 1,150 of them are between the same two skills. Of these 992 have the same strength. The other 158 are starts for `show`: 154 are mentions in 0.5.6 and 4 are needs by a path,
+  where a line in plain words starts the skill too. So 19 starts became 177. Six links name a skill by its folder, whose header has another name: 0.5.6 gives the folder's name, and `show` that of the skill. Three are of `show` alone, for a name that no skill there has: `schedule`, `static-analysis`, and the placeholder in "Use the [skill-name] skill". The last four of 0.5.6 are no names of a skill: in `/trailmark:taint-trace-run` a plugin stands before the colon.
 
 **Accepted for now**, for links, because it is rare or changes no warning:
 
@@ -181,7 +182,10 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - "Called by `/pdf`" is a mention. Today's app leaves it out; none of the ten repos has it before the name of a skill.
 - A name with a dot or a space is found only in a path or in a call of the Skill tool.
 - A folder in a skill that is a link to one outside every skill is not read: the links of that skill are not known.
-- `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop.
+- `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop. Nor does `remove` of a source, which only says what to run.
+- Two copies of one skill, one for each agent, that differ in where they name pdf: the warning gives the place of one, and `show` has both.
+- A Markdown link that leads to nothing is not told of.
+- `other:pdf` in plain words, with no such plugin here, counts as `pdf`, since the skills of a plugin are often installed alone.
 
 **Repos**
 - The home is never a repo, though agents record it as one. This once broke every default scan. `host/discovery.rs:752`.
