@@ -675,6 +675,18 @@ def one_repo_alone():
     home = two_repos(); wants = home / ".agents/wants.toml"; wants.write_text('form = 1\n[repos."~/a"]\npdf = "off"\n[repos."~/b"]\npdf = "off"\n'); ask(home, "apply"); ask(home, "undo"); fine = [at(home, folder, "redo", "--preview")["end"] for folder in (".", "a", "b")] + [at(home, "b", "redo")["end"]]; ask(home, "undo")
     wants.write_text('form = 1\n[repos."~/a"]\npdf = "off"\n[repos."~/b"]\npdf = "auto"\n'); no = [at(home, folder, "redo", *more) for folder in (".", "b") for more in (["--preview"], [])]
     case("an apply for two repos is made again from any folder, and not against what the file asks for one of them now", fine == ["Done"] * 4 and all(a["end"] == "Failed" and "now asks" in a["said"] for a in no), [fine, no])
+    # What history calls in effect is so. An agent without a line of its own for the choice goes by the header, and nothing is recorded for it. One that takes such a line out leans on the header or the settings for every folder: these are not taken back under it.
+    held = []
+    for agent in ("pi", "opencode"):
+        home = two_repos(); first = at(home, "a", "set", "own", "ask")["undo"]; was = files(home); idle = at(home, "a", "set", "own", "ask", "--here", "--agent", agent); same = files(home) == was
+        for word in ("off", "ask"): at(home, "a", "set", "own", word, "--here", "--agent", agent)
+        no = at(home, "a", "undo", first); held.append((idle["end"], idle["undo"], same, "disable-model-invocation" in idle["said"], no["end"], states(home, "a", "own")[agent])); held.append(idle["said"])
+    home = two_repos(); ids = [at(home, where, "set", "pdf", word, "--agent", "claude", *here)["undo"] for where, word, *here in ((".", "off"), (".", "auto"), ("a", "off", "--here"), ("a", "auto", "--here"))]; no = at(home, "a", "undo", ids[1])
+    case("a choice for one repo that only the header or a setting for every folder holds is not recorded, and none in effect loses what it leans on", held[::2] == [("Done", None, True, True, "Failed", "ask")] * 2 and no["end"] == "Failed" and states(home, "a", "pdf")["claude"] == "auto", [held, no])
+    # A person takes out the lines of another repo's skill of that name.
+    home = two_repos(); at(home, "b", "set", "own", "off", "--here"); at(home, "a", "set", "own", "off", "--here"); ask(home, "undo"); rows = home / ".codex/config.toml"; ignored = home / ".grok/config.toml"; theirs = f"{home}/b/.agents/skills/own"; cut = theirs in rows.read_text() and theirs in ignored.read_text()
+    rows.write_text(""); ignored.write_text(""); redone = [at(home, "a", "redo", *more)["end"] for more in (["--preview"], [])]
+    case("a choice for one repo is made again though another repo's line for a skill of that name was taken out by hand", cut and redone == ["Done"] * 2 and [states(home, name, "own")["codex"] for name in ("a", "b")] == ["off", "auto"], [cut, redone, at(home, "a", "redo")])
     # From a folder below the top that has settings of its own, or where pi does not go by the repo's.
     home = two_repos(); (home / "a/deep/opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}'); ends = [[at(home, "a/deep", "set", name, "off", "--here", "--agent", agent, *more) for more in (["--preview"], [], [])] for name, agent in (("own", "pi"), ("pdf", "opencode"))]
     case("the preview, the change and the same again say alike what does not hold in the folder below", all(a["end"] == "Partial" and [l["agent"] for l in a["data"]["left"]] == [agent] for agent, three in zip(("pi", "opencode"), ends) for a in three), [[(a["end"], a["said"]) for a in three] for three in ends])
