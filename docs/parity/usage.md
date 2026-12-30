@@ -38,11 +38,41 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 
 | What | Decision | Blood today | Size |
 |---|---|---|---|
-| Compare agents: who uses a skill, who ignores it, whose list cuts its text, and one piece of advice with its reason (`usage --compare`, Home "Review skills") | Keep. The advice becomes a `set` command: off, ask, off for one agent, or raise the list limit | Partly. The facts are there: uses per agent, what each list showed, who names the skill. No advice | M |
-| "Not enough evidence" for a skill that is new, or in a repo others share | Keep. Part of the same advice | Missing. The age of a skill is not known | S |
+| Compare agents: who uses a skill, who ignores it, whose list cuts its text, and one piece of advice with its reason (`usage --compare`, Home "Review skills") | Keep. The advice becomes a `set` command | Done for off and ask, as `advice`: see [What `advice` says](#what-advice-says). Raising the list limit is step 15b | - |
+| "Not enough evidence" for a skill that is new, or in a repo others share | Keep. Part of the same advice | Done: `advice` names those it says nothing about, with the reason | - |
 | Findings from sessions: listed nearly always but never used; used by name only; not in a folder the agent reads; no description now | Merge into `show` and the advice | Partly. `show` says what the newest list gave, not over many sessions | M |
 | "Possibly missed": a guess that a session needed a skill and did not use it | Keep, last, always called a guess. On 194 labelled sessions it was right 63% of the time and found 29 of 66 | Missing. It also needs the first message of each session | M |
 | Set a date to look at a skill again (`review set`, `due`, `clear`) | Drop. No review file exists on this Mac, and the advice above answers "is it time?" each time | Missing | - |
+
+### What `advice` says
+
+`skill-studio advice` names the skills that some agent has on its own and that no agent started by itself in the 30 days up to the last count. It is a command and not a part of the first look: that answer stays under 2 KB, most of which the lines about each agent and what is broken can fill, and it stays as fast as it was.
+
+| Reason | Advice |
+|---|---|
+| Nobody used it | `set NAME off`, or `ask` where off cannot be |
+| Only the person started it, and no agent called or read it | `set NAME ask` |
+
+Of the length of a description it says how many characters every session gets. It promises no saving.
+
+It says nothing of a skill that the person chose something for with `set`. So `set NAME auto` keeps one as it is and ends the advice. It names, with the reason, each skill it advises nothing about although no agent started it by itself:
+
+- **An agent that has it is not known for all 30 days**: its history is closed or not read, it left none, or it starts later. `agents hide` takes an agent out that is not used.
+- **It may be here for less than 30 days.** Two things prove that it was here: `uses` writes down when a count first found each skill's folder, or nothing came into or went from that folder, and no link to it was made, since the period began. The second goes by the time macOS calls the change time, which no program can set
+  back. The time a folder was made is no proof: unpacking an archive, `cp -p` and `touch` give a new folder an old one. Of the installers' records only that of `npx skills` has days, so none is asked.
+- **It lies in a git repo**, the person's own too: whether others share it is not known.
+- **An agent did not give its model the whole description** in its newest list, of whatever folder, or no list of it was found. Cursor and Grok Build write none, so of those it is not known.
+- **Another skill names it**, by the rules of step 11.
+- **`set` would refuse it.**
+
+Left out on purpose: off for one agent alone while others use the skill (few agents can do that for one skill, and the counts of a month are small), and a guess that a session needed a skill. A doubled skill is in the first look already, and a plugin is turned off as a whole.
+
+Accepted, because it is rare:
+
+- `dotagents install` writes every skill it lists again. Until `uses` has run for 30 days, those count as perhaps new.
+- A skill that was off, by hand or by a change taken back within the 30 days, can be called unused for all of them.
+- When the files of another skill cannot all be read, the advice stands, and the answer says that this one may name it.
+- The advice goes by a count that may be 7 days old. It gives the days.
 
 ### Looking at sessions
 

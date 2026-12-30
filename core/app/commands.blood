@@ -63,6 +63,10 @@ fn commands() -> Vec<Command> {
             more: "With a NAME it also names the last sessions that used that skill. Days are those of this Mac's clock.\nSessions started in a temporary folder are test runs, and left out.", ..read.clone()
         }
         Command {
+            name: "advice", options: ["--limit"], about: "which skills are worth changing: those that no agent started by itself in 30 days, with the command for each"
+            more: "It goes by the last skill-studio uses. Off is advised for a skill that nobody used, and ask for one that only you started.\nNothing is advised where that is not known for all 30 days, or for a skill that is new, that another one names, whose description an agent cut, or that lies in a git repo. Nor for one you chose something for with set.", ..read.clone()
+        }
+        Command {
             name: "repo", words: ["[add|hide]", "[PATH...]"], options: ["--preview"], writes: true, about: "the repos you work in, for list --all-repos. Or add some, or hide some"
             more: "A repo is known when an agent was started in it, as skill-studio uses finds, or when you add it, and is shown while it has a skill of its own. Its worktrees count as the repo.\nadd takes several, as in skill-studio repo add ~/src/*, and leaves out those without a skill. hide keeps one out, also after new sessions, until you add it again. Nothing in a repo is changed.", ..read.clone()
         }

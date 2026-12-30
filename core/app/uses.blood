@@ -264,8 +264,14 @@ fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<
     let every = who.clone()
     every.append_move(g.hidden.map { a => agents.Agent { no_history: "it is hidden", ..a.clone() } })
     let fresh = uses.refresh(every, home, old, now, mut lost)
+    let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
+    let here: Vec<str> = []
+    for k in 0..found.skills.len() { if !facts.in_repo(found, k) { here.push(found.skills[k].folder.clone()) } }
+    uses.found_skills(mut fresh, here, now.ns, hiding(found.unread).is_empty())
     uses.Record.save(file, std.json.encode(fresh))?
-    let (a, all) = look_with_uses(who, home, folder)
+    let unsure: Vec<facts.Unread> = []
+    let counted_by = records(home, who, mut unsure)
+    let (a, all) = look_by(who, home, found, counted_by, unsure)
     add_untold(a, fresh, "It does not say which session it is of", mut lost)
     // The record of another Mac that cannot be read belongs to no agent, and its uses are missing here.
     lost.append_move(a.facts.unread.filter { u => u.hides() || (u.of is .History && u.agents.is_empty()) })

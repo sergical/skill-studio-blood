@@ -419,13 +419,15 @@ pub fn own(home: str, top: str, who: Vec<agents.Agent>) -> (u64, Vec<facts.Unrea
 /// What `read_now` finds, and the newest list each agent wrote down for `folder`: for who shows what an agent was told. All else decides nothing by those.
 pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
     let out = read_now(home, folder, who)
-    add_lists(who, mut out)
+    add_lists(who, folder, mut out)
     out
 }
 
-/// Adds to `out` the newest list each of the agents `who` wrote down for its folder, and what of their history could not be read.
-pub fn add_lists(who: Vec<agents.Agent>, mut out: facts.Facts) needs { disk.Read, disk.Database } {
-    let folder = out.folder.clone()
+/// Whether agent `a` writes down the list of skills it gives its model. Cursor and Grok Build do not.
+pub fn has_lists(a: agents.Agent) -> bool { a.id is .Claude | .Codex | .OpenCode | .Pi }
+
+/// Adds to `out` the newest list each of the agents `who` wrote down for `folder`, or for any with an empty one, and what of their history could not be read.
+pub fn add_lists(who: Vec<agents.Agent>, folder: str, mut out: facts.Facts) needs { disk.Read, disk.Database } {
     for a in 0..who.len() {
         if !who[a].no_history.is_empty() { continue }
         if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }

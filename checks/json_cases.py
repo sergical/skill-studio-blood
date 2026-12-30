@@ -85,7 +85,7 @@ def files(home, tight=False):
 
 
 def every_command(home, skill, file):
-    looks = [["look"], ["list"], ["list", "--not-used"], ["show", skill], ["show", skill, "--diff"], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"], ["update", "none@here"], ["remove", "none@here"]]
+    looks = [["look"], ["advice"], ["list"], ["list", "--not-used"], ["show", skill], ["show", skill, "--diff"], ["sources"], ["history"], ["hashes"], ["paths", str(file)], ["help"], ["set", "--help"], ["version"], ["set", skill, "off", "--preview"], ["update", "none@here"], ["remove", "none@here"]]
     with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(lambda args: ask(home, *args), looks))
     ask(home, "uses")
     was = files(home) if home.parent == Path(BASE) else None
@@ -1645,6 +1645,40 @@ def all_my_repos():
     case("a record of the version before asks for uses first, and then a repo of a saved use is known without its log", ["uses"] in [n["args"] for n in asked["next"]] and asked["data"]["counted"] is None and known().get("~/src/new") == (1, False, today), [asked, known()])
 
 
+def what_is_worth_changing():
+    """Each thing that keeps `advice` silent about a skill, and each advice run as the command it is. Beside `named`, all skills here are unused but `typed` and `called`. When this fails: `advice`."""
+    home = new_home(("unused", "typed", "called", "named", "cut", "fresh", "kept"), TWO); logs = home / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(home / "src")); now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    def log(path, *records): path.parent.mkdir(parents=True, exist_ok=True); path.write_text("".join(json.dumps({"cwd": str(home / "src"), "sessionId": path.stem, "timestamp": now, "version": "2.1.358", **r}, separators=(",", ":")) + "\n" for r in records))
+    skill_at(home / "team", "skills/shared", "shared"); (home / "team/.git").mkdir(); (home / ".agents/skills/shared").symlink_to(home / "team/skills/shared")
+    with (home / ".agents/skills/called/SKILL.md").open("a") as file: file.write("Then use the `named` skill.\n")
+    plugin = home / ".claude/plugins/cache/shop/tools/1.0.0"; skill_at(plugin, "skills/drill", "drill"); (plugin / ".claude-plugin").mkdir(); (plugin / ".claude-plugin/plugin.json").write_text('{"name":"tools","version":"1.0.0"}')
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(plugin), "version": "1.0.0"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
+    # Unpacked from an archive: by its dates it was made long ago.
+    os.utime(home / ".agents/skills/fresh", (1.7e9, 1.7e9))
+    names = ["unused", "typed", "called", "named", "cut", "fresh", "kept", "shared"]; about = lambda n: re.search("description: (.*)", (home / f".agents/skills/{n}/SKILL.md").read_text())[1]
+    log(logs / "c1.jsonl", {"type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": names, "content": "\n".join(f"- {n}: {'Abo…' if n == 'cut' else about(n)}" for n in names)}},
+        {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "called"}}]}}, {"type": "user", "uuid": "u1", "message": {"content": "<command-name>/typed</command-name>"}},
+        {"type": "user", "isMeta": True, "parentUuid": "u1", "message": {"content": [{"type": "text", "text": f"Base directory for this skill: {home}/.agents/skills/typed\n"}]}})
+    def noted(change):
+        """Counts, and changes what the count wrote down of when it found each skill, as if it had run for longer."""
+        ask(home, "uses"); [index] = (home / ".agents/skill-studio-blood/uses").glob("*.json"); found = json.loads(index.read_text()); change(found); index.write_text(json.dumps(found))
+    def long_ago(found): [s.update(last=s["last"] - 31 * 86400 * 10**9) for s in found["skills"] if not s["folder"].endswith("/fresh")]
+    def told():
+        d = ask(home, "advice")["data"]; return {x["name"]: x["next"]["args"] for x in d["advice"]}, {n: x["why"] for x in d["left_out"] for n in x["names"]}, d["advice"]
+    entries = "\n".join(f"- {n}: {about(n)} (file: {home}/.agents/skills/{n}/SKILL.md)" for n in names); given = {"type": "response_item", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": f"<skills_instructions>\n### Available skills\n{entries}\n</skills_instructions>"}]}}
+    first = ask(home, "advice"); noted(lambda found: found.pop("skills")); young = told(); noted(long_ago); gap = told()
+    case("advice asks for a count when there is none, and with a count from before it noted when skills came, or one agent without a history, it says so and advises nothing", first["data"]["counted"] is None and ["uses"] in [n["args"] for n in first["next"]] and young[0] == gap[0] == {} and "Whether Codex used it is not known: it left no history" in gap[1]["unused"], [first["said"], young, gap])
+    ask(home, "agents", "hide", "codex"); hidden = told(); ask(home, "agents", "show", "codex")
+    case("an agent that is hidden takes no part in advice", hidden[0].get("unused") == ["set", "unused", "off"] and all(x["agents"] == ["claude"] for x in hidden[2]), hidden)
+    log(home / ".codex/sessions/x1.jsonl", {"type": "session_meta", "payload": {"id": "x1", "cwd": str(home)}}, given); ask(home, "uses"); before = told()[0]; ask(home, "set", "kept", "auto"); advice, left, rows = told()
+    case("off is advised for a skill nobody used, and ask for one that only the person started", advice == {"unused": ["set", "unused", "off"], "typed": ["set", "typed", "ask"]} and {x["name"]: x["reason"] for x in rows} == {"unused": "unused", "typed": "only-typed"} and all(x["agents"] == ["claude", "codex"] and x["chars"] == len(about(x["name"])) for x in rows), [advice, left])
+    case("nothing is advised for a skill that is new, named by another, cut from a list or in a git repo, each with the reason, nor for one of a plugin or that an agent used", {n: next((w for w in ("30 days", "another skill", "whole description", "git repo") if w in why), why) for n, why in left.items()} == {"fresh": "30 days", "named": "another skill", "cut": "whole description", "shared": "git repo"}, left)
+    case("a skill the person chose auto for is not advised about again", "kept" in before and "kept" not in {**advice, **left}, before)
+    ends = {n: [ask(home, *args, "--preview")["end"], ask(home, *args)["end"]] for n, args in advice.items()}; after = told()
+    case("each advice can be run as it stands, and is not given again", all(e == ["Done", "Done"] for e in ends.values()) and after[0] == {}, [ends, after])
+    noted(lambda found: found.update(ran="2026-01-02T10:00:00Z")); old = ask(home, "advice"); case("a count of long ago is no ground for advice", old["data"]["counted"] is None and "2026-01-02" in old["said"], old)
+
+
 def uses_of_a_closed_history():
     """What `uses` does not know, since a folder of an agent's logs is closed, `list` and `show` do not know either, until a count reads it again. When this fails: `part` in `uses.refresh`, or `last_count`."""
     home = new_home(); (home / "r/.git").mkdir(parents=True); skill_at(home / "r", ".agents/skills/own", "own"); ask(home, "repo", "add", str(home / "r")); logs = home / ".codex/sessions"
@@ -1839,6 +1873,7 @@ with tempfile.TemporaryDirectory() as BASE:
     all_my_repos()
     what_a_repo_goes_by()
     uses_of_a_closed_history()
+    what_is_worth_changing()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()

@@ -52,6 +52,8 @@ pub struct Index {
     places: Vec<Place> = []
     /// What sessions were started in, by path. They stay when their logs are gone. Empty in what a reader before `MEETS` wrote.
     met: Vec<Met> = []
+    /// The folder of each skill the last count found that is in no repo, and here `last` is the first count that found it, with none after it that did not. Empty in what an earlier version wrote.
+    skills: Vec<Met> = []
 }
 
 /// One use that counts, under the name the skill is known by. `at` is in nanoseconds, and `folder` and `repo` are empty when they are not known.
@@ -73,7 +75,7 @@ pub const MEETS: u64 = 22
 const FIRST: u64 = 19
 
 pub fn empty(machine: str) -> Index {
-    Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [], known: [], places: [], met: [] }
+    Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [], known: [], places: [], met: [], skills: [] }
 }
 
 @derive(Copy, std.Json)
@@ -1089,7 +1091,7 @@ pub fn only(index: Index, who: Vec<agents.Agent>) -> Index {
 pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
     let out = Index {
-        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(), met: [],
+        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(), met: [], skills: old.skills.clone(),
     }
     // How each agent is set up now, and how it is without any variable: the app has none, and the terminal can have some.
     let usual = places_of(agents.here(home, Map.new())).filter { p => is_read(who, p.agent) }
@@ -1241,6 +1243,14 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     out
 }
 
+/// Notes in `index` that this count, at `now`, found the skills in `folders`. With `sure` those that it did not find are gone.
+pub fn found_skills(mut index: Index, folders: Vec<str>, now: i64, sure: bool) {
+    if sure { index.skills.retain { s => folders.contains(s.folder) } }
+    let had: Map<str, bool> = Map.new()
+    for s in index.skills { had.insert(s.folder.clone(), true) }
+    for f in folders { if !had.contains_str(f) { index.skills.push(Met { folder: f.clone(), last: now }) } }
+}
+
 /// The folders `old`, and each in `index.met` or that a saved use names by its main folder now, once and with its last session. What runs in a folder for temporary files is a test run.
 fn met_in(old: Vec<Met>, index: Index, home: str) -> Vec<Met> needs { disk.Read } {
     let all = index.met.clone()
@@ -1283,7 +1293,7 @@ pub fn passing(folder: str, home: str) -> bool {
 /// `x` without the uses, which are long.
 pub fn without_hits(x: Index) -> Index {
     let seen = x.seen.map { s => Seen { agent: s.agent.clone(), path: s.path.clone(), len: s.len, modified: s.modified, hits: [], undecoded: s.undecoded } }
-    Index { reader: x.reader, machine: x.machine.clone(), ran: x.ran.clone(), since: x.since, seen, unread: x.unread.clone(), unknown: x.unknown.clone(), known: x.known.clone(), places: x.places.clone(), met: x.met.clone() }
+    Index { reader: x.reader, machine: x.machine.clone(), ran: x.ran.clone(), since: x.since, seen, unread: x.unread.clone(), unknown: x.unknown.clone(), known: x.known.clone(), places: x.places.clone(), met: x.met.clone(), skills: x.skills.clone() }
 }
 
 /// Every use that counts, over every index.
