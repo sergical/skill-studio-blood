@@ -158,6 +158,11 @@ def alone(tag):
     while json.loads(program(h, "undo", "--json")[1])["end"] == "Done": pass
     if in_repos(files()) != in_repos(was): wrong.append("undo did not leave the repos as they were")
     compare("undone", ALL)
+    if tag == "claude-here-worktree":
+        # Both checkouts write the one file that Claude Code goes by, so the older choice is not taken back under the newer.
+        first = [json.loads(program(h, "set", "ztest", word, "--here", "--agent", name, "--json", at=h / at)[1])["undo"] for at, word in (("r", "off"), (cwd, "ask"), (cwd, "off"))][0]
+        if json.loads(program(h, "undo", first, "--json")[1])["end"] != "Failed": wrong.append("the older choice was taken back")
+        compare("both", ["zkeep", "zrepo"])
     return tag, wrong
 
 

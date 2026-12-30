@@ -624,6 +624,34 @@ def one_repo_alone():
     at(home, "wt", "set", "pdf", "off", "--here"); kept = tomllib.loads((home / ".agents/wants.toml").read_text())["repos"]; idle = ask(home, "apply")
     case("in a worktree the choice for Claude Code is kept with the main folder, and apply has nothing to do", kept == {"~/a": {"pdf": {"claude": "off"}}, "~/wt": {"pdf": "off"}} and (states(home, "wt", "pdf")["claude"], states(home, "a", "pdf")["claude"]) == ("off", "off") and idle["undo"] is None, [kept, idle])
     no = [ask(home, "set", "pdf", "off", "--here"), at(home, "a", "set", "pdf", "off", "--here", "--agent", "codex")]; case("in the home folder, and for an agent without a setting for one repo, --here changes nothing", all(a["end"] == "Failed" for a in no) and "Codex" in no[1]["said"], no)
+    # Both checkouts write the same line of the same file, so the newest of them goes first. When this fails: `change.same`.
+    for words in (["wt", "auto"], ["a", "off"], ["wt", "ask"], ["wt", "off"]): last = at(home, words[0], "set", "pdf", words[1], "--here", "--agent", "claude")
+    older = [c["id"] for c in ask(home, "history")["data"]["changes"] if c["asked"].startswith("set pdf off") and c["asked"].endswith("in ~/a")][0]; no = [(at(home, "b", "undo", older), last["undo"])]
+    # The later one found Claude Code off already, and wrote for OpenCode alone.
+    while ask(home, "undo")["end"] == "Done": pass
+    older, last = (at(home, folder, "set", "pdf", "off", "--here")["undo"] for folder in ("a", "wt")); no.append((at(home, "b", "undo", older), last))
+    case("a choice made in the main folder is not taken back under a later one made in a worktree", all(a["end"] == "Failed" and a["next"][0]["args"] == ["undo", by] for a, by in no) and states(home, "wt", "pdf")["claude"] == "off", no)
+    # A skill of each repo's own goes by its path in one file of the person's.
+    home = two_repos(); older = at(home, "a", "set", "own", "off", "--here")["undo"]; at(home, "b", "set", "own", "off", "--here"); one = ask(home, "undo", older)
+    case("nor does a choice for one repo's own skill stand in the way of another repo's", one["end"] == "Done" and (states(home, "a", "own")["codex"], states(home, "b", "own")["codex"], states(home, "b", "own")["grok"]) == ("auto", "off", "off"), one)
+    # A repo's settings file that is a link to the person's own holds in every folder.
+    home = two_repos(); (home / ".claude/settings.json").write_text("{}"); (home / "a/.claude").mkdir(exist_ok=True); (home / "a/.claude/settings.local.json").symlink_to(home / ".claude/settings.json"); was = files(home)
+    no = at(home, "a", "set", "pdf", "off", "--here", "--agent", "claude"); (home / ".agents/wants.toml").write_text('form = 1\n[repos."~/a"]\npdf = { claude = "off" }\n'); left = ask(home, "apply"); (home / ".agents/wants.toml").unlink()
+    case("a repo's settings file that leads out of it is not written, and where it leads is named", all(a["end"] == "Failed" and "~/.claude/settings.json" in a["said"] for a in (no, left)) and files(home) == was and all("off" not in e["can_here"] for e in row(home, "a", "pdf")["each"] if e["agent"] == "claude"), [no, left])
+    # On in one repo while it is off everywhere, asked for twice.
+    home = two_repos(); ask(home, "set", "pdf", "off", "--agent", "claude"); at(home, "a", "set", "pdf", "auto", "--here", "--agent", "claude"); was = files(home); twice = at(home, "a", "set", "pdf", "auto", "--here", "--agent", "claude")
+    case("the same choice asked for again changes nothing", twice["end"] == "Done" and twice["undo"] is None and files(home) == was, twice)
+    # The choice in the file is another one since. When this fails: `unwelcome`.
+    home = two_repos(); wants = home / ".agents/wants.toml"; wants.write_text('form = 1\n[repos."~/a"]\npdf = "off"\n[repos."~/b"]\npdf = "off"\n'); ask(home, "apply"); ask(home, "undo"); fine = [at(home, folder, "redo", "--preview")["end"] for folder in (".", "a", "b")] + [at(home, "b", "redo")["end"]]; ask(home, "undo")
+    wants.write_text('form = 1\n[repos."~/a"]\npdf = "off"\n[repos."~/b"]\npdf = "auto"\n'); no = [at(home, folder, "redo", *more) for folder in (".", "b") for more in (["--preview"], [])]
+    case("an apply for two repos is made again from any folder, and not against what the file asks for one of them now", fine == ["Done"] * 4 and all(a["end"] == "Failed" and "now asks" in a["said"] for a in no), [fine, no])
+    # From a folder below the top that has settings of its own, or where pi does not go by the repo's.
+    home = two_repos(); (home / "a/deep/opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}'); ends = [[at(home, "a/deep", "set", name, "off", "--here", "--agent", agent, *more) for more in (["--preview"], [], [])] for name, agent in (("own", "pi"), ("pdf", "opencode"))]
+    case("the preview, the change and the same again say alike what does not hold in the folder below", all(a["end"] == "Partial" and [l["agent"] for l in a["data"]["left"]] == [agent] for agent, three in zip(("pi", "opencode"), ends) for a in three), [[(a["end"], a["said"]) for a in three] for three in ends])
+    # What cannot be read stops the command for every agent.
+    (home / "a/opencode.json").write_text("{}")
+    with closed(home / "a/opencode.json"): shut = [row(home, "a", "pdf")["all"]["can_here"], at(home, "a", "set", "pdf", "off", "--here")["end"]]
+    case("nothing is offered for all while a settings file of one agent cannot be read", shut == [[], "Failed"], shut)
 
 
 def past(home, *args):
@@ -1203,7 +1231,9 @@ def list_and_show():
 
     # When this fails: `id` in `answer.skills`, or `by_id`. The page of a skill, its buttons and the list are about the same copy.
     row = next(s for s in rows["skills"] if s["path"] == str(home / ".claude/skills/pdf")); page = ask(home, "show", row["id"])["data"]["skills"]
-    case("show takes an ID and gives that one copy as list has it, with its text and size", [(s["id"], s["each"], s["all"]) for s in page] == [(row["id"], row["each"], row["all"])] and page[0]["text"] == "Use the pdf.\nThen stop.\n" and page[0]["size"] == {"files": 1, "bytes": len((home / ".claude/skills/pdf/SKILL.md").read_bytes())}, page)
+    # What `set --here` accepts is in `show` alone.
+    def listed(stand): return {k: v for k, v in stand.items() if k != "can_here"}
+    case("show takes an ID and gives that one copy as list has it, with its text and size", [(s["id"], [listed(e) for e in s["each"]], listed(s["all"])) for s in page] == [(row["id"], row["each"], row["all"])] and page[0]["text"] == "Use the pdf.\nThen stop.\n" and page[0]["size"] == {"files": 1, "bytes": len((home / ".claude/skills/pdf/SKILL.md").read_bytes())}, page)
     done = ask(home, "set", row["id"], "off"); after = ask(home, "undo", done["undo"])
     case("set takes an ID too, and both copies of the skill are off", done["end"] == after["end"] == "Done" and {s["id"] for s in done["data"]["skills"]} == {str(real / "pdf"), row["id"]} and all(s["all"]["state"] == "off" for s in done["data"]["skills"]), done)
     (home / "mine").mkdir(); (home / "mine/SKILL.md").write_text("---\nname: mine\ndescription: Mine.\n---\n")
