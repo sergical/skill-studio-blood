@@ -40,9 +40,11 @@ fn its_update(o: answer.Origin, name: str) -> str {
     match o.installer { .NpxSkills => "${at} skills update ${disk.typed(name)}${if o.repo is .Some(_) { " --project" } else { " --global" }} --yes", .Dotagents => "${at} @sentry/dotagents ${if o.repo is .Some(_) { "--project " } else { "" }}install", _ => "" }
 }
 
-/// Whether skill `k` of the source `o` may be brought to the newest commit. This alone decides it, for `update`, its preview and what `outdated` offers. With `to` the person says what it is to follow from now on.
-fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>) -> May needs { std.sys.Fs } {
+/// Whether skill `k` of the source `o` may be brought to the newest commit. This alone decides it, for `update`, its preview and what `outdated` offers. With `to` the person says what it is to follow from now on, and `shares` is whether its record moves for another skill with it, see `Source.together`.
+fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>, shares: bool) -> May needs { std.sys.Fs } {
     let asked = to is .Some(_)
+    // Where one version stands for several skills, the next install writes this one too: what the person edited in it is as good as gone, also when its source has nothing new for it.
+    let same = k.state == .Some(.Same) && (!shares || k.edited == .Some(false))
     // dotagents writes down a commit for a source whether or not a person wants to stay at it.
     let stands: Option<str> = if o.pin is .Some(p) && o.installer is .Dotagents && fetch.is_hex(p) { .None } else { o.pin.clone() }
     let pin: Option<str> = match to { .None => stands.clone(), .Some(.Named { name }) => .Some(name.clone()), .Some(_) => .None }
@@ -53,14 +55,14 @@ fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>) -> May needs 
     let told: str = k.why.clone() ?? o.why.clone() ?? ""
     let why: str = std.text.strip_suffix(told, ".") ?? told
     let .Some(newest) = o.newest else { return .No { why: if asked { "${k.name} was not updated. ${if why.starts_with("It has ") { "${o.name}${why[2..why.len()].clone()}" } else { why }}" } else { "Whether ${k.name} has a newer version is not known. ${why}" }, next: none, pinned: false } }
-    if asked && k.state == .Some(.Same) { return .Yes }
+    if asked && same { return .Yes }
     if !asked && stands is .Some(p) && (newest.tag is .Some(_) || fetch.is_hex(p)) {
         let next: Vec<answer.Next> = [answer.Next { say: "To have ${k.name} follow the newest", args: to_update(k.name, ["--newest"], here) }]
         if newest.tag is .Some(t) && t != p { next.push(answer.Next { say: "To move ${k.name} to ${t}", args: to_update(k.name, ["--pin", t.clone()], here) }) }
         let stays = "${k.name} stays at ${short_commit(p)}, the ${if fetch.is_hex(p) { "commit" } else { "tag" }} you pinned it to"
-        return if k.state == .Some(.Same) { .Newest { pin: "${stays}, and its files are the newest already", next } } else { .No { why: stays, next, pinned: true } }
+        return if same { .Newest { pin: "${stays}, and its files are the newest already", next } } else { .No { why: stays, next, pinned: true } }
     }
-    if k.state == .Some(.Same) { return .Newest { pin: "", next: none } }
+    if same { return .Newest { pin: "", next: none } }
     let anew: Vec<answer.Next> = [take("To give up the one that is here", k.name, here), answer.Next { say: "And then to have the newest", args: brings }]
     if k.state == .Some(.Gone) { return .No { why: "${k.name} was not updated, because ${o.name} has no skill at ${k.inside ?? "its place"} any more${if k.inside_now is .Some(p) { ". It is in ${p} now" } else { "" }}", next: if k.inside_now is .Some(_) { anew } else { none }, pinned: false } }
     if k.edited == .Some(true) { return .No { why: "${k.name} was left alone, because you edited it here, and an update would write over that", next: anew, pinned: false } }
@@ -154,7 +156,7 @@ fn is_new(file: str, at: str, its: str) -> bool needs { disk.Read } { (disk.prin
 fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Origin, of: sources.Source, which: Vec<Go>, nth: u64, room: str) -> Found needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
     let (address, to, was) = (o.address.clone() ?? "", if o.newest is .Some(n) { n.commit.clone() } else { "" }, o.commit.clone() ?? "")
     let (here, out) = (o.repo is .Some(_), nothing_found())
-    let pin: Option<str> = if !asked.pin.is_empty() { .Some(asked.pin.clone()) } else if o.installer is .Dotagents && o.pin is .Some(p) && fetch.is_hex(p) { .Some(to.clone()) } else if asked.newest { .None } else { o.pin.clone() }
+    let pin: Option<str> = if !asked.pin.is_empty() { .Some(asked.pin.clone()) } else if asked.newest { .None } else if o.installer is .Dotagents && o.pin is .Some(p) && fetch.is_hex(p) { .Some(to.clone()) } else { o.pin.clone() }
     let (folder, files) = (repo_in(room, address), std.path.join(room, "new.${std.enc.hex_str(disk.file_hash("${address} ${was} ${o.pin ?? ""} ${nth}"))}"))
     let new = fetch.shelf(address, folder, to)?
     // The record of `npx skills` has a hash of the files.
@@ -168,23 +170,29 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
         let (inside, at) = (k.inside.clone() ?? ".", change.path_of(spot))
         let shown = answer.Update { id: disk.firm(at), name: k.name.clone(), source: sources.public(o.name), from: was.clone(), to: to.clone(), pin: pin.clone(), files: [], scripts: answer.Scripts { may_hide: [], not_looked_at: [] }, trust: [], came: [], went: [], turned: [] }
         let its = if inside == "." { files.clone() } else { std.path.join(files, inside) }
-        // For a skill that is the whole source `npx skills` writes the commit.
-        let says = of.moves(g.skill, sources.Moved { commit: to.clone(), pin: pin.clone(), tree: if inside == "." { to.clone() } else { new.tree(inside)? }, files: its.clone() })?
         let left = answer.Left { id: .Some(shown.id.clone()), agent: .None, why: "" }
-        let .Some(says) = says else { out.left.push(answer.Left { why: unwritten_for(r, o, k.name, of.records), ..left.clone() }); continue }
+        let x = answer.Offered { name: k.name.clone(), about: "", inside: inside.clone(), can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
+        // Nothing reads the new files before they are looked at: a link in them may lead anywhere.
+        if moved.any({ m => m.k.name == k.name }) {
+            let whom = r.who.clone()
+            for i in 0..unseen.agents.len() { if state_of(unseen, i, shown.id) is .Some(_) { whom.push(unseen.agents[i].clone()) } }
+            let _ = whole(Run { who: whom, ..r.clone() }, sources.Typed { name: o.name.clone(), address: address.clone(), pin: .None, inside: ".", skill: "", open: false }, new, mut x, files, "")?
+        }
+        if !x.can_add { out.left.push(answer.Left { why: "${k.name} was left alone, because its new version cannot be used: ${std.text.strip_suffix(x.why ?? "", ".") ?? x.why ?? ""}", ..left.clone() }); continue }
+        // For a skill that is the whole source `npx skills` writes the commit.
+        let says = match of.moves(g.skill, sources.Moved { commit: to.clone(), pin: pin.clone(), tree: if inside == "." { to.clone() } else { new.tree(inside)? }, files: its.clone() })? {
+            .Ok(all) => all
+            .Err(why) => { out.left.push(answer.Left { why: unwritten_for(r, o, k.name, of.records, why), ..left.clone() }); continue }
+        }
         let owners = from.sources.filter({ s => (s.skills ?? []).any { x => x.installed == .Some(true) && (x.folders ?? []).contains(shown.id) && !s.is_original(x) } }).len()
         let fresh = Fresh { spot: spot.clone(), files: "", of: of.clone(), skill: g.skill.clone(), says, with: g.with.clone(), asked: g.asked, copies: g.copies, owners, shown: shown.clone() }
         if k.state == .Some(.Same) { if to == was && pin == o.pin { out.same.push(k.name.clone()) } else { out.fresh.push(fresh) }; continue }
-        let x = answer.Offered { name: k.name.clone(), about: "", inside: inside.clone(), can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
-        let whom = r.who.clone()
-        for i in 0..unseen.agents.len() { if state_of(unseen, i, shown.id) is .Some(_) { whom.push(unseen.agents[i].clone()) } }
-        let _ = whole(Run { who: whom, ..r.clone() }, sources.Typed { name: o.name.clone(), address: address.clone(), pin: .None, inside: ".", skill: "", open: false }, new, mut x, files, "")?
         for i in fetch.below(new.all, inside) { if o.installer.leaves_out().contains(std.path.file_name(i.path) ?? "") { std.sys.Fs.remove(std.path.join(its, i.path))? } }
         // An installer may know it by its folder's name, or by one that the person gave it.
         let (called, name) = (scan.name_in(its) ?? "", scan.name_in(shown.id) ?? k.name.clone())
         // Without a commit the record has the hash of the folder alone.
         let (old, there) = if was.is_empty() { (fetch.shelf(address, folder, g.skill.tree.clone() ?? "")?, ".") } else { (fetch.shelf(address, folder, was)?, inside.clone()) }
-        let no = if !x.can_add { "its new version cannot be used: ${std.text.strip_suffix(x.why ?? "", ".") ?? x.why ?? ""}" } else if called != name { "its new version is called ${called}" } else if !kept_in(shown.id, its, old, there, room)? { "what you chose for it cannot be written into its new version" } else { "" }
+        let no = if called != name { "its new version is called ${called}" } else if !kept_in(shown.id, its, old, there, room)? { "what you chose for it cannot be written into its new version" } else { "" }
         if !no.is_empty() { out.left.push(answer.Left { why: "${k.name} was left alone, because ${no}", ..left.clone() }); continue }
         // What the person has here already was agreed to when it came.
         if x.scripts is .Some(s) { shown.scripts = answer.Scripts { may_hide: s.may_hide.filter { f => is_new(f.file, shown.id, its) }, not_looked_at: s.not_looked_at.filter { f => is_new(f.file, shown.id, its) } } }
@@ -200,14 +208,15 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
     out
 }
 
-/// Why the skill `name` of the source `o` stays where its record, one of `records`, cannot be changed safely.
-fn unwritten_for(r: Run, o: answer.Origin, name: str, records: Vec<str>) -> str {
+/// Why the skill `name` of the source `o` stays where its record, one of `records`, cannot be changed safely, or for the reason `why`, the end of a sentence.
+fn unwritten_for(r: Run, o: answer.Origin, name: str, records: Vec<str>, why: str) -> str {
     let how = its_update(o, name)
+    if !why.is_empty() { return "${name} was not updated, because ${why}: ${how}" }
     "${name} was not updated, because ${spoken(records.map { f => answer.short(r.home, f) })} ${if records.len() == 1 { "is" } else { "are" }} not written in a way this program can change safely${if how.is_empty() { "" } else { ". This has ${installer(o.installer)} do it, for good and without undo: ${how}" }}"
 }
 
-/// The folders of the skill `k` of source `s` as places to put another one, with what each holds now. Skill Studio's is the one it made. Of another installer it is each real folder that its record is about, by the path an agent finds it at.
-fn spots_of(a: Look, s: sources.Source, k: sources.Skill) -> Vec<change.Edit> needs { disk.Read } {
+/// The folders of the skill `k` of source `s` as places to put another one, with what each holds now. Skill Studio's is the one it made. Of another installer it is each copy, by the path an agent finds it at.
+fn spots_of(a: Look, s: sources.Source, k: fetch.Installed) -> Vec<change.Edit> needs { disk.Read } {
     let at: Vec<str> = if s.installer is .SkillStudio { [std.path.join(a.facts.folder, "${SHARED}/${k.name}")] } else { (k.folders ?? []).map { f => if a.facts.entries.find({ e => e.kind is .Folder && disk.firm(e.path) == f }) is .Some(e) { e.path.clone() } else if a.facts.entries.find({ e => behind(a, e) == f }) is .Some(e) { e.path.clone() } else { f.clone() } } }
     at.map { p => change.put_of(p, .Folder { from: "", holds: "" }) }
 }
@@ -241,11 +250,11 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
     for word in if asked.all { none } else { asked.words.clone() } {
         let folders = if word.is_empty() { [] } else { let meant = plan.named(a.facts, word); a.facts.skills.filter { s => meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() } }
         let own = from.sources.any { s => (s.skills ?? []).any { k => k.name == word || is_meant(s, k, word, folders) } } && !word.is_empty()
-        let found = entries(from, word, folders)
+        let found = entries(from, word, folders, r.home)?
         // A line whose folder was deleted by hand is in no entry.
         for s in ours.sources {
             let gone = (s.skills ?? []).filter { k => k.installed == .Some(false) && (asked.all || k.name == word || (!own && s.is_called(word))) }
-            for k in gone { enter(mut found, s, k) }
+            for k in gone { enter(mut found, s, k, r.home)? }
         }
         if found.is_empty() && !asked.all {
             if sources.read(now.facts, now.agents, r.state).sources.any({ s => !s.installer.has_plugins() && !(s.installer is .ClaudeCode) && (s.repo is .Some(_)) != asked.here && (s.is_called(word) || (s.skills ?? []).any({ k => k.name == word })) }) { return .Err(because("${sources.public(word)} is ${if asked.here { "for every folder, and not of this repo" } else { "of this repo, and not for every folder" }}", [answer.Next { say: "To update it there", args: to_update(word, [], !asked.here) }])) }
@@ -263,13 +272,13 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         if all.any({ x => x.of == e.of && x.held.skills.any { y => y.name == name } }) { continue }
         let .Some(also) = (e.of.skills ?? []).find { y => y.name == name } else { continue }
         brought.push((e.of.clone(), name.clone()))
-        enter(mut all, e.of, also)
+        enter(mut all, e.of, also, r.home)?
     } } }
     while named.len() < all.len() { named.push(false) }
     // What each folder holds is written down before any of it is read: the change is made only when it still holds that.
     let spots: Vec<Vec<Vec<change.Edit>>> = []
     for i in 0..all.len() {
-        spots.push(all[i].held.skills.map { k => spots_of(a, all[i].of, skill_in(all[i].of, k.name)) })
+        spots.push(all[i].held.skills.map { k => spots_of(a, all[i].of, k) })
         if follow is .Some(f) { all[i].held.follow = f.clone() }
     }
     let (found, met, moving): (Vec<answer.Origin>, Vec<(sources.Installer, str)>, Vec<(sources.Source, Vec<str>)>) = (asked_all(all, room), [], [])
@@ -280,7 +289,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         for n in 0..o.skills.len() {
             let k = o.skills[n].clone()
             let (here, own) = (spots[x][n].clone(), !(brought.any { b => b.0 == of && b.1 == k.name }))
-            let can = may(o, k, follow)
+            let can = may(o, k, follow, false)
             if (can is .Newest { .. } || !own) != later || (!later && met.contains((o.installer, k.name.clone()))) { continue }
             met.push((o.installer, k.name.clone()))
             let with = of.together(k.name, follow is .Some(_))
@@ -288,6 +297,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
                 if own && can is .Newest { pin, next } { if named[x] && !pin.is_empty() { out.all.stay.push(pin); out.all.next.append_cloned(next) } else { out.all.same.push(k.name.clone()) } }
                 continue
             }
+            if with.len() > 1 { can = may(o, k, follow, true) }
             let least = if can is .Yes { of.least_age() } else { 0 }
             if least > 0 {
                 let old = (std.sys.Clock.wall().ns / 1_000_000_000 - (fetch.made_at(o.address ?? "", repo_in(room, o.address ?? ""), if o.newest is .Some(n) { n.commit.clone() } else { "" }) ?? 0)) / 60
@@ -300,7 +310,9 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
             }
             match can {
                 .No { why, next, pinned } => {
-                    if pinned && !named[x] { out.all.stay.push(why) } else { out.all.left.push(answer.Left { id: if k.folders is .Some(f) && !f.is_empty() { .Some(f[0].clone()) } else { .None }, agent: .None, why: sources.public(why) }) }
+                    // The person has to find the copy that keeps the others.
+                    let all = if k.edited == .Some(true) && here.len() > 1 { ". All its copies get the new version or none: ${spoken(here.map { x => answer.short(r.home, change.path_of(x)) })}" } else { "" }
+                    if pinned && !named[x] { out.all.stay.push(why) } else { out.all.left.push(answer.Left { id: if k.folders is .Some(f) && !f.is_empty() { .Some(f[0].clone()) } else { .None }, agent: .None, why: "${sources.public(why)}${all}" }) }
                     out.all.next.append_cloned(next)
                     if o.why == .Some(fetch.NO_GIT) && !(out.all.next.any { x => x.args.is_empty() }) { out.all.next.push(to_get_git()) }
                 }
@@ -435,7 +447,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
             let (fewer, bad) = (news.clone(), n.fresh[i].clone())
             fewer.all.fresh.retain { f => f.of != bad.of || f.skill != bad.skill }
             let o = entry(bad.of, bad.skill.at).shown
-            fewer.all.left.push(answer.Left { id: .Some(bad.shown.id.clone()), agent: .None, why: unwritten_for(r, o, bad.shown.name, bad.of.records) })
+            fewer.all.left.push(answer.Left { id: .Some(bad.shown.id.clone()), agent: .None, why: unwritten_for(r, o, bad.shown.name, bad.of.records, "") })
             return update(r, id, fewer, room)?
         }
     }
@@ -457,7 +469,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
         if f.with.len() < 2 { continue }
         let (list, stay) = (answer.short(r.home, f.of.records[0]), f.with.filter { name => !(mates.any { x => x.shown.name == name }) })
         let line = "${spoken(mates.filter({ x => !x.files.is_empty() }).map { x => x.shown.name.clone() })} come together, since ${list} has one version for them.\n"
-        if mates.any({ x => !x.asked }) && !first.contains(line) { first.push(line) }
+        if mates.any({ x => !x.asked && !x.files.is_empty() }) && !first.contains(line) { first.push(line) }
         let line = "${list} asks for the new version of ${spoken(stay)} too, so the next install of dotagents writes over what is here, or deletes it when the source has it no more.\n"
         if !stay.is_empty() && !rest.contains(line) { rest.push(line) }
     }

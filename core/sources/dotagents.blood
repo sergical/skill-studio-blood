@@ -61,9 +61,9 @@ fn toml_of(path: str, mut lost: Vec<facts.Unread>) -> str needs { disk.Read } {
     if newer(path, has, 1, mut lost) { "" } else { text }
 }
 
-/// The number of the row that decides about the skill `name`: its own before one for every skill of the source.
+/// The number of the row that decides about the skill `name` of `source`: its own before one for every skill of the source. `None` when its own is for another source, which a person wrote since the last install.
 fn decides(asked: Vec<Wish>, name: str, source: str, inside: str) -> Option<u64> {
-    if asked.find_index({ w => w.name == name }) is .Some(i) { .Some(i) } else { asked.find_index { w => w.takes(name, source, inside) } }
+    if asked.find_index({ w => w.name == name }) is .Some(i) { if key_of(asked[i].source) == key_of(source) { .Some(i) } else { .None } } else { asked.find_index { w => w.takes(name, source, inside) } }
 }
 
 /// What the two records in `dir` name. `agents.lock` alone says what is installed: a skill that only `agents.toml` asks for is a row too, but no folder is its own.
@@ -101,13 +101,14 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
     out
 }
 
-/// The two records of dotagents' source `s`: where each is, the text of the list, and what both name. `None` when one is not as dotagents writes it.
+/// The two records of dotagents' source `s`: where each is, the text of the list, and what both name. `None` when one is not as dotagents writes it, also when it has a version that this program does not know: such a record is never written.
 struct Both { list_at: str, list: str, asked: Vec<Wish>, lock_at: str, has: Map<str, Map<str, str>> }
 fn both_of(s: Source) -> Option<Both> needs { disk.Read } {
     let (dir, lost): (str, Vec<facts.Unread>) = (std.path.parent(s.records[0]) ?? "/", [])
     let (list_at, lock_at) = (std.path.join(dir, "agents.toml"), std.path.join(dir, "agents.lock"))
-    let list = text_of(list_at, mut lost) ?? ""
-    .Some(Both { asked: wishes(list)?, has: locked(text_of(lock_at, mut lost) ?? "")?, list_at, list, lock_at })
+    let (list, lock) = (text_of(list_at, mut lost) ?? "", text_of(lock_at, mut lost) ?? "")
+    for text in [list.clone(), lock.clone()] { if !text.is_empty() && keys.get(text, .Toml { at: [], key: "version" }) != .Some("1") { return .None } }
+    .Some(Both { asked: wishes(list)?, has: locked(lock)?, list_at, list, lock_at })
 }
 
 /// The number of the row that decides about `name`, which the lock names.
@@ -127,21 +128,20 @@ fn dotagents_together(s: Source, name: str, anew: bool) -> Vec<str> needs { disk
     out
 }
 
-/// What the records of dotagents' source `s` have to say once its skill `name` is as `to` has it: the `ref` of its row, and what was installed. `None` also when the version stands in the name of the source, where dotagents never writes one.
-fn dotagents_moves(s: Source, name: str, to: Moved) -> Option<Vec<Say>> needs { disk.Read } {
-    let (b, out): (Both, Vec<Say>) = (both_of(s)?, [])
+/// What the records of dotagents' source `s` have to say once its skill `name` is as `to` has it: the `ref` of its row, and what was installed. Not when the version stands in the name of the source, where dotagents never writes one, nor when no row brings the skill from that source any more: the next install goes by the row.
+fn dotagents_moves(s: Source, name: str, to: Moved) -> Result<Vec<Say>, str> needs { disk.Read } {
+    let (b, out): (Both, Vec<Say>) = (both_of(s) ?? { return .Err("") }, [])
     let pin: Option<str> = if to.pin is .Some(p) { .Some(keys.quoted(p)) } else { .None }
-    if b.decides(name) is .Some(i) {
-        let w = b.asked[i].clone()
-        if field(b.list, i, "ref").is_empty() && !w.pin.is_empty() { return .None }
-        out.push(Say { file: b.list_at.clone(), skill: name.clone(), place: .RowKey { name: w.name.clone(), source: field(b.list, i, "source"), key: "ref" }, to: pin.clone() })
-    }
-    let (is, at): (Map<str, str>, Vec<str>) = (b.has.lookup_str(name)?, ["skills", name.clone()])
+    let (is, at): (Map<str, str>, Vec<str>) = (b.has.lookup_str(name) ?? { return .Err("") }, ["skills", name.clone()])
+    let i = b.decides(name) ?? { return .Err("agents.lock says that it is from ${s.name}, and agents.toml does not ask for it from there. The next install of dotagents goes by agents.toml") }
+    let w = b.asked[i].clone()
+    if field(b.list, i, "ref").is_empty() && !w.pin.is_empty() { return .Err("") }
+    out.push(Say { file: b.list_at.clone(), skill: name.clone(), place: .RowKey { name: w.name.clone(), source: field(b.list, i, "source"), key: "ref" }, to: pin.clone() })
     // Older versions wrote `commit`.
     let key = if is.contains_str("commit") && !is.contains_str("resolved_commit") { "commit" } else { "resolved_commit" }
     out.push(Say { file: b.lock_at.clone(), skill: name.clone(), place: .Toml { at: at.clone(), key }, to: .Some(keys.quoted(to.commit)) })
     out.push(Say { file: b.lock_at.clone(), skill: name.clone(), place: .Toml { at, key: "resolved_ref" }, to: pin })
-    .Some(out)
+    .Ok(out)
 }
 
 /// How many minutes old a commit has to be before dotagents takes it from source `s`, or 0 when `agents.toml` does not say, or leaves this source out.

@@ -95,6 +95,9 @@ What `update` leaves as it is, because it is rare:
 - A repo's skill on `ask` without `--here` whose author first writes the same setting and later drops it: it is automatic again, since that choice stands only in its files. The answer and the preview say so.
 - `--pin` that changes no file asks neither for `--trust` nor for an unedited folder, since nothing on the disk is written over.
 - A skill whose folder is a link: it is left alone and named, since what is behind it is not the installer's.
+- A file that the person set to mode 600 comes back as 644: git keeps only the bit that lets a file run.
+- A link in a skill that dotagents installed comes back as the source has it, and dotagents' next install puts its own one to the same file in its place.
+- `outdated` offers `update` also for a skill whose row in `agents.toml` names another source than `agents.lock`. `update` then says why it stays.
 - `updatedAt` in the record of `npx skills` for the Mac keeps the day of its own last update. Nothing reads it but its list.
 - A repo's record of `npx skills` before 1.13, which has no commit: whether the person edited the skill cannot be known, so the skill is left alone, and the answer has `npx skills`' own command. It writes the record anew, and from then on `update` works.
 - A version that stands in the `source` of a row in `agents.toml`, as in `owner/repo@v1`: dotagents never writes one there. The skill is left alone and named.
@@ -286,10 +289,12 @@ Everything is fetched and judged before anything is written, so Ctrl-C until the
 |---|---|---|
 | The pin is a branch, or there is none | The newest commit of that branch, or of the default one | A branch moves, and that is what the person follows |
 | The pin is a tag or a commit | The skill stays, and the answer has the commands to move it. Asked for by name that is a failure, and with `--all` or by its source a remark | A pin is a wish. `v1` too: only `outdated` says that there is a `v1.3` |
-| The `ref` in `agents.toml` is a commit | It is no pin. The skill goes to the newest commit, which takes the place of the old one there | dotagents writes a commit for nearly every source, so it says what is installed and not what the person wants |
-| Skills that one row `*` with a `ref` brings, or gets one by `--pin` | They come together, and the preview and the answer say so first. One that was edited, or cannot hold a choice, stays with its files and its entry in the lock, and the answer says that dotagents' next install writes over it, or deletes it when the source has it no more | The row has one version for all of them |
+| The `ref` in `agents.toml` is a commit | It is no pin. The skill goes to the newest commit, which takes the place of the old one there. `--newest` takes the `ref` out | dotagents writes a commit for nearly every source, so it says what is installed and not what the person wants |
+| Skills that one row `*` with a `ref` brings, or gets one by `--pin` | They come together, and the preview and the answer say so first. One that was edited, or cannot hold a choice, stays with its files and its entry in the lock, and the answer says that dotagents' next install writes over it, or deletes it when the source has it no more. An edited one is named so also when the source has nothing new for it, and the row moves all the same | The row has one version for all of them |
 | Such a source has skills that are not here | They are named, with dotagents' own command, and not added | Only a person asks for a new skill |
-| Two records name one folder, or the skill has several copies | All or none: every record and every copy gets the new version | |
+| Two records name one folder, or the skill has several copies | All or none: every record and every copy gets the new version. The copies are those that `remove` takes away, also of agents that Skill Studio does not know. With one of them edited none moves, and the answer names them | `npx skills check` looks at the record alone and would call an old copy up to date |
+| `agents.toml` asks for the skill from another source than `agents.lock` says, or no longer | It stays, with the reason | The `ref` is that of the other source |
+| A record has a version that Skill Studio does not know | Neither `update` nor `remove` writes it, and the answer has the installer's own command | |
 | A source that only a repo's own record names | It takes `--trust` | Anybody may have written that record, see `add` |
 | `update NAME --pin NEW` | The pin and the files change together. A commit takes `--trust`, as with `add` | |
 | `update NAME --newest` | The pin goes, and the skill follows the default branch again | A flag cannot be the name of a branch |
@@ -308,7 +313,7 @@ Everything is fetched and judged before anything is written, so Ctrl-C until the
 
 A saved choice that holds before an update holds after it, or that skill is not updated. This goes for every choice in the choices file, for every folder or for one repo, about a skill that is or lies in a folder that is exchanged. What it needs is written into the new version, or into the repo's own settings as part of the same change, and then the answer and the preview name that file and its line. This is asked of the agents that count; a hidden agent's choice holds where it stands in the skill's own files.
 A skill is unedited only when what is on the disk is the installed version by path, kind, link, the bit that lets a file run, and every byte, once what `set` writes is evened out on both sides. That goes for a skill inside it too. A `.git` in the folder is an edit.
-A line about the person starting the skill, `user-invocable`, is `set`'s only under its mark. `outdated` says "edited" by the same function. For `npx skills` and dotagents links are left out, since the first puts a file there and the second a link to elsewhere, and so are the quotes and lines that the Skill Studio before this one wrote.
+A line about the person starting the skill, `user-invocable`, is `set`'s only under its mark. `outdated` says "edited" by the same function. For `npx skills` and dotagents a link in the source is held against what it leads to there, a file or a folder, since the first puts a copy of that there and the second a link to it in its own cache. Where that is not known and something is there, it is not known whether the person edited the skill. Left out are the quotes and lines that the Skill Studio before this one wrote.
 What comes by itself is no edit: `.DS_Store` and `__pycache__`.
 
 The command ends as `Done` when all that was asked for by name is done or is the newest already, as `Partial` when only some is, and as `Failed` when none is.

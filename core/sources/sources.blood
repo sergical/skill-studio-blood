@@ -151,7 +151,7 @@ pub struct Say { file: str, skill: str, place: keys.Place, to: Option<str> }
 pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
     match s.installer {
         .Dotagents => dotagents_says(s, names, all),
-        .NpxSkills => .Some(names.map { n => Say { file: s.records[0].clone(), skill: n.clone(), place: .Object { at: ["skills"], key: n.clone() }, to: .None } }),
+        .NpxSkills => if npx_version(s.records[0]) == 0 { .None } else { .Some(names.map { n => Say { file: s.records[0].clone(), skill: n.clone(), place: .Object { at: ["skills"], key: n.clone() }, to: .None } }) },
         _ => .None,
     }
 }
@@ -159,13 +159,13 @@ pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>>
 /// The version of a skill that takes the place of the one here. `pin` is what its record asks for from then on, `tree` git's hash of its folder in the source, and `files` that folder as the source has it.
 pub struct Moved { commit: str, pin: Option<str>, tree: str, files: str }
 
-/// What the records of source `s` have to say once its skill `k` is as `to` has it. `None` when a record cannot be read as its installer writes it.
-pub fn Source.moves(s: Source, k: Skill, to: Moved) -> Option<Vec<Say>> needs { disk.Read } fails { std.sys.IoError } {
+/// What the records of source `s` have to say once its skill `k` is as `to` has it. Else why they cannot, as the end of a sentence, or nothing when a record is not as its installer writes it.
+pub fn Source.moves(s: Source, k: Skill, to: Moved) -> Result<Vec<Say>, str> needs { disk.Read } fails { std.sys.IoError } {
     match s.installer {
         .Dotagents => dotagents_moves(s, k.name, to),
         .NpxSkills => npx_moves(s, k.name, to)?,
-        .SkillStudio => studio_moves(s, k, to),
-        _ => .None,
+        .SkillStudio => .Ok(studio_moves(s, k, to)),
+        _ => .Err(""),
     }
 }
 

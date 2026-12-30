@@ -11,7 +11,7 @@ struct Entry { of: sources.Source, shown: answer.Origin, held: fetch.Held }
 fn is_meant(s: sources.Source, k: sources.Skill, name: str, folders: Vec<str>) -> bool { k.installed != .Some(false) && (sources.is_skill(s, k, "", name) || folders.any { f => sources.is_skill(s, k, f, "") }) }
 
 /// The sources of `from` that hold something installed, one for each pin and commit. With a `name`, only what it means: the skill of that name, which may lie in `folders`, or else the source.
-fn entries(from: sources.Origins, name: str, folders: Vec<str>) -> Vec<Entry> {
+fn entries(from: sources.Origins, name: str, folders: Vec<str>, home: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } {
     let one = !name.is_empty() && from.sources.any({ s => (s.skills ?? []).any { k => is_meant(s, k, name, folders) } })
     let out: Vec<Entry> = []
     for s in from.sources {
@@ -21,17 +21,17 @@ fn entries(from: sources.Origins, name: str, folders: Vec<str>) -> Vec<Entry> {
         if !one && s.installer is .ClaudePlugin { out.push(entry(s, s.at)) }
         for k in s.skills ?? [] {
             if k.installed == .Some(false) || (one && !is_meant(s, k, name, folders)) { continue }
-            enter(mut out, s, k)
+            enter(mut out, s, k, home)?
         }
     }
     out
 }
 
-/// Puts the skill `k` of `s` in the entry of `all` that it belongs to.
-fn enter(mut all: Vec<Entry>, s: sources.Source, k: sources.Skill) {
+/// Puts the skill `k` of `s` in the entry of `all` that it belongs to, with every copy of it on this Mac, whose home folder is `home`.
+fn enter(mut all: Vec<Entry>, s: sources.Source, k: sources.Skill, home: str) needs { disk.Read } fails { std.sys.IoError } {
     let at = all.find_index { e => e.of == s && e.shown.pin == k.at.pin && e.held.commit == k.at.commit } ?? all.len()
     if at == all.len() { all.push(entry(s, k.at)) }
-    all[at].held.skills.push(fetch.Installed { name: k.name.clone(), inside: k.inside.clone(), tree: k.tree.clone(), folders: k.folders.clone() })
+    all[at].held.skills.push(fetch.Installed { name: k.name.clone(), inside: k.inside.clone(), tree: k.tree.clone(), folders: s.copies(k, home)? })
 }
 
 fn entry(s: sources.Source, at: sources.At) -> Entry {
@@ -133,7 +133,7 @@ fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { 
         let names: Vec<str> = []
         for o in found { for k in o.skills {
             if o.installer.has_plugins() || (o.repo is .Some(_)) != here || k.state != .Some(.Newer) { continue }
-            match may(o, k, .None) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
+            match may(o, k, .None, false) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
         } }
         if names.is_empty() { continue }
         let args: Vec<str> = ["update"]
@@ -148,7 +148,7 @@ fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { 
 fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { std.sys.Fs, tools.Tools, disk.Read, disk.Database, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
     let meant = plan.named(a.facts, name)
     let folders = a.facts.skills.filter { s => !name.is_empty() && meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() }
-    let all = entries(from, name, folders)
+    let all = entries(from, name, folders, home)?
     if all.is_empty() && !name.is_empty() {
         if from.by_hand.any({ x => x.name == name || folders.contains(x.folder) }) { return answer.refused(.Failed, "${name} was made by hand: no installer's record says where it is from, so there is no source to ask.") }
         if from.sources.find({ s => s.installer is .CodexPlugin && (s.is_called(name) || s.brings(name)) }) is .Some(s) { return answer.refused(.Failed, "Whether ${s.name} has a newer version is not known: Codex does not write down which commit it is at. ${ways(s)}") }

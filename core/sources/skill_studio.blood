@@ -23,9 +23,9 @@ fn studio_rows(c: wants.Choices, home: str, dir: str) -> Vec<Row> {
 }
 
 /// What the wants file has to say once the skill `k` of `s` is as `to` has it.
-fn studio_moves(s: Source, k: Skill, to: Moved) -> Option<Vec<Say>> needs { disk.Read } {
+fn studio_moves(s: Source, k: Skill, to: Moved) -> Vec<Say> needs { disk.Read } {
     let (file, lost): (str, Vec<facts.Unread>) = (s.records[0].clone(), [])
     let repo = if s.repo is .Some(top) { facts.short(std.text.strip_suffix(file, "/${agents.WANTS}") ?? "", top) } else { "" }
     let came = wants.Came { from: s.name.clone(), path: k.inside.clone() ?? ".", at: to.commit.clone(), pin: to.pin.clone() }
-    .Some(wants.record(text_of(file, mut lost) ?? "", repo, k.name, .Some(came)).map { x => Say { file: file.clone(), skill: k.name.clone(), place: x.0.clone(), to: x.1.clone() } })
+    wants.record(text_of(file, mut lost) ?? "", repo, k.name, .Some(came)).map { x => Say { file: file.clone(), skill: k.name.clone(), place: x.0.clone(), to: x.1.clone() } }
 }

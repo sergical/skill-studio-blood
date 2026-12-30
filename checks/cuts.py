@@ -400,6 +400,8 @@ def of_installer(h):
 def npx_update(h):
     at, tree = of_installer(h)
     (h / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"csv": {"source": "acme/kit", "sourceType": "github", "sourceUrl": "https://github.com/acme/kit", "skillPath": "src/csv/SKILL.md", "skillFolderHash": tree, "commit": at}}}, indent=2))
+    # Its copy for an agent that this program does not know moves with it.
+    shutil.copytree(h / ".agents/skills/csv", h / ".elsewhere/skills/csv", symlinks=True)
     return "update csv"
 
 
