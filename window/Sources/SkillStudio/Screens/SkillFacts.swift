@@ -1,0 +1,121 @@
+import SwiftUI
+
+/// Where a copy of a skill comes from, where the others are, and whether it was used.
+struct SkillFacts: View {
+    let skill: Skill
+    /// Nothing until `show` has told it.
+    let page: Page?
+    let library: Library
+    let open: (Skill.ID) -> Void
+
+    var body: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
+            let twins = library.twins(of: skill)
+            if !twins.isEmpty {
+                row(twins.count == 1 ? "Other copy" : "Other copies") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(twins) { twin in
+                            Button(twin.folder) { open(twin.id) }.buttonStyle(.link).help("Open this copy")
+                        }
+                    }
+                }
+            }
+            // The rows are there before their words, so that nothing below them jumps.
+            row("From") { Text(page.map(source) ?? " ") }
+            row("Used") { Text(page.map(used) ?? " ") }
+            row("Size") { Text(page.map(size) ?? " ") }
+            if let unseen = page?.scripts.notLookedAt, !unseen.isEmpty {
+                row("Not looked at") {
+                    Text(unseen.map { "\($0.file): \($0.why)" }.joined(separator: "\n")).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(.callout)
+        .textSelection(.enabled)
+    }
+
+    private func row(_ name: String, @ViewBuilder _ value: () -> some View) -> some View {
+        GridRow {
+            // As wide as the longest of them, so that the words stand at one place from skill to skill.
+            Text(name).foregroundStyle(.secondary).frame(minWidth: 84, alignment: .leading)
+            value().frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func source(_ page: Page) -> String {
+        guard let sources = page.record.sources else { return "Not known" }
+        return sources.isEmpty ? "Made by hand" : sources.formatted(.list(type: .and))
+    }
+
+    private func used(_ page: Page) -> String {
+        guard let used = page.record.used else { return "Not known" }
+        let since = used.since.map { " since \(day($0))" } ?? ""
+        guard used.sessions > 0 else { return "No use found\(since)" }
+        let agents = used.agents.map(library.name).formatted(.list(type: .and))
+        return "In \(used.sessions) \(used.sessions == 1 ? "session" : "sessions") by \(agents)\(used.last.map { ", last on \(day($0))" } ?? "")"
+    }
+
+    private func size(_ page: Page) -> String {
+        guard let size = page.size else { return "Not known" }
+        return "\(size.files) \(size.files == 1 ? "file" : "files"), \(size.bytes.formatted(.byteCount(style: .file)))"
+    }
+
+    /// The day in 2026-12-28T09:15:00+01:00 as the person writes it. It is that day wherever the Mac is now.
+    private func day(_ time: String) -> String {
+        let style = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+        return (try? Date(String(time.prefix(10)), strategy: style))?.formatted(date: .abbreviated, time: .omitted) ?? time
+    }
+}
+
+/// Which agents refuse this copy, for what, and what to write instead.
+struct FaultsCard: View {
+    let faults: [Skill.Header.Fault]
+    let library: Library
+
+    var body: some View {
+        WarningCard {
+            ForEach(faults, id: \.self) { fault in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(fault.agents.map(library.name).formatted(.list(type: .and))) cannot load this skill: SKILL.md, line \(fault.line)").fontWeight(.semibold)
+                    Text("\(fault.why.prefix(1).localizedUppercase)\(fault.why.dropFirst()).")
+                    Text(fault.toDo)
+                }
+            }
+        }
+    }
+}
+
+/// The scripts a person should read before an agent runs them.
+struct HidingCard: View {
+    let scripts: [Page.Scripts.Hiding]
+
+    var body: some View {
+        WarningCard {
+            ForEach(scripts, id: \.self) { script in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(script.file), line \(script.line)").fontWeight(.semibold)
+                    Text(script.why)
+                }
+            }
+        }
+    }
+}
+
+private struct WarningCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Warning")
+            VStack(alignment: .leading, spacing: 12) { content }
+                .font(.callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.orange.opacity(0.1), in: .rect(cornerRadius: 10))
+    }
+}

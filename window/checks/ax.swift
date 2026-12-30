@@ -1,5 +1,10 @@
 // Drives the open window through the Mac's accessibility interface, the one VoiceOver uses. It moves no pointer.
 //   ax PID tree                     every control: role, name, value, state
+//   ax PID names LIST.json          scrolls through all rows and compares names, folders of twins and states with `list --json`
+//   ax PID open NAME [N]            chooses the Nth row of this name, 1 without it
+//   ax PID button NAME              presses a button of the page
+//   ax PID menu NAME                presses an item of the menu bar, such as Undo
+//   ax PID state "Codex"            prints a switch
 //   ax PID press "Codex" "Off"      presses one part of a switch, and prints the switch before and after
 //   ax PID copy FROM TO             selects the text from one phrase to another, presses Cmd+C, prints what
 //                                   the clipboard got, and puts the old clipboard back
@@ -54,12 +59,77 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
     usleep(150_000)
 }
 let window = (get(app, kAXWindowsAttribute) as! [AXUIElement])[0]
-func group(_ who: String) -> AXUIElement { find(window) { text($0, kAXRoleAttribute) == "AXRadioGroup" && name($0) == who }! }
+/// Waits for it: a page that was just opened has no tree yet.
+func group(_ who: String) -> AXUIElement {
+    for _ in 0..<40 {
+        if let found = find(window, { text($0, kAXRoleAttribute) == "AXRadioGroup" && name($0) == who }) { return found }
+        usleep(50_000)
+    }
+    print("There is no switch for \(who)."); exit(1)
+}
 func line(_ g: AXUIElement) -> String {
     name(g) + ": " + kids(g).map { "\(name($0))=\(text($0, kAXValueAttribute))\((get($0, kAXEnabledAttribute) as? Bool) == false ? " (closed)" : "")" }.joined(separator: ", ")
 }
 
+let skills = find(window) { text($0, kAXRoleAttribute) == "AXOutline" && name($0) == "Skills" }
+func rows() -> [AXUIElement] { kids(skills!).filter { text($0, kAXRoleAttribute) == "AXRow" } }
+/// What VoiceOver reads of a row. One that is out of sight has no words until the list is scrolled to it.
+func words(_ row: AXUIElement) -> String {
+    var out: [String] = []
+    all(row) { e, _ in out += [name(e), text(e, kAXValueAttribute)].filter { !$0.isEmpty } }
+    return out.joined(separator: ", ")
+}
+
 switch args[2] {
+case "names":
+    struct List: Decodable {
+        struct Data: Decodable { var skills: [Skill] }
+        struct Skill: Decodable { var name: String, about: String, folder: String, all: All }
+        struct All: Decodable { var state: String? }
+        var data: Data
+    }
+    let told = try JSONDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: args[3]))).data.skills
+    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
+    var seen: [Int: String] = [:]
+    for step in 0...60 where seen.count < rows().count {
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 60) as CFNumber)
+        usleep(120_000)
+        for (at, row) in rows().enumerated() where seen[at] == nil { let w = words(row); if !w.isEmpty { seen[at] = w } }
+    }
+    AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0 as CFNumber)
+    var wrong = rows().count == told.count ? 0 : 1
+    let marks = ["ask": "only when I ask", "off": "off", "agent-only": "only the agent may start it"]
+    for (at, skill) in told.enumerated() {
+        let has = seen[at] ?? "nothing"
+        let isTwin = told.count { $0.name == skill.name } > 1
+        // Automatic has no word of its own in a row.
+        let mark = skill.all.state.map { marks[$0] ?? "" }
+        let isRight = has.hasPrefix(skill.name + ",") && has.contains(skill.about.isEmpty ? "No description" : skill.about) && (!isTwin || has.hasSuffix(skill.folder))
+            && (mark.map { $0.isEmpty ? !marks.values.contains { has.contains(", \($0),") } : has.contains(", \($0),") } ?? true)
+        if !isRight { wrong += 1; print("row \(at + 1) is \(has.debugDescription), and the program has \(skill.name), \(skill.all.state ?? "null"), \(skill.folder)") }
+    }
+    print("\(rows().count) rows in the window, \(told.count) skills in the list, \(seen.count) rows read, \(wrong) wrong")
+    exit(wrong == 0 ? 0 : 1)
+case "open":
+    let like = args.count > 4 ? Int(args[4])! : 1
+    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
+    var found: [Int] = []
+    for step in 0...60 where found.count < like {
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 60) as CFNumber)
+        usleep(80_000)
+        for (at, row) in rows().enumerated() where !found.contains(at) && words(row).hasPrefix(args[3] + ",") { found.append(at) }
+    }
+    AXUIElementSetAttributeValue(rows()[found[like - 1]], kAXSelectedAttribute as CFString, kCFBooleanTrue)
+    usleep(500_000)
+    print("row \(found[like - 1] + 1): \(words(rows()[found[like - 1]]))")
+case "button":
+    print(AXUIElementPerformAction(find(window) { ["AXButton", "AXLink"].contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }!, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
+    usleep(500_000)
+case "menu":
+    let item = find(get(app, kAXMenuBarAttribute) as! AXUIElement) { text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] }!
+    print("\(args[3]) is \((get(item, kAXEnabledAttribute) as? Bool) == true ? "open" : "closed"):", AXUIElementPerformAction(item, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
+    usleep(500_000)
+case "state": print(line(group(args[3])))
 case "tree":
     all(window) { e, depth in
         let words = [name(e), text(e, kAXValueAttribute)].map { String($0.prefix(110)).replacingOccurrences(of: "\n", with: "⏎") }
@@ -159,5 +229,5 @@ case "scroll":
     }
     times.sort()
     print("half under \(times[150]) ms, 99 of 100 under \(times[297]) ms, slowest \(times[300]) ms")
-default: print("tree, press, copy, keys, undo or scroll")
+default: print("tree, names, open, button, press, copy, keys, undo or scroll")
 }

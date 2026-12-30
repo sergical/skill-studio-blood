@@ -5,6 +5,8 @@ import Subprocess
 nonisolated struct Program: Sendable {
     var file: URL
     var environment: Environment = .inherit
+    /// Where it is started. The answer is about the skills of the whole Mac and those of this folder.
+    var folder: String = Program.start
     /// How long a command may take before it is asked to stop.
     var patience: Duration = .seconds(10)
     /// How long a change that was asked to stop may take to finish the edit it is making, and to answer.
@@ -16,28 +18,67 @@ nonisolated struct Program: Sendable {
         return Program(file: named.map { URL(filePath: $0) } ?? Bundle.main.bundleURL.appending(path: "Contents/Helpers/skill-studio"))
     }
 
+    /// The folder of the terminal that opened the app. The Dock opens it in `/`, which is nobody's: then it is the home.
+    private static var start: String {
+        let here = FileManager.default.currentDirectoryPath
+        return here == "/" ? ProcessInfo.processInfo.environment["HOME"] ?? here : here
+    }
+
     func list() async throws(Trouble) -> Reply<SkillList> {
-        try await ask(reading("list"))
+        let reply: Reply<SkillList?> = try await ask(reading("list"))
+        guard let list = reply.content else { throw .unreadable }
+        return Reply(said: reply.said, undo: nil, isPartial: reply.isPartial, content: list)
     }
 
-    func text(of skill: Skill.ID) async throws(Trouble) -> String {
-        let reply: Reply<Page> = try await ask(reading("show", skill))
-        guard let page = reply.content.skills.first(where: { $0.id == skill }) else { throw .unreadable }
-        return page.text
+    func page(of skill: Skill.ID) async throws(Trouble) -> Page {
+        let reply: Reply<Pages?> = try await ask(reading("show", skill))
+        guard let page = reply.content?.skills.first(where: { $0.id == skill }) else { throw .unreadable }
+        return page
     }
 
-    /// Answers also when only a part was done. When this returns, the program has ended, so nothing can come late.
-    func set(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?) async throws(Trouble) -> Reply<Change> {
+    /// Answers also when only a part was done. Without content it is done, and only a new list tells what holds now.
+    /// When this returns, the program has ended, so nothing can come late.
+    func set(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?) async throws(Trouble) -> Reply<Change?> {
         try await ask(changing(["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? [])))
     }
 
     /// Takes one change back. Answers as `set` does.
-    func undo(_ change: String) async throws(Trouble) -> Reply<Change> {
+    func undo(_ change: String) async throws(Trouble) -> Reply<Change?> {
         try await ask(changing(["undo", change]))
+    }
+
+    /// This program with everything in its environment that a new terminal window of the person has. An app opened from the
+    /// Dock has almost nothing of it: not where the person moved an agent's folder, nor where `git` and `claude` are. All of
+    /// it is taken, so that no list of names stands here beside the one in `core/agents`. Nothing when the shell fails or
+    /// takes too long.
+    @concurrent
+    func inTerminal(of shell: String, patience: Duration = .seconds(5)) async -> Program? {
+        var (asked, told) = (self, self)
+        asked.file = URL(filePath: shell)
+        // Its files may print a greeting, so the answer stands between two marks. A name that starts with "-" makes every
+        // kind of shell a login shell.
+        let mark = "--- skill studio ---"
+        // Killed at once when its time is over. Asked to stop, it would only drop the command it waits for and go on, and what
+        // that one would have set would be missing without a word.
+        let command = Command(
+            name: "-" + asked.file.lastPathComponent, words: ["-i", "-c", "/bin/echo '\(mark)'; /usr/bin/env -0; /bin/echo '\(mark)'"],
+            patience: patience, ending: [])
+        guard let (output, _) = try? await asked.run(command) else { return nil }
+        let parts = String(decoding: output, as: UTF8.self).components(separatedBy: mark + "\n")
+        guard parts.count == 3 else { return nil }
+        var variables: [Environment.Key: String] = [:]
+        for line in parts[1].split(separator: "\0") {
+            guard let equals = line.firstIndex(of: "=") else { continue }
+            variables[.init(stringLiteral: String(line[..<equals]))] = String(line[line.index(after: equals)...])
+        }
+        told.environment = .custom(variables)
+        return told
     }
 
     /// What to run, and how it ends when it does not end by itself.
     private struct Command {
+        /// What the program is told that it is called, if not by its file.
+        var name: String?
         var words: [String]
         var patience: Duration
         var ending: [TeardownStep]
@@ -57,20 +98,23 @@ nonisolated struct Program: Sendable {
     }
 
     @concurrent
-    private func ask<Content: Decodable & Sendable>(_ command: Command) async throws(Trouble) -> Reply<Content> {
+    private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {
+        var command = asked
+        command.words.append("--json")
         let (output, number) = try await run(command)
         guard let answer = try? JSONDecoder().decode(Answer<Content>.self, from: Data(output)) else { throw .unreadable }
         if answer.form > Answer<Content>.knownForm { throw .newer }
         guard answer.command == command.words[0], answer.end.exit == number else { throw .unreadable }
-        guard let content = answer.content else { throw .refused(answer.said) }
-        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, content: content)
+        guard answer.end == .done || answer.end == .partial else { throw .refused(answer.said) }
+        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, content: answer.content)
     }
 
     /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
     /// When this returns, nothing the program started in its process group is left either.
     private func run(_ command: Command) async throws(Trouble) -> (output: [UInt8], number: Int32) {
         var options = PlatformOptions()
-        options.processGroupID = 0
+        // A group of its own, away from the terminal: a shell that thinks it is used by a person would take that over.
+        options.createSession = true
         options.teardownSequence = command.ending
         let (begun, begin) = AsyncStream<Execution<NoInput, BytesOutput, StringOutput<UTF8>>>.makeStream()
         // Not by cancelling: that would drop the answer it gives when it is asked to stop.
@@ -83,7 +127,8 @@ nonisolated struct Program: Sendable {
         var group: pid_t?
         do {
             let ran = try await Subprocess.run(
-                .path(.init(file.path)), arguments: .init(command.words + ["--json"]), environment: environment, platformOptions: options,
+                .path(.init(file.path)), arguments: .init(executablePathOverride: command.name, remainingValues: command.words),
+                environment: environment, workingDirectory: .init(folder), platformOptions: options,
                 input: .none, output: .bytes(limit: 1 << 26), error: .string(limit: 1 << 20)
             ) { execution in
                 group = execution.processIdentifier.value

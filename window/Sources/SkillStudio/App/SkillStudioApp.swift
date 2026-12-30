@@ -2,7 +2,8 @@ import SwiftUI
 
 @main
 struct SkillStudioApp: App {
-    @State private var browser = Browser(library: Library(program: .bundled))
+    @State private var browser = Browser(
+        library: Library(program: .bundled, shell: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"))
 
     var body: some Scene {
         Window("Skill Studio", id: "main") {

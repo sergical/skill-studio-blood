@@ -1,28 +1,29 @@
 #!/bin/bash
 # Builds, tests or opens the window. Everything it makes is in `out/window` and `window/.build`, which git ignores.
-#   run.sh standin        the stand-in program, from `window/standin`, as out/window/skill-studio
+#   run.sh program        the real program, from `core/`, as out/window/skill-studio
 #   run.sh build          "out/window/Skill Studio.app" with that program inside, signed for this Mac only
-#   run.sh open [light|dark]   opens it on made-up skills
+#   run.sh home           a home folder with made-up skills, as out/window/home
+#   run.sh open [light|dark]   opens the app on that home. Opened from Finder it shows your own skills
 #   run.sh test           the tests, without a window
 #   run.sh measure        an app that times itself, as out/window/Measure.app
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/out/window"
-mkdir -p "$out/standin"
+mkdir -p "$out"
 
-standin() {
-    # In a copy, because the stand-in is not a member of the checkout's workspace.
-    . "$root/env.sh"
-    rsync -a --delete "$root/window/standin/" "$out/standin/"
-    echo 'Workspace { members: ["standin"] }' > "$out/workspace.blood"
-    (cd "$out" && blood build standin.main -o skill-studio)
+program() {
+    (. "$root/env.sh" && cd "$root" && blood build app.main --release -o "$out/skill-studio")
+}
+
+home() {
+    [ -d "$out/home" ] || python3 "$root/window/checks/home.py" "$out/home" "$out/skill-studio"
 }
 
 # app NAME [swift build options]
 app() {
     local to="$out/$1.app/Contents"
     shift
-    standin
+    program
     swift build --package-path "$root/window" -c release --product SkillStudio "$@"
     rm -rf "$to"
     mkdir -p "$to/MacOS" "$to/Helpers" "$to/Resources"
@@ -38,19 +39,24 @@ app() {
 }
 
 case "${1:-build}" in
-    standin) standin ;;
+    program) program ;;
     build) app "Skill Studio" ;;
+    home) program; home ;;
     open)
         app "Skill Studio"
+        home
         case "${2:-}" in
             light) set -- -NSRequiresAquaSystemAppearance YES ;;
             dark) set -- -AppleInterfaceStyle Dark ;;
             *) set -- ;;
         esac
-        exec "$out/Skill Studio.app/Contents/MacOS/SkillStudio" "$@" ;;
+        # As the Dock opens it: with almost nothing in its environment, and in no folder of its own.
+        cd /
+        exec env -i HOME="$out/home" CFFIXED_USER_HOME="$out/home" USER="$USER" SHELL="${SHELL:-/bin/zsh}" TMPDIR="$TMPDIR" \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin "$out/Skill Studio.app/Contents/MacOS/SkillStudio" "$@" ;;
     measure) app Measure --scratch-path "$root/window/.build/measure" -Xswiftc -DMEASURE ;;
     test)
-        standin
-        STANDIN_PROGRAM="$out/skill-studio" swift test --package-path "$root/window" ;;
-    *) echo "run.sh standin, build, open, test or measure" >&2; exit 2 ;;
+        program
+        REAL_PROGRAM="$out/skill-studio" swift test --package-path "$root/window" ;;
+    *) echo "run.sh program, build, home, open, test or measure" >&2; exit 2 ;;
 esac

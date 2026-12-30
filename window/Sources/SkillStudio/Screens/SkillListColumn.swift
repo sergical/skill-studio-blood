@@ -10,9 +10,12 @@ struct SkillListColumn: View {
 
     var body: some View {
         let shown = browser.shown
+        // Two copies of one name look alike, so each tells its folder.
+        let counts = Dictionary(shown.map { ($0.name, 1) }, uniquingKeysWith: +)
         ScrollViewReader { scroll in
             List(shown, selection: $browser.chosen) { skill in
-                SkillRow(skill: skill, shown: library.shown(skill.all, of: skill.id)).listRowSeparator(.hidden)
+                SkillRow(skill: skill, shown: library.shown(skill.all, of: skill.id), hasTwin: counts[skill.name] != 1)
+                    .listRowSeparator(.hidden)
             }
             .scrollContentBackground(.hidden)
             .accessibilityLabel("Skills")
@@ -31,6 +34,11 @@ struct SkillListColumn: View {
                     .onKeyPress(.upArrow) { step(-1) }
                     .onKeyPress(.escape) { leaveFilter() }
                     .onSubmit { focus = .list }
+                if library.isShellSilent {
+                    TroubleBar(
+                        words: "Your shell did not tell its settings in time. If you moved the folder of an agent, its skills may be missing here, and a change may go to the wrong file.",
+                        library: library)
+                }
                 if let read = library.read {
                     if let trouble = library.trouble {
                         TroubleBar(words: "\(trouble.words) This is the list from \(read.formatted(date: .omitted, time: .shortened)).", library: library)
@@ -75,6 +83,8 @@ struct SkillListColumn: View {
             ContentUnavailableView("Not known at the moment", systemImage: "questionmark")
         } else if library.read != nil {
             ContentUnavailableView("No skills here", systemImage: "square.stack.3d.up")
+        } else {
+            ProgressView("Reading your skills")
         }
     }
 
@@ -93,6 +103,7 @@ struct SkillListColumn: View {
 private struct SkillRow: View {
     let skill: Skill
     let shown: Library.Shown
+    let hasTwin: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -100,9 +111,14 @@ private struct SkillRow: View {
                 Text(skill.name).fontWeight(.medium).lineLimit(1)
                 Spacer(minLength: 0)
                 // Automatic is how almost every skill stands, so only the others are marked.
+                if skill.header != nil {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                        .accessibilityLabel("some agents cannot load it")
+                }
                 if let mark { Text(mark.short).font(.caption).foregroundStyle(.secondary).accessibilityLabel(mark.full) }
             }
-            Text(skill.about).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Text(skill.about.isEmpty ? "No description" : skill.about).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            if hasTwin { Text(skill.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
@@ -114,6 +130,8 @@ private struct SkillRow: View {
         case .told(.ask): ("Ask", "only when I ask")
         case .told(.off): ("Off", "off")
         case .told(.agentOnly): ("Agent", "only the agent may start it")
+        case .told(nil) where !skill.each.contains(where: \.loads): ("Not loaded", "no agent loads it")
+        case .told(nil) where skill.each.contains { $0.loads && $0.state == nil }: ("Not known", "not known for every agent")
         case .told(nil): ("Mixed", "differs by agent")
         case .unknown: ("Not known", "not known")
         }
@@ -155,7 +173,7 @@ private struct TroubleBar: View {
                 // Not `fixedSize`: measured at no width it asks for more height than the window has, and all of it slides up.
                 .lineLimit(5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Try Again") { Task { await library.look() } }
+            Button("Try Again") { Task { await library.open() } }
                 .controlSize(.small)
                 .disabled(library.isLooking)
         }
@@ -164,7 +182,7 @@ private struct TroubleBar: View {
     }
 }
 
-/// Names the folders whose skills are missing from the list, or shown as last seen.
+/// Names the places whose skills are missing from the list, or shown as last seen.
 private struct UnreadBar: View {
     let unread: [SkillList.Unread]
 
@@ -178,7 +196,7 @@ private struct UnreadBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } label: {
-            Text(unread.count == 1 ? "1 folder could not be read" : "\(unread.count) folders could not be read")
+            Text(unread.count == 1 ? "1 place could not be read" : "\(unread.count) places could not be read")
         }
         .font(.callout)
         .padding(.horizontal, 10)

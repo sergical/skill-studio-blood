@@ -37,7 +37,7 @@ final class Browser {
     }
 
     func start() async {
-        await library.look()
+        await library.open()
         if chosen == nil { chosen = shown.first?.id }
     }
 
