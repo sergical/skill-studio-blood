@@ -136,8 +136,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     let found = rows.len()
     if asked.limit is .Some(n) && n < found { rows = rows.slice(0, n) }
 
-    let picked = rows.clone()
-    rows.clear()
+    let picked = std.mem.take(mut rows)
     for p in 0..parts.len() {
         let mine = picked.filter { s => from.lookup_str(s.path) == .Some(p) }
         rows.append_move(if asked.json { with_can(parts[p].a, mine) } else { with_fix(parts[p].a, mine) })
