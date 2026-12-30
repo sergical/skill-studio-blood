@@ -25,6 +25,9 @@ extension LibraryTests {
 
     @Test func `every name and number on Home is that of look, advice, uses, limit and list`() async throws {
         try await addNeeds()
+        // One that only an agent may start, and one whose author's words come into the program's reason.
+        try write(".agents/skills/house-style/SKILL.md", "---\nname: house-style\ndescription: How we write.\nuser-invocable: false\n---\nWrite so.\n")
+        try write(".agents/skills/odd-header/SKILL.md", "---\nname: odd-header\ndescription: Has a header of its own.\nExample-Header: harmless: value\n---\nHi.\n")
         let browser = Browser(library: library)
         await browser.start()
         let home = browser.home!
@@ -32,16 +35,17 @@ extension LibraryTests {
         let (look, list) = (try await told("look"), try await told("list"))
         let problems = try #require(look["problems"] as? [[String: Any]])
         let kinds = problems.compactMap { $0["kind"] as? String }
-        #expect(kinds == ["refused", "refused", "refused", "refused", "copies", "link", "script", "list"])
+        #expect(kinds == ["refused", "refused", "refused", "refused", "refused", "copies", "link", "script", "list"])
         func line(_ problem: Problem) -> [String] { [problem.say, problem.why, problem.name ?? ""] + problem.at + problem.next.flatMap { [$0.say] + $0.args } }
         #expect(home.problems.map(line) == problems.map { row in
             [row["say"], row["why"], row["name"] ?? ""].map { $0 as? String ?? "" } + (row["at"] as? [String] ?? [])
                 + (row["next"] as? [[String: Any]] ?? []).flatMap { [$0["say"] as? String ?? ""] + ($0["args"] as? [String] ?? []) }
         })
-        // Three have one reason, so they are one row, and a command each.
+        // Three have one reason, so they are one row, and a command each, also in the menu.
         #expect(home.needs.count == problems.count - 2)
         let same = try #require(home.needs.first { if case .need(let its) = $0 { its.count == 3 } else { false } })
-        #expect(same.ways.isEmpty)
+        #expect(same.ways.isEmpty && Set(same.offers.map(\.way.args)).count == 3)
+        #expect(same.offers.contains { $0.title == "Mend meeting-notes" && $0.way.args.last?.hasSuffix("/.agents/skills/meeting-notes") == true })
 
         let advice = try #require(try await told("advice")["advice"] as? [[String: Any]])
         #expect(advice.contains { $0["name"] as? String == "expense-report" })
@@ -70,14 +74,19 @@ extension LibraryTests {
             let agent = try #require(row["id"] as? String)
             let its = rows.compactMap { $0.first { $0["agent"] as? String == agent } }.filter { $0["loads"] as? Bool == true }
             #expect(browser.count(on: .agent(agent)) == its.count)
-            #expect(browser.automatic(for: agent) == its.count { $0["state"] as? String == "auto" })
-            #expect(row["auto"] as? Int == its.count { ["auto", "agent-only"].contains($0["state"] as? String) })
+            #expect(browser.automatic(for: agent) == row["auto"] as? Int)
         }
 
-        // What is copied tells what the program said, and nothing that the author of the skill wrote.
+        #expect(rows.contains { $0.contains { $0["state"] as? String == "agent-only" } })
+
+        // What is copied tells what the program said, and what the author of the skill wrote only in quotes.
         let prompt = try #require(home.needs.lazy.compactMap(\.prompt).first { $0.contains("meeting-notes") })
         #expect(prompt.contains("Cannot be loaded by pi") && prompt.contains("skill-studio show meeting-notes"))
         #expect(!prompt.contains("transcript"))
+        let odd = try #require(home.needs.first { $0.names == ["odd-header"] })
+        #expect(odd.offers.map(\.title) == ["Mend odd-header"])
+        let reasons = try #require(odd.prompt).split(separator: "\n").filter { $0.contains("Example-Header") }
+        #expect(!reasons.isEmpty && reasons.allSatisfy { $0.hasPrefix("Skill Studio reports: \"") && $0.hasSuffix("\"") && $0.count { $0 == "\"" } == 2 })
     }
 
     @Test func `the button of an advice does what its command does, and one Undo brings the files back`() async throws {
@@ -128,5 +137,48 @@ extension LibraryTests {
         await browser.library.look()
         await browser.reread()
         #expect(browser.isEmpty)
+    }
+
+    @Test func `Look Again counts a new session, on Home and at a skill`() async throws {
+        try await addNeeds()
+        let browser = Browser(library: library)
+        await browser.start()
+        for (n, shelf) in [Browser.Shelf.home, .all].enumerated() {
+            browser.shelf = shelf
+            let before = try #require(browser.activity.whole.skills.first { $0.id == "pdf" }).found
+            try write(".claude/projects/new/\(n).jsonl", #"{"type":"assistant","sessionId":"new\#(n)","cwd":"\#(home.path)","timestamp":"\#(Date.now.ISO8601Format())","message":{"content":[{"type":"tool_use","id":"t","name":"Skill","input":{"skill":"pdf"}}]}}"# + "\n")
+            await browser.lookAgain()
+            #expect(browser.activity.whole.skills.first { $0.id == "pdf" }?.found == before + 1)
+        }
+    }
+
+    @Test func `leaving Home stops what runs for it, and starts nothing`() async throws {
+        try await addNeeds()
+        let browser = Browser(library: library)
+        await browser.start()
+        let home = browser.home!
+        for (command, next) in [("look", "uses"), ("uses", "advice")] {
+            browser.shelf = .all
+            browser.shelf = .home
+            try steer("delay", command == "look" ? "20" : "")
+            let (ran, after) = (try runs(command), try runs(next))
+            let reading = Task { await home.read(counting: true) }
+            if command == "uses" {
+                while home.isResting { try await Task.sleep(for: .milliseconds(1)) }
+                try steer("delay", "20")
+            }
+            _ = try await pid()
+            #expect(try runs(command) == ran + 1)
+            let left = ContinuousClock.now
+            browser.shelf = .all
+            await reading.value
+            #expect(left.duration(to: .now) < .seconds(5))
+            #expect(try runs(next) == after)
+            #expect(home.trouble == nil && browser.activity.trouble == nil)
+        }
+        try steer("delay", "")
+        browser.shelf = .home
+        await home.read(counting: true)
+        #expect(!home.isAdviceResting && !home.needs.isEmpty)
     }
 }

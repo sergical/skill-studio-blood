@@ -38,6 +38,30 @@ final class Home {
             }
         }
 
+        /// One command, and the skills it is for.
+        struct Offer: Hashable {
+            var way: Past.Way
+            var names: [String]
+
+            /// The program's words with the name in them, for where the name does not stand beside it.
+            var title: String {
+                guard names.count == 1, let name = names.first else { return way.say }
+                let short = name.count > 40 ? name.prefix(40) + "…" : name[...]
+                let words = way.say.split(separator: " ")
+                return words.contains("it") ? words.map { $0 == "it" ? short : $0 }.joined(separator: " ") : "\(way.say): \(short)"
+            }
+        }
+
+        /// All that can be pressed in its row.
+        var offers: [Offer] {
+            let all = if case .need(let problems) = self, ways.isEmpty {
+                problems.flatMap { problem in problem.next.map { Offer(way: $0, names: [problem.name].compactMap(\.self)) } }
+            } else {
+                ways.map { Offer(way: $0, names: names) }
+            }
+            return all.filter { !$0.way.args.isEmpty }
+        }
+
         /// Where a press on one of its commands is known by.
         func place(of way: Past.Way) -> Library.Place {
             if case .change(let change) = self { .change(change.id) } else { .offer(way.args) }
@@ -73,8 +97,14 @@ final class Home {
     /// Whether all advice is shown, and not only the first few.
     var showsAll = false
 
-    /// Whether it is on the screen.
-    @ObservationIgnored var isShown = true
+    /// Whether it is on the screen. Leaving it stops the question that runs.
+    @ObservationIgnored var isShown = true {
+        didSet {
+            guard !isShown, reading != nil else { return }
+            calls += 1
+            giveUp()
+        }
+    }
     /// What had happened when each part was asked for, and what has happened now.
     private var knownNeeds: [Int] = []
     private var knownAdvice: [Int] = []

@@ -284,12 +284,13 @@ struct HomeCommands: View {
 
     var body: some View {
         let row = browser.home.row
-        let ways = row?.ways.filter { !$0.args.isEmpty } ?? []
         if let row {
-            ForEach(Array(ways.enumerated()), id: \.element) { at, way in
-                Button(way.say) { browser.home.take(way, of: row, about: row.names) }
-                    .keyboardShortcut(at == 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                    .disabled(!browser.library.canChange || browser.home.rests(row) || browser.library.progress(at: row.place(of: way)) != nil)
+            let offers = row.offers
+            ForEach(offers, id: \.self) { offer in
+                Button(offer.title) { browser.home.take(offer.way, of: row, about: offer.names) }
+                    // Of several, nobody could tell which one a key does.
+                    .keyboardShortcut(offers.count == 1 ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                    .disabled(!browser.library.canChange || browser.home.rests(row) || browser.library.progress(at: row.place(of: offer.way)) != nil)
             }
             if let text = row.prompt { Button("Copy for an Agent") { Prompt.copy(text) }.keyboardShortcut("c", modifiers: [.command, .shift]) }
         }
