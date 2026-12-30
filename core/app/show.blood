@@ -72,7 +72,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let (out, blocked, offers): (str, bool, Vec<answer.Next>) = ("", false, [])
     let brought = of_plugins(a, mut from)
     let linked = copies_in(a, brought)
-    let count = last_count(a, all, 0, .None, brought)?
+    let count = last_count(a, this_machine(), all, 0, .None, brought)?
     let one = copy_at(a, brought, name)
     let meant: Vec<str> = if one is .Some(at) { [at.clone()] } else { copies_named(a, brought, name) }
     for row in a.view.rows {

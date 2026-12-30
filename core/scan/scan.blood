@@ -392,10 +392,47 @@ fn settle(who: Vec<agents.Agent>, w: Walk, mut out: facts.Facts) {
     out.unread.retain { u => !(u.of is .Skills && all.any { x => x.of is .Skills && u.path.starts_with("${x.path}/") }) }
 }
 
-/// Everything that decides which agent sees which skill from `folder`: the global skills under `home`, the
-/// skills of `folder` itself, each agent's settings, and the newest list each agent wrote down for `folder`.
-/// `who` says about which agents, in that order, and where each one looks: see `here`.
+/// How many skills the repo at `top` has of its own, see `facts.in_repo`, and what kept some from being read. It goes by the folders where an agent looks in any repo, and reads no settings and no log.
+pub fn own(home: str, top: str, who: Vec<agents.Agent>) -> (u64, Vec<facts.Unread>) needs { disk.Read } {
+    let (out, w, every) = (facts.Facts { home: home.clone(), folder: top.clone(), root: top.clone(), ..facts.none() }, Walk.new(), Vec<u64>.new())
+    for i in 0..who.len() { every.push(i) }
+    // One that is closed is named once, and not each folder in it.
+    for path in [top.clone(), std.path.join(top, ".git")] { let _ = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => { if unread(top, kind, .Skills, every) is .Some(u) { return (0, [u]) }; if path == top { return (0, []) }; continue } } }
+    for a in who {
+        let mine: Vec<u64> = []
+        for rel in a.project_reads { if place_at(std.path.join(top, rel), true, false, mut w, mut out) is .Some(at) { mine.push(at) } }
+        out.reads.push(mine)
+    }
+    settle(who, w, mut out)
+    if out.skills.is_empty() { return (0, out.unread) }
+    // What the home folder leads to as well is global.
+    for a in who { for path in a.reads { let real = disk.Read.resolve(path) ?? ""; for p in mut out.places { if p.real == real { p.project = false } } } }
+    let n: u64 = 0
+    for k in 0..out.skills.len() { if facts.in_repo(out, k) { n += 1 } }
+    (n, out.unread)
+}
+
+/// What `read_now` finds, and the newest list each agent wrote down for `folder`: for who shows what an agent was told. All else decides nothing by those.
 pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
+    let out = read_now(home, folder, who)
+    add_lists(who, mut out)
+    out
+}
+
+/// Adds to `out` the newest list each of the agents `who` wrote down for its folder, and what of their history could not be read.
+pub fn add_lists(who: Vec<agents.Agent>, mut out: facts.Facts) needs { disk.Read, disk.Database } {
+    let folder = out.folder.clone()
+    for a in 0..who.len() {
+        if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }
+        if who[a].id is .Codex { read_codex_list(a, who[a].logs, folder, mut out) }
+        if who[a].id is .OpenCode { read_opencode_list(a, who[a].logs, folder, mut out) }
+        if who[a].id is .Pi { read_pi_list(a, who[a].logs, folder, mut out) }
+    }
+}
+
+/// Everything that decides which agent sees which skill from `folder`, without a look at any log: the global skills under `home`, the skills of `folder` itself, and each agent's settings.
+/// `who` says about which agents, in that order, and where each one looks: see `here`.
+pub fn read_now(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read } {
     // `folder` and every folder above it. `repo` is the index of the first one that holds `.git`.
     let above: Vec<str> = [folder.clone()]
     loop {
@@ -457,10 +494,6 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
         }
         out.switch_changed.push(last)
         out.here.push(changed(std.path.parent(if who[a].switch_file.is_empty() { who[a].reads[0].clone() } else { who[a].switch_file.clone() }) ?? "") != 0)
-        if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }
-        if who[a].id is .Codex { read_codex_list(a, who[a].logs, folder, mut out) }
-        if who[a].id is .OpenCode { read_opencode_list(a, who[a].logs, folder, mut out) }
-        if who[a].id is .Pi { read_pi_list(a, who[a].logs, folder, mut out) }
     }
     settle(who, w, mut out)
     // Codex looks beside each skill it finds.

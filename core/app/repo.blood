@@ -1,0 +1,118 @@
+/// The repos a person works in: found by the sessions that `uses` read, added, or hidden.
+namespace app
+
+/// A repo by its main folder. `last` is the time of its last session, or 0, and `skills` how many it has of its own.
+struct Tracked { path: str, added: bool, last: i64, skills: u64 }
+
+/// The repos with skills of their own, the added ones without, the hidden ones, and what of all this could not be read. `sure` is false while no count looked for sessions here.
+struct Known { repos: Vec<Tracked>, empty: Vec<str>, hidden: Vec<str>, lost: Vec<facts.Unread>, sure: bool }
+
+const NO_REPOS: str = "Only repos you added are known, since sessions were not looked for yet."
+fn count_first() -> answer.Next { answer.Next { say: "Find the repos you work in, and count uses", args: ["uses"] } }
+
+/// Whether `folder` can be a repo where the real home folder is `home`: it is another one, and none for temporary files.
+fn may_be_repo(home: str, folder: str) -> bool { folder != home && !uses.passing(folder, home) }
+
+/// The record of uses of this Mac, when it says where sessions were started.
+fn met_here(counted: Vec<uses.Index>) -> Option<uses.Index> needs { std.sys.Env } { let machine = this_machine(); counted.find { x => x.machine == machine && x.reader >= uses.MEETS } }
+
+/// By the choices file and the records `counted`. Nothing is asked of a hidden repo, so that a reader does not follow it, and while the choices file does not tell which are hidden, no repo is looked at.
+fn known_repos(who: Vec<agents.Agent>, home: str, counted: Vec<uses.Index>) -> Known needs { disk.Read, std.sys.Env, std.tasks.Tasks } {
+    let out = Known { repos: [], empty: [], hidden: [], lost: [], sure: true }
+    let (file, real) = (std.path.join(home, WANTS), disk.Read.resolve(home) ?? home.clone())
+    let choices = load_wishes(home) catch { std.sys.IoError { kind, .. } => wants.Choices { wishes: [], repos: [], no: "cannot be read: ${kind}.", later: false } }
+    let .Some(hidden) = choices.hidden else {
+        out.lost.push(facts.Unread { path: file, by: "", why: "It ${choices.no} Until then it is not known which repos are hidden, so none is looked at", privacy: false, of: .Settings, agents: [] })
+        return out
+    }
+    out.hidden = hidden.map { item => facts.at_home(real, item) }
+    let all: Vec<Tracked> = []
+    for item in choices.added { let path = facts.at_home(real, item); if !(all.any { k => k.path == path }) { all.push(Tracked { path, added: true, last: 0, skills: 0 }) } }
+    if met_here(counted) is .Some(index) {
+        for m in index.met {
+            if all.find_index({ k => k.path == m.folder }) is .Some(i) { all[i].last = m.last } else { all.push(Tracked { path: m.folder.clone(), added: false, last: m.last, skills: 0 }) }
+        }
+    } else { out.sure = false }
+    all.retain { k => !out.hidden.contains(k.path) && may_be_repo(real, k.path) }
+    all.sort_by { a, b => std.text.cmp(a.path, b.path) }
+    let found = std.tasks.par_map(all) { k => own_skills(who, home, k.path) }
+    for i in 0..all.len() {
+        let (n, lost) = found[i].clone()
+        if n > 0 { out.repos.push(Tracked { skills: n, ..all[i].clone() }) } else if all[i].added && lost.is_empty() { out.empty.push(all[i].path.clone()) }
+        out.lost.append_move(lost)
+    }
+    out
+}
+
+fn shorts(home: str, paths: Vec<str>) -> Vec<str> { paths.map { p => facts.short(home, p) } }
+
+/// THE RULE for what is a repo here: it has a skill of its own, by `scan.own`. `repo`, `repo add` and `list --all-repos` all go by this one.
+fn own_skills(who: Vec<agents.Agent>, home: str, top: str) -> (u64, Vec<facts.Unread>) needs { disk.Read } { provide { disk.Read.Look(disk.found()) } { scan.own(home, top, who) } }
+
+/// `repo`: every repo that `list --all-repos` looks at, and why.
+fn list_repos(who: Vec<agents.Agent>, home: str) -> answer.Answer<answer.Repos> needs { disk.Read, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    let lost: Vec<facts.Unread> = []
+    let counted = uses.load(std.path.join(home, USES), mut lost)
+    let known = known_repos(who, home, counted)
+    lost.append_cloned(known.lost)
+    let (rows, wide): (Vec<answer.Repo>, u64) = ([], 0)
+    for k in known.repos {
+        let folder = answer.short(home, k.path)
+        wide = std.num.max(wide, std.num.min(folder.len(), 50))
+        rows.push(answer.Repo { repo: k.path.clone(), folder, skills: k.skills, added: k.added, last: if k.last == 0 { .None } else { .Some(std.time.format_date(date_of(k.last)?)) } })
+    }
+    let out = "${plural(rows.len(), "repo")} with skills of ${if rows.len() == 1 { "its" } else { "their" }} own.\n"
+    for u in lost { out.push("${closed(u, home)}\n") }
+    for r in rows { out.push("  ${padded(r.folder, wide)}  ${right(r.skills, 3)} ${padded(if r.skills == 1 { "skill" } else { "skills" }, 6)}  ${if r.added { "added by you" } else { "" }}${if r.last is .Some(d) { "${if r.added { ", " } else { "" }}last session ${d}" } else { "" }}\n") }
+    if !known.empty.is_empty() { out.push("Added, and without a skill of its own now: ${std.text.join(shorts(home, known.empty), ", ")}\n") }
+    if !known.hidden.is_empty() { out.push("Hidden: ${std.text.join(shorts(home, known.hidden), ", ")}. To have one back: skill-studio repo add PATH\n") }
+    let next = answer.allow(lost)
+    if !known.sure { out.push("${NO_REPOS}\n"); next.push(count_first()) }
+    let when: Option<str> = if met_here(counted) is .Some(index) { .Some(local_time((std.time.parse_rfc3339(index.ran) catch { std.Malformed { .. } => std.time.Timestamp { ns: 0 } }).ns)?) } else { .None }
+    answer.Answer { next, ..answer.done(out, answer.Repos { repos: rows, empty: known.empty, hidden: known.hidden, unread: answer.unread(home, who, lost), counted: when }) }
+}
+
+/// `repo add PATH...` and, with `hide`, `repo hide PATH...`: writes the main folder of each repo into one list of the choices file, and takes it out of the other.
+fn track(r: Run, id: str, hide: bool, given: Vec<str>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let files: Vec<File> = []
+    let choices = choices_in(mut files, r.home)?
+    if !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
+    let real = disk.Read.resolve(r.home) ?? r.home.clone()
+    let (tops, out, hidden): (Vec<str>, Vec<str>, Vec<str>) = ([], [], choices.hidden ?? [])
+    for word in given {
+        let typed = typed_path(r.home, r.folder, word)
+        let at = disk.Read.resolve(typed) ?? typed
+        // One that is closed can be hidden too, and one that is gone while it is in the list.
+        let kind: Option<std.sys.FileKind> = try { .Some(disk.Read.stat(at)?.kind) } catch { std.sys.IoError { kind, .. } => {
+            let gone = disk.gone(kind)
+            if !hide || (gone && !(choices.added.any { item => facts.at_home(real, item) == at })) { return answer.refused(.Failed, "Nothing was changed, because ${if gone { "there is no folder ${facts.short(real, at)}" } else { "${facts.short(real, at)} cannot be read: ${kind}" }}.") }
+            .None
+        } }
+        let repo = if kind is .None { "" } else { disk.repo_of(at) }
+        let top = if repo.is_empty() { at } else { repo }
+        let fits = !(kind is .Some(k) && !(k is .Dir)) && may_be_repo(real, top) && (hide || { let (n, lost) = own_skills(r.who, r.home, top); n > 0 || !lost.is_empty() })
+        if fits { if !tops.contains(top) { tops.push(top) } } else if !out.contains(top) { out.push(top) }
+    }
+    let left = if out.is_empty() { "" } else { "Left out: ${std.text.join(shorts(real, out), ", ")}. A repo ${if hide { "is a folder" } else { "has a skill of its own in a folder that an agent reads" }}, and is not the home folder or one for temporary files.\n" }
+    if tops.is_empty() { return answer.refused(.Failed, "Nothing was changed. ${left}") }
+    let path = std.path.join(r.home, WANTS)
+    let (to, has, other) = if hide { (wants.HIDDEN, hidden, choices.added) } else { (wants.ADDED, choices.added, hidden) }
+    let text = files[0].old.clone() ?? ""
+    for top in tops {
+        let new: Option<str> = if has.any({ item => facts.at_home(real, item) == top }) { .None } else { .Some(facts.short(real, top)) }
+        for (place, value) in wants.listing(text, to, new, other.filter { item => facts.at_home(real, item) == top }) { want(mut files, path, "", place, value)? }
+    }
+    let a = look(r.who, r.home, r.folder)
+    let names = shorts(real, tops)
+    let asked = "repo ${if hide { "hide" } else { "add" }} ${std.text.join(names.map { n => disk.typed(n) }, " ")}"
+    match commit(r, id, a, asked, "all", names, files, [])? {
+        .Refused { why } => answer.refused(.Failed, why),
+        .Shown { would } => answer.done("${would}${left}", unchanged(a, [])),
+        .Same => answer.done("${if hide { "Hidden" } else { "Added" }} already: ${std.text.join(names, ", ")}.\n${left}", unchanged(a, [])),
+        .Open { now } => {
+            change.keep(r.root, id, .Make)?
+            let said = "${if hide { "Hidden" } else { "Added" }}: ${std.text.join(names, ", ")}. ${if hide { "list --all-repos leaves ${if tops.len() == 1 { "it" } else { "them" }} out from now on, also after new sessions there. No file there was changed." } else { "list --all-repos has the skills there." }}\n${left}"
+            answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done(said, unchanged(now, [])) }
+        }
+    }
+}

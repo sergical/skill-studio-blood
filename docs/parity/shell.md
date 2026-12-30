@@ -64,7 +64,7 @@ use, and this repo has no git remote to release from.
 | Told when macOS blocks Desktop, Documents or Downloads, and where to allow it | keep | missing | S |
 | Choose which agents are shown and searched for projects | keep | partly: agents are found, no choice | S |
 | Connect an agent to Skill Studio (MCP): button, copy command, copy a prompt | keep; one command does it for all agents | missing | M |
-| Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | partly: current folder | S |
+| Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | done in the terminal: `repo`, `repo add`, `repo hide` | S |
 | Offer skills from other MCP servers (experimental) | drop | missing | L |
 | Choose the editor that opens a skill | keep: Mac default, one chosen app, or `$EDITOR` | missing | S |
 | Privacy switch, and `telemetry on, off, status` | **ask** (choice 2) | missing; nothing is sent | S |

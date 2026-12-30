@@ -13,18 +13,27 @@ struct Look {
     view: view.View
     at: Map<str, u64>
     rows: Vec<Vec<Option<u64>>>
-    /// Uses as the last run of `uses` counted them, on every machine that keeps its index here.
-    uses: Vec<uses.Count>
+    /// The records of every machine that keeps its index here, without the uses themselves.
     counted: Vec<uses.Index>
 }
 
-fn look(who: Vec<agents.Agent>, home: str, folder: str) -> Look needs { disk.Read, disk.Database } { look_with_uses(who, home, folder).0 }
+fn look(who: Vec<agents.Agent>, home: str, folder: str) -> Look needs { disk.Read } {
+    let lost: Vec<facts.Unread> = []
+    let counted = uses.load(std.path.join(home, USES), mut lost)
+    look_by(who, home, provide { disk.Read.Look(disk.found()) } { scan.read_now(home, folder, who) }, counted, lost).0
+}
 
-/// A look, and every use its counts are made from.
+/// A look with the list each agent wrote down, and every use its counts are made from.
 fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<uses.Use>) needs { disk.Read, disk.Database } {
-    let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
+    let lost: Vec<facts.Unread> = []
+    let counted = uses.load(std.path.join(home, USES), mut lost)
+    look_by(who, home, provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }, counted, lost)
+}
+
+/// The same of what was `found` already, with the records of uses `counted`, of which `lost` could not be read.
+fn look_by(who: Vec<agents.Agent>, home: str, move found: facts.Facts, counted: Vec<uses.Index>, lost: Vec<facts.Unread>) -> (Look, Vec<uses.Use>) {
     let worked = view.work_out(found, who)
-    let counted = uses.load(std.path.join(home, USES), mut found.unread)
+    found.unread.append_cloned(lost)
     // Every name an agent uses for a skill leads to the name in its header. Two agents may use one name
     // for different skills, so a name counts for the agent that uses it.
     let alias: Map<str, str> = Map.new()
@@ -38,8 +47,6 @@ fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<
         }
     }
     let all = uses.all_uses(counted, home, alias)
-    // The uses themselves are long, and stand in `all`.
-    for index in mut counted { for s in mut index.seen { s.hits.clear() } }
     let (at, rows): (Map<str, u64>, Vec<Vec<Option<u64>>>) = (Map.new(), [])
     for k in 0..found.skills.len() {
         at.insert(found.skills[k].folder.clone(), k)
@@ -48,7 +55,7 @@ fn look_with_uses(who: Vec<agents.Agent>, home: str, folder: str) -> (Look, Vec<
     for r in 0..worked.rows.len() {
         if worked.rows[r].entry is .Some(e) && found.entries[e].skill is .Some(k) && rows[k][worked.rows[r].agent] is .None { rows[k][worked.rows[r].agent] = .Some(r) }
     }
-    (Look { agents: who.clone(), facts: found, view: worked, at, rows, uses: uses.tally(all), counted }, all)
+    (Look { agents: who.clone(), facts: found, view: worked, at, rows, counted: counted.map { x => uses.without_hits(x) } }, all)
 }
 
 fn day(time: str) -> str {
@@ -120,13 +127,15 @@ fn closed(u: facts.Unread, home: str) -> str {
 
 /// The answer when no skill that could be read is called by any of `names`. While something is closed it may be that one, so each such thing is named, and nothing says that there is no such skill. A plugin's skill is
 /// known from an agent's own list alone, so a closed history of an agent counts too.
-fn missing<T>(a: Look, home: str, names: Vec<str>) -> answer.Answer<T> { missing_of(a, home, names, []) }
+fn missing<T>(a: Look, home: str, names: Vec<str>) -> answer.Answer<T> needs { disk.Read, disk.Database } { missing_of(a, home, names, []) }
 
 /// The same, where a name may also be one of `more`. The one closest to what was typed is offered.
-fn missing_of<T>(a: Look, home: str, names: Vec<str>, more: Vec<str>) -> answer.Answer<T> {
+fn missing_of<T>(a: Look, home: str, names: Vec<str>, more: Vec<str>) -> answer.Answer<T> needs { disk.Read, disk.Database } {
     let known = a.facts.skills.map { s => facts.name_of(s) }
     known.append_cloned(more)
-    let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings | .RepoSettings || (u.of is .History && !u.agents.is_empty()) }
+    let f = a.facts.clone()
+    scan.add_lists(a.agents, mut f)
+    let lost = f.unread.filter { u => u.of is .Skills | .Settings | .RepoSettings || (u.of is .History && !u.agents.is_empty()) }
     let said = names.map { name => {
         let shown = sources.public(name)
         if lost.is_empty() { "There is no skill called ${shown}.${if closest(known, name) is .Some(x) { " Did you mean ${x}?" } else { "" }}" } else if a.facts.entries.any({ e => e.kind is .Blocked && e.name == name }) { "${shown} is there, but it cannot be read." } else { "No skill called ${shown} is among those that could be read. It may be in what could not be read." }
@@ -250,6 +259,9 @@ fn pending(files: Vec<File>) -> u64 {
     for f in files { n += f.open }
     n
 }
+
+/// What the choices file in the folder `home` asks, for a command that also writes into it: it is read once into `files`, so that what is judged is what the change is worked out from.
+fn choices_in(mut files: Vec<File>, home: str) -> wants.Choices needs { disk.Read } fails { std.sys.IoError } { let at = current(mut files, std.path.join(home, WANTS))?; wants.read(files[at].old.clone() ?? "") }
 
 /// The view's row of agent `i` for the skill kept in `folder`, or `None` when the agent does not read it.
 /// Every write goes by this row, so a setting is written under the name the view reads it under.
@@ -616,7 +628,7 @@ fn changed(was: Rows, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
 fn unchanged(a: Look, folders: Vec<str>) -> answer.Changed needs { disk.Read, disk.Database } { answer.Changed { agents: answer.agents_of(a.agents), skills: with_can(a, answer.skills(a.facts, a.view, a.agents, folders)), gone: [], plugins: [], left: [] } }
 
 /// The look of a reader in the folder the command runs in, when `a` is one from the folder a change is made in.
-fn from_here(r: Run, a: Look) -> Look needs { disk.Read, disk.Database } { if r.folder == a.facts.folder { a.clone() } else { look(r.who, r.home, r.folder) } }
+fn from_here(r: Run, a: Look) -> Look needs { disk.Read } { if r.folder == a.facts.folder { a.clone() } else { look(r.who, r.home, r.folder) } }
 
 /// Names the change, so that it never takes back another one made since.
 fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }
@@ -664,7 +676,7 @@ fn texts_with(edits: Vec<change.Edit>) -> Vec<(str, str)> needs { disk.Read } fa
 }
 
 /// A look from `folder` at the disk as it would be with `edits` made, before one is: the new texts are read as every look reads them.
-fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.Edit>) -> Look needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn look_with(who: Vec<agents.Agent>, home: str, folder: str, edits: Vec<change.Edit>) -> Look needs { disk.Read } fails { std.sys.IoError } {
     let texts = texts_with(edits)?
     provide { Over(texts) } { look(who, home, folder) }
 }
@@ -751,13 +763,13 @@ fn plan_of(a: Look, after: Look, asked: str, who: str, about: Vec<str>, edits: V
 }
 
 /// Why `plan` would not be made now, in the words of a refusal, or empty: something holds or bars what it writes.
-fn foreseen(a: Look, plan: Plan) -> str needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn foreseen(a: Look, plan: Plan) -> str needs { disk.Read } fails { std.sys.IoError } {
     let no = change.foreseen(a.agents, std.path.join(a.facts.home, CHANGES), "", plan.c, .Make)?
     if no.ok() { "" } else { trouble(no, a.facts.home) }
 }
 
 /// Makes `plan` as the change `id`.
-fn make(r: Run, id: str, move plan: Plan) -> Made needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+fn make(r: Run, id: str, move plan: Plan) -> Made needs { disk.Read, disk.Change, change.Stop } fails { std.sys.IoError } {
     let done = change.begin(r.who, r.root, id, plan.c)?
     if done.ok() { .Open { now: plan.after } } else { .Refused { why: trouble(done, r.home) } }
 }

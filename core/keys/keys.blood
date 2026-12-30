@@ -835,12 +835,13 @@ pub fn under(text: str, at: Vec<str>) -> Option<Vec<(Vec<str>, str)>> {
     .Some(out)
 }
 
-/// The strings in the list `key` of table `at` of a TOML file. `None` when the file cannot be read.
+/// The strings in the list `key` of table `at` of a TOML file, none when it has no such key. `None` when the file cannot be read, or the key is no list of strings.
 pub fn items(text: str, at: Vec<str>, key: str) -> Option<Vec<str>> {
     let out: Vec<str> = []
     let to = joined(at, key)
     for it in toml(text)? {
-        if it.kind is .Elem && it.path == to { out.push(bare(it.text)) }
+        if !starts(it.path, to) { continue }
+        if it.path == to && it.kind is .Elem && (it.text.starts_with("\"") || it.text.starts_with("'")) { out.push(bare(it.text)) } else if !(it.path == to && it.kind is .Box && it.text.starts_with("[")) { return .None }
     }
     .Some(out)
 }
@@ -902,12 +903,13 @@ fn toml_add(text: str, items: Vec<Item>, at: Vec<str>, line: str) -> str {
         let names = at.map { part => word(part) }
         return after(text, "[${std.text.join(names, ".")}]${eol(text)}${line}")
     }
-    let last = head
+    // A list may go on below its last entry, up to its bracket.
+    let end = items[head].to
     for i in head + 1..items.len() {
         if items[i].kind is .Head || heading(items[i]) { break }
-        last = i
+        end = std.num.max(end, items[i].to)
     }
-    add_line(text, line_end(text, items[last].to), line)
+    add_line(text, line_end(text, end), line)
 }
 
 /// Codex's rows where they are tables in one list, `config = [{ ... }]`, and not headings.
@@ -1077,7 +1079,11 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
             for i in list + 1..items.len() {
                 if items[i].from >= items[list].to { break }
                 some = true
-                if items[i].kind is .Elem && bare(items[i].text) == item { return .Some(if to is .None { cut(text, items[i].from, items[i].to) } else { text.clone() }) }
+                if !(items[i].kind is .Elem) || bare(items[i].text) != item { continue }
+                if to is .Some(_) { return .Some(text.clone()) }
+                // It may be there twice.
+                let less = cut(text, items[i].from, items[i].to)
+                return toml_set(less, toml(less)?, p, .None)
             }
             let open = items[list].from + 1
             .Some(if to is .None { text.clone() } else { splice(text, open, open, "${quoted(item)}${if some { ", " } else { "" }}") })

@@ -68,7 +68,7 @@ fn name_in_look(a: Look, brought: Vec<answer.Skill>, folder: str) -> str { if br
 fn side(home: str, folder: str, files: Vec<answer.File>) -> answer.Against { answer.Against { id: folder.clone(), folder: answer.short(home, folder), path: folder.clone(), files: files.clone() } }
 
 /// Compares the copies that `show` has for `name`: each other one with the copy that most agents share, or with the ID of another one only that one. While something cannot be read there may be more copies, and nothing says that there are not.
-fn compare(a: Look, name: str) -> answer.Answer<answer.Compared> needs { disk.Read } fails { std.sys.IoError } {
+fn compare(a: Look, name: str) -> answer.Answer<answer.Compared> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let home = a.facts.home
     let from = sources.plugins(a.facts, a.agents)
     let brought = of_plugins(a, mut from)

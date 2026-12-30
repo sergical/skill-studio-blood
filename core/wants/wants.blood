@@ -31,8 +31,8 @@ pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: []
 pub struct Repo { folder: str, wishes: Vec<Wish> }
 
 /// What the file asks for. `no` says why nothing may be done by it and nothing written into it, as words to put after its name, and is empty otherwise.
-/// `later` says that it is because a later version of this program wrote the file.
-pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool }
+/// `later` says that it is because a later version of this program wrote the file. `added` and `hidden` are repos to list, and not to, as the file spells their folders. `hidden` is `None` when the file does not tell.
+pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool, added: Vec<str> = [], hidden: Option<Vec<str>> = .None }
 
 /// What the file wants of the skill called `name` in the repo at `folder` alone.
 pub fn Choices.in_repo(c: Choices, folder: str, name: str) -> Wish {
@@ -56,6 +56,12 @@ pub fn read(text: str) -> Choices {
         out.no = "is not TOML this program can read. A value stands in quotes, as in pdf = \"ask\", and no skill has two lines."
         return out
     }
+    let (.Some(added), .Some(hidden)) = (keys.items(text, ["options"], ADDED), keys.items(text, ["options"], HIDDEN)) else {
+        out.no = "has repos under [options] in a way this program cannot read. Write a list, as in ${HIDDEN} = [\"~/src/old\"]."
+        return out
+    }
+    out.added = added
+    out.hidden = .Some(hidden)
     let bad: Vec<str> = []
     out.wishes = wishes_in(found, mut bad)
     let folders: Vec<str> = []
@@ -121,6 +127,19 @@ pub fn edits(text: str, repo: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
     if text.trim().is_empty() && (w.all is .Some(_) || !w.only.is_empty()) { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
     out.push((place(repo, w.name, "all"), said(w.all)))
     for a in agents.all() { out.push((place(repo, w.name, a.key), said(if w.only.find({ x => x.0 == a.key }) is .Some(own) { .Some(own.1) } else { .None }))) }
+    out
+}
+
+/// The lists of repos in `[options]`.
+pub const ADDED: str = "added_repos"
+pub const HIDDEN: str = "hidden_repos"
+
+/// The keys that put the repo `folder` in the list `to` of the file, which holds `text`, and take each of `off`, as spelled there, out of the other one.
+pub fn listing(text: str, to: str, folder: Option<str>, off: Vec<str>) -> Vec<(keys.Place, Option<str>)> {
+    let out: Vec<(keys.Place, Option<str>)> = []
+    if text.trim().is_empty() { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
+    if folder is .Some(item) { out.push((.TomlItem { at: ["options"], key: to.clone(), item: item.clone() }, .Some(""))) }
+    for item in off { out.push((.TomlItem { at: ["options"], key: if to == ADDED { HIDDEN } else { ADDED }, item: item.clone() }, .None)) }
     out
 }
 

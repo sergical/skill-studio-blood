@@ -102,7 +102,7 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
 }
 
 /// The answer when neither a skill nor a source is called `name`.
-fn no_source<T>(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<T> {
+fn no_source<T>(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<T> needs { disk.Read, disk.Database } {
     if from.unread.is_empty() {
         let more = from.sources.map { s => s.name.clone() }
         for s in from.sources { if s.installer.has_plugins() { for k in s.skills ?? [] { more.push("${s.short()}:${k.name}") } } }
@@ -118,7 +118,7 @@ fn no_source<T>(a: Look, from: sources.Origins, home: str, name: str) -> answer.
 fn command_line(c: sources.Command, home: str) -> str { "${c.name}, a command: ${if c.file is .Some(file) { answer.short(home, file) } else { "its text stands in the plugin's list" }}\n" }
 
 /// Everything about the source a person calls `name`, or that there is neither a skill nor a source of that name.
-fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> {
+fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database } {
     let found = from.sources.filter { s => s.is_called(name) }
     if found.is_empty() { return no_source(a, from, home, name) }
     let out = ""

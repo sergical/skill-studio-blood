@@ -125,7 +125,7 @@ fn named_once(found: Vec<sources.Source>) -> Vec<str> {
 }
 
 /// The refusal when no plugin is called `name` in full: the plugin it may stand for or belong to, with what can be done with that one, or that there is none. `verb` is the command, `rest` what followed the name, and `key` the agent it is for.
-fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>, key: str) -> answer.Answer<answer.Changed> needs { disk.Read } {
+fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>, key: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database } {
     let (found, part) = plugins_of(a, from, name)
     if found.is_empty() {
         if verb == "update" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
@@ -203,7 +203,7 @@ fn its_installs(from: sources.Origins, name: str, codex: bool) -> Vec<sources.So
 }
 
 /// The one install of the plugin `name` that `verb` is about, or why there is none: `scope` tells it when it is installed more than once.
-fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> needs { disk.Read } {
+fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } {
     let all = its_installs(from, name, false)
     if all.is_empty() { return .Err(no_plugin(a, from, r.home, name, verb, [], "")) }
     if all[0].installer is .CodexPlugin { return .Err(answer.refused(.Failed, "${name} is a plugin of Codex, and only Codex can do that. ${ways(all[0])}. Nothing was changed.")) }

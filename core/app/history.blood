@@ -36,12 +36,12 @@ const LOST: str = "the records of its turns are missing or damaged"
 const SINCE: str = "It cannot be made again, because a change was made or taken back since."
 
 /// What cannot be read and may decide what comes of a turn of change `c`, from each folder that a turn is looked at from: `undo` and `redo` are refused because of it, and not offered.
-fn shut_to(r: Run, c: change.Change, mut looks: Map<str, facts.Facts>) -> Vec<facts.Unread> needs { disk.Read, disk.Database } {
+fn shut_to(r: Run, c: change.Change, mut looks: Map<str, facts.Facts>) -> Vec<facts.Unread> needs { disk.Read } {
     let out = change.shut(c)
     let all = change.repos_of(c)
     all.append_move([c.home.clone(), c.from.clone(), r.folder.clone()])
     for folder in all {
-        if !looks.contains_str(folder) { looks.insert(folder.clone(), scan.read(c.home, folder, r.who)) }
+        if !looks.contains_str(folder) { looks.insert(folder.clone(), scan.read_now(c.home, folder, r.who)) }
         if looks.get_view(folder) is .Some(f) { for u in f.unread { if change.bars(r.who, c, u) && !(out.any { x => x.path == u.path }) { out.push(u.clone()) } } }
     }
     out

@@ -25,6 +25,8 @@ struct Offer { address: Option<str>, inside: Option<str>, pin: Option<str>, live
 fn offer_of(market: std.json.Value, name: str, mut lost: Vec<facts.Unread>, mut unsure: Vec<str>) -> Offer needs { disk.Read } {
     let none = Offer { address: .None, inside: .None, pin: .None, live: .None, entry: .Null }
     let dir = facts.text(market, "installLocation")
+    // One that Claude Code has no record of is nowhere, and not in the folder the program runs in.
+    if dir.is_empty() { return none }
     let file = std.path.join(dir, ".claude-plugin/marketplace.json")
     let .Some(list) = json_at(file, mut lost) else { if there(file) { unsure.push(dir) }; return none }
     let .Some(.List { items }) = list.get_view("plugins") else { unsure.push(dir); lose(mut lost, damaged(file, "It has no list of plugins")); return none }

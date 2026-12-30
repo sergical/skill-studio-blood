@@ -77,7 +77,7 @@ fn differences(a: Look, agent: u64) -> str {
 }
 
 /// The uses the last run of `uses` counted, in one line, without reading any log.
-fn uses_line(a: Look) -> str {
+fn uses_line(a: Look, used: Vec<uses.Count>) -> str {
     if a.counted.is_empty() && a.facts.unread.any({ u => u.of is .History && u.agents.is_empty() }) { return "How often skills were used is not known: what was counted cannot be read.\n" }
     if a.counted.is_empty() { return "Uses are not counted yet. Run: skill-studio uses\n" }
     let ran = ""
@@ -87,10 +87,10 @@ fn uses_line(a: Look) -> str {
         if since == 0 || (index.since > 0 && index.since < since) { since = index.since }
     }
     let top: Vec<str> = []
-    for c in a.uses { if top.len() < 5 { top.push("${c.skill} ${c.sessions}") } }
+    for c in used { if top.len() < 5 { top.push("${c.skill} ${c.sessions}") } }
     if since == 0 { return "Uses, counted ${day(ran)}: no use of a skill was found in what history the agents left. Count again with: skill-studio uses\n" }
     let from = std.time.format_rfc3339(std.time.Timestamp { ns: since })
-    "Uses, counted ${day(ran)} on ${if a.counted.len() == 1 { "this Mac" } else { "${a.counted.len()} machines" }}: ${a.uses.len()} skills were used, the first on ${from[0..10]}. Most sessions: ${std.text.join(top, ", ")}. Count again with: skill-studio uses\n"
+    "Uses, counted ${day(ran)} on ${if a.counted.len() == 1 { "this Mac" } else { "${a.counted.len()} machines" }}: ${used.len()} skills were used, the first on ${from[0..10]}. Most sessions: ${std.text.join(top, ", ")}. Count again with: skill-studio uses\n"
 }
 
 /// The skills that one agent offers on its own while another holds them back.
@@ -131,7 +131,7 @@ struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, b
 @derive(std.Json)
 struct Seen { agents: Vec<Tally>, needs: Vec<str>, unread: Vec<answer.Unread> }
 
-fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
+fn summary(a: Look, used: Vec<uses.Count>, home: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
     let local = a.facts.folder != home
     let from = sources.plugins(a.facts, a.agents)
     let brought = of_plugins(a, mut from)
@@ -211,7 +211,7 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read, disk.Da
         needs.push("\n")
     }
     // The whole answer stays under 2 KB. The lines that do not fit are counted, and --json has them all.
-    let last = uses_line(a)
+    let last = uses_line(a, used)
     let lines = needs.trim_end().split("\n").filter { line => !line.is_empty() }
     let (left, broken, full): (u64, u64, bool) = (0, 0, false)
     for line in lines {
