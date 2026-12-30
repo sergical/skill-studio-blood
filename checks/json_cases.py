@@ -689,6 +689,10 @@ def one_repo_alone():
         home = two_repos(); (home / "a/.agents/skills/own/SKILL.md").write_text("---\ndescription: About own.\n---\nUse own.\n"); ids = [at(home, "a" if step[0] == "own" or "--here" in step else ".", "set", *step)["undo"] for step in steps]
         no = at(home, "a", "undo", ids[0]); held.append(all(ids) and no["end"] == "Failed" and no["next"][0]["args"] == ["undo", ids[-1]]); held.append([ids, no])
     case("a plain choice and one for one repo alone are taken back newest first, and the refusal names the one to take back before", held[::2] == [True, True], [held[::2], held])
+    # Another branch, where OpenCode reads another file of the same repo. Both choices are one entry of the wants file.
+    home = two_repos(); first = at(home, "a", "set", "pdf", "off", "--here", "--agent", "opencode")["undo"]; (home / "a/opencode.json").unlink(); (home / "a/opencode.jsonc").write_text('{"permission":{"skill":{"pdf":"allow"}}}')
+    again = at(home, "a", "set", "pdf", "off", "--here", "--agent", "opencode"); no = at(home, "a", "undo", first)
+    case("a choice for a repo is not taken back under a later one kept in another file", again["end"] == "Done" and no["end"] == "Failed" and no["next"][0]["args"] == ["undo", again["undo"]], [again, no])
     # What was asked of all leaves the choice of each agent that cannot do it. The lines go, as on a new Mac.
     home = two_repos(); (home / "a/.claude").mkdir(); (home / "a/.claude/skills").symlink_to("../.agents/skills"); at(home, "a", "set", "own", "off", "--here", "--agent", "pi"); at(home, "a", "set", "own", "ask", "--here"); one = tomllib.loads((home / ".agents/wants.toml").read_text())["repos"]["~/a"]["own"]; (home / "a/.pi/settings.json").unlink(); ask(home, "apply"); after = states(home, "a", "own")
     home = two_repos(); at(home, "a", "set", "pdf", "off", "--here"); at(home, "a", "set", "pdf", "ask", "--here"); all_of = tomllib.loads((home / ".agents/wants.toml").read_text())["repos"]["~/a"]["pdf"]

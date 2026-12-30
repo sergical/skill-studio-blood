@@ -182,6 +182,8 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - A change that an earlier test build made in Claude Code's settings although a value there was unknown: `undo` refuses until the value is mended, and names it.
 - A home folder that the person trusts in pi, with pi started in it: pi then also reads `~/.pi/settings.json` as the settings of a project. This program does not read that file.
 - Grok Build's trust file with an empty table for a folder, or a table inside a folder's own, both written by hand: with the first Grok Build trusts no folder and this program goes by the rest, with the second it is the other way round.
+- A repo's skill that is `off --here` for all agents, then `ask --here` while pi or Grok Build does not trust the repo: the saved `off` of that agent goes, since it does not load the skill then. Once the repo is trusted and its line is gone too, that agent offers the skill by itself.
+- Three choices for one skill, each held back by the next: the refusal names the next one, and that one names the third. Taken back newest first, all three go.
 - `apply` refuses as long as the settings or the trust file of any agent cannot be read, also when only another agent needs a change, and names the file. Grok Build's trust file counts only outside the home folder.
 - `redo` says "Done" while the choices file also asks for something, for another agent, that a later settings file of that agent makes impossible. `apply` names it.
 - A choices file that a newer version of this program wrote: the history still offers undo of a change that wrote in it, and undo refuses and says why.
