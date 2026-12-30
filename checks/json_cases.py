@@ -1764,6 +1764,28 @@ def advice_for_every_folder():
     case("the count of another Mac proves nothing for the days after it", bool(old["known"]) and unused["data"]["skills"] == [] and late[0] == [], [old["known"], [s["name"] for s in unused["data"]["skills"]], late])
 
 
+def the_limit_of_a_list():
+    """`limit` with a list that Claude Code cut. That the value it works out really holds the whole list, and that undo brings the settings back, checks/agents/e2e.py asks the agents themselves."""
+    names = tuple(f"zl{i}" for i in range(10)); home = new_home(names); repo = home / "r"; (repo / ".git").mkdir(parents=True); own = home / ".claude/settings.json"
+    for n in names: (home / ".agents/skills" / n / "SKILL.md").write_text(f"---\nname: {n}\ndescription: {n * 160}\n---\nBody\n")
+    own.write_text('{\n  "skillListingBudgetFraction": 0.001\n}\n'); before = own.read_bytes(); os.utime(own, (1, 1))
+    log = home / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(repo)) / "c1.jsonl"; log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"cwd": str(repo), "sessionId": "c1", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 60)), "version": "2.1.358", "type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": names, "content": "\n".join(f"- {n}: {n * 160}" if n < "zl5" else f"- {n}" for n in names)}}, separators=(",", ":")) + "\n")
+    def there(*args, more={}): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin", **more}, capture_output=True, text=True, timeout=60).stdout)
+    offers = lambda a: [n["args"] for n in a["next"]]
+    # A window draws its button from `next`. When this fails: `more_room`.
+    case("look, show and limit offer the command that makes room", all(["limit", "claude", "all"] in offers(there(*args)) for args in (("look",), ("show", "zl7"), ("limit", "claude"))), [offers(there(*args)) for args in (("look",), ("show", "zl7"), ("limit", "claude"))])
+    # When this fails: `sources.limit_of` misses what Claude Code goes by before the person's own file, or `set_limit` writes a value that does nothing.
+    (repo / ".claude").mkdir(); shared = repo / ".claude/settings.json"; shared.write_text('{"skillListingBudgetFraction": 0.002}')
+    by_repo = there("limit", "claude", "all"); shared.unlink(); by_shell = there("limit", "claude", "0.5", more={"SLASH_COMMAND_TOOL_CHAR_BUDGET": "2500"})
+    case("a limit that goes before the person's own is named, and nothing is written", by_repo["end"] == by_shell["end"] == "Failed" and "~/r/.claude/settings.json" in by_repo["said"] and "SLASH_COMMAND_TOOL_CHAR_BUDGET" in by_shell["said"] and own.read_bytes() == before, [by_repo, by_shell])
+    # The second click comes before the next session. When this fails: `holds` takes the old list for one with the new limit, and doubles it.
+    done = there("limit", "claude", "all"); written = own.read_bytes(); again = there("limit", "claude", "all"); case("limit all twice sets the value once", done["end"] == "Done" and written != before and own.read_bytes() == written and again["end"] == "Failed" and "new session" in again["said"], [done, again])
+    there("undo"); case("undo of a limit gives back the file as it was", own.read_bytes() == before, own.read_text())
+    # When this fails: `no_limit`, or `limit` takes an agent for one with a limit.
+    others = {k: there("limit", k, "all") for k in ("pi", "opencode", "cursor", "grok")}; case("an agent without a known limit is refused with the reason", all(a["end"] == "Failed" and ("has no limit" in a["said"]) == (k in ("pi", "opencode")) for k, a in others.items()), others)
+
+
 def uses_of_a_closed_history():
     """What `uses` does not know, since a folder of an agent's logs is closed, `list` and `show` do not know either, until a count reads it again. When this fails: `part` in `uses.refresh`, or `last_count`."""
     home = new_home(); (home / "r/.git").mkdir(parents=True); skill_at(home / "r", ".agents/skills/own", "own"); ask(home, "repo", "add", str(home / "r")); logs = home / ".codex/sessions"
@@ -1966,6 +1988,7 @@ with tempfile.TemporaryDirectory() as BASE:
     uses_of_a_closed_history()
     what_is_worth_changing()
     advice_for_every_folder()
+    the_limit_of_a_list()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
