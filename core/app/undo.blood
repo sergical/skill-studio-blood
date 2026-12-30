@@ -8,11 +8,10 @@ fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoErro
 }
 
 /// Why change `c` should not be made again, by `a`, the look now, and what can be done about it. Empty when it can be. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
-/// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. The first is asked of `here` too, the folder the command runs in: a repo may have settings of its own, or a copy.
-fn unwelcome(who: Vec<agents.Agent>, here: str, a: Look, c: change.Change) -> (str, Vec<answer.Next>) needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+/// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. A change is made again as it was made, so all of it is asked for the folder it was made in: see `otherwise` for the one the command runs in.
+fn unwelcome(who: Vec<agents.Agent>, a: Look, c: change.Change) -> (str, Vec<answer.Next>) needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let after = look_with(who, c.home, c.from, c.edits)?
     let vain = in_vain(a, after, c)
-    if vain.is_empty() && here != c.from { vain = in_vain(look(who, c.home, here), look_with(who, c.home, here, c.edits)?, c) }
     if !vain.is_empty() { return (vain, []) }
     let texts = texts_with(c.edits)?
     let left = provide { Over(texts) } { unmet(c.home, after)? }
@@ -22,6 +21,36 @@ fn unwelcome(who: Vec<agents.Agent>, here: str, a: Look, c: change.Change) -> (s
     let folders = folders_of(c.hopes.filter { h => h.want is .Some(_) })
     let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
     if against.is_empty() { ("", []) } else { ("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }]) }
+}
+
+/// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing.
+fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } {
+    let out: Vec<answer.Left> = []
+    let home = a.facts.home
+    for h in c.hopes {
+        let .Some(to) = h.want else { continue }
+        let .Some(i) = a.agents.find_index { x => x.key == h.agent } else { continue }
+        if row_of(a, i, h.folder) is .None { continue }
+        for k in 0..a.facts.skills.len() {
+            let folder = a.facts.skills[k].folder.clone()
+            if facts.name_of(a.facts.skills[k]) != h.named || !(row_of(a, i, folder) is .Some(row) && row.rule is .Some(rule) && (rule is .Unknown { .. } || (view.state(rule) is .Some(has) && has != to))) { continue }
+            let left = answer.Left { id: .Some(folder.clone()), agent: .Some(h.agent.clone()), why: "In ${answer.short(home, a.facts.folder)} ${h.named} ${stood(a, i, folder)} for ${a.agents[i].name}, at ${answer.short(home, folder)}" }
+            if !out.contains(left) { out.push(left) }
+        }
+    }
+    if !turns_plugin(c) { return out }
+    for s in sources.plugins(a.facts, a.agents).sources {
+        let .Some(p) = s.plugin else { continue }
+        for e in c.edits {
+            let .Keys { sets, .. } = e else { continue }
+            let .Some(asked) = sets.find { x => s.installer is .ClaudePlugin && x.place == sources.switch_of(s.name) } else { continue }
+            let to: sources.Power = if asked.now == .Some("true") { .Auto } else { .Off }
+            if p.state == .Some(to) { continue }
+            let left = answer.Left { id: .None, agent: .Some("claude"), why: "In ${answer.short(home, a.facts.folder)} ${s.name} is ${match p.state { .Some(.Auto) => "on", .Some(.Off) => "off", .None => "not known to be on or off" }} for Claude Code${if p.by is .Some(by) { ", by ${answer.short(home, by)}" } else { "" }}" }
+            if !out.contains(left) { out.push(left) }
+        }
+    }
+    out
 }
 
 fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["redo"] } }
@@ -53,7 +82,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let here = if r.folder == c.from { before.clone() } else { look(r.who, r.home, r.folder) }
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", changed(here, here, folders_of(c.hopes)))
-        if redoes(r.who, r.folder, r.root, id)? { out.next.push(make_again()) }
+        if redoes(r.who, r.root, id)? { out.next.push(make_again()) }
         return out
     }
     let lost = before.facts.unread.filter { u => change.bars(r.who, c, u) }
@@ -64,13 +93,16 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, r.folder, before, change.from_kept(r.root, x.name, c)?)? }
+    let whole = if undo { c.clone() } else { change.from_kept(r.root, x.name, c)? }
+    let (why, next): (str, Vec<answer.Next>) = if undo { ("", []) } else { unwelcome(r.who, before, whole)? }
     if !why.is_empty() { return answer.Answer { next, ..answer.refused(.Failed, "Nothing was changed, because ${std.text.replace(why, "${r.home}/", "~/")}.") } }
     if r.preview {
         let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }
         let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", changed(here, here, []))
-        return if !undo && change.puts(c) { with_reach(r, before, c, out)? } else { out }
+        if undo { return out }
+        if r.folder != c.from { let texts = texts_with(whole.edits)?; out = partly(out, provide { Over(texts) } { otherwise(look(r.who, r.home, r.folder), whole) }) }
+        return if change.puts(c) { with_reach(r, before, c, out)? } else { out }
     }
     let plugins = if turns_plugin(c) { sources.plugins(before.facts, before.agents).sources } else { [] }
     change.give_up(r.root, x.name, id, t)?
@@ -85,7 +117,8 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let out = answer.done("${did}\n${if (!undo && change.puts(c)) || !(folders.any { x => seen.at.contains_str(x) }) { standing_at(r, now, folders) } else { standing(seen, folders) }}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", changed(here, seen, holding(c.hopes, change.paths(c))))
     add_turned(seen, turned(plugins, after), mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
-    if undo { if redoes(r.who, r.folder, r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
+    if !undo && r.folder != c.from { out = partly(out, otherwise(seen, whole)) }
+    if undo { if redoes(r.who, r.root, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     if !undo && change.puts(c) { with_reach(r, now, c, out)? } else { out }
 }
 

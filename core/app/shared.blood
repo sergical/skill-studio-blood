@@ -510,36 +510,42 @@ fn typed_path(r: Run, given: str) -> str {
     if path.starts_with("/") { path } else { std.path.join(r.folder, path) }
 }
 
-/// The folder of another copy of the skill in `folder`, a global one or the current repo's, that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
+/// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
 fn next_copy(a: Look, i: u64, folder: str) -> Option<str> {
     let name = name_at(a, folder)
     for r in a.view.rows {
-        if r.agent != i || !(r.rule is .Some(rule) && view.state(rule) is .Some(.Auto | .Ask)) { continue }
+        if r.agent != i || !(r.from is .Global) || !(r.rule is .Some(rule) && view.state(rule) is .Some(.Auto | .Ask)) { continue }
         if r.entry is .Some(e) && a.facts.entries[e].skill is .Some(k) && a.facts.skills[k].folder != folder && facts.name_of(a.facts.skills[k]) == name { return .Some(a.facts.skills[k].folder.clone()) }
     }
     .None
 }
 
-/// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope, and off holds only when no other copy takes its place, or has it already.
+/// How agent `i` stands to the skill in `folder`, as what comes after its name, with the setting that says so.
+fn stood(a: Look, i: u64, folder: str) -> str {
+    let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
+    // A setting that leaves the skill on is no part of its rule, so it is named here.
+    let by = ""
+    if rule is .Some(.Offered | .AgentOnly { .. } | .WhenAsked { .. }) && setting_of(a, i, folder) is .Some(w) && facts.leaves_on(w.value) {
+        let named = view.set_by(a.facts, w, plan.known(a.facts, a.agents[i], i, [folder.clone()]).names[0])
+        by = if rule is .Some(.WhenAsked { .. }) { ", and not off, by ${named}," } else { " (${named})" }
+    }
+    "is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by}"
+}
+
+/// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope, and off holds only when no other copy takes its place.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
     let out: Vec<str> = []
     for h in hopes {
         let i = a.agents.find_index { x => x.key == h.agent } ?? 0
         let folder = h.folder.clone()
         let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
-        if rule is .Some(r) && (h.want is .None || view.state(r) == h.want || (h.want is .Some(.Off) && r is .Hidden { .. })) {
+        if rule is .Some(r) && (h.want is .None || view.state(r) == h.want) {
             if !(h.want is .Some(.Off)) { continue }
             let .Some(next) = next_copy(a, i, folder) else { continue }
             folder = next
             rule = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
         }
-        // A setting that leaves the skill on is no part of its rule, so it is named here.
-        let by = ""
-        if rule is .Some(.Offered | .AgentOnly { .. } | .WhenAsked { .. }) && setting_of(a, i, folder) is .Some(w) && facts.leaves_on(w.value) {
-            let named = view.set_by(a.facts, w, plan.known(a.facts, a.agents[i], i, [folder.clone()]).names[0])
-            by = if rule is .Some(.WhenAsked { .. }) { ", and not off, by ${named}," } else { " (${named})" }
-        }
-        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by} for ${h.agent}"
+        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} ${stood(a, i, folder)} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }
     out
@@ -645,7 +651,7 @@ fn brings(a: Look, c: change.Change, h: change.Hope) -> bool needs { disk.Read }
     places_of(who, c.home, c.from, h.named).any { path => (c.edits.any { e => e is .Put { at, .. } && at.real == path }) || (disk.Read.resolve(path) ?? "") == h.folder }
 }
 
-/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. Both looks are from the folder the command runs in, or from the one the change was made in. What makes a change asks this, and so does `unwelcome`: whether each agent
+/// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change asks this, and so does `unwelcome`: whether each agent
 /// would stand to the skills as hoped, whether one that is put in place is the only one of its name, and whether the key of a plugin would count.
 fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, disk.Database } {
     // What it only brings, each by its folder and name, also when no agent here is to have it yet.
@@ -664,9 +670,7 @@ fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, dis
             if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${k.folder}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
         }
     }
-    // Seen from another folder than the change was made in, a skill that the agent does not read there, or has another copy of, says nothing, but that off leaves no copy on.
-    let asked = if after.facts.folder == c.from { c.hopes } else { c.hopes.filter { h => h.want is .Some(to) && after.agents.find_index({ x => x.key == h.agent }) is .Some(i) && row_of(after, i, h.folder) is .Some(row) && row.rule is .Some(rule) && (view.state(rule) is .Some(_) || rule is .Unknown { .. } || (to is .Off && rule is .Hidden { .. })) } }
-    let left = unheld(after, asked.filter { h => !(h.want is .None && brings(after, c, h)) })
+    let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) })
     if !left.is_empty() { return "another setting still decides: ${std.text.join(left, "; ")}" }
     if turns_plugin(c) { overruled(a, c) } else { "" }
 }

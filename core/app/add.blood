@@ -131,6 +131,17 @@ fn standing_at(r: Run, a: Look, folders: Vec<str>) -> str needs { disk.Read } {
     "${seen}${standing(a, folders)}"
 }
 
+/// The answer `out` with what it did not do, `left`, also as text.
+fn partly(move out: answer.Answer<answer.Changed>, left: Vec<answer.Left>) -> answer.Answer<answer.Changed> {
+    let .Some(data) = out.data.clone() else { return out }
+    if left.is_empty() { return out }
+    data.left.append_cloned(left)
+    out.end = .Partial
+    out.said = "${out.said.trim_end()}\n${std.text.join(left.map { l => "${l.why}." }, "\n")}"
+    out.data = .Some(data)
+    out
+}
+
 /// The answer `out` of `add`, `new` or `redo`, or of a preview of one, by the look `a`: where the skill of change `c` is or will be in the shared folder, it is `Partial` with each agent that cannot get it, or whose link `c` does not have, as
 /// after a `redo` for an agent that came since. It offers `apply` while the choices file asks something else of the skill, as after any install.
 fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> needs { disk.Read } fails { std.sys.IoError } {
@@ -138,11 +149,7 @@ fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.
     let reach = reach_of(r, a, base, name)
     let left = reach.left.clone()
     for (link, lacks) in reach.links { if !made.contains(change.path_of(link)) { left.push(lacks.clone()) } }
-    if !left.is_empty() && out.data is .Some(data) {
-        out.end = .Partial
-        out.said = "${out.said.trim_end()}\n${std.text.join(left.map { l => "${l.why}." }, "\n")}"
-        out.data = .Some(answer.Changed { left, ..data.clone() })
-    }
+    out = partly(out, left)
     // Once the skill is there, how each agent stands to it says this.
     if r.preview { for h in c.hopes { if a.agents.find_index({ x => x.key == h.agent }) is .Some(i) && !a.facts.shut[i].is_empty() { out.said = "${out.said.trim_end()}\n${a.agents[i].name} leaves it out ${a.facts.shut[i]}." } } }
     if base == r.home && unmet(r.home, a)?.names.contains(name) { out.next.push(answer.Next { say: "Make it stand as ~/${WANTS} says", args: ["apply"] }) }

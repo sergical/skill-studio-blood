@@ -79,7 +79,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         defer { let _ = disk.drop_scratch(room) }
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
-    if name == "history" { return answer.print(history(who, home, folder, asked.words, asked.limit)?, name, json) }
+    if name == "history" { return answer.print(history(who, home, asked.words, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
     if name == "uses" {
