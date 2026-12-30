@@ -61,9 +61,9 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **See which skills this one needs or names, and who names it** (`links`, `show`) | keep: two strengths, "needs" and "mentions" | missing | M |
-| **Warn when turning off a skill that another needs** | keep: one line in the `set` preview | missing | S |
-| **State of every link for every agent, index skills, four strengths** | merge into the two rows above | missing | S |
+| **See which skills this one needs or names, and who names it** (`links`, `show`) | keep: two strengths, "needs" and "mentions" | done, in `show` | M |
+| **Warn when turning off a skill that another needs** | keep: one line in the `set` preview | done: `set … off`, `set … ask` and `remove`, in the preview and in the answer | S |
+| **State of every link for every agent, index skills, four strengths** | merge into the two rows above | done: merged | S |
 
 ### Repos
 
@@ -165,6 +165,18 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - Skip code blocks, "do not use X", `npx x`, "x cli", and paths inside the same folder. Match whole names only. "If installed" makes a need a mention. `core/skill_links.rs:82`, `:92`, `:264`, `:483`.
 - A skill that lists many others is an index. It never causes a warning. `core/skill_links.rs:238`.
 - A skill whose files could not be read has links "not known", not "none". Limit the walk to 1,000 files and 16 levels. `core/ops_skill_links.rs:24`, `:600`.
+- Done: `core/links`, which has the rules, and `core/app/links.blood`, which reads the files. A need is one of two: the text has the agent start the other skill, or read a file of it. Off moves no folder here, so it stops only the first; `remove` stops both.
+  What "ask" stops is in [switching.md](switching.md#ask-and-automatic-for-one-agent). Compared with 0.5.6 on 30 December 2026, on 351 skills of ten public repos in two throw-away homes: 1,117 of 1,122 links are the same, in both directions. The other five name a skill by its folder, whose
+  header has another name: 0.5.6 gives the folder's name, and `show` that of the skill. With half of the skills of four of those repos all 68 are the same, 25 of them to a skill that is not there.
+
+**Accepted for now**, for links, because it is rare or changes no warning:
+
+- No skill is marked as an index. The five that today's app marks in those ten repos, such as `ask-matt`, only mention their skills, which never warns. One that lists them by a path is named by `remove`: its paths then lead to nothing.
+- "Invoke the pdf skill" or "Use tools:pdf" in plain words is a mention, as in today's app, so turning pdf off does not name that skill. Only a call of the Skill tool counts as a start.
+- "Called by `/pdf`" is a mention. Today's app leaves it out; none of the ten repos has it before the name of a skill.
+- A name with a dot or a space is found only in a path or in a call of the Skill tool.
+- A folder in a skill that is a link to one outside every skill is not read: the links of that skill are not known.
+- `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop.
 
 **Repos**
 - The home is never a repo, though agents record it as one. This once broke every default scan. `host/discovery.rs:752`.

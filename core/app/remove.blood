@@ -182,7 +182,13 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     if here { found.retain { e => of_repo(a, e) } }
     let from = sources.read(a.facts, a.agents, r.state)
     let held = installed(a, from, found)
-    if !held.is_empty() { return .Err(theirs(r, held, false)) }
+    if !held.is_empty() {
+        let (no, all, names): (answer.Answer<answer.Changed>, Vec<Copy>, Vec<str>) = (theirs(r, held, false), all_copies(a), [])
+        for (_, of) in held { for n in of { if !names.contains(n) { names.push(n.clone()) } } }
+        // Its installer takes it away without a word about this.
+        no.said.push(stops_working(a, all, names.map { n => (n.clone(), starters(all, n)) }, found.map { e => behind(a, e) }, "Without ${spoken(names)}"))
+        return .Err(no)
+    }
     if found.any({ e => from.not_known.any { k => k.folder == behind(a, e) } }) && barred(from.unread, r.home) is .Some(no) { return .Err(no) }
     // Links go first: at no moment does one lead to nothing.
     let (links, folders, stays): (Vec<str>, Vec<str>, Vec<facts.Entry>) = ([], [], [])
@@ -240,6 +246,11 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     let there = if near || reader == r.home { [] } else { who_has(provide { Without(spots.clone()) } { look(r.who, r.home, reader) }, [], name).filter { x => sources.within(x.0.1, asker.facts.root) } }
     let own = std.text.join(there.map { x => "In this ${if same { "folder" } else { "repo" }} ${has_still(r, x.0, x.1)}" }, "")
     let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${if name.is_empty() { "" } else { afterwards(r, a, after, brought, name, one, if a.facts.folder == r.home { "from your home folder" } else if same && !near { "from ${answer.short(r.home, a.facts.folder)}" } else { "in ${repo}" }, !near && (one || a.facts.folder != r.home)) }}${own}${if one { "" } else { choices_left(r, a, [name.clone()], found)? }}"
+    let all = all_copies(a)
+    let still = copies_in(after, brought)
+    let lost = c.about.map { n => (n.clone(), starters(all, n).filter { i => !starters(still, n).contains(i) }) }
+    let stops = stops_working(a, all, lost, spots, "Without ${spoken(c.about)}")
+    if !stops.is_empty() { more.push("${stops}\n") }
     let left: Vec<answer.Left> = []
     for i in 0..after.agents.len() { if after.facts.here[i] && has_at(after, brought, i, name) is .Some((_, at)) && stays.find({ e => disk.firm(e.path) == at }) is .Some(e) { left.push(answer.Left { id: .Some(behind(a, e)), agent: .Some(after.agents[i].key.clone()), why: "It still has ${name}, at ${answer.short(r.home, at)}" }) } }
     let link = if name.is_empty() { "the dead link " } else { "the link " }

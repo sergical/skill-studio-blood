@@ -109,6 +109,7 @@ in its signature.
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
 | `tools` | Starts the person's own programs, `git` and `claude`, and `trash` of macOS: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, which skills it offers, and how an installed skill stands to them | `Read`, `Tools`, the folder for temporary files |
+| `links` | Which other skills a text names, and whether it starts them, reads their files or only mentions them | nothing |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | What the wants file says, and the keys that make it say something else | nothing |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
@@ -621,7 +622,7 @@ One word is for every agent. In a table `all` is for every agent, and an agent's
 edits that are missing. It is repeatable: a second run does nothing. It also carries an author's "only when I
 ask" to agents that cannot read it: Codex ignores the header key, so it gets its own.
 
-Before `ask` or `off`, the answer names the skills whose text sends an agent to this one. That matters: 138 of the
+Before `ask`, `off` or `remove`, the answer names the skills that will no longer work right: with `off` and `ask` those that start this one, and with `remove` also those that read its files. It stops nothing. `show` names every skill whose text sends an agent to this one. That matters: 138 of the
 owner's 180 skills are named by another skill.
 
 ### Why the wish and the setting are in two places

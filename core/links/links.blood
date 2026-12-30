@@ -1,0 +1,194 @@
+/// Links between skills: which other skills the text of one names, and whether it needs them. Text in, links out: `app` reads the files.
+namespace links
+
+/// How a skill stands to one that it names, the weakest first. It needs one that it `Reads`, a file in the other's folder, or `Starts`.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum How { Mentions, Reads, Starts }
+
+/// Line `line` of `file` names the skill `to`. For a path, `folder` is the folder it leads into, the one beside the skill's own. A link on the disk has no line, and `folder` is then where it leads.
+@derive(Eq, Show)
+pub struct Link { to: str, how: How, folder: str, file: str, line: u64, text: str }
+
+/// The name of each skill, by every word that means it.
+pub struct Names { by: Map<str, str> }
+
+/// The words for `skills`, each with its name and that of its folder. A name goes before a folder's, and both before the bare name of a plugin's skill: `lint` for `tools:lint`.
+pub fn names(skills: Vec<(str, str)>) -> Names {
+    let by: Map<str, str> = Map.new()
+    for pass in 0..3 {
+        for (name, folder) in skills {
+            let word = if pass == 0 { name } else if pass == 1 { folder } else { bare(name) }
+            if !by.contains_str(word) { by.insert(word.clone(), name.clone()) }
+        }
+    }
+    Names { by }
+}
+/// How many letters of `name` are the plugin's, with the colon: none for a skill that is of no plugin.
+fn of_plugin(name: str) -> u64 { let at = name.find(":") ?? name.len(); if at == name.len() { 0 } else { at + 1 } }
+/// `name` without the plugin's.
+pub fn bare(name: str) -> str { name[of_plugin(name)..name.len()].clone() }
+
+/// The skill that `word` means in the text of skill `me`: one of the same plugin first.
+fn Names.meant(all: Names, me: str, word: str) -> Option<str> {
+    if of_plugin(me) > 0 && all.by.lookup_str("${me[0..of_plugin(me)]}${word}") is .Some(own) { return .Some(own.clone()) }
+    if all.by.lookup_str(word) is .Some(name) { .Some(name.clone()) } else { .None }
+}
+
+/// How many letters of a line are kept.
+const SHOWN: u64 = 200
+/// Words before a name that say not to use it.
+const NOT: [str; 7] = ["do not call", "don't call", "never call", "do not use", "don't use", "never use", "do not invoke"]
+/// Words before a name that say the skill works without it.
+const MAYBE: [str; 4] = ["if available", "when available", "if installed", "optional"]
+const TOOL: str = "the skill tool "
+
+/// Every link in `text`, the Markdown file `file` of the skill `me`. Code samples hold paths and commands, and no instructions.
+pub fn read(all: Names, me: str, file: str, text: str) -> Vec<Link> {
+    let (out, code, n): (Vec<Link>, bool, u64) = ([], false, 0)
+    for raw in text.split("\n") {
+        n += 1
+        let line = raw.trim()
+        if line.starts_with("```") || line.starts_with("~~~") { code = !code; continue }
+        if code || line.is_empty() { continue }
+        for x in in_line(all, me, file, line) { if x.0 != me { out.push(Link { to: x.0.clone(), how: x.1, folder: x.2.clone(), file: file.clone(), line: n, text: first(line, SHOWN) }) } }
+    }
+    out
+}
+
+/// One link for each skill in `found`: the strongest, and of those the first. The needed come first, then they go by name.
+pub fn strongest(found: Vec<Link>) -> Vec<Link> {
+    let out: Vec<Link> = []
+    for x in found { if out.find_index({ o => o.to == x.to }) is .Some(i) { if rank(x.how) > rank(out[i].how) { out[i] = x.clone() } } else { out.push(x.clone()) } }
+    out.sort_by { a, b => order(a.how, a.to, b.how, b.to) }
+    out
+}
+/// The needed before the mentioned, then by name.
+pub fn order(a: How, name: str, b: How, other: str) -> std.Ordering { if (a is .Mentions) == (b is .Mentions) { std.text.cmp(name, other) } else if b is .Mentions { .Less } else { .Greater } }
+fn rank(how: How) -> u64 { match how { .Mentions => 0, .Reads => 1, .Starts => 2 } }
+
+/// The skills that one line names, how, and for a path the folder it leads into.
+fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
+    let out: Vec<(str, How, str)> = []
+    // A name inside a path is judged as the path, and not again as a name.
+    let rest = line.clone()
+    for (from, to) in paths(line) {
+        rest = "${rest[0..from]}${std.text.repeat(" ", to - from)}${rest[to..rest.len()]}"
+        let .Some(folder) = beside(file, line[from..to]) else { continue }
+        let known = all.meant(me, folder)
+        if refused(line, from) || (known is .None && !line[from..to].ends_with("/SKILL.md")) { continue }
+        out.push((known ?? folder.clone(), if maybe(line, from) { .Mentions } else { .Reads }, folder))
+    }
+    for (at, name, soft) in started(rest) {
+        let known = all.meant(me, name)
+        if known is .None && !is_name(name) { continue }
+        let how: How = if soft || maybe(rest, at) { .Mentions } else { .Starts }
+        if known is .Some(_) || how is .Starts { out.push((known ?? name.clone(), how, "")) }
+    }
+    let (b, start): ([u8], u64) = (std.bytes.of_str(rest), 0)
+    for i in 0..b.len() + 1 {
+        if i < b.len() && in_word(b[i]) { continue }
+        if i > start && all.by.contains_str(rest[start..i]) && !file.starts_with("${rest[start..i]}/") && named(rest, start, i) {
+            // `tools:lint` names the skill of that plugin, where it is there.
+            let from = start
+            if start > 0 && b[start - 1] == ':' { from -= 1; while from > 0 && in_word(b[from - 1]) { from -= 1 } }
+            let word = if from < start && all.by.contains_str(rest[from..i]) { rest[from..i].clone() } else { rest[start..i].clone() }
+            if all.meant(me, word) is .Some(to) { out.push((to, .Mentions, "")) }
+        }
+        start = i + 1
+    }
+    out
+}
+
+/// Where each path stands in `line` that leaves the folder of its file, as `../pdf/SKILL.md`.
+fn paths(line: str) -> Vec<(u64, u64)> {
+    let (b, out, at): ([u8], Vec<(u64, u64)>, u64) = (std.bytes.of_str(line), [], 0)
+    while at + 3 <= b.len() {
+        if !(b[at] == '.' && b[at + 1] == '.' && b[at + 2] == '/') || (at > 0 && (is_letter(b[at - 1]) || b[at - 1] == '.' || b[at - 1] == '_')) { at += 1; continue }
+        let end = at
+        while end < b.len() && (in_word(b[end]) || b[end] == '.' || b[end] == '/' || b[end] == '@') { end += 1 }
+        let next = end
+        // The end of a sentence is no part of it.
+        while b[end - 1] == '.' { end -= 1 }
+        out.push((at, end))
+        at = next
+    }
+    out
+}
+
+/// The folder beside the skill's own that `path` in its file `file` leads into, or `None` when it stays inside, goes further up, or names no file there.
+fn beside(file: str, path: str) -> Option<str> {
+    let (parts, ups) = (path.split("/"), file.split("/").len())
+    if parts.len() < ups + 2 { return .None }
+    for i in 0..parts.len() { if (parts[i] == "..") != (i < ups) || parts[i].is_empty() || parts[i] == "." { return .None } }
+    .Some(parts[ups].clone())
+}
+
+/// What `line` has the agent start, as in `call the Skill tool with "pdf"`, and `twice, for "pdf" and "docx"`: where that begins, each name, and whether it is only for where that is possible.
+fn started(line: str) -> Vec<(u64, str, bool)> {
+    let out: Vec<(u64, str, bool)> = []
+    let low = std.text.lower(line)
+    // Lower case may take other bytes than the letter it is of: then nothing is where it was.
+    if low.len() != line.len() { return out }
+    let (b, at): ([u8], u64) = (std.bytes.of_str(low), 0)
+    while true {
+        at = std.bytes.find(b, at, b.len(), TOOL)
+        if at >= b.len() { return out }
+        let (before, from) = (low[0..at].trim_end(), at)
+        at += TOOL.len()
+        if !(["call", "calls", "calling"].any { w => before.ends_with(w) }) || refused(line, from) { continue }
+        let rest = line[at..line.len()].clone()
+        let left = std.text.strip_prefix(rest, "with ") ?? std.text.strip_prefix(rest, "twice, for ") ?? ""
+        while ["\"", "`", "'"].any({ q => left.starts_with(q) }) {
+            let mark = left[0..1].clone()
+            left = left[1..left.len()].clone()
+            let end = left.find(mark) ?? left.len()
+            if end == left.len() { break }
+            let name = left[0..end].clone()
+            left = left[end + 1..left.len()].clone()
+            out.push((from, name, left.starts_with(" where possible")))
+            left = std.text.strip_prefix(left, " and ") ?? std.text.strip_prefix(left, ", ") ?? ""
+        }
+    }
+    out
+}
+
+/// Whether the word from `start` to `end` in `line` stands there as the name of a skill, and not as a word like any other: `/pdf`, `tools:pdf`, `pdf skill`, or marked as code, bold or a link.
+fn named(line: str, start: u64, end: u64) -> bool {
+    let before = line[0..start]
+    let after = line[end..line.len()]
+    if refused(line, start) || before.ends_with("npx ") { return false }
+    let past = after.clone()
+    while ["`", "*", "\""].any({ m => past.starts_with(m) }) { past = past[1..past.len()].clone() }
+    if past.starts_with(" cli") || past.starts_with(" command") { return false }
+    let b = std.bytes.of_str(before)
+    let last = if b.is_empty() { ' ' } else { b[b.len() - 1] }
+    let above = if b.len() < 2 { ' ' } else { b[b.len() - 2] }
+    let typed = last == '/' && !after.starts_with("/") && std.bytes.of_str(" \t`*[('\"").contains(above)
+    typed || past.starts_with(" skill") || (last == ':' && is_letter(above)) || (last == '`' && after.starts_with("`")) || (last == '[' && after.starts_with("]")) || (before.ends_with("**") && after.starts_with("**"))
+}
+
+/// What stands before `at` in its sentence, in small letters.
+fn clause(line: str, at: u64) -> str {
+    let (b, from) = (std.bytes.of_str(line), at)
+    while from > 0 && !std.bytes.of_str(".;!?").contains(b[from - 1]) { from -= 1 }
+    std.text.lower(line[from..at])
+}
+fn maybe(line: str, at: u64) -> bool { let c = clause(line, at); MAYBE.any { w => c.contains(w) } }
+fn refused(line: str, at: u64) -> bool {
+    let c = clause(line, at)
+    while [" ", "`", "*", "/", "\""].any({ m => c.ends_with(m) }) { c = c[0..c.len() - 1].clone() }
+    NOT.any { w => c.ends_with(w) } || c.contains("不要")
+}
+
+/// A name as the rules for skills have it, also with that of a plugin before it.
+fn is_name(word: str) -> bool { !word.is_empty() && word.len() <= 64 && std.bytes.of_str(word).all { b => (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == ':' } }
+fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') }
+fn in_word(b: u8) -> bool { is_letter(b) || b == '-' || b == '_' }
+
+/// The first `n` letters of `text`.
+fn first(text: str, n: u64) -> str {
+    let (b, met): ([u8], u64) = (std.bytes.of_str(text), 0)
+    for i in 0..b.len() { if (b[i] & 0xC0) != 0x80 { if met == n { return text[0..i].clone() }; met += 1 } }
+    text.clone()
+}
