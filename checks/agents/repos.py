@@ -56,6 +56,9 @@ CASES = {
     # One of its own agents loads the skill that the others do not.
     "opencode-build": ("opencode", "r", {OPENCODE: {**rule("deny"), "agent": {"build": rule("allow")}}}, ALL, ("off", OPENCODE)),
     "opencode-mine": ("opencode", "r", {OPENCODE: rule("deny"), "r/.opencode/agents/team/mine.md": AGENT_FILE}, ALL, ("off", "r/.opencode/agents/team/mine.md"), "team/mine"),
+    # Its header as OpenCode reads it: a --- inside a text does not end it, a line that starts with --- does, and a colon needs no quotes.
+    "opencode-mine-rule": ("opencode", "r", {OPENCODE: rule("deny"), "r/.opencode/agents/team/mine.md": AGENT_FILE.replace("mine", "|\n  mine\n  ---\n  more").replace("---\nHi", "----\nHi")}, ALL, ("off", "r/.opencode/agents/team/mine.md"), "team/mine"),
+    "opencode-mine-colon": ("opencode", "r", {OPENCODE: rule("deny"), "r/.opencode/agents/team/mine.md": AGENT_FILE.replace("mine", "Use when: asked")}, ALL, ("off", "r/.opencode/agents/team/mine.md"), "team/mine"),
     "opencode-gone": ("opencode", "r", {OPENCODE: {**rule("deny"), "agent": {"mine": rule("allow")}}, "r/opencode.json": {"agent": {"mine": {"disable": True}}}}, ["zkeep", "zrepo"], None),
     "pi-off": ("pi", "r", {**trust("r"), "r/.pi/settings.json": {"skills": ["!zrepo", "!ztest"]}}, GLOBAL, ("off", None)),
     "pi-off-below": ("pi", "r/a/b", {**trust("r"), "r/.pi/settings.json": {"skills": ["!zrepo"]}}, ALL, None),

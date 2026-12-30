@@ -316,7 +316,7 @@ fn read_switches(agent: u64, a: agents.Agent, from: Source, mut out: facts.Facts
     let data = std.bytes.Bytes.new()
     disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(file, kind, of, [agent])); return } }
     let text = std.text.from_utf8_slice(data) ?? ""
-    let found: Option<Vec<facts.Switch>> = if text.is_empty() && !data.is_empty() { .None } else if !from.own.is_empty() { facts.own_agent_in(from.own, text) } else { switches_of(agent, a, out.home, file, text) }
+    let found: Option<Vec<facts.Switch>> = if text.is_empty() && !data.is_empty() { .None } else if !from.own.is_empty() { facts.own_agent_in(a, from.own, text) } else { switches_of(agent, a, out.home, file, text) }
     let .Some(switches) = found else {
         let why = if text.is_empty() { "It is not text" } else if !from.own.is_empty() { "Its header is not valid YAML" } else if a.id is .Codex { "It is not TOML this program can read, or a row under skills.config does not say enabled = true or false" } else if a.id is .Grok { "It is not TOML this program can read" } else { "It is not JSON, or a name stands twice in one object" }
         out.unread.push(facts.Unread { path: file.clone(), by: "", why, privacy: false, of, agents: [agent] })

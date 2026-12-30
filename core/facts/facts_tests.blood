@@ -42,12 +42,15 @@ test "a skill is off for OpenCode only when none of its own agents loads it" {
         ("{ \"permission\": { \"skill\": { \"pdf\": \"deny\" } }, \"agent\": { \"build\": { \"permission\": { \"skill\": { \"p*\": \"allow\" } } } } }", "", "build"),
         ("{ \"permission\": { \"skill\": \"deny\" } }", "---\npermission:\n  skill:\n    pdf: allow\n---\nHi\n", "mine"),
         ("{ \"permission\": \"deny\", \"agents\": { \"plan\": { \"permissions\": [{ \"action\": \"skill\", \"resource\": \"pdf\", \"effect\": \"ask\" }] } } }", "---\npermissions:\n  - action: skill\n    resource: \"*\"\n    effect: deny\n---\n", "plan"),
+        // OpenCode ends that header at a line that starts with ---, not at one inside a text, and asks no quotes for a colon.
+        ("{ \"permission\": { \"skill\": \"deny\" } }", "---\ndescription: |\n  a\n  ---\n  b\npermission:\n  skill:\n    pdf: allow\n----\nHi\n", "mine"),
+        ("{ \"permission\": { \"skill\": \"deny\" } }", "---\ndescription: Review: code\npermission:\n  skill:\n    pdf: allow\n---\nHi\n", "mine"),
         // Explore has no skill unless a rule gives it one, and an agent that is taken out loads none.
         ("{ \"agent\": { \"plan\": { \"disable\": true } } }", "", "build general"),
     ]
     for (settings, file, loads) in cases {
         let ws = switches_in(a, "opencode.json", settings) ?? []
-        if !file.is_empty() { ws.append_move(own_agent_in("mine", file) ?? []) }
+        if !file.is_empty() { ws.append_move(own_agent_in(a, "mine", file) ?? []) }
         assert std.text.join(own_agents(ws, "pdf").filter { x => !(x.1 is .Some(w) && w.value == "off") }.map { x => x.0.clone() }, " ") == loads
     }
 }
