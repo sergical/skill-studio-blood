@@ -99,6 +99,7 @@ fn say_why(why: view.Why) -> str {
     match why {
         .ChangedSince => "it changed after that session started, so a new session will show it",
         .ListFull => "the list was full",
+        .TooLong => "it is longer than the agent gives of any description",
         .RuleOutOfDate => "nothing changed since, so the rule in the table of agents may be out of date",
     }
 }
@@ -523,7 +524,7 @@ fn told(e: change.Edit) -> str {
 }
 
 /// One command that changes the disk, for the agents `who`, which are those of `all` that count: see `counting`. A change is made and taken back by `all`. `hidden` are those a person hid. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
-struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str }
+struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str, shell_room: str }
 
 /// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
 fn typed_path(home: str, folder: str, given: str) -> str {

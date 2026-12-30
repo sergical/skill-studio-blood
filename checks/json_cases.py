@@ -1764,6 +1764,40 @@ def advice_for_every_folder():
     case("the count of another Mac proves nothing for the days after it", bool(old["known"]) and unused["data"]["skills"] == [] and late[0] == [], [old["known"], [s["name"] for s in unused["data"]["skills"]], late])
 
 
+def the_limit_of_a_list():
+    """`limit` with lists of Claude Code that are made up. That `all` really holds every description, and that undo brings the settings back, checks/agents/e2e.py asks the agents themselves."""
+    names = [f"zl{i}" for i in range(10)]; home = new_home(names); repo = home / "r"; (repo / ".git").mkdir(parents=True); own = home / ".claude/settings.json"
+    for n in names: (home / ".agents/skills" / n / "SKILL.md").write_text(f"---\nname: {n}\ndescription: {n * 160}\n---\nBody\n")
+    log = home / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(repo)) / "c1.jsonl"; log.parent.mkdir(parents=True); own.write_text('{"skillListingBudgetFraction": 0.001}'); before = own.read_bytes()
+    def listed(bare, more=()): log.write_text(json.dumps({"cwd": str(repo), "sessionId": "c1", "timestamp": "2099-01-01T00:00:00.000Z", "version": "2.1.358", "type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": [*names, *more], "content": "\n".join([f"- {n}" if n in bare else f"- {n}: {n * 160}" for n in names] + [f"- {n}" for n in more])}}, separators=(",", ":")) + "\n")
+    def there(*args, more={}): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin", **more}, capture_output=True, text=True, timeout=60).stdout)
+    offers = lambda *args: ["limit", "claude", "all"] in [n["args"] for n in there(*args)["next"]]; listed(names[5:])
+    # A window draws its button from `next`. When this fails: `more_room`.
+    seen = [offers("look"), offers("show", "zl7"), offers("limit", "claude")]; case("look, show and limit offer the command that makes room", all(seen), seen)
+    # When this fails: `sources.limit_of` misses what Claude Code goes by before the person's own file, or `set_limit` writes a value that does nothing.
+    (repo / ".claude").mkdir(); shared = repo / ".claude/settings.json"; shared.write_text('{"skillListingBudgetFraction": 0.002}')
+    by_repo = there("limit", "claude", "all"); shared.unlink(); by_shell = there("limit", "claude", "0.5", more={"SLASH_COMMAND_TOOL_CHAR_BUDGET": "2500"})
+    case("a limit that goes before the person's own is named, and nothing is written", by_repo["end"] == by_shell["end"] == "Failed" and "~/r/.claude/settings.json" in by_repo["said"] and "SLASH_COMMAND_TOOL_CHAR_BUDGET" in by_shell["said"] and own.read_bytes() == before, [by_repo, by_shell])
+    # The list stays the one that was cut: only the limit that counts now says whether there is something to do. When this fails: `Room.need`.
+    done = there("limit", "claude", "all"); written = own.read_bytes(); again = there("limit", "claude", "all")
+    case("limit all writes once, and then there is nothing to change, whatever the last list shows", (done["end"], again["end"], again["undo"]) == ("Done", "Done", None) and done["undo"] and written != before and own.read_bytes() == written and "Nothing to change" in again["said"], [done, again])
+    # The model has a million tokens of context, so the list was whole at a limit that is too low for a smaller one. A vendor's server gives skills without a description, and a person can ask for the name alone.
+    # When this fails: `all` changes a list that came whole, by the start of `Room.need`, `Room.not_by_limit`, or `asked` in the package `view`.
+    own.write_text('{"skillListingBudgetFraction": 0.0025, "skillOverrides": {"zl9": "name-only"}}'); listed(["zl9"], ["vendor:docx", "vendor:pptx"]); a = there("limit", "claude"); d = a["data"]["list"]; same = there("limit", "claude", "all")
+    case("a list that came whole with the settings of today is left as it is, whatever an estimate says", (d["by_name"], d["not_by_limit"], a["data"]["all"]) == (3, 3, None) and not offers("limit", "claude") and not offers("look") and same["undo"] is None and "Nothing to change" in same["said"], [a, same])
+    # Codex gives 1,024 characters of a description at most, and fewer when its list is full. When this fails: `capped` in the package `view` takes what the list had no room for as cut for its length.
+    long = {n: n + " long words" * 140 for n in names}; config = home / ".codex/config.toml"; config.parent.mkdir(exist_ok=True); config.write_text("[skills]\nmax_context_tokens = 900\n[features]\nomit_skill_descriptions = false\n")
+    for n in names: (home / ".agents/skills" / n / "SKILL.md").write_text(f"---\nname: {n}\ndescription: {long[n]}\n---\nBody\n")
+    def codex_gave(entries, version): rollout.write_text("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in ({"type": "session_meta", "timestamp": "2099-01-01T00:00:00.000Z", "payload": {"id": "x1", "cwd": str(repo), "cli_version": version}}, {"type": "response_item", "timestamp": "2099-01-01T00:00:00.000Z", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": f"<skills_instructions>\n### Available skills\n{entries}\n</skills_instructions>"}]}})))
+    entries = "\n".join(f"- {n}: {long[n][:284] if n != 'zl0' else long[n][:1021] + '...'} (file: {home}/.agents/skills/{n}/SKILL.md)" for n in names); rollout = home / ".codex/sessions/x1.jsonl"; rollout.parent.mkdir()
+    codex_gave(entries, "0.180.0"); a = there("limit", "codex"); d = a["data"]["list"] or {}; case("a long description that came with less than Codex gives of any was cut by the limit", (d.get("cut"), d.get("capped")) == (9, 1) and ["limit", "codex", "all"] in [n["args"] for n in a["next"]], a)
+    # Before an update Codex gave every description, and now its settings alone say that it gives none. When this fails: `names` in `Room.need` goes by the last list.
+    config.write_text("[skills]\nmax_context_tokens = 9000\n"); codex_gave("\n".join(f"- {n}: {long[n][:1021]}... (file: {home}/.agents/skills/{n}/SKILL.md)" for n in names), "0.175.0"); a = there("limit", "codex"); done = there("limit", "codex", "all")
+    case("a list that an older Codex wrote with descriptions does not hide that it gives none now", a["data"]["descriptions"] is False and ["limit", "codex", "all"] in [n["args"] for n in a["next"]] and bool(done["undo"]) and "omit_skill_descriptions = false" in config.read_text(), [a, done])
+    # When this fails: `no_limit`, or `limit` takes an agent for one with a limit.
+    others = {k: there("limit", k, "all") for k in ("pi", "opencode", "cursor", "grok")}; case("an agent without a known limit is refused with the reason", all(a["end"] == "Failed" and ("has no limit" in a["said"]) == (k in ("pi", "opencode")) for k, a in others.items()), others)
+
+
 def uses_of_a_closed_history():
     """What `uses` does not know, since a folder of an agent's logs is closed, `list` and `show` do not know either, until a count reads it again. When this fails: `part` in `uses.refresh`, or `last_count`."""
     home = new_home(); (home / "r/.git").mkdir(parents=True); skill_at(home / "r", ".agents/skills/own", "own"); ask(home, "repo", "add", str(home / "r")); logs = home / ".codex/sessions"
@@ -1966,6 +2000,7 @@ with tempfile.TemporaryDirectory() as BASE:
     uses_of_a_closed_history()
     what_is_worth_changing()
     advice_for_every_folder()
+    the_limit_of_a_list()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()

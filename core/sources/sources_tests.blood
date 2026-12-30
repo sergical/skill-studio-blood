@@ -13,3 +13,24 @@ test "the text of a plugin's command is found by every name a person has for it,
         assert o.commands("deep").is_empty()
     }
 }
+
+// These files lie where only an administrator writes, so no check can put them there for the agents themselves. When this fails: the order of files in `claude_files` or `codex_limit`.
+test "what an administrator set goes before the person's own limit" {
+    provide { std.sys.MemFs, disk.Read.Live } {
+        std.sys.Fs.make_dir_all("/h/.claude")?
+        std.sys.Fs.make_dir_all("/h/.codex")?
+        std.sys.Fs.write_durable("/h/.claude/settings.json", "{\"skillListingBudgetFraction\": 0.02}", .Stable)?
+        std.sys.Fs.write_durable("/h/.codex/config.toml", "[skills]\nmax_context_tokens = 9_000\n", .Stable)?
+        let who = agents.here("/h", Map.new())
+        let f = facts.Facts { home: "/h", folder: "/h", root: "/h", ..facts.none() }
+        assert limit_of(f, who[0], "") is .Some(l) && l.size == Ruled { value: .Some("0.02"), by: "/h/.claude/settings.json", above: false }
+        assert limit_of(f, who[1], "") is .Some(l) && l.size == Ruled { value: .Some("9000"), by: "/h/.codex/config.toml", above: false }
+        std.sys.Fs.make_dir_all(MANAGED_MORE)?
+        std.sys.Fs.write_durable("${MANAGED_MORE}/10-lists.json", "{\"skillListingBudgetFraction\": 0.03}", .Stable)?
+        std.sys.Fs.make_dir_all("/etc/codex")?
+        std.sys.Fs.write_durable(CODEX_MANAGED, "[skills]\nmax_context_tokens = 700\n", .Stable)?
+        std.sys.Fs.write_durable(CODEX_REQUIRED, "[features]\nomit_skill_descriptions = true\n", .Stable)?
+        assert limit_of(f, who[0], "") is .Some(l) && l.size.above && l.size.value == .Some("0.03")
+        assert limit_of(f, who[1], "") is .Some(l) && l.size.above && l.size.value == .Some("700") && l.omits.above
+    }
+}

@@ -64,6 +64,8 @@ pub enum Why {
     ChangedSince
     /// The list was full, so the description was cut or left out.
     ListFull
+    /// The description is longer than the agent gives of any, whatever room its list has.
+    TooLong
     /// Nothing changed since, so a rule in the table of agents is wrong.
     RuleOutOfDate
 }
@@ -89,10 +91,13 @@ pub struct Copies { name: str, folders: Vec<str>, same: Option<bool> }
 @derive(Eq, Show, std.Json)
 pub struct Fill { agent: u64, from: From, skills: u64, chars: u64 }
 
-/// A list that did not fit: its size, the size it needs to hold every description, and the line for the
-/// agent's settings that makes room. `at_least` is set when a cut skill's full description is not on disk.
+/// What the list of an agent that has a limit for it, Claude Code or Codex, shows of that. `listed` is what it takes, in characters for Claude Code and in tokens for Codex. `cut` descriptions were shortened, and `capped` ones are longer than the agent
+/// gives of any. `by_name` skills came without one: `lost` are those of which a file here has a description, and `asked` those for which the person's settings want the name alone. at least `missing` were left out for want of room,
+/// `None` when that is not known, as always of a list of Codex that has names alone. `described` says that the list has any description at all.
 @derive(Eq, Show, std.Json)
-pub struct Budget { agent: u64, listed: u64, needed: u64, at_least: bool, setting: str }
+pub struct Budget { agent: u64, listed: u64, cut: u64, capped: u64, by_name: u64, lost: u64, asked: u64, missing: Option<u64>, described: bool }
+/// Whether something was left out for want of room.
+pub fn Budget.full(b: Budget) -> bool { b.cut + b.lost + (b.missing ?? 0) > 0 }
 
 @derive(Eq, Show, std.Json)
 pub struct View { rows: Vec<Row>, duplicated: Vec<Copies>, fills: Vec<Fill>, budgets: Vec<Budget> }
@@ -231,16 +236,6 @@ fn origin(f: facts.Facts, l: facts.Listed) -> From {
     .BuiltIn
 }
 
-/// The settings line that lets Claude Code's list hold `needed` characters where it now holds `listed`.
-/// Its limit is a share of the model's context, so the share grows by the same factor, plus 2%.
-fn claude_setting(budget: str, listed: u64, needed: u64) -> str {
-    let now = ((std.num.parse_f64(budget) ?? 0.01) * 1000000.0).to_u64()
-    let thousandths = (now * needed * 102 / (listed * 100) + 999) / 1000
-    let part = thousandths % 1000
-    let pad = if part < 10 { "00" } else if part < 100 { "0" } else { "" }
-    "\"skillListingBudgetFraction\": ${thousandths / 1000}.${pad}${part}"
-}
-
 /// Puts the agent's own list beside the rows from `start` on: what each skill was given, a row for each
 /// skill only the list knows, what fills the list, and where rule and list disagree.
 fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: u64, mut out: View) {
@@ -266,40 +261,68 @@ fn beside(f: facts.Facts, agent: u64, a: agents.Agent, told: facts.Told, start: 
         out.fills[fill].skills += 1
         out.fills[fill].chars += size
     }
-    let budget = Budget { agent, listed, needed: listed, at_least: false, setting: "" }
-    let full_list = false
+    let codex = a.id is .Codex
+    let b = Budget { agent, listed: 0, cut: 0, capped: 0, by_name: 0, lost: 0, asked: 0, missing: .Some(0), described: false }
+    for l in f.listed { if l.agent == agent { b.listed += taken(a, l) } }
     for r in start..out.rows.len() {
         let given = out.rows[r].given.clone() ?? Given.Absent
-        let skill: Option<u64> = match out.rows[r].entry {
-            .Some(entry) => f.entries[entry].skill,
-            .None => .None,
+        let entry = out.rows[r].entry
+        let skill: Option<u64> = if entry is .Some(e) { f.entries[e].skill } else { .None }
+        let edited = skill is .Some(k) && f.skills[k].changed > at
+        let changed = f.switch_changed[agent] > at || edited
+        let why: Option<Why> = if out.rows[r].rule is .Some(rule) { differs_of(rule, given, changed) } else { .None }
+        if given is .Described | .Shortened { .. } {
+            b.described = true
+            // One that is longer than the agent gives of any came with that many characters, less a space at its end. With fewer it was the list that had no room.
+            let most = given is .Described || (given is .Shortened { kept } && kept + 4 >= (if codex { CODEX_LONGEST } else { f.longest }))
+            if most && (if skill is .Some(k) { is_long(a, f, f.skills[k]) } else { a.id is .Claude && given is .Shortened { .. } }) {
+                b.capped += 1
+                if why is .Some(.ListFull) { why = .Some(.TooLong) }
+            } else if given is .Shortened { .. } { b.cut += 1 }
+        } else if given is .NameOnly {
+            b.by_name += 1
+            if entry is .Some(e) && by_name_only(f, a, agent, e) { b.asked += 1; why = .None } else if skill is .Some(k) && full_size(a, f, f.skills[k]) > 0 { b.lost += 1 } else { why = .None }
         }
-        let description: u64 = match skill {
-            .Some(s) => facts.chars(f.skills[s].description.trim()),
-            .None => 0,
-        }
-        if given is .Shortened { kept } {
-            // A plugin's description is not on disk, so how much was cut from it is not known.
-            if description > kept { budget.needed += description - kept } else { budget.at_least = true }
-            full_list = true
-        }
-        if given is .NameOnly { if description > 0 { budget.needed += 2 + description } else { budget.at_least = true } }
-        if out.rows[r].rule.clone() is .Some(rule) {
-            let changed = f.switch_changed[agent] > at || (skill is .Some(s) && f.skills[s].changed > at)
-            let why = differs_of(rule, given, changed)
-            if why is .Some(.ListFull) { full_list = true }
-            out.rows[r].differs = why
-        }
+        out.rows[r].differs = why
         out.rows[r].given = .Some(given)
     }
-    // A list with no description at all was not cut: the agent gives names only.
-    let described = out.rows.slice(start, out.rows.len()).any { r => r.given is .Some(.Described) || r.given is .Some(.Shortened { .. }) }
-    if !described {
-        for r in start..out.rows.len() { if out.rows[r].differs is .Some(.ListFull) { out.rows[r].differs = .None } }
+    // A list of Codex without any description may be as its settings want it, or may have had no room for one. Only then does it leave whole skills out. Which it was, only its limit tells.
+    if codex && !b.described {
+        b.lost = 0
+        b.missing = .None
+        for r in start..out.rows.len() { if out.rows[r].given is .Some(.NameOnly) { out.rows[r].differs = .None } }
     }
-    if !full_list || !described { return }
-    if a.id is .Claude && listed > 0 { budget.setting = claude_setting(f.budget, listed, budget.needed) }
-    out.budgets.push(budget)
+    if a.id is .Claude | .Codex { out.budgets.push(b) }
+}
+
+/// Whether the person's settings want skill `entry` in the list of agent `a` by its name alone, as only those of Claude Code can.
+pub fn by_name_only(f: facts.Facts, a: agents.Agent, agent: u64, entry: u64) -> bool { f.switches.any({ w => w.agent == agent && w.value == "name-only" }) && facts.decides(f, f.switches.filter { w => w.agent == agent }, a, agent, entry) is .Some(w) && w.value == "name-only" }
+
+/// What the line `l` takes in the list of agent `a`: characters, and for Codex tokens, which are a quarter of its bytes and its line end.
+pub fn taken(a: agents.Agent, l: facts.Listed) -> u64 { if a.id is .Codex { (l.bytes + 4) / 4 } else { l.size } }
+
+/// What a skill takes there when a description of `whole` comes with its name. `folder` is that of its file below the folder of skills, which Codex names.
+pub fn line_of(a: agents.Agent, name: str, folder: str, whole: u64) -> u64 { if a.id is .Codex { ("- :  (file: r0//SKILL.md)".len() + name.len() + folder.len() + whole + 4) / 4 } else { "- : ".len() + 1 + facts.chars(name) + whole } }
+
+/// The most characters that Codex 0.180.0 gives of one description.
+pub const CODEX_LONGEST: u64 = 1024
+
+/// Whether the agent gives less than all of the description of `s`, whatever room there is.
+pub fn is_long(a: agents.Agent, f: facts.Facts, s: facts.Skill) -> bool { if a.id is .Codex { facts.chars(s.description.trim()) > CODEX_LONGEST } else { a.id is .Claude && facts.chars(s.description.trim()) + s.when > f.longest } }
+
+/// How much of a list the whole description of `s` takes, as far as agent `a` gives any: for Claude Code in characters, with `when_to_use` behind it, and for Codex in bytes, of 1,024 characters at most.
+pub fn full_size(a: agents.Agent, f: facts.Facts, s: facts.Skill) -> u64 {
+    let text = s.description.trim()
+    if a.id is .Codex {
+        let (n, bytes): (u64, u64) = (0, 0)
+        for c in text.chars() { if n < CODEX_LONGEST { n += 1; bytes += if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 } } }
+        return bytes
+    }
+    if text.is_empty() { return 0 }
+    // It writes `<` and `>` as `&lt;` and `&gt;`.
+    let size = facts.chars(text)
+    for c in text.chars() { if c == 60 || c == 62 { size += 3 } }
+    std.num.min(f.longest, if s.when == 0 { size } else { size + 3 + s.when })
 }
 
 pub fn work_out(f: facts.Facts, who: Vec<agents.Agent>) -> View {

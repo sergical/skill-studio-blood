@@ -45,6 +45,8 @@ pub struct Skill {
     folder: str
     name: str
     description: str
+    /// How many characters `when_to_use` in the header has, which Claude Code puts behind the description in its list.
+    when: u64 = 0
     header: Header
     /// Every fault in its header, also one that no agent minds: see `refused`, `withheld` and `overlooked`.
     flaws: Vec<Flaw>
@@ -79,9 +81,9 @@ pub enum Means { Name { pattern: str }, Path { real: Option<str>, spelled: str }
 pub struct Switch { agent: u64, file: str, key: str, means: Means, value: str, repo: str, within: str }
 
 /// One line of the newest skill list an agent wrote down for this folder: the name it gave its model, the description as given (empty when it gave
-/// the name alone), the skill's file when the list names it, and the number of characters the whole entry takes in the list.
+/// the name alone), the skill's file when the list names it, and the number of characters the whole entry takes in the list. `bytes` is the same in bytes, for Codex alone, which counts by those.
 @derive(Eq, Show, std.Json)
-pub struct Listed { agent: u64, name: str, given: str, path: str, size: u64 }
+pub struct Listed { agent: u64, name: str, given: str, path: str, size: u64, bytes: u64 = 0 }
 
 /// The number of characters in `s`. Agents count their lists in characters, not bytes.
 pub fn chars(s: str) -> u64 {
@@ -153,8 +155,8 @@ pub struct Facts {
     switch_changed: Vec<i64>
     /// For each agent, whether the folder of its settings is there, or for one whose settings this program does not write, Cursor, the folder its own skills folder lies in: then the agent is on this Mac.
     here: Vec<bool>
-    /// Claude Code's `skillListingBudgetFraction` as its settings file has it. Empty when it is not set.
-    budget: str
+    /// How many characters Claude Code gives of one description in its list, whatever room there is: its `skillListingMaxDescChars`.
+    longest: u64
     told: Vec<Told>
     listed: Vec<Listed>
     unread: Vec<Unread>
@@ -162,7 +164,7 @@ pub struct Facts {
 
 /// What is known before anything is read.
 pub fn none() -> Facts {
-    Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], shared: [], shut: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [] }
+    Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], shared: [], shut: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], longest: 1536, told: [], listed: [], unread: [] }
 }
 
 /// `path` as a person writes it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.

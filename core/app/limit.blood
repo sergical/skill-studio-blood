@@ -1,0 +1,280 @@
+/// `limit`: how much room Claude Code and Codex have for the list of skills they give their model, and another limit for it.
+namespace app
+
+/// What is known of one agent's room: the look its list is in, its number there, its limit, and what its last list shows. `in_folder` says that this list is from a session in this folder, and `same` that its settings are those of today too. `brought` are the plugins' skills.
+struct Room { a: Look, agent: u64, limit: sources.Limit, list: Option<view.Budget>, in_folder: bool, same: bool, brought: Vec<answer.Skill> }
+
+/// What `all` writes: the limit `size`, where the one there is does not do, and with `names` Codex's word that it gives descriptions. `takes` is about what the whole list takes, and `short` says that this is more than Codex allows as a limit.
+struct Need { size: Option<str>, names: bool, takes: u64, short: bool }
+
+/// The most tokens that Codex 0.180.0 takes for its limit. It goes by this one when its settings say more.
+const CODEX_MOST: u64 = 10000
+/// The tokens it has at least when no limit and no context is set: 8,000 characters for a model it does not know. And the smallest context a model of its own can have at most, whatever its settings ask for.
+const CODEX_LEAST: u64 = 2000
+const CODEX_CONTEXT: u64 = 272000
+/// The characters Claude Code has for its whole context: 3 for each token of the smallest one its models have, 200,000.
+const CLAUDE_CONTEXT: u64 = 600000
+/// What Claude Code goes by when nothing sets its share.
+const CLAUDE_USUAL: str = "0.01"
+/// More than an agent's built-in skills take in its list, for when it wrote none that shows them: those of Claude Code 2.1.358 took 6,559 characters.
+const BUILT_IN: u64 = 10000
+
+/// The room of agent number `agent` by the look `a`, `None` when no limit is known for it. The rows of its look say more than those of `a`, since the limit is known here and the files of skills that lie in no folder of skills are read.
+fn room_in(a: Look, agent: u64, shell: str, brought: Vec<answer.Skill>, in_folder: bool) -> Option<Room> needs { disk.Read } {
+    let limit = sources.limit_of(a.facts, a.agents[agent], shell)?
+    let told = if a.facts.told.find({ t => t.agent == agent }) is .Some(t) { t.at.clone() } else { "" }
+    let at = try { std.time.parse_rfc3339(told)?.ns } catch { std.Malformed { .. } => 0 }
+    let m = Room { limit, list: .None, a: a.clone(), agent, in_folder, same: in_folder && a.facts.switch_changed[agent] <= at, brought: brought.clone() }
+    let .Some(found) = a.view.budgets.find({ b => b.agent == agent }) else { return .Some(m) }
+    let (b, codex, gone, least): (view.Budget, bool, Vec<u64>, u64) = (found.clone(), m.is_codex(), [], 0)
+    // With descriptions on, a list of names alone had no room for any.
+    let bare = codex && !b.described && m.same && m.limit.omits.value == .Some("false")
+    if bare { b.lost = b.by_name }
+    for r in 0..a.view.rows.len() {
+        let row = a.view.rows[r].clone()
+        if row.agent != agent { continue }
+        if bare && row.given is .Some(.NameOnly) { m.a.view.rows[r].differs = .Some(.ListFull) }
+        if row.given is .Some(.Absent) && row.entry is .Some(_) && row.differs is .Some(.RuleOutOfDate | .ChangedSince) && row.rule is .Some(rule) && view.state(rule) is .Some(.Auto) {
+            // One that was edited since tells nothing of a list whose settings are the same.
+            if m.same && row.differs is .Some(.ChangedSince) { continue }
+            if gone.is_empty() || m.line(row, 0) < least { least = m.line(row, 0) }
+            gone.push(r)
+        }
+        // A plugin's skill, or one that came with the agent: what it could have had is in its file.
+        if !b.described || row.entry is .Some(_) || !(row.given is .Some(.NameOnly) || (codex && row.given is .Some(.Described))) { continue }
+        let (.Some(s), .Some(l)) = (m.file_of(row.name), a.facts.listed.find { l => l.agent == agent && l.name == row.name }) else { continue }
+        if row.given is .Some(.NameOnly) { if view.full_size(m.who(), a.facts, s) > 0 { b.lost += 1; m.a.view.rows[r].differs = .Some(.ListFull) } } else if view.given_of(l.given, s.description) is .Shortened { kept } {
+            b.cut += 1
+            m.a.view.rows[r].given = .Some(.Shortened { kept })
+            m.a.view.rows[r].differs = .Some(.ListFull)
+        } else if view.is_long(m.who(), a.facts, s) { b.capped += 1 }
+    }
+    // Codex leaves whole skills out once not even the names have room. Without a limit in its settings it is not known how much room that was, only that it is no less than `least_room`.
+    if codex && !b.described && in_folder {
+        let (fits, set) = (m.same && b.listed + least <= m.least_room(), m.same && m.limit.size.value is .Some(_))
+        b.missing = if gone.is_empty() || fits { .Some(0) } else if set { .Some(gone.len()) } else { .None }
+        if m.same && !fits { for r in gone { m.a.view.rows[r].differs = if set { .Some(.ListFull) } else { .None } } }
+    }
+    m.list = .Some(b)
+    .Some(m)
+}
+
+/// The same for a command that is about the agent `key`, by the newest list of this folder, or else of any.
+fn room_of(r: Run, key: str) -> Option<Room> needs { disk.Read, disk.Database } {
+    let agent = r.who.find_index { g => g.key == key }?
+    let lost: Vec<facts.Unread> = []
+    let counted = records(r.home, r.who, mut lost)
+    let plain = provide { disk.Read.Look(disk.found()) } { scan.read_now(r.home, r.folder, r.who) }
+    // No list of another agent is looked for.
+    let only = r.who.map { g => agents.Agent { no_history: if g.key == key { g.no_history.clone() } else { "another one is asked about" }, ..g.clone() } }
+    let (f, in_folder) = (plain.clone(), true)
+    scan.add_lists(only, r.folder, mut f)
+    if f.told.is_empty() { f = plain; in_folder = false; scan.add_lists(only, "", mut f) }
+    let a = look_by(r.who, r.home, f, counted, lost).0
+    let from = sources.plugins(a.facts, a.agents)
+    room_in(a, agent, r.shell_room, of_plugins(a, mut from), in_folder)
+}
+
+fn Room.who(m: Room) -> agents.Agent { m.a.agents[m.agent].clone() }
+fn Room.is_codex(m: Room) -> bool { m.who().id is .Codex }
+
+/// The skill `name` that lies in no folder of skills: by the file that the list names, or that of a plugin.
+fn Room.file_of(m: Room, name: str) -> Option<facts.Skill> needs { disk.Read } {
+    let file = if m.a.facts.listed.find({ l => l.agent == m.agent && l.name == name && !l.path.is_empty() }) is .Some(l) { l.path.clone() } else if m.brought.find({ s => s.name == name && s.each[m.agent].loads }) is .Some(s) { std.path.join(s.path, "SKILL.md") } else { return .None }
+    let (text, y) = (std.bytes.Bytes.new(), facts.Yaml.new())
+    disk.Read.read_start(file, facts.LONGEST, mut text) catch { std.sys.IoError { .. } => return .None }
+    .Some(facts.skill_in(file, text, mut y))
+}
+/// What its whole description takes, 0 when it has none or there is no file.
+fn Room.whole_of(m: Room, name: str) -> u64 needs { disk.Read } { if m.file_of(name) is .Some(s) { view.full_size(m.who(), m.a.facts, s) } else { 0 } }
+
+/// What the skill of `row` takes with a description of `whole`. Codex names its file with the folders above it, below the folder of skills.
+fn Room.line(m: Room, row: view.Row, whole: u64) -> u64 {
+    let folder = if row.entry is .Some(e) { let x = m.a.facts.entries[e].clone(); std.text.strip_prefix(x.path, "${m.a.facts.places[x.place].path}/") ?? x.name } else { row.name.clone() }
+    view.line_of(m.who(), row.name, folder, whole)
+}
+
+/// Whether the last list was from this folder, has every skill that the agent loads by itself now, and nothing in it is known to have been shortened or left out.
+fn Room.came_whole(m: Room) -> bool {
+    let new = m.a.view.rows.any({ r => r.agent == m.agent && r.given is .Some(.Absent) && r.rule is .Some(rule) && view.state(rule) is .Some(.Auto) }) || m.brought.any({ s => s.each[m.agent].state is .Some(.Auto | .AgentOnly) && !m.a.facts.listed.any({ l => l.agent == m.agent && l.name == s.name }) })
+    m.in_folder && m.list is .Some(b) && b.described && !b.full() && !new
+}
+
+/// THE RULE for `all`. When the last list here was written with the settings of today and came whole, its limit does, whatever an estimate says. Else it goes by what every skill's own file has, and by that list for nothing but the
+/// skills that have no file here, and adds a quarter. A limit costs nothing by itself, a higher one only lets through what is there.
+fn Room.need(m: Room) -> Need needs { disk.Read } {
+    let (who, codex, takes, covered) = (m.who(), m.is_codex(), 0u64, false)
+    // Its settings alone say whether Codex gives descriptions: another version may have written the last list.
+    let names = codex && m.limit.omits.value != .Some("false")
+    if m.list is .Some(b) {
+        let other = m.not_by_limit(b)
+        if m.came_whole() && m.same && other is .Some(_) { return Need { size: .None, names, takes: b.listed, short: false } }
+        covered = !codex && other == .Some(b.by_name)
+        if m.in_folder && b.described && !b.full() { takes = b.listed }
+    }
+    // For what is not known.
+    let (sum, spare): (u64, u64) = (0, if m.list is .None { BUILT_IN } else { 0 })
+    for r in m.a.view.rows {
+        if r.agent != m.agent { continue }
+        if r.entry is .Some(e) {
+            if m.a.facts.entries[e].skill is .Some(k) && r.rule is .Some(rule) && view.state(rule) is .Some(.Auto) { sum += m.line(r, if view.by_name_only(m.a.facts, who, m.agent, e) { 0 } else { view.full_size(who, m.a.facts, m.a.facts.skills[k]) }) }
+            continue
+        }
+        if m.brought.any({ s => s.name == r.name && s.each[m.agent].loads }) { continue }
+        let .Some(l) = m.a.facts.listed.find({ l => l.agent == m.agent && l.name == r.name }) else { continue }
+        let whole = if r.given is .Some(.Described) { 0 } else { m.whole_of(r.name) }
+        sum += if whole == 0 { view.taken(who, l) } else { m.line(r, whole) }
+        if whole == 0 && !(r.given is .Some(.Described)) && !(covered && r.given is .Some(.NameOnly)) { spare += m.a.facts.longest }
+    }
+    for s in m.brought { if s.each[m.agent].state is .Some(.Auto | .AgentOnly) { sum += view.line_of(who, s.name, s.name, m.whole_of(s.name)) } }
+    takes = std.num.max(takes, sum)
+    let wants = (takes + if codex { spare / 4 } else { spare }) * 5 / 4
+    if !codex {
+        let has = if m.limit.in_characters { m.said() } else { (m.share() * CLAUDE_CONTEXT.to_f64() + 0.5).to_u64() }
+        let percent = std.num.min((wants + CLAUDE_CONTEXT / 100 - 1) / (CLAUDE_CONTEXT / 100), 100)
+        return Need { size: if has >= wants || has == CLAUDE_CONTEXT { .None } else { .Some(if percent == 100 { "1" } else { "0.${"${100 + percent}"[1..3]}" }) }, names: false, takes, short: false }
+    }
+    // Without a limit some models have more room than any limit gives, and others less. So a list that no limit holds gets one only where the last list shows that it had less.
+    let (has, short) = (m.least_room(), takes > CODEX_MOST)
+    let less = m.limit.size.value is .Some(_) || (m.same && m.list is .Some(b) && b.full() && b.listed < CODEX_MOST)
+    Need { size: if has >= wants || has == CODEX_MOST || (short && !less) { .None } else { .Some("${CODEX_MOST}") }, names, takes, short }
+}
+
+/// The tokens that Codex has now, whatever the model. Without a limit that is 2% of the context, which its settings can make larger only for a model that can have as much.
+fn Room.least_room(m: Room) -> u64 { if m.limit.size.value is .Some(_) { m.said() } else if m.limit.context is .Some(n) { std.num.min(n, CODEX_CONTEXT) / 50 } else { CODEX_LEAST } }
+
+/// The number that is set for the limit, as the agent takes it: in tokens for Codex, and in characters for Claude Code's variable.
+fn Room.said(m: Room) -> u64 { let n = std.num.parse_u64(m.limit.size.value ?? "") ?? 0; if m.is_codex() { std.num.min(n, CODEX_MOST) } else { n } }
+/// The share of the model's context that Claude Code goes by.
+fn Room.share(m: Room) -> f64 { std.num.parse_f64(m.limit.size.value ?? CLAUDE_USUAL) ?? 0.01 }
+
+/// Why what `n` writes into the person's own settings would not count, or `None` when it would.
+fn Room.overruled(m: Room, n: Need) -> Option<str> {
+    let (l, name, home) = (m.limit.clone(), m.who().name, m.a.facts.home.clone())
+    if !l.lost.is_empty() { return .Some("${answer.short(home, l.lost[0].path)} may decide it and cannot be read: ${l.lost[0].why}.") }
+    if l.idle is .Some(why) { return .Some("${answer.short(home, m.who().switch_file)}: ${why}.") }
+    if n.size is .Some(_) && l.size.above { return .Some("${answer.short(home, l.size.by)} sets it to ${l.size.value ?? ""}, and ${name} goes by that before your own settings.") }
+    if n.names && l.omits.above && l.omits.value != .Some("false") { return .Some("${answer.short(home, l.omits.by)} has it leave the descriptions out, and ${name} goes by that before your own settings.") }
+    .None
+}
+
+/// About how many tokens more a session in this folder begins with when its whole list is let through, `None` when that is not known. Claude Code itself counts 3 characters for a token.
+fn Room.costs(m: Room, n: Need) -> Option<u64> {
+    let .Some(b) = m.list else { return .None }
+    let limited = n.size is .Some(_) || m.limit.size.value is .Some(_)
+    if !m.in_folder || (n.short && !limited) { return .None }
+    let to = if n.short { CODEX_MOST } else { n.takes }
+    let more = if to > b.listed { to - b.listed } else { 0 }
+    .Some(if m.is_codex() { more } else { (more + 2) / 3 })
+}
+
+/// What the whole list takes, and what `all` adds to a session, in words.
+fn Room.takes(m: Room, n: Need) -> str { "With every description the list would take about ${n.takes} ${m.unit()}.${if m.costs(n) is .Some(c) && c > 0 { " Each new session would then begin with about ${plural(c, "token")} more." } else { "" }}${if n.short { " The highest limit that Codex allows is ${CODEX_MOST} tokens, and with that it shortens some of them. Without a limit, a model with more than ${CODEX_MOST * 50} tokens of context has more room than that, and any other model has less.${if m.own_most(n) && m.limit.context is .None { " This takes your limit out: skill-studio limit codex none" } else { "" }}" } else { "" }}" }
+fn Room.unit(m: Room) -> str { if m.is_codex() { "tokens" } else { "characters" } }
+
+/// Whether the person's own limit is the highest that Codex allows and may be what cuts the list.
+fn Room.own_most(m: Room, n: Need) -> bool { n.short && m.limit.size.value is .Some(_) && m.said() == CODEX_MOST && m.overruled(Need { size: .Some("none"), ..n }) is .None }
+/// The command that takes it out, when the settings ask for a context that gives more room without it.
+fn Room.without(m: Room, n: Need) -> Vec<answer.Next> { if m.own_most(n) && (m.limit.context ?? 0) > CODEX_MOST * 50 { [answer.Next { say: "Try it without a limit", args: ["limit", m.who().key, "none"] }] } else { [] } }
+
+/// How many skills of the list `b` came by name alone for another reason than the limit, `None` when that is not known. Claude Code ends a list that it cut within one description of its limit.
+fn Room.not_by_limit(m: Room, b: view.Budget) -> Option<u64> {
+    if b.by_name == b.asked + b.lost { return .Some(b.asked) }
+    if m.is_codex() { return if b.described || m.same { .Some(b.by_name - b.lost) } else { .None } }
+    let small = (m.share() * CLAUDE_CONTEXT.to_f64()).to_u64()
+    if m.same && !b.full() && b.listed + m.a.facts.longest + 64 < (if b.listed <= small { small } else { small * 5 }) { .Some(b.by_name) } else { .None }
+}
+
+/// The command that makes room in the list of agent `m`, when its last one shows that it had too little, or that Codex gives no descriptions.
+fn more_room(m: Room) -> Vec<answer.Next> needs { disk.Read } {
+    let (who, .Some(b)) = (m.who(), m.list.clone()) else { return [] }
+    let bare = b.by_name > 0 && !b.described && m.limit.omits.value != .Some("false")
+    if !b.full() && !bare { return [] }
+    let n = m.need()
+    if b.full() && (n.size is .Some(_) || n.names) && m.overruled(n) is .None { return [answer.Next { say: "Make room for all of ${who.name}'s list", args: ["limit", who.key.clone(), "all"] }] }
+    [answer.Next { say: if bare { "What it takes to give ${who.name} the descriptions too" } else { "What limits ${who.name}'s list" }, args: ["limit", who.key.clone()] }]
+}
+
+/// Why nothing can be said about the limit of `who`, by its documents and by what it gave a stand-in for the model on 2026-12-30.
+fn no_limit(who: agents.Agent) -> str {
+    if who.id is .Pi | .OpenCode { "${who.name} has no limit for its list of skills: it gives its model every description whole." } else { "It is not known whether ${who.name} has a limit for its list of skills: it writes no such list down, and its documents name none." }
+}
+
+/// What is wrong with `value` as a limit for the agent `key`, or an empty text.
+fn wrong_limit(key: str, value: str) -> str {
+    if value == "all" || value == "default" || (key == "codex" && value == "none") { return "" }
+    let read = std.json.decode_value_bytes(std.bytes.of_str(value), 8) catch { std.json.Bad { .. } => std.json.Value.Null }
+    if key == "claude" && !(read is .Number { .. } && sources.is_fraction(value)) { return "Claude Code takes a share of the model's context, above 0 and up to 1, such as 0.02, not ${value}." }
+    if key == "codex" { let n = std.num.parse_u64(value) ?? 0; if n == 0 || n > CODEX_MOST || value != "${n}" { return "Codex takes a whole number of tokens from 1 to ${CODEX_MOST}, not ${value}." } }
+    ""
+}
+
+/// A sentence about `n` things, none for 0.
+fn sentence(n: u64, thing: str, one: str, more: str) -> str { if n == 0 { "" } else { " ${plural(n, thing)} ${if n == 1 { one } else { more }}." } }
+
+/// `limit AGENT`: what the limit is, and what the last list shows of it.
+fn show_limit(r: Run, key: str) -> answer.Answer<answer.Limit> needs { disk.Read, disk.Database } {
+    let .Some(m) = room_of(r, key) else { return answer.refused(.Failed, no_limit(r.who[r.who.find_index({ g => g.key == key }) ?? 0])) }
+    let (who, l, codex, home, n) = (m.who(), m.limit.clone(), m.is_codex(), r.home.clone(), m.need())
+    let value: Option<str> = if codex && l.size.value is .Some(_) { .Some("${m.said()}") } else { l.size.value.clone() }
+    let unit = if codex { "tokens" } else if l.in_characters { "characters" } else { "fraction" }
+    let of = if unit == "fraction" { "of the model's context" } else { unit }
+    let out = "${who.name}'s list of skills may take ${if value is .Some(v) { "${v} ${of}, set by ${answer.short(home, l.size.by)}" } else if codex { "2% of the model's context, which is its default" } else { "${CLAUDE_USUAL} ${of}, which is its default" }}.\n"
+    let list: Option<answer.Given> = .None
+    if codex && n.names { out.push("It gives the names alone, without descriptions, ${if l.omits.value is .None { "as Codex does since version 0.176 unless its settings say otherwise" } else { "set by ${answer.short(home, l.omits.by)}" }}.\n") }
+    if m.list is .Some(b) {
+        let (in_all, other): (u64, Option<u64>) = (0, m.not_by_limit(b))
+        for x in m.a.view.fills { if x.agent == m.agent { in_all += x.skills } }
+        let told = (m.a.facts.told.find { t => t.agent == m.agent } ?? facts.Told { agent: m.agent, at: "", log: "", version: "" }).clone()
+        let longest = if codex { view.CODEX_LONGEST } else { m.a.facts.longest }
+        out.push("Its last list, ${if m.in_folder { "" } else { "from a session in another folder " }}on ${day(told.at)}${if told.version.is_empty() { "" } else { " by version ${told.version}" }}, had ${plural(in_all, "skill")} and took ${b.listed} ${m.unit()}.")
+        if b.cut + b.by_name + b.capped == 0 && b.missing == .Some(0) { out.push(" Every description was whole.") }
+        out.push("${sentence(b.cut, "description", "was shortened", "were shortened")}${sentence(b.by_name, "skill", "came by name alone", "came by name alone")}${if (b.missing ?? 0) > 0 { " At least${sentence(b.missing ?? 0, "skill", "was left out", "were left out")}" } else { "" }}")
+        // For Codex without descriptions the line above says why.
+        if !(codex && n.names) && b.by_name > 0 { out.push(match other {
+            .None => " Whether that was for want of room is not known.",
+            .Some(0) => "",
+            .Some(x) => if x == b.by_name { " That was not for want of room, so a higher limit does not help there." } else { " For ${x} of those that was not for want of room, so a higher limit does not help there." },
+        }) }
+        if b.missing is .None { out.push(" Whether it left out any skill for want of room is not known.") }
+        if m.in_folder && !m.same { out.push(" Its settings changed since, so the next list may differ.") }
+        out.push("${sentence(b.capped, "description", "is longer than ${longest} characters, the most it gives of any", "are longer than ${longest} characters, the most it gives of any")}\n")
+        list = .Some(answer.Given { at: told.at, version: told.version, in_folder: m.in_folder, skills: in_all, size: b.listed, cut: b.cut, capped: b.capped, by_name: b.by_name, not_by_limit: other, missing: b.missing })
+    } else { out.push("${if who.no_history.is_empty() { "It has not written down a list yet" } else { "What its last list held is not known, since its history is not read: ${who.no_history}" }}.\n") }
+    let (writes, next): (bool, Vec<answer.Next>) = (n.size is .Some(_) || n.names, [])
+    let why: Option<str> = if writes { m.overruled(n) } else { .None }
+    if writes || (n.short && !m.came_whole()) {
+        out.push("${m.takes(n)}\n")
+        if why is .Some(no) { out.push("A limit of your own would not count. ${no}\n") } else if writes { next.push(answer.Next { say: "Make room for all of it", args: ["limit", key.clone(), "all"] }) }
+    }
+    next.append_move(m.without(n))
+    if l.size.by == who.switch_file || l.omits.by == who.switch_file { next.push(answer.Next { say: "Back to its default${if codex { ", without descriptions" } else { "" }}", args: ["limit", key.clone(), "default"] }) }
+    next.append_move(answer.allow(l.lost))
+    let all: Option<str> = if writes && why is .None { .Some((n.size ?? value ?? "none").clone()) } else { .None }
+    answer.Answer { next, ..answer.done(out, answer.Limit { agent: answer.Agent { id: key.clone(), name: who.name.clone() }, value, unit, set_by: if l.size.by.is_empty() { .None } else { .Some(l.size.by.clone()) }, descriptions: !(codex && n.names), list, takes: n.takes, all, costs: if writes { m.costs(n) } else { .None }, why }) }
+}
+
+/// `limit AGENT all|VALUE|none|default`: writes the limit into the person's own settings of that agent, or takes it out. For Codex every word but `default` turns the descriptions on.
+fn set_limit(r: Run, id: str, key: str, word: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let .Some(m) = room_of(r, key) else { return answer.refused(.Failed, "Nothing was changed. ${no_limit(r.who[r.who.find_index({ g => g.key == key }) ?? 0])}") }
+    let (who, codex, asks) = (m.who(), m.is_codex(), answer.Next { say: "How it stands", args: ["limit", key.clone()] })
+    let (n, clears) = (m.need(), word == "default" || word == "none")
+    if word != "all" { n = Need { size: if clears { .None } else { .Some(word.clone()) }, names: codex && word != "default", ..n } }
+    let after = if word == "all" { m.takes(n) } else { "" }
+    if word == "all" && codex && n.size is .Some(_) { after.push(" This limit is your own and holds in every repo${if n.short { "" } else { ", so a model with more than ${CODEX_MOST * 50} tokens of context then has less room than by its default" }}.") }
+    if word == "all" && n.size is .None && !n.names { return answer.Answer { next: m.without(n), ..answer.done("Nothing to change: ${if n.short { "no limit holds all of ${who.name}'s list" } else { "${who.name} has room for every description" }}. ${after}", unchanged(m.a, [])) } }
+    if m.overruled(if word == "none" { Need { size: .Some(word.clone()), ..n } } else { n }) is .Some(why) { return answer.Answer { next: [asks], ..answer.refused(.Failed, "Nothing was changed, because it would not count. ${why}") } }
+    let files: Vec<File> = []
+    if n.size is .Some(_) || clears { want(mut files, who.switch_file, "", if codex { sources.codex_key() } else { sources.claude_key() }, n.size)? }
+    if codex && (n.names || word == "default") { want(mut files, who.switch_file, "", sources.codex_omits(), if n.names { .Some("false") } else { .None })? }
+    match commit(r, id, m.a, "limit ${key} ${word}", key, ["limit ${key}"], files, [])? {
+        .Refused { why } => answer.refused(.Failed, why),
+        .Shown { would, .. } => answer.done("${would.trim_end()}\n${after}", unchanged(m.a, [])),
+        .Same => answer.done("Nothing to change: ${answer.short(r.home, who.switch_file)} ${if word == "default" { "sets no limit" } else { "has it so already" }}.", unchanged(m.a, [])),
+        .Open { now } => {
+            change.keep(r.root, id, .Make)?
+            let said = if word == "default" { "goes by its default again${if codex { ", a list of names without descriptions" } else { "" }}, unless another file says otherwise" } else if word == "none" { "gives descriptions now, without a limit of your own" } else if n.size is .Some(v) { "gives its list of skills up to ${v} ${if codex { "tokens" } else { "of the model's context" }} now${if codex { ", with descriptions" } else { "" }}" } else { "gives descriptions now, with the limit it had" }
+            answer.Answer { undo: .Some(id.clone()), next: [take_back(id), asks], ..answer.done("${who.name} ${said}.${if after.is_empty() { "" } else { " ${after}" }} A session that is open keeps the list it has. The next one shows whether everything came whole.", unchanged(now, [])) }
+        }
+    }
+}

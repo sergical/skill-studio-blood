@@ -71,6 +71,8 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let from = sources.read(a.facts, a.agents, r.state)
     let (out, blocked, offers): (str, bool, Vec<answer.Next>) = ("", false, [])
     let brought = of_plugins(a, mut from)
+    let rooms: Vec<Room> = []
+    for i in 0..a.agents.len() { if room_in(a, i, r.shell_room, brought, true) is .Some(m) { a = m.a.clone(); rooms.push(m) } }
     let linked = copies_in(a, brought)
     let count = last_count(a, this_machine(), all, 0, .None, brought)?
     let one = copy_at(a, brought, name)
@@ -163,6 +165,8 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
         disk.Read.read_start(std.path.join(copies[i].path, "SKILL.md"), facts.LONGEST, mut start)?
         copies[i].text = .Some(facts.body(std.text.from_utf8_lossy(start)))
     }
+    // The agents whose list had no room for it whole.
+    for m in rooms { if m.a.view.rows.any({ row => row.agent == m.agent && row.differs is .Some(.ListFull) && (row.name == name || (row.entry is .Some(e) && a.facts.entries[e].skill is .Some(k) && meant.contains(a.facts.skills[k].folder))) }) { offers.append_move(more_room(m)) } }
     let next = answer.allow(lost)
     next.append_move(offers)
     here.commands = from.commands(name)

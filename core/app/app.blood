@@ -53,7 +53,7 @@ fn write(r: Run, asked: Asked, by: Got) -> answer.Answer<answer.Changed> needs {
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(r.root, change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skill { b } { place(r, new, b.command(), b.folder, asked.here, .Some(b.clone()))? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } else if asked.command == "limit" { set_limit(r, new, word, asked.words[1])? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skill { b } { place(r, new, b.command(), b.folder, asked.here, .Some(b.clone()))? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if id is .Some(x) && !r.preview { try { change.trim(r.root, r.home, x, new, local_time(std.sys.Clock.wall().ns)?[0..10])? } catch { std.sys.IoError { .. } => {} } }
@@ -97,15 +97,17 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     // A command that writes, and a count, ask that once no other run is at work.
     if !asked.writes && name != "uses" && not_counted<bool>(g, asked) is .Some(no) { return answer.print(no, name, json) }
     if name == "agents" && !asked.writes { return answer.print(list_agents(g, home, folder)?, name, json) }
+    let shell_room = std.sys.Env.var(sources.CLAUDE_ROOM) ?? ""
     if name == "look" {
         let (a, all) = look_with_uses(who, home, folder)
-        return answer.print(summary(a, uses.tally(all), home), name, json)
+        return answer.print(summary(a, uses.tally(all), home, shell_room), name, json)
     }
     if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
     if name == "repo" && !asked.writes { return answer.print(list_repos(who, home)?, name, json) }
     if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
-    let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
+    let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "", shell_room }
     if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }
+    if name == "limit" && !asked.writes { return answer.print(show_limit(r, asked.words[0]), name, json) }
     if name == "advice" { return answer.print(advice(r, asked.limit)?, name, json) }
     if name == "sources" {
         let a = look(who, home, folder)

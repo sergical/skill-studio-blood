@@ -38,7 +38,7 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 
 | What | Decision | Blood today | Size |
 |---|---|---|---|
-| Compare agents: who uses a skill, who ignores it, whose list cuts its text, and one piece of advice with its reason (`usage --compare`, Home "Review skills") | Keep. The advice becomes a `set` command | Done for off and ask, as `advice`: see [What `advice` says](#what-advice-says). Raising the list limit is step 15b | - |
+| Compare agents: who uses a skill, who ignores it, whose list cuts its text, and one piece of advice with its reason (`usage --compare`, Home "Review skills") | Keep. The advice becomes a `set` command | Done for off and ask, as `advice`: see [What `advice` says](#what-advice-says). Raising the list limit is `limit claude all` | - |
 | "Not enough evidence" for a skill that is new, or in a repo others share | Keep. Part of the same advice | Done: `advice` names those it says nothing about, with the reason | - |
 | Findings from sessions: listed nearly always but never used; used by name only; not in a folder the agent reads; no description now | Merge into `show` and the advice | Partly. `show` says what the newest list gave, not over many sessions | M |
 | "Possibly missed": a guess that a session needed a skill and did not use it | Keep, last, always called a guess. On 194 labelled sessions it was right 63% of the time and found 29 of 66 | Missing. It also needs the first message of each session | M |
@@ -100,7 +100,7 @@ Accepted, because it is rare:
 | What | Decision | Blood today | Size |
 |---|---|---|---|
 | See how much of an agent's list the skills fill, and the largest ones (`doctor`, `listing`) | Merge into `look`. Measure the list the agent wrote down, do not predict it | Partly. `look` reads the lists | S |
-| Try another limit before setting it (`listing --claude-fraction`) | Merge: print the one line that would fit everything | See the listing area. No money cost of a use is shown in the Rust app | S |
+| Try another limit before setting it (`listing --claude-fraction`) | Merge: one command that fits everything, with the tokens it costs each session | Done: `limit claude`, `limit codex`. No money cost of a use is shown in the Rust app | - |
 
 ### Learn, evals, MCP servers
 

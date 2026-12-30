@@ -183,7 +183,7 @@ pub fn all() -> Vec<Agent> {
             refuses: [],
             overlooks: [.LateStart, .IndentedStart, .ColonLast, .Dash, .Below, .Folded, .Quote, .Indented, .NoSpace, .Junk],
             asks_by_sidecar: false, starts_ask: false, obeys_hand: true, alone: [.Ask, .Off], keeps_same_name: false,
-            checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos. A repo's settings: asked on 2026-12-29 with a stand-in model, see checks/agents/repos.py"),
+            checked: checked("2.1.358", "asked: the skill list in its newest session log on this Mac. A global skill before a project one, and folders above up to the repo's root, are from its documents; its lists here leave out ~/src/.claude/skills, which is above three repos. A repo's settings: asked on 2026-12-29 with a stand-in model, see checks/agents/repos.py. Its limit for the list, skillListingBudgetFraction and SLASH_COMMAND_TOOL_CHAR_BUDGET: asked on 2026-12-30 with a stand-in model; the administrator's files are from its documents"),
         },
         Agent {
             id: .Codex, name: "Codex", key: "codex", reads: [".codex/skills", ".agents/skills"], named: [], moved_by: [], project_reads: [".codex/skills", ".agents/skills"],
@@ -196,7 +196,7 @@ pub fn all() -> Vec<Agent> {
             refuses: [.NoHeader, .LateStart, .NoEnd, .LongEnd, .Mark, .ColonLast, .Special, .Dash, .Block, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .LongName, .Metadata],
             overlooks: [],
             asks_by_sidecar: true, starts_ask: false, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: true,
-            checked: checked("0.180.0", "asked: `codex debug prompt-input` in a throwaway home with test skills, in a repo two folders deep, with nested skills and an agents/openai.yaml. On 2026-12-29: its list has a repo's skills whether the repo is trusted or not, and a repo's .codex/config.toml says nothing of skills"),
+            checked: checked("0.180.0", "asked: `codex debug prompt-input` in a throwaway home with test skills, in a repo two folders deep, with nested skills and an agents/openai.yaml. On 2026-12-29: its list has a repo's skills whether the repo is trusted or not, and a repo's .codex/config.toml says nothing of skills, but in a trusted one it can set the limit for the list. That limit, skills.max_context_tokens and features.omit_skill_descriptions: read in its code at rust-v0.180.0 and asked the same way on 2026-12-30; the administrator's files are from the code alone"),
         },
         Agent {
             id: .OpenCode, name: "OpenCode", key: "opencode",
@@ -211,7 +211,7 @@ pub fn all() -> Vec<Agent> {
             refuses: [.IndentedEnd, .NoEnd, .Sign, .Special, .Dash, .Below, .Tag, .Quote, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .EmptyDescription, .ListDescription, .NumberDescription, .NameNotText],
             overlooks: [],
             asks_by_sidecar: false, starts_ask: true, obeys_hand: false, alone: [.Auto, .Ask, .Off], keeps_same_name: false,
-            checked: checked("2.6.7", "asked with a stand-in model on 2026-12-29: the settings of a repo and the rules of its own agents, see checks/agents/repos.py. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill"),
+            checked: checked("2.6.7", "asked with a stand-in model on 2026-12-29: the settings of a repo and the rules of its own agents, see checks/agents/repos.py. Naming and the missing name are from the design review, the rest from its documents (opencode.ai/docs/skills): every folder up to the top of the disk, grouping folders, the later source wins. Its list of 2.3.0 here holds a nested skill. No limit for its list: asked on 2026-12-30 with 300 skills of 1,000 characters"),
         },
         Agent {
             id: .Pi, name: "pi", key: "pi", reads: [".pi/agent/skills", ".agents/skills"], named: [], moved_by: [], project_reads: [".pi/skills", ".agents/skills"],
@@ -224,7 +224,7 @@ pub fn all() -> Vec<Agent> {
             refuses: [.NoHeader, .LateStart, .IndentedStart, .IndentedEnd, .NoEnd, .Colon, .ColonLast, .Bracket, .Sign, .Special, .Dash, .Block, .Below, .Quote, .Tab, .Indented, .NoSpace, .Junk, .Twice, .TwiceOther, .NoDescription, .EmptyDescription, .BlankDescription, .ListDescription, .NumberDescription],
             overlooks: [],
             asks_by_sidecar: false, starts_ask: false, obeys_hand: false, alone: [.Off], keeps_same_name: false,
-            checked: checked("1.12.0", "asked with a stand-in model on 2026-12-29: a repo's settings, and trust. The rest was read in 1.11.0: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill"),
+            checked: checked("1.12.0", "asked with a stand-in model on 2026-12-29: a repo's settings, and trust. The rest was read in 1.11.0: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill. No limit for its list: asked on 2026-12-30 with 300 skills of 1,000 characters"),
         },
         Agent {
             id: .Cursor, name: "Cursor", key: "cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],

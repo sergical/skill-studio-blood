@@ -336,7 +336,7 @@ pub fn folder_at(home: str, path: str) -> str needs { disk.Read } fails { std.sy
     disk.Read.resolve(at) catch { std.sys.IoError { kind, path: real } => if disk.gone(kind) { at } else { fail std.sys.io(kind, real) } }
 }
 
-/// Reads the settings file `from` of agent `a`: every setting about a skill, with the paths in it followed to the skills they lead to, and Claude Code's list limit.
+/// Reads the settings file `from` of agent `a`: every setting about a skill, with the paths in it followed to the skills they lead to, and how much Claude Code gives of one description. The last file that says so counts.
 fn read_switches(agent: u64, a: agents.Agent, from: Source, mut out: facts.Facts) needs { disk.Read } {
     let file = from.file
     let of = lost_of(from.repo)
@@ -355,9 +355,9 @@ fn read_switches(agent: u64, a: agents.Agent, from: Source, mut out: facts.Facts
         if w.means is .Path { real: .None, spelled } { let _ = folder_at(out.home, spelled) catch { std.sys.IoError { kind, .. } => { add(mut out.unread, unread(facts.at_home(out.home, spelled), kind, .Skills, [agent])); "" } } }
     }
     out.switches.append_move(switches.map { w => facts.Switch { agent, file: file.clone(), repo: from.repo.clone(), ..w.clone() } })
-    if a.id is .Claude && from.repo.is_empty() {
-        let settings = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return }
-        if settings.get_view("skillListingBudgetFraction") is .Some(.Number { value }) { out.budget = value.text.clone() }
+    if a.id is .Claude && keys.get(text, .Json { at: [], key: "skillListingMaxDescChars" }) is .Some(v) {
+        let most = std.num.parse_u64(v) ?? 0
+        if most > 0 { out.longest = most }
     }
 }
 

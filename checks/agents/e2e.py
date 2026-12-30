@@ -65,6 +65,10 @@ One is about the header of a SKILL.md, for each of the five agents:
   headers  skills with every fault of HEADERS, each also with the line that says only when asked. What the agent offers its model and has in its own list is what our program says. Then `fix`
            for each one it accepts: no agent refuses that one any more, one that had it has it under the same name and with the same description, and only a line with a fault is another. A refused `fix` changes no byte, `set ask` works on a mended header, and `undo` brings every byte back
 
+One is about `limit`, for Claude Code and Codex:
+  limit    60 skills with long descriptions and a small limit of the person's own: the agent cuts its list. Then a smaller limit, of which no list tells, and `limit AGENT all`: the next session's list has every
+           description whole. `undo` twice gives the settings back byte for byte, and the list is cut again
+
 The last ones, `pi-path NAME`, are the ways to name a skill by its path in pi's list, see PATHS. pi must offer the skill, to the model and in its menu, just when our program says so. Where our program cannot tell, it must say that, and never `off`.
 """
 import base64, concurrent.futures, contextlib, html, json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request
@@ -770,9 +774,43 @@ def one(kind):
     return tag, wrong, seen
 
 
+def limited(name, kind):
+    """Whether `limit AGENT all` really holds every description, whatever the last list was written under."""
+    tag = f"{name}-{kind}"
+    h, agent = new_home(tag), AGENTS[name]
+    whole = {f"zl{i:02}": f"Zebra helper {i:02} " + "long words " * 35 + "end" for i in range(60)}
+    for n, text in whole.items(): put(h / (".claude/skills" if name == "claude" else ".agents/skills") / n / "SKILL.md", f"---\nname: {n}\ndescription: {text}\n---\nZBODY\n")
+    mine = '{\n  "skillListingBudgetFraction": 0.0050,\n  "cleanupPeriodDays": 30\n}\n' if name == "claude" else "# mine\n[skills]\nmax_context_tokens = 900 # small\n"
+    put(config(h, name), mine)
+    wrong, seen = [], {}
+
+    def given(phase):
+        agent.ask(h, f"{tag}-{phase}", "hi")
+        sent = "".join(f.read_text(errors="replace") for f in (SENT / f"{tag}-{phase}").glob("*.json"))
+        seen[phase] = sum(text in sent for text in whole.values())
+        return seen[phase]
+
+    if given("before") == 60: wrong.append(f"the list was not cut before: {seen}")
+    was = config(h, name).read_bytes()
+    code, said = program(h, "limit", name, "--json", at=h / "w")
+    told = json.loads(said)
+    seen["value"] = told["data"]["all"]
+    if config(h, name).read_bytes() != was or ["limit", name, "all"] not in [n["args"] for n in told["next"]]: wrong.append(f"limit {name} changed something, or did not offer all: {said}")
+    program(h, "limit", name, "0.0001" if name == "claude" else "30", at=h / "w")
+    code, said = program(h, "limit", name, "all", at=h / "w")
+    if code: wrong.append(f"limit {name} all: {said}")
+    if given("after") != 60: wrong.append(f"{60 - seen['after']} descriptions are still cut after `all`: {said}")
+    code, said = program(h, "limit", name, at=h / "w")
+    if "Every description was whole" not in said: wrong.append(f"the new list is not said to be whole: {said}")
+    for _ in range(2): program(h, "undo", at=h / "w")
+    if config(h, name).read_bytes() != was: wrong.append("undo did not give the settings back as they were")
+    if given("back") != seen["before"]: wrong.append(f"after undo the list is not cut as before: {seen}")
+    return tag, wrong, seen
+
+
 if __name__ == "__main__":
     try:
-        jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, a, "added-git") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
+        jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(limited, a, "limit") for a in ("claude", "codex")] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, a, "added-git") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
         jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (len(job) == 2) + list(job[1:])) in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
         missed = 0
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
