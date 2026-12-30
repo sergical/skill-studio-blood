@@ -69,8 +69,8 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 
 | What you can do | What it does | Decision | Blood today | Size |
 | --- | --- | --- | --- | --- |
-| See 30 days of use as a calendar, pick a day, filter by agent and by who started it | Counts of skill use | Keep. Counting belongs to the uses page | Partly. Counts exist, no window | L |
-| See one day: uses by hour, projects, "3x a usual day" | Detail of the calendar | Keep, after the calendar | Missing | M |
+| See 30 days of use as a calendar, pick a day, filter by agent and by who started it | Counts of skill use | Keep. Counting belongs to the uses page | Yes, in the window (step 30a) | Done |
+| See one day: uses by hour, projects, "3x a usual day" | Detail of the calendar | Keep, after the calendar | Yes, in the window (step 30a) | Done |
 | Know which agents have no history to count | A note, so a zero is not read as "unused" | Keep | Partly | S |
 | See past changes in the app, with Undo on each | Says what was done, to which agent, and why it cannot be undone | Keep | Partly. `history --json` has a button or the reason for each row; the window is missing | M |
 | Set a date to review a skill, list what is due | Command line and agent tools only, never in the app | **Ask Sergiy** | Missing | S |
