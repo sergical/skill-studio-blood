@@ -36,13 +36,13 @@ private final class Delegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
-    /// The app is out of sight at once, and ends when the change that runs has ended.
+    /// The app is out of sight at once, and ends when all it started has ended: a change by itself, and the rest is killed.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         let library = browser.library
-        guard library.isBusy || library.isAskingShell else { return .terminateNow }
+        if library.stop() { return .terminateNow }
         app.windows.forEach { $0.orderOut(nil) }
         Task {
-            await library.finish()
+            await library.stopped()
             app.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

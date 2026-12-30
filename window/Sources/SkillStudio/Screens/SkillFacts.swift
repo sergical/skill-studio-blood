@@ -5,6 +5,8 @@ struct SkillFacts: View {
     let skill: Skill
     /// Nothing until `show` has told it.
     let page: Page?
+    /// What stands in its place until then.
+    let missing: String
     let library: Library
     let open: (Skill.ID) -> Void
 
@@ -21,9 +23,9 @@ struct SkillFacts: View {
                 }
             }
             // The rows are there before their words, so that nothing below them jumps.
-            row("From") { Text(page.map(source) ?? " ") }
-            row("Used") { Text(page.map(used) ?? " ") }
-            row("Size") { Text(page.map(size) ?? " ") }
+            row("From") { Text(page.map(source) ?? missing) }
+            row("Used") { Text(page.map(used) ?? missing) }
+            row("Size") { Text(page.map(size) ?? missing) }
             if let unseen = page?.scripts.notLookedAt, !unseen.isEmpty {
                 row("Not looked at") {
                     Text(unseen.map { "\($0.file): \($0.why)" }.joined(separator: "\n")).fixedSize(horizontal: false, vertical: true)

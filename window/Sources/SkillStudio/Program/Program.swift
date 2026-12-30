@@ -1,5 +1,6 @@
 import Foundation
 import Subprocess
+import Synchronization
 
 /// The Blood program. Each question starts it once and reads one JSON answer, as `docs/json.md` describes it.
 nonisolated struct Program: Sendable {
@@ -11,6 +12,8 @@ nonisolated struct Program: Sendable {
     var patience: Duration = .seconds(10)
     /// How long a change that was asked to stop may take to finish the edit it is making, and to answer.
     var grace: Duration = .seconds(10)
+    /// Every command that runs now, of this program and all its copies.
+    let runs = Runs()
 
     /// The one inside this app, or the one a developer names.
     static var bundled: Program {
@@ -50,7 +53,9 @@ nonisolated struct Program: Sendable {
     /// Makes one change again that was taken back. The program's `redo` takes no ID: it makes that one again which was taken
     /// back last, also in a terminal. So the history is asked first whether it is this one, and else why it cannot be.
     func redo(_ change: String) async throws(Trouble) -> Reply<Change?> {
-        let history: Reply<History?> = try await ask(reading("history"))
+        let history: Reply<History?>
+        // Nothing is written yet, however this one ends.
+        do { history = try await ask(reading("history")) } catch { throw .refused(error.words) }
         let one = history.content?.changes.first { $0.id == change }
         guard let one, one.next.contains(where: { $0.args == ["redo"] }) else {
             throw .refused(one?.why ?? "It cannot be made again, because something else was changed or taken back since.")
@@ -93,6 +98,7 @@ nonisolated struct Program: Sendable {
         var words: [String]
         var patience: Duration
         var ending: [TeardownStep]
+        var isChange = false
     }
 
     /// It goes at once, with every program it started.
@@ -105,7 +111,7 @@ nonisolated struct Program: Sendable {
     /// Only the program itself is asked to stop, because the edit it is making may need those it started. The package
     /// kills it after that, which is allowed: the next run settles what it left.
     private func changing(_ words: [String]) -> Command {
-        Command(words: words, patience: patience, ending: [.gracefulShutDown(allowedDurationToNextStep: grace)])
+        Command(words: words, patience: patience, ending: [.gracefulShutDown(allowedDurationToNextStep: grace)], isChange: true)
     }
 
     @concurrent
@@ -136,6 +142,8 @@ nonisolated struct Program: Sendable {
         }
         let name = command.words[0]
         var group: pid_t?
+        guard runs.begin() else { throw .silent }
+        defer { runs.ended(group) }
         do {
             let ran = try await Subprocess.run(
                 .path(.init(file.path)), arguments: .init(executablePathOverride: command.name, remainingValues: command.words),
@@ -143,6 +151,7 @@ nonisolated struct Program: Sendable {
                 input: .none, output: .bytes(limit: 1 << 26), error: .string(limit: 1 << 20)
             ) { execution in
                 group = execution.processIdentifier.value
+                if !command.isChange { runs.reads(execution.processIdentifier.value) }
                 begin.yield(execution)
             }
             watch.cancel()
@@ -170,9 +179,57 @@ nonisolated struct Program: Sendable {
     }
 }
 
+/// What the app started and what has not ended yet, so that nothing of it outlives the app.
+nonisolated final class Runs: Sendable {
+    private struct State {
+        var isStopped = false
+        var count = 0
+        /// The process groups that only read.
+        var readers: Set<pid_t> = []
+    }
+
+    private let state = Mutex(State())
+
+    /// Whether another one may start.
+    func begin() -> Bool {
+        state.withLock {
+            if !$0.isStopped { $0.count += 1 }
+            return !$0.isStopped
+        }
+    }
+
+    func reads(_ group: pid_t) {
+        state.withLock {
+            $0.readers.insert(group)
+            if $0.isStopped { kill(-group, SIGKILL) }
+        }
+    }
+
+    func ended(_ group: pid_t?) {
+        state.withLock {
+            $0.count -= 1
+            if let group { $0.readers.remove(group) }
+        }
+    }
+
+    /// Starts nothing any more and kills what only reads. A change goes on to its end. Answers whether nothing runs now.
+    func stop() -> Bool {
+        state.withLock {
+            $0.isStopped = true
+            for group in $0.readers { kill(-group, SIGKILL) }
+            return $0.count == 0
+        }
+    }
+
+    /// Returns when nothing runs.
+    func stopped() async {
+        while state.withLock({ $0.count > 0 }), (try? await Task.sleep(for: .milliseconds(5))) != nil {}
+    }
+}
+
 /// Why there is nothing to show for a question.
 nonisolated enum Trouble: Error, Hashable, Sendable {
-    /// The program understood, and nothing changed. The words are its own.
+    /// Nothing changed. The words, almost always the program's own, say why.
     case refused(String)
     case missing, crashed, silent, unreadable, newer
 

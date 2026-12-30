@@ -30,11 +30,21 @@ final class Browser {
         }
     }
 
-    /// Nothing before the first list, and for a state while no state is known.
+    /// Without those that were only seen before. Nothing before the first list, and while nothing is known.
     func count(on shelf: Shelf) -> Int? {
-        if library.read == nil { return nil }
-        if case .want = shelf, library.knowsNothing { return nil }
-        return library.skills.count { holds(shelf, $0) }
+        library.read == nil || library.knowsNothing ? nil : library.skills.count { library.isKnown($0.id) && holds(shelf, $0) }
+    }
+
+    /// A number of skills on a shelf as it is shown, with a plus when there may be more.
+    func words(_ count: Int, on shelf: Shelf) -> String {
+        count.formatted() + (isShort(shelf) ? "+" : "")
+    }
+
+    /// How many of these rows count, and of how many.
+    func tally(_ rows: [Skill]) -> String {
+        guard let all = count(on: .all) else { return "" }
+        let here = rows.count { library.isKnown($0.id) }
+        return "\(here == all ? "" : words(here, on: shelf) + " of ")\(words(all, on: .all)) skills"
     }
 
     func start() async {

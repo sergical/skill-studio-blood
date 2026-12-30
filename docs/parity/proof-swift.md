@@ -3,7 +3,7 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 2,191 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 2,270 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20), with a program that made its skills up.
@@ -24,7 +24,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 10 tests, 12 s (they wait for programs that hang or do not stop), no window
+window/run.sh test                # 10 tests, 13 s (they wait for programs that hang or do not stop), no window
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -40,11 +40,11 @@ window/run.sh test                # 10 tests, 12 s (they wait for programs that 
 | `data` null | A change of another skill was left unfinished. The next press settled it, and its answer had no `data`: the window asked for the whole list and showed Off after 0.43 s, with no complaint. No switch shows a state from the moment that answer is there until the new list is |
 | Copy across paragraphs | From a paragraph over a link, a heading and a numbered list into its bullets, with bold and the link's address |
 | Undo | By the change's ID, one after the other, back to the first one made in this window. The button under a `Partial` takes back that change, also after others; when a later one stands on it, the program's sentence says which |
-| Redo | Shift+Cmd+Z makes again what was taken back last, until a switch is pressed. The program's `redo` takes no ID, so the window first asks `history` whether that one is still the next, and shows its reason if not. Off, Cmd+Z, Shift+Cmd+Z and Cmd+Z again on Codex left the old bytes. A line at the switch says "Taken back: Off" or "Made again: Off" |
+| Redo | Shift+Cmd+Z makes again what was taken back last, until another change is made. A press that changes nothing leaves it open, and so does a `history` that broke, because nothing was written. The program's `redo` takes no ID, so the window first asks `history` whether that one is still the next, and shows its reason if not. Off, Cmd+Z, Shift+Cmd+Z and Cmd+Z again on Codex left the old bytes. A line at the switch says "Taken back: Off" or "Made again: Off" |
 | A page newer than the list | `show` gives the whole row, and it goes into the list, unless a change or a list came in between. A skill that is gone by then calls for a new list |
-| A place that cannot be read | An agent that `unread` names is "Not known" where it does not load a copy, and the sidebar counts read "198+" |
-| Quit or close during a change | The window goes at once and the app ends when the change has: 2.3 s with a change that took 2.5 s. The press that waited was not started |
-| Opened from the Dock | The login shell is asked for its whole environment, so the window needs no list of variables. With an empty `.zshrc` that takes 9 ms. Until it has told, nothing is read, also not by Look Again, and after 2 s the window says what it waits for. After 15 s the shell is ended and the usual folders are shown with every switch, the menu and Undo closed, until "Try Again" gets an answer or the person presses "Use the Usual Folders" |
+| A place that cannot be read | An agent that `unread` names is "Not known" where it does not load a copy, and the counts read "198+". A skill that was only seen before stays in the list and is in no number |
+| Quit or close during a change | The window goes at once and the app ends when the change has: 2.3 s with a change that took 2.5 s. The press that waited was not started. All that only reads is killed: with a `list` that took 30 s the app was gone after 0.2 s, and the `list` with it |
+| Opened from the Dock | The login shell is asked for its whole environment, so the window needs no list of variables. With an empty `.zshrc` that takes 9 ms. Until it has told, nothing is read, also not by Look Again, and after 2 s the window says what it waits for. After 15 s the shell is ended and the usual folders are shown with every switch, the menu and Undo closed, until "Try Again" gets an answer or the person presses "Use the Usual Folders". After an answer they open with the list from the folders it told of, not before |
 | Speed with 202 skills | `list` 79 ms, `show` 12 ms. First window after 0.24 s, the list 0.24 s later. Scrolling lost no picture |
 
 ## Evidence
@@ -56,7 +56,7 @@ window/run.sh test                # 10 tests, 12 s (they wait for programs that 
 | Keyboard | Arrows, Cmd+F, Escape (clears, then goes back to the list), Cmd+1, 2, 3: each pressed in the open window and read back |
 | Quick presses | Five presses in 0.7 s on a program that takes 0.5 s: the switch showed the first answer, then the last wish, and skipped the three between. The program had the same. Also a test |
 | Refusal, or only a part done | The program's own sentence stands in red under the switch, and a line for each entry in `left`; one without an agent reads "All agents". Also a test |
-| Broken answer to `set` and to the next `list` | Rows stay, no switch shows a state, a bar says from when the list is. A press on Automatic was sent though the old list said Automatic, and the program had it. Tested with a crash, a hang, half an answer, and `Done` with exit 101 |
+| Broken answer to `set` and to the next `list` | Rows stay, no switch shows a state, no number is shown, a bar says from when the list is. A press on Automatic was sent though the old list said Automatic, and the program had it. Tested with a crash, a hang, half an answer, and `Done` with exit 101 |
 | Undo | The button under a `Partial` and Cmd+Z both ran `undo ID`, and the program had the old state. With "pdf" typed into the filter, Cmd+Z emptied the field and left the skill alone. It waits its turn like every press, takes back what is the newest then, and opens the page of that skill. Pressed during the very first change it took that one back. With nothing to take back, the row says so. Also a test |
 | One change at a time | The same switch pressed twice, the first one slow: the second one held, and Undo took back the second. Another skill changed while the first was slow, then Undo: the other skill went back and the first stayed. The same choice twice, then Undo: the first one went back, as the second had changed nothing. The rows read "Still working" and "Waiting" meanwhile |
 | A change that does not end | A program that ignored SIGTERM was gone 20 s after the press. The window asked for a fresh list, said "did not answer in time" at the switch, and showed the Off that was on the disk. Then the press made meanwhile ran, and Undo took back that one. Also a test |

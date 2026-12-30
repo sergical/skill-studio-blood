@@ -38,7 +38,8 @@ struct SkillPage: View {
                     if let faults = skill.header?.faults, !faults.isEmpty { FaultsCard(faults: faults, library: library) }
                     if isTold, let hiding = opened?.page.scripts.mayHide, !hiding.isEmpty { HidingCard(scripts: hiding) }
                     switches
-                    SkillFacts(skill: skill, page: isTold ? opened?.page : nil, library: library, open: open)
+                    SkillFacts(
+                        skill: skill, page: isTold ? opened?.page : nil, missing: trouble?.skill == skill.id ? "Not known" : " ", library: library, open: open)
                     file
                 }
                 .frame(maxWidth: 720, alignment: .leading)
@@ -141,7 +142,7 @@ private struct SwitchRow: View {
                 if !stand.can.isEmpty {
                     WantSwitch(
                         label: name, can: library.canChange ? stand.can : [],
-                        why: library.canChange ? stand.why : "Your shell did not tell yet where your agents keep their folders.", taken: shown.want
+                        why: library.canChange ? stand.why : "Nothing can be changed until the folders of your agents are known and read.", taken: shown.want
                     ) { library.press($0, at: place) }
                 } else if let state = shown.want {
                     Text(state.title)

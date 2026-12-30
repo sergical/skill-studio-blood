@@ -59,7 +59,7 @@ struct SkillListColumn: View {
             .background(Color("Page"))
         }
         .navigationTitle(title)
-        .navigationSubtitle(library.read == nil ? "" : shown.count == library.skills.count ? "\(shown.count) skills" : "\(shown.count) of \(library.skills.count) skills")
+        .navigationSubtitle(browser.tally(shown))
         .focusedSceneValue(\.isTyping, focus == .filter)
         .onChange(of: browser.filterCalls) { focus = .filter }
         .onChange(of: library.read == nil, initial: true) { focus = .list }
@@ -87,7 +87,7 @@ struct SkillListColumn: View {
         } else if case .want = browser.shelf, library.knowsNothing {
             ContentUnavailableView("Not known at the moment", systemImage: "questionmark")
         } else if library.read != nil {
-            ContentUnavailableView("No skills here", systemImage: "square.stack.3d.up")
+            ContentUnavailableView(browser.isShort(browser.shelf) ? "No skills here that could be read" : "No skills here", systemImage: "square.stack.3d.up")
         } else {
             ProgressView(isShellSlow ? "Waiting for your shell, which knows where your agents keep their skills" : "Reading your skills")
                 .multilineTextAlignment(.center)

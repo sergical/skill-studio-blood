@@ -81,16 +81,13 @@ final class Library {
     /// The changes made in this window and not taken back, the newest last. None after the program broke in a change,
     /// because nobody knows then which one is the newest.
     private var made: [Done] = []
-    /// Those that were taken back, the last one last, until a switch is pressed again.
+    /// Those that were taken back, the last one last, until another change is made.
     private var undone: [Done] = []
     private var unsure: Set<Skill.ID> = []
     /// The look that is under way.
     private var looking: Task<Void, Never>?
     /// The question to the shell that has no answer yet.
     private var asking: Task<Void, Never>?
-    /// The presses that are being answered.
-    private var working: Task<Void, Never>?
-    private var isEnding = false
     /// The skill whose page called for the last look, so that one which stays wrong does not call for ever.
     private var missed: Skill.ID?
 
@@ -102,6 +99,8 @@ final class Library {
     private var presses: [Press] = []
     /// Goes up with every change that ended. A look that began before it is out of date.
     private var changes = 0
+    /// Goes up with every look that ended, also a failed one. A page that was asked for before it is out of date.
+    private var looks = 0
     /// Goes up with every call for a look. One that came while a look was under way gets a look of its own after it.
     private var calls = 0
 
@@ -109,8 +108,8 @@ final class Library {
     /// Whether a press still has no answer.
     var isBusy: Bool { !presses.isEmpty }
     var isAskingShell: Bool { asking != nil }
-    /// Before the shell has told, a change could go to the wrong file.
-    var canChange: Bool { shell == nil }
+    /// Whether the list is that of the folders where a change would go.
+    private(set) var canChange = false
     var canUndo: Bool { !made.isEmpty || isBusy }
     var canRedo: Bool { presses.last.map { !$0.isSet } ?? !undone.isEmpty }
     var knowsNothing: Bool { !skills.isEmpty && unsure.count == skills.count }
@@ -124,6 +123,9 @@ final class Library {
     func skill(_ id: Skill.ID) -> Skill? {
         skills.first { $0.id == id }
     }
+
+    /// Whether the newest list has it. Else it is only shown as last seen.
+    func isKnown(_ skill: Skill.ID) -> Bool { !unsure.contains(skill) }
 
     /// The one answer to "how does it stand?" for rows, filters, counts and switches.
     func shown(_ stand: any Stand, of skill: Skill.ID) -> Shown {
@@ -158,7 +160,8 @@ final class Library {
             asking = Task {
                 let told = await program.inTerminal(of: shell, patience: shellPatience)
                 (asking, isShellSilent) = (nil, told == nil)
-                if let told { (program, self.shell) = (told, nil) }
+                // What is shown until the new list is there may be from other folders.
+                if let told { (program, self.shell, unsure) = (told, nil, Set(skills.map(\.id))) }
             }
         }
         await look()
@@ -166,7 +169,7 @@ final class Library {
 
     /// The person says that no agent's folder was moved. Holds until the app is opened again.
     func useUsualFolders() {
-        if isShellSilent, asking == nil { (shell, isShellSilent) = (nil, false) }
+        if isShellSilent, asking == nil { (shell, isShellSilent, canChange) = (nil, false, read != nil) }
     }
 
     /// Asks the program for the whole list, as it is after this call. When that fails, the old list stays.
@@ -182,12 +185,14 @@ final class Library {
 
     /// Whether nothing happened meanwhile that calls for another look.
     private func lookOnce() async -> Bool {
-        let (call, change) = (calls, changes)
+        let (call, change, isTold) = (calls, changes, shell == nil)
+        defer { looks += 1 }
         do {
             let reply = try await program.list()
             guard change == changes else { return false }
             take(reply.content)
             (read, trouble, remark) = (.now, nil, reply.isPartial ? reply.said : nil)
+            if isTold { canChange = true }
         } catch {
             trouble = error
             if error.isBroken { unsure = Set(skills.map(\.id)) }
@@ -197,12 +202,12 @@ final class Library {
 
     /// Asks for the page of a skill, and brings its row up to date with it.
     func page(of skill: Skill.ID) async throws(Trouble) -> Page {
-        let (change, list) = (changes, read)
+        let (change, look) = (changes, looks)
         do throws(Trouble) {
             let told = try await program.show(skill)
             guard let page = told.pages.first(where: { $0.id == skill }) else { throw .unreadable }
             // A change or a look that ended meanwhile may know better.
-            guard change == changes, list == read else { return page }
+            guard change == changes, look == looks else { return page }
             let new = told.unread.filter { !unread.contains($0) }
             if !new.isEmpty { unread += new }
             if take(told.rows) { await lookOver(skill) } else { missed = nil }
@@ -265,28 +270,24 @@ final class Library {
         begin(Press(what: .redo, place: place, found: found))
     }
 
-    /// Returns when the change that runs has ended. Those that wait are not begun, and nothing new is.
-    func finish() async {
-        isEnding = true
-        presses.removeLast(max(0, presses.count - 1))
-        looking?.cancel()
-        asking?.cancel()
-        await asking?.value
-        await working?.value
-    }
+    /// For the end of the app: from now on nothing is started, also no press that waits. Answers whether nothing runs.
+    func stop() -> Bool { program.runs.stop() }
+
+    /// Returns when the change that runs has ended, and all else that was started.
+    func stopped() async { await program.runs.stopped() }
 
     private func begin(_ press: Press) {
-        guard canChange, !isEnding else { return }
+        guard canChange else { return }
         (complaints[press.place], note) = (nil, nil)
         presses.append(press)
-        if presses.count == 1 { working = Task { await work() } }
+        if presses.count == 1 { Task { await work() } }
     }
 
     private func work() async {
         while let press = presses.first {
             let isUnclear = await run(press)
             changes += 1
-            if isUnclear, !isEnding {
+            if isUnclear {
                 await look()
                 // The bar over the list says why. The states in it are from before the change.
                 if trouble != nil { unsure = Set(skills.map(\.id)) }
@@ -317,8 +318,10 @@ final class Library {
             var note: String?
             switch press.what {
             case .set(let wish):
-                (want, undone) = (wish, [])
+                want = wish
                 reply = try await program.set(place.skill, to: want, for: place.agent)
+                // One that changed nothing leaves the way back open.
+                if reply.undo != nil { undone = [] }
             case .undo(let named):
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
                 turn(to: change)
@@ -352,7 +355,8 @@ final class Library {
             var undo: Done?
             if case .undo(let named) = press.what { undo = named }
             complaints[place] = Complaint(said: error.words, undo: undo)
-            if error.isBroken {
+            // A program that is not there wrote nothing.
+            if error.isBroken, error != .missing {
                 unsure = Set(skills.map(\.id))
                 (made, undone) = ([], [])
             }

@@ -81,6 +81,19 @@ final class LibraryTests {
         #expect(state(claude) == .automatic)
         #expect(library.complaints[claude]?.said.contains("cannot be made again") == true)
         #expect(state(try place("pdf", "codex")) == .automatic)
+
+        // The history cannot be asked, so nothing is written, and the way stays open in both directions.
+        try steer("fault", "crash")
+        library.redo()
+        try await settle()
+        #expect(library.canUndo)
+        #expect(library.canRedo)
+        try steer("fault", "")
+        await library.look()
+        // So does a press that changes nothing, but not one that does.
+        library.press(.off, at: codex)
+        try await settle()
+        #expect(library.canRedo)
         library.press(.ask, at: codex)
         #expect(!library.canRedo)
         try await settle()
@@ -203,6 +216,9 @@ final class LibraryTests {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: home.appending(path: ".agents/skills/changelog").path) }
         await library.look()
         #expect(library.skills.map(\.id) == rows)
+        let browser = Browser(library: library)
+        #expect(browser.shown.count == rows.count)
+        #expect(browser.count(on: .all) == rows.count - 2)
         #expect(shown(try place("bug-report", nil)) == .unknown)
         #expect(shown(try place("changelog", nil)) == .unknown)
         #expect(shown(try place("api-docs", nil)) == .told(.automatic))
@@ -239,6 +255,18 @@ final class LibraryTests {
         _ = try await page
         #expect(state(codex) == .off)
 
+        // After a look that broke, the page from before it tells nothing about now.
+        try steer("delay", "1")
+        async let old = library.page(of: codex.skill)
+        _ = try await pid()
+        try steer("fault", "crash")
+        await library.look()
+        _ = try await old
+        #expect(shown(codex) == .unknown)
+        try steer("fault", "")
+        try steer("delay", "")
+        await library.look()
+
         try FileManager.default.removeItem(at: home.appending(path: ".agents/skills/bug-report"))
         let gone = try place("bug-report", nil).skill
         await #expect(throws: Trouble.self) { try await library.page(of: gone) }
@@ -252,14 +280,16 @@ final class LibraryTests {
         library.press(.off, at: codex)
         library.press(.off, at: other)
         _ = try await pid()
-        await library.finish()
-        #expect(state(codex) == .off)
-        library.press(.off, at: other)
-        #expect(!library.isBusy)
+        #expect(!library.stop())
+        await library.stopped()
+        try await settle()
+        #expect(library.stop())
         try steer("delay", "")
-        await library.look()
-        #expect(state(codex) == .off)
-        #expect(state(other) == .automatic)
+        let next = Program(file: program.file, environment: program.environment, folder: program.folder)
+        let rows = try await next.list().content.skills
+        func now(_ place: Library.Place) -> Want? { rows.first { $0.id == place.skill }?.each.first { $0.agent == "codex" }?.state }
+        #expect(now(codex) == .off)
+        #expect(now(other) == .automatic)
     }
 
     @Test func `a page's program ends with the page, and a change that does not end is ended before the next one`() async throws {
@@ -363,7 +393,14 @@ final class LibraryTests {
         #expect(trusting.canChange)
         #expect(!trusting.isShellSilent)
         try write(".zshrc", "")
-        await unheard.open()
+        try steer("delay", "0.5")
+        async let telling: Void = unheard.open()
+        // The shell has told, and the list from the folders it told of is not there yet.
+        _ = try await pid()
+        #expect(!unheard.isShellSilent)
+        #expect(!unheard.canChange)
+        #expect(unheard.knowsNothing)
+        await telling
         #expect(unheard.canChange)
         #expect(unheard.skills.contains { $0.name == "elsewhere" })
     }
