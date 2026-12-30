@@ -36,7 +36,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   like any other run: `Failed` when it took back what it had made, `Partial` when it could not, and `Done` when the last edit was
   already made. One that waits for the lock ends at once, as `Failed`. A command that changes nothing about skills simply ends. A run that was killed leaves no answer; the next run settles its change.
 - A reader runs one change at a time. It may kill one that does not end after SIGTERM, and then looks again.
-- `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. A `set` of what holds already is
+- `set` for all agents where one of them stays as it was is `Partial`, and `left` names that agent. So is a `redo`, and its preview, that runs in a folder where a repo's own copy or its own settings keep an agent from what the change asks: the change is made all the same. A `set` of what holds already is
   `Done` with no `undo`: it made no change. `set` takes several names, as in `["set", "pdf", "notes", "off"]`, and makes one change of them with one `undo`. When one of
   them is wrong or cannot stand so it is `Failed`, `said` names each such one with its reason, all at once, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.

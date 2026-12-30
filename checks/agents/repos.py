@@ -25,7 +25,7 @@ ROW = '[[skills.config]]\npath = "HOME/r/.agents/skills/zrepo/SKILL.md"\nenabled
 COPY = "---\nname: ztest\ndescription: Zebra helper ztest\n---\nHi\n"
 SHARED, LOCAL = "r/.claude/settings.json", "r/.claude/settings.local.json"
 ALL, GLOBAL = ["zkeep", "zrepo", "ztest"], ["zkeep", "ztest"]
-# Each case: the agent, the folder it starts in, the files, which skills it offers, and then `set` for ztest: the word, and the file that a refusal names, or None when `set` does it. A last word is OpenCode's own agent, a dictionary variables.
+# Each case: the agent, the folder it starts in, the files, which skills it offers, and then `set` for ztest: the word, and the file that a refusal names, or None when `set` does it. `redo` is off made at home, taken back there and made again in that folder: it is Partial, and names what the agent still offers. A last word is OpenCode's own agent, a dictionary variables.
 CASES = {
     "claude-off": ("claude", "r", {LOCAL: OFF}, ["zkeep"], ("auto", LOCAL)),
     "claude-off-below": ("claude", "r/a/b", {LOCAL: OFF}, ["zkeep"], ("auto", LOCAL)),
@@ -38,6 +38,11 @@ CASES = {
     "claude-worktree": ("claude", "wt", {LOCAL: {"skillOverrides": {"ztest": "off"}}}, ["zkeep", "zrepo"], ("auto", LOCAL)),
     "codex-off": ("codex", "r", {".codex/config.toml": ROW}, GLOBAL, ("off", None)),
     "codex-off-below": ("codex", "r/a/b", {".codex/config.toml": ROW}, GLOBAL, None),
+    # Off by name in the person's own settings reaches a repo's own copy too, in each agent but pi.
+    "claude-name": ("claude", "r", {CLAUDE: {"skillOverrides": {"zrepo": "off"}}}, GLOBAL, None),
+    "codex-name": ("codex", "r", {".codex/config.toml": '[[skills.config]]\nname = "zrepo"\nenabled = false\n'}, GLOBAL, None),
+    "opencode-name": ("opencode", "r", {OPENCODE: rule("deny", "zrepo")}, GLOBAL, None),
+    "grok-name": ("grok", "r", {**trust("r"), GROK_FILE: '[skills]\ndisabled = ["zrepo"]\n'}, GLOBAL, None),
     # Codex goes by no list of a repo's, and offers the skills of one that is not trusted.
     "codex-repo": ("codex", "r", {".codex/config.toml": '[projects."HOME/r"]\ntrust_level = "untrusted"\n', "r/.codex/config.toml": ROW}, ALL, None),
     "opencode-off": ("opencode", "r", {"r/opencode.json": rule("deny", "ztest", "zrepo")}, ["zkeep"], ("auto", "r/opencode.json")),
@@ -58,7 +63,7 @@ CASES = {
     "pi-untrusted": ("pi", "r", {"r/.pi/settings.json": {"skills": ["../../.agents/skills"]}}, GLOBAL, ("off", None)),
     "pi-untrusted-below": ("pi", "r/a/b", {".pi/agent/trust.json": '{"HOME/r": true, "HOME/r/a": false}'}, GLOBAL, None),
     # What the person's own list says does not reach the repo's copy, or a folder in the repo that its list names.
-    "pi-copy": ("pi", "r", {**trust("r"), CONFIG["pi"]: {"skills": ["!ztest"]}, "r/.agents/skills/ztest/SKILL.md": COPY}, ALL, ("off", "a skill of this folder")),
+    "pi-copy": ("pi", "r", {**trust("r"), "r/.agents/skills/ztest/SKILL.md": COPY}, ALL, ("redo", "~/r/.agents/skills/ztest")),
     "pi-named": ("pi", "r", {**trust("r"), CONFIG["pi"]: {"skills": ["!ztest"]}, "r/.pi/settings.json": {"skills": ["../more"]}, "r/more/ztest/SKILL.md": COPY}, ALL, ("off", 'skills "../more" in ~/r/.pi/settings.json')),
     "pi-parent": ("pi", "r/a/b", trust(""), ALL, None),
     "pi-no-below": ("pi", "r/a/b", {".pi/agent/trust.json": '{"HOME/r": false, "HOME": true}'}, GLOBAL, None),
@@ -118,9 +123,14 @@ def one(tag):
     if turn:
         word, by = turn
         was = {p: p.read_bytes() for p in h.rglob("*") if p.name in ("settings.json", "settings.local.json", "opencode.json", "opencode.jsonc", "config.toml")}
-        code, said = program(h, "set", "ztest", word, "--agent", name, "--json", at=HERE[h])
+        if word == "redo":
+            for args in (("set", "ztest", "off", "--agent", name), ("undo",)): program(h, *args, at=h)
+        code, said = program(h, *(["redo"] if word == "redo" else ["set", "ztest", word, "--agent", name]), "--json", at=HERE[h])
         answer = json.loads(said)
-        if by:
+        if word == "redo":
+            if answer["end"] != "Partial" or by not in answer["said"]: wrong.append(f"redo is not Partial with {by}: {answer['end']} {answer['said']}")
+            compare("after", offered)
+        elif by:
             if answer["end"] != "Failed" or by not in answer["said"]: wrong.append(f"set {word} does not name {by}: {answer['end']} {answer['said']}")
             if any(p.read_bytes() != b for p, b in was.items()): wrong.append("a refused set wrote something")
             can = next(e["can"] for s in json.loads(program(h, "show", "ztest", "--json", at=HERE[h])[1])["data"]["skills"] for e in s["each"] if e["agent"] == name)
