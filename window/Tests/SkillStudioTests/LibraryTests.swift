@@ -536,9 +536,9 @@ final class LibraryTests {
         try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).count { $0 == "\n" }
     }
 
-    /// Waits for what comes by itself, and not longer than a person should.
+    /// Waits for what comes by itself. On a quiet Mac that is well within a second. While other checks write thousands of files, macOS tells of a change many seconds late.
     private func until(_ isSo: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
-        for _ in 0..<100 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<1500 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(isSo(), sourceLocation: place)
     }
 
