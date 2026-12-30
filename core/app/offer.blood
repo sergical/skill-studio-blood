@@ -49,7 +49,7 @@ fn from_git(r: Run, asked: Asked, git: str, files: str) -> answer.Answer<answer.
     if !name.is_empty() && !asked.preview {
         let out = answer.refused<answer.Offer>(.Failed, "Nothing was changed. This version can show a skill of a git repo, and not put it on this Mac yet.")
         // What was typed, since only the source knows where the pin in an address ends.
-        let args: Vec<str> = ["add", word, name]
+        let args: Vec<str> = ["add", sources.without_tab(word), name]
         if !asked.pin.is_empty() { args.append_move(["--pin", asked.pin.clone()]) }
         args.push("--preview")
         out.next.push(answer.Next { say: "To read it", args })

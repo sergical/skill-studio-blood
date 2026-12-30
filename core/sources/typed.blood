@@ -14,6 +14,9 @@ pub fn is_source(word: str) -> bool { !(["/", "~", "."].any { x => word.starts_w
 /// Whether `pin` can be a branch, a tag or a commit. git reads other signs in it as something of its own.
 fn is_pin(pin: str) -> bool { !pin.is_empty() && !pin.starts_with("-") && !(["..", " ", "~", "^", ":", "?", "*", "[", "\\"].any { x => pin.contains(x) }) }
 
+/// `word` without the tab or the heading that was open where it was copied from a browser. In an address for ssh those signs may be part of a name.
+pub fn without_tab(word: str) -> str { if ["ssh:", "git:", "git@"].any({ x => word.starts_with(x) }) { word.clone() } else { cut(cut(word, "?").0, "#").0 } }
+
 /// The source in `given`, held at `pin` when that is not empty, or why it is none. The reason never repeats a login.
 pub fn typed(given: str, pin: str) -> Result<Typed, str> {
     let out = match spelled(given.trim()) { .Err(why) => return .Err(why), .Ok(x) => x }
@@ -31,8 +34,7 @@ fn spelled(given: str) -> Result<Typed, str> {
     let (kind, rest) = cut(word, "://")
     let scheme = if rest.is_empty() { "" } else { std.text.lower(kind) }
     let web = scheme == "https" || scheme == "http"
-    // A copied address may end in the tab or the heading that was open.
-    if web { rest = cut(cut(rest, "?").0, "#").0; word = "${scheme}://${rest}" }
+    if web { rest = without_tab(rest); word = "${scheme}://${rest}" }
     if no_login(word) != word { return .Err("There is a login in that address. Leave it out: git uses the logins that it has saved itself, such as those in the Mac's keychain.") }
     if scheme == "file" { return .Err("That is a folder on this Mac. Give its path, as in ~/src/pdf.") }
     if !scheme.is_empty() && !web && scheme != "ssh" && scheme != "git" { return .Err("Skill Studio asks sources with https, http, ssh and git, and not with ${scheme}. ${FORMS}") }

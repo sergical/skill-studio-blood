@@ -128,7 +128,8 @@ def refused(home, slow):
     # When this fails: `asked.words` is read before `asked.wrong`.
     bare = [("add",), ("add", "--json"), ("add", "--preview", "--json")] + [(c["name"],) for c in json.loads(run(home, "help", "--json").stdout)["data"] if c["words"] and not c["words"][0].startswith("[")]; none = {args: run(home, *args) for args in bare}
     case(f"each of {len(none)} commands without the word it needs says that", all(r.returncode == 2 and " needs " in r.stderr + r.stdout for r in none.values()), {args: (r.returncode, r.stderr) for args, r in none.items() if r.returncode != 2})
-    case("no login is repeated", "secret" not in str([(r.stdout, r.stderr) for r in said.values()]), said)
+    tab = ask(home, "https://github.com/acme/kit/tree/main?key=secret#use", "hammer")
+    case("no login is repeated, nor what stands behind ? in a web address", "secret" not in str([(r.stdout, r.stderr) for r in said.values()] + [tab]) and tab["next"][0]["args"][1] == "https://github.com/acme/kit/tree/main", [said, tab])
 
     class Locked(http.server.BaseHTTPRequestHandler):
         def do_GET(self): self.send_response(401); self.send_header("WWW-Authenticate", 'Basic realm="x"'); self.send_header("Content-Length", "0"); self.end_headers()

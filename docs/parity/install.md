@@ -138,6 +138,8 @@ What `add` and `new` leave as it is, because it is rare:
 
 What `add` for a git repo leaves as it is:
 
+- What a source sends within the 30 seconds of a request is not limited, as with `git clone`: git tells the size of a file only once it has it. It lies in the folder for temporary files and is deleted at the end. What is shown of it is limited to 2,000 files and 50 MB.
+- A program that keeps git's logins may write its own file again after a login worked, such as git's `store` does. That is git's, as with any `git fetch`.
 - A SKILL.md that is a link, or that is written `skill.md`: not listed.
 - A repo inside the repo (a submodule) is not looked in, and a skill with one in its folder is shown without it.
 - An address of a folder on GitLab or another server, copied from the browser: refused by that server. Give the repo's address and the folder's path as NAME.
