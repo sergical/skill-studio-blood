@@ -226,7 +226,9 @@ fn says_whom(all: std.json.Value) -> bool {
 /// Why agent number `i`, `a`, leaves out all that the current folder has for it, or empty when it does not: the person does not trust the repo there yet. pi goes by the nearest folder with an answer, and else by its settings, and Grok
 /// Build by the top of the repo's main folder alone, or outside git by the folder itself. Neither trusts a folder by a file with one entry it does not know: Grok Build 1.0.122 then trusts none, and pi 1.12.0 does not start.
 fn shuts(i: u64, a: agents.Agent, mut out: facts.Facts) -> str needs { disk.Read } {
-    if a.trust.is_empty() || out.folder == out.home { return "" }
+    // pi reads its list in every folder, also in the home folder, where nothing is left out.
+    let home = out.folder == out.home
+    if a.trust.is_empty() || (home && !(a.id is .Pi)) { return "" }
     let data = std.bytes.Bytes.new()
     let there = try { disk.Read.read_into(a.trust, mut data)?; true } catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { false } else { add(mut out.unread, unread(a.trust, kind, .Settings, [i])); return "" } }
     // Without the file nobody was asked yet. For pi an empty one is not valid.
@@ -247,6 +249,7 @@ fn shuts(i: u64, a: agents.Agent, mut out: facts.Facts) -> str needs { disk.Read
         add(mut out.unread, .Some(facts.Unread { path: a.trust.clone(), by: "", why: "It is not JSON, or not every folder there has true, false or null, and pi does not start with it", privacy: false, of: .Settings, agents: [i] }))
         return ""
     }
+    if home { return "" }
     let trusted = keys.get(text_in(a.switch_file), .Json { at: [], key: "defaultProjectTrust" }) == .Some("\"always\"")
     let at = disk.Read.resolve(out.folder) ?? out.folder.clone()
     let (root, asked) = (disk.Read.resolve(out.root) ?? out.root.clone(), out.root.clone())
