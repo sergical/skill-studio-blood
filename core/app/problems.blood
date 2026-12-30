@@ -47,10 +47,12 @@ fn script_ones(home: str, name: str, folder: str, scripts: answer.Scripts) -> Ve
 
 fn more_files(n: u64) -> str { if n < 2 { "" } else { " And ${plural(n - 1, "more file")} of it." } }
 
-/// The list of agent `m` when the newest one it wrote down, in whatever folder, had too little room.
+/// The list of agent `m` when the newest one it wrote down, in whatever folder, had too little room, and the limit was not made high enough since.
 fn full_list(m: Room) -> Vec<Problem> needs { disk.Read } {
     let .Some(b) = m.list else { return [] }
     if !b.full() { return [] }
+    let n = m.need()
+    if !m.same && n.size is .None && !n.names && !n.short { return [] }
     let parts: Vec<str> = []
     if b.cut > 0 { parts.push("${plural(b.cut, "description")} ${if b.cut == 1 { "was" } else { "were" }} shortened") }
     if b.lost > 0 { parts.push("${plural(b.lost, "skill")} came by name alone") }

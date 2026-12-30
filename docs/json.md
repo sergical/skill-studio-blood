@@ -475,7 +475,7 @@ name it asks only for that skill or that source.
 - **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. Neither repeats what the author of a skill wrote, but for a word before a colon in its header.
 - **`name`** is null when it is about no skill, and a dead link's own name. **`ids`** are its copies, as in `list`, and empty for a dead link. **`at`** are the files or folders, and `agents` those it is about, empty when that is all or none in particular.
 - **`next`** has only commands that change something. One without `args` is something to do in System Settings. It is empty when only the person can say what to write.
-- A full list is found also when it is from another folder than this one, as `limit` does, while `needs` and the frame's `next` are about the list of this folder.
+- A full list is found also when it is from another folder than this one, as `limit` does, and is left out once the limit was made high enough, while `needs` and the frame's `next` are about the list of this folder.
 - Not in it are the lines that only inform: agents that differ, a skill changed since a session, a description longer than an agent gives, copies with the same content, a choice for a skill that is not on this Mac, and a history or count that cannot be read.
 
 ## Advice
