@@ -77,7 +77,7 @@ fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } 
     out
 }
 
-fn make_again() -> answer.Next { answer.Next { say: "Make it again", args: ["redo"] } }
+fn make_again(id: str) -> answer.Next { answer.Next { say: "Make it again", args: ["redo", id.clone()] } }
 
 /// The refusal of undo or redo for what `done` says stands in the way.
 fn in_the_way(done: change.Settled, home: str) -> answer.Answer<answer.Changed> {
@@ -92,7 +92,7 @@ fn unusable(id: str, why: str) -> answer.Answer<answer.Changed> { answer.refused
 fn no_change(id: str) -> answer.Answer<answer.Changed> { answer.Answer { next: [answer.Next { say: "See every change", args: ["history"] }], ..answer.refused(.Failed, "Nothing was changed. There is no change ${id}.") } }
 
 /// `undo` and `redo`: sends change `picked` back, or forth again, at the moment `when`, and checks what came of it from the folder its command ran in. One that is taken back already has nothing left to
-/// take back, and one that did not finish and that `recover` left open is taken back, or made again, by its keys.
+/// take back, and one that did not finish and that `recover` left open is taken back, or made again, by its keys. Only the change that `to_redo` names is made again, whoever named it here: another one would go over what was changed since.
 fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answer<answer.Changed>
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let undo = t is .Undo
@@ -100,12 +100,14 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let all = change.entries(r.root)?
     let .Some(x) = all.find { x => change.id_in(x.name) == id && x.ending != ".draft" } else { return no_change(id) }
     let .Is { c } = x.kept else { return unusable(id, x.kept.why()) }
-    if x.ending == ".let-go" { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to take back: what it had made then is as any other setting.") }
+    if x.ending == ".let-go" { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to ${if undo { "take back" } else { "make again" }}: what it had made then is as any other setting.") }
+    if !undo && x.settled() != ".undone" { return answer.refused(.Failed, "Nothing was changed. ${if x.ending == ".dropped" { DROPPED } else { "${c.asked} (change ${id}) is not taken back, so there is nothing to make again." }}") }
+    if !undo && change.to_redo(r.root, all)? != .Some(id.clone()) && change.in_trash(r.root, x.name) is .None { return answer.refused(.Failed, "Nothing was changed. ${SINCE}") }
     let there = look(r.who, r.home, c.from)
     let here = from_here(r, there)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", unchanged(here, folders_of(c.hopes)))
-        if redoes(r, id)? { out.next.push(make_again()) }
+        if redoes(r, id)? { out.next.push(make_again(id)) }
         return out
     }
     let looks: Map<str, facts.Facts> = Map.new()
@@ -143,7 +145,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let out = answer.done("${did}\n${if change.alone(c) && !within(r.folder, c.from) { elsewhere_too(r, now, standing(now, folders)) } else { standing_for(r, seen, now, folders) }}${plugins_for(r, seen, now, c)}", changed(was, seen, []))
     only_known(seen, mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
-    if undo { if redoes(r, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
+    if undo { if redoes(r, id)? { out.next.push(make_again(id)) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     if !undo && r.folder != c.from { out = partly(out, otherwise(seen, whole)) }
     if removal is .Some(x) { x.told(out) } else if !undo && change.adds(c) { with_reach(r, now, c, out)? } else { out }
 }

@@ -35,6 +35,8 @@ const LOST: str = "the records of its turns are missing or damaged"
 
 const SINCE: str = "It cannot be made again, because a change was made or taken back since."
 
+const DROPPED: str = "It did not finish, and all it had made was taken back."
+
 /// What cannot be read and may decide what comes of a turn of change `c`, from each folder that a turn is looked at from: `undo` and `redo` are refused because of it, and not offered.
 fn shut_to(r: Run, c: change.Change, mut looks: Map<str, facts.Facts>) -> Vec<facts.Unread> needs { disk.Read } {
     let out = change.shut(c)
@@ -76,9 +78,9 @@ fn stands(r: Run, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>, mu
     let id = change.id_in(x.name)
     let open = x.open()
     let never = if redo == .Some(id.clone()) || change.in_trash(r.root, x.name) is .Some(_) { refusal_of(r, x, .Redo, all, mut looks) } else { SINCE }
-    let again: Vec<answer.Next> = if never.is_empty() { [make_again()] } else { [] }
+    let again: Vec<answer.Next> = if never.is_empty() { [make_again(id)] } else { [] }
     if x.ending == ".undone" { return (.TakenBack, never, again) }
-    if x.ending == ".dropped" { return (.TakenBack, "It did not finish, and all it had made was taken back.", []) }
+    if x.ending == ".dropped" { return (.TakenBack, DROPPED, []) }
     if x.ending == ".let-go" { return (.LetGo, "It did not finish, and was let go of: what it had made then was kept.", []) }
     let go: Vec<answer.Next> = if open { again } else { [] }
     if open { go.push(let_it_go(id, "Let it go, and keep what is on the disk")) }
@@ -94,7 +96,7 @@ fn stands(r: Run, x: change.Entry, all: Vec<change.Entry>, redo: Option<str>, mu
     (state, if theirs.is_empty() { "The command that ${did} was stopped, and the next one that changes something ${will}." } else { "The command that ${did} was stopped, and something else changed these since, so the next one does not settle it by itself:\n${short_list(theirs, r.home).trim_end()}" }, next)
 }
 
-/// The changes this program made, newest first: of the skills or plugins called one of `names`, or of every one when it is empty, and at most `most` of them.
+/// The changes this program made, newest first: of the skills or plugins called one of `names`, or of every one when it is empty. With `most` the newest so many, and every older one that did not finish: a person has to settle that.
 fn history(r: Run, names: Vec<str>, most: Option<u64>) -> answer.Answer<answer.Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } { provide { disk.Read.Look(disk.found()) } { history_once(r, names, most)? } }
 fn history_once(r: Run, names: Vec<str>, most: Option<u64>) -> answer.Answer<answer.Changes> needs { disk.Read, disk.Database, std.sys.Clock } fails { std.sys.IoError } {
     let (who, home, root) = (r.who.clone(), r.home.clone(), r.root.clone())
@@ -106,7 +108,7 @@ fn history_once(r: Run, names: Vec<str>, most: Option<u64>) -> answer.Answer<ans
         let x = all[all.len() - 1 - k].clone()
         // A draft was never made: the command stopped while writing it down. Nor was one made that was refused before its first edit.
         if x.ending == ".draft" || (x.ending == ".dropped" && !change.began(root, x.name)) { continue }
-        if most is .Some(n) && out.len() >= n { break }
+        if most is .Some(n) && out.len() >= n && !x.open() { continue }
         if !names.is_empty() && x.kept is .Is { c } && !(names.any { name => is_about(c, name) }) { continue }
         let (state, why, next) = stands(r, x, all, redo, mut looks)
         let id = change.id_in(x.name)
