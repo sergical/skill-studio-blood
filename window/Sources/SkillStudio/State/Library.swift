@@ -63,6 +63,8 @@ final class Library {
     private(set) var agents: [Agent] = []
     private(set) var skills: [Skill] = []
     private(set) var unread: [SkillList.Unread] = [] { didSet { doubted = Set(unread.flatMap(\.agents)) } }
+    /// What the last count of uses knew of each agent, by the newest list.
+    private(set) var heard: [Uses.Heard] = []
     /// The agents that may load more than the program could tell.
     private(set) var doubted: Set<Agent.ID> = []
     /// When `skills` was read, or nothing before the first answer. Goes up with every look, so what need not know that asks `hasList`.
@@ -204,6 +206,13 @@ final class Library {
         await look.value
     }
 
+    /// Counts the uses of skills, in the folders the person's shell told of.
+    func count() async throws(Trouble) -> Uses {
+        await asking?.value
+        if isShellSilent { throw .refused("Your shell did not answer, so it is not known where your agents keep their history.") }
+        return try await program.uses()
+    }
+
     /// Whether this window changes something. Then the look comes after it.
     private var hasToWait: Bool {
         if isBusy, !isSettling { isDue = true }
@@ -286,7 +295,7 @@ final class Library {
             }
         }
         // What is written with the same value is told to nobody, so nothing is drawn again for it.
-        (agents, skills, unread) = (list.agents, rows, list.unread)
+        (agents, skills, unread, heard) = (list.agents, rows, list.unread, list.counted?.agents ?? [])
     }
 
     // MARK: Changing

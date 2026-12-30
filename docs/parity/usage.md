@@ -50,7 +50,7 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 |---|---|---|---|
 | Browse recent sessions per agent: project, time, skills used, first message (`sessions`; app: Agents, What it used) | Merge: `uses pdf` names the last sessions that used it, and the app gets a list per agent. No separate command | Done in the terminal, without the first message of a session. The app can take its list from `uses --json` | M |
 | Read the exact skill list one old session got | Merge into `look`, which shows the newest list for this folder. Drop reading older ones | Done for Claude Code, Codex, pi and OpenCode. Cursor and Grok Build write no list | - |
-| Calendar of 30 days, a day by hour, by skill, by agent, by project (app: Activity) | Keep, in the app. The data comes from `uses --json` | The data is there: one row for each skill, session and day. The calendar is missing | M |
+| Calendar of 30 days, a day by hour, by skill, by agent, by project (app: Activity) | Keep, in the app. The data comes from `uses --json` | Yes, in the window (step 30a) | Done |
 | Uses on the skill page and in the skill table, with a sort (app) | Keep. Same JSON | Partly: `show` prints them | S |
 
 ### Costs
