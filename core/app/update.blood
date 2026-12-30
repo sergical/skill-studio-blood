@@ -40,8 +40,8 @@ fn its_update(o: answer.Origin, name: str) -> str {
     match o.installer { .NpxSkills => "${at} skills update ${disk.typed(name)}${if o.repo is .Some(_) { " --project" } else { " --global" }} --yes", .Dotagents => "${at} @sentry/dotagents ${if o.repo is .Some(_) { "--project " } else { "" }}install", _ => "" }
 }
 
-/// Whether skill `k` of the source `o` may be brought to the newest commit. This alone decides it, for `update`, its preview and what `outdated` offers. With `to` the person says what it is to follow from now on, `shares` is whether its record moves for another skill with it, see `Source.together`, and `original` that they give up what they edited in it.
-fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>, shares: bool, original: bool) -> May needs { std.sys.Fs } {
+/// Whether skill `k` of the source `o` may be brought to the newest commit. This alone decides it, for `update`, its preview and what `outdated` offers. With `to` the person says what it is to follow from now on, `shares` is whether its record moves for another skill with it, see `Source.together`, `original` that they give up what they edited in it, and `moves` that `o` is a new source for it.
+fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>, shares: bool, original: bool, moves: bool) -> May needs { std.sys.Fs } {
     let asked = to is .Some(_)
     // Where one version stands for several skills, the next install writes this one too: what the person edited in it is as good as gone, also when its source has nothing new for it.
     let same = k.state == .Some(.Same) && (!shares || k.edited == .Some(false))
@@ -68,10 +68,11 @@ fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>, shares: bool,
     let runs = o.installer is .Dotagents | .NpxSkills
     let keep: Vec<answer.Next> = if runs && k.edited != .Some(false) { [to_own("To keep ${k.name} as it is here, since ${its_run(o.installer)} writes over it", [k.name.clone()], here)] } else { [] }
     if k.state == .Some(.Gone) { return .No { why: "${k.name} was not updated, because ${o.name} has no skill at ${k.inside ?? "its place"} any more${if k.inside_now is .Some(p) { ". It is in ${p} now" } else { "" }}", next: { if k.inside_now is .Some(_) { keep.append_move(anew_by(k.name, brings, here)) }; keep }, pinned: false } }
-    let anew: Vec<answer.Next> = [answer.Next { say: "To have ${k.name} as ${o.name} has it, and give up what you edited", args: to_update(k.name, ["--original"], here) }]
+    let more: Vec<str> = match to { .None => ["--original"], .Some(.Named { name }) => ["--pin", name.clone(), "--original"], .Some(_) => ["--newest", "--original"] }
+    let anew: Vec<answer.Next> = if moves { anew_by(k.name, brings, here) } else { [answer.Next { say: "To have ${k.name} as ${o.name} has it, and give up what you edited", args: to_update(k.name, more, here) }] }
     if k.edited == .Some(true) { keep.append_move(anew); return .No { why: "${k.name} was left alone, because you edited it here, and an update would write over that${if runs { ". So does ${its_run(o.installer)}, until you make it yours with own" } else { "" }}", next: keep, pinned: false } }
-    // The records that `npx skills` wrote in a repo before version 1.13 do not say which commit is installed.
-    if k.edited is .None && o.commit is .None && !how.is_empty() { anew = [answer.Next { say: "To have ${installer(o.installer)} bring the newest and write down its version, over what you may have edited: ${how}", args: [] }] }
+    // The records that `npx skills` wrote in a repo before version 1.13 do not say which commit is installed, and this program does not write into them.
+    if here && k.edited is .None && o.commit is .None && !how.is_empty() { anew = [answer.Next { say: "To have ${installer(o.installer)} bring the newest and write down its version, over what you may have edited: ${how}", args: [] }] }
     if k.state is .None || k.edited is .None { return .No { why: "${k.name} was left alone, because it is not known whether you edited it here. ${why}", next: { keep.append_move(anew); keep }, pinned: false } }
     .Yes
 }
@@ -412,7 +413,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         for n in 0..o.skills.len() {
             let k = o.skills[n].clone()
             let (here, own) = (spots[x][n].clone(), !(brought.any { b => b.0 == of && b.1 == k.name }))
-            let can = may(o, k, follow, false, asked.original && own)
+            let can = may(o, k, follow, false, asked.original && own, moves)
             if (can is .Newest { .. } || !own) != later || (!later && met.contains((o.installer, k.name.clone()))) { continue }
             met.push((o.installer, k.name.clone()))
             let with: Vec<str> = if moves { [k.name.clone()] } else { of.together(k.name, follow is .Some(_)) }
@@ -420,7 +421,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
                 if own && can is .Newest { pin, next } { if named[x] && !pin.is_empty() { out.all.stay.push(pin); out.all.next.append_move(as_asked(next, asked)) } else { out.all.same.push(k.name.clone()) } }
                 continue
             }
-            if with.len() > 1 { can = may(o, k, follow, true, asked.original && own) }
+            if with.len() > 1 { can = may(o, k, follow, true, asked.original && own, moves) }
             let least = if can is .Yes { sources.Source { name: o.name.clone(), ..of.clone() }.least_age() } else { 0 }
             if least > 0 {
                 let old = (std.sys.Clock.wall().ns / 1_000_000_000 - (fetch.made_at(o.address ?? "", repo_in(room, o.address ?? ""), if o.newest is .Some(n) { n.commit.clone() } else { "" }) ?? 0)) / 60

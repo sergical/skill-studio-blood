@@ -139,7 +139,7 @@ fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { 
         for o in found { for k in o.skills {
             if o.installer is .Dotagents | .NpxSkills && (o.repo is .Some(_)) == here && k.edited == .Some(true) && !edited.contains(k.name) { edited.push(k.name.clone()); let run = its_run(o.installer); if !runs.contains(run) { runs.push(run) } }
             if o.installer.has_plugins() || (o.repo is .Some(_)) != here || k.state != .Some(.Newer) { continue }
-            match may(o, k, .None, false, false) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
+            match may(o, k, .None, false, false, false) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
         } }
         if !edited.is_empty() { out.push(to_own("To keep what you edited in ${spoken(edited)}, since ${spoken(runs)} ${if runs.len() == 1 { "writes" } else { "write" }} over it", edited, here)) }
         if names.is_empty() { continue }
