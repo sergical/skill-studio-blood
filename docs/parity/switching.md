@@ -185,6 +185,7 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - A repo's skill that is `off --here` for all agents, then `ask --here` while pi or Grok Build does not trust the repo: the saved `off` of that agent goes, since it does not load the skill then. Once the repo is trusted and its line is gone too, that agent offers the skill by itself.
 - Three choices for one skill, each held back by the next: the refusal names the next one, and that one names the third. Taken back newest first, all three go.
 - `apply` refuses as long as the settings or the trust file of any agent cannot be read, also when only another agent needs a change, and names the file. Grok Build's trust file counts only outside the home folder.
+- `apply` says "Everything already matches" when a choice for one repo reaches no agent there, such as when a folder above the repo has another skill of that name which the agent takes instead. `show` in that repo says which copy each agent has.
 - `redo` says "Done" while the choices file also asks for something, for another agent, that a later settings file of that agent makes impossible. `apply` names it.
 - A choices file that a newer version of this program wrote: the history still offers undo of a change that wrote in it, and undo refuses and says why.
 
