@@ -355,7 +355,7 @@ fn hope_of(a: Look, i: u64, folder: str, to: agents.Want, paths: Vec<facts.Switc
         if agent.id is .Pi && !facts.about(a.facts, paths, agent, i, at).is_empty() { spelled.push(walked[0].clone()) }
         vias.append_move(walked)
     }
-    change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(to), vias, spelled, repo: "" }
+    change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(to), vias, spelled, repo: "", file: "" }
 }
 
 /// Asks for the keys that make each agent stand to the skill as `goal` says, and records a hope for each that loads it. An agent that cannot stand so gets no key.
@@ -693,6 +693,12 @@ fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, dis
         }
     }
     let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) && seen_from(after, h) })
+    // A choice for one repo alone is looked at from there.
+    for top in change.repos_of(c) {
+        if top == after.facts.folder { continue }
+        let there = look_with(after.agents, c.home, top, c.edits) catch { std.sys.IoError { path, .. } => return "${answer.short(c.home, path)} cannot be read" }
+        left.append_move(unheld(there, c.hopes.filter { h => h.repo == top }))
+    }
     if !left.is_empty() { return "another setting still decides: ${std.text.join(left, "; ")}" }
     if turns_plugin(c) { overruled(a, c) } else { "" }
 }

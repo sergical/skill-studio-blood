@@ -18,9 +18,9 @@ fn Turn.back(t: Turn) -> str { match t { .Make => ".dropped", .Undo => "", .Redo
 fn Turn.side(t: Turn) -> Side { match t { .Make => .After, .Undo => .Before, .Redo => .After } }
 
 /// What a change is for: how agent `agent` should stand to the skill in `folder`, whose header says `named`. A `want` of `None` is that it has the skill, however it stands to it.
-/// `vias` are the paths the agent reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`. `repo` is the top of the checkout that this was asked for alone, and where it is looked at from: empty for all others.
+/// `vias` are the paths the agent reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`. `repo` is the top of the checkout that this was asked for alone, and where it is looked at from, and `file` the settings file it goes by there: both empty for all others.
 @derive(Eq, Show, std.Json)
-pub struct Hope { agent: str, folder: str, named: str, want: Option<agents.Want>, vias: Vec<str>, spelled: Vec<str>, @std.Json(default) repo: str }
+pub struct Hope { agent: str, folder: str, named: str, want: Option<agents.Want>, vias: Vec<str>, spelled: Vec<str>, @std.Json(default) repo: str, @std.Json(default) file: str }
 
 /// One key of a file: what it held before the change and what it holds after. `None` is no key there. `skill` is the name of the skill it was written for.
 @derive(Eq, Show, std.Json)
@@ -380,8 +380,9 @@ fn names_below(reals: Vec<str>, s: Seen) -> Vec<str> { s.named.filter { n => bel
 fn look(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.Database } { provide { disk.Read.Look(disk.found()) } { look_once(who, c) } }
 fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.Database } {
     let seen = std.sync.Shared.new_mutex(Seen { rows: [], named: [], reads: [], missed: [] })
-    let views: Vec<str> = [c.home.clone(), c.from.clone(), disk.Read.resolve(".") ?? c.from.clone()]
+    let views: Vec<str> = [c.home.clone(), c.from.clone()]
     views.append_move(repos_of(c))
+    views.push(disk.Read.resolve(".") ?? c.from.clone())
     let (rows, named): (Vec<Stand>, Vec<(str, str)>) = ([], [])
     let home = disk.Read.resolve(c.home) ?? c.home.clone()
     // The real place of each folder that holds skills, followed once: every agent has a row for each skill in it.
@@ -403,7 +404,7 @@ fn look_once(who: Vec<agents.Agent>, c: Change) -> Seen needs { disk.Read, disk.
             if !path.is_empty() && above.lookup_str(dir) is .None { above.insert(dir.clone(), std.path.parent(disk.firm(path)) ?? "") }
             let at = if path.is_empty() { "" } else { std.path.join(above.lookup_str(dir) ?? "", std.path.file_name(path) ?? "") }
             let skill = if r.entry is .Some(e) && f.entries[e].skill is .Some(k) { "${f.skills[k].folder}\n${f.skills[k].name}" } else { "" }
-            let whose = "${if i == 2 { "*" } else { "" }}${views[i]}\t${r.agent}\t${r.name}"
+            let whose = "${if i + 1 == views.len() { "*" } else { "" }}${views[i]}\t${r.agent}\t${r.name}"
             named.push((whose.clone(), at.clone()))
             // One that waits for the person's trust is in its place too.
             let state = if rule is .LeftOut { .. } { "left out" } else if view.state(rule) is .Some(want) { "${want}" } else { continue }
@@ -894,9 +895,24 @@ fn entry(root: str, name: str) -> Entry needs { disk.Read } {
 /// Those of `entries` that did not finish, with no other record read.
 pub fn open_entries(root: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } { folders(root)?.filter { n => is_open(n) }.map { n => entry(root, n) }.filter { x => x.open() } }
 
-/// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one: they are not for two different repos alone, name one of the same skills, and are for the same agent or one of them for all. A name is
-/// enough, since agents go by it in every folder: no path of a skill is asked, and two repos with a skill of one name stand in each other's way.
-fn same(a: Change, b: Change) -> bool { !(alone(a) && alone(b) && !repos_of(a).any { r => repos_of(b).contains(r) }) && (a.who == b.who || a.who == "all" || b.who == "all") && a.about.any { name => b.about.contains(name) } }
+/// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one: they name one of the same skills, and are for the same agent or one of them for all. A name is
+/// enough, since agents go by it in every folder: the newest choice counts also where it wrote nothing, and two repos with a skill of one name stand in each other's way. But one for a repo alone is about the same as another only when both go by one line of one file for that skill, from whichever checkout: see `lines`.
+fn same(a: Change, b: Change) -> bool {
+    if !(a.who == b.who || a.who == "all" || b.who == "all") || !(a.about.any { name => b.about.contains(name) }) { return false }
+    let theirs = lines(b)
+    (!alone(a) && !alone(b)) || lines(a).any { l => theirs.contains(l) }
+}
+
+/// Each file that `c` writes keys in, or that a choice for one repo alone goes by though it stood there already, with the skill, and what of that file is meant where the skill has more than one line in it: a repo's table of the wants file, or a copy by its folder.
+pub fn lines(c: Change) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    for e in c.edits { if e is .Keys { at, sets, .. } { for s in sets {
+        let part = match s.place { .Toml { .. } => continue, .RepoChoice { repo, .. } => repo.clone(), .Row { path } => std.text.strip_suffix(path, "/SKILL.md") ?? path.clone(), .TomlItem { key, item, .. } => if key == "ignore" { item.clone() } else { "" }, _ => "" }
+        out.push((at.real.clone(), s.skill.clone(), part))
+    } } }
+    for h in c.hopes { if !h.file.is_empty() { out.push((h.file.clone(), h.named.clone(), if h.spelled.is_empty() { "" } else { h.folder.clone() })) } }
+    out
+}
 
 /// Whether all that `c` asked for was for a repo alone.
 pub fn alone(c: Change) -> bool { !c.hopes.is_empty() && c.hopes.all { h => !h.repo.is_empty() } }

@@ -25,11 +25,19 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return .Err(because(vain, [])) }
     let texts = texts_with(c.edits)?
-    let left = provide { Over(texts) } { unmet(c.home, after)? }
+    let alone: Vec<File> = []
+    let left = provide { Over(texts) } {
+        let hopes: Vec<change.Hope> = []
+        let _ = wanted_repos(r, load_wishes(c.home)?, mut alone, mut hopes)?
+        unmet(c.home, after)?
+    }
     let unclear = wants_line(left)
     if !unclear.is_empty() { return .Err(because(std.text.strip_suffix(unclear, ".") ?? unclear, [])) }
     let folders = folders_of(chosen(c))
     let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
+    // The same for what it wrote for one repo alone.
+    let wrote = change.lines(c)
+    for f in alone { for w in f.wanted { if !against.contains(w.skill) && !keys.meets(w.place, keys.get(f.old ?? "", w.place), w.value) && (wrote.any { l => l.0 == f.live && l.1 == w.skill }) { against.push(w.skill.clone()) } } }
     if against.is_empty() { .Ok(.None) } else { .Err(because("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }])) }
 }
 

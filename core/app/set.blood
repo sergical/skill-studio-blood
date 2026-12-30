@@ -91,6 +91,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         for m in all {
             if refusal(a, m, i, to)? is .Some(no) {
                 for folder in m.folders { if a.at.lookup_str(folder) is .Some(k) && repair(a, k, "fix") is .Ok(_) { no.next.push(answer.Next { say: "To mend its header first", args: ["fix", called_alone(a, k)] }) } }
+                no.next.append_move(offer_here(a, m, i, to))
                 no.next.append_move(from_home(a, m, i, to)?)
                 nos.push(no)
                 continue

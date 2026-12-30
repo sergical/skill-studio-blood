@@ -13,7 +13,7 @@ pub struct Agent { id: str, name: str }
 
 /// How all agents that load a skill stand to it together. `state` is `None` when they differ, or when none loads it.
 @derive(Eq, Show, std.Json)
-pub struct Together { state: Option<State>, why: Option<str>, can: Vec<State>, can_here: Vec<State> }
+pub struct Together { state: Option<State>, why: Option<str>, can: Vec<State>, @std.Json(omit_empty) can_here: Option<Vec<State>> }
 
 /// One fault in the header of a SKILL.md, in line `line` of the file, for which `agents` do not load it: `why` says what it is, and `to_do` what a person writes instead.
 @derive(Eq, Show, std.Json)
@@ -23,9 +23,9 @@ pub struct Fault { line: u64, why: str, to_do: str, agents: Vec<str> }
 @derive(Eq, Show, std.Json)
 pub struct Header { faults: Vec<Fault>, can_fix: bool, why: Option<str> }
 
-/// How one agent stands to one copy of a skill. `refuses` says that it looks at this copy and cannot load it. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known, or which of OpenCode's own agents alone load it.
+/// How one agent stands to one copy of a skill. `can_here` is there only in the answer of `show`. `refuses` says that it looks at this copy and cannot load it. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known, or which of OpenCode's own agents alone load it.
 @derive(Eq, Show, std.Json)
-pub struct Stand { agent: str, loads: bool, refuses: bool, state: Option<State>, why: Option<str>, can: Vec<State>, can_here: Vec<State> }
+pub struct Stand { agent: str, loads: bool, refuses: bool, state: Option<State>, why: Option<str>, can: Vec<State>, @std.Json(omit_empty) can_here: Option<Vec<State>> }
 
 /// One copy of a skill. `id` is what `show` and `set` take for this copy alone: the real path of its folder, though a reader does not look inside it. `mark` changes with any byte of its SKILL.md, and is `None` when that cannot be read, and `text` is there only in the answer of `show`.
 @derive(Eq, Show, std.Json)
@@ -117,7 +117,7 @@ pub fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
         .None => .Some(NOT_THERE),
         _ => .None,
     }
-    Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), refuses: rule is .Some(.Broken { .. }), state, why, can: [], can_here: [] }
+    Stand { agent: agent.clone(), loads: state is .Some(_) || rule is .Some(.Unknown { .. }), refuses: rule is .Some(.Broken { .. }), state, why, can: [], can_here: .None }
 }
 
 /// The faults in the header of skill `s` for which one of the agents that look at it, by `each`, does not load it. Whether they can be mended is for `fix` to say.
@@ -139,7 +139,7 @@ pub fn together(each: Vec<Stand>) -> Together {
     let known = states.all { x => x is .Some(_) }
     let same = known && !states.is_empty() && (states.all { x => x == states[0] })
     let why: Option<str> = if same { .None } else { .Some(if states.is_empty() { "No agent loads it." } else if known { "The agents differ." } else { "It is not known for every agent." }) }
-    Together { state: if same { states[0] } else { .None }, why, can: [], can_here: [] }
+    Together { state: if same { states[0] } else { .None }, why, can: [], can_here: .None }
 }
 
 /// The hash of the SKILL.md in `folder` as an agent reads it, also when that is a link.

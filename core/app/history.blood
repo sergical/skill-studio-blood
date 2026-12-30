@@ -38,7 +38,9 @@ const SINCE: str = "It cannot be made again, because a change was made or taken 
 /// What cannot be read and may decide what comes of a turn of change `c`, from each folder that a turn is looked at from: `undo` and `redo` are refused because of it, and not offered.
 fn shut_to(r: Run, c: change.Change, mut looks: Map<str, facts.Facts>) -> Vec<facts.Unread> needs { disk.Read, disk.Database } {
     let out = change.shut(c)
-    for folder in [c.home.clone(), c.from.clone(), r.folder.clone()] {
+    let all = change.repos_of(c)
+    all.append_move([c.home.clone(), c.from.clone(), r.folder.clone()])
+    for folder in all {
         if !looks.contains_str(folder) { looks.insert(folder.clone(), scan.read(c.home, folder, r.who)) }
         if looks.get_view(folder) is .Some(f) { for u in f.unread { if change.bars(r.who, c, u) && !(out.any { x => x.path == u.path }) { out.push(u.clone()) } } }
     }

@@ -51,7 +51,7 @@ fn repair(a: Look, k: u64, asked: str) -> Result<Plan, No> needs { disk.Read, di
         let (edits, shown) = match edits_of(a, files) { .Err(why) => return .Err(refusing(why)), .Ok(x) => x }
         // Held to what each agent makes of the new header.
         let after = look_with(a.agents, a.facts.home, a.facts.folder, edits)?
-        let hopes = whom.filter { i => state_of(after, i, s.folder) is .Some(_) }.map { i => change.Hope { agent: a.agents[i].key.clone(), folder: s.folder.clone(), named: s.name.clone(), want: .None, vias: [], spelled: [], repo: "" } }
+        let hopes = whom.filter { i => state_of(after, i, s.folder) is .Some(_) }.map { i => change.Hope { agent: a.agents[i].key.clone(), folder: s.folder.clone(), named: s.name.clone(), want: .None, vias: [], spelled: [], repo: "", file: "" } }
         if hopes.is_empty() { return .Err(No { why: "No agent would load it: another copy comes first.", next: [] }) }
         let no = match plan_of(a, after, asked, "all", [facts.name_of(s)], edits, shown, hopes) {
             .No { why } => why,

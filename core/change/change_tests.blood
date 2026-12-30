@@ -49,7 +49,7 @@ layer NoDatabase: disk.Database { fn query(db: str, sql: str) -> str fails { std
 fn usual() -> Vec<agents.Agent> { agents.here("/h", Map.new()) }
 
 /// The hope a change here is made with: how one agent should stand to the skill pdf.
-fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), folder: SKILL, named: "pdf", want: .Some(want), vias: [], spelled: [], repo: "" } }
+fn hope(agent: str, want: agents.Want) -> Hope { Hope { agent: agent.clone(), folder: SKILL, named: "pdf", want: .Some(want), vias: [], spelled: [], repo: "", file: "" } }
 
 fn here(path: str) -> Spot { Spot { asked: path.clone(), real: path.clone() } }
 
@@ -137,7 +137,7 @@ fn add(base: str) -> Change needs { disk.Read } fails { std.sys.IoError } {
         put_of(at, .Folder { from: SOURCE, holds: disk.whole(SOURCE, disk.litter())? }), put_of("${base}/.claude/skills/notes", .Link { target: "../../.agents/skills/notes" }),
     ], [has_it("codex", at), has_it("claude", at)])
 }
-fn has_it(agent: str, at: str) -> Hope { Hope { agent: agent.clone(), folder: at.clone(), named: "notes", want: .None, vias: [], spelled: [], repo: "" } }
+fn has_it(agent: str, at: str) -> Hope { Hope { agent: agent.clone(), folder: at.clone(), named: "notes", want: .None, vias: [], spelled: [], repo: "", file: "" } }
 fn is_added(base: str) -> bool needs { std.sys.Fs } {
     let at = "${base}/.claude/skills/notes"
     text("${at}/SKILL.md") == NOTES && text("${at}/run") == SCRIPT && (std.sys.Fs.read_link("${at}/run") ?? "") == "scripts/run.sh" && !there("${at}/.git") && !there("${at}/.DS_Store")

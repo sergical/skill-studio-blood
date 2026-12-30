@@ -101,6 +101,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     for u in lost { out.push("${closed(u, home)}\n") }
     for k in 0..a.facts.skills.len() { if a.facts.skills[k].cut && meant.contains(a.facts.skills[k].folder) { out.push("${long(a.facts.skills[k], home)}\n") } }
     let copies = with_can(a, answer.skills(a.facts, a.view, a.agents, meant))
+    with_here(a, mut copies)
     brought.retain { b => meant.contains(b.path) }
     for b in brought {
         let i = a.agents.find_index { g => b.each.any { e => e.agent == g.key && (e.loads || e.refuses) } } ?? 0

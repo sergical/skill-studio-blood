@@ -187,9 +187,9 @@ pub fn switch_here(a: agents.Agent, text: str, file: str, names: Vec<str>, folde
         if a.id is .Claude {
             let place: keys.Place = .Json { at: ["skillOverrides"], key: name.clone() }
             let before = facts.said_of(earlier, a, name)
-            let on = keep || !facts.leaves_on(before)
             let has = keys.get(text, place)
-            if to is .Ask || off { out.push((place, .Some(if off { "\"off\"" } else { "\"user-invocable-only\"" }))) } else if has is .None || !facts.leaves_on(keys.bare(has ?? "")) { out.push((place, if on { .Some("\"on\"") } else { .None })) }
+            let on: Option<str> = if has is .Some(own) && facts.leaves_on(keys.bare(own)) { has } else if keep || !facts.leaves_on(before) { .Some("\"on\"") } else { .None }
+            out.push((place, if off { .Some("\"off\"") } else if to is .Ask { .Some("\"user-invocable-only\"") } else { on }))
         } else {
             let place = rule_for(text, name)
             let without = if keys.as_written(text, place) { keys.set(text, place, .None) ?? text } else { text }
