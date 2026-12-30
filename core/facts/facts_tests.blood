@@ -3,13 +3,15 @@ namespace facts
 fn line(l: Listed) -> str { "${l.name}|${l.given}|${l.path}" }
 
 test "Claude Code's list gives each name its description, a cut one, or the name alone" {
-    let content = "- pdf: Read PDF files.\nUse when a file ends in .pdf\n- vercel:deploy: Deploy the pro…\n- init\n- loop: Run a prompt - on an interval"
-    let got = claude_items(0, content, ["pdf", "vercel:deploy", "init", "loop"])
-    assert got.len() == 4
+    let content = "- pdf: Read PDF files.\nUse when a file ends in .pdf\n- vercel:deploy: Deploy the pro…\n- init\n- loop: Run a prompt - on an interval\n- paper (pdf-tools): Read papers."
+    let got = claude_items(0, content, ["pdf", "vercel:deploy", "init", "loop", "paper"])
+    assert got.len() == 5
     assert line(got[0]) == "pdf|Read PDF files.\nUse when a file ends in .pdf|"
     assert line(got[1]) == "vercel:deploy|Deploy the pro…|"
     assert line(got[2]) == "init||"
     assert line(got[3]) == "loop|Run a prompt - on an interval|"
+    // Its header has another name than its folder.
+    assert line(got[4]) == "paper|Read papers.|"
 }
 
 test "Codex's list names each skill's file, with or without a description" {

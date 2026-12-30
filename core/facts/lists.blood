@@ -15,7 +15,7 @@ pub fn text(v: std.json.Value, key: str) -> str {
 }
 
 /// Claude Code's list. `content` has one entry per name: a line that starts with `- name`, then `: ` and
-/// the description, which may run over several lines, or nothing when only the name was given.
+/// the description, which may run over several lines, or nothing when only the name was given. A skill whose header has another name than its folder has that behind the name, in ` (` and `)`.
 pub fn claude_items(agent: u64, content: str, names: Vec<str>) -> Vec<Listed> {
     let starts: Vec<u64> = []
     let from: u64 = 0
@@ -25,7 +25,7 @@ pub fn claude_items(agent: u64, content: str, names: Vec<str>) -> Vec<Listed> {
         while at < content.len() {
             let end = at + key.len()
             let opens = at == 0 || content.byte(at - 1) == '\n'
-            let closes = end == content.len() || content.byte(end) == ':' || content.byte(end) == '\n'
+            let closes = end == content.len() || content.byte(end) == ':' || content.byte(end) == '\n' || content[end..content.len()].starts_with(" (")
             if opens && closes { break }
             at = find_at(content, key, at + 1)
         }
@@ -44,8 +44,11 @@ pub fn claude_items(agent: u64, content: str, names: Vec<str>) -> Vec<Listed> {
             }
         }
         let body = content[starts[i] + 2 + names[i].len()..next]
-        let given = std.text.strip_prefix(body, ": ") ?? body.clone()
-        out.push(plain(agent, names[i], given.trim()))
+        let other = if body.starts_with(" (") { (body.find(")") ?? 0) + 1 } else { 0 }
+        let rest = body[other..body.len()]
+        let l = plain(agent, names[i], (std.text.strip_prefix(rest, ": ") ?? rest.clone()).trim())
+        l.size += chars(body[0..other])
+        out.push(l)
     }
     out
 }
