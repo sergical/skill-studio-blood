@@ -151,7 +151,7 @@ pub fn by_files(a: agents.Agent, s: facts.Skill) -> Rule {
     let asks = if a.asks_by_sidecar { s.sidecar_ask_only == .Some(true) } else if own { s.opencode_auto == "false" } else { says is .Ask }
     let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
     if asks { return .WhenAsked { by } }
-    if s.not_by_hand && a.obeys_hand && !facts.overlooked(a, s) { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
+    if s.not_by_hand && a.obeys_hand && !s.deaf.contains(a.id) { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
 }
 
 /// One row per skill the agent reaches on disk, in the order the agent prefers its folders.
@@ -174,7 +174,7 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
             met.push(skill)
             let s = f.skills[skill]
             let known = f.names[agent][entry]
-            let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() || (a.id is .Pi && s.flaws.any({ x => x.fault is .NameNotText })) { e.name.clone() } else { s.name.clone() }
+            let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() || (a.id is .Pi && s.flaws.any({ x => x.key == "name" && x.by.contains(.OpenCode) })) { e.name.clone() } else { s.name.clone() }
             let way = f.ways.find { w => w.agent == agent && w.place == place }
             let path = "${if way is .Some(w) { w.path } else { "" }}${e.path[f.places[place].path.len()..e.path.len()]}/"
             let left = !f.shut[agent].is_empty() && way is .Some(w) && w.project

@@ -3,46 +3,45 @@ namespace facts
 const BODY: str = "\nNote: a: b\n\n---\n\nMore: [x] y\n"
 
 test "a header is mended only where that has one reading, and no byte below it is another" {
-    // Each header, and as `fix` writes it, or the line and the kind of its first fault where a person has to mend it.
-    let cases: Vec<(str, str, u64, agents.Fault)> = [
-        ("---\nname: pdf\ndescription: Read. Use when: asked\n---", "---\nname: pdf\ndescription: \"Read. Use when: asked\"\n---", 3, .Colon)
-        ("---\r\nname: pdf\r\ndescription: Read \"it\": now\r\nlicense: MIT\r\n---\r", "---\r\nname: pdf\r\ndescription: 'Read \"it\": now'\r\nlicense: MIT\r\n---\r", 3, .Colon)
-        ("---\r\nname: pdf\r\ndescription:   Read: it \t\r\n---\r", "---\r\nname: pdf\r\ndescription:   \"Read: it\" \t\r\n---\r", 3, .Colon)
-        ("---\nname: pdf\ndescription: Read\nargument-hint: [a] [b]\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a] [b]\"\n---", 4, .Bracket)
-        ("---\nname: pdf\ndescription: Read: a file\n# note: mine\nlicense: MIT\n---", "", 3, .Colon)
-        ("---\nname: pdf\nmetadata:\n  author: me\ndescription: %Read it\n---", "---\nname: pdf\nmetadata:\n  author: me\ndescription: \"%Read it\"\n---", 5, .Special)
+    // Each header, and as `fix` writes it, or nothing and the line of its first fault where a person has to mend it.
+    let cases: Vec<(str, str, u64)> = [
+        ("---\nname: pdf\ndescription: Read. Use when: asked\n---", "---\nname: pdf\ndescription: \"Read. Use when: asked\"\n---", 3)
+        ("---\r\nname: pdf\r\ndescription: Read \"it\": now\r\nlicense: MIT\r\n---\r", "---\r\nname: pdf\r\ndescription: 'Read \"it\": now'\r\nlicense: MIT\r\n---\r", 3)
+        ("---\r\nname: pdf\r\ndescription:   Read: it \t\r\n---\r", "---\r\nname: pdf\r\ndescription:   \"Read: it\" \t\r\n---\r", 3)
+        ("---\nname: pdf\ndescription: Read\nargument-hint: [a] [b]\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a] [b]\"\n---", 4)
+        ("---\nname: pdf\ndescription: Read: a file\n# note: mine\nlicense: MIT\n---", "---\nname: pdf\ndescription: \"Read: a file\"\n# note: mine\nlicense: MIT\n---", 3)
+        ("---\nname: pdf\nmetadata:\n  author: me\ndescription: %Read it\n---", "---\nname: pdf\nmetadata:\n  author: me\ndescription: \"%Read it\"\n---", 5)
         // Agents do not agree where these end or begin.
-        ("---\nname: pdf\ndescription: Read\n ---", "", 4, .IndentedEnd)
-        ("---\nname: pdf\ndescription: Read\n----", "", 4, .LongEnd)
-        ("\n---\nname: pdf\ndescription: Read: it\n---", "", 2, .LateStart)
-        ("\u{FEFF}---\nname: pdf\ndescription: Read: it\n---", "", 1, .Mark)
+        ("---\nname: pdf\ndescription: Read\n ---", "", 4)
+        ("---\nname: pdf\ndescription: Read\n----", "", 4)
+        ("\n---\nname: pdf\ndescription: Read: it\n---", "", 2)
+        ("\u{FEFF}---\nname: pdf\ndescription: Read: it\n---", "", 1)
         // Some of them read another text now than they would in quotes, or it is not clear what the text is.
-        ("---\nname: pdf\ndescription: Read: it # soon\n---", "", 3, .Colon)
-        ("---\nname: pdf\ndescription: Read: it\t# soon\n---", "", 3, .Colon)
-        ("---\nx: &s Read\ndescription: *s\nargument-hint: [a] [b]\n---", "", 4, .Bracket)
-        ("---\ndescription: >-\n  Read\n  it\nargument-hint: [a] [b]\n---", "", 5, .Bracket)
-        ("---\ndescription: Read\nmetadata:\n  a: b\n  note: when: needed\n---", "", 5, .Below)
-        ("---\nname: pdf\ndescription: ? Read: it\n---", "---\nname: pdf\ndescription: \"? Read: it\"\n---", 3, .Pair)
-        ("---\nname: pdf\ndescription: Read\n  Use when: asked\n---", "", 3, .ColonBelow)
-        ("---\nname: pdf\ndescription: Read\nargument-hint: [file] (default: all)\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[file] (default: all)\"\n---", 4, .Bracket)
-        ("---\nname: pdf\ndescription: Read\nargument-hint: [a [b] c\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a [b] c\"\n---", 4, .Open)
-        ("---\nname: pdf\ndescription: | Read: it\n---", "", 3, .Block)
-        ("---\nname: pdf\ndescription: Read: it\n  # soon\n---", "", 3, .Colon)
-        ("---\nname: pdf\ndescription: Read: it\n  and more\n---", "", 3, .ColonLast)
-        ("---\nname: pdf\ndescription: - Read it\n---", "", 3, .Dash)
-        ("---\nname: pdf\ndescription: 42 # soon\n---", "", 3, .NumberDescription)
-        ("---\nname: pdf\ndescription: \"Read\n---", "", 3, .Quote)
-        ("---\nname: 42\ndescription: Read: it\n---", "", 3, .Colon)
-        ("---\nname: # TODO\ndescription: Read\n---", "", 2, .NameNotText)
-        ("---\nname: a: b\ndescription: Read\n---", "", 2, .Colon)
+        ("---\nname: pdf\ndescription: Read: it # soon\n---", "", 3)
+        ("---\nname: pdf\ndescription: Read: it\t# soon\n---", "", 3)
+        ("---\nx: &s Read\ndescription: *s\nargument-hint: [a] [b]\n---", "", 4)
+        ("---\ndescription: >-\n  Read\n  it\nargument-hint: [a] [b]\n---", "", 5)
+        ("---\ndescription: Read\nmetadata:\n  a: b\n  note: when: needed\n---", "", 5)
+        ("---\nname: pdf\ndescription: ? Read: it\n---", "---\nname: pdf\ndescription: \"? Read: it\"\n---", 3)
+        ("---\nname: pdf\ndescription: Read\n  Use when: asked\n---", "", 3)
+        ("---\nname: pdf\ndescription: Read\nargument-hint: [file] (default: all)\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[file] (default: all)\"\n---", 4)
+        ("---\nname: pdf\ndescription: Read\nargument-hint: [a [b] c\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a [b] c\"\n---", 4)
+        ("---\nname: pdf\ndescription: | Read: it\n---", "---\nname: pdf\ndescription: \"| Read: it\"\n---", 3)
+        ("---\nname: pdf\ndescription: Read: it\n  # soon\n---", "", 3)
+        ("---\nname: pdf\ndescription: Read: it\n  and more\n---", "", 3)
+        ("---\nname: pdf\ndescription: - Read it\n---", "", 3)
+        ("---\nname: pdf\ndescription: 42 # soon\n---", "", 3)
+        ("---\nname: pdf\ndescription: \"Read\n---", "", 3)
+        ("---\nname: 42\ndescription: Read: it\n---", "", 3)
+        ("---\nname: # TODO\ndescription: Read\n---", "", 2)
+        ("---\nname: a: b\ndescription: Read\n---", "", 2)
     ]
     let y = Yaml.new()
-    for (head, want, line, fault) in cases {
+    for (head, want, line) in cases {
         let text = "${head}\n${BODY}"
         let x = mend(text, mut y)
         assert x.head == want
         assert x.flaws[0].line == line
-        assert x.flaws[0].fault == fault
         assert body(text) == BODY
         if want.is_empty() { continue }
         let new = keys.set(text, .Head, .Some(x.head)) ?? ""
@@ -64,4 +63,33 @@ test "a header that no line ends is at fault in the last line of its file" {
     let y = Yaml.new()
     let x = mend("---\nname: pdf\ndescription: Read\n\nSteps.\n", mut y)
     assert (x.flaws[0].line, x.flaws.len()) == (5, 1)
+}
+
+test "each agent goes by a header as its own reader does" {
+    // The lines between the fences, and what Claude Code, Codex, OpenCode, pi and Grok Build do: load the skill for the model (m), keep it for the person (p), or not load it (-).
+    let cases: Vec<(str, str)> = [
+        ("description: Read files\ndisable-model-invocation: true", "pmppp")
+        ("description: [CLI] Review code\n  Use when: a patch is ready\ndisable-model-invocation: true", "m-p-m")
+        ("description: [beta]: Review a pull request", "mmm-m")
+        ("description: [draft] - Use when: changing docs", "mmm-m")
+        ("description: Read\nallowed-tools: [Read, Bash(git: *)]", "mm--m")
+        ("description: Read\nmetadata:\n  note: [file] [mode: safe]", "mm--m")
+        ("description: Read\nmetadata: author: Jane", "m-m-m")
+        ("description: Read files. Use when: asked", "mmm-m")
+        ("description: Read files\n  Use when: asked\ndisable-model-invocation: true", "m---m")
+        ("description: 42", "mm--m")
+        ("name: pdf", "m-p-m")
+    ]
+    let y = Yaml.new()
+    for (head, want) in cases {
+        let text = "---\n${head}\n---\nBody\n"
+        let out = std.text.join(READERS.map { id => let r = reading(id, text, mut y); if r.no is .Some(_) { "-" } else if r.held || (r.asks && !(id is .Codex)) { "p" } else { "m" } }, "")
+        assert "${head}: ${out}" == "${head}: ${want}"
+    }
+}
+
+test "fix keeps its hands off a header that an agent would still refuse, and says why" {
+    let y = Yaml.new()
+    let x = mend("---\nname: pdf\ndescription: Read\nmetadata: author: Jane\n---\nBody\n", mut y)
+    assert x.head.is_empty() && x.flaws.len() == 1 && x.flaws[0].key == "metadata"
 }

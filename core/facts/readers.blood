@@ -1,0 +1,184 @@
+/// How each agent reads the header of a `SKILL.md`: the steps of its own code, with Blood's YAML reader in the place of its own. Codex, OpenCode and pi were read (rust-v0.180.0, v2.7.0, 1.12.0), Claude Code 2.1.358 and Grok Build 1.0.122
+/// asked with some hundred headers. Each takes the lines between two fences and reads them as YAML. When that fails, all but pi mend single lines and read again.
+namespace facts
+
+/// What an agent makes of a header. `no` is why it does not load the skill: the key it cannot use, or empty when it cannot read the header. `held` says that it has the skill and never offers it to its model. `name` and `about` are what it calls the
+/// skill and says of it, empty when it goes by the folder or by the text of the skill. `asks` and `not_by_hand` are the two keys about who may start it, false for one that goes by none of the header.
+struct Reading { no: Option<str>, held: bool, name: str, about: str, asks: bool, not_by_hand: bool }
+
+/// The agents that were read or asked. Cursor needs an account: that it loads every skill is a guess.
+const READERS: Vec<agents.Id> = [.Claude, .Codex, .OpenCode, .Pi, .Grok]
+
+/// The byte order mark, which some editors put at the start of a file.
+const MARK: str = "\u{FEFF}"
+
+/// The lines of `text` that agent `id` takes for the header, or `None` when it finds none.
+fn between(id: agents.Id, text: str) -> Option<str> {
+    let plain = std.text.replace(std.text.strip_prefix(text, if id is .Codex | .Grok { "" } else { MARK }) ?? text, "\r\n", "\n")
+    if id is .Codex {
+        let lines = plain.split("\n")
+        let end = lines.slice(1, lines.len()).find_index { l => l.trim() == "---" }?
+        return if lines[0].trim() == "---" && end > 0 { .Some(std.text.join(lines.slice(1, end + 1), "\n")) } else { .None }
+    }
+    if id is .Grok { plain = plain.trim_start().clone() }
+    if !plain.starts_with("---") { return .None }
+    let rest = plain[3..plain.len()].clone()
+    let first = rest[0..rest.find("\n") ?? rest.len()]
+    // OpenCode and pi go by whatever stands behind the first fence as by a line of the header.
+    if id is .OpenCode && first.starts_with("-") || id is .Claude | .Grok && !first.trim().is_empty() { return .None }
+    // Claude Code ends it at the next three hyphens, also in the middle of a line. Without an end OpenCode takes the whole file.
+    let end = rest.find(if id is .Claude { "---" } else { "\n---" }) ?? rest.len()
+    if end < rest.len() || id is .OpenCode { .Some(rest[0..end].clone()) } else { .None }
+}
+
+/// Reads `head` into `y` as the YAML library of agent `id` does, and gives what `y` has read, or `None`. Here stands what those libraries do otherwise than Blood's.
+fn parsed_by(id: agents.Id, head: str, mut y: Yaml) -> Option<str> {
+    if strict(std.bytes.of_str(head), id is .Pi | .OpenCode, mut y) is .None {
+        // Codex names the keys it wants, so any other may stand there twice. Claude Code and Grok Build take the last of two.
+        return if id is .Codex && (["name", "description", "metadata"].any { key => head.split("\n").count { l => key_in(l) == key } > 1 }) { .None } else { .Some(head.clone()) }
+    }
+    let own = if id is .OpenCode | .Claude { std.text.join(head.split("\n").map { line => as_two(id, line) }, "\n") } else { "" }
+    if !own.is_empty() && own != head && strict(std.bytes.of_str(own), id is .OpenCode, mut y) is .None { .Some(own) } else { .None }
+}
+
+/// `line` in the words of Blood's reader. A tab may stand before it for Claude Code, and is nothing for OpenCode but before a hyphen. OpenCode also takes `a: [b] c: d` for two lines, a text in quotes in the place of the list too, and `a: ? b` for `a:` and another key.
+fn as_two(id: agents.Id, line: str) -> str {
+    let text = line.trim_start().clone()
+    let indent = std.text.replace(line[0..line.len() - text.len()].clone(), "\t", if id is .Claude { "  " } else if text.starts_with("- ") { "\t" } else { "" })
+    let from = std.num.min((text.find(": ") ?? text.len()) + 2, text.len())
+    let (value, flow) = (text[from..text.len()].clone(), Flow { open: [], quote: 0 })
+    let at = if id is .Claude { 0 } else if value.starts_with("? ") { from } else if ["[", "{", "\"", "'"].any({ s => value.starts_with(s) }) && flow.scan(value) is .Trailing { at } && value.byte(at) != ':' { from + at } else { 0 }
+    if at == 0 { "${indent}${text}" } else { "${indent}${text[0..at]}\n${indent}${text[at..text.len()].trim_start()}" }
+}
+
+/// `inner`, the lines of a header, as agent `id` goes by them: as they stand, or mended in its own way. `y` holds what they say then. `None` when it cannot read them.
+fn read_by(id: agents.Id, inner: str, mut y: Yaml) -> Option<str> {
+    let head = "${inner}\n"
+    if parsed_by(id, head, mut y) is .Some(read) { return .Some(read) }
+    // OpenCode mends none below a fence with a blank behind it.
+    if id is .Pi || (id is .OpenCode && !inner.starts_with("\n")) { return .None }
+    let (out, block, flow): (Vec<str>, Option<u64>, Flow) = ([], .None, Flow { open: [], quote: 0 })
+    for line in inner.split("\n") {
+        let indent = line.len() - line.trim_start().len()
+        if id is .OpenCode && !flow.open.is_empty() { if !(flow.scan(line) is .Open) { flow.open = [] }; out.push(line.clone()); continue }
+        if block is .Some(n) { if line.trim().is_empty() || indent > n { out.push(line.clone()); continue }; block = .None }
+        out.push(match id {
+            .Codex => codex_line(line, indent, mut block, mut y),
+            .OpenCode => opencode_line(id, line, mut flow, mut y),
+            _ => quoted_line(line),
+        })
+    }
+    parsed_by(id, "${std.text.join(out, "\n")}\n", mut y)
+}
+
+/// Codex puts a text with a colon and a space in it in quotes, at any depth, and one that starts with a bracket, @ or a backquote and is no YAML by itself. A comment stays one. Below `|` and `>` it leaves every line alone.
+fn codex_line(line: str, indent: u64, mut block: Option<u64>, mut y: Yaml) -> str {
+    let at = line.find(":") ?? line.len()
+    if line[0..at].trim().is_empty() || at == line.len() || !blank_at(line, at + 1) { return line.clone() }
+    let (from, end) = (line.len() - line[at + 1..line.len()].trim_start().len(), line.len())
+    for i in from..line.len() { if line.byte(i) == '#' && blank_at(line, i - 1) { end = i; break } }
+    let text = line[from..std.num.max(end, from)].trim_end().clone()
+    let sign = first_of(text)
+    if sign == "|" || sign == ">" { block = .Some(indent) }
+    if ["", "|", ">", "'", "\""].any({ s => s == sign }) { return line.clone() }
+    if !text.contains(": ") && !text.contains(":\t") && !((["[", "{", "@", "`"].any { s => s == sign }) && strict(std.bytes.of_str("x: ${text}\n"), false, mut y) is .Some(_)) { return line.clone() }
+    "${line[0..from]}'${std.text.replace(text, "'", "''")}'${line[from + text.len()..line.len()]}"
+}
+
+/// OpenCode makes the text of a key at the start of a line a block, when that line is no YAML by itself, or when something stands behind the bracket it starts with.
+fn opencode_line(id: agents.Id, line: str, mut flow: Flow, mut y: Yaml) -> str {
+    let at = line.find(":") ?? 0
+    let (key, text) = (line[0..at].trim_end().clone(), line[std.num.min(at + 1, line.len())..line.len()].trim().clone())
+    let sign = first_of(text)
+    if !is_key(key, "0123456789.-_") || !is_key(key[0..std.num.min(key.len(), 1)], "_") || ["", "'", "\""].any({ s => s == sign }) { return line.clone() }
+    let keeps = if sign == "[" || sign == "{" {
+        let found = flow.scan(text)
+        if !(found is .Open) { flow.open = [] }
+        !(found is .Trailing { .. })
+    } else { parsed_by(id, "${line}\n", mut y) is .Some(_) || (strict(std.bytes.of_str("${line}\n"), true, mut y) is .Some(e) && e.msg == NOT_KEYS) }
+    if keeps { line.clone() } else { "${key}: |-\n  ${text}" }
+}
+
+/// Claude Code and Grok Build put a text at the start of a line in quotes when it has a sign in it that YAML can give a meaning, wherever that stands.
+fn quoted_line(line: str) -> str {
+    let at = line.find(":") ?? 0
+    let text = line[std.num.min(at + 1, line.len())..line.len()].trim_start().clone()
+    if text.is_empty() || !is_key(line[0..at], "_-") || !blank_at(line, at + 1) || (["\"", "'"].any { q => text.len() > 1 && text.starts_with(q) && text.ends_with(q) }) { return line.clone() }
+    if !(["{", "}", "[", "]", "*", "&", "#", "!", "|", ">", "%", "@", "`", ": "].any { s => text.contains(s) }) { return line.clone() }
+    "${line[0..at]}: \"${std.text.replace(std.text.replace(text, "\\", "\\\\"), "\"", "\\\"")}\""
+}
+
+/// The text Grok Build picks from the line of `key` when it can read no more of the header.
+fn picked(inner: str, key: str) -> str {
+    let lines = inner.split("\n")
+    let text = if lines.find({ l => key_in(l) == key }) is .Some(l) { l[key.len() + 1..l.len()].trim().clone() } else { "" }
+    if ["|", ">", "|-", ">-", "|+", ">+"].any({ s => s == text }) { return "" }
+    for q in ["\"", "'"] { if text.len() > 1 && text.starts_with(q) && text.ends_with(q) { return text[1..text.len() - 1].clone() } }
+    text[0..text.find(" #") ?? text.len()].trim_end().clone()
+}
+
+fn first_of(text: str) -> str { if text.is_empty() || text.byte(0) >= 0x80 { text.clone() } else { text[0..1].clone() } }
+/// Whether a blank stands at `at` in `line`, or nothing.
+fn blank_at(line: str, at: u64) -> bool { at >= line.len() || line.byte(at) == ' ' || line.byte(at) == '\t' }
+fn is_key(key: str, more: str) -> bool { !key.is_empty() && (std.bytes.of_str(key).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (std.bytes.of_str(more).any { m => m == b }) }) }
+
+/// The brackets that are open in a text that OpenCode goes through, by what closes them, and the quote it is in.
+struct Flow { open: Vec<u8>, quote: u8 }
+enum Bracket { Open, Closed, Trailing { at: u64 }, Wrong }
+
+/// Goes through `text`, to where the bracket or the quote it starts with is closed, and says whether something stands behind that, and where.
+fn Flow.scan(mut f: Flow, text: str) -> Bracket {
+    let i: u64 = 0
+    while i < text.len() {
+        let (c, before) = (text.byte(i), if i == 0 { ' ' } else { text.byte(i - 1) })
+        i += 1
+        if f.quote != 0 {
+            if (c == '\\' && f.quote == '"') || (c == '\'' && c == f.quote && text[i..text.len()].starts_with("'")) { i += 1; continue }
+            if c != f.quote { continue }
+            f.quote = 0
+        } else if (c == '"' || c == '\'') && (before == ' ' || before == '\t' || before == '[' || before == '{' || before == ',' || before == ':') { f.quote = c; continue } else if c == '#' && (before == ' ' || before == '\t') { break } else if c == '[' { f.open.push(']'); continue } else if c == '{' { f.open.push('}'); continue } else if c == ']' || c == '}' {
+            if (f.open.pop() ?? 0) != c { return .Wrong }
+        } else { continue }
+        if !f.open.is_empty() { continue }
+        let rest = text[i..text.len()].trim()
+        return if rest.is_empty() || rest.starts_with("#") { .Closed } else { .Trailing { at: i } }
+    }
+    .Open
+}
+
+/// What stands behind a key: nothing at all, no text, a number or true or false, a list or keys, blanks, or a text.
+@derive(Eq, Copy)
+enum Behind { Gone, Null, Number, List, Blank, Text }
+
+fn kind_of(src: [u8], y: Yaml, key: str) -> Behind {
+    let .Some(root) = y.doc.root_id() else { return .Gone }
+    let .Some(id) = value(y.doc, src, root, key) else { return .Gone }
+    if !(y.doc.kind(id) is .Scalar) { .List } else if y.doc.is_null_with(src, id) { .Null } else if y.doc.scalar_style(id) is .Plain && (y.doc.as_f64_with(src, id) is .Some(_) || y.doc.as_bool_with(src, id) is .Some(_)) { .Number } else if (y.doc.as_str_with(src, id) ?? "").trim().is_empty() { .Blank } else { .Text }
+}
+
+/// Whether something stands behind `key` that is no keys of its own.
+fn no_keys_in(src: [u8], y: Yaml, key: str) -> bool { y.doc.root_id() is .Some(root) && value(y.doc, src, root, key) is .Some(id) && !(y.doc.kind(id) is .Map) && !y.doc.is_null_with(src, id) }
+
+/// What agent `id` makes of the header of the file `text`.
+fn reading(id: agents.Id, text: str, mut y: Yaml) -> Reading {
+    let out = Reading { no: .None, held: false, name: "", about: "", asks: false, not_by_hand: false }
+    let .Some(inner) = between(id, text) else { return Reading { no: if id is .Codex | .Pi { .Some("") } else { .None }, held: id is .OpenCode, ..out } }
+    let .Some(head) = read_by(id, inner, mut y) else {
+        return if id is .Grok { Reading { name: picked(inner, "name"), about: picked(inner, "description"), ..out } } else { Reading { no: if id is .Claude { .None } else { .Some("") }, ..out } }
+    }
+    let src = std.bytes.of_str(head)
+    let (name, about) = (kind_of(src, y, "name"), kind_of(src, y, "description"))
+    if y.doc.root_id() is .Some(root) {
+        let wanted: Vec<str> = ["name", "description", "disable-model-invocation", "user-invocable"]
+        let says = wanted.map { key => text_at(y.doc, src, root, key).trim().clone() }
+        out = Reading { name: says[0].clone(), about: if about is .Null | .List { "" } else { says[1].clone() }, asks: std.text.lower(says[2]) == "true", not_by_hand: std.text.lower(says[3]) == "false", ..out }
+    }
+    out.held = id is .OpenCode && about is .Gone
+    out.no = match id {
+        .Codex => if about is .Gone | .Null | .List | .Blank { .Some("description") } else if name is .List || chars(out.name) > 64 { .Some("name") } else if no_keys_in(src, y, "metadata") { .Some("metadata") } else { .None },
+        .Pi => if about is .Text { .None } else { .Some("description") },
+        .OpenCode => if about is .Null | .Number | .List { .Some("description") } else if name is .Null | .Number | .List { .Some("name") } else { .None },
+        _ => .None,
+    }
+    out
+}

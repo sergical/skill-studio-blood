@@ -48,8 +48,10 @@ pub struct Skill {
     /// How many characters `when_to_use` in the header has, which Claude Code puts behind the description in its list.
     when: u64 = 0
     header: Header
-    /// Every fault in its header, also one that no agent minds: see `refused`, `withheld` and `overlooked`.
+    /// Every fault in its header, also one that no agent minds: see `refused` and `withheld`.
     flaws: Vec<Flaw>
+    /// The agents that load it and go by neither line about who may start it, for a fault in the header.
+    deaf: Vec<agents.Id>
     /// The header says to use it only when the person asks.
     ask_only: bool
     /// `agents/openai.yaml` inside the skill says the same, which is where Codex looks. `None` when that file cannot be read.
