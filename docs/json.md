@@ -492,10 +492,10 @@ name it asks only for that skill or that source.
 - **`value`** is the limit that counts now, as text, and null for the agent's default. `unit` is `fraction` (of the model's context), `characters` or `tokens`. **`set_by`** is the file, or the variable, that sets it, and null for the default.
 - **`descriptions`** is false when Codex leaves every description out, as it does by itself.
 - **`list`** is the newest list the agent wrote down, in this folder, or with `in_folder` false in another one. It is null when there is none. `size` is what it took, in characters, and for Codex in tokens.
-  `cut` descriptions were shortened, and `capped` ones are longer than the agent gives of any, whatever the limit. `by_name` skills came without one, `not_by_limit` of them for another reason than the limit. `missing` ones were not in the list, and null means that this is not known.
-- **`takes`** is about what the list takes with every description, in the same measure as `size`.
-- **`all`** is the value that `limit claude all` sets, null when that changes nothing or would not count. When Codex's limit stays and only its descriptions come, it is that limit, or `default`. **`costs`** is about how many tokens more each session then begins with, null when that is not known. **`why`** says why a value of the person's own would not count.
-- **`next`** has the button: `limit claude all` while the last list shows that something was left out, or when there is none for this folder, and `limit claude default` when the person's own file has a value.
+  `cut` descriptions were shortened, and `capped` ones are longer than the agent gives of any, whatever the limit. `by_name` skills came without one, `not_by_limit` of them for another reason than the limit. `missing` ones were left out for want of room. For the last two null means that it is not known, and never 0.
+- **`takes`** is about what the list takes with every description, in the same measure as `size`. When the last list came whole with the settings of today it is what that took.
+- **`all`** is the value that `limit claude all` sets, null when that changes nothing or would not count. When Codex's limit stays and only its descriptions come, it is that limit, or `none`. **`costs`** is about how many tokens more each session then begins with, null when that is not known. **`why`** says why a value of the person's own would not count.
+- **`next`** has the button: `limit claude all` whenever `all` is not null, `limit codex none` when the highest limit Codex allows may be what cuts its list, and `limit claude default` when the person's own file has a value.
 
 ## History
 
