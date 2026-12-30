@@ -477,10 +477,21 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 No list in the program says which fault an agent minds. [readers.blood](../core/facts/readers.blood) does what each agent's own code does with a header, and looks at the result. Each takes the lines between two fences and reads them as YAML. When that fails:
 
 - **Claude Code** puts the text of each line `key: text` at the start of a line in double quotes when it has one of `` {}[]*&#!|>%@` `` or `: ` in it, and reads again. When that fails too, it is deaf. Its header ends at the next `---`, also inside a text.
-- **Grok Build** does the same. When that fails, it still picks the name and the description from their lines.
+- **Grok Build** does the same. When that fails, it still picks the name and the description from their lines. With a line in it that is `---` behind spaces it finds no header at all.
 - **Codex** puts a text in single quotes, at any depth, when it has `: ` in it, or starts with `[`, `{`, `@` or a backquote and is no YAML alone. When that fails, it refuses. It wants a description, `metadata` with keys below it, and at most 64 characters in the name.
 - **OpenCode** makes the text of each line at the left edge that is no YAML alone a block, and so one with more behind its closing bracket. When that fails, it refuses. The name and the description have to be texts.
 - **pi** mends nothing and refuses. It wants a description that is a text.
+
+Who may start a skill is also for the readers to say, with each agent's own words, asked on 30 December. What is none of them is no:
+
+| | Yes | `disable-model-invocation` with yes | `user-invocable` with no |
+|---|---|---|---|
+| Claude Code | `true`, `yes`, `on`, `1`, in any case and in quotes too | only when asked | not by hand |
+| OpenCode | the same | only when asked | not read |
+| Grok Build | `true`, `True`, `TRUE`, and `"true"` | only when asked | not by hand |
+| pi | `true`, `True`, `TRUE` | only when asked | not read |
+
+Codex reads neither, and for Cursor a plain `true` is a guess. `set` writes a plain `true` or `false`, in the place of any other word, and an author's word for `user-invocable` stays in a comment above it, so that `auto` brings it back.
 
 The YAML is read by Blood's library. What an agent's own library does otherwise is in one place there, `parsed_by`. The five do not agree on these:
 
@@ -514,9 +525,9 @@ All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in
 with a description of more than 1024 characters.
 
 On 30 December 16,200 headers made of pieces that people write were read by our readers and by the real parsing code of Codex, OpenCode and pi, and 1,200 of them by Claude Code and Grok Build themselves. Known to stay wrong: a date alone as the description, which OpenCode refuses;
-a last quote with a backslash before it, with which pi loads the skill; `description:[x]: text` beside a second description, with Codex; a text that starts with `! `, and a space before the second `---`, where Grok Build shows the text of the skill; and Windows line ends with a fault, where Claude Code is deaf to some of them.
+a last quote with a backslash before it, with which pi loads the skill; `description:[x]: text` beside a second description, with Codex; a text that starts with `! `, where Grok Build shows the text of the skill; `set` with `ask` for a `user-invocable:` with nothing after it, which it refuses; and Windows line ends with a fault, where Claude Code is deaf to some of them.
 
-[faults.blood](../core/facts/faults.blood) says in words what Blood's strict reader minds, line by line, and how a person mends it. A fault belongs to each agent that still minds the header when all the others in it are mended. `fix` writes only when nothing is wrong but that texts need quotes, none of them the name, and when by the same readers
+[faults.blood](../core/facts/faults.blood) says in words what Blood's strict reader minds, line by line, and how a person mends it. A fault belongs to each agent that still minds the header when all the others in it are mended. It stops at 20. `fix` writes only when nothing is wrong but that texts need quotes, none of them the name, and when by the same readers
 every agent then loads the skill, and each that loaded it before has the same name and description after. So it leaves `Read: it # soon` alone, where some agents have the comment in the text, and `metadata: author: Jane`, which Codex refuses in quotes too.
 
 Where the header ends is for `fences` in [keys.blood](../core/keys/keys.blood) to say, for reading, `show`, the preview and writing alike. A fence is a whole line `---`, with only spaces after it. With an indented `---` or a `----`
