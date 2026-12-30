@@ -1872,6 +1872,31 @@ def what_a_repo_goes_by():
     case("while the choices file does not tell which repos are hidden none is looked at, and the answer says why", found == ["~/shut/x", "~/src/a", "~/src/b"] and all(a["data"]["repos"] == [] and [u["path"] for u in a["data"]["unread"]] == [str(wants)] and "hidden" in a["said"] for a in (later, shut)), [found, later, shut])
 
 
+def what_needs_the_person():
+    """`problems` in the answer of `look`, which a window draws its first page from. When these fail: `core/app/problems.blood`, or `summary` in the package `app`."""
+    names = ("deck", "notes", "csv", "memo", "lint"); home = new_home(names); (home / ".claude/skills").unlink(); shared = home / ".agents/skills"; (shared / "csv/SKILL.md").write_text(f"---\nname: csv\ndescription: {'Reads tables. ' * 70}\n---\nHi.\n"); clean = ask(home, "look")["data"]["problems"]
+    for n in ("notes", "memo"): (shared / n / "SKILL.md").write_text(f"---\nname: {n}\ndescription: Use when: asked\n---\nHi.\n")
+    skill_at(home, ".claude/skills/deck", "deck").open("a").write("Another one.\n"); (home / ".claude/skills/csv").symlink_to(shared / "csv"); (shared / "gone").symlink_to(home / "nowhere"); (shared / "csv/run.py").write_text("import zlib\n\nexec(zlib.decompress(DATA))\n")
+    ask(home, "set", "lint", "off"); (home / ".codex/config.toml").unlink()
+    # Its newest list is from a repo, and the window asks from the home folder.
+    (home / ".claude/settings.json").write_text('{"skillListingBudgetFraction": 0.001}'); log = home / ".claude/projects/-r/c1.jsonl"; log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"cwd": str(home / "r"), "sessionId": "c1", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "version": "2.1.358", "type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": ["deck"], "content": "- deck"}}, separators=(",", ":")) + "\n")
+    found = ask(home, "look")["data"]; limit = ask(home, "limit", "claude"); rows = found["problems"]; by = {(x["kind"], x["name"]): x for x in rows}; ids = {s["id"] for s in ask(home, "list")["data"]["skills"]}
+    case("a home with nothing wrong has no problems", clean == [], clean)
+    case("each skill has one entry for each reason, the worst first", [(x["kind"], x["name"]) for x in rows] == [("refused", "memo"), ("refused", "notes"), ("choice", "lint"), ("copies", "deck"), ("link", "gone"), ("script", "csv"), ("list", None)], [(x["kind"], x["name"]) for x in rows])
+    case("the same reason has the same words, and fix is offered for each skill it mends", by["refused", "memo"]["say"] == by["refused", "notes"]["say"] == "Cannot be loaded by pi" and [by["refused", n]["next"][0]["args"] for n in ("memo", "notes")] == [["fix", str(shared / n)] for n in ("memo", "notes")], rows)
+    case("the copies are named by the IDs that list has, and a dead link has none", all(set(x["ids"]) <= ids for x in rows) and len(by["copies", "deck"]["ids"]) == 2 and by["link", "gone"]["ids"] == [] and by["link", "gone"]["at"] == ["~/.agents/skills/gone"], rows)
+    case("a list without enough room is named also when it is from another folder, as limit has it", limit["data"]["list"]["by_name"] == 1 and limit["data"]["list"]["in_folder"] is False and by["list", None]["agents"] == ["claude"] and by["list", None]["next"][0]["args"] == ["limit", "claude", "all"], [rows, limit])
+    ends = [ask(home, *x["next"][0]["args"])["end"] for x in rows if x["next"]]; left = [x["kind"] for x in ask(home, "look")["data"]["problems"]]
+    case("each command offered can be run as it stands, and what it mends is gone", ends == ["Done"] * 4 and not {"refused", "choice", "list"} & set(left), [ends, left])
+    chosen = home / ".agents/wants.toml"; told = []
+    for line in ('notes = "maybe"', 'notes = { nobody = "off" }', 'elsewhere = "off"'):
+        chosen.write_text(f"[skills]\n{line}\n"); data = ask(home, "look")["data"]; told.append(([(x["say"], x["name"], x["at"]) for x in data["problems"] if x["kind"] == "choice"], any("wants.toml" in n for n in data["needs"])))
+    at = ["~/.agents/wants.toml"]; case("a choice that stops the others, or that cannot be, is a problem, and one for a skill that is not here is none", told == [([("What you chose cannot be used", None, at)], True), ([("Cannot be as you chose", "notes", at)], True), ([], True)], told)
+    bare = new_home(()); (bare / ".claude/plugins").mkdir(); (bare / ".claude/plugins/installed_plugins.json").write_text('{"version":2}'); alone = ask(bare, "look")["data"]["problems"]
+    case("a list of plugins that cannot be read says that a plugin's skill may be missing", [(x["kind"], x["say"]) for x in alone] == [("unread", "Could not be read, so a plugin's skill, or where a skill is from, may be missing")], alone)
+
+
 def one_plugin_of_two_agents():
     """Claude Code and Codex each have a plugin of the same name. What is asked of one is never done to, or told of, the other."""
     home = new_home(("pdf",)); lints = {}
@@ -2012,6 +2037,7 @@ with tempfile.TemporaryDirectory() as BASE:
     what_is_worth_changing()
     advice_for_every_folder()
     the_limit_of_a_list()
+    what_needs_the_person()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()

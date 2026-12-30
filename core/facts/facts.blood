@@ -115,6 +115,8 @@ pub enum Lost {
     Sidecar
     /// Whether two copies of a skill are the same.
     Content
+    /// Which plugins an agent has, or where a skill is from, as an installer wrote it down.
+    Sources
     /// What an agent gave its model, or which skills were used.
     History
 }

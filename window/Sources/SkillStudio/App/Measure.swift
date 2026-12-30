@@ -22,6 +22,8 @@
             }
             watchTurns()
             try? await Task.sleep(for: .seconds(1))
+            browser.shelf = .all
+            try? await Task.sleep(for: .milliseconds(300))
             report("scroll a whole list of \(browser.shown.count)", await scroll())
             var typed: [Double] = []
             for words in ["c", "co", "con", "cont", "con", "co", "c", "", "f", "fi", "fix", "fix l", "fix", "fi", "f", ""] {
@@ -44,7 +46,19 @@
             print("ask the program and read \(browser.library.skills.count) skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
             await activity(browser)
             await changes(browser)
+            await home(browser)
             quit()
+        }
+
+        /// From the press in the sidebar until advice and problems are those of now.
+        private static func home(_ browser: Browser) async {
+            turns = []
+            let start = ContinuousClock.now
+            browser.shelf = .home
+            await browser.home.read(counting: true)
+            let read = (ContinuousClock.now - start) / .milliseconds(1)
+            try? await Task.sleep(for: .milliseconds(150))
+            print("Home: \(browser.home.needs.count) problems and \(browser.home.advice.count) advices read in \(read) ms, longest turn with drawing \(turns.max() ?? 0) ms")
         }
 
         /// The first count waits on the open screen, so its turn has all from the data to the drawn calendar.

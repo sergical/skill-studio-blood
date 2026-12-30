@@ -7,6 +7,11 @@ import Testing
 extension LibraryTests {
     private func row(_ browser: Browser, _ asked: String) throws -> Past { try #require(browser.history.changes.first { $0.asked == asked }) }
 
+    /// Reads the history until its rows are those of now, as the window does after each look. macOS may tell late of what a test wrote.
+    private func rested(_ browser: Browser) async throws {
+        repeat { await browser.reread() } while browser.history.isResting && browser.history.trouble == nil
+    }
+
     @Test func `each past change has the program's own way back or its reason, and what a press does is there at once and once`() async throws {
         let browser = Browser(library: library)
         browser.shelf = .changes
@@ -62,6 +67,7 @@ extension LibraryTests {
 
     @Test func `a change is made again alone, and not the one that a terminal took back since`() async throws {
         let browser = Browser(library: library)
+        browser.shelf = .all
         await browser.start()
         let codex = try place("api-docs", "codex")
         library.press(.off, at: codex)
@@ -89,6 +95,7 @@ extension LibraryTests {
         _ = try await program.set(docs, to: .off, for: nil)
         _ = try await program.take(["agents", "hide", "pi"])
         let browser = Browser(library: library)
+        browser.shelf = .all
         await browser.start()
         #expect(!library.agents.contains { $0.id == "pi" })
         browser.shelf = .changes
@@ -121,6 +128,7 @@ extension LibraryTests {
         there.folder = shop
         let library = Library(program: there)
         let browser = Browser(library: library)
+        browser.shelf = .all
         await browser.start()
         let row = try #require(browser.history.changes.first { $0.id == made })
         browser.history.take(row.next[0], of: row)
@@ -168,6 +176,7 @@ extension LibraryTests {
         let edited = try Data(contentsOf: settings)
 
         let browser = Browser(library: library)
+        browser.shelf = .all
         await browser.start()
         browser.shelf = .changes
         let open = try #require(browser.history.unfinished.first)
@@ -175,13 +184,14 @@ extension LibraryTests {
         #expect(open.why?.contains("~/.claude/settings.json") == true)
         #expect(open.next.map { $0.args } == [["undo", made, "--let-go"]])
 
+        try await rested(browser)
         // What the row still offers is refused when something came in between.
         browser.history.take(.init(say: "Take it back", args: ["undo", made]), of: open)
         try await settle()
         #expect(library.complaints[.change(made)]?.said.contains("~/.claude/settings.json") == true)
         #expect(try Data(contentsOf: settings) == edited)
 
-        await browser.reread()
+        try await rested(browser)
         browser.history.take(open.next[0], of: open)
         try await settle()
         await browser.reread()

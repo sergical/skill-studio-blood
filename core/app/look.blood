@@ -122,11 +122,12 @@ fn disagree(a: Look, wishes: Vec<wants.Wish>) -> str {
 @derive(std.Json)
 struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, broken: u64, unknown: u64, untrusted: u64, here: u64 }
 
-/// What `look` answers a program: the counts, and every line of what needs the person. The skills themselves are in `list`.
+/// What `look` answers a program: the counts, every line of what needs the person, and the `problems` among them. The skills themselves are in `list`.
 @derive(std.Json)
-struct Seen { agents: Vec<Tally>, needs: Vec<str>, unread: Vec<answer.Unread> }
+struct Seen { agents: Vec<Tally>, needs: Vec<str>, problems: Vec<Problem>, unread: Vec<answer.Unread> }
 
-fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
+fn summary(a: Look, used: Vec<uses.Count>, r: Run) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
+    let (home, problems): (str, Vec<Problem>) = (r.home.clone(), [])
     let local = a.facts.folder != home
     let from = sources.plugins(a.facts, a.agents)
     let brought = of_plugins(a, mut from)
@@ -173,11 +174,16 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer
     for u in lost { needs.push("  ${closed(u, a.agents, home)}\n") }
     let copies = a.facts.skills.map { s => (facts.name_of(s), s.folder.clone()) }
     for s in brought { copies.push((s.name.clone(), s.path.clone())) }
-    for (name, folder) in copies { for line in script_lines(home, name, folder, .Some(scripts_of(folder)), false) { needs.push("  ${line}\n") } }
+    for (name, folder) in copies {
+        let found = scripts_of(folder)
+        if r.json { problems.append_move(script_ones(home, name, folder, found)) }
+        for line in script_lines(home, name, folder, .Some(found), false) { needs.push("  ${line}\n") }
+    }
     let faulty = a.facts.skills.filter { s => !s.flaws.is_empty() }.map { s => s.folder.clone() }
     let bad = with_fix(a, answer.skills(a.facts, a.view, a.agents, faulty))
     bad.append_cloned(brought)
     for s in bad { for line in fault_lines(a, s, true) { needs.push("  ${line}\n") } }
+    problems.append_move(refused_ones(a, home, bad))
     // What else stops a copy, such as a link that leads nowhere: one line for all the agents and one reason.
     let broken: Vec<(str, Vec<str>)> = []
     for r in a.view.rows {
@@ -187,21 +193,34 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer
         if broken.find_index({ x => x.0 == said }) is .Some(i) { broken[i].1.push(name) } else { broken.push((said, [name])) }
     }
     for (said, whom) in broken { needs.push("  Broken for ${spoken(whom)}: ${said}\n") }
-    for k in 0..a.facts.skills.len() { if view.for_nobody(a.facts, a.view.rows, k) { needs.push("  ${facts.name_of(a.facts.skills[k])}: ${answer.NOBODY} (${answer.short(home, a.facts.skills[k].folder)})\n") } }
+    for k in 0..a.facts.skills.len() {
+        if !view.for_nobody(a.facts, a.view.rows, k) { continue }
+        let (name, folder) = (facts.name_of(a.facts.skills[k]), a.facts.skills[k].folder.clone())
+        needs.push("  ${name}: ${answer.NOBODY} (${answer.short(home, folder)})\n")
+        problems.push(Problem { kind: .Nobody, say: "Can be started by nobody", why: answer.NOBODY, name: .Some(name), ids: [folder.clone()], at: ["${answer.short(home, folder)}/SKILL.md"], agents: [], next: [] })
+    }
     let none = wants.read("")
     let w = try { load_wishes(home)? } catch {
         e => {
             needs.push("  Could not read ~/${WANTS}, so what you chose is not compared: ${e.kind}\n")
+            problems.push(Problem { kind: .Unread, say: "What you chose could not be read", why: "So it is not compared with the disk: ${e.kind}.", name: .None, ids: [], at: ["~/${WANTS}"], agents: [], next: [] })
             none
         }
     }
-    needs.push(unmet_line(a, w))
+    let (line, astray) = unmet_line(a, w)
+    needs.push(line)
+    problems.append_move(astray)
     needs.push(disagree(a, w.wishes))
     let next = answer.allow(unread)
     for agent in 0..a.agents.len() {
-        let room = room_in(a, agent, shell_room, brought, true)
+        let room = room_in(a, agent, r.shell_room, brought, true)
         needs.push(differences(a, agent, room))
-        if room is .Some(m) { next.append_move(more_room(m)) }
+        let .Some(m) = room else { continue }
+        next.append_move(more_room(m))
+        // The lines are about this folder. A person who asks from no folder in particular wants to know of the newest list, wherever that was, as `limit` tells it.
+        if !r.json { continue }
+        let newest: Option<Room> = if m.list is .None { room_of(r, a.agents[agent].key) } else { .Some(m) }
+        if newest is .Some(m) { problems.append_move(full_list(m)) }
     }
     for u in unread { if !u.hides() { needs.push("  ${closed(u, a.agents, home)}\n") } }
     for s in a.facts.skills { if s.cut { needs.push("  ${long(s, home)}\n") } }
@@ -210,6 +229,19 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer
         for folder in c.folders { needs.push(" ${answer.short(home, folder)}") }
         needs.push("\n")
     }
+    // The file of choices is one problem, also when the agents and repos to leave out are not known for it. Then its `why` has both.
+    let others: Vec<facts.Unread> = []
+    for u in unread {
+        if u.path == std.path.join(home, WANTS) && problems.find_index({ p => p.name is .None && p.at == ["~/${WANTS}"] }) is .Some(i) { problems[i].why = answer.unread(home, a.agents, [u.clone()])[0].why.clone(); problems[i].next = answer.allow([u.clone()]) } else { others.push(u.clone()) }
+    }
+    problems.append_move(unread_ones(a, home, others))
+    for c in a.view.duplicated {
+        if c.same == .Some(true) { continue }
+        let (say, why) = if c.same is .None { ("Copies that could not be compared", "one of them cannot be read whole") } else { ("Copies with different content", "not all of them hold the same") }
+        problems.push(Problem { kind: .Copies, say, why: "${c.folders.len()} folders have a skill of this name, and ${why}.", name: .Some(c.name.clone()), ids: c.folders.clone(), at: c.folders.map { f => answer.short(home, f) }, agents: [], next: [] })
+    }
+    let sorted: Vec<Problem> = []
+    for kind in [Trouble.Refused, .Nobody, .Choice, .Copies, .Link, .Script, .Unread, .List] { sorted.append_move(problems.filter { p => p.kind == kind }) }
     // The whole answer stays under 2 KB. The lines that do not fit are counted, and --json has them all.
     let last = uses_line(a, used)
     let room: u64 = 80
@@ -224,19 +256,27 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer
     }
     if left > 0 { out.push("  and ${left} more ${if left == 1 { "line" } else { "lines" }}. See all of it with: skill-studio look --json\n") }
     out.push(last)
-    answer.Answer { next, ..answer.done(out, Seen { agents: counts, needs: lines.map { line => line.trim().clone() }, unread: answer.unread(home, a.agents, unread) }) }
+    answer.Answer { next, ..answer.done(out, Seen { agents: counts, needs: lines.map { line => line.trim().clone() }, problems: sorted, unread: answer.unread(home, a.agents, unread) }) }
 }
 
-/// The lines for what the wants file asks that the disk does not have.
-fn unmet_line(a: Look, choices: wants.Choices) -> str needs { disk.Read } {
+/// The lines for what the wants file asks that the disk does not have, and the names of the skills that `apply` would change.
+fn unmet_line(a: Look, choices: wants.Choices) -> (str, Vec<Problem>) needs { disk.Read } {
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
-    let unmet = wanted(a, choices, mut files, mut hopes) catch { e => return "  Could not compare the disk with ~/${WANTS}: ${e.kind}: ${e.path}\n" }
-    let out = ""
-    if !wants_line(unmet).is_empty() { out.push("  ${wants_line(unmet)}\n") }
+    let one = Problem { kind: .Choice, say: "", why: "", name: .None, ids: [], at: ["~/${WANTS}"], agents: [], next: [] }
+    let unmet = wanted(a, choices, mut files, mut hopes) catch {
+        e => return ("  Could not compare the disk with ~/${WANTS}: ${e.kind}: ${e.path}\n", [Problem { kind: .Unread, say: "What you chose could not be compared with the disk", why: "${answer.short(a.facts.home, e.path)}: ${e.kind}.", ..one }])
+    }
+    let (out, problems): (str, Vec<Problem>) = ("", [])
+    let line = wants_line(unmet)
+    if !line.is_empty() { out.push("  ${line}\n"); problems.push(Problem { say: "What you chose cannot be used", why: line, ..one.clone() }) }
     if !unmet.names.is_empty() { out.push("  Not what you wanted: ${some(unmet.names)}. ~/${WANTS} asks for more than the disk has. Run: skill-studio apply\n") }
+    for name in unmet.names { problems.push(Problem { say: "Not as you chose", why: "~/${WANTS} asks for more than the disk has.", name: .Some(name.clone()), ids: a.facts.skills.filter { s => facts.name_of(s) == name }.map { s => s.folder.clone() }, at: [], next: [answer.Next { say: "Put back what you chose", args: ["apply"] }], ..one.clone() }) }
     if !unmet.missing.is_empty() { out.push("  Wanted in ~/${WANTS} but not ${if hiding(a.facts.unread).is_empty() { "on this Mac" } else { "among the skills that could be read" }}: ${some(unmet.missing)}\n") }
     if !unmet.idle.is_empty() { out.push("  In ~/${WANTS} for an agent that does not load it: ${some(unmet.idle.map { u => u.what.clone() })}\n") }
-    for u in unmet.never { out.push("  ~/${WANTS} asks what cannot be. ${u.what}\n") }
-    out
+    for u in unmet.never {
+        out.push("  ~/${WANTS} asks what cannot be. ${u.what}\n")
+        problems.push(Problem { say: "Cannot be as you chose", why: "${if u.what.starts_with("how ") { upper(u.what) } else { u.what.clone() }}${if u.what.ends_with(".") { "" } else { "." }}", name: if u.ids.is_empty() { .None } else { .Some(name_at(a, u.ids[0])) }, ids: u.ids.clone(), agents: if u.agent.is_empty() { [] } else { [u.agent.clone()] }, ..one.clone() })
+    }
+    (out, problems)
 }

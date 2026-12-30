@@ -12,11 +12,17 @@ final class Activity {
     private(set) var told: Uses?
     private(set) var trouble: Trouble?
     private(set) var month = Month()
+    /// Of all 30 days and all agents, whatever is looked at.
+    private(set) var whole = Month.Tally()
+    /// How many uses were found of each agent that left a history, with a plus when there may be more.
+    private(set) var byAgent: [Agent.ID: String] = [:]
     /// Of the chosen day, or of all.
     private(set) var tally = Month.Tally()
     private var counting: Task<Void, Never>?
     /// Whether the count that runs may miss what was asked for since it began.
     private var isDue = false
+    /// Whether only Home waits for the count that runs.
+    private var isForHome = false
 
     var lens = Month.Lens() { didSet { if lens != oldValue { group() } } }
     /// Nothing for all 30 days.
@@ -32,6 +38,8 @@ final class Activity {
     var isCounting: Bool { counting != nil }
     /// When the newest count was made, as the program says.
     var counted: Date? { told?.countedAt }
+    /// Why the last count failed, and from when the numbers are that are still shown.
+    var said: String? { trouble.map { "\($0.words)\(counted.map { " These are the numbers from \($0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened))." } ?? "")" } }
     var chosen: Month.Day? { month.days.first { $0.id == day } }
 
     /// By the newest count, or before the first one by what the list tells of one from before.
@@ -46,7 +54,10 @@ final class Activity {
     var unheard: [Uses.Heard] { heard.filter { ($0.why != nil) && (lens.agent == nil || lens.agent == $0.id) } }
 
     /// Counts what is new. There is one count at a time, and who asks meanwhile waits for that one. With `again` one more follows it, however often that was asked.
-    func count(again: Bool = false) async {
+    func count(again: Bool = false, forHome: Bool = false) async {
+        // One that was stopped has no numbers for who asks now.
+        while let counting, counting.isCancelled { await counting.value }
+        isForHome = forHome && (isForHome || !isCounting)
         if again, isCounting { isDue = true }
         let count = counting ?? Task {
             repeat {
@@ -55,13 +66,17 @@ final class Activity {
                     told = try await library.count()
                     trouble = nil
                     group()
-                } catch { trouble = error }
-            } while isDue
+                    sum()
+                } catch { if !Task.isCancelled { trouble = error } }
+            } while isDue && !Task.isCancelled
             counting = nil
         }
         counting = count
         await count.value
     }
+
+    /// Stops the count that runs, if nothing but Home waits for it.
+    func leaveHome() { if isForHome { counting?.cancel() } }
 
     /// Goes some days on in the calendar, as the arrow keys do. The first press chooses the last day.
     func step(_ by: Int) {
@@ -69,6 +84,16 @@ final class Activity {
         let now = month.days.firstIndex { $0.id == day }
         let next = now.map { $0 + by } ?? last
         if month.days.indices.contains(next) { day = month.days[next].id }
+    }
+
+    private func sum() {
+        guard let told else { return }
+        whole = Month(told, .init()).tally(of: nil)
+        byAgent = Dictionary(uniqueKeysWithValues: told.agents.filter(\.hasHistory).map { agent in
+            let month = Month(told, .init(agent: agent.id))
+            let found = month.tally(of: nil).found
+            return (agent.id, found.formatted() + (month.days.allSatisfy(\.isWhole) ? "" : "+"))
+        })
     }
 
     private func group() {

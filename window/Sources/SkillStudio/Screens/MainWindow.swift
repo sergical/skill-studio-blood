@@ -10,6 +10,7 @@ struct MainWindow: View {
         } content: {
             Group {
                 switch browser.shelf {
+                case .home: HomeColumn(browser: browser)
                 case .activity: ActivityColumn(browser: browser)
                 case .changes: ChangesColumn(browser: browser)
                 default: SkillListColumn(browser: browser)
@@ -18,7 +19,9 @@ struct MainWindow: View {
             .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
         } detail: {
             Group {
-                if browser.shelf == .activity {
+                if browser.shelf == .home {
+                    HomePage(browser: browser)
+                } else if browser.shelf == .activity {
                     ActivityPage(browser: browser)
                 } else if let id = browser.chosen, let skill = browser.library.skill(id) {
                     SkillPage(skill: skill, library: browser.library, history: browser.history, open: browser.open, copy: browser.copy)
@@ -41,8 +44,8 @@ struct MainWindow: View {
         }
         // New uses are made in another window, so they are counted when the person comes back from it.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await browser.recount() }
-            Task { await browser.reread() }
+            if browser.shelf != .home { Task { await browser.recount() } }
+            Task { await browser.reread(counting: true) }
         }
         // A look comes after a change that somebody else made.
         .onChange(of: browser.library.moment) { Task { await browser.reread() } }
@@ -50,10 +53,11 @@ struct MainWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             if browser.shelf == .activity { Task { await browser.recount(again: true) } }
             // Today is another day.
-            Task { await browser.reread() }
+            Task { await browser.reread(counting: true) }
         }
-        .onChange(of: browser.shelf == .activity) { _, isOpen in
-            if isOpen { Task { await browser.recount() } }
+        .onChange(of: browser.shelf) { _, shelf in
+            if shelf == .activity { Task { await browser.recount() } }
+            if shelf == .home { Task { await browser.home.read(counting: true) } }
         }
         .task {
             await browser.start()

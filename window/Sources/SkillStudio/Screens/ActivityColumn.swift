@@ -25,11 +25,7 @@ struct ActivityColumn: View {
                         }
                     }
                     .labelsHidden()
-                    if let trouble = activity.trouble {
-                        TroubleBar(words: "\(trouble.words)\(activity.counted.map { " These are the numbers from \($0.formatted(date: .omitted, time: .shortened))." } ?? "")", browser: browser) {
-                            await browser.start()
-                        }
-                    }
+                    if let said = activity.said { TroubleBar(words: said, browser: browser) { await browser.start() } }
                     if activity.told != nil {
                         CalendarGrid(activity: activity)
                         Text(status).font(.caption).foregroundStyle(.secondary)

@@ -3,8 +3,6 @@ import SwiftUI
 struct SkillListColumn: View {
     @Bindable var browser: Browser
     @FocusState private var focus: Part?
-    /// The shell has not answered for a while.
-    @State private var isShellSlow = false
 
     private enum Part { case filter, list }
 
@@ -37,23 +35,7 @@ struct SkillListColumn: View {
                     .onKeyPress(.upArrow) { step(-1) }
                     .onKeyPress(.escape) { leaveFilter() }
                     .onSubmit { focus = .list }
-                if library.isShellSilent {
-                    TroubleBar(
-                        words: library.isAskingShell
-                            ? "Waiting for your shell…"
-                            : "Your shell did not answer. These are the skills in the usual folders. If you moved the folder of an agent, a change would go to the wrong file, so nothing can be changed yet.",
-                        browser: browser)
-                }
-                if library.hasList {
-                    if let trouble = library.trouble, let read = library.read {
-                        TroubleBar(words: "\(trouble.words) This is the list from \(read.formatted(date: .omitted, time: .shortened)).", browser: browser)
-                    } else if let remark = library.remark {
-                        TroubleBar(words: remark, browser: browser)
-                    }
-                    if !library.isFollowing, library.trouble == nil {
-                        TroubleBar(words: "macOS does not tell Skill Studio of changes at the moment. What is changed elsewhere shows only after Try Again.", browser: browser)
-                    }
-                }
+                ListTrouble(browser: browser)
                 let blocked = library.unread.filter(\.privacy)
                 if let first = blocked.first {
                     TroubleBar(
@@ -80,33 +62,19 @@ struct SkillListColumn: View {
         case .all: "Skills"
         case .want(let want): want.title
         case .agent(let id): library.agents.first { $0.id == id }?.name ?? id
-        case .activity, .changes: ""
+        case .home, .activity, .changes: ""
         }
     }
 
     @ViewBuilder private var empty: some View {
-        if let trouble = library.trouble, !library.hasList {
-            ContentUnavailableView {
-                Label("Your skills could not be read", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(trouble.words)
-            } actions: {
-                Button("Try Again") { Task { await browser.start() } }
-            }
+        if !library.hasList {
+            NoListYet(browser: browser)
         } else if !browser.filter.isEmpty {
             ContentUnavailableView.search(text: browser.filter)
         } else if case .want = browser.shelf, library.knowsNothing {
             ContentUnavailableView("Not known at the moment", systemImage: "questionmark")
-        } else if library.hasList {
-            ContentUnavailableView(browser.isShort(browser.shelf) ? "No skills here that could be read" : "No skills here", systemImage: "square.stack.3d.up")
         } else {
-            ProgressView(isShellSlow ? "Waiting for your shell, which knows where your agents keep their skills" : "Reading your skills")
-                .multilineTextAlignment(.center)
-                .padding()
-                .task(id: library.isAskingShell) {
-                    if library.isAskingShell { try? await Task.sleep(for: .seconds(2)) }
-                    if !Task.isCancelled { isShellSlow = library.isAskingShell }
-                }
+            ContentUnavailableView(browser.isShort(browser.shelf) ? "No skills here that could be read" : "No skills here", systemImage: "square.stack.3d.up")
         }
     }
 
@@ -184,6 +152,60 @@ private struct FilterField: View {
     }
 }
 
+/// Stands where skills will be: why there is no list, or that it is still read.
+struct NoListYet: View {
+    let browser: Browser
+    /// The shell has not answered for a while.
+    @State private var isShellSlow = false
+
+    var body: some View {
+        let library = browser.library
+        if let trouble = library.trouble {
+            ContentUnavailableView {
+                Label("Your skills could not be read", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(trouble.words)
+            } actions: {
+                Button("Try Again") { Task { await browser.start() } }
+            }
+        } else {
+            ProgressView(isShellSlow ? "Waiting for your shell, which knows where your agents keep their skills" : "Reading your skills")
+                .multilineTextAlignment(.center)
+                .padding()
+                .task(id: library.isAskingShell) {
+                    if library.isAskingShell { try? await Task.sleep(for: .seconds(2)) }
+                    if !Task.isCancelled { isShellSlow = library.isAskingShell }
+                }
+        }
+    }
+}
+
+/// Why the list is an old one, or not a whole one, but for places that could not be read.
+struct ListTrouble: View {
+    let browser: Browser
+
+    var body: some View {
+        let library = browser.library
+        if library.isShellSilent {
+            TroubleBar(
+                words: library.isAskingShell
+                    ? "Waiting for your shell…"
+                    : "Your shell did not answer. These are the skills in the usual folders. If you moved the folder of an agent, a change would go to the wrong file, so nothing can be changed yet.",
+                browser: browser)
+        }
+        if library.hasList {
+            if let trouble = library.trouble, let read = library.read {
+                TroubleBar(words: "\(trouble.words) This is the list from \(read.formatted(date: .omitted, time: .shortened)).", browser: browser)
+            } else if let remark = library.remark {
+                TroubleBar(words: remark, browser: browser)
+            }
+            if !library.isFollowing, library.trouble == nil {
+                TroubleBar(words: "macOS does not tell Skill Studio of changes at the moment. What is changed elsewhere shows only after Try Again.", browser: browser)
+            }
+        }
+    }
+}
+
 /// Says why the list is an old one, or not a whole one.
 struct TroubleBar: View {
     let words: String
@@ -204,7 +226,7 @@ struct TroubleBar: View {
                     .lineLimit(7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
-                    if let blocked { Button("Open System Settings") { openURL(settings(for: blocked)) } }
+                    if let blocked { Button("Open System Settings") { openURL(Self.settings(for: blocked)) } }
                     Group {
                         Button("Try Again") { Task { if let again { await again() } else { await browser.start() } } }
                         if browser.library.isShellSilent { Button("Use the Usual Folders") { browser.library.useUsualFolders() } }
@@ -218,7 +240,7 @@ struct TroubleBar: View {
         .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
     }
     /// The page where a person can let the app in: the one for the three folders and for other disks, or that for all the rest.
-    private func settings(for path: String) -> URL {
+    static func settings(for path: String) -> URL {
         let own = [URL.desktopDirectory, .documentsDirectory, .downloadsDirectory].map(\.path) + ["/Volumes"]
         let page = own.contains { path == $0 || path.hasPrefix($0 + "/") } ? "FilesAndFolders" : "AllFiles"
         return URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_\(page)")!

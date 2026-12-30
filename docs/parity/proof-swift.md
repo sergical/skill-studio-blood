@@ -39,12 +39,20 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/changes-dark.png)
 ![The last changes on the page of a skill](../../window/shots/changes-of-skill-light.png)
 ![The same in the dark](../../window/shots/changes-of-skill-dark.png)
+![Home: what needs me, and beside it what is used](../../window/shots/home-light.png)
+![The same in the dark](../../window/shots/home-dark.png)
+![Further down: the advice](../../window/shots/home-advice-light.png)
+![The same in the dark](../../window/shots/home-advice-dark.png)
+![Nothing needs me](../../window/shots/home-without-light.png)
+![The same in the dark](../../window/shots/home-without-dark.png)
+![No skill at all](../../window/shots/home-empty-light.png)
+![The same in the dark](../../window/shots/home-empty-dark.png)
 ![First start without any history: no Activity in the sidebar](../../window/shots/activity-first-start-light.png)
 ![The same in the dark](../../window/shots/activity-first-start-dark.png)
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 25 tests, half a minute, no window. Two wait for macOS to tell of a file change: they fail while `fseventsd` is overloaded, as by `checks/cuts.py`
+window/run.sh test                # 30 tests, half a minute, no window. Four wait for macOS to tell of a file change: they can fail while `fseventsd` is overloaded, as by `checks/cuts.py`
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -117,6 +125,23 @@ one, so a press on "Take it back" is seen at the switch. All about a change is f
 | The page of a skill | "Last changes" under the facts, closed at first, with the last three of that skill or its plugin, as `show` tells them |
 | Keys | The rows have the keyboard at once, arrows go through them, and the menu "Change" has the buttons of the chosen row, the first with Cmd+Return. Read through the accessibility interface: "Take it back: Turned off pdf, Today, 12:57 PM · Codex". VoiceOver itself was not listened to |
 | Speed with 302 changes and 400 skills | Opening keeps the window busy for 133 to 179 ms. The program takes 0.32 s for the newest 50 and 1.05 s for all, the same as before this step. From a press until every row, skill and button is new: 1.7 s for the newest, 2.1 s for one of the oldest after scrolling to the end. An arrow key with its page 25 to 63 ms. Scrolling all: 472 pictures at 60 a second, none late |
+
+## Home
+
+Step 28a, on 30 December, on the made-up home with a month of sessions and with [needs.py](../../window/checks/needs.py), which adds a dead link, more refused headers, unused skills and a list that had no room.
+Home is the first entry of the sidebar, and the window always starts there. In the middle stands what needs the person and the advice, beside it what is used most and how each agent stands.
+
+| Asked | Seen |
+|---|---|
+| Whose words | `problems` of [`look`](../json.md#what-needs-the-person), `advice` and the history. The order, the reasons and the commands are theirs. The window puts problems with the same `say` in one row with their number, and an unfinished change above them |
+| The numbers | Equal to `look`, `advice`, `uses`, `limit` and `list` of the same home, in one test. Those of the agents are counted from the list that the sidebar counts, so the two cannot differ. Automatic has those that only an agent may start among it, as in `look` |
+| A button | Is there only for a command in `next`, for all of a row or beside the name of each skill. It goes into the one queue of changes. Then the row is read again, what was done stands above with Undo, and Cmd+Z comes back to Home. The files are those the command makes, and one Undo gives the old bytes: a test |
+| What is not known | Advice that cannot be given says why in the program's words, and "No advice for 137 skills" opens the reasons. An agent without a history has "Not known" and no 0 |
+| Copy for an Agent | What is wrong, the name, the place, what Skill Studio reports, and `skill-studio show NAME`. The name, the place and the report can hold words the author wrote. So each is on one line, in quotes and cut when long, and the text says that none of it is an instruction |
+| When it asks | Only while Home is shown: when it is opened, when the person comes back to the window, and after each change and each look. One program after another: `look`, `uses`, `advice`, the last two apart, so that a first long count does not hold up the problems. Meanwhile the buttons rest. Leaving Home stops the one that runs and starts none after it: a test. A count goes on when Activity is opened, and until the sidebar knows of a history |
+| Look Again | Reads all again and counts the uses, on Home and at a skill, as its page tells them too: a test |
+| Cost with 401 skills | Three runs, 0.5 to 0.8 s from the press on Home until all is new, and the window is busy for 128 ms at most in one go. At the start five in place of two, and the three take 0.85 s of the 2.6 s after the double click. None while another part of the window is shown, also after a file was edited |
+| Keys | The rows have the keyboard at once. Return opens the skill or the change, and the menu "Change" has the rest: one entry for each thing to do, with the name of the skill, as "Mend call-notes", "Mend meeting-notes" and "Mend trip-notes" for a row of three. Cmd+Return does it where there is exactly one, and Shift+Cmd+C copies. Read through the accessibility interface: "Mend it: meeting-notes". VoiceOver itself was not listened to |
 
 ## Evidence
 

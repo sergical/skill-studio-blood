@@ -18,7 +18,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **See what needs me** (`status`, `scan`, Home counts): per agent, how many skills it has, and what is broken | keep: `look` | partly: no missing-folder or update rows | S |
+| **See what needs me** (`status`, `scan`, Home counts): per agent, how many skills it has, and what is broken | keep: `look`, and Home in the window | partly: no missing-folder or update rows | S |
 | **List and filter skills** (`library`, `scan`, Skills page): search; filter by agent, source, state, repo, problem, used or not; sort; limit | keep: `list` with the same filters in text and JSON | missing: only the whole `look --json` | M |
 | **Page of one skill** (`show`, Skill page): description, state per agent and why, where it lives, source, size, problems with the fix, uses, who names it, last changes with undo | keep: `show` | partly: has state, reason, path, uses; lacks description, source, size, problems, names, changes | M |
 | **See why an agent has it, or not**: which setting, folder or header decides | keep | partly: OpenCode patterns, its newer rule list and `opencode.jsonc` are not read; "only the agent may start it" is not a state | S |
@@ -40,7 +40,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **Try another limit and see who gains** | merge into one line: "this value shows all of them". No prediction per skill | done for Claude Code and Codex: `limit claude`, `limit codex`. pi and OpenCode have no limit, for Cursor and Grok Build it is not known | - |
 | **Save or take back the limit** from the app | keep: one more key for the existing settings edit and undo. The only decision known to come from this product's output | done: `limit claude all`, a value or `default`, with undo. See [how each agent counts](../architecture.md#the-limit-of-an-agents-list) | - |
 | **Compare two agents** | merge into `list --agent A --not B` and the coverage grid | partly: "agents disagree" lines | S |
-| **Copy guidance or a prompt for an agent** | keep one: "copy as a prompt" on what needs me | missing | S |
+| **Copy guidance or a prompt for an agent** | keep one: "Copy for an Agent" on what needs me | done, in the window | S |
 
 ### What is wrong
 
@@ -56,6 +56,10 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **Folder that macOS blocks**: names Documents, Desktop or Downloads and where to allow it | keep | partly: gives the plain error | S |
 | **Health of our own files** (journal, quarantine, parked folders, recovery) | drop: the design that needed them is gone | missing | S |
 | **Agent reads the whole shared folder through one link, so one skill cannot be off for it** | drop: off by name works through a link | missing | S |
+
+**Accepted for now:**
+
+- The text of `look` offers `fix NAME`. Typed from an old answer it can mend another copy that has the name by then. `problems` in its JSON, and so the window, names the copy by its ID.
 
 ### Skills that name other skills
 
@@ -100,7 +104,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **Home**: what needs me, updates, not used, weeks, most used, per agent | keep: *screen*. First card is what needs me | partly: data only | M |
+| **Home**: what needs me, updates, not used, weeks, most used, per agent | keep: *screen*. First is what needs me | done: what needs me, advice, most used, per agent. Newer versions come with step 31, weeks are in Activity | M |
 | **Skills**: search, filters, sort, many selected, arrow keys, fix button on the row | keep: *screen* | missing | M |
 | **Skill**: the page of one skill, with changes from there | keep: *screen* | partly: data only | M |
 | **Coverage grid**: skills by agents | keep: a second view of Skills, same data | partly: data only | S |

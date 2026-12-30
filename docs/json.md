@@ -122,7 +122,7 @@ What each command adds:
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
-| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread`. When an agent's list had no room for every description, the frame's `next` holds the command that makes it, `limit claude all`, or `limit claude` where that alone does not do. The same goes for `show` of a skill that lost its description |
+| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. `problems`: the same for a window, see [What needs the person](#what-needs-the-person). And `unread`. When an agent's list had no room for every description, the frame's `next` holds the command that makes it, `limit claude all`, or `limit claude` where that alone does not do. The same goes for `show` of a skill that lost its description |
 | `uses` | See [Uses](#uses) |
 | `advice` | See [Advice](#advice) |
 | `limit AGENT` | See [Limit](#limit) |
@@ -479,6 +479,33 @@ name it asks only for that skill or that source.
 - **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.
 - Sessions started in a temporary folder outside the home are left out: they are test runs.
 
+## What needs the person
+
+`look` has it as text in `needs`, and in `problems` as one entry for each skill and reason, the worst first:
+
+```json
+{
+  "problems": [{
+    "kind": "refused", "say": "Cannot be loaded by pi", "why": "The text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it.",
+    "name": "notes", "ids": ["/Users/me/.agents/skills/notes"], "at": ["~/.agents/skills/notes/SKILL.md"], "agents": ["pi"],
+    "next": [{ "say": "Mend it", "args": ["fix", "/Users/me/.agents/skills/notes"] }]
+  }]
+}
+```
+
+- **`kind`**, in the order of the list: `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
+  `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that could not be read, or not in full, and what may be missing for it; `list`, an agent's newest list had no room for all.
+- **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. Neither repeats what the author of a skill wrote, but for a word before a colon in its header.
+- **`name`** is null when it is about no skill, and a dead link's own name. **`ids`** are its copies, as in `list`, and empty for a dead link. **`at`** are the files or folders, and `agents` those it is about, empty when that is all or none in particular.
+- **`next`** has only commands that change something. `fix` names the copy by its ID. One without `args` is something to do in System Settings. It is empty when only the person can say what to write.
+- A full list is found also when it is from another folder than this one, as `limit` does, and is left out once the limit was made high enough, while `needs` and the frame's `next` are about the list of this folder.
+- Every line of `needs` that stops something, or that the person has to mend, is in it. These lines are not, as nothing is stopped and nothing is broken:
+  - an agent that has a skill in another state than the others, which can be on purpose;
+  - a skill changed since an agent's session, and a list that does not fit our table of agents: the next session, or a later version of this program, settles it;
+  - a description longer than the agent gives, and a Codex that gives every skill by name: each skill can still be used;
+  - copies with the same content;
+  - a choice for a skill that is not on this Mac, or for an agent that does not load it: it waits, and stops no other.
+
 ## Advice
 
 `advice` gives the skills worth changing, each with the command. It reads, and counts nothing: it goes by the last `uses`. The rules are in [usage.md](parity/usage.md#what-advice-says).
@@ -488,7 +515,7 @@ name it asks only for that skill or that source.
   "advice": [{
     "name": "pdf", "ids": ["/Users/me/.agents/skills/pdf"], "reason": "unused", "typed": 0, "chars": 312, "agents": ["claude", "codex"],
     "why": "nobody used it in the 30 days to 2026-12-30. Its description, 312 characters, is in every session of Claude Code and Codex.",
-    "next": { "say": "To turn it off", "args": ["set", "pdf", "off"] }
+    "next": { "say": "Turn it off", "args": ["set", "pdf", "off"] }
   }],
   "left_out": [{ "names": ["notes"], "why": "Another skill names it and may need it. skill-studio show NAME says which." }],
   "counted": { "from": "2026-12-01", "to": "2026-12-30", "at": "2026-12-30T09:12:44+01:00", "agents": [] }

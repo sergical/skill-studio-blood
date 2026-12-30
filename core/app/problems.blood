@@ -1,0 +1,81 @@
+/// What `look` says needs the person, for a program to show: one entry for each skill and reason, the worst first.
+namespace app
+
+/// What kind of thing it is, in the order a person should see them.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+enum Trouble { Refused, Nobody, Choice, Copies, Link, Script, Unread, List }
+
+/// One thing that needs the person. `say` is the same for all skills with the same reason, so that a reader can count them, and `why` is what there is to say of this one.
+/// `name` is `None` when it is about no skill, `ids` are its copies, none for a dead link, and `at` where it is, as a person reads a path. `agents` are those it is about. `next` holds only what changes something, or what a person has to allow.
+@derive(Eq, Show, std.Json)
+struct Problem { kind: Trouble, say: str, why: str, name: Option<str>, ids: Vec<str>, at: Vec<str>, agents: Vec<str>, next: Vec<answer.Next> }
+
+/// The agents with the short names `keys` as in "Codex and pi", or "any agent" when that is all of several.
+fn any_of(a: Look, keys: Vec<str>) -> str { if keys.len() > 1 && keys.len() == a.agents.len() { "any agent" } else { spoken(a.agents.filter { g => keys.contains(g.key) }.map { g => g.name.clone() }) } }
+
+/// The copies that some agent cannot load: for the faults in their header, `bad` as `with_fix` gives them, and for anything else, a dead link among it.
+fn refused_ones(a: Look, home: str, bad: Vec<answer.Skill>) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    for s in bad {
+        let .Some(h) = s.header else { continue }
+        let (keys, whys): (Vec<str>, Vec<str>) = ([], [])
+        for x in h.faults { whys.push(x.why.clone()); for g in x.agents { if !keys.contains(g) { keys.push(g.clone()) } } }
+        let next: Vec<answer.Next> = if h.can_fix && a.at.contains_str(s.path) { [answer.Next { say: "Mend it", args: ["fix", s.id.clone()] }] } else { [] }
+        out.push(Problem { kind: .Refused, say: "Cannot be loaded by ${any_of(a, keys)}", why: "${upper(std.text.join(whys, ". And "))}.", name: .Some(s.name.clone()), ids: [s.id.clone()], at: ["${s.folder}/SKILL.md"], agents: keys, next })
+    }
+    for r in a.view.rows {
+        let (.Some(.Broken { why }), .Some(e), key) = (r.rule.clone(), r.entry, a.agents[r.agent].key.clone()) else { continue }
+        let entry = a.facts.entries[e].clone()
+        if entry.skill is .Some(s) && facts.refused(a.agents[r.agent], a.facts.skills[s]) is .Some(_) { continue }
+        let (kind, at): (Trouble, str) = (if entry.kind is .DeadLink { .Link } else { .Refused }, answer.short(home, entry.path))
+        if out.find_index({ p => p.kind == kind && p.name == .Some(r.name.clone()) && p.at == [at.clone()] && p.why == "${upper(why)}." }) is .Some(i) { if !out[i].agents.contains(key) { out[i].agents.push(key) }; continue }
+        out.push(Problem { kind, say: "", why: "${upper(why)}.", name: .Some(r.name.clone()), ids: if entry.skill is .Some(s) { [a.facts.skills[s].folder.clone()] } else { [] }, at: [at], agents: [key], next: [] })
+    }
+    for p in mut out { if p.say.is_empty() { p.say = if p.kind is .Link { "A link that leads nowhere" } else { "Cannot be loaded by ${any_of(a, p.agents)}" } } }
+    out
+}
+
+/// What could not be read, or not in full, and what may be missing for it.
+fn unread_ones(a: Look, home: str, unread: Vec<facts.Unread>) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    for u in unread {
+        let lost = match u.of {
+            .Skills => "a skill may be missing",
+            .Settings | .RepoSettings | .Sidecar => "how an agent stands to a skill may not be known",
+            .Content => "a difference between copies may be missing",
+            .Sources => "a plugin's skill, or where a skill is from, may be missing",
+            .History => "uses may be missing",
+        }
+        out.push(Problem { kind: .Unread, say: "Could not be read, so ${lost}", why: answer.unread(home, a.agents, [u.clone()])[0].why.clone(), name: .None, ids: [], at: [answer.short(home, u.path)], agents: u.agents.map { i => a.agents[i].key.clone() }, next: answer.allow([u.clone()]) })
+    }
+    for s in a.facts.skills { if s.cut { out.push(Problem { kind: .Unread, say: "Too long to be read in full", why: "Its SKILL.md has more than ${facts.LONGEST / 1024 / 1024} MB, and only that much of it was read.", name: .Some(facts.name_of(s)), ids: [s.folder.clone()], at: ["${answer.short(home, s.folder)}/SKILL.md"], agents: [], next: [] }) } }
+    out
+}
+
+/// What the look `scripts` at the scripts of the skill `name` found, an entry for each of the two kinds.
+fn script_ones(home: str, name: str, folder: str, scripts: answer.Scripts) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    let one = Problem { kind: .Script, say: "", why: "", name: .Some(name.clone()), ids: [folder.clone()], at: [], agents: [], next: [] }
+    if !scripts.may_hide.is_empty() { let f = scripts.may_hide[0]; out.push(Problem { say: "May hide code in a script", why: "Line ${f.line}. ${f.why}${more_files(scripts.may_hide.len())}", at: [answer.short(home, std.path.join(folder, f.file))], ..one.clone() }) }
+    if !scripts.not_looked_at.is_empty() { let f = scripts.not_looked_at[0]; out.push(Problem { say: "Not looked at in full for hidden code", why: "${f.why}${more_files(scripts.not_looked_at.len())}", at: [answer.short(home, std.path.join(folder, f.file))], ..one.clone() }) }
+    out
+}
+
+fn more_files(n: u64) -> str { if n < 2 { "" } else { " And ${plural(n - 1, "more file")} of it." } }
+
+/// The list of agent `m` when the newest one it wrote down, in whatever folder, had too little room, and the limit was not made high enough since.
+fn full_list(m: Room) -> Vec<Problem> needs { disk.Read } {
+    let .Some(b) = m.list else { return [] }
+    if !b.full() { return [] }
+    let n = m.need()
+    if !m.same && n.size is .None && !n.names && !n.short { return [] }
+    let parts: Vec<str> = []
+    if b.cut > 0 { parts.push("${plural(b.cut, "description")} ${if b.cut == 1 { "was" } else { "were" }} shortened") }
+    if b.lost > 0 { parts.push("${plural(b.lost, "skill")} came by name alone") }
+    if (b.missing ?? 0) > 0 { parts.push("at least ${plural(b.missing ?? 0, "skill")} ${if b.missing == .Some(1) { "was" } else { "were" }} left out") }
+    let who = m.who()
+    [Problem { kind: .List, say: "No room for all of ${who.name}'s list of skills", why: "In its last list${if m.in_folder { "" } else { ", from a session in another folder" }}, ${spoken(parts)}.", name: .None, ids: [], at: [], agents: [who.key.clone()], next: more_room(m).filter { n => n.args.contains("all") } }]
+}
+
+fn upper(said: str) -> str { if said.is_empty() || said.byte(0) >= 0x80 { said.clone() } else { "${said[0..1].upper()}${said[1..said.len()]}" } }

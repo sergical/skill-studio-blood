@@ -1,0 +1,181 @@
+import Foundation
+import Subprocess
+import Testing
+
+@testable import SkillStudio
+
+/// Home, against the real program on a home that has something of everything.
+extension LibraryTests {
+    /// What the program answers, read without the window's own types.
+    private func told(_ words: String...) async throws -> [String: Any] {
+        let ran = try await Subprocess.run(
+            .path(.init(program.file.path)), arguments: .init(words + ["--json"]), environment: program.environment, workingDirectory: .init(home.path), output: .bytes(limit: 1 << 24))
+        let answer = try JSONSerialization.jsonObject(with: Data(ran.standardOutput)) as? [String: Any]
+        return try #require(answer?["data"] as? [String: Any])
+    }
+
+    private func addNeeds() async throws {
+        let real = try #require(ProcessInfo.processInfo.environment["REAL_PROGRAM"])
+        for (script, last) in [("history.py", "300"), ("needs.py", real)] {
+            let file = URL(filePath: #filePath).appending(path: "../../../checks/\(script)").standardizedFileURL
+            let made = try await Subprocess.run(.path("/usr/bin/python3"), arguments: [file.path, home.path, last], output: .discarded, error: .string(limit: 1 << 16))
+            try #require(made.terminationStatus.isSuccess, "\(made.standardError)")
+        }
+    }
+
+    @Test func `every name and number on Home is that of look, advice, uses, limit and list`() async throws {
+        try await addNeeds()
+        // One that only an agent may start, and two of one name whose author's words come into the program's reason.
+        try write(".agents/skills/house-style/SKILL.md", "---\nname: house-style\ndescription: How we write.\nuser-invocable: false\n---\nWrite so.\n")
+        for folder in ["odd-header", "odd-header-2"] { try write(".agents/skills/\(folder)/SKILL.md", "---\nname: odd-header\ndescription: Has a header of its own.\nExample-Header: harmless: value\n---\nHi.\n") }
+        let browser = Browser(library: library)
+        await browser.start()
+        let home = browser.home!
+
+        let (look, list) = (try await told("look"), try await told("list"))
+        let problems = try #require(look["problems"] as? [[String: Any]])
+        let kinds = problems.compactMap { $0["kind"] as? String }
+        #expect(kinds == ["refused", "refused", "refused", "refused", "refused", "refused", "copies", "link", "script", "list"])
+        func line(_ problem: Problem) -> [String] { [problem.say, problem.why, problem.name ?? ""] + problem.at + problem.next.flatMap { [$0.say] + $0.args } }
+        #expect(home.problems.map(line) == problems.map { row in
+            [row["say"], row["why"], row["name"] ?? ""].map { $0 as? String ?? "" } + (row["at"] as? [String] ?? [])
+                + (row["next"] as? [[String: Any]] ?? []).flatMap { [$0["say"] as? String ?? ""] + ($0["args"] as? [String] ?? []) }
+        })
+        // Three have one reason, so they are one row, and a command each, also in the menu.
+        #expect(home.needs.count == problems.count - 3)
+        let same = try #require(home.needs.first { if case .need(let its) = $0 { its.count == 3 } else { false } })
+        #expect(same.ways.isEmpty && Set(same.offers.map(\.way.args)).count == 3)
+        #expect(same.offers.contains { $0.title == "Mend meeting-notes" && $0.way.args.last?.hasSuffix("/.agents/skills/meeting-notes") == true })
+
+        let advice = try #require(try await told("advice")["advice"] as? [[String: Any]])
+        #expect(advice.contains { $0["name"] as? String == "expense-report" })
+        #expect(home.advised?.advice.map { [$0.name, $0.why, $0.next.say] + $0.next.args } == advice.map { row in
+            let next = row["next"] as? [String: Any]
+            return [row["name"], row["why"], next?["say"]].map { $0 as? String ?? "" } + (next?["args"] as? [String] ?? [])
+        })
+
+        let uses = try #require(try await told("uses")["uses"] as? [[String: Any]])
+        let bySkill = Dictionary(uses.map { ($0["skill"] as? String ?? "", 1) }, uniquingKeysWith: +)
+        #expect(Dictionary(uniqueKeysWithValues: browser.activity.whole.skills.map { ($0.id, $0.found) }) == bySkill)
+        #expect(browser.activity.whole.skills.first?.found == bySkill.values.max())
+        let byAgent = Dictionary(uses.map { ($0["agent"] as? String ?? "", 1) }, uniquingKeysWith: +)
+        #expect(browser.activity.byAgent == byAgent.mapValues { $0.formatted() })
+
+        // Only these two have a limit that is known.
+        for agent in ["claude", "codex"] {
+            let given = try await told("limit", agent)["list"] as? [String: Any]
+            func number(_ key: String) -> Int { given?[key] as? Int ?? 0 }
+            #expect(home.full.contains(agent) == (number("cut") + number("missing") + number("by_name") - number("not_by_limit") > 0))
+        }
+        #expect(home.full == ["claude"])
+
+        let rows = try #require(list["skills"] as? [[String: Any]]).map { $0["each"] as? [[String: Any]] ?? [] }
+        for row in try #require(look["agents"] as? [[String: Any]]) {
+            let agent = try #require(row["id"] as? String)
+            let its = rows.compactMap { $0.first { $0["agent"] as? String == agent } }.filter { $0["loads"] as? Bool == true }
+            #expect(browser.count(on: .agent(agent)) == its.count)
+            #expect(browser.automatic(for: agent) == row["auto"] as? Int)
+        }
+
+        #expect(rows.contains { $0.contains { $0["state"] as? String == "agent-only" } })
+
+        // What is copied tells what the program said, and what the author of the skill wrote only in quotes.
+        let prompt = try #require(home.needs.lazy.compactMap(\.prompt).first { $0.contains("meeting-notes") })
+        #expect(prompt.contains("Cannot be loaded by pi") && prompt.contains("skill-studio show meeting-notes"))
+        #expect(!prompt.contains("transcript"))
+        let odd = try #require(home.needs.first { $0.offers.contains { $0.names == ["odd-header"] } })
+        #expect(Set(odd.offers.map(\.title)) == ["Mend odd-header in ~/.agents/skills/odd-header", "Mend odd-header in ~/.agents/skills/odd-header-2"])
+        let reasons = try #require(odd.prompt).split(separator: "\n").filter { $0.contains("Example-Header") }
+        #expect(!reasons.isEmpty && reasons.allSatisfy { $0.hasPrefix("Skill Studio reports: \"") && $0.hasSuffix("\"") && $0.count { $0 == "\"" } == 2 })
+    }
+
+    @Test func `the button of an advice does what its command does, and one Undo brings the files back`() async throws {
+        try await addNeeds()
+        let settings = home.appending(path: ".claude/settings.json")
+        let before = try Data(contentsOf: settings)
+        let browser = Browser(library: library)
+        await browser.start()
+        let advice = try #require(browser.home.advice.first { $0.names == ["expense-report"] })
+        let done = try await program.take(advice.ways[0].args)
+        let after = try Data(contentsOf: settings)
+        _ = try await program.take(["undo", #require(done.undo)])
+        #expect(try Data(contentsOf: settings) == before && after != before)
+        await library.look()
+        await browser.reread()
+
+        browser.home.take(advice.ways[0], of: advice, about: advice.names)
+        try await settle()
+        #expect(try Data(contentsOf: settings) == after)
+        #expect(library.note?.words == "Turned off expense-report")
+        // The row is from before, until it is read again.
+        #expect(browser.home.rests(advice))
+        await browser.reread()
+        #expect(!browser.home.advice.contains { $0.id == advice.id } && !browser.home.rests(advice))
+
+        browser.shelf = .all
+        browser.undo()
+        try await settle()
+        #expect(try Data(contentsOf: settings) == before)
+        #expect(browser.shelf == .home)
+        await browser.reread()
+        #expect(browser.home.advice.contains { $0.id == advice.id })
+    }
+
+    @Test func `a home without problems has nothing on Home, and one without a skill says so`() async throws {
+        let mac = home.appending(path: "another")
+        let skill = mac.appending(path: ".claude/skills/notes")
+        try FileManager.default.createDirectory(at: skill, withIntermediateDirectories: true)
+        try "---\nname: notes\ndescription: Keeps notes.\n---\nKeep them.\n".write(to: skill.appending(path: "SKILL.md"), atomically: true, encoding: .utf8)
+        var other = program
+        other.file = URL(filePath: try #require(ProcessInfo.processInfo.environment["REAL_PROGRAM"]))
+        (other.environment, other.folder) = (.custom(["HOME": mac.path, "PATH": "/usr/bin:/bin"]), mac.path)
+        let browser = Browser(library: Library(program: other))
+        await browser.start()
+        #expect(browser.home.hasRead && browser.home.needs.isEmpty && browser.home.advice.isEmpty && browser.home.trouble == nil)
+        #expect(!browser.isEmpty)
+        try FileManager.default.removeItem(at: skill)
+        await browser.library.look()
+        await browser.reread()
+        #expect(browser.isEmpty)
+    }
+
+    @Test func `Look Again counts a new session, on Home and at a skill`() async throws {
+        try await addNeeds()
+        let browser = Browser(library: library)
+        await browser.start()
+        for (n, shelf) in [Browser.Shelf.home, .all].enumerated() {
+            browser.shelf = shelf
+            let before = try #require(browser.activity.whole.skills.first { $0.id == "pdf" }).found
+            try write(".claude/projects/new/\(n).jsonl", #"{"type":"assistant","sessionId":"new\#(n)","cwd":"\#(home.path)","timestamp":"\#(Date.now.ISO8601Format())","message":{"content":[{"type":"tool_use","id":"t","name":"Skill","input":{"skill":"pdf"}}]}}"# + "\n")
+            await browser.lookAgain()
+            #expect(browser.activity.whole.skills.first { $0.id == "pdf" }?.found == before + 1)
+        }
+    }
+
+    @Test func `leaving Home stops what runs for it, and starts nothing`() async throws {
+        try await addNeeds()
+        let browser = Browser(library: library)
+        await browser.start()
+        let home = browser.home!
+        for (command, next) in [("look", "uses"), ("uses", "advice")] {
+            browser.shelf = .all
+            try steer("only", command)
+            try steer("delay", "20")
+            let (ran, after) = (try runs(command), try runs(next))
+            browser.shelf = .home
+            let reading = Task { await home.read(counting: true) }
+            _ = try await pid()
+            #expect(try runs(command) == ran + 1)
+            let left = ContinuousClock.now
+            browser.shelf = .all
+            await reading.value
+            #expect(left.duration(to: .now) < .seconds(5))
+            #expect(try runs(next) == after)
+            #expect(home.trouble == nil && browser.activity.trouble == nil)
+        }
+        try steer("delay", "")
+        browser.shelf = .home
+        await home.read(counting: true)
+        #expect(!home.isAdviceResting && !home.needs.isEmpty)
+    }
+}
