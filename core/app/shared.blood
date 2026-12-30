@@ -499,13 +499,11 @@ fn told(e: change.Edit) -> str {
 /// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
 struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str }
 
-/// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.`, a `..` or a slash too many. A `..` after a link goes up from where the link leads, as everywhere on the disk.
-fn typed_path(home: str, folder: str, given: str) -> str needs { disk.Read } {
-    let (path, out) = (facts.at_home(home, given), "/")
-    for part in (if path.starts_with("/") { path } else { std.path.join(folder, path) }).split("/") {
-        if part == ".." { out = std.path.parent(disk.Read.resolve(out) ?? out) ?? "/" } else if !part.is_empty() && part != "." { out = std.path.join(out, part) }
-    }
-    out
+/// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
+fn typed_path(home: str, folder: str, given: str) -> str {
+    let path = facts.at_home(home, given)
+    let parts = (if path.starts_with("/") { path } else { std.path.join(folder, path) }).split("/").filter { p => !p.is_empty() && p != "." }
+    "/${std.text.join(parts, "/")}"
 }
 
 /// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
