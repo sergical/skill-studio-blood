@@ -56,7 +56,9 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     let (name, json) = (asked.command.clone(), asked.json)
     if name == "help" { return answer.print(help(if asked.words.is_empty() { "" } else { asked.words[0] }), name, json) }
     if name == "version" { return answer.print(answer.done("skill-studio ${VERSION}", Version { version: VERSION }), name, json) }
-    disk.close(std.path.join(home, CHANGES))?
+    // What lists the skills of a repo changes nothing at all here.
+    let lists = name == "add" && !asked.writes
+    if !lists { disk.close(std.path.join(home, CHANGES))? }
     // Where every agent looks and keeps its settings, worked out once for the whole run.
     let told: Map<str, str> = Map.new()
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
@@ -80,7 +82,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         defer { let _ = disk.drop_scratch(room) }
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
-    if name == "add" && !asked.writes {
+    if lists {
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
         let files = std.path.join(std.sys.Fs.resolve(room)?, "files")
@@ -136,7 +138,7 @@ fn start(asked: Asked) -> answer.Printed
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Signals } {
     let asked = read_words(std.os.args())
     // A repo's skills are only read: that takes no lock, and ends at once when it is asked to stop.
-    if asked.command == "add" && asked.writes && is_from_git(asked.words[0]) { asked.writes = false }
+    if asked.wrong.is_empty() && asked.command == "add" && is_from_git(asked.words[0]) { asked.writes = false }
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
     if asked.writes && !asked.preview {
         let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }

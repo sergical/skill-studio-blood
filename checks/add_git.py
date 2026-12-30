@@ -31,7 +31,8 @@ def run(home, *args, more={}):
 def ask(home, *args, **more): return json.loads(run(home, "add", *args, "--json", **more).stdout)
 def write(path, text): path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
 def text_of(name, more=""): return f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n{more}"
-def all_of(home): return {str(p.relative_to(home)): os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "" for p in home.rglob("*")}
+def all_of(home): return {str(p.relative_to(home)): (p.lstat().st_mode, os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "") for p in home.rglob("*")}
+def led(a): return a["data"] and (a["data"]["source"]["commit"], folders(a))
 def folders(a): return [k["inside"] for k in (a["data"] or {"skills": []})["skills"]]
 
 
@@ -56,7 +57,9 @@ def kit():
 def the_list(repo, first, last, side):
     home = BASE / "home"; log = BASE / "git.log"
     write(home / ".agents/skills/hammer/SKILL.md", text_of("hammer")); write(home / ".agents/skills/saw/SKILL.md", text_of("saw")); (home / ".claude").mkdir()
-    write(home / ".agents/agents.toml", 'version = 1\n[[skills]]\nname = "hammer"\nsource = "acme/kit"\n'); write(home / ".agents/agents.lock", f'version = 1\n[skills.hammer]\nsource = "acme/kit"\nresolved_url = "https://github.com/acme/kit.git"\nresolved_path = "skills/hammer"\nresolved_commit = "{first}"\n')
+    write(home / ".agents/skills/nail/SKILL.md", text_of("nail")); past = home / ".agents/skill-studio-blood/changes"; past.mkdir(parents=True); past.chmod(0o755)
+    write(home / ".agents/agents.toml", "version = 1\n" + "".join(f'[[skills]]\nname = "{n}"\nsource = "{s}"\n' for n, s in (("hammer", "acme/kit"), ("nail", "acme/iron"))))
+    write(home / ".agents/agents.lock", "version = 1\n" + "".join(f'[skills.{n}]\nsource = "{s}"\nresolved_url = "https://github.com/{s}.git"\nresolved_path = "skills/{n}"\nresolved_commit = "{first}"\n' for n, s in (("hammer", "acme/kit"), ("nail", "acme/iron"))))
     write(BASE / "bin/git", f'#!/bin/sh\necho "$@" >> "{log}"\nexec {subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()} "$@"\n'); (BASE / "bin/git").chmod(0o755)
     was = all_of(home); a = ask(home, "acme/kit", more={"PATH": f"{BASE}/bin:{PATH}"}); d = a["data"]; by = {k["inside"]: k for k in d["skills"]}
     # When this fails: `pick` and `aside` in fetch/offer.blood.
@@ -65,7 +68,7 @@ def the_list(repo, first, last, side):
     # When this fails: `flaw` in app/add.blood, or its use in app/offer.blood.
     case("one that agents would refuse says why it cannot be added", {i: k["can_add"] for i, k in by.items()} == {i: i not in ("skills/bare", "skills/tax") for i in by} and "Tax Forms" in by["skills/tax"]["why"] and by["skills/hammer"]["why"] is None, d)
     # When this fails: `twins`.
-    case("one that is here already says so, and whether it is from this source", [[(x["folder"], x["same_source"]) for x in by[i]["here"]] for i in ("skills/hammer", "skills/.curated/saw", "skills/nail")] == [[(f"{home}/.agents/skills/hammer", True)], [(f"{home}/.agents/skills/saw", False)], []], d)
+    case("one that is here already says so, and whether it is from this source, which is not known of one that no record names", [[(x["folder"], x["same_source"]) for x in by[i]["here"]] for i in ("skills/hammer", "skills/.curated/saw", "skills/nail")] == [[(f"{home}/.agents/skills/hammer", True)], [(f"{home}/.agents/skills/saw", None)], [(f"{home}/.agents/skills/nail", False)]], d)
     case("helper agents are named, and a file of a skill is none", d["helpers"] == ["agents/judge.md"], d["helpers"])
     case("two requests bring the list, however many skills there are", sum(" fetch " in l for l in log.read_text().splitlines()) == 2 and "ls-remote" not in log.read_text(), log.read_text())
     text = run(home, "add", "acme/kit").stdout
@@ -73,13 +76,36 @@ def the_list(repo, first, last, side):
     # When these fail: core/sources/typed.blood, or `offers` for a pin.
     whole, one = folders(a), ["skills/hammer"]
     forms = {("https://github.com/acme/kit",): (last, whole), ("https://github.com/acme/kit.git?tab=readme-ov-file#use",): (last, whole), ("github.com/acme/kit/",): (last, whole), (f"git://127.0.0.1:{PORT}/acme/kit",): (last, whole), ("acme/kit/skills/hammer",): (last, one), ("acme/kit/tests",): (last, ["tests/data/sample"]),
-        ("https://github.com/acme/kit/tree/main/skills/hammer/",): (last, one), ("https://github.com/acme/kit/tree/fix/it/skills/hammer?x=1",): (side, one), ("https://github.com/acme/kit/blob/fix/it/skills/hammer/SKILL.md#use",): (side, one), ("https://github.com/acme/kit/tree/fix/it",): (side, whole), ("https://skills.sh/acme/kit/hammer",): (last, one), ("acme/kit", "--pin", "v1.0"): (first, whole), ("acme/kit@v1.0",): (first, whole), ("acme/kit", "--pin", first): (first, whole), ("acme/kit", "--pin", "fix/it"): (side, whole)}
+        ("https://github.com/acme/kit/tree/main/skills/hammer/",): (last, one), ("https://github.com/acme/kit/tree/fix/it/skills/hammer?x=1",): (side, one), ("https://github.com/acme/kit/blob/fix/it/skills/hammer/SKILL.md#use",): (side, one), ("https://github.com/acme/kit/tree/fix/it",): (side, whole), ("https://github.com/acme/kit/tree/fix/it", "skills/hammer", "--preview"): (side, one), ("https://skills.sh/acme/kit/hammer",): (last, one), ("acme/kit", "--pin", "v1.0"): (first, whole), ("acme/kit@v1.0",): (first, whole), ("acme/kit", "--pin", first): (first, whole), ("acme/kit", "--pin", "fix/it"): (side, whole)}
     seen = {args: ask(home, *args) for args in forms}
-    case(f"each of {len(forms)} spellings leads to the right commit and folder", all(a["data"] and (a["data"]["source"]["commit"], folders(a)) == forms[args] for args, a in seen.items()), {args: a["data"] and (a["data"]["source"], folders(a)) or a["said"] for args, a in seen.items() if not a["data"] or (a["data"]["source"]["commit"], folders(a)) != forms[args]})
+    case(f"each of {len(forms)} spellings leads to the right commit and folder", all(led(a) == forms[args] for args, a in seen.items()), {args: led(a) or a["said"] for args, a in seen.items() if led(a) != forms[args]})
     # When this fails: `is_from_git`.
-    write(home / "acme/kit/SKILL.md", text_of("mine")); here = run(home, "add", "acme/kit", "--preview"); (home / "acme/kit/SKILL.md").unlink(); (home / "acme/kit").rmdir(); (home / "acme").rmdir()
+    other = BASE / "other"; write(other / "acme/kit/SKILL.md", text_of("mine")); here = run(other, "add", "acme/kit", "--preview")
     case("a folder that is here goes before the repo of that name", "would put mine at ~/.agents/skills/mine" in here.stdout, here)
+    # When this fails: `words_for`, or where `from_git` asks for --preview. In `other` the short name of the repo is a folder.
+    asks = [(at, n["args"]) for at, args in ((home, ("acme/kit", "hammer", "--pin", "v1.0")), (home, ("https://github.com/acme/kit/tree/fix/it", "skills/hammer")), (other, ("https://github.com/acme/kit", "nail", "--pin", "v1.0", "--preview")), (other, ("https://github.com/acme/kit/tree/v1.0/skills/hammer", "hamer", "--preview"))) for n in ask(at, *args)["next"]]
+    line = run(other, "add", "https://github.com/acme/kit", "--pin", "v1.0").stdout.splitlines()[-1].split(": skill-studio ")[1].replace("NAME", "hammer"); asks.append((other, line.split()))
+    got = [led(json.loads(run(at, *args, "--json").stdout)) for at, args in asks]
+    case(f"each of {len(asks)} commands it offers leads to the same commit and folder", got == [(first, one), (side, one), (first, ["skills/nail"]), (first, ["tools/nail"]), (first, one), (first, one)], list(zip(asks, got)))
     return home, was
+
+
+def odd_ones(home):
+    """Skills that are more than text and scripts: with attributes that name a filter of the person's git, with a link that leads out, and too large."""
+    repo = BASE / "acme/odd"; at = repo / "skills"; (at / "linked").mkdir(parents=True); (at / "linked/run.py").symlink_to("/etc/hosts"); write(at / "big/data", ""); os.truncate(at / "big/data", 51 << 20)
+    git(repo, "init", "-q", "-b", "main"); git(repo, "config", "uploadpack.allowFilter", "true")
+    commit(repo, {f"skills/{n}/SKILL.md": text_of(n) for n in ("model", "linked", "big", "many")} | {"skills/long/SKILL.md": text_of("long", "x" * (2 << 20))} | {f"skills/many/{i}": "" for i in range(2000)}
+        | {"skills/model/.gitattributes": "*.txt ident eol=crlf\n*.bin filter=lfs\n", "skills/model/a.txt": "$Id$\nb\n", "skills/model/a.bin": "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 5\n"})
+    a = {n: ask(home, "acme/odd", n, "--preview") for n in ("model", "linked", "big", "many", "long")}; [model], [linked] = (a[n]["data"]["skills"] if a[n]["data"] else [{}] for n in ("model", "linked"))
+    # When this fails: `Shelf.put`, or `Tool.PlainGit`. `ran` is what the filter in the person's git settings leaves.
+    want = {l.split("\t")[1]: int(l.split()[3]) for l in git(repo, "ls-tree", "-r", "-l", "HEAD:skills/model").splitlines()}
+    case("no filter of the person's git is started, and the skill's own git attributes change no file", not (BASE / "ran").exists() and {f["path"]: f["bytes"] for f in model.get("files", [])} == want, [a["model"], want, (BASE / "ran").exists()])
+    # When these fail: `whole` in app/offer.blood.
+    case("a skill with a file in Git LFS cannot be added", model.get("can_add") is False and "Git LFS" in model["why"] and "a.bin" in model["why"], a["model"])
+    text = run(home, "add", "acme/odd", "linked", "--preview").stdout
+    case("the scripts of one with a link that leads out are not looked at, and it says so", linked.get("can_add") is False and "scripts" not in linked and "not looked at, because it has links that lead out" in text, [a["linked"], text])
+    text = run(home, "add", "acme/odd", "long", "--preview").stdout
+    case("one of more than 2,000 files or 50 MB is not shown, and of a SKILL.md over 2 MB it says how much was read", "2001 files, and at most 2000" in a["many"]["said"] and "51 MB, and at most 50" in a["big"]["said"] and "of which only the first 2 MB were read" in text, [a["many"]["said"][:300], a["big"]["said"][:300], text[:400]])
 
 
 def one_skill(home, repo):
@@ -99,6 +125,9 @@ def refused(home, slow):
     said = {args: run(home, "add", *args) for args in (("https://me:secret@github.com/acme/kit",), ("ssh://me:secret@example.org/kit",), ("acme/kit@-x",), ("https://github.com/acme/kit/tree/-x/a",), ("file:///tmp/kit",), ("https://github.com/acme/kit/issues/3",), ("acme/kit", "hammer"), ("acme/kit", "--pin", "-x"))}
     # When this fails: core/sources/typed.blood, or the first lines of `from_git`.
     case("a login, a pin that begins with -, a file: address, another page, and adding for real are refused, each with a reason", [r.returncode for r in said.values()] == [1] * 7 + [2] and [w in r.stderr for w, r in zip(("logins that it has saved", "logins that it has saved", "-x cannot be", "-x cannot be", "Give its path", "no folder and no SKILL.md", "not put it on this Mac yet", "--pin needs PIN"), said.values())] == [True] * 8, said)
+    # When this fails: `asked.words` is read before `asked.wrong`.
+    bare = [("add",), ("add", "--json"), ("add", "--preview", "--json")] + [(c["name"],) for c in json.loads(run(home, "help", "--json").stdout)["data"] if c["words"] and not c["words"][0].startswith("[")]; none = {args: run(home, *args) for args in bare}
+    case(f"each of {len(none)} commands without the word it needs says that", all(r.returncode == 2 and " needs " in r.stderr + r.stdout for r in none.values()), {args: (r.returncode, r.stderr) for args, r in none.items() if r.returncode != 2})
     case("no login is repeated", "secret" not in str([(r.stdout, r.stderr) for r in said.values()]), said)
 
     class Locked(http.server.BaseHTTPRequestHandler):
@@ -106,11 +135,11 @@ def refused(home, slow):
         def log_message(self, *_): pass
     locked = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Locked); threading.Thread(target=locked.serve_forever, daemon=True).start()
     commit(BASE / "acme/none", {"README.md": "x\n"}); empty = BASE / "empty"; empty.mkdir(); write(BASE / "fake/xcode-select", "#!/bin/sh\nexit 2\n"); (BASE / "fake/xcode-select").chmod(0o755)
-    tries = {"no repo": ("acme/lost",), "no access": (f"http://127.0.0.1:{locked.server_port}/kit",), "no network": ("https://nohost.invalid/kit",), "no pin": ("acme/kit", "--pin", "nobranch"), "short commit": ("acme/kit", "--pin", "3f2c9e1"), "no folder": ("acme/kit/nowhere",), "no skill": ("acme/none",)}
+    tries = {"no repo": ("acme/lost",), "no access": (f"http://127.0.0.1:{locked.server_port}/kit",), "no network": ("https://nohost.invalid/kit",), "no pin": ("acme/kit", "--pin", "nobranch"), "short commit": ("acme/kit", "--pin", "3f2c9e1"), "no folder": ("acme/kit/nowhere",), "no skill": ("acme/none",), "no such address": ("https://github.com/acme/lost?tab=a",)}
     why = {k: ask(home, *args) for k, args in tries.items()} | {k: ask(home, "acme/kit", more={"PATH": path}) for k, path in (("no git", str(empty)), ("no tools", f"{BASE}/fake:/usr/bin:/bin"))} | ({"too slow": slow.result()} if slow else {})
-    words = {"no repo": "no login that may read it. Nor is there a folder acme/lost", "no access": "no login that may read it", "no network": "Is there a network?", "too slow": "did not answer within 30 seconds", "no pin": "no commit, branch or tag nobranch", "short commit": "all of its 40 signs", "no folder": "no folder nowhere", "no skill": "has no skill", "no git": "no git on this Mac", "no tools": "no git on this Mac"}
+    words = {"no repo": "no login that may read it. Nor is there a folder acme/lost", "no access": "no login that may read it", "no network": "Is there a network?", "too slow": "did not answer within 30 seconds", "no pin": "no commit, branch or tag nobranch", "short commit": "all of its 40 signs", "no folder": "no folder nowhere", "no skill": "has no skill", "no such address": "no login that may read it", "no git": "no git on this Mac", "no tools": "no git on this Mac"}
     # When this fails: `reason` and `Repo.git` in fetch/fetch.blood, `offers`, or `from_git`.
-    case(f"each of {len(why)} ways it can fail is said for itself", all(a["end"] == "Failed" and a["data"] is None and words[k] in a["said"] for k, a in why.items()) and all("xcode-select --install" in str(why[k]["next"]) for k in ("no git", "no tools")), {k: a["said"] for k, a in why.items()})
+    case(f"each of {len(why)} ways it can fail is said for itself", all(a["end"] == "Failed" and a["data"] is None and words[k] in a["said"] for k, a in why.items()) and "Nor is" not in why["no such address"]["said"] and all("xcode-select --install" in str(why[k]["next"]) for k in ("no git", "no tools")), {k: a["said"] for k, a in why.items()})
     locked.shutdown()
 
 
@@ -152,14 +181,14 @@ with tempfile.TemporaryDirectory() as made:
     if "--real" in sys.argv: write(BASE / "gitconfig", ""); the_real_ones()
     else:
         with socket.create_server(("127.0.0.1", 0)) as s: PORT = s.getsockname()[1]
-        write(BASE / "gitconfig", f'[core]\n\tautocrlf = true\n[url "git://127.0.0.1:{PORT}/"]\n\tinsteadOf = https://github.com/\n')
+        write(BASE / "gitconfig", f'[core]\n\tautocrlf = true\n[filter "lfs"]\n\tsmudge = touch {BASE}/ran && cat\n[url "git://127.0.0.1:{PORT}/"]\n\tinsteadOf = https://github.com/\n')
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); refused(home, slow)
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow)
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
-            case("nothing is left of what was fetched, and the home folder is byte for byte the same", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), all_of(home).keys() ^ was.keys()])
+            case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         finally: daemon.terminate(); daemon.wait()
 
 print(f"{len(wrong)} wrong")

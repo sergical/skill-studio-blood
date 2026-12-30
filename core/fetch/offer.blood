@@ -34,8 +34,8 @@ fn Repo.leads_to(r: Repo, pin: Option<str>) -> Option<str> needs { tools.Tools }
     .Some(r.told(["rev-parse", "--verify", "${at}^{commit}"])?.trim().clone())
 }
 
-/// Asks the source at `address` what it has in its folder `inside` at `pin`. With `split` the pin may go on in `inside`, and then the source is asked for its branches when it has none called `pin`. What is fetched goes to `folder`, which is made.
-pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, folder: str) -> Shelf needs { tools.Tools } fails { Unknown } {
+/// Asks the source at `address` what it has in its folder `inside` at `pin`, or in `instead` when that is not empty. With `split` the pin may go on in `inside`, and then the source is asked for its branches when it has none called `pin`. What is fetched goes to `folder`, which is made.
+pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, instead: str, folder: str) -> Shelf needs { tools.Tools } fails { Unknown } {
     let r = open(address, folder)?
     let (name, at, commit) = (pin.clone(), inside.clone(), r.leads_to(pin)?)
     if commit is .None && split {
@@ -55,6 +55,7 @@ pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, folder: 
         let asked = pin ?? { fail Unknown { why: "It is empty." } }
         fail Unknown { why: "It has no commit, branch or tag ${asked}.${if is_hex(asked) && asked.len() < 40 { " A commit has to be given with all of its 40 signs." } else { "" }}" }
     }
+    if !instead.is_empty() { at = std.path.normalize(instead) }
     let all = r.items(found)?
     let here = below(all, at)
     if here.is_empty() { fail Unknown { why: if at == "." { "It is empty." } else { "It has no folder ${at}${if name is .Some(n) { " at ${n}" } else { "" }}." } } }
@@ -65,13 +66,35 @@ pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, folder: 
     Shelf { repo: r, commit: found, pin: name, inside: at, all, skills: skills.map { d => from_top(at, d) }, left_out: left_out.map { d => from_top(at, d) }, helpers: helpers.map { i => from_top(at, i.path) } }
 }
 
-/// Puts `paths` of the source, files or whole folders, below the folder `to` at their places, byte for byte as it has them. All of them are fetched in one request.
-pub fn Shelf.put(s: Shelf, paths: Vec<str>, to: str) needs { tools.Tools } fails { Unknown } {
-    let (wants, met): (Vec<str>, Set<str>) = ([], Set.new())
-    for i in s.all { if i.mode != "160000" && (paths.any { p => p == "." || i.path == p || i.path.starts_with("${p}/") }) && met.insert(i.hash.clone()) { wants.push(i.hash.clone()) } }
+/// The most that is fetched to be looked at. Of 590 skills in nine public repos on 30 December the largest had 312 files, and the heaviest 5.6 MB.
+pub const MOST_FILES: u64 = 2000
+const MOST_MB: u64 = 50
+
+/// Puts `paths` of the source, files or whole folders of at most `most` files, below the folder `to` at their places, byte for byte as it has them. All of them are fetched in one request.
+pub fn Shelf.put(s: Shelf, paths: Vec<str>, most: u64, to: str) needs { tools.Tools, std.sys.Fs } fails { Unknown, std.sys.IoError } {
+    let (wants, met, count): (Vec<str>, Set<str>, u64) = ([], Set.new(), 0)
+    for i in s.all {
+        if i.mode == "160000" || !(paths.any { p => p == "." || i.path == p || i.path.starts_with("${p}/") }) { continue }
+        count += 1
+        if met.insert(i.hash.clone()) { wants.push(i.hash.clone()) }
+    }
+    if count > most { fail Unknown { why: "That is ${count} files, and at most ${most} are shown." } }
     if !s.repo.get(wants)?.is_empty() { fail Unknown { why: "It did not give all of its files." } }
-    // No setting of the person's may change a line end, and none may leave a program running.
-    let args: Vec<str> = ["-C", to.clone(), "--work-tree=${to}", "--literal-pathspecs", "-c", "core.autocrlf=false", "-c", "core.attributesFile=/dev/null", "-c", "core.fsmonitor=false", "checkout", "--quiet", s.commit.clone(), "--"]
+    let args: Vec<str> = ["--literal-pathspecs", "ls-tree", "-r", "-l", "-z", "--full-tree", s.commit.clone(), "--"]
     args.append_cloned(paths)
-    let _ = s.repo.told(args)?
+    let bytes: u64 = 0
+    // Mode, kind, hash and size with spaces between them, a tab, and the path.
+    for line in s.repo.told(args)?.split("\0") {
+        let head = line.split("\t")[0].split(" ")
+        bytes += std.num.parse_u64(head[head.len() - 1]) ?? 0
+    }
+    if bytes > MOST_MB * 1024 * 1024 { fail Unknown { why: "That is ${bytes / 1024 / 1024} MB, and at most ${MOST_MB} MB are shown." } }
+    // The repo's own attributes may name a program to start for a file, and other line ends for it. These win over them.
+    let info = std.path.join(s.repo.folder, "info")
+    std.sys.Fs.make_dir_all(info)?
+    std.sys.Fs.write_durable(std.path.join(info, "attributes"), std.bytes.of_str("* -text -eol -ident -filter -working-tree-encoding\n"), .Ordered)?
+    args = ["-C", to.clone(), "--work-tree=${to}", "--literal-pathspecs", "checkout", "--quiet", s.commit.clone(), "--"]
+    args.append_cloned(paths)
+    let ran = s.repo.git(.PlainGit, args)?
+    if ran.code != 0 { fail Unknown { why: reason(ran.err) } }
 }

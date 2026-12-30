@@ -42,18 +42,18 @@ fn reason(err: str) -> str {
 }
 
 /// Runs git on this repo. No hook and no cleaning up is started. Without `noop`, git looks here for the files it is about to fetch, and calls the repo broken.
-fn Repo.git(r: Repo, args: Vec<str>) -> tools.Ran needs { tools.Tools } fails { Unknown } {
+fn Repo.git(r: Repo, tool: tools.Tool, args: Vec<str>) -> tools.Ran needs { tools.Tools } fails { Unknown } {
     let all: Vec<str> = ["--git-dir=${r.folder}", "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.negotiationAlgorithm=noop"]
     all.append_cloned(args)
     // Started beside the repo: the settings of a repo the person stands in are not about this one.
-    tools.Tools.run(.Git, all, std.path.parent(r.folder) ?? "/", LIMIT) catch {
+    tools.Tools.run(tool, all, std.path.parent(r.folder) ?? "/", LIMIT) catch {
         std.sys.IoError { kind, path } => fail Unknown { why: if kind is .TimedOut { "It did not answer within ${LIMIT} seconds." } else if kind is .NotFound { NO_GIT } else { "${path} could not be started: ${kind}." } }
     }
 }
 
 /// What git prints for `args`, which ask only for what was fetched.
 fn Repo.told(r: Repo, args: Vec<str>) -> str needs { tools.Tools } fails { Unknown } {
-    let ran = r.git(args)?
+    let ran = r.git(.Git, args)?
     if ran.code != 0 { fail Unknown { why: reason(ran.err) } }
     ran.out
 }
@@ -70,7 +70,7 @@ pub fn Repo.get(r: Repo, wants: Vec<str>) -> Vec<str> needs { tools.Tools } fail
     while !left.is_empty() {
         let args: Vec<str> = ["fetch", "--quiet", "--no-tags", "--depth=1", "--filter=blob:none", "--", r.address.clone()]
         args.append_cloned(left)
-        let ran = r.git(args)?
+        let ran = r.git(.Git, args)?
         if ran.code == 0 { break }
         // git stops at the first one that is not there, and names it.
         let named = left.find_index { w => ran.err.contains("not our ref ${w}") || "${ran.err}\n".contains("couldn't find remote ref ${asked(w)}\n") }
