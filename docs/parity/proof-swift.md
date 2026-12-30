@@ -55,6 +55,14 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/agent-cursor-dark.png)
 ![A skill of an agent, with the way back above the list](../../window/shots/agent-skill-light.png)
 ![The same in the dark](../../window/shots/agent-skill-dark.png)
+![All skills by agents, with one cell just turned off and its Undo](../../window/shots/grid-light.png)
+![The same in the dark](../../window/shots/grid-dark.png)
+![Filters on: what Codex loads, with a problem](../../window/shots/grid-problem-light.png)
+![The same in the dark](../../window/shots/grid-problem-dark.png)
+![Filters that leave nothing](../../window/shots/grid-empty-light.png)
+![The same in the dark](../../window/shots/grid-empty-dark.png)
+![The list, sorted by uses](../../window/shots/list-uses-light.png)
+![The same in the dark](../../window/shots/list-uses-dark.png)
 ![No skill at all](../../window/shots/home-empty-light.png)
 ![The same in the dark](../../window/shots/home-empty-dark.png)
 ![First start without any history: no Activity in the sidebar](../../window/shots/activity-first-start-light.png)
@@ -62,7 +70,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 33 tests, half a minute, no window. Four wait for macOS to tell of a file change, and take up to two minutes while `fseventsd` is overloaded, as by `checks/cuts.py`
+window/run.sh test                # 35 tests, a minute, no window. Four wait for macOS to tell of a file change, and take up to two minutes while `fseventsd` is overloaded, as by `checks/cuts.py`
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -168,6 +176,21 @@ Step 28b, on 30 December, on the same home. It stands beside the skills of an ag
 | Show in Activity | Opens all 30 days and every start of this agent, whatever day was chosen there: 45 uses of pi on both. "Show All Activity" on Home does so for all agents, and the name of an agent on Home opens all its skills without the words in the filter: a test |
 | The way back | An arrow over the list and Cmd+[, in the menu "View" as "Back to Claude Code". Both rest while the page is there |
 | When it asks | Like Home: `look`, `limit`, `uses`, one after another, when the page is opened, when the person comes back to the window, and after each change and look. Nothing beside the page of a skill: in the same test |
+
+## The list, its filters and the grid
+
+Step 28c, on 30 December, on the same home. "As Grid" in the menu View, Option+Cmd+2 or the switch above the page shows the skills of a shelf as rows and the agents as columns. An agent keeps its page beside its skills, so its shelf has no grid.
+
+| Asked | Seen |
+|---|---|
+| Filters | Words, state, agent, source, repo, not used in 30 days and with a problem, the same for the list and the grid. The first six go by the fields of [`list`](../json.md), the last one asks `list --problems`, only while it is on. A test holds each filter, and the order by uses, against `list` with the same flags; the order by last use against the dates. One differs on purpose: `list --agent` leaves out what the agent has off, the window shows it, as the shelf of the agent does |
+| What is on | "Only: Codex, not used in 30 days, with a problem" above the rows with Clear, and Shift+Cmd+F. No row at all: "No skill has all of this", which filters are on, and "Clear Filters" |
+| Sort | By name, last use and uses in 30 days, with the number beside the name. Skills whose uses are not known come last |
+| A cell | A native menu with the three choices of the switch on the page of the skill, and those that cannot be taken are closed there too. It goes into the one queue of changes. Beside the grid stands what is said about the chosen cell: the program's reason, a refusal, "Changed to: Off" with Undo. A test: `set` for that agent alone, then Undo goes back to that cell |
+| Keys | Arrows go through the cells, Cmd+1, 2, 3 press the switch of the chosen one, Return opens the page and the list has the keyboard then. Cmd+3 on a cell of Codex wrote `enabled = false`, and Cmd+Z brought the old bytes back |
+| VoiceOver | Read through the accessibility interface: a cell is a menu button named "api-docs, Codex: Automatic", and an arrow to the side speaks the agent and its state. VoiceOver itself was not listened to |
+| 444 skills by 5 agents | Three runs with other work on the Mac. The window is busy for 0.23 to 0.26 s to open the grid, for 67 to 77 ms (half of them) for a key in the search and 0.24 s at most, for 20 ms (half of them) for an arrow and 36 at most, and for 0.25 s at most for a filter or an order. Scrolling: 52 ms at most in one go. Most of a key is the menus of the new rows. A key over the list takes 23 to 34 ms |
+| Not there | Skills of a repo are in the list only when the window was started in that repo, so the filter Repo shows only then. Choosing a repo is step 32. In a window under about 1,100 points the grid scrolls sideways, and the choice does not scroll it by itself |
 
 ## Evidence
 
