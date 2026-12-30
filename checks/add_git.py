@@ -352,8 +352,9 @@ def left_alone():
 def choices_hold():
     """`update` and a saved choice about a skill inside the updated one, or for one repo alone: it holds after the update too, or that skill is not updated."""
     keep = BASE / "acme/keep"; says = "policy:\n  allow_implicit_invocation: {}\n"; hers = text_of("guard").replace("---\nUse", "user-invocable: false\n---\nUse")
-    commit(keep, {"skills/guard/SKILL.md": text_of("guard"), "skills/bundle/SKILL.md": text_of("bundle"), "skills/bundle/leaf/SKILL.md": text_of("leaf"), "skills/bundle/leaf/agents/openai.yaml": says.format("false")}); git(keep, "tag", "stable")
-    last = commit(keep, {"skills/guard/SKILL.md": hers, "skills/bundle/SKILL.md": text_of("bundle", "Newer.\n"), "skills/bundle/leaf/agents/openai.yaml": says.format("true")})
+    asks = text_of("gate").replace("---\nUse", "disable-model-invocation: true\n---\nUse")
+    commit(keep, {"skills/gate/SKILL.md": asks, "skills/guard/SKILL.md": text_of("guard"), "skills/bundle/SKILL.md": text_of("bundle"), "skills/bundle/leaf/SKILL.md": text_of("leaf"), "skills/bundle/leaf/agents/openai.yaml": says.format("false")}); git(keep, "tag", "stable")
+    last = commit(keep, {"skills/gate/SKILL.md": text_of("gate"), "skills/guard/SKILL.md": hers, "skills/bundle/SKILL.md": text_of("bundle", "Newer.\n"), "skills/bundle/leaf/agents/openai.yaml": says.format("true")})
     def do(home, *args, at=None): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=at or home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
     def stands(home, name, agent, at=None): return next((e["state"] for k in do(home, "list", at=at)["data"]["skills"] if k["name"] == name for e in k["each"] if e["agent"] == agent), None)
     def new(name): home = BASE / "hold" / name; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); (home / "p").mkdir(); git(home / "p", "init", "-q"); return home
@@ -367,29 +368,32 @@ def choices_hold():
         home = new("own" if here else "all"); p = home / "p"; do(home, "add", "acme/keep", "guard", "--pin", "stable", "--trust", *here, at=p); do(home, "set", "guard", "ask", "--agent", "claude", "--here", at=p); had = stands(home, "guard", "claude", p); was = all_of(home / ".agents"), all_of(p); a = do(home, "update", "guard", "--newest", *here, at=p)
         # When this fails: `chosen_in`, or `unheld_by`.
         case(f"{what} whose new version cannot hold the choice for one repo is left alone, and the skill, the agent and the repo are named", had == "ask" and a["end"] == "Failed" and all(w in a["said"] for w in ("guard was left alone", "Claude Code in ~/p", "guard would be off")) and stands(home, "guard", "claude", p) == "ask" and [{k: v for k, v in x.items() if "skill-studio-blood" not in k} for x in (all_of(home / ".agents"), all_of(p))] == [{k: v for k, v in x.items() if "skill-studio-blood" not in k} for x in was], [had, a])
-
-
-# Prints the name in the header of each file given to it, as Ruby's own reader of YAML has it.
-RUBY = "require 'json'; puts ARGV.map { |f| h = (YAML.safe_load(File.read(f)[/\\A---\\s*\\n(.*?)^---/m, 1].to_s) rescue nil); h.is_a?(Hash) ? h['name'] : nil }.to_json"
+    home = new("lost"); p = home / "p"; file = p / ".claude/settings.local.json"; do(home, "add", "acme/keep", "gate", "--pin", "stable", "--trust"); do(home, "set", "gate", "ask", "--agent", "claude", "--here", at=p); file.unlink(); both = [do(home, "update", "gate", "--newest", *more) for more in (["--preview"], [])]
+    # When this fails: `shown` in `update`.
+    case("a file outside the skill that update writes, so that a choice for one repo holds, is named with its line, also in the preview", all("~/p/.claude/settings.local.json" in a["said"] and "skillOverrides.gate" in a["said"] for a in both) and stands(home, "gate", "claude", p) == "ask" and file.is_file(), both)
 
 
 def whoever_counts():
     """`update` beside an agent that is hidden, and of a skill that no agent loads."""
-    pack = BASE / "acme/pack"; first = commit(pack, {f"skills/{n}/SKILL.md": text_of(n) for n in ("lens", "wick", "burr")})
+    pack = BASE / "acme/pack"; first = commit(pack, {f"skills/{n}/SKILL.md": text_of(n) for n in ("lens", "wick", "burr")} | {"skills/lens/leaf/SKILL.md": text_of("leaf")})
     def do(home, *args): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
     def new(name, *agents): home = BASE / "counts" / name; [(home / a).mkdir(parents=True) for a in agents]; do(home, "add", "acme/pack", name, "--trust"); return home
     def stands(home, name): return {e["agent"]: e["state"] for k in do(home, "list")["data"]["skills"] if k["name"] == name for e in k["each"]}
     lens, wick = new("lens", ".claude", ".codex", ".config/opencode"), new("wick", ".claude"); (wick / ".claude/skills/wick").unlink(); burr = new("burr", ".claude", ".pi/agent"); do(burr, "agents", "hide", "pi")
-    do(lens, "set", "lens", "ask"); chose = stands(lens, "lens"); do(lens, "agents", "hide", "codex", "claude"); last = commit(pack, {f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in ("lens", "wick")} | {"skills/burr/SKILL.md": text_of("burr").replace("About", "Use when:"), "skills/lens/agents/openai.yaml": "interface:\n  display_name: Lens\n"})
-    plan, a = do(lens, "update", "lens", "--preview"), do(lens, "update", "lens"); own = (lens / ".agents/skills/lens/SKILL.md").read_text(); do(lens, "agents", "show", "codex", "claude")
+    do(lens, "set", "lens", "ask"); do(lens, "set", "leaf", "ask"); inner = ".agents/skills/lens/leaf"; both = lambda: [stands(lens, n) for n in ("lens", "leaf")]; chose = both(); do(lens, "agents", "hide", "codex", "claude"); last = commit(pack, {f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in ("lens", "wick")} | {"skills/lens/leaf/SKILL.md": text_of("leaf", "Newer.\n"), "skills/burr/SKILL.md": text_of("burr").replace("About", "Use when:"), "skills/lens/agents/openai.yaml": "interface:\n  display_name: Lens\n"})
+    plan, a = do(lens, "update", "lens", "--preview"), do(lens, "update", "lens"); own = [(lens / at / "SKILL.md").read_text() for at in (".agents/skills/lens", inner)]; do(lens, "agents", "show", "codex", "claude")
     # When this fails: `kept_in`, which goes by the files and not by the agents, or `also_hidden` in the preview.
-    case("what was chosen for an agent holds in the new version also while it is hidden, and the answer and the preview name it", a["end"] == "Done" and "Newer." in own and chose["codex"] == chose["claude"] == "ask" and stands(lens, "lens") == chose and all("Claude Code and Codex, which are hidden" in x["said"] for x in (plan, a)) and [x["id"] for x in a["data"]["agents"]] == ["opencode"], [chose, stands(lens, "lens"), plan, a])
+    case("what was chosen for an agent holds in the new version also while it is hidden, also for a skill inside it, and the answer and the preview name it", a["end"] == "Done" and all("Newer." in x for x in own) and all(x["codex"] == "ask" for x in chose) and chose[0]["claude"] == "ask" and both() == chose and all("Claude Code and Codex, which are hidden" in x["said"] for x in (plan, a)) and [x["id"] for x in a["data"]["agents"]] == ["opencode"], [chose, both(), plan, a])
     both = [do(burr, "update", "burr", *more) for more in (["--preview"], [])]
     # When this fails: `unseen` in `read_new`.
     case("a new version that a hidden agent would not load any more is not put in place", all(x["end"] == "Failed" and "would not be loaded by pi, which is hidden" in x["said"] for x in both), both)
     news, a = do(wick, "outdated"), do(wick, "update", "wick"); has = (wick / ".agents/skills/wick/SKILL.md").read_text(); back = do(wick, "undo")
     # When this fails: `sources.places_at`, or what `update` takes from the look `a`.
     case("a skill that no agent here loads is in outdated, and is updated and taken back as any other", ["update", "wick"] in [n["args"] for n in news["next"]] and a["end"] == "Done" and [(u["from"], u["to"]) for u in a["data"]["updates"]] == [(first, last)] and "Newer." in has and back["end"] == "Done" and "Newer." not in (wick / ".agents/skills/wick/SKILL.md").read_text(), [news, a, back])
+
+
+# Prints the name in the header of each file given to it, as Ruby's own reader of YAML has it.
+RUBY = "require 'json'; puts ARGV.map { |f| h = (YAML.safe_load(File.read(f)[/\\A---\\s*\\n(.*?)^---/m, 1].to_s) rescue nil); h.is_a?(Hash) ? h['name'] : nil }.to_json"
 
 
 def the_real_ones():

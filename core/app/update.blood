@@ -359,7 +359,8 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     files.retain { f => !(places.any { p => sources.within(f.asked, p.0) }) }
     let edits: Vec<change.Edit> = []
     for f in n.fresh { if f.spot is .Put { at, was, .. } && !f.files.is_empty() { edits.push(.Put { at: at.clone(), was: was.clone(), what: .Folder { from: f.files.clone(), holds: disk.whole(f.files, disk.litter())? } }) } }
-    match edits_of(a, files) { .Err(no) => return answer.refused(.Failed, no), .Ok(x) => edits.append_cloned(x.0) }
+    let shown = match edits_of(a, files) { .Err(no) => return answer.refused(.Failed, no), .Ok(x) => { edits.append_cloned(x.0); x.1.clone() } }
+    if !shown.is_empty() { shown = "What you chose ${if r.preview { "would be" } else { "is" }} written here too:\n${shown}" }
     match recorded(a, repo, n.fresh.map { f => (f.shown.name.clone(), Option<wants.Came>.Some(f.came.clone())) })? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) }
     let texts = texts_with(edits)?
     let seen = from_here(r, a)
@@ -403,7 +404,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     let folders = all.map { u => u.id.clone() }
-    let said = "${std.text.join(all.map { u => told_of(r, u, r.preview && all.len() == 1) }, "")}${told}${if stops.is_empty() { "" } else { "${stops}\n" }}${rest}"
+    let said = "${std.text.join(all.map { u => told_of(r, u, r.preview && all.len() == 1) }, "")}${told}${shown}${if stops.is_empty() { "" } else { "${stops}\n" }}${rest}"
     if r.preview {
         let args = news.args.clone()
         let ask = all.filter { u => !u.trust.is_empty() }
