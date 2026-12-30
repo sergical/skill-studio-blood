@@ -176,6 +176,9 @@ fn summary(a: Look, home: str) -> answer.Answer<Seen> needs { disk.Read, disk.Da
     out.push("Needs you\n")
     let needs = if lost.is_empty() { "" } else { "  This is not the whole answer. ${lost.len()} ${if lost.len() == 1 { "thing" } else { "things" }} could not be read, so a skill may be missing or a state not known:\n" }
     for u in lost { needs.push("  ${closed(u, home)}\n") }
+    let copies = a.facts.skills.map { s => (facts.name_of(s), s.folder.clone()) }
+    for s in brought { copies.push((s.name.clone(), s.path.clone())) }
+    for (name, folder) in copies { for line in script_lines(home, name, folder, .Some(scripts_of(folder)), false) { needs.push("  ${line}\n") } }
     let faulty = a.facts.skills.filter { s => !s.flaws.is_empty() }.map { s => s.folder.clone() }
     let bad = with_fix(a, answer.skills(a.facts, a.view, a.agents, faulty))
     bad.append_cloned(brought)
