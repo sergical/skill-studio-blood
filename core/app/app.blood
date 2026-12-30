@@ -52,12 +52,13 @@ fn lock_at(path: str, tries: i64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs,
 }
 
 fn run(home: str, folder: str, asked: Asked) -> answer.Printed
-    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, tools.Tools } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Signals, uses.Record, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, tools.Tools } fails { std.sys.IoError } {
     let (name, json) = (asked.command.clone(), asked.json)
     if name == "help" { return answer.print(help(if asked.words.is_empty() { "" } else { asked.words[0] }), name, json) }
     if name == "version" { return answer.print(answer.done("skill-studio ${VERSION}", Version { version: VERSION }), name, json) }
     // What lists the skills of a repo changes nothing at all here.
-    let lists = name == "add" && !asked.writes
+    let of_repo = name == "add" && !asked.writes
+    let lists = of_repo && (asked.words.len() < 2 || asked.preview)
     if !lists { disk.close(std.path.join(home, CHANGES))? }
     // Where every agent looks and keeps its settings, worked out once for the whole run.
     let told: Map<str, str> = Map.new()
@@ -82,15 +83,19 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         defer { let _ = disk.drop_scratch(room) }
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
-    if lists || (name == "add" && is_from_git(asked.words[0])) {
+    if of_repo {
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
         let files = std.path.join(std.sys.Fs.resolve(room)?, "files")
         std.sys.Fs.make_dir_all(files)?
         let out = from_git(r, asked, std.path.join(room, "git"), files)?
         if lists { return answer.print(out, name, json) }
-        if change.Stop.asked() { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because the command was asked to stop."), name, json) }
-        return match ready_of(asked, out, files) { .Err(no) => answer.print(no, name, json), .Ok(b) => locked(r, asked, .Some(b))? }
+        let b = match ready_of(asked, out, files) { .Err(no) => return answer.print(no, name, json), .Ok(b) => b }
+        // Until here a stop just ends the run. From here on it is heard, as `main` has it for the other commands that write.
+        let stop = std.sys.Signals.open([.Int, .Term])?
+        let told = provide { change.Stop.Signal(stop) } { try { locked(r, asked, .Some(b))? } catch { std.sys.IoError { kind, path } => answer.print(answer.refused<bool>(.Failed, "${path}: ${kind}."), name, json) } }
+        std.sys.Signals.close(move stop) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The watch for a stop did not end: ${kind}") }
+        return told
     }
     if name == "history" { return answer.print(history(r, asked.words, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
@@ -127,7 +132,7 @@ fn locked(r: Run, asked: Asked, by: Option<Brought>) -> answer.Printed needs { s
 }
 
 fn start(asked: Asked) -> answer.Printed
-    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, uses.Record, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, tools.Tools } {
+    needs { std.sys.Fs, std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Signals, uses.Record, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, tools.Tools } {
     if !asked.wrong.is_empty() { return answer.print(wrong_use(asked), sources.public(asked.command), asked.json) }
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return answer.print(answer.refused<bool>(.Failed, "HOME is not set, so this program does not know whose skills to look at."), asked.command, asked.json) }
@@ -140,8 +145,8 @@ fn start(asked: Asked) -> answer.Printed
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Signals } {
     let asked = read_words(std.os.args())
-    // To list a repo's skills and to show one only reads: that takes no lock, and ends at once when it is asked to stop.
-    if asked.wrong.is_empty() && asked.command == "add" && (asked.words.len() < 2 || asked.preview) && is_from_git(asked.words[0]) { asked.writes = false }
+    // While a repo is read nothing is written, and git would not hear a stop that this program watches for: `run` watches once git is done.
+    if asked.wrong.is_empty() && asked.command == "add" && is_from_git(asked.words[0]) { asked.writes = false }
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
     if asked.writes && !asked.preview {
         let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }

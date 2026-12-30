@@ -183,7 +183,11 @@ def refused(home, slow):
     why["no git to add"] = json.loads(run(clean, "add", "acme/kit", "hammer", "--trust", "--json", more={"PATH": f"{BASE}/fake:/usr/bin:/bin"}).stdout); words["no git to add"] = "no git on this Mac"
     # When this fails: `reason` and `Repo.git` in fetch/fetch.blood, `offers`, or `from_git`.
     case(f"each of {len(why)} ways it can fail is said for itself", all(a["end"] == "Failed" and a["data"] is None and words[k] in a["said"] for k, a in why.items()) and "Nor is" not in why["no such address"]["said"] and all("xcode-select --install" in str(why[k]["next"]) for k in ("no git", "no tools", "no git to add")), {k: a["said"] for k, a in why.items()})
-    locked.shutdown()
+    locked.shutdown(); silent = socket.create_server(("127.0.0.1", 0)); waits = subprocess.Popen([PROGRAM, "add", f"http://127.0.0.1:{silent.getsockname()[1]}/kit", "pdf", "--trust"], cwd=clean, env={"HOME": str(clean), "PATH": PATH, "TMPDIR": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL); silent.accept(); waits.terminate()
+    # When this fails: `main` watches for a stop before git is done, and git then does not hear one.
+    try: ended = waits.wait(5)
+    except subprocess.TimeoutExpired: ended = None
+    case("asked to stop while a source does not answer, it ends at once", ended == -15, ended)
 
 
 # Prints the name in the header of each file given to it, as Ruby's own reader of YAML has it.
