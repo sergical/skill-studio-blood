@@ -169,7 +169,7 @@ fn settings_files(i: u64, a: agents.Agent, above: Vec<str>, new: str, mut out: f
                 let here: Vec<Source> = if rel == ".opencode" { own_agent_files(i, at, dir, mut out) } else { [Source { file: at.clone(), own: "", repo: dir.clone() }] }
                 for s in here {
                     // One that cannot be reached is named when it is read. One that a change would make has a text already, and no place yet.
-                    let real = disk.Read.resolve(s.file) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) && s.file != new && !holds(s.file) { continue } else { s.file.clone() } }
+                    let real = disk.Read.resolve(s.file) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) && s.file != new && !readable(s.file) { continue } else { s.file.clone() } }
                     if !seen.contains(real) { seen.push(real); all.push(s.clone()) }
                 }
             }
@@ -179,7 +179,7 @@ fn settings_files(i: u64, a: agents.Agent, above: Vec<str>, new: str, mut out: f
 }
 
 /// Whether something can be read at `path`.
-fn holds(path: str) -> bool needs { disk.Read } { let first = std.bytes.Bytes.new(); try { disk.Read.read_start(path, 1, mut first)?; true } catch { std.sys.IoError { .. } => false } }
+fn readable(path: str) -> bool needs { disk.Read } { let first = std.bytes.Bytes.new(); try { disk.Read.read_start(path, 1, mut first)?; true } catch { std.sys.IoError { .. } => false } }
 
 /// Those files, each with the folder whose own it is, for a session in `folder`: `file` too when it is not there yet.
 pub fn sources_of(i: u64, a: agents.Agent, folder: str, file: str) -> Vec<(str, str)> needs { disk.Read } {

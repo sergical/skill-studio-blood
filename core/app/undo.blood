@@ -37,7 +37,7 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
     // The same for what it wrote for one repo alone.
     let wrote = change.lines(c)
-    for f in alone { for w in f.wanted { if !against.contains(w.skill) && !keys.meets(w.place, keys.get(f.old ?? "", w.place), w.value) && (wrote.any { l => l.0 == f.live && l.1 == w.skill }) { against.push(w.skill.clone()) } } }
+    for f in alone { for w in f.wanted { if !against.contains(w.skill) && !keys.meets(w.place, keys.get(f.old ?? "", w.place), w.value) && wrote.contains(change.line(f.live, w.skill, w.place)) { against.push(w.skill.clone()) } } }
     if against.is_empty() { .Ok(.None) } else { .Err(because("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }])) }
 }
 
