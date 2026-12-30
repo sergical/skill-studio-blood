@@ -2,7 +2,7 @@
 namespace app
 
 /// Where the skills for every agent lie, in the home folder or in a repo.
-const SHARED: str = ".agents/skills"
+const SHARED: str = scan.SHARED
 
 /// Whether `name` is one a skill may have, by the rule of agentskills.io. Such a name is also always a plain folder name.
 fn is_name(name: str) -> bool {
@@ -121,6 +121,12 @@ fn reach_of(r: Run, a: Look, base: str, name: str) -> Reach needs { disk.Read } 
         out.hopes.push(change.Hope { agent: agent.key.clone(), folder: lies.clone(), named: name.clone(), want: .None, vias: [], spelled: [], repo: "", line: "" })
     }
     out
+}
+
+/// The shared folder that skill `s` of look `a` lies in under its own name, when no agent there looks in it: then `add` of it makes the links that are missing.
+fn for_none(a: Look, s: answer.Skill) -> Option<facts.Way> {
+    if !(s.each.all { e => e.why == .Some(answer.NOT_THERE) }) { return .None }
+    a.facts.shared.find { w => s.path == std.path.join(a.facts.places[w.place].real, s.name) }
 }
 
 /// How the agents stand to the skills in `folders`, by the look `here` from the folder the command runs in, which the lists of its answer are from too. Only of a skill that is not found there it says how it is `there`, where the change was made.

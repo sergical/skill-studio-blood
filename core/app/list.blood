@@ -157,6 +157,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
     for u in lost { out.push("${closed(u, parts[0].a.agents, home)}\n") }
     if !rows.is_empty() { out.push("${said}${table(home, parts, from, rows, only)}") }
+    if rows.find({ s => for_none(parts[0].a, s) is .Some(_) }) is .Some(s) { next.push(answer.Next { say: "How to give an agent one that no agent loads", args: ["show", s.name.clone()] }) }
     if only is .Some(i) && off > 0 { out.push("${off} more ${if off == 1 { "is" } else { "are" }} off for ${who[i].name}. To see them, add --state off.\n") }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {

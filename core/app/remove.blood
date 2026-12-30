@@ -45,9 +45,11 @@ fn straight(a: Look, w: facts.Way) -> bool needs { disk.Read } {
     a.facts.places[w.place].real == "${disk.Read.resolve(base) ?? base}${w.path[base.len()..w.path.len()]}"
 }
 
-/// Whether what is at the real place `spot` may go: it is in a folder where an agent looks for skills, and `straight` there. In a folder that is not a `usual` one a link may go, and a skill's own `folder` may not.
+fn lies_in(a: Look, w: facts.Way, spot: str) -> bool needs { disk.Read } { spot.starts_with("${a.facts.places[w.place].real}/") && straight(a, w) }
+
+/// Whether what is at the real place `spot` may go: it is in a folder where an agent looks for skills, or in the one they share, and `straight` there. In a folder that is not a `usual` one a link may go, and a skill's own `folder` may not.
 fn may_go(a: Look, spot: str, folder: bool) -> bool needs { disk.Read } {
-    a.facts.ways.any { w => (!folder || usual(a, w)) && spot.starts_with("${a.facts.places[w.place].real}/") && straight(a, w) }
+    (a.facts.ways.any { w => (!folder || usual(a, w)) && lies_in(a, w, spot) }) || (a.facts.shared.any { w => lies_in(a, w, spot) })
 }
 
 /// The sources of dotagents and `npx skills`, or with `ours` of Skill Studio, that the skills behind `found` came from, each with the names of those skills in its record. `npx skills` makes links too. A link to what dotagents put there is a person's.
