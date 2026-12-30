@@ -17,7 +17,8 @@ final class Watch {
         // macOS opens a file for every folder over each path. It gives an app 256, and watches nothing when they do not do.
         var room = rlimit()
         getrlimit(RLIMIT_NOFILE, &room)
-        room.rlim_cur = max(room.rlim_cur, min(room.rlim_max, 50_000))
+        // Not more than 10,240 (`OPEN_MAX`): past that `posix_spawn` takes no pipe, and no command would start. Too many folders for it are told as not watched.
+        room.rlim_cur = max(room.rlim_cur, min(room.rlim_max, 10_240))
         if setrlimit(RLIMIT_NOFILE, &room) != 0 { Log.program.error("no room for more open files") }
     }
 
