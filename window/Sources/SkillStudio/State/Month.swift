@@ -39,7 +39,7 @@ nonisolated struct Month: Equatable, Sendable {
         var by: [By]
 
         /// The copy that was used, as far as it can be told: one that an agent which used it loads, of the repo it was used in before one for the whole Mac.
-        /// Nothing when none of those agents loads a skill of this name.
+        /// Nothing when no such copy is here: one of another repo is another skill.
         func copy(in skills: [Skill]) -> Skill.ID? {
             let named = skills.filter { $0.name == id }
             func loaded(by agent: Agent.ID) -> [Skill] { named.filter { $0.each.contains { $0.agent == agent && $0.loads } } }
@@ -47,7 +47,7 @@ nonisolated struct Month: Equatable, Sendable {
                 let copies = loaded(by: one.agent)
                 if let copy = copies.first(where: { $0.repo != nil && $0.repo == one.place }) ?? copies.first(where: { $0.repo == nil }) { return copy.id }
             }
-            return by.lazy.compactMap { loaded(by: $0.agent).first }.first?.id
+            return nil
         }
     }
 

@@ -135,6 +135,7 @@ Accepted for now, in the window:
 - Where macOS gives an app only a few thousand open files, a link replaced among hundreds of them can bring the same line. Try Again helps.
 - Uses are counted from logs, which are not watched. A new use shows after the next count: when Activity is opened, on coming back to it, or with Look Again there.
 - In Activity a skill that is not in the window's list, such as one of a repo the window was not started in, has its numbers but no link.
+- When the count at midnight fails, the calendar keeps yesterday as its last day, and calls it today, beside the message that says why. The next count that works puts it right.
 - A change made in the window is heard from the disk too, so one look follows it.
 - When the program still fails after the one try by itself, the next change on the disk or Try Again asks it again.
 

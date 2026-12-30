@@ -417,7 +417,7 @@ name it asks only for that skill or that source.
   It is never later than 29 days ago for an agent with a log. A use from before it is still shown.
   `why` says what is missing there, as words to put after the agent's name: `it left no history on this Mac.`
   **`may_have_more`** is true when the agent left a history that could not be read, or not all of it, or one of other days alone: then no number of its uses is whole, on any day. With `since` null and `may_have_more` false
-  it left no history here, and takes nothing from the numbers of the others.
+  it left no history here, and takes nothing from the numbers of the others. What another Mac could not read is not in it: only that Mac's own answer says so.
   An agent whose folder was moved by a variable such as `CODEX_HOME` is one agent here, with the sessions of both folders.
   A log that the agent deleted or moved to its archive after it was counted changes none of this.
 - **`skills`** are those used in that time, and those an agent sees from this folder, a plugin's as `tools:lint`. A use of `tools:lint` is never one of another skill called `lint`, also when the model left out the name of the plugin. With `--agent`, only what that agent used or can load, so with a name too the list can be empty. Most used first, then the ones not used, then the ones not known.

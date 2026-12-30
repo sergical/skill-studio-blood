@@ -149,12 +149,13 @@ struct MonthTests {
             return ["id": id, "name": "pdf", "about": "", "folder": id, "path": id, "repo": repo ?? NSNull(), "all": ["can": [String]()], "each": each]
         }
         let skills = try JSONDecoder().decode([Skill].self, from: JSONSerialization.data(withJSONObject: [
-            copy("of claude", nil, ["claude"]), copy("of codex", nil, ["codex"]), copy("of the shop", "/src/shop", ["codex"]),
+            copy("of claude", nil, ["claude"]), copy("of codex", nil, ["codex"]), copy("of the shop", "/src/shop", ["codex", "pi"]),
         ]))
         func opened(_ agent: String, in place: String?) -> String? { Month.SkillRow(id: "pdf", found: 1, by: [.init(agent: agent, place: place)]).copy(in: skills) }
         #expect(opened("claude", in: "/src/shop") == "of claude")
         #expect(opened("codex", in: "/src/notes") == "of codex")
         #expect(opened("codex", in: "/src/shop") == "of the shop")
-        #expect(opened("pi", in: nil) == nil)
+        #expect(opened("pi", in: "/src/notes") == nil)
+        #expect(opened("cursor", in: nil) == nil)
     }
 }

@@ -43,7 +43,7 @@ struct ActivityPage: View {
                     heading("By skill")
                     ForEach(activity.showsAll ? tally.skills : Array(tally.skills.prefix(Self.first))) { row in
                         let copy = row.copy(in: browser.library.skills)
-                        UseRow(name: row.id, help: copy == nil ? "No agent that used it loads a skill of this name here" : "Open this skill", found: row.found, most: tally.skills[0].found, open: copy.map { id in { browser.open(id) } })
+                        UseRow(name: row.id, help: copy == nil ? "The copy that was used is not among the skills here" : "Open this skill", found: row.found, most: tally.skills[0].found, open: copy.map { id in { browser.open(id) } })
                     }
                     if tally.skills.count > Self.first {
                         Button(activity.showsAll ? "Show the First \(Self.first)" : "Show All \(tally.skills.count.formatted()) Skills") { activity.showsAll.toggle() }.padding(.top, 6)
