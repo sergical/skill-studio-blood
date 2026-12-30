@@ -110,9 +110,9 @@ pub fn allow(all: Vec<facts.Unread>) -> Vec<Next> {
 @derive(Eq, Show, std.Json)
 pub struct Turned { before: Option<sources.Source>, after: Option<sources.Source> }
 
-/// An agent that stands to a skill otherwise after an update than before it: `None` when it does not load it.
+/// An agent that stands to the skill called `name`, the updated one or one inside it, otherwise after an update than before it: `None` when it does not load it.
 @derive(Eq, Show, std.Json)
-pub struct Turn { agent: str, was: Option<State>, now: Option<State> }
+pub struct Turn { name: str, agent: str, was: Option<State>, now: Option<State> }
 
 /// A skill that `update` brings from the commit `from` to the commit `to` of its source, or would. `pin` is what it follows then, and `files` are those that differ. `scripts` has what in the new version may hide code and is not here yet, and `trust` why that takes a
 /// person's word. `turned` are the agents for which the new version makes it otherwise. `came` and `went` are the names of skills inside it that are new, and that are no more.

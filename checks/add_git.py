@@ -349,6 +349,26 @@ def left_alone():
     case("outdated of one source offers to update that source, and a pinned skill with nothing newer names its pin and the way out", ["update", "acme/rack"] in [n["args"] for n in of["next"]] and not any("--all" in n["args"] for n in of["next"]) and pin["end"] == "Done" and "stable" in pin["said"] and ["update", "still", "--newest"] in [n["args"] for n in pin["next"]], [of["next"], pin])
 
 
+def choices_hold():
+    """`update` and a saved choice about a skill inside the updated one, or for one repo alone: it holds after the update too, or that skill is not updated."""
+    keep = BASE / "acme/keep"; says = "policy:\n  allow_implicit_invocation: {}\n"; hers = text_of("guard").replace("---\nUse", "user-invocable: false\n---\nUse")
+    commit(keep, {"skills/guard/SKILL.md": text_of("guard"), "skills/bundle/SKILL.md": text_of("bundle"), "skills/bundle/leaf/SKILL.md": text_of("leaf"), "skills/bundle/leaf/agents/openai.yaml": says.format("false")}); git(keep, "tag", "stable")
+    last = commit(keep, {"skills/guard/SKILL.md": hers, "skills/bundle/SKILL.md": text_of("bundle", "Newer.\n"), "skills/bundle/leaf/agents/openai.yaml": says.format("true")})
+    def do(home, *args, at=None): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=at or home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
+    def stands(home, name, agent, at=None): return next((e["state"] for k in do(home, "list", at=at)["data"]["skills"] if k["name"] == name for e in k["each"] if e["agent"] == agent), None)
+    def new(name): home = BASE / "hold" / name; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); (home / "p").mkdir(); git(home / "p", "init", "-q"); return home
+    def turned(a): return [(t.get("name"), t["agent"], t["was"], t["now"]) for u in (a["data"] or {"updates": []})["updates"] for t in u["turned"]]
+
+    free, chose = new("free"), new("chose"); [do(h, "add", "acme/keep", "bundle", "--pin", "stable", "--trust") for h in (free, chose)]; do(chose, "set", "leaf", "ask", "--agent", "codex")
+    look, a, b = do(chose, "update", "bundle", "--newest", "--preview"), do(chose, "update", "bundle", "--newest"), do(free, "update", "bundle", "--newest")
+    # When this fails: `chosen_in` in app/update.blood, or for the last part where `update` calls `stand_in`.
+    case("a saved choice for a skill inside the updated one holds, and without one the answer names that skill", a["end"] == "Done" and turned(look) == turned(a) == [] and stands(chose, "leaf", "codex") == "ask" and last in (chose / ".agents/wants.toml").read_text() and turned(b) == [("leaf", "codex", "ask", "auto")] and "Codex: only when asked before, automatic now, since the new version of leaf in bundle says so" in b["said"], [look, a, b])
+    for what, here in (("a repo's own skill", ["--here"]), ("a skill for every folder", [])):
+        home = new("own" if here else "all"); p = home / "p"; do(home, "add", "acme/keep", "guard", "--pin", "stable", "--trust", *here, at=p); do(home, "set", "guard", "ask", "--agent", "claude", "--here", at=p); had = stands(home, "guard", "claude", p); was = all_of(home / ".agents"), all_of(p); a = do(home, "update", "guard", "--newest", *here, at=p)
+        # When this fails: `chosen_in`, or `unheld_by`.
+        case(f"{what} whose new version cannot hold the choice for one repo is left alone, and the skill, the agent and the repo are named", had == "ask" and a["end"] == "Failed" and all(w in a["said"] for w in ("guard was left alone", "Claude Code in ~/p", "guard would be off")) and stands(home, "guard", "claude", p) == "ask" and [{k: v for k, v in x.items() if "skill-studio-blood" not in k} for x in (all_of(home / ".agents"), all_of(p))] == [{k: v for k, v in x.items() if "skill-studio-blood" not in k} for x in was], [had, a])
+
+
 # Prints the name in the header of each file given to it, as Ruby's own reader of YAML has it.
 RUBY = "require 'json'; puts ARGV.map { |f| h = (YAML.safe_load(File.read(f)[/\\A---\\s*\\n(.*?)^---/m, 1].to_s) rescue nil); h.is_a?(Hash) ? h['name'] : nil }.to_json"
 
@@ -427,9 +447,9 @@ with tempfile.TemporaryDirectory() as made:
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
-            if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), whoever_counts()))
+            if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); whoever_counts(); added(repo, *commits[:2])
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); added(repo, *commits[:2])
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass
