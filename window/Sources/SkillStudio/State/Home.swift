@@ -6,7 +6,11 @@ import Observation
 /// The program finds all of it, and only while it is shown. It is asked one question after another, again after each change of this window and each look.
 @Observable
 final class Home {
-    enum Page: Hashable { case all, agent(Agent.ID) }
+    enum Page: Hashable {
+        case all, agent(Agent.ID)
+
+        var agent: Agent.ID? { if case .agent(let agent) = self { agent } else { nil } }
+    }
 
     /// How the list of one agent stands. Without a limit `said` tells why none is known.
     struct Room {
@@ -84,18 +88,18 @@ final class Home {
             return problem.at.first.map { $0.hasSuffix("/SKILL.md") ? String($0.dropLast(9)) : $0 }
         }
 
-        /// Where a press on one of its commands is known by.
-        func place(of way: Past.Way) -> Library.Place {
-            if case .change(let change) = self { .change(change.id) } else { .offer(way.args) }
+        /// What a press on one of its commands is known by, on the page of this agent or else on Home.
+        func place(of way: Past.Way, on agent: Agent.ID?) -> Library.Place {
+            if case .change(let change) = self { .change(change.id) } else { .offer(way.args, agent) }
         }
 
         /// All such places, each once.
-        var places: [Library.Place] {
+        func places(on agent: Agent.ID?) -> [Library.Place] {
             switch self {
             case .change(let change): [.change(change.id)]
-            case .need(let problems): Array(Set(problems.flatMap(\.next).filter { !$0.args.isEmpty }.map { .offer($0.args) }))
-            case .advice(let advice): [.offer(advice.next.args)]
-            case .room(_, let ways): ways.filter { !$0.args.isEmpty }.map { .offer($0.args) }
+            case .need(let problems): Array(Set(problems.flatMap(\.next).filter { !$0.args.isEmpty }.map { .offer($0.args, agent) }))
+            case .advice(let advice): [.offer(advice.next.args, agent)]
+            case .room(_, let ways): ways.filter { !$0.args.isEmpty }.map { .offer($0.args, agent) }
             }
         }
 
@@ -172,6 +176,9 @@ final class Home {
 
     /// The agents whose newest list had no room for all.
     var full: Set<Agent.ID> { Set(problems.filter { $0.kind == "list" }.flatMap(\.agents)) }
+
+    /// What the program says of that for one agent.
+    func fullness(of agent: Agent.ID) -> Problem? { problems.first { $0.kind == "list" && $0.agents.contains(agent) } }
 
     /// Reads all as it is after this call, also when uses are to be counted first. The problems do not wait for that count, which can take minutes the first time.
     func read(counting: Bool = false) async {
@@ -251,7 +258,7 @@ final class Home {
     /// Does what the program offered. `about` are the skills it is for.
     func take(_ way: Past.Way, of item: Item, about names: [String] = []) {
         if case .change(let change) = item { return history.take(way, of: change) }
-        if !way.args.isEmpty, !rests(item) { library.take(way, about: names) }
+        if !way.args.isEmpty, !rests(item) { library.take(way, about: names, on: page?.agent) }
     }
 
     /// Whether a button of this row can be pressed.

@@ -61,7 +61,7 @@ extension FocusedValues {
 }
 
 /// What changes a skill, or takes a change back. While the person types, Undo and Redo are the field's own, as everywhere, and
-/// no key changes a skill.
+/// no key changes anything.
 private struct ChangeCommands: Commands {
     let browser: Browser
     @FocusedValue(\.isTyping) private var isTyping
@@ -90,12 +90,12 @@ private struct ChangeCommands: Commands {
         CommandMenu("Change") {
             let change = browser.shelf == .changes ? browser.row : nil
             if browser.page != nil {
-                HomeCommands(browser: browser)
+                HomeCommands(browser: browser, isTyping: isTyping == true)
             } else if let change, !change.next.isEmpty {
                 ForEach(Array(change.next.enumerated()), id: \.element) { at, way in
                     Button(way.say) { browser.history.take(way, of: change) }
                         .keyboardShortcut(at == 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        .disabled(!browser.library.canChange || browser.history.isResting || browser.library.progress(at: .change(change.id)) != nil)
+                        .disabled(isTyping == true || !browser.library.canChange || browser.history.isResting || browser.library.progress(at: .change(change.id)) != nil)
                 }
             } else {
                 Button(change == nil ? "Choose One in Changes" : "Nothing Can Be Done With This One") {}.disabled(true)

@@ -15,16 +15,17 @@ struct AgentPage: View {
     var body: some View {
         let (room, needs) = (home.room(of: agent.id), home.needs(of: agent.id))
         let list = Home.Item.room(agent.id, room?.next ?? [])
+        let said = Said(rows: [list] + needs, agent: agent.id, browser: browser)
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 title
-                if home.trouble != nil || activity.trouble != nil || browser.library.note != nil || !browser.library.complaints.isEmpty {
+                if home.trouble != nil || activity.trouble != nil || !said.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         if let trouble = home.trouble {
                             TroubleBar(words: "\(trouble.words)\(room == nil ? "" : " This is what was known before.")", browser: browser) { await browser.reread() }
                         }
-                        if let said = activity.said { TroubleBar(words: said, browser: browser) { await browser.lookAgain() } }
-                        Said(rows: [list] + needs, browser: browser)
+                        if let words = activity.said { TroubleBar(words: words, browser: browser) { await browser.lookAgain() } }
+                        said
                     }
                 }
                 section("The list it got last") {
@@ -42,7 +43,9 @@ struct AgentPage: View {
                 section("Used most in the last 30 days") { used }
                 section("What stops it") {
                     if !needs.isEmpty { rows(needs) } else if home.hasRead, home.trouble == nil {
-                        Label { Text("Nothing stops it") } icon: { Image(systemName: "checkmark.circle").foregroundStyle(.green) }
+                        if home.full.contains(agent.id) { quiet("No other problems") } else {
+                            Label { Text("Nothing stops it") } icon: { Image(systemName: "checkmark.circle").foregroundStyle(.green) }
+                        }
                     } else if home.trouble == nil { quiet("Looking…") }
                 }
             }
@@ -81,8 +84,11 @@ struct AgentPage: View {
 
     @ViewBuilder private func told(_ room: Home.Room, _ item: Home.Item) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let problem = home.fullness(of: agent.id) {
+                Label { Text(problem.say).fontWeight(.semibold) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            }
             if let limit = room.limit, let list = limit.list {
-                quiet("\(list.writtenAt.map { "On \($0.formatted(date: .long, time: .shortened))" } ?? "On a day that is not known"), in \(list.isHere ? "your home folder" : "another folder")")
+                quiet("\(list.writtenAt.map { "On \($0.formatted(date: .long, time: .shortened))" } ?? "On a day that is not known"), in \(list.isHere ? "this folder" : "another folder")")
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                     row("Skills", list.skills.formatted())
                     row("Whole", list.whole.formatted())
@@ -109,7 +115,7 @@ struct AgentPage: View {
                 }
                 .controlSize(.small)
             }
-            ForEach(item.places, id: \.self) { place in
+            ForEach(item.places(on: agent.id), id: \.self) { place in
                 if let complaint = browser.library.complaints[place] { Complained(complaint: complaint, library: browser.library, history: nil) }
             }
         }
@@ -149,11 +155,8 @@ struct AgentPage: View {
                 let copy = row.copy(in: browser.library.skills)
                 UseRow(name: row.id, help: copy == nil ? "The copy that was used is not among the skills here" : "Open this skill", found: row.found, most: skills[0].found, open: copy.map { id in { browser.open(id) } })
             }
-            Button("Show in Activity") {
-                activity.lens = .init(agent: agent.id)
-                browser.shelf = .activity
-            }
-            .controlSize(.small).padding(.top, 8)
+            Button("Show in Activity") { browser.openActivity(of: agent.id) }
+                .controlSize(.small).padding(.top, 8)
         } else if activity.told != nil {
             quiet("Not known\(activity.heard.first { $0.id == agent.id }?.why.map { ": \($0)" } ?? "")")
         } else if activity.trouble == nil {

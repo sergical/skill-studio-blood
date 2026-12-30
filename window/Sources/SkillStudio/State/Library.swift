@@ -13,10 +13,15 @@ final class Library {
         case one(Skill.ID, Agent.ID?)
         /// A row of the history.
         case change(Past.ID)
-        /// A command that the program offered for a problem, or as an advice.
-        case offer([String])
+        /// A command that the program offered, on the page of this agent, or else on Home.
+        case offer([String], Agent.ID?)
 
         init(skill: Skill.ID, agent: Agent.ID? = nil) { self = .one(skill, agent) }
+
+        /// Whether a press on either does the same: Home and the page of an agent can have one command.
+        func isSame(as other: Place) -> Bool {
+            if case .offer(let args, _) = self, case .offer(let others, _) = other { args == others } else { self == other }
+        }
     }
 
     /// What can be said about a switch now.
@@ -189,8 +194,8 @@ final class Library {
     }
 
     func progress(at place: Place) -> Progress? {
-        if presses.first?.place == place { return .working }
-        return presses.contains { $0.place == place } ? .waiting : nil
+        if presses.first?.place.isSame(as: place) == true { return .working }
+        return presses.contains { $0.place.isSame(as: place) } ? .waiting : nil
     }
 
     // MARK: Looking
@@ -385,9 +390,9 @@ final class Library {
         begin(Press(what: .take(way, Done(id: change.id, place: place, words: change.words(name).whole, needsList: change.isAboutList)), place: place))
     }
 
-    /// Runs a command that the program offered for these skills. Undo takes it back as any other.
-    func take(_ way: Past.Way, about names: [String]) {
-        let place = Place.offer(way.args)
+    /// Runs a command that the program offered for these skills, on the page of this agent or else on Home. Undo takes it back as any other.
+    func take(_ way: Past.Way, about names: [String], on agent: Agent.ID?) {
+        let place = Place.offer(way.args, agent)
         guard progress(at: place) == nil else { return }
         begin(Press(what: .offered(way.args, Past.words(way.args.joined(separator: " "), skills: names, name).whole), place: place))
     }
@@ -400,7 +405,8 @@ final class Library {
 
     private func begin(_ press: Press) {
         guard canChange else { return }
-        (complaints[press.place], note) = (nil, nil)
+        for place in complaints.keys where place.isSame(as: press.place) { complaints[place] = nil }
+        note = nil
         presses.append(press)
         if presses.count == 1 { Task { await work() } }
     }

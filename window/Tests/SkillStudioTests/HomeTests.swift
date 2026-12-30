@@ -226,4 +226,58 @@ extension LibraryTests {
         browser.goBack()
         #expect(browser.page == .agent("cursor") && browser.wayBack == nil)
     }
+    @Test func `a change made on the page of an agent is said there, and Undo and Redo go back to that page`() async throws {
+        try await addNeeds()
+        let settings = home.appending(path: ".claude/settings.json")
+        let before = try Data(contentsOf: settings)
+        let browser = Browser(library: library)
+        await browser.start()
+        browser.shelf = .agent("claude")
+        await browser.reread()
+        let room = Home.Item.room("claude", try #require(browser.home.room(of: "claude")).next)
+        let way = try #require(room.offers.first).way
+        browser.home.take(way, of: room)
+        // Home has the same command, and there it waits too.
+        #expect(library.progress(at: .offer(way.args, nil)) != nil)
+        try await settle()
+        let after = try Data(contentsOf: settings)
+        #expect(after != before && library.note?.place == .offer(way.args, "claude"))
+
+        browser.shelf = .agent("pi")
+        browser.undo()
+        try await settle()
+        #expect(try Data(contentsOf: settings) == before)
+        #expect(browser.page == .agent("claude") && library.note?.place == .offer(way.args, "claude"))
+
+        // Beside the page of a skill too, also of one of this agent.
+        browser.open(try #require(browser.shown.first).id)
+        browser.redo()
+        try await settle()
+        #expect(try Data(contentsOf: settings) == after)
+        #expect(browser.page == .agent("claude"))
+    }
+
+    @Test func `what a number on Home or on the page of an agent leads to has that number`() async throws {
+        try await addNeeds()
+        let browser = Browser(library: library)
+        await browser.start()
+        let activity = browser.activity
+        func lookElsewhere() throws {
+            activity.lens = .init(agent: "claude", kind: .called)
+            activity.day = try #require(activity.month.days.last).id
+        }
+        try lookElsewhere()
+        browser.shelf = .agent("pi")
+        browser.openActivity(of: "pi")
+        #expect(browser.shelf == .activity && activity.tally.found.formatted() == activity.byAgent["pi"] && activity.tally.found > 0)
+        try lookElsewhere()
+        browser.shelf = .home
+        browser.openActivity()
+        #expect(activity.tally.found == activity.whole.found && activity.whole.found > 0)
+
+        browser.filter = "no skill has these words"
+        browser.shelf = .home
+        browser.openPage(of: "pi")
+        #expect(browser.shown.count == browser.count(on: .agent("pi")))
+    }
 }

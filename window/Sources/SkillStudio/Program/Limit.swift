@@ -5,7 +5,7 @@ nonisolated struct Limit: Decodable, Hashable, Sendable {
     /// The newest list that the agent wrote down.
     struct Given: Decodable, Hashable, Sendable {
         var at: String
-        /// Whether it is from the folder the window asks from, which is the home.
+        /// Whether it is from the folder the window asks from: the one it was started in, or the home.
         var isHere: Bool
         var skills: Int
         var whole: Int

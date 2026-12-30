@@ -164,9 +164,20 @@ final class Browser {
         switch place {
         case .one(let skill, _): open(skill)
         case .change(let id): (shelf, change) = (.changes, id)
-        // The page of an agent has it too.
-        case .offer: if page == nil { shelf = .home }
+        case .offer(_, let agent?):
+            shelf = .agent(agent)
+            chosen = nil
+        case .offer(_, nil): shelf = .home
         }
+    }
+
+    /// Goes from Home to the page of an agent and all its skills, which are the ones that Home has counted.
+    func openPage(of agent: Agent.ID) { (shelf, filter) = (.agent(agent), "") }
+
+    /// Goes to all uses of the last 30 days, of one agent or of all, which are the ones that Home and the page of the agent have counted.
+    func openActivity(of agent: Agent.ID? = nil) {
+        (activity.lens, activity.day) = (.init(agent: agent), nil)
+        shelf = .activity
     }
 
     /// Where a row of Home leads: to its change, or to its first skill that is here.
@@ -175,7 +186,7 @@ final class Browser {
         case .change(let change): open(.change(change.id))
         case .need(let problems): if let skill = problems.lazy.flatMap(\.ids).first(where: { library.skill($0) != nil }) { open(skill) }
         case .advice(let advice): if let skill = advice.ids.first(where: { library.skill($0) != nil }) { open(skill) }
-        case .room(let agent, _): shelf = .agent(agent)
+        case .room(let agent, _): openPage(of: agent)
         }
     }
 
