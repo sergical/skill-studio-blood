@@ -12,19 +12,30 @@ final class Browser {
         case agent(Agent.ID)
         /// No skills, but how often they were used.
         case activity
+        /// What was changed, and the page of a skill it was about.
+        case changes
     }
 
     let library: Library
     let activity: Activity
-    var shelf: Shelf = .all { didSet { keepChoiceInSight() } }
+    let history: History
+    var shelf: Shelf = .all {
+        didSet {
+            keepChoiceInSight()
+            if shelf == .changes, oldValue != .changes, change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
+        }
+    }
     var filter = "" { didSet { keepChoiceInSight() } }
     var chosen: Skill.ID?
+    /// The row in the history. Its first skill is then the chosen one.
+    var change: Past.ID? { didSet { if change != oldValue, let row = history.changes.first(where: { $0.id == change }) { chosen = row.words(library.name).skills.lazy.compactMap { self.copy($0) }.first } } }
     /// Goes up when the menu asks for the filter field.
     private(set) var filterCalls = 0
 
     init(library: Library) {
         self.library = library
         activity = Activity(library: library)
+        history = History(library: library)
     }
 
     var shown: [Skill] {
@@ -54,6 +65,7 @@ final class Browser {
     func start() async {
         await library.open()
         if chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
+        await reread()
         await recount()
     }
 
@@ -66,10 +78,29 @@ final class Browser {
         if isFirst, activity.trouble == nil { await library.look() }
     }
 
-    /// Goes to the page of a skill, from wherever the person is.
+    /// Reads what was changed: all of it while it is shown, else the newest, so that the sidebar can tell whether there is something, and what did not finish.
+    func reread() async {
+        if library.hasList { await history.read(newest: shelf != .changes) }
+    }
+
+    /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows.
     func open(_ skill: Skill.ID) {
         if shelf == .activity { (shelf, filter) = (.all, "") }
         chosen = skill
+    }
+
+    /// Goes to where something was pressed.
+    func open(_ place: Library.Place) {
+        switch place {
+        case .one(let skill, _): open(skill)
+        case .change(let id): (shelf, change) = (.changes, id)
+        }
+    }
+
+    /// The copy that the history means by a name: it has no more than that, so the one for the whole Mac comes first. Nothing when there is none now.
+    func copy(_ name: String) -> Skill.ID? {
+        let copies = library.skills.filter { $0.name == name }
+        return (copies.first { $0.repo == nil } ?? copies.first)?.id
     }
 
     /// Whether something that could not be read may hide more of this shelf.
@@ -100,17 +131,17 @@ final class Browser {
 
     /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.
     func undo() {
-        library.undo { self.open($0.skill) }
+        library.undo { self.open($0) }
     }
 
     /// Makes it again, and goes there too.
     func redo() {
-        library.redo { self.open($0.skill) }
+        library.redo { self.open($0) }
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
         switch shelf {
-        case .all, .activity: true
+        case .all, .activity, .changes: true
         case .want(let want): skill.each.contains { library.shown($0, of: skill.id).want == want }
         case .agent(let agent): skill.each.contains { $0.agent == agent && $0.loads }
         }

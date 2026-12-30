@@ -82,6 +82,13 @@ nonisolated struct Agent: Decodable, Identifiable, Hashable, Sendable {
     var name: String
 }
 
+/// What `agents` answers: also those that no other answer names.
+nonisolated struct AgentNames: Decodable, Sendable {
+    var agents: [Agent]
+    var hidden: [Agent]
+    var absent: [Agent]
+}
+
 /// A row with a switch: how one agent, or all of them together, stand to a skill.
 nonisolated protocol Stand: Sendable {
     /// Nothing when the agents differ, or when this agent does not load the skill. `why` then says which.
@@ -227,20 +234,6 @@ nonisolated struct Pages: Decodable, Sendable {
         rows = try fields.decode([Skill].self, forKey: .skills)
         unread = try fields.decode([SkillList.Unread].self, forKey: .unread)
     }
-}
-
-/// What `history` answers, as far as a redo needs it.
-nonisolated struct History: Decodable, Sendable {
-    struct One: Decodable, Sendable {
-        struct Next: Decodable, Sendable { var args: [String] }
-
-        var id: String
-        /// Why it cannot be taken back or made again.
-        var why: String?
-        var next: [Next]
-    }
-
-    var changes: [One]
 }
 
 /// What `set`, `undo` and `redo` changed, and what they did not.

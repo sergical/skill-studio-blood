@@ -1,0 +1,99 @@
+/// What `history` answers: the changes this program made, the newest first.
+nonisolated struct Pasts: Decodable, Sendable { var changes: [Past] }
+
+/// One command that changed something, how it stands now, and what can be done about it. All of that is the program's own judgement.
+nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
+    enum State: String, Decodable, Sendable {
+        case inEffect = "in-effect", takenBack = "taken-back", unfinished, letGo = "let-go"
+
+        var title: String {
+            switch self {
+            case .inEffect: "In effect"
+            case .takenBack: "Taken back"
+            case .unfinished: "Not finished"
+            case .letGo: "Let go"
+            }
+        }
+    }
+
+    /// Something to do about it: the words of a button, and what the program is started with.
+    struct Way: Decodable, Hashable, Sendable {
+        var say: String
+        var args: [String]
+    }
+
+    var id: String
+    /// As 2026-12-28T09:15:02+01:00.
+    var at: String?
+    /// The command, as it can be typed. Nothing when the record cannot be read.
+    var asked: String?
+    /// The names it was about. For `agents` and `repo` those of agents and folders.
+    var skills: [String]
+    var agents: [Agent.ID]
+    var state: State
+    /// Why nothing or not all can be done about it.
+    var why: String?
+    var next: [Way]
+
+    var day: String { at.map { String($0.prefix(10)) } ?? "" }
+
+    /// The command as a person says it.
+    struct Words: Equatable, Sendable {
+        /// What was done. The command itself, when this window does not know it.
+        var title: String
+        /// The skills it was done to, by name.
+        var skills: [String] = []
+        /// Where from, or which copy, or in which repo.
+        var place: String?
+
+        var whole: String { ([title] + skills).joined(separator: " ") }
+    }
+
+    /// The agents that its words name.
+    var named: [Agent.ID] { agents + (asked?.hasPrefix("agents ") == true ? skills : []) }
+
+    func words(_ name: (Agent.ID) -> String) -> Words {
+        guard let asked else { return Words(title: "A change whose record cannot be read") }
+        // `set pdf off --agent codex --here, in ~/src/shop`
+        let parts = asked.split(separator: " --here, in ", maxSplits: 1).map(String.init)
+        let isHere = parts.count > 1 || asked.hasSuffix(" --here")
+        let repo = isHere ? "in \(parts.count > 1 ? parts[1] : "one repo")" : nil
+        let typed = parts[0].split(separator: " ").map(String.init)
+        // An option ends what the command is about, but for `--history` it only takes a word or none.
+        let about = Array(typed.dropFirst().prefix { !$0.hasPrefix("--") })
+        /// What it was asked with, when that is more than the names of the skills.
+        func places() -> String? {
+            let given = about == skills ? nil : about.joined(separator: " ")
+            let both = [given, repo].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")
+            return both.isEmpty ? nil : both
+        }
+        switch typed.first {
+        case "set":
+            guard let want = about.last.flatMap(Want.init) else { break }
+            let title = switch want {
+            case .automatic: "Set to automatic"
+            case .ask: "Set to only when I ask"
+            case .off: "Turned off"
+            case .agentOnly: "Set to agent only"
+            }
+            return Words(title: title, skills: skills, place: repo)
+        case "add": return Words(title: "Added", skills: skills, place: places())
+        case "new": return Words(title: "Wrote", skills: skills, place: repo)
+        case "fix": return Words(title: "Mended the header", skills: skills, place: places())
+        case "update": return Words(title: "Updated", skills: skills, place: places())
+        case "remove": return Words(title: "Removed", skills: skills, place: places())
+        case "apply": return Words(title: "Put my choices back", skills: skills)
+        case "agents":
+            let who = skills.map(name).formatted(.list(type: .and))
+            if typed.contains("--history") { return Words(title: "Stopped reading the history of \(who)") }
+            if about.first == "hide" { return Words(title: "Hid \(who)") }
+            if about.first == "show" { return Words(title: "Showed \(who) again") }
+        case "repo":
+            let folders = skills.formatted(.list(type: .and))
+            if about.first == "add" { return Words(title: "Added \(skills.count == 1 ? "a repo" : "repos") to look at", place: folders) }
+            if about.first == "hide" { return Words(title: "Hid \(skills.count == 1 ? "a repo" : "repos")", place: folders) }
+        default: break
+        }
+        return Words(title: asked, skills: skills)
+    }
+}

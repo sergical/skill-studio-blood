@@ -536,9 +536,9 @@ final class LibraryTests {
         try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).count { $0 == "\n" }
     }
 
-    /// Waits for what comes by itself, and not longer than a person should.
+    /// Waits for what comes by itself. How soon it comes is measured in the open window: on a Mac where many programs write, macOS itself told of a change after more than 6 s.
     private func until(_ isSo: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
-        for _ in 0..<100 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<500 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(isSo(), sourceLocation: place)
     }
 
@@ -565,11 +565,11 @@ final class LibraryTests {
     }
 
     /// The first skill of this name, for one agent or for all.
-    private func place(_ name: String, _ agent: Agent.ID?) throws -> Library.Place {
+    func place(_ name: String, _ agent: Agent.ID?) throws -> Library.Place {
         Library.Place(skill: try #require(library.skills.first { $0.name == name }).id, agent: agent)
     }
 
-    private func state(_ place: Library.Place) -> Want? {
+    func state(_ place: Library.Place) -> Want? {
         library.skill(place.skill)?.each.first { $0.agent == place.agent }?.state
     }
 
@@ -581,7 +581,13 @@ final class LibraryTests {
     }
 
     /// Waits until every press is answered.
-    private func settle() async throws {
+    func settle() async throws {
         for _ in 0..<2000 where library.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     }
+}
+
+extension Library.Place {
+    /// Of a switch.
+    var skill: Skill.ID { if case .one(let skill, _) = self { skill } else { "" } }
+    var agent: Agent.ID? { if case .one(_, let agent) = self { agent } else { nil } }
 }

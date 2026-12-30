@@ -8,34 +8,37 @@ struct ActivityColumn: View {
 
     var body: some View {
         @Bindable var activity = activity
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(spacing: 8) {
-                    Picker("Agent", selection: $activity.lens.agent) {
-                        Text("All agents").tag(Agent.ID?.none)
-                        Divider()
-                        ForEach(activity.heard) { Text($0.name).tag(Agent.ID?.some($0.id)) }
+        VStack(spacing: 0) {
+            BelowTitle()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(spacing: 8) {
+                        Picker("Agent", selection: $activity.lens.agent) {
+                            Text("All agents").tag(Agent.ID?.none)
+                            Divider()
+                            ForEach(activity.heard) { Text($0.name).tag(Agent.ID?.some($0.id)) }
+                        }
+                        Picker("Start", selection: $activity.lens.kind) {
+                            Text("However it started").tag(Uses.Kind?.none)
+                            Divider()
+                            ForEach(Uses.Kind.allCases, id: \.self) { Text($0.title).tag(Uses.Kind?.some($0)) }
+                        }
                     }
-                    Picker("Start", selection: $activity.lens.kind) {
-                        Text("However it started").tag(Uses.Kind?.none)
-                        Divider()
-                        ForEach(Uses.Kind.allCases, id: \.self) { Text($0.title).tag(Uses.Kind?.some($0)) }
+                    .labelsHidden()
+                    if let trouble = activity.trouble {
+                        TroubleBar(words: "\(trouble.words)\(activity.counted.map { " These are the numbers from \($0.formatted(date: .omitted, time: .shortened))." } ?? "")", browser: browser) {
+                            await browser.start()
+                        }
+                    }
+                    if activity.told != nil {
+                        CalendarGrid(activity: activity)
+                        Text(status).font(.caption).foregroundStyle(.secondary)
+                        if !activity.unheard.isEmpty || activity.told?.unread.isEmpty == false { gaps }
                     }
                 }
-                .labelsHidden()
-                if let trouble = activity.trouble {
-                    TroubleBar(words: "\(trouble.words)\(activity.counted.map { " These are the numbers from \($0.formatted(date: .omitted, time: .shortened))." } ?? "")", browser: browser) {
-                        await browser.start()
-                    }
-                }
-                if activity.told != nil {
-                    CalendarGrid(activity: activity)
-                    Text(status).font(.caption).foregroundStyle(.secondary)
-                    if !activity.unheard.isEmpty || activity.told?.unread.isEmpty == false { gaps }
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
         .background(Color("Page"))
         .navigationTitle("Activity")

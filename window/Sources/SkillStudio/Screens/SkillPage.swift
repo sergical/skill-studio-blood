@@ -5,6 +5,8 @@ struct SkillPage: View {
     let library: Library
     /// Goes to another copy of this skill.
     let open: (Skill.ID) -> Void
+    /// The skill that the history means by a name.
+    let copy: (String) -> Skill.ID?
 
     /// What `show` told, and its text as it is drawn.
     private struct Opened {
@@ -52,6 +54,7 @@ struct SkillPage: View {
                     switches
                     SkillFacts(
                         skill: skill, page: isTold ? opened?.page : nil, missing: trouble?.skill == skill.id ? "Not known" : " ", library: library, open: open)
+                    SkillChanges(skill: skill, library: library, copy: copy, open: open)
                     file
                 }
                 .frame(maxWidth: 720, alignment: .leading)
@@ -110,12 +113,12 @@ struct SkillPage: View {
 
     private var switches: some View {
         VStack(spacing: 0) {
-            SwitchRow(name: "All agents", logo: nil, stand: skill.all, place: Library.Place(skill: skill.id), library: library)
+            SwitchRow(name: "All agents", logo: nil, stand: skill.all, skill: skill.id, place: Library.Place(skill: skill.id), library: library)
                 .fontWeight(.semibold)
             Divider().padding(.vertical, 4)
             ForEach(skill.each, id: \.agent) { stand in
                 SwitchRow(
-                    name: library.name(of: stand.agent), logo: stand.agent, stand: stand,
+                    name: library.name(of: stand.agent), logo: stand.agent, stand: stand, skill: skill.id,
                     place: Library.Place(skill: skill.id, agent: stand.agent), library: library)
             }
         }
@@ -131,6 +134,7 @@ private struct SwitchRow: View {
     let name: String
     let logo: Agent.ID?
     let stand: any Stand
+    let skill: Skill.ID
     let place: Library.Place
     let library: Library
 
@@ -182,7 +186,7 @@ private struct SwitchRow: View {
         }
     }
 
-    private var shown: Library.Shown { library.shown(stand, of: place.skill) }
+    private var shown: Library.Shown { library.shown(stand, of: skill) }
 
     /// What the switch cannot show by itself.
     private func words(_ progress: Library.Progress?) -> String? {
@@ -197,7 +201,7 @@ private struct SwitchRow: View {
 }
 
 /// What the program said about a press that did not do all it should.
-private struct Complained: View {
+struct Complained: View {
     let complaint: Library.Complaint
     let library: Library
 

@@ -10,6 +10,18 @@ struct Sidebar: View {
             if browser.activity.isOffered || browser.shelf == .activity {
                 Label { Text("Activity") } icon: { Image(systemName: "calendar").foregroundStyle(.secondary) }.tag(Browser.Shelf.activity)
             }
+            if browser.history.isOffered || browser.shelf == .changes {
+                let open = browser.history.unfinished.count
+                Label {
+                    HStack {
+                        Text("Changes")
+                        Spacer()
+                        if open > 0 { Text("\(open) not finished").font(.callout).foregroundStyle(.orange) }
+                    }
+                } icon: { Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary) }
+                .accessibilityElement(children: .combine)
+                .tag(Browser.Shelf.changes)
+            }
             Section("How agents may use it") {
                 // The last one only when there is such a skill: hardly anybody has one.
                 ForEach(Want.choices + (browser.count(on: .want(.agentOnly)) ?? 0 > 0 ? [.agentOnly] : []), id: \.self) { want in
