@@ -199,15 +199,15 @@ Where `set` of a global skill would be done from the home folder, the refusal ha
 | Grok Build | The folder of the copy under `[skills] ignore` in the person's own `config.toml` | - | off, auto |
 | Cursor | It has no such setting | - | - |
 
-- **Only as far as the header lets it.** `ask` and `auto` go by the skill's header, which holds in every folder. So `auto` takes our line out, or writes `on` or `allow` where the person's setting for every folder says off, and `ask` is only for Claude Code. An agent that stands as asked already counts as done.
+- **Only as far as the skill lets it.** `ask` and `auto` go by the skill's header, for Codex by its `agents/openai.yaml`, and for OpenCode by its own key in the header first. These hold in every folder. So `auto` takes our line out, or writes `on` or `allow` where the person's setting for every folder says off, and `ask` is only for Claude Code. An agent that stands as asked already counts as done.
 - **An agent that cannot is named and left as it is**, and the answer is `Partial`. When none can it is `Failed`. The `set` for every folder is then offered, and never done instead.
 - **A worktree** has a folder of its own, but Claude Code lets the main folder's file win in each of them. So its choice is kept with the main folder and holds in every worktree, which the answer says. For the others it holds in the one checkout.
 - **Before it writes**, `asks_here` in `core/app/here.blood` reads the agent's settings with the new text in place. When another rule still decides, such as one in `.opencode`, nothing is written for that agent and the file is named.
 - **A settings file that leads out of the repo**, by a link in its path, is not written: the choice would hold elsewhere too. `set`, `apply` and `can_here` leave that agent out, and the first two name where it leads.
 - **Two folders of one repo.** Whose file a choice is kept in (`Kept.folder`) and from which checkout the skill is found (`Hope.repo`) are two things. `apply` looks for a skill that the main folder does not have in the repo's worktrees, and `redo` looks at each choice from its own checkout, wherever it runs.
-  A change is not taken back under a later one that goes by the same line of the same file (`Hope.file`), also when that one was made in another worktree or found the line there already. Two repos do not stand in each other's way.
-- **What is remembered** is what a line of the agent's own holds: off always, `ask` for Claude Code, and on where a setting for every folder says otherwise. Where the skill's header or a setting for every folder makes it so already, nothing is written or recorded for that agent, and the answer names what holds it.
-- **What the history calls in effect is so.** Off holds by its own line. `ask` and `auto` go by the header too, and once `auto` or `ask` only took a line out, also by the settings for every folder. So a change of these is not taken back or made again under such a choice made later (`stands_on` in `core/change/change.blood`).
+  Of two such choices the older is held back only under a later one that goes by the same line of the same file (`Hope.line`), also when that one was made in another worktree or found the line there already. Two repos do not stand in each other's way.
+  Beside a plain `set` it goes by the name, as [all other changes](#one-function-to-settle-them) do.
+- **What is remembered** is what a line of the agent's own holds: off always, `ask` for Claude Code, and on where a setting for every folder says otherwise. Where the skill's header or a setting for every folder makes it so already, nothing is written or recorded for that agent, and the answer names what holds it. A choice for all agents leaves the saved one of each agent that did not get it.
 - **`can_here`** in the JSON, in `show` alone, goes by the same function. A plain `set` that a repo's setting stands in the way of is refused as before, and offers itself with `--here` where that would work.
 
 **Trust.** pi and Grok Build leave out what a repo has for them until the person trusts it, and `show`, `list`, `look` and `add --here` say so. pi goes by the nearest folder with an answer in `trust.json`, beside its settings, and without one by
@@ -820,7 +820,7 @@ More rules:
 - `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay.
 - **One rule says when a later change stands in the way: the name.** Every change records the names of the skills it is about, and for whom it is, one agent or all. A `set` records every skill that was
   named, also one that stood right already. `apply` is for all, about the skills it wrote for, and `remove` for all, about what lay in what it moved. An undo is refused while a later change in effect shares a name
-  with it and is for the same agent, or one of the two is for all, and it names the newest such change. Choices for two different agents, or two different names, do not stand in each other's way.
+  with it and is for the same agent, or one of the two is for all, and it names the newest such change. Choices for two different agents, or two different names, do not stand in each other's way, nor do most of those for [one repo alone](#what-is-read).
   `redo` goes by the same rule, a change that did not finish holds others by it, and a preview and the history ask it too.
 - No path is asked for that. Agents go by a skill's name in every folder, and a folder may be a link, or another one by then. So two repos with a skill of one name get in each other's way now and then.
   That is safe, and the answer names the newer change.

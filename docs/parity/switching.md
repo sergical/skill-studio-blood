@@ -215,6 +215,7 @@ Left out of step 5, since nobody was seen to have them:
 
 From step 7b, a choice for one repo with `--here`:
 
+- A `set` for every folder and a `--here` choice for a skill of one name are undone newest first, whichever came first. This holds back some undos that would do no harm, such as that of a plain `set` under a later choice for another repo's own copy, and the answer gives the undo to run first.
 - A home folder that is itself a git repo: `--here` is refused in it, as it is with `add` and `remove`.
 - A skill that lies only in the own skills folder of a folder below the repo's top: `--here` does not find it, since it looks from the top.
 - A repo that was moved, or a worktree that is gone: its lines stay in the choices file until a person takes them out. `apply` names the folder each time. For Codex and Grok Build the row with the old path stays in the person's file, and no skill is there.
