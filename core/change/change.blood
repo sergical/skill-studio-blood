@@ -795,10 +795,8 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             if turned is .Some(_) && (same || side is .After) { return turned }
             // What was put where nothing was, and is gone since, is taken back already.
             if side is .Before && whole && f.live.is is .Nothing && live.is is .Nothing { return .None }
-            // The person moved away what an update had put there, and what that took the place of goes back alone.
-            if side is .Before && whole && live.is is .Nothing && !(held is .Nothing) && mark(spare_of(dir, c, f)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
-            // Someone put more into the folder made for it, or Finder looked at it: it goes alone, and that folder stays.
-            if side is .Before && whole && same && mark(spare_of(dir, c, f)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
+            // It goes alone when someone put more into the folder made for it, or Finder looked at it, and that folder stays. What an update took the place of comes back alone when the person moved the new one away.
+            if side is .Before && whole && (same || (live.is is .Nothing && !(held is .Nothing))) && mark(spare_of(dir, c, f)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
             if side is .Before && whole { out.against.push("${at.asked}: it was changed since it was put there, and taking it back would take that along. Move it to another place to keep it, or delete it, and then undo again") } else { out.changed_since.push(at.asked.clone()) }
             .None
         }

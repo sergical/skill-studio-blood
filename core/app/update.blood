@@ -269,15 +269,57 @@ fn stand_in(a: Look, i: u64, folder: str) -> (Option<answer.State>, str) {
     (state, match state { .Some(.Auto) => "automatic", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "automatic and not by you", .None => say(rule, a.facts.home) })
 }
 
-/// The recorded choices of the skills in `n` that hold now and that their new versions cannot hold, each by the folder of the skill, with why not. With `files` and `hopes` what the others take.
-fn unheld_by(r: Run, a: Look, n: News, places: Vec<(str, str)>, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Vec<(str, str)> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
-    let (names, choices) = (n.all.fresh.map { f => f.shown.name.clone() }, load_wishes(r.home)?)
-    choices.wishes.retain { w => names.contains(w.name) }
-    let (no_files, no_hopes): (Vec<File>, Vec<change.Hope>) = ([], [])
-    let had = wanted(a, choices, mut no_files, mut no_hopes)?.never
-    let has = provide { Instead(places.clone()) } { wanted(look(r.who, r.home, n.base), choices, mut files, mut hopes)?.never }
-    let out: Vec<(str, str)> = []
-    for u in has { for id in u.ids { if places.any({ p => p.0 == id }) && !(had.any { h => h.agent == u.agent && h.ids.contains(id) }) && !(out.any { o => o.0 == id }) { out.push((id.clone(), u.what.clone())) } } }
+/// The saved choice `to` for agent `agent` about the skill in the folder `id`, called `name` in the choices file, and how the agent stands to it as seen from `folder`. `repo` is the one repo the choice is for, as the file spells it, or empty when it is for every folder.
+struct Chosen { repo: str, folder: str, name: str, id: str, agent: u64, to: agents.Want, rule: Option<view.Rule> }
+
+/// THE RULE of `update` and what a person chose: every saved choice, for every folder or for one repo, about a skill that is or lies in the first folder of a pair in `places`. One that holds before an update holds after it, or that update is not made. `a` is the look from the folder that is updated.
+fn chosen_in(r: Run, a: Look, choices: wants.Choices, places: Vec<(str, str)>) -> Vec<Chosen> needs { disk.Read } {
+    let (out, base): (Vec<Chosen>, str) = ([], a.facts.folder.clone())
+    let spots: Vec<(str, str, str, Vec<wants.Wish>)> = [("", r.home.clone(), r.home.clone(), choices.wishes.clone())]
+    for repo in choices.repos {
+        let top = facts.at_home(r.home, repo.folder)
+        if top == r.home || change.nothing(top) { continue }
+        spots.push((repo.folder.clone(), top.clone(), top.clone(), repo.wishes.clone()))
+        // A worktree has copies of its own, and for some agents the choices of its repo.
+        if base != top && disk.repo_of(base) == top { spots.push((repo.folder.clone(), top.clone(), base.clone(), repo.wishes.clone())) }
+    }
+    for (repo, top, folder, wishes) in spots {
+        let said = wishes.filter { w => w.all is .Some(_) || !w.only.is_empty() }
+        if said.is_empty() { continue }
+        out.append_move(if folder == base { chosen_from(a, repo, top, said, places) } else { chosen_from(look(r.who, r.home, folder), repo, top, said, places) })
+    }
+    out
+}
+/// The same for the choices `wishes` alone, as look `l` has them. `top` is the folder that they are for.
+fn chosen_from(l: Look, repo: str, top: str, wishes: Vec<wants.Wish>, places: Vec<(str, str)>) -> Vec<Chosen> needs { disk.Read } {
+    let (out, folder): (Vec<Chosen>, str) = ([], l.facts.folder.clone())
+    for w in wishes {
+        let own = if repo.is_empty() { [] } else { plan.aim(l.facts, w.name, true).files }
+        for file in if own.is_empty() { plan.aim(l.facts, w.name, false).files } else { own } {
+            let id = std.path.parent(file) ?? ""
+            if !(places.any { p => sources.within(id, p.0) }) { continue }
+            for i in 0..l.agents.len() {
+                let .Some(to) = wants.target(w, l.agents[i].key) else { continue }
+                if !repo.is_empty() && scan.kept_at(l.agents[i], folder) != top { continue }
+                out.push(Chosen { repo: repo.clone(), folder: folder.clone(), name: w.name.clone(), id: id.clone(), agent: i, to, rule: if row_of(l, i, id) is .Some(row) { row.rule } else { .None } })
+            }
+        }
+    }
+    out
+}
+fn Chosen.stands(c: Chosen) -> Option<agents.Want> { view.state(c.rule?) }
+
+/// Those of `had`, the choices before an update, that hold and do not in `has`, the same ones after it: each by the folder of its skill, with its agent and why not.
+fn unheld_by(a: Look, had: Vec<Chosen>, has: Vec<Chosen>) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    for c in had {
+        if c.stands() != .Some(c.to) { continue }
+        // A skill that is gone from the new version is none to hold it for.
+        let .Some(x) = has.find { x => x.repo == c.repo && x.folder == c.folder && x.name == c.name && x.agent == c.agent && x.stands() != .Some(c.to) } else { continue }
+        if c.to is .Off && x.stands() is .None { continue }
+        let why = "You chose \"${wants.word_of(c.to)}\" for ${a.agents[c.agent].name}${if c.repo.is_empty() { "" } else { " in ${c.repo}" }}, and ${c.name} would be ${if x.rule is .Some(rule) { say(rule, a.facts.home) } else { "not loaded" }}"
+        if !(out.any { o => o.0 == c.id && o.2 == why }) { out.push((c.id.clone(), a.agents[c.agent].key.clone(), why)) }
+    }
     out
 }
 
@@ -297,19 +339,17 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let (asked, names) = (std.text.join(news.args, " "), n.fresh.map { f => f.shown.name.clone() })
     let places = n.fresh.filter { f => !f.files.is_empty() }.map { f => (f.shown.id.clone(), f.files.clone()) }
     let (files, hopes): (Vec<File>, Vec<change.Hope>) = ([], [])
-    if news.base == r.home {
-        let no = unheld_by(r, a, news, places, mut files, mut hopes)?
-        if !no.is_empty() {
-            let fewer = news.clone()
-            fewer.all.fresh.retain { f => !(no.any { x => x.0 == f.shown.id }) }
-            for f in n.fresh { if no.find({ x => x.0 == f.shown.id }) is .Some((at, why)) { fewer.all.left.push(answer.Left { id: .Some(at.clone()), agent: .None, why: "${f.shown.name} was left alone, because its new version cannot hold what you chose for it. ${std.text.strip_suffix(why, ".") ?? why}" }) } }
-            return update(r, id, fewer, room)?
-        }
+    let (had, mine) = (chosen_in(r, a, choices, places), choices.clone())
+    mine.wishes.retain { w => had.any { c => c.repo.is_empty() && c.name == w.name } }
+    for repo in mut mine.repos { let at = repo.folder.clone(); repo.wishes.retain { w => had.any { c => c.repo == at && c.name == w.name } } }
+    provide { Instead(places.clone()) } {
+        if !mine.wishes.is_empty() { let _ = wanted(look(r.who, r.home, r.home), mine, mut files, mut hopes)? }
+        let _ = wanted_repos(r, mine, mut files, mut hopes)?
     }
     for f in files {
         let .Some((at, new)) = places.find { p => sources.within(f.asked, p.0) } else { continue }
         let text = f.old.clone() ?? ""
-        for w in f.wanted { if keys.get(text, w.place) != w.value { text = keys.set(text, w.place, w.value) ?? { return because("what you chose for ${std.path.file_name(at) ?? ""} cannot be written into its new version", []) } } }
+        for w in f.wanted { if keys.get(text, w.place) != w.value { text = keys.set(text, w.place, w.value) ?? text } }
         if text != (f.old.clone() ?? "") { put_text("${new}${f.asked[at.len()..f.asked.len()]}", text, room)? }
     }
     files.retain { f => !(places.any { p => sources.within(f.asked, p.0) }) }
@@ -319,19 +359,30 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     match recorded(a, repo, n.fresh.map { f => (f.shown.name.clone(), Option<wants.Came>.Some(f.came.clone())) })? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) }
     let texts = texts_with(edits)?
     let seen = from_here(r, a)
-    let (after, there) = provide { Instead(places.clone()), Over(texts) } { let after = look(r.who, r.home, news.base); let there = from_here(r, after); (after, there) }
+    let (after, there, has) = provide { Instead(places.clone()), Over(texts) } { let after = look(r.who, r.home, news.base); let (there, has) = (from_here(r, after), chosen_in(r, after, mine, places)); (after, there, has) }
+    let no = unheld_by(a, had, has)
+    if !no.is_empty() {
+        let fewer = news.clone()
+        fewer.all.fresh.retain { f => !(no.any { x => sources.within(x.0, f.shown.id) }) }
+        for (skill, agent, why) in no { if n.fresh.find({ f => sources.within(skill, f.shown.id) }) is .Some(f) { fewer.all.left.push(answer.Left { id: .Some(f.shown.id.clone()), agent: .Some(agent.clone()), why: "${f.shown.name} was left alone, because its new version cannot hold what you chose for it. ${why}" }) } }
+        return update(r, id, fewer, room)?
+    }
     let all = n.fresh.map { f => f.shown.clone() }
     let (lost, told): (Vec<str>, str) = ([], "")
     for k in 0..all.len() {
         if n.fresh[k].files.is_empty() { continue }
         let (at, new) = (all[k].id.clone(), n.fresh[k].files.clone())
-        for i in 0..a.agents.len() {
-            let ((was, before), (now, then)) = (stand_in(a, i, at), stand_in(after, i, at))
-            if was != now { all[k].turned.push(answer.Turn { agent: a.agents[i].key.clone(), was, now }); told.push("  ${a.agents[i].name}: ${before} before, ${then} ${if r.preview { "after it" } else { "now" }}, since the new version of ${all[k].name} says so\n") }
-        }
         all[k].files = differing(at, new)?
         let (had, has) = (scan.inside(at), scan.inside(new))
         all[k].came = has.filter { x => !(had.any { y => y.1 == x.1 }) }.map { x => x.1.clone() }
+        let same: Vec<(str, str, str, str)> = [(at.clone(), at.clone(), all[k].name.clone(), all[k].name.clone())]
+        for (path, name) in had { if has.find({ y => y.1 == name }) is .Some(y) { same.push((std.path.join(at, path), std.path.join(at, y.0), name.clone(), "${name} in ${all[k].name}")) } }
+        for (from, to, name, called) in same {
+            for i in 0..a.agents.len() {
+                let ((was, before), (now, then)) = (stand_in(a, i, from), stand_in(after, i, to))
+                if was != now { all[k].turned.push(answer.Turn { name: name.clone(), agent: a.agents[i].key.clone(), was, now }); told.push("  ${a.agents[i].name}: ${before} before, ${then} ${if r.preview { "after it" } else { "now" }}, since the new version of ${called} says so\n") }
+            }
+        }
         for (path, name) in had { if !(has.any { y => y.1 == name }) { all[k].went.push(name.clone()); lost.push(std.path.join(at, path)) } }
     }
     let hold: Vec<change.Hope> = []
