@@ -150,6 +150,8 @@ nonisolated struct Skill: Decodable, Identifiable, Hashable, Sendable {
     var each: [One]
     /// Nothing when no agent refuses this copy for its header.
     var header: Header?
+    /// Its sources, and its uses in the last 30 days. Only `list` tells it so.
+    var record: Page.Record?
 }
 
 /// What `list` answers.
@@ -242,6 +244,8 @@ nonisolated struct Pages: Decodable, Sendable {
         let changes = try fields.decodeIfPresent([Past].self, forKey: .changes)
         for at in pages.indices { pages[at].changes = changes }
         rows = try fields.decode([Skill].self, forKey: .skills)
+        // That of a page is for all known time.
+        for at in rows.indices { rows[at].record = nil }
         unread = try fields.decode([SkillList.Unread].self, forKey: .unread)
     }
 }

@@ -159,6 +159,8 @@ final class Library {
     var canRedo: Bool { presses.last.map { !$0.isNew } ?? !undone.isEmpty }
     /// Where the change was made that Undo takes back now.
     var newest: Place? { made.last?.place }
+    /// What it did, in a few words.
+    var newestWords: String? { made.last?.words }
 
     init(program: Program, shell: String? = nil, shellPatience: Duration = .seconds(15), retryAfter: Duration = .seconds(5)) {
         self.program = program
@@ -259,6 +261,11 @@ final class Library {
     func problems() async throws(Trouble) -> [Problem] {
         await asking?.value
         return try await program.problems()
+    }
+
+    func withProblem() async throws(Trouble) -> Set<Skill.ID> {
+        await asking?.value
+        return try await program.withProblem()
     }
 
     func advice() async throws(Trouble) -> Reply<Advised> {
@@ -515,9 +522,10 @@ final class Library {
     /// Whether a skill came, went or has another name now. Only a list tells where it belongs.
     private func take(_ rows: [Skill], gone: [Skill.ID] = []) -> Bool {
         let known = Dictionary(uniqueKeysWithValues: skills.map { ($0.id, $0.name) })
-        for skill in rows {
+        for var skill in rows {
             // Only what is another one is written, because all that shows it is drawn again.
             if let row = skills.firstIndex(where: { $0.id == skill.id }) {
+                skill.record = skills[row].record
                 if skills[row] != skill { skills[row] = skill }
             } else {
                 skills.append(skill)

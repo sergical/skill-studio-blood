@@ -33,6 +33,7 @@
                 typed.append(turns.max() ?? 0)
             }
             report("each key in the filter", typed)
+            await grid(browser)
             var steps: [Double] = []
             for _ in 0..<40 {
                 turns = []
@@ -48,6 +49,30 @@
             await changes(browser)
             await home(browser)
             quit()
+        }
+
+        private static func grid(_ browser: Browser) async {
+            func busy(_ wait: Int = 250, _ change: () -> Void) async -> Double {
+                turns = []
+                change()
+                try? await Task.sleep(for: .milliseconds(wait))
+                return turns.max() ?? 0
+            }
+            report("open the grid of \(browser.shown.count) skills by \(browser.library.agents.count) agents", [await busy(600) { browser.wantsGrid = true }])
+            report("open it again", [await busy(600) { browser.wantsGrid = false }, await busy(600) { browser.wantsGrid = true }].suffix(1))
+            report("scroll the grid", await scroll())
+            var typed: [Double] = []
+            for words in ["c", "co", "con", "cont", "con", "co", "c", "", "f", "fi", "fix", "fix l", "fix", "fi", "f", ""] { typed.append(await busy(120) { browser.filter = words }) }
+            report("each key in the filter over the grid", typed)
+            var steps: [Double] = []
+            for _ in 0..<20 { steps.append(await busy(60) { browser.step(1) }) }
+            for by in [1, 1, 1, -1, -1, -1] { steps.append(await busy(60) { browser.stepColumn(by) }) }
+            report("each arrow key in the grid", steps)
+            var other: [Double] = []
+            for change in [{ browser.order = .uses }, { browser.filters.isUnused = true }, { browser.filters.agent = "codex" }, { browser.order = .name }, { browser.filters = Filters() }] { other.append(await busy(250, change)) }
+            report("each filter and order in the grid", other)
+            browser.wantsGrid = false
+            try? await Task.sleep(for: .milliseconds(300))
         }
 
         /// From the press in the sidebar until advice and problems are those of now.

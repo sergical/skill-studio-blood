@@ -11,13 +11,13 @@ extension LibraryTests {
         try #require(try await answer(words)["data"] as? [String: Any])
     }
 
-    private func answer(_ words: [String]) async throws -> [String: Any] {
+    func answer(_ words: [String], in folder: String? = nil) async throws -> [String: Any] {
         let ran = try await Subprocess.run(
-            .path(.init(program.file.path)), arguments: .init(words + ["--json"]), environment: program.environment, workingDirectory: .init(home.path), output: .bytes(limit: 1 << 24))
+            .path(.init(program.file.path)), arguments: .init(words + ["--json"]), environment: program.environment, workingDirectory: .init(folder ?? home.path), output: .bytes(limit: 1 << 24))
         return try #require(try JSONSerialization.jsonObject(with: Data(ran.standardOutput)) as? [String: Any])
     }
 
-    private func addNeeds() async throws {
+    func addNeeds() async throws {
         let real = try #require(ProcessInfo.processInfo.environment["REAL_PROGRAM"])
         for (script, last) in [("history.py", "300"), ("needs.py", real)] {
             let file = URL(filePath: #filePath).appending(path: "../../../checks/\(script)").standardizedFileURL

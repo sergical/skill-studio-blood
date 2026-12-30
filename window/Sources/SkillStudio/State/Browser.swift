@@ -16,6 +16,11 @@ final class Browser {
         case activity
         /// What was changed, and the page of a skill it was about.
         case changes
+
+        var want: Want? { if case .want(let want) = self { want } else { nil } }
+        var agent: Agent.ID? { if case .agent(let agent) = self { agent } else { nil } }
+        /// Whether skills are on it.
+        var hasSkills: Bool { ![.home, .activity, .changes].contains(self) }
     }
 
     let library: Library
@@ -24,21 +29,55 @@ final class Browser {
     private(set) var home: Home!
     var shelf: Shelf = .home {
         didSet {
+            if shelf != oldValue {
+                // The shelf says it already.
+                if shelf.want != nil { filters.want = nil }
+                if shelf.agent != nil { filters.agent = nil }
+            }
             if case .agent = shelf, shelf != oldValue { chosen = nil } else { keepChoiceInSight() }
             if shelf == .changes, oldValue != .changes {
                 if change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
                 turnPage()
             }
             turnHome()
+            if hasNewUses, shelf.hasSkills { Task { await learnUses() } }
         }
     }
-    var filter = "" { didSet { keepChoiceInSight() } }
+    var filters = Filters() {
+        didSet {
+            keepChoiceInSight()
+            if filters.hasProblem, !oldValue.hasProblem { Task { await askProblems() } }
+        }
+    }
+    /// The words of the search.
+    var filter: String {
+        get { filters.words }
+        set { filters.words = newValue }
+    }
+    var order = Order.name
+    /// The skills with a problem, once the program told them for the filter.
+    private(set) var problems: Set<Skill.ID>?
+    /// Why it did not.
+    private(set) var problemTrouble: Trouble?
+    /// Whether skills are shown as a grid of skills by agents, where the shelf has one: an agent has its page beside its skills.
+    var wantsGrid = false
+    var showsGrid: Bool { wantsGrid && shelf.hasSkills && shelf.agent == nil }
+    /// The agent whose cell is chosen in the grid, in the row of the chosen skill.
+    var column: Agent.ID? {
+        get { library.agents.contains { $0.id == lastColumn } ? lastColumn : library.agents.first?.id }
+        set { lastColumn = newValue }
+    }
+    private var lastColumn: Agent.ID?
+    /// Whether uses were counted that the list has not told yet.
+    private var hasNewUses = false
     var chosen: Skill.ID? { didSet { if chosen != oldValue { turnHome() } } }
     /// The row in the history. Its first skill is then the chosen one.
     var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
     var row: Past? { history.changes.first { $0.id == change } }
     /// Goes up when the menu asks for the filter field.
     private(set) var filterCalls = 0
+    /// Goes up when the filter field gives the keyboard back to the rows.
+    private(set) var rowCalls = 0
 
     init(library: Library) {
         self.library = library
@@ -73,11 +112,56 @@ final class Browser {
         if wayBack != nil { chosen = nil }
     }
 
-    var shown: [Skill] {
-        let words = filter.split(separator: " ")
-        return library.skills.filter { skill in
-            holds(shelf, skill) && words.allSatisfy { skill.name.localizedStandardContains($0) || skill.about.localizedStandardContains($0) }
+    var shown: [Skill] { order.sorted(library.skills.filter(passing(filters))) }
+
+    /// How many skills are left out only because it is not known whether they were used.
+    var leftOut: Int {
+        guard filters.isUnused else { return 0 }
+        var others = filters
+        others.isUnused = false
+        return library.skills.filter(passing(others)).count { $0.record?.used == nil }
+    }
+
+    /// Whether a skill is on the shelf and has all that is asked for: the rules of `list`, but that an agent also has the skills it has off, as on its shelf.
+    private func passing(_ filters: Filters) -> (Skill) -> Bool {
+        let words = filters.words.split(separator: " ")
+        let (agent, want) = (shelf.agent ?? filters.agent, shelf.want ?? filters.want)
+        return { [self] skill in
+            guard words.allSatisfy({ skill.name.localizedStandardContains($0) || skill.about.localizedStandardContains($0) }) else { return false }
+            if agent != nil || want != nil {
+                guard skill.each.contains(where: { $0.loads && (agent == nil || $0.agent == agent) && (want == nil || library.shown($0, of: skill.id).want == want) }) else { return false }
+            }
+            switch filters.source {
+            case .named(let source): if skill.record?.sources?.contains(source) != true { return false }
+            case .byHand: if skill.record?.sources?.isEmpty != true { return false }
+            case nil: break
+            }
+            switch filters.folder {
+            case .wholeMac: if skill.repo != nil { return false }
+            case .repo(let path): if skill.repo != path { return false }
+            case nil: break
+            }
+            return !(filters.isUnused && skill.record?.used?.sessions != 0) && !(filters.hasProblem && problems?.contains(skill.id) != true)
         }
+    }
+
+    /// Asks which skills have a problem, until the answer is that of now.
+    private func askProblems() async {
+        while filters.hasProblem {
+            let now = library.moment
+            do throws(Trouble) {
+                let told = try await library.withProblem()
+                (problems, problemTrouble) = (told, nil)
+            } catch { problemTrouble = error }
+            if now == library.moment { return keepChoiceInSight() }
+        }
+    }
+
+    /// The list tells the uses of the last count, so it is read again after a new one, while skills are shown.
+    private func learnUses() async {
+        guard hasNewUses else { return }
+        hasNewUses = false
+        await library.look()
     }
 
     /// Without those that were only seen before. Nothing before the first list, and while nothing is known.
@@ -121,26 +205,29 @@ final class Browser {
     func lookAgain() async {
         await library.look()
         guard library.hasList else { return }
-        let before = activity.told?.uses
         if page != nil {
             activity.askAgain()
             await reread(counting: true)
         } else { await count(again: true) }
         // The page of a skill is read again after a look.
-        if activity.told?.uses != before { await library.look() }
+        await learnUses()
     }
 
     private func count(again: Bool = false, forHome: Bool = false) async {
-        let isFirst = library.heard.isEmpty
+        let (isFirst, before) = (library.heard.isEmpty, activity.told?.uses)
         await activity.count(again: again, forHome: forHome)
+        guard activity.trouble == nil else { return }
+        if activity.told?.uses != before { hasNewUses = true }
         // The page of a skill tells its uses too, and until now nobody knew any.
-        if isFirst, activity.trouble == nil { await library.look() }
+        if isFirst { hasNewUses = true }
+        if isFirst || shelf.hasSkills { await learnUses() }
     }
 
     /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish. After it what needs the person, while that is shown,
     /// and with `counting` after a count of the uses.
     func reread(counting: Bool = false) async {
         guard library.hasList else { return }
+        if filters.hasProblem { Task { await askProblems() } }
         await history.read()
         // The skill of the chosen row may be there again.
         if shelf == .changes, chosen.flatMap(library.skill) == nil { turnPage() }
@@ -154,7 +241,7 @@ final class Browser {
 
     /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows, and no row is chosen there that is not about it.
     func open(_ skill: Skill.ID) {
-        if shelf == .activity || shelf == .home { (shelf, filter) = (.all, "") }
+        if shelf == .activity || shelf == .home { (shelf, filters, wantsGrid) = (.all, Filters(), false) }
         if shelf == .changes, let row, let name = library.skill(skill)?.name, !row.words(library.name).skills.contains(name) { change = nil }
         chosen = skill
     }
@@ -162,7 +249,9 @@ final class Browser {
     /// Goes to where something was pressed.
     func open(_ place: Library.Place) {
         switch place {
-        case .one(let skill, _): open(skill)
+        case .one(let skill, let agent):
+            open(skill)
+            if let agent { column = agent }
         case .change(let id): (shelf, change) = (.changes, id)
         case .offer(_, let agent):
             if let agent = library.page(of: agent) { (shelf, chosen) = (.agent(agent), nil) } else { shelf = .home }
@@ -170,7 +259,7 @@ final class Browser {
     }
 
     /// Goes from Home to the page of an agent and all its skills, which are the ones that Home has counted.
-    func openPage(of agent: Agent.ID) { (shelf, filter) = (.agent(agent), "") }
+    func openPage(of agent: Agent.ID) { (shelf, filters) = (.agent(agent), Filters()) }
 
     /// Goes to all uses of the last 30 days, of one agent or of all, which are the ones that Home and the page of the agent have counted.
     func openActivity(of agent: Agent.ID? = nil) {
@@ -216,6 +305,17 @@ final class Browser {
         filterCalls += 1
     }
 
+    func callRows() {
+        rowCalls += 1
+    }
+
+    /// Goes one agent to the left or to the right in the grid.
+    func stepColumn(_ by: Int) {
+        let all = library.agents.map(\.id)
+        guard let now = all.firstIndex(where: { $0 == column }), all.indices.contains(now + by) else { return }
+        column = all[now + by]
+    }
+
     /// Moves the choice up or down in the list, as the arrow keys do while the filter field has the keyboard.
     func step(_ by: Int) {
         let rows = shown
@@ -224,13 +324,17 @@ final class Browser {
         chosen = rows[min(max(now + by, 0), rows.count - 1)].id
     }
 
-    /// Whether the chosen skill can be set to this for all agents.
-    func canPress(_ want: Want) -> Bool {
-        shelf != .activity && shelf != .home && library.canChange && chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
+    /// The switch that the menu presses: that of the chosen cell in the grid, and elsewhere the one for all agents.
+    var target: (place: Library.Place, stand: any Stand)? {
+        guard shelf != .activity, shelf != .home, let skill = chosen.flatMap(library.skill) else { return nil }
+        guard showsGrid else { return (Library.Place(skill: skill.id), skill.all) }
+        return skill.each.first { $0.agent == column }.map { (Library.Place(skill: skill.id, agent: $0.agent), $0) }
     }
 
+    func canPress(_ want: Want) -> Bool { library.canChange && target?.stand.can.contains(want) == true }
+
     func press(_ want: Want) {
-        if let chosen, canPress(want) { library.press(want, at: Library.Place(skill: chosen)) }
+        if let target, canPress(want) { library.press(want, at: target.place) }
     }
 
     /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.

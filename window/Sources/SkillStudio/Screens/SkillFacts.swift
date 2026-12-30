@@ -52,21 +52,15 @@ struct SkillFacts: View {
 
     private func used(_ page: Page) -> String {
         guard let used = page.record.used else { return "Not known" }
-        let since = used.since.map { " since \(day($0))" } ?? ""
+        let since = used.since.map { " since \(Order.day($0))" } ?? ""
         guard used.sessions > 0 else { return "No use found\(since)" }
         let agents = used.agents.map(library.name).formatted(.list(type: .and))
-        return "In \(used.sessions) \(used.sessions == 1 ? "session" : "sessions") by \(agents)\(used.last.map { ", last on \(day($0))" } ?? "")"
+        return "In \(used.sessions) \(used.sessions == 1 ? "session" : "sessions") by \(agents)\(used.last.map { ", last on \(Order.day($0))" } ?? "")"
     }
 
     private func size(_ page: Page) -> String {
         guard let size = page.size else { return "Not known" }
         return "\(size.files) \(size.files == 1 ? "file" : "files"), \(size.bytes.formatted(.byteCount(style: .file)))"
-    }
-
-    /// The day in 2026-12-28T09:15:00+01:00 as the person writes it. It is that day wherever the Mac is now.
-    private func day(_ time: String) -> String {
-        let style = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
-        return (try? Date(String(time.prefix(10)), strategy: style))?.formatted(date: .abbreviated, time: .omitted) ?? time
     }
 }
 

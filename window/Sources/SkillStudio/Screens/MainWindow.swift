@@ -25,6 +25,8 @@ struct MainWindow: View {
                     AgentPage(agent: agent, browser: browser).id(id)
                 } else if browser.shelf == .activity {
                     ActivityPage(browser: browser)
+                } else if browser.showsGrid {
+                    SkillGrid(browser: browser)
                 } else if let id = browser.chosen, let skill = browser.library.skill(id) {
                     SkillPage(skill: skill, library: browser.library, history: browser.history, open: browser.open, copy: browser.copy)
                 } else if browser.shelf == .changes, browser.change != nil {
