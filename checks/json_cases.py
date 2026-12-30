@@ -1765,23 +1765,25 @@ def advice_for_every_folder():
 
 
 def the_limit_of_a_list():
-    """`limit` with a list that Claude Code cut. That the value it works out really holds the whole list, and that undo brings the settings back, checks/agents/e2e.py asks the agents themselves."""
-    names = tuple(f"zl{i}" for i in range(10)); home = new_home(names); repo = home / "r"; (repo / ".git").mkdir(parents=True); own = home / ".claude/settings.json"
+    """`limit` with lists of Claude Code that are made up. That `all` really holds every description, and that undo brings the settings back, checks/agents/e2e.py asks the agents themselves."""
+    names = [f"zl{i}" for i in range(10)]; home = new_home(names); repo = home / "r"; (repo / ".git").mkdir(parents=True); own = home / ".claude/settings.json"
     for n in names: (home / ".agents/skills" / n / "SKILL.md").write_text(f"---\nname: {n}\ndescription: {n * 160}\n---\nBody\n")
-    own.write_text('{\n  "skillListingBudgetFraction": 0.001\n}\n'); before = own.read_bytes(); os.utime(own, (1, 1))
-    log = home / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(repo)) / "c1.jsonl"; log.parent.mkdir(parents=True)
-    log.write_text(json.dumps({"cwd": str(repo), "sessionId": "c1", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 60)), "version": "2.1.358", "type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": names, "content": "\n".join(f"- {n}: {n * 160}" if n < "zl5" else f"- {n}" for n in names)}}, separators=(",", ":")) + "\n")
+    log = home / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(repo)) / "c1.jsonl"; log.parent.mkdir(parents=True); own.write_text('{"skillListingBudgetFraction": 0.001}'); before = own.read_bytes()
+    def listed(bare, more=()): log.write_text(json.dumps({"cwd": str(repo), "sessionId": "c1", "timestamp": "2099-01-01T00:00:00.000Z", "version": "2.1.358", "type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": [*names, *more], "content": "\n".join([f"- {n}" if n in bare else f"- {n}: {n * 160}" for n in names] + [f"- {n}" for n in more])}}, separators=(",", ":")) + "\n")
     def there(*args, more={}): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin", **more}, capture_output=True, text=True, timeout=60).stdout)
-    offers = lambda a: [n["args"] for n in a["next"]]
+    offers = lambda *args: ["limit", "claude", "all"] in [n["args"] for n in there(*args)["next"]]; listed(names[5:])
     # A window draws its button from `next`. When this fails: `more_room`.
-    case("look, show and limit offer the command that makes room", all(["limit", "claude", "all"] in offers(there(*args)) for args in (("look",), ("show", "zl7"), ("limit", "claude"))), [offers(there(*args)) for args in (("look",), ("show", "zl7"), ("limit", "claude"))])
+    seen = [offers("look"), offers("show", "zl7"), offers("limit", "claude")]; case("look, show and limit offer the command that makes room", all(seen), seen)
     # When this fails: `sources.limit_of` misses what Claude Code goes by before the person's own file, or `set_limit` writes a value that does nothing.
     (repo / ".claude").mkdir(); shared = repo / ".claude/settings.json"; shared.write_text('{"skillListingBudgetFraction": 0.002}')
     by_repo = there("limit", "claude", "all"); shared.unlink(); by_shell = there("limit", "claude", "0.5", more={"SLASH_COMMAND_TOOL_CHAR_BUDGET": "2500"})
     case("a limit that goes before the person's own is named, and nothing is written", by_repo["end"] == by_shell["end"] == "Failed" and "~/r/.claude/settings.json" in by_repo["said"] and "SLASH_COMMAND_TOOL_CHAR_BUDGET" in by_shell["said"] and own.read_bytes() == before, [by_repo, by_shell])
-    # The second click comes before the next session. When this fails: `holds` takes the old list for one with the new limit, and doubles it.
-    done = there("limit", "claude", "all"); written = own.read_bytes(); again = there("limit", "claude", "all"); case("limit all twice sets the value once", done["end"] == "Done" and written != before and own.read_bytes() == written and again["end"] == "Failed" and "new session" in again["said"], [done, again])
-    there("undo"); case("undo of a limit gives back the file as it was", own.read_bytes() == before, own.read_text())
+    # The list stays the one that was cut: only the limit that counts now says whether there is something to do. When this fails: `Room.need`.
+    done = there("limit", "claude", "all"); written = own.read_bytes(); again = there("limit", "claude", "all")
+    case("limit all writes once, and then there is nothing to change, whatever the last list shows", (done["end"], again["end"], again["undo"]) == ("Done", "Done", None) and done["undo"] and written != before and own.read_bytes() == written and "Nothing to change" in again["said"], [done, again])
+    # A vendor's server gives skills without a description, and a person can ask for the name alone. When this fails: `Room.not_by_limit`, or `asked` in the package `view`.
+    own.write_text('{"skillListingBudgetFraction": 0.1, "skillOverrides": {"zl9": "name-only"}}'); listed(["zl9"], ["vendor:docx", "vendor:pptx"]); a = there("limit", "claude"); d = a["data"]["list"]
+    case("skills that came by name alone in a list far from full are not taken for the limit's doing", (d["by_name"], d["not_by_limit"]) == (3, 3) and "does not help" in a["said"] and "Every description was whole" not in a["said"] and not offers("limit", "claude") and not offers("look"), a)
     # When this fails: `no_limit`, or `limit` takes an agent for one with a limit.
     others = {k: there("limit", k, "all") for k in ("pi", "opencode", "cursor", "grok")}; case("an agent without a known limit is refused with the reason", all(a["end"] == "Failed" and ("has no limit" in a["said"]) == (k in ("pi", "opencode")) for k, a in others.items()), others)
 

@@ -66,8 +66,8 @@ One is about the header of a SKILL.md, for each of the five agents:
            for each one it accepts: no agent refuses that one any more, one that had it has it under the same name and with the same description, and only a line with a fault is another. A refused `fix` changes no byte, `set ask` works on a mended header, and `undo` brings every byte back
 
 One is about `limit`, for Claude Code and Codex:
-  limit    60 skills with long descriptions and a small limit of the person's own: the agent cuts its list. `limit AGENT all`, and the next session's list has every description whole; `undo` gives the settings back
-           byte for byte, and the list is cut again
+  limit    60 skills with long descriptions and a small limit of the person's own: the agent cuts its list. Then a smaller limit, of which no list tells, and `limit AGENT all`: the next session's list has every
+           description whole. `undo` twice gives the settings back byte for byte, and the list is cut again
 
 The last ones, `pi-path NAME`, are the ways to name a skill by its path in pi's list, see PATHS. pi must offer the skill, to the model and in its menu, just when our program says so. Where our program cannot tell, it must say that, and never `off`.
 """
@@ -775,7 +775,7 @@ def one(kind):
 
 
 def limited(name, kind):
-    """Whether the value that `limit` works out from the agent's own cut list really holds all of it."""
+    """Whether `limit AGENT all` really holds every description, whatever the last list was written under."""
     tag = f"{name}-{kind}"
     h, agent = new_home(tag), AGENTS[name]
     whole = {f"zl{i:02}": f"Zebra helper {i:02} " + "long words " * 35 + "end" for i in range(60)}
@@ -796,12 +796,13 @@ def limited(name, kind):
     told = json.loads(said)
     seen["value"] = told["data"]["all"]
     if config(h, name).read_bytes() != was or ["limit", name, "all"] not in [n["args"] for n in told["next"]]: wrong.append(f"limit {name} changed something, or did not offer all: {said}")
+    program(h, "limit", name, "0.0001" if name == "claude" else "30", at=h / "w")
     code, said = program(h, "limit", name, "all", at=h / "w")
     if code: wrong.append(f"limit {name} all: {said}")
     if given("after") != 60: wrong.append(f"{60 - seen['after']} descriptions are still cut after `all`: {said}")
     code, said = program(h, "limit", name, at=h / "w")
     if "Every description was whole" not in said: wrong.append(f"the new list is not said to be whole: {said}")
-    program(h, "undo", at=h / "w")
+    for _ in range(2): program(h, "undo", at=h / "w")
     if config(h, name).read_bytes() != was: wrong.append("undo did not give the settings back as they were")
     if given("back") != seen["before"]: wrong.append(f"after undo the list is not cut as before: {seen}")
     return tag, wrong, seen
