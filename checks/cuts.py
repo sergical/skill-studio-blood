@@ -152,12 +152,17 @@ def skill(p, name):
     return p
 
 
+def every_agent(h):
+    """The folder of every agent: one whose folder is not there does not count, so nothing is written for it."""
+    for folder in (".claude", ".codex", ".config/opencode", ".pi/agent", ".cursor", ".grok"): (h / folder).mkdir(parents=True)
+
+
 def home(h):
     """pdf and notes, and rules that turn notes off for OpenCode once its settings file leads to them."""
     pdf = skill(h / ".agents/skills/pdf", "pdf")
     skill(h / ".agents/skills/notes", "notes")
     (pdf / "rules").write_text('{"permission":{"skill":{"notes":"deny"}}}')
-    (h / ".config/opencode").mkdir(parents=True)
+    every_agent(h)
     (h / "elsewhere").mkdir()
     return pdf, h / ".config/opencode/opencode.json"
 
@@ -281,6 +286,7 @@ def private_folder(h):
 
 # No `.agents` folder yet: only Claude Code has the two skills, and the first writing command makes the folder.
 def no_shared(h):
+    every_agent(h)
     skill(h / ".claude/skills/pdf", "pdf")
     skill(h / ".claude/skills/notes", "notes")
     (h / "elsewhere").mkdir()
@@ -291,7 +297,6 @@ def no_shared(h):
 def no_shared_link(h):
     no_shared(h)
     (h / ".claude/skills/pdf/rules").write_text('{"permission":{"skill":{"notes":"deny"}}}')
-    (h / ".config/opencode").mkdir(parents=True)
     (h / ".config/opencode/opencode.json").symlink_to(f"{h}/.agents/../.claude/skills/pdf/rules")
     return "set pdf ask"
 
@@ -319,7 +324,6 @@ def middle_undo(h):
 # A skill from a folder, with a script, a link and a folder of its own, for Claude Code by a link in a new folder too.
 def plain_add(h):
     home(h)
-    (h / ".claude").mkdir()
     (skill(h / "src/csv", "csv") / "scripts/more").mkdir(parents=True)
     (h / "src/csv/SKILL.md").write_text(CSV)
     (h / "src/csv/scripts/run.sh").write_text("cut -d, -f1\n")
@@ -353,7 +357,6 @@ GIT = {}
 # The same skill from a git repo, with the line that says so in the wants file, which is new too.
 def git_add(h):
     home(h)
-    (h / ".claude").mkdir()
     (h / ".gitconfig").write_text(served())
     return "add acme/kit csv --trust"
 
@@ -745,7 +748,6 @@ def twice(case, whole, k, j=0):
 def stuck(h, way):
     """A change that no command can settle by itself: `set pdf off --agent codex` killed right before its record got its ending, and Codex's settings written again since. Gives its ID and the way out of it."""
     home(h)
-    (h / ".codex").mkdir()
     (h / ".codex/config.toml").write_text('model = "x"\n')
     trial = Path(tempfile.mkdtemp(dir=BASE)).resolve()
     shutil.copytree(h, trial, symlinks=True, dirs_exist_ok=True)

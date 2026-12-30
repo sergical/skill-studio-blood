@@ -143,7 +143,7 @@ def what_the_records_say():
 
 def whose_it_is():
     """What looks as if it came from a source and did not, and what a source gives only in part."""
-    home = new_home(); shared = home / ".agents/skills"; repo, root = home / "shop", home / ".claude/plugins"; (repo / ".git").mkdir(parents=True)
+    home = new_home(); (home / ".codex").mkdir(); shared = home / ".agents/skills"; repo, root = home / "shop", home / ".claude/plugins"; (repo / ".git").mkdir(parents=True)
     for name in ("plane", "bare", "box/inner"): skill(shared / name)
     write(home / ".agents/agents.toml", 'version = 1\n[[skills]]\nname = "*"\nsource = "acme/tools@release/v1"\npath = "skills"\nexclude = ["file"]\n[[skills]]\nname = "bare"\nsource = "acme/kit"\n')
     write(home / ".agents/agents.lock", f'version = 1\n[skills.box]\nsource = "acme/kit"\nresolved_path = "box"\n[skills.plane]\nsource = "acme/tools@release/v1"\nresolved_url = "https://github.com/acme/tools.git"\nresolved_path = "skills/plane"\nresolved_ref = "release/v1"\nresolved_commit = "{A}"\n')
