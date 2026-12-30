@@ -49,6 +49,8 @@ pub struct Skill {
     text: Option<str>
     @std.Json(omit_empty)
     scripts: Option<Scripts>
+    @std.Json(omit_empty)
+    links: Option<Links>
 }
 
 /// What is on record about a skill, in the answers of `list` and `show` alone. `sources` are the names of those it comes from: none when it was made by hand, `None` when that is not known. `used` is `None` when that is not known.
@@ -63,6 +65,15 @@ pub struct Scripts { may_hide: Vec<MayHide>, not_looked_at: Vec<NotLookedAt> }
 pub struct MayHide { file: str, line: u64, why: str }
 @derive(Eq, Show, std.Json)
 pub struct NotLookedAt { file: str, why: str }
+
+/// Which other skills the text of a copy names, `None` when that is not known, and which name it, in the answer of `show` alone. `not_known` are the copies, this one too, whose files could not all be read, and what lies closed where skills are.
+@derive(Eq, Show, std.Json)
+pub struct Links { to: Option<Vec<Link>>, from: Vec<Link>, not_known: Vec<NotKnown> }
+/// `skill` is the one at the other end, and `ids` its copies: none when no copy is found from here. `line` and `text` are `None` for a link on the disk.
+@derive(Eq, Show, std.Json)
+pub struct Link { skill: str, ids: Vec<str>, how: links.How, file: str, line: Option<u64>, text: Option<str> }
+@derive(Eq, Show, std.Json)
+pub struct NotKnown { id: str, why: str }
 
 /// The files in a skill's folder, and their bytes together.
 @derive(Eq, Show, Copy, std.Json)
@@ -179,7 +190,7 @@ pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec
         if view.for_nobody(f, v.rows, k) { all.why = .Some(NOBODY) }
         out.push(Skill {
             id: s.folder.clone(), name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if facts.in_repo(f, k) { .Some(f.root.clone()) } else { .None }, mark: mark_of(s.folder)
-            all, header: header(who, s, each), each, record: .None, size: .None, text: .None, scripts: .None
+            all, header: header(who, s, each), each, record: .None, size: .None, text: .None, scripts: .None, links: .None
         })
     }
     out.sort_by { a, b => in_order(a, b) }

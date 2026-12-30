@@ -190,7 +190,14 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     // Of a repo nothing else goes: a link outside it is then one that stays, see below.
     if here { found.retain { e => of_repo(a, e) } }
     let held = installed(a, from, found)
-    if !held.is_empty() { return .Err(theirs(r, held, false)) }
+    if !held.is_empty() {
+        let (no, names, gone): (answer.Answer<answer.Changed>, Vec<str>, Vec<str>) = (theirs(r, held, false), [], [])
+        for (_, of) in held { for n in of { if !names.contains(n) { names.push(n.clone()) } } }
+        for e in found { gone.push(disk.firm(e.path)); if e.skill is .Some(_) { gone.push(behind(a, e)) } }
+        // Its installer takes it away without a word about this.
+        no.said.push(stops_working(asker, provide { Without(gone.clone()) } { look(r.who, r.home, reader) }, gone, names, "Without ${spoken(names)}"))
+        return .Err(no)
+    }
     if found.any({ e => from.not_known.any { k => k.folder == behind(a, e) } }) && barred(from.unread, r.home) is .Some(no) { return .Err(no) }
     // Links go first: at no moment does one lead to nothing.
     let (links, folders, stays): (Vec<str>, Vec<str>, Vec<facts.Entry>) = ([], [], [])
@@ -248,17 +255,19 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     // Someone in a repo who takes away the one of the home folder, or again the one of another folder, may have another one there.
     let near = asker.facts.folder == a.facts.folder
     let same = asker.facts.root == a.facts.root
-    let theirs: Option<Look> = if near || reader == r.home { .None } else { .Some(provide { Without(spots.clone()) } { look(r.who, r.home, reader) }) }
+    let left_there = if near { after.clone() } else { provide { Without(spots.clone()) } { look(r.who, r.home, reader) } }
     let (now_so, own, left): (str, str, Vec<answer.Left>) = ("", "", [])
     let place = if a.facts.folder == r.home { "from your home folder" } else if same && !near { "from ${answer.short(r.home, a.facts.folder)}" } else { "in ${repo}" }
     for name in names {
         let plugins = sources.plugins(after.facts, after.agents).of_skill("", name)
         let brought = of_plugins(after, mut plugins)
         if !name.is_empty() { now_so.push(afterwards(r, a, after, brought, name, one, place, !near && (one || a.facts.folder != r.home))) }
-        if theirs is .Some(t) { for x in who_has(t, [], name) { if sources.within(x.0.1, asker.facts.root) { own.push("In this ${if same { "folder" } else { "repo" }} ${has_still(r, x.0, x.1)}") } } }
+        if !near && reader != r.home { for x in who_has(left_there, [], name) { if sources.within(x.0.1, asker.facts.root) { own.push("In this ${if same { "folder" } else { "repo" }} ${has_still(r, x.0, x.1)}") } } }
         for i in 0..after.agents.len() { if after.facts.here[i] && has_at(after, brought, i, name) is .Some((_, at)) && stays.find({ e => disk.firm(e.path) == at }) is .Some(e) { left.push(answer.Left { id: .Some(behind(a, e)), agent: .Some(after.agents[i].key.clone()), why: "It still has ${name}, at ${answer.short(r.home, at)}" }) } }
     }
     let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${now_so}${own}${if one { "" } else { choices_left(r, a, names, found)? }}"
+    let stops = stops_working(asker, left_there, spots, c.about, "Without ${spoken(c.about)}")
+    if !stops.is_empty() { more.push("${stops}\n") }
     let link = if names[0].is_empty() { "the dead link " } else { "the link " }
     let parts = c.edits.filter { e => !(e is .Keys { .. }) }.map { e => "${if e is .Swap { was: .Link { .. }, .. } { link } else { "" }}${answer.short(r.home, change.path_of(e))}" }
     // The folder of these was deleted by hand, so all that is left of them is a line.

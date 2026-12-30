@@ -146,7 +146,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let made = commit(r, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, files, hopes)?
     let (now, said, made): (Look, str, Option<str>) = match made {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would } => return answer.done(would, unchanged(a, folders)),
+        .Shown { would, now } => return answer.done("${would.trim_end()}\n${stopped_by(a, now, names, to)}".trim_end(), unchanged(a, folders)),
         .Same => (a.clone(), "Nothing to change: ${called} already ${if many { "stand" } else { "stands" }} as asked${place}.", .None),
         .Open { now } => {
             change.keep(r.root, id, .Make)?
@@ -179,8 +179,9 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         }
     }
     said.push(whys_of(data.left))
+    let stops = if made is .Some(_) { stopped_by(a, now, names, to) } else { "" }
     answer.Answer {
-        end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${standing(now, folders)}"
+        end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${if stops.is_empty() { "" } else { "${stops}\n" }}${standing(now, folders)}"
         next: if made is .Some(_) { [take_back(id)] } else { [] }, undo: made, data: .Some(data)
     }
 }

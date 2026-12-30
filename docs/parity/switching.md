@@ -150,6 +150,9 @@ Asked of the real agents on 29 December 2026 in throw-away homes, with a stand-i
 | Cursor | None in its documents. It needs an account, so it was not asked | No |
 
 Claude Code, Codex, pi and Grok Build ignore OpenCode's key. After `auto` it stays and says `true`, as Codex's file does.
+**Whether another skill can still start one that is only for when a person asks**, asked on 30 December 2026 with a stand-in model that calls the agent's skill tool for it: Claude Code 2.1.358 refuses ("cannot be used with Skill tool due to disable-model-invocation"). OpenCode 2.6.7 does not:
+the skill is in no list, and its tool gives the text all the same. With off it refuses too. Codex and pi have no such tool, and their list does not say where the skill is. Cursor and Grok Build were not asked. So `set pdf ask` names the skills that start pdf for every agent but OpenCode.
+
 "No" means that nothing can keep it so. Where the header says it anyway, `set` answers that and stores nothing.
 
 ## Accepted for now

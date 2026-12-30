@@ -1,0 +1,64 @@
+namespace links
+
+test "a line of a skill says which other skill it needs, and which it only names" {
+    let all = names([("grilling", "grilling"), ("code-review", "code-review"), ("prototype", "prototype"), ("handoff", "handoff"), ("writing-plans", "writing-plans"), ("ce-handoff", "ce-handoff"), ("lark-shared", "lark-shared"), ("lark-base", "lark-base"), ("lark-approval", "lark-approval"), ("lark-task", "lark-task"), ("diagramming-code", "diagramming-code"), ("ce-brainstorm", "ce-brainstorm"), ("ce-work", "ce-work"), ("ce-simplify-code", "ce-simplify-code"), ("retro", "retro"), ("community-marketing", "community-marketing"), ("referrals", "referrals"), ("gha-security-review", "gha-security-review"), ("competitor-profiling", "competitor-profiling"), ("trailmark", "trailmark")])
+    // Each line stands so in a public skill: of mattpocock/skills, obra/superpowers, larksuite/cli, EveryInc/compound-engineering-plugin, trailofbits/skills, coreyhaines31/marketingskills or getsentry/skills.
+    let cases: Vec<(str, str, str, Vec<(str, How)>)> = [
+        // What is started and what is read. The first names a skill that is not on this Mac.
+        ("grill-with-docs", "SKILL.md", "Call the Skill tool twice, for \"grilling\" and \"domain-modeling\".", [("grilling", .Starts), ("domain-modeling", .Starts)])
+        ("implement-spec", "SKILL.md", "7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch.", [("code-review", .Starts)])
+        ("lark-approval", "SKILL.md", "**CRITICAL — 开始前 MUST 先用 Read 工具读取 [`../lark-shared/SKILL.md`](../lark-shared/SKILL.md)，其中包含认证、权限处理**", [("lark-shared", .Reads)])
+        ("lark-base", "references/lark-base-app.md", "> 先读 [`../../lark-shared/SKILL.md`](../../lark-shared/SKILL.md)。接口和组件字段以 CLI 当前版本的 API 元数据、[组件配置 reference](lark-base-app-block-data-config.md) 为准", [("lark-shared", .Reads)])
+        // The same in plain words: a verb right before the name.
+        ("brainstorming", "SKILL.md", "4. Invoke the superpowers:writing-plans skill.", [("writing-plans", .Starts)])
+        ("trailmark", "SKILL.md", "- Architecture diagrams not derived from code (use the `diagramming-code` skill or draw by hand)", [("diagramming-code", .Starts)])
+        ("ce-ideate", "references/post-ideation-workflow.md", "3. **Load the `ce-brainstorm` skill** with that seed.", [("ce-brainstorm", .Starts)])
+        ("ce-plan", "references/plan-handoff.md", "1. **Start `ce-work`** - Build and ship the plan in this session", [("ce-work", .Starts)])
+        ("ask-matt", "SKILL.md", "Run `/retro` in the session it's looking back on, before you clear", [("retro", .Starts)])
+        ("lark-drive", "references/analysis.md", "| Missing API scope | Follow `lark-shared` permission handling and stop |", [("lark-shared", .Starts)])
+        ("influencer-marketing", "SKILL.md", "For the community-led, unpaid advocate end of this, hand off to **community-marketing**; for the affiliate payout rails, **referrals**.", [("community-marketing", .Starts), ("referrals", .Mentions)])
+        // The name leads to a path, so the file is read. And one that is only for where it is there.
+        ("ads", "references/creative-research-automation.md", "hand off to [competitor-profiling](../../competitor-profiling/SKILL.md).", [("competitor-profiling", .Reads)])
+        ("security-review", "SKILL.md", "| GitHub Actions workflows | Use the `gha-security-review` skill if available; otherwise `references/supply-chain.md` |", [("gha-security-review", .Mentions)])
+        // One that is not there is needed when the line says that it is a skill. Else the word may be any command, and a file of it that is read only where it is there is no need.
+        ("brainstorming", "SKILL.md", "4. Invoke the superpowers:executing-plans skill.", [("superpowers:executing-plans", .Starts)])
+        ("brainstorming", "SKILL.md", "Run `pnpm` first, and use the right skill.", [])
+        ("brainstorming", "SKILL.md", "If installed, read `../ocr/SKILL.md`.", [])
+        // What is only named.
+        ("ask-matt", "SKILL.md", "- **`/prototype`** is a small, throwaway program that answers one design question", [("prototype", .Mentions)])
+        ("lark-apps", "references/lark-apps-role.md", "多维表格 / Base 的角色与权限走 `lark-base`；设置谁能访问应用走 `+access-scope-*`，不要路由到本命令域。", [("lark-base", .Mentions)])
+        // A path that stays in the skill, a word like any other, the name of a plugin, and a skill that is not to be used.
+        ("taint-trace", "SKILL.md", "Invoke `/trailmark:taint-trace-run` with a target directory.", [])
+        ("ce-compound", "references/enhancement.md", "Do **not** invoke `ce-simplify-code` from this phase and do not mutate product code", [])
+        ("lark-apps", "references/lark-apps-lark-integration.md", "按 [lark-apps](../SKILL.md) 的 app_id 获取规则确定", [])
+        ("ask-matt", "SKILL.md", "If a question needs a runnable answer (state, business logic, a UI you have to see), detour through a prototype", [])
+        ("lfg", "references/next-work-handoff.md", "do not invoke `ce-handoff` yet.", [])
+        ("lark-approval", "SKILL.md", "就优先使用 `lark-approval`，不要让渡给 `lark-task`。**", [])
+    ]
+    for (me, file, line, wanted) in cases {
+        let found = strongest(read(all, me, file, line).filter { x => !x.to.is_empty() }).map { x => (x.to.clone(), x.how) }
+        assert found.len() == wanted.len() && wanted.all { w => found.contains(w) }
+    }
+}
+
+test "a skill has one link to another, by the first line of the strongest kind, and code samples have none" {
+    let text = "---\nname: report\n---\nSee `pdf`.\n```\nCall the Skill tool with \"notes\".\n```\nIf installed, read `../docx/SKILL.md`.\nRead `../pdf/forms.md` first.\nCall the Skill tool with \"pdf\".\nThen call the Skill tool with \"pdf\" again.\n"
+    let found = strongest(read(names([("pdf", "pdf"), ("docx", "docx"), ("notes", "notes")]), "report", "SKILL.md", text))
+    assert found.map { x => (x.to.clone(), x.how, x.line) } == [("pdf", .Starts, 10), ("docx", .Mentions, 8)]
+}
+
+test "a path is told from the skill's own folder, also one that no name goes with" {
+    let all = names([("pdf", "pdf")])
+    // When this fails: `paths` or `beside`.
+    let cases: Vec<(str, str, Vec<str>)> = [("SKILL.md", "Read `../tools/cards/more.md`, then cards/SKILL.md.", ["../tools/cards/more.md", "cards/SKILL.md"]), ("docs/a.md", "See [it](../cards/x.md) and ../../pdf/run.py", ["cards/x.md", "../pdf/run.py"]), ("SKILL.md", "Not ~/pdf/a.md, /pdf/a.md, https://pdf/a.md, ../../pdf/a.md, forms.md or bin/run.py", [])]
+    for (file, line, wanted) in cases {
+        assert read(all, "me", file, line).filter { x => !x.path.is_empty() }.map { x => x.path.clone() } == wanted
+    }
+}
+
+test "in a plugin a name means the plugin's own skill first, and elsewhere the one that is called so" {
+    let all = names([("tools:lint", "lint"), ("lint", "lint")])
+    let line = "Use the `lint` skill."
+    assert read(all, "tools:check", "SKILL.md", line)[0].to == "tools:lint"
+    assert read(all, "check", "SKILL.md", line)[0].to == "lint"
+}

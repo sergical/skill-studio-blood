@@ -183,7 +183,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     let made: Made = if p.state == .Some(power) { .Same } else { commit(r, id, a, "set ${name} ${word}", "claude", [name.clone()], files, [])? }
     match made {
         .Refused { why } => answer.refused(.Failed, why),
-        .Shown { would } => answer.done("${would}${name} would be ${on} ${whom}.", unchanged(a, [])),
+        .Shown { would, .. } => answer.done("${would}${name} would be ${on} ${whom}.", unchanged(a, [])),
         .Same => answer.done("Nothing to change: ${name} is ${on} already${if p.by is .Some(by) { ", by ${answer.short(r.home, by)}" } else { ". No settings file turns it on" }}.", unchanged(a, [])),
         .Open { now } => {
             change.keep(r.root, id, .Make)?

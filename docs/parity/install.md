@@ -94,7 +94,7 @@ What `remove` leaves as it is, because it is rare:
 
 - An empty skills folder stays when the last skill in it goes.
 - A skill that another program writes into the home folder, such as chezmoi: `remove` takes it, and that program may write it again.
-- Another skill that has a link into the removed one: the link leads to nothing until `undo`. Row 11 of [plan.md](plan.md) reads what skills need of each other.
+- Another skill that has a link into the removed one: the link leads to nothing until `undo`. `remove` names that skill.
 - Bits or empty folders that someone changed by hand in the saved copy, or in the skill between `undo` and `redo`: they are not noticed, and stay as they are.
 - A SKILL.md that is reached over two relative links: the preview says `Done`, and the real `remove` is rolled back. The files stay as they were.
 - A link in another repo to a skill of the home folder: neither `remove` nor a `redo` from elsewhere looks for it, only for those in the repo it runs in.

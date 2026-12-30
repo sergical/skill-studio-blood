@@ -110,7 +110,7 @@ What each command adds:
 |---|---|
 | `list` | All of the above, and what is said in [List](#list). Without a filter it is the whole truth of one moment: a skill that is not in it is gone, but for what `unread` may hide |
 | `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: the IDs of the skills that are no more, never null, `plugins`: see [Plugins](#plugins), and `left`: what a `Partial` did not do, one entry for each copy and agent, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know, and `id` when it is about a plugin, or about a choice for a skill that is not on this Mac |
-| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `scripts`: see [Scripts that may hide code](#scripts-that-may-hide-code), `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, and for a plugin's skill to its plugin, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
+| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `scripts`: see [Scripts that may hide code](#scripts-that-may-hide-code), `links`: see [Links between skills](#links-between-skills), `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, and for a plugin's skill to its plugin, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
@@ -219,6 +219,28 @@ Each row of `show` and of `list --problems` has `scripts`, what a look at the Ja
 - **`not_looked_at`** is never the same as fine: a file or folder that cannot be read, a script of more than 16 MB, a pipe or the like with the name of a script, and a link out of the skill, to a folder or to a script. No link is followed.
 - **At most 2,000 files are looked at in one skill, and 16 MB of scripts read**, those nearest to its folder first. When there is more, `not_looked_at` has the file where the look ended, and `why` says how many files of that folder and how many folders are left out.
 - **Every other answer leaves `scripts` out**, because it did not look: `list` without `--problems`, and each command that writes. `look` has the same warnings as lines in `needs`, one for each copy.
+
+## Links between skills
+
+Each row of `show` has `links`: which other skills the text of that copy names, and which name it.
+
+```json
+{
+  "to": [{ "skill": "docx", "ids": ["/Users/me/.agents/skills/docx"], "how": "reads", "file": "SKILL.md", "line": 12, "text": "Read `../docx/SKILL.md` first." }],
+  "from": [{ "skill": "report", "ids": ["/Users/me/.agents/skills/report"], "how": "starts", "file": "SKILL.md", "line": 8, "text": "Call the Skill tool with \"pdf\"." }],
+  "not_known": [{ "id": "/Users/me/.agents/skills/manuals", "why": "it has more than 1000 Markdown files" }]
+}
+```
+
+- **`how`** is `starts`: the text has the agent start the other skill, by a call of the Skill tool or by a verb right before its name, as in "Use the `pdf` skill", `reads`: it has the agent read a file in the other's folder, or a link in its folder leads into that one, or `mentions`: all else. **The first two mean that it needs the other skill.** One that only `reads`
+  still works while the other is off, since off moves no folder.
+- **`skill` and `ids`** say which skill is at the other end: in `to` the one that is named, in `from` the one whose text it is. A text names a skill, never one copy of it, and which copy an agent then takes is for that agent. So `ids` in `to` are all copies of that name, and
+  **with no `ids` no copy is found from this folder**: it may lie in another repo. In `to` that is only so for one that is needed, by a path to its SKILL.md, a call of the Skill tool, or a line that calls it a skill, as "Invoke the `pdf` skill". A name that is merely mentioned and that no skill has is left out. In `from` they are the copies with this same line.
+- **`file`** is the path from the folder of the skill whose text it is. `line` counts from the top of the file, and `text` is that line, at most 200 letters of it. Both are null for a link on the disk. Of several lines the first of the strongest kind is given: `starts`, then `reads`, then `mentions`.
+- **`to` is null when it is not known**, never empty: not all the Markdown files of this copy could be read, or there are more than 1,000, or they lie more than 16 folders deep. Then `not_known` says why, under the ID of this copy.
+- **`not_known`** also has each other skill of which that is so, and each skill or folder of skills in `unread`, by its path there without `/SKILL.md`. When it is not empty, `from` may leave one of these out.
+- **Order.** The needed first, then by name.
+- **Every other answer leaves `links` out.** When the text of another skill tells an agent to do what works before a `set … off`, `set … ask` or `remove` and not after it, for the folder the command runs in, `said` names that skill, in the preview too, and `end` stays what it is. Of more than five it names five, says how many more there are, and `show` has them all.
 
 ## Copies
 

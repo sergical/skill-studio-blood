@@ -61,9 +61,9 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **See which skills this one needs or names, and who names it** (`links`, `show`) | keep: two strengths, "needs" and "mentions" | missing | M |
-| **Warn when turning off a skill that another needs** | keep: one line in the `set` preview | missing | S |
-| **State of every link for every agent, index skills, four strengths** | merge into the two rows above | missing | S |
+| **See which skills this one needs or names, and who names it** (`links`, `show`) | keep: two strengths, "needs" and "mentions" | done, in `show` | M |
+| **Warn when turning off a skill that another needs** | keep: one line in the `set` preview | done: `set … off`, `set … ask` and `remove`, in the preview and in the answer | S |
+| **State of every link for every agent, index skills, four strengths** | merge into the two rows above | done: merged | S |
 
 ### Repos
 
@@ -179,6 +179,31 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - Skip code blocks, "do not use X", `npx x`, "x cli", and paths inside the same folder. Match whole names only. "If installed" makes a need a mention. `core/skill_links.rs:82`, `:92`, `:264`, `:483`.
 - A skill that lists many others is an index. It never causes a warning. `core/skill_links.rs:238`.
 - A skill whose files could not be read has links "not known", not "none". Limit the walk to 1,000 files and 16 levels. `core/ops_skill_links.rs:24`, `:600`.
+- Done: `core/links`, which has the rules, and `core/app/links.blood`, which reads the files. A need is one of two: the text has the agent start the other skill, or read a file of it. Off moves no folder here, so it stops only the first; `remove` stops both.
+  A warning compares the look before with the look after, both from the folder one stands in: a start works for an agent that can start any copy of that name, and a read when its path leads to something, from the link where the agent finds the skill or from the skill's real folder.
+  Only the disk tells which skill a path leads to: the innermost one it lies in, also for a skill in a folder of skills or inside another skill. The folder's name in the path counts only when nothing is there.
+  What "ask" stops is in [switching.md](switching.md#ask-and-automatic-for-one-agent).
+- **What counts as a start**, decided on 30 December 2026: a call of the Skill tool, and a verb right before the marked name, as in "Use the `pdf` skill" or "Invoke the tools:pdf skill". The verbs are `use`, `run`, `invoke`, `load`, `start`, `follow`, `apply` and "hand off to". Today's app knows
+  only the call and warns of none of the others. In ten public repos `use` has 93 links, `invoke` 39, `run` 15, "hand off to" 13, `load` 8, `follow` 2 and `start` 1. `apply` has none there and stands in skills people use. Left out: `launch`, `trigger` and `read` stand before no name there, and
+  `call` before one, which says what other skills do. The text of a link to a path, as in "hand off to [pdf](../pdf/SKILL.md)", is read and not started. A name that no skill here has is a start only when the word "skill" comes after it, or every "run `pnpm`" would be one.
+- **Compared with 0.5.6** on 30 December 2026, on the 350 skills of those ten repos in one throw-away home. It has 1,160 links and `show` 1,159, and 1,150 of them are between the same two skills. Of these 992 have the same strength. The other 158 are starts for `show`: 154 are mentions in 0.5.6 and 4 are needs by a path,
+  where a line in plain words starts the skill too. So 19 starts became 177. Six links name a skill by its folder, whose header has another name: 0.5.6 gives the folder's name, and `show` that of the skill. Three are of `show` alone, for a name that no skill there has: `schedule`, `static-analysis`, and the placeholder in "Use the [skill-name] skill". The last four of 0.5.6 are no names of a skill: in `/trailmark:taint-trace-run` a plugin stands before the colon.
+
+**Accepted for now**, for links, because it is rare or changes no warning:
+
+- No skill is marked as an index. What an index lists is a mention, which never warns. One that says "use `pdf`" is named like any other skill, since what it says then does not work: of the 177 starts 13 are in the five that today's app marks, such as `ask-matt`.
+- "Tell the user to run `/pdf`" counts as a start by the agent, so `set pdf ask` names that skill too, though the person can still start pdf. So does a line that quotes such an instruction as an example, or whose "do not" stands further back in the sentence. All 158 new starts were read: 7 are of the first kind, and 7 of the others.
+- "Uses `pdf`" and "running `pdf`" are mentions: most tell what another skill does.
+- "Called by `/pdf`" is a mention. Today's app leaves it out; none of the ten repos has it before the name of a skill.
+- A name with a dot or a space is found only in a path or in a call of the Skill tool.
+- Claude Code, pi and OpenCode start a skill by the name of its folder or of the link to it. When a person's link has another name than the skill, a text that says that other name is not known for one that starts it.
+- A skill whose SKILL.md is a link to a file of another ending, such as `prompt.txt`, has no links.
+- A folder in a skill that is a link to one outside every skill is not read: the links of that skill are not known.
+- `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop. Nor does `remove` of a source that another installer put here, which only says what to run.
+- Two copies of one skill, one for each agent, that differ in where they name pdf: the warning gives the place of one, and `show` has both.
+- A Markdown link that leads to nothing is not told of.
+- A path that spells a folder in other capitals than the disk has, as `../Paper/SKILL.md` for `paper`, works on a Mac and is in `show`, but `remove` does not warn of it.
+- `other:pdf` in plain words, with no such plugin here, counts as `pdf`, since the skills of a plugin are often installed alone.
 
 **Repos**
 - The home is never a repo, though agents record it as one. This once broke every default scan. `host/discovery.rs:752`.
