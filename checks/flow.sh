@@ -1365,7 +1365,8 @@ for agent in codex pi; do for how in undo stopped; do
   cp "$file" "$h/was"; printf -- '---\nname: notes\ndescription: About notes.\n--- # end\n' > "$h/.agents/skills/pdf/SKILL.md"
   if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once the look reads another name in the header ($agent)"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once the look reads another name in the header ($agent)"; fi
   cmp -s "$file" "$h/was" || fail "an off setting must not come back for a skill of another name ($agent, $how)"
-  notes_on || fail "the skill of the new name must be on ($agent, $how)"
+  # Codex itself refuses a header that ends in such a line, and pi loads it: see the table in docs/architecture.md.
+  r show notes | grep -q '^pi: on its own' && r show notes | grep -q '^Codex: broken' || fail "the skill of the new name must be on for pi, and Codex must be said to refuse it ($agent, $how)"
 done; done
 # A copy that holds a link goes back only while the link leads to a skill of the same name.
 for agent in codex pi; do
