@@ -96,6 +96,10 @@ What `update` leaves as it is, because it is rare:
 - `--pin` that changes no file asks neither for `--trust` nor for an unedited folder, since nothing on the disk is written over.
 - A skill whose folder is a link: it is left alone and named, since what is behind it is not the installer's.
 - A file that the person set to mode 600 comes back as 644: git keeps only the bit that lets a file run.
+- A file that a person deleted, of those that an installer put for a link of the source, comes back with the new version. Any other deleted file counts as an edit.
+- A link of the source that leads to another link: what it leads to counts as not known, so the skill stays unless Skill Studio installed it.
+- A skill of `npx skills` whose copies that agents here load were all deleted by hand, while one for an agent this program does not know is still there: `update` says that its folder is gone, and has `npx skills`' own command.
+- A copy that `npx skills` put into a folder `skills` at the top of a repo, for OpenClaw: `update` leaves it as it is, since authors keep the skills they write there.
 - A link in a skill that dotagents installed comes back as the source has it, and dotagents' next install puts its own one to the same file in its place.
 - `outdated` offers `update` also for a skill whose row in `agents.toml` names another source than `agents.lock`. `update` then says why it stays.
 - `updatedAt` in the record of `npx skills` for the Mac keeps the day of its own last update. Nothing reads it but its list.

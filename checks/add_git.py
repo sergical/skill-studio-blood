@@ -476,9 +476,9 @@ def by_others():
     # When this fails: `decides` in sources/dotagents.blood.
     case("dotagents: a skill whose row a person changed to another source stays, with the reason, and remove takes that row away too", held and a["end"] == "Failed" and "agents.lock says that it is from acme/bench, and agents.toml does not ask for it from there" in a["said"] and b["end"] == "Done" and "acme/kit" not in file.read_text(), [a, b, file.read_text()])
 
-    shutil.copytree(copies / ".agents/skills/saw", copies / ".elsewhere/skills/saw"); two = [copies / f"{x}/skills/saw/SKILL.md" for x in (".agents", ".elsewhere")]; was = now(copies); a = do(copies, "update", "saw"); both = [p.read_text() for p in two]; do(copies, "undo"); undone = now(copies) == was; two[1].write_text("Mine.\n"); was = now(copies); b = do(copies, "update", "saw")
+    shutil.copytree(copies / ".agents/skills/saw", copies / ".elsewhere/skills/saw"); shutil.copytree(copies / ".agents/skills/saw", copies / "skills/saw"); two = [copies / f"{x}/skills/saw/SKILL.md" for x in (".agents", ".elsewhere")]; was = now(copies); a = do(copies, "update", "saw"); both = [p.read_text() for p in two]; wrote = (copies / "skills/saw/SKILL.md").read_text(); do(copies, "undo"); undone = now(copies) == was; two[1].write_text("Mine.\n"); was = now(copies); b = do(copies, "update", "saw")
     # When this fails: `Source.copies`.
-    case("npx skills: every copy gets the new version, also that of an agent this program does not know, and with one of them edited none does and the answer names them", a["end"] == "Done" and all("Newer." in t for t in both) and undone and b["end"] == "Failed" and now(copies) == was and "you edited it here" in b["said"] and "~/.elsewhere/skills/saw" in b["said"], [a, both, b])
+    case("npx skills: every copy gets the new version, also that of an agent this program does not know, but not the folder `skills` where its author writes it, and with one of them edited none does and the answer names them", a["end"] == "Done" and "Newer." not in wrote and all("Newer." in t for t in both) and undone and b["end"] == "Failed" and now(copies) == was and "you edited it here" in b["said"] and "~/.elsewhere/skills/saw" in b["said"], [a, both, b])
 
     was = now(anew); a = do(anew, "update", "saw", "--newest"); said, lock = ((anew / f".agents/agents.{x}").read_text() for x in ("toml", "lock")); do(anew, "undo")
     # When this fails: `pin` in `read_new`.
@@ -495,7 +495,7 @@ def by_others():
 
     os.mkfifo(BASE / "pipe"); (bench / "skills/saw/out").symlink_to(BASE / "pipe"); commit(bench, {}); was = now(leads / "p"); a = do(leads, "update", "saw", "--here", "--trust", at=leads / "p")
     # When this waits for ever: `whole` comes after `moves` in `read_new`. The pipe is what a link in the new version leads to.
-    case("npx skills: nothing is read through a link of the new version that leads out of it, and the skill stays", a["end"] == "Failed" and "lead out of it" in a["said"] and now(leads / "p") == was, a)
+    case("npx skills: nothing is read through a link of the new version that leads out of it, and the skill stays with the command of its installer", a["end"] == "Failed" and "lead out of it" in a["said"] and any("skills update saw --project" in n["say"] for n in a["next"]) and now(leads / "p") == was, a)
 
 
 def the_real_ones():

@@ -64,10 +64,13 @@ fn npx_version(file: str) -> u64 needs { disk.Read } {
     if (home && has == "3") || (!home && (has == "1" || has == "2")) { std.num.parse_u64(has) ?? 0 } else { 0 }
 }
 
-/// The folders of the skill `k` of source `s` on this Mac, whose home folder is `home`: those that agents see, and for `npx skills` also the copies it put there for agents that this program does not know. A link is none.
+/// The folders of the skill `k` of source `s` on this Mac, whose home folder is `home`: those that agents see, and for `npx skills` also the copies it put there for agents that this program does not know. A link is none, and
+/// neither is one whose path has no hidden folder first, such as `skills/NAME`: there a person keeps the skills they write.
 pub fn Source.copies(s: Source, k: Skill, home: str) -> Option<Vec<str>> needs { disk.Read } fails { std.sys.IoError } {
     let out: Vec<str> = k.folders.clone()?
-    if s.installer is .NpxSkills { for p in npx_spots(s.repo ?? home, out)? { let at = disk.firm(p); if (disk.Read.read_link(at) ?? "").is_empty() && !out.contains(at) { out.push(at) } } }
+    if !(s.installer is .NpxSkills) { return .Some(out) }
+    let top = disk.Read.resolve(s.repo ?? home)?
+    for p in npx_spots(s.repo ?? home, out)? { let at = disk.firm(p); if p.starts_with("${top}/.") && (disk.Read.read_link(at) ?? "").is_empty() && !out.contains(at) { out.push(at) } }
     .Some(out)
 }
 

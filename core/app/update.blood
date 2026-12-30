@@ -178,7 +178,12 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
             for i in 0..unseen.agents.len() { if state_of(unseen, i, shown.id) is .Some(_) { whom.push(unseen.agents[i].clone()) } }
             let _ = whole(Run { who: whom, ..r.clone() }, sources.Typed { name: o.name.clone(), address: address.clone(), pin: .None, inside: ".", skill: "", open: false }, new, mut x, files, "")?
         }
-        if !x.can_add { out.left.push(answer.Left { why: "${k.name} was left alone, because its new version cannot be used: ${std.text.strip_suffix(x.why ?? "", ".") ?? x.why ?? ""}", ..left.clone() }); continue }
+        if !x.can_add {
+            out.left.push(answer.Left { why: "${k.name} was left alone, because its new version cannot be used: ${std.text.strip_suffix(x.why ?? "", ".") ?? x.why ?? ""}", ..left.clone() })
+            // Its scripts were not looked at when links lead out of it. Another installer copies what those lead to.
+            if x.scripts is .None && !its_update(o, k.name).is_empty() { out.next.push(answer.Next { say: "${installer(o.installer)} may still update ${k.name}, for good and without undo: ${its_update(o, k.name)}", args: [] }) }
+            continue
+        }
         // For a skill that is the whole source `npx skills` writes the commit.
         let says = match of.moves(g.skill, sources.Moved { commit: to.clone(), pin: pin.clone(), tree: if inside == "." { to.clone() } else { new.tree(inside)? }, files: its.clone() })? {
             .Ok(all) => all
