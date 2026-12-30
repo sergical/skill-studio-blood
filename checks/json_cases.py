@@ -1684,6 +1684,27 @@ def what_is_worth_changing():
     noted(lambda found: found.update(ran="2026-01-02T10:00:00Z")); old = ask(home, "advice"); case("a count of long ago is no ground for advice", old["data"]["counted"] is None and "2026-01-02" in old["said"], old)
 
 
+def advice_for_every_folder():
+    """What `advice` asked from the home folder has to know of: the history of changes, every known repo, and the count of another Mac. `spare` is advised all along. When this fails: `put_since`, `named_by_others` and `chose` in `advice`, or `histories`."""
+    names = ("spare", "pdf", "notes", "lint"); home = new_home(names, (".claude",)); repo = home / "r"; (repo / ".git").mkdir(parents=True); now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()); long = 31 * 86400 * 10**9
+    skill_at(repo, ".claude/skills/ship", "ship").open("a").write("Then use the `notes` skill.\n"); log = home / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(repo)) / "c1.jsonl"; log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"cwd": str(repo), "sessionId": "c1", "timestamp": now, "version": "2.1.358", "type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": names, "content": "\n".join(f"- {n}: About {n}." for n in names)}}, separators=(",", ":")) + "\n")
+    index = lambda at: next((at / ".agents/skill-studio-blood/uses").glob("*.json"))
+    def told(at=home): d = json.loads(program(at, home, "advice").stdout)["data"]; return sorted(x["name"] for x in d["advice"]), {n: x["why"] for x in d["left_out"] for n in x["names"]}
+    ask(home, "uses"); found = json.loads(index(home).read_text()); [s.update(last=s["last"] - long) for s in found["skills"]]; index(home).write_text(json.dumps(found)); before, inside = told(), told(repo)
+    case("a skill that one of another known repo names is held back from every folder, with the repo", [x[0] for x in (before, inside)] == [["lint", "pdf", "spare"]] * 2 and "the repo ~/r names it" in before[1].get("notes", "") and "Another skill names it" in inside[1].get("notes", ""), [before, inside])
+    program(repo, home, "set", "lint", "ask", "--here"); here = told()
+    case("a skill the person chose something for in one repo is held back from every folder", here[0] == ["pdf", "spare"] and "in ~/r alone" in here[1].get("lint", ""), here)
+    skill_at(home, "download/pdf", "pdf").open("a").write("Another one.\n"); ends = [ask(home, *args)["end"] for args in (("remove", "pdf"), ("add", str(home / "download/pdf")), ("uses",))]; again = told()
+    case("a skill that was taken away and another put in its place is perhaps new", ends == ["Done"] * 3 and again[0] == ["spare"] and "30 days" in again[1].get("pdf", ""), [ends, again])
+    # Another Mac used Claude Code until 45 days ago, and this one never did.
+    old = json.loads(index(home).read_text()); back = lambda t: t - 45 * 86400 * 10**9
+    old.update(machine="other", ran=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 45 * 86400)), seen=[], met=[], skills=[], known=[{**k, "since": back(k["since"]) - long, "until": back(k["until"])} for k in old["known"]])
+    home = new_home(names, (".claude",)); ask(home, "uses"); file = index(home); found = json.loads(file.read_text()); [s.update(last=s["last"] - long) for s in found["skills"]]; file.write_text(json.dumps(found)); file.with_name("other.json").write_text(json.dumps(old))
+    unused = ask(home, "list", "--not-used", "--days", "30"); late = told(home)
+    case("the count of another Mac proves nothing for the days after it", bool(old["known"]) and unused["data"]["skills"] == [] and late[0] == [], [old["known"], [s["name"] for s in unused["data"]["skills"]], late])
+
+
 def uses_of_a_closed_history():
     """What `uses` does not know, since a folder of an agent's logs is closed, `list` and `show` do not know either, until a count reads it again. When this fails: `part` in `uses.refresh`, or `last_count`."""
     home = new_home(); (home / "r/.git").mkdir(parents=True); skill_at(home / "r", ".agents/skills/own", "own"); ask(home, "repo", "add", str(home / "r")); logs = home / ".codex/sessions"
@@ -1879,6 +1900,7 @@ with tempfile.TemporaryDirectory() as BASE:
     what_a_repo_goes_by()
     uses_of_a_closed_history()
     what_is_worth_changing()
+    advice_for_every_folder()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()

@@ -4,8 +4,8 @@ namespace app
 /// A repo by its main folder. `last` is the time of its last session, or 0, and `skills` how many it has of its own.
 struct Tracked { path: str, added: bool, last: i64, skills: u64 }
 
-/// The repos with skills of their own, the added ones without, the hidden ones, and what of all this could not be read. `sure` is false while no count looked for sessions here.
-struct Known { repos: Vec<Tracked>, empty: Vec<str>, hidden: Vec<str>, lost: Vec<facts.Unread>, sure: bool }
+/// The repos with skills of their own, the added ones without, the hidden ones, and what of all this could not be read. `own` are those skills, by name and folder. `sure` is false while no count looked for sessions here.
+struct Known { repos: Vec<Tracked>, empty: Vec<str>, hidden: Vec<str>, lost: Vec<facts.Unread>, sure: bool, own: Vec<(str, str)> = [] }
 
 const NO_REPOS: str = "Only repos you added are known, since sessions were not looked for yet."
 fn count_first() -> answer.Next { answer.Next { say: "Find the repos you work in, and count uses", args: ["uses"] } }
@@ -35,8 +35,9 @@ fn known_repos(who: Vec<agents.Agent>, home: str, counted: Vec<uses.Index>) -> K
     all.sort_by { a, b => std.text.cmp(a.path, b.path) }
     let found = std.tasks.par_map(all) { k => own_skills(who, home, k.path) }
     for i in 0..all.len() {
-        let (n, lost) = found[i].clone()
-        if n > 0 { out.repos.push(Tracked { skills: n, ..all[i].clone() }) } else if all[i].added && lost.is_empty() { out.empty.push(all[i].path.clone()) }
+        let (own, lost) = found[i].clone()
+        if !own.is_empty() { out.repos.push(Tracked { skills: own.len(), ..all[i].clone() }) } else if all[i].added && lost.is_empty() { out.empty.push(all[i].path.clone()) }
+        out.own.append_move(own)
         out.lost.append_move(lost)
     }
     out
@@ -45,7 +46,7 @@ fn known_repos(who: Vec<agents.Agent>, home: str, counted: Vec<uses.Index>) -> K
 fn shorts(home: str, paths: Vec<str>) -> Vec<str> { paths.map { p => facts.short(home, p) } }
 
 /// THE RULE for what is a repo here: it has a skill of its own, by `scan.own`. `repo`, `repo add` and `list --all-repos` all go by this one.
-fn own_skills(who: Vec<agents.Agent>, home: str, top: str) -> (u64, Vec<facts.Unread>) needs { disk.Read } { provide { disk.Read.Look(disk.found()) } { scan.own(home, top, who) } }
+fn own_skills(who: Vec<agents.Agent>, home: str, top: str) -> (Vec<(str, str)>, Vec<facts.Unread>) needs { disk.Read } { provide { disk.Read.Look(disk.found()) } { scan.own(home, top, who) } }
 
 /// `repo`: every repo that `list --all-repos` looks at, and why.
 fn list_repos(who: Vec<agents.Agent>, home: str) -> answer.Answer<answer.Repos> needs { disk.Read, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
@@ -88,7 +89,7 @@ fn track(r: Run, id: str, hide: bool, given: Vec<str>) -> answer.Answer<answer.C
         } }
         let repo = if kind is .None { "" } else { disk.repo_of(at) }
         let top = if repo.is_empty() { at } else { repo }
-        let fits = !(kind is .Some(k) && !(k is .Dir)) && may_be_repo(real, top) && (hide || { let (n, lost) = own_skills(r.who, r.home, top); n > 0 || !lost.is_empty() })
+        let fits = !(kind is .Some(k) && !(k is .Dir)) && may_be_repo(real, top) && (hide || { let (own, lost) = own_skills(r.who, r.home, top); !own.is_empty() || !lost.is_empty() })
         if fits { if !tops.contains(top) { tops.push(top) } } else if !out.contains(top) { out.push(top) }
     }
     let left = if out.is_empty() { "" } else { "Left out: ${std.text.join(shorts(real, out), ", ")}. A repo ${if hide { "is a folder" } else { "has a skill of its own in a folder that an agent reads" }}, and is not the home folder or one for temporary files.\n" }

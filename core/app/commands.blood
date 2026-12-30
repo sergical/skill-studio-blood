@@ -64,7 +64,7 @@ fn commands() -> Vec<Command> {
         }
         Command {
             name: "advice", options: ["--limit"], about: "which skills are worth changing: those that no agent started by itself in 30 days, with the command for each"
-            more: "It goes by the last skill-studio uses. Off is advised for a skill that nobody used, and ask for one that only you started.\nAn agent that left no history here is taken as not used, and the answer names it.\nNothing is advised where the history of another has a gap in those days, or for a skill that is new, that another one names, whose description an agent cut, or that is a repo's own. Nor for one you chose something for with set.", ..read.clone()
+            more: "It goes by the last skill-studio uses. Off is advised for a skill that nobody used, and ask for one that only you started.\nAn agent that left no history here is taken as not used, and the answer names it.\nNothing is advised where the history of another has a gap in those days, or for a skill that is new, that another one names, here or in a repo you work in, whose description an agent cut, or that is a repo's own. Nor for one you chose something for with set, in one repo or everywhere.", ..read.clone()
         }
         Command {
             name: "repo", words: ["[add|hide]", "[PATH...]"], options: ["--preview"], writes: true, about: "the repos you work in, for list --all-repos. Or add some, or hide some"

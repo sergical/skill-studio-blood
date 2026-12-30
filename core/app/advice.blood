@@ -13,13 +13,25 @@ struct Idle { name: str, folders: Vec<str>, by: Vec<u64>, typed: u64, chars: u64
 /// Whether an agent left no history at all here. It is taken as not used: it neither proves nor stops an advice.
 fn left_none(h: History) -> bool { h.since is .None && !h.closed }
 
-/// THE PROOF that skill `k` was here before the day `first`: a count by then saw it, or nothing in its folder came or went since, nor any link to it. When a folder last changed, unlike when it was made, no program can set back:
+/// The paths where `add` or `new` put something since the day `first`, by the history. `remove` and then `add` can put another skill where a count once saw one.
+fn put_since(r: Run, first: std.time.Date) -> Vec<str> needs { disk.Read, std.sys.Clock } fails { std.sys.IoError } {
+    let (out, day_one): (Vec<str>, str) = ([], std.time.format_date(first))
+    for x in change.entries(r.root)? {
+        let .Is { c } = x.kept else { continue }
+        if [".draft", ".dropped", ".undone"].any({ e => e == x.ending }) || !(c.asked.starts_with("add ") || c.asked.starts_with("new ")) || std.text.cmp((made_at(change.id_in(x.name)) ?? day_one)[0..10], day_one) is .Less { continue }
+        for e in c.edits { if e is .Put { at, .. } { out.push(at.asked.clone()); out.push(at.real.clone()) } }
+    }
+    out
+}
+
+/// THE PROOF that skill `k` was here before the day `first`: nothing was `put` there since, and a count by then saw it, or nothing in its folder came or went since, nor any link to it. When a folder last changed, unlike when it was made, no program can set back:
 /// unpacking an archive gives a new folder an old birthday.
-fn was_here(a: Look, seen: Vec<uses.Met>, k: u64, first: std.time.Date) -> bool needs { disk.Read, std.sys.Clock } fails { std.sys.IoError } {
+fn was_here(a: Look, seen: Vec<uses.Met>, put: Vec<str>, k: u64, first: std.time.Date) -> bool needs { disk.Read, std.sys.Clock } fails { std.sys.IoError } {
     let folder = a.facts.skills[k].folder.clone()
-    if seen.find({ s => s.folder == folder }) is .Some(s) && date_of(s.last)? < first { return true }
-    let paths: Vec<str> = [folder]
+    let paths: Vec<str> = [folder.clone()]
     for e in a.facts.entries { if e.skill == .Some(k) { paths.push(e.path.clone()) } }
+    if put.any({ at => paths.any { p => within(p, at) } }) { return false }
+    if seen.find({ s => s.folder == folder }) is .Some(s) && date_of(s.last)? < first { return true }
     for p in paths { if date_of(disk.Read.stat(p)?.changed.ns)? >= first { return false } }
     true
 }
@@ -34,14 +46,18 @@ fn not_told(a: Look, by: Vec<u64>, folder: str) -> Option<str> {
     .None
 }
 
-/// The names of all skills that the text of another one names, and the copies whose files could not all be read.
-fn named_by_others(a: Look, brought: Vec<answer.Skill>) -> (Map<str, bool>, Vec<(str, str)>) needs { disk.Read, std.tasks.Tasks } {
-    let (all, out, lost): (Vec<Copy>, Map<str, bool>, Vec<(str, str)>) = (copies_in(a, brought), Map.new(), [])
+/// The names of all skills that the text of another one names, each with the folder of one that does, and the copies whose files could not all be read. The skills of every known repo are asked too, `own`, since a skill is changed for every folder.
+fn named_by_others(a: Look, brought: Vec<answer.Skill>, own: Vec<(str, str)>) -> (Map<str, str>, Vec<(str, str)>) needs { disk.Read, std.tasks.Tasks } {
+    let (all, out, lost): (Vec<Copy>, Map<str, str>, Vec<(str, str)>) = (copies_in(a, brought), Map.new(), [])
+    for (name, folder) in own { if !(all.any { c => c.folder == folder }) { all.push(Copy { name: name.clone(), folder: folder.clone(), loads: [], starts: [] }) } }
     let names = names_in(all)
     let read = std.tasks.par_map(all) { c => links_of(all, names, c, []) }
-    for i in 0..all.len() { match read[i] { .Ok(found) => { for x in found { out.insert(x.to.clone(), true) } }, .Err(why) => lost.push((all[i].folder.clone(), why.clone())) } }
+    for i in 0..all.len() { match read[i] { .Ok(found) => { for x in found { if !out.contains_str(x.to) { out.insert(x.to.clone(), all[i].folder.clone()) } } }, .Err(why) => lost.push((all[i].folder.clone(), why.clone())) } }
     (out, lost)
 }
+
+/// Whether the person chose in `list` how the skill called `name`, or by the name of one of its `folders`, stands.
+fn chose(list: Vec<wants.Wish>, name: str, folders: Vec<str>) -> bool { list.any { w => (w.all is .Some(_) || !w.only.is_empty()) && (w.name == name || folders.any { f => (std.path.file_name(f) ?? "") == w.name }) } }
 
 fn leave(mut out: Vec<answer.LeftOut>, why: str, name: str) { if out.find_index({ x => x.why == why }) is .Some(i) { out[i].names.push(name.clone()) } else { out.push(answer.LeftOut { names: [name.clone()], why: why.clone() }) } }
 
@@ -65,6 +81,7 @@ fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { d
     let (first, day_one) = (c.from.clone() ?? "", std.time.add_days(to, 1 - PERIOD.to_i64()))
     let seen: Vec<uses.Met> = if a.counted.find({ x => x.machine == this_machine() }) is .Some(x) { x.skills.clone() } else { [] }
 
+    let put = put_since(r, day_one)?
     let (idle, out, by_name): (Vec<Idle>, Vec<answer.LeftOut>, Map<str, Vec<u64>>) = ([], [], Map.new())
     for k in 0..a.facts.skills.len() { let name = facts.name_of(a.facts.skills[k]); let of = by_name.lookup_str(name) ?? []; of.push(k); by_name.insert(name, of) }
     for name in by_name.keys_view() {
@@ -77,24 +94,38 @@ fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { d
         }
         let by = on.filter { i => !left_none(known[i]) }
         let n: Option<answer.Count> = used.lookup_str(name) ?? .None
-        if on.is_empty() || (n is .Some(u) && u.called + u.read > 0) || choices.wishes.any({ w => (w.all is .Some(_) || !w.only.is_empty()) && (w.name == name || folders.any { f => (std.path.file_name(f) ?? "") == w.name }) }) { continue }
+        if on.is_empty() || (n is .Some(u) && u.called + u.read > 0) || chose(choices.wishes, name, folders) { continue }
         // THE PROOF that no use is missing is the one `list --not-used` goes by, `whole_since`, here for the whole period.
         let whole = n is .Some(u) && u.since is .Some(d) && std.text.cmp(d, first) != .Greater
         if copies.any({ k => facts.in_repo(a.facts, k) }) {
             leave(mut out, "A skill of this repo, where others decide too.", name)
+        } else if choices.repos.find({ x => chose(x.wishes, name, folders) }) is .Some(x) {
+            leave(mut out, "You chose how it stands in ${x.folder} alone.", name)
         } else if by.is_empty() {
             leave(mut out, "No agent that has it on its own left a history on this Mac.", name)
         } else if !whole {
             let i = loads.find { i => known[i].closed } ?? loads.find { i => c.agents[i].since is .Some(d) && std.text.cmp(d, first) == .Greater } ?? by[0]
             leave(mut out, "Whether ${a.agents[i].name} used it is not known: ${if c.agents[i].why is .Some(why) { why } else { "its history starts on ${c.agents[i].since ?? c.to}." }} If you do not use ${a.agents[i].name}: skill-studio agents hide ${a.agents[i].key}.", name)
-        } else if copies.any({ k => !(was_here(a, seen, k, day_one) catch { std.sys.IoError { .. } => false }) }) {
+        } else if copies.any({ k => !(was_here(a, seen, put, k, day_one) catch { std.sys.IoError { .. } => false }) }) {
             leave(mut out, "Perhaps new: nothing proves that it was here for all ${PERIOD} days.", name)
         } else if folders.find({ f => not_told(a, by, f) is .Some(_) }) is .Some(f) {
             leave(mut out, not_told(a, by, f) ?? "", name)
         } else { idle.push(Idle { name: name.clone(), folders, by, typed: if n is .Some(u) { u.typed } else { 0 }, chars: facts.chars(skill_at(a, folders[0]).description.trim()) }) }
     }
-    let (named, closed_texts): (Map<str, bool>, Vec<(str, str)>) = if idle.is_empty() { (Map.new(), []) } else { named_by_others(a, brought) }
-    for x in idle { if named.contains_str(x.name) { leave(mut out, "Another skill names it and may need it. skill-studio show NAME says which.", x.name) } }
+    let (named, closed_texts): (Map<str, str>, Vec<(str, str)>) = (Map.new(), [])
+    if !idle.is_empty() {
+        let known = known_repos(r.who, r.home, counted_by)
+        let (by, shut) = named_by_others(a, brought, known.own)
+        named = by
+        closed_texts = shut
+        for u in known.lost { closed_texts.push((u.path.clone(), u.why.clone())) }
+    }
+    for x in idle {
+        let Some(by) = named.lookup_str(x.name) else { continue }
+        // `show` knows the skills of the folder it is run in.
+        let there = if a.at.contains_str(by) || brought.any({ s => s.path == by }) { "" } else { answer.short(r.home, disk.repo_of(by)) }
+        leave(mut out, if there.is_empty() { "Another skill names it and may need it. skill-studio show NAME says which." } else { "A skill of the repo ${there} names it and may need it. skill-studio show NAME, run there, says which." }, x.name)
+    }
     idle.retain { x => !named.contains_str(x.name) }
     let about: Vec<str> = []
     for x in idle { about.append_cloned(x.folders) }
