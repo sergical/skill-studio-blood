@@ -79,11 +79,16 @@ test "each agent goes by a header as its own reader does" {
         ("description: Read files\n  Use when: asked\ndisable-model-invocation: true", "m---m")
         ("description: 42", "mm--m")
         ("name: pdf", "m-p-m")
+        ("description: Read\n📚 Read the files", "m---m")
+        // The words for yes are each agent's own.
+        ("description: Read\ndisable-model-invocation: \"True\"", "pmpmm")
+        ("description: Read\ndisable-model-invocation: yes", "pmpmm")
+        ("description: |-\n  Read\n  ---\n  files\ndisable-model-invocation: true", "mmppm")
     ]
     let y = Yaml.new()
     for (head, want) in cases {
         let text = "---\n${head}\n---\nBody\n"
-        let out = std.text.join(READERS.map { id => let r = reading(id, text, mut y); if r.no is .Some(_) { "-" } else if r.held || (r.asks && !(id is .Codex)) { "p" } else { "m" } }, "")
+        let out = std.text.join(READERS.map { id => let r = reading(id, text, mut y); if r.no is .Some(_) { "-" } else if r.held || r.asks { "p" } else { "m" } }, "")
         assert "${head}: ${out}" == "${head}: ${want}"
     }
 }
@@ -92,4 +97,23 @@ test "fix keeps its hands off a header that an agent would still refuse, and say
     let y = Yaml.new()
     let x = mend("---\nname: pdf\ndescription: Read\nmetadata: author: Jane\n---\nBody\n", mut y)
     assert x.head.is_empty() && x.flaws.len() == 1 && x.flaws[0].key == "metadata"
+}
+
+test "who may start a skill is what each agent's reader says, also without an end and with a rule in a text" {
+    let y = Yaml.new()
+    let open = skill_in("/h/pdf", std.bytes.of_str("---\nname: pdf\ndescription: Read\ndisable-model-invocation: true\n"), mut y)
+    assert open.asks == [agents.Id.OpenCode]
+    let inside = skill_in("/h/pdf", std.bytes.of_str("---\ndisable-model-invocation: True\ndescription: Read --- lines\nuser-invocable: false\n---\nBody\n"), mut y)
+    assert inside.asks.contains(.Claude) && !inside.stops.contains(.Claude) && inside.stops.contains(.Grok)
+}
+
+test "a word that not every agent takes for no gives way to a plain one, and comes back" {
+    let text = "---\nname: pdf\nuser-invocable: False\n---\nBody\n"
+    for stop in [true, false] {
+        let new = text.clone()
+        for (place, to) in hand_edits(text, .Some(stop)) { new = keys.set(new, place, to) ?? "" }
+        assert keys.get(new, hand_key()) == .Some(if stop { "false" } else { "true" })
+        for (place, to) in hand_edits(new, .None) { new = keys.set(new, place, to) ?? "" }
+        assert new == text
+    }
 }

@@ -22,59 +22,78 @@ fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
     }
 }
 
-/// The key in the header that keeps the person from starting a skill, and what stands above it of what it was.
-pub fn hand_key() -> keys.Place { .Header { key: "user-invocable" } }
-pub fn hand_mark() -> keys.Place { .Before { key: "user-invocable" } }
+/// What stands behind `key` as it is written, with its quotes, and empty for a key alone. `None` without the key.
+fn word_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> Option<str> {
+    let id = value(doc, src, root, key)?
+    let word = doc.as_str_with(src, id) ?? ""
+    .Some(if doc.scalar_style(id) is .Plain { word } else { "\"${word}\"" })
+}
+
+/// What OpenCode's own key in the header's metadata says: `true` or `false`, or empty when it says neither, and then OpenCode goes by the header's own key.
+fn auto_in(doc: yaml.Doc, src: [u8], root: yaml.NodeId) -> str {
+    let .Some(meta) = doc.get_with(src, root, "metadata") else { return "" }
+    let says = std.text.lower(text_at(doc, src, meta, "opencode/autoinvoke"))
+    if yes(.OpenCode, says) { "true" } else if ["false", "no", "off", "0"].any({ w => w == says }) { "false" } else { "" }
+}
+
+/// The key in the header that keeps a skill from an agent's model, the one that keeps the person from starting it, and what stands above that of what it was.
+pub const ASK: str = "disable-model-invocation"
+const HAND: str = "user-invocable"
+pub fn hand_key() -> keys.Place { .Header { key: HAND } }
+pub fn hand_mark() -> keys.Place { .Before { key: HAND } }
 
 /// What `hand_key` was in the `SKILL.md` that holds `text` before Skill Studio wrote it. The mark tells it as long as the key says what Skill Studio writes below that mark. Another value is a
 /// person's, and one without a mark is the author's or a person's: that one counts.
 pub fn hand_before(text: str) -> Option<str> {
     let (now, mark) = (keys.get(text, hand_key()), keys.get(text, hand_mark()))
     let .Some(was) = mark else { return now }
-    if now != .Some(if was == "false" { "true" } else { "false" }) { now } else if was == keys.NOT_SET { .None } else { .Some(was) }
+    if !((now == .Some("true") && was != "true" && was != keys.NOT_SET) || (now == .Some("false") && was != "false")) { now } else if was == keys.NOT_SET { .None } else { .Some(was) }
 }
 
-/// The edits that make `hand_key` in `text` keep the person from starting the skill, or not, or say what it was for `None`. An author's `false` that has to go is `true` under a mark, so that it is not lost.
+/// The edits that make `hand_key` in `text` keep the person from starting the skill, or not, or say what it was for `None`. An author's word stays when every agent takes it so. Any other gives way to `true` or `false` under a mark, so that it is not lost.
 pub fn hand_edits(text: str, stop: Option<bool>) -> Vec<(keys.Place, Option<str>)> {
     let was = hand_before(text)
-    let own = stop is .None || stop == .Some(was == .Some("false"))
-    if own { [(hand_mark(), .None), (hand_key(), was)] } else { [(hand_key(), .Some(if was == .Some("false") { "true" } else { "false" })), (hand_mark(), .Some(was ?? keys.NOT_SET))] }
+    let own = stop is .None || was == .Some(if stop == .Some(true) { "false" } else { "true" }) || (stop == .Some(false) && was is .None)
+    if own { [(hand_mark(), .None), (hand_key(), was)] } else { [(hand_key(), .Some(if stop == .Some(true) { "false" } else { "true" })), (hand_mark(), .Some(was ?? keys.NOT_SET))] }
 }
 
 /// The skill in `folder`, whose `SKILL.md` holds `src`. Its `sidecar_ask_only`, `changed` and `hash` are not in that text, so they are left empty. A text with a fault is read as it stands in its line, which is what an agent that loads it all the same makes of it.
 pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     let skill = Skill {
-        folder: folder.clone(), name: "", description: "", header: .Missing, flaws: [], deaf: [], ask_only: false,
-        sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, never_by_hand: false, cut: false, bytes: src.len(), changed: 0, hash: "",
+        folder: folder.clone(), name: "", description: "", header: .Missing, flaws: [], deaf: [], asks: [], stops: [], author_stops: [],
+        sidecar_ask_only: .Some(false), opencode_auto: "", cut: false, bytes: src.len(), changed: 0, hash: "",
     }
     let text = std.text.from_utf8_lossy(src)
     let x = mend(text, mut y)
     skill.header = if x.yaml.is_empty() { .Missing } else if keys.fences(src).like is .None && (x.flaws.is_empty() || keys.reads(text, hand_key())) { .Good } else { .NotYaml }
     skill.flaws = x.flaws
     let head = std.bytes.of_str(x.yaml)
+    // Where agents may read the header each its own way, they are asked one by one. Three hyphens end it for Claude Code also inside a text.
+    let odd = !skill.flaws.is_empty() || std.bytes.find(head, 0, head.len(), "---") < head.len()
+    if odd {
+        for id in READERS {
+            let r = reading(id, text, mut y)
+            if r.asks { skill.asks.push(id) }
+            if r.stops { skill.stops.push(id) }
+            if r.deaf { skill.deaf.push(id) }
+            if id is .OpenCode { skill.opencode_auto = r.auto }
+        }
+    }
     yaml.Doc.parse_bytes_view_into(head, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return skill }
     let .Some(root) = y.doc.root_id() else { return skill }
     skill.name = text_at(y.doc, head, root, "name")
     skill.description = text_at(y.doc, head, root, "description")
     skill.when = chars(text_at(y.doc, head, root, "when_to_use").trim())
-    skill.ask_only = std.text.lower(text_at(y.doc, head, root, "disable-model-invocation")) == "true"
-    skill.not_by_hand = std.text.lower(text_at(y.doc, head, root, "user-invocable")) == "false"
-    skill.never_by_hand = if std.bytes.find(head, 0, head.len(), keys.MARK) < head.len() { hand_before(text) == .Some("false") } else { skill.not_by_hand }
-    if y.doc.get_with(head, root, "metadata") is .Some(meta) {
-        // OpenCode goes by the header's own key when this one says neither yes nor no.
-        let says = std.text.lower(text_at(y.doc, head, meta, "opencode/autoinvoke"))
-        let (yes, no): (Vec<str>, Vec<str>) = (["true", "yes", "on", "1"], ["false", "no", "off", "0"])
-        skill.opencode_auto = if yes.contains(says) { "true" } else if no.contains(says) { "false" } else { "" }
-    }
-    // Claude Code ends a header at three hyphens, also inside a text.
-    if (skill.ask_only || skill.not_by_hand) && (!skill.flaws.is_empty() || std.bytes.find(head, 0, head.len(), "---") < head.len()) {
-        for id in READERS { let r = reading(id, text, mut y); if (r.asks, r.not_by_hand) != (skill.ask_only, skill.not_by_hand) { skill.deaf.push(id) } }
-    }
+    // The others, or Cursor, whose reading is not known, go by it as it stands.
+    skill.asks.append_move(who_asks(word_at(y.doc, head, root, ASK)).filter { id => !odd || id is .Cursor })
+    skill.stops.append_move(who_stops(word_at(y.doc, head, root, HAND)).filter { id => !odd || id is .Cursor })
+    if !odd { skill.opencode_auto = auto_in(y.doc, head, root) }
+    skill.author_stops = if std.bytes.find(head, 0, head.len(), keys.MARK) < head.len() { who_stops(hand_before(text)).filter { id => !skill.deaf.contains(id) } } else { skill.stops.clone() }
     skill
 }
 
 /// How the header of skill `s` alone makes agent `a` stand to it. An agent that obeys both lines does not have a skill that neither the model nor the person can start. Codex does not read it.
-pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want { if withheld(a, s) is .Some(_) { .Ask } else if a.asks_by_sidecar || !s.ask_only || s.deaf.contains(a.id) { .Auto } else if s.not_by_hand && a.obeys_hand { .Off } else { .Ask } }
+pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want { if withheld(a, s) is .Some(_) { .Ask } else if !s.asks.contains(a.id) { .Auto } else if s.stops.contains(a.id) { .Off } else { .Ask } }
 
 /// The file beside a `SKILL.md` that only Codex reads.
 pub const SIDECAR: str = "agents/openai.yaml"

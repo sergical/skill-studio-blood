@@ -3,11 +3,29 @@
 namespace facts
 
 /// What an agent makes of a header. `no` is why it does not load the skill: the key it cannot use, or empty when it cannot read the header. `held` says that it has the skill and never offers it to its model. `name` and `about` are what it calls the
-/// skill and says of it, empty when it goes by the folder or by the text of the skill. `asks` and `not_by_hand` are the two keys about who may start it, false for one that goes by none of the header.
-struct Reading { no: Option<str>, held: bool, name: str, about: str, asks: bool, not_by_hand: bool }
+/// skill and says of it, empty when it goes by the folder or by the text of the skill. `asks` says that it waits for the person, `stops` that it keeps the person from starting it, and `auto` is what OpenCode's own key says.
+/// A `deaf` one does not hear a line about that which is added at the end of the header.
+struct Reading { no: Option<str>, held: bool, name: str, about: str, asks: bool, stops: bool, auto: str, deaf: bool }
 
 /// The agents that were read or asked. Cursor needs an account: that it loads every skill is a guess.
 const READERS: Vec<agents.Id> = [.Claude, .Codex, .OpenCode, .Pi, .Grok]
+
+/// What agent `id` takes for yes, of a word as it stands in the header, with its quotes. All else is no. For Cursor it is a guess.
+fn yes(id: agents.Id, word: str) -> bool {
+    let text = std.text.lower(bare(word).trim())
+    match id {
+        .Claude | .OpenCode => ["true", "yes", "on", "1"].any { w => w == text },
+        .Pi => std.text.lower(word) == "true",
+        .Grok => std.text.lower(word) == "true" || bare(word) == "true",
+        _ => text == "true",
+    }
+}
+/// The agents that wait for the person when `disable-model-invocation` says `word`, and those that keep the person from starting the skill when `user-invocable` does. Codex, OpenCode and pi do not know the second key.
+pub fn who_asks(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .OpenCode, .Pi, .Cursor, .Grok]; all.filter { id => word is .Some(w) && yes(id, w) } }
+pub fn who_stops(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .Cursor, .Grok]; all.filter { id => word is .Some(w) && !yes(id, w) } }
+
+/// `word` without the quotes around it.
+fn bare(word: str) -> str { if word.len() > 1 && (word.starts_with("\"") || word.starts_with("'")) { word[1..word.len() - 1].clone() } else { word.clone() } }
 
 /// The byte order mark, which some editors put at the start of a file.
 const MARK: str = "\u{FEFF}"
@@ -28,6 +46,8 @@ fn between(id: agents.Id, text: str) -> Option<str> {
     if id is .OpenCode && first.starts_with("-") || id is .Claude | .Grok && !first.trim().is_empty() { return .None }
     // Claude Code ends it at the next three hyphens, also in the middle of a line. Without an end OpenCode takes the whole file.
     let end = rest.find(if id is .Claude { "---" } else { "\n---" }) ?? rest.len()
+    // Grok Build finds no header where a line in it is a fence behind spaces.
+    if id is .Grok && rest[0..end].clone().split("\n").any({ l => l.trim() == "---" }) { return .None }
     if end < rest.len() || id is .OpenCode { .Some(rest[0..end].clone()) } else { .None }
 }
 
@@ -73,8 +93,8 @@ fn read_by(id: agents.Id, inner: str, mut y: Yaml) -> Option<str> {
 
 /// Codex puts a text with a colon and a space in it in quotes, at any depth, and one that starts with a bracket, @ or a backquote and is no YAML by itself. A comment stays one. Below `|` and `>` it leaves every line alone.
 fn codex_line(line: str, indent: u64, mut block: Option<u64>, mut y: Yaml) -> str {
-    let at = line.find(":") ?? line.len()
-    if line[0..at].trim().is_empty() || at == line.len() || !blank_at(line, at + 1) { return line.clone() }
+    let at = line.find(":") ?? 0
+    if line[0..at].trim().is_empty() || !blank_at(line, at + 1) { return line.clone() }
     let (from, end) = (line.len() - line[at + 1..line.len()].trim_start().len(), line.len())
     for i in from..line.len() { if line.byte(i) == '#' && blank_at(line, i - 1) { end = i; break } }
     let text = line[from..std.num.max(end, from)].trim_end().clone()
@@ -88,9 +108,11 @@ fn codex_line(line: str, indent: u64, mut block: Option<u64>, mut y: Yaml) -> st
 /// OpenCode makes the text of a key at the start of a line a block, when that line is no YAML by itself, or when something stands behind the bracket it starts with.
 fn opencode_line(id: agents.Id, line: str, mut flow: Flow, mut y: Yaml) -> str {
     let at = line.find(":") ?? 0
-    let (key, text) = (line[0..at].trim_end().clone(), line[std.num.min(at + 1, line.len())..line.len()].trim().clone())
+    let key = line[0..at].trim_end().clone()
+    if !is_key(key, "0123456789.-_") || !is_key(first_of(key), "_") { return line.clone() }
+    let text = line[at + 1..line.len()].trim().clone()
     let sign = first_of(text)
-    if !is_key(key, "0123456789.-_") || !is_key(key[0..std.num.min(key.len(), 1)], "_") || ["", "'", "\""].any({ s => s == sign }) { return line.clone() }
+    if ["", "'", "\""].any({ s => s == sign }) { return line.clone() }
     let keeps = if sign == "[" || sign == "{" {
         let found = flow.scan(text)
         if !(found is .Open) { flow.open = [] }
@@ -102,8 +124,9 @@ fn opencode_line(id: agents.Id, line: str, mut flow: Flow, mut y: Yaml) -> str {
 /// Claude Code and Grok Build put a text at the start of a line in quotes when it has a sign in it that YAML can give a meaning, wherever that stands.
 fn quoted_line(line: str) -> str {
     let at = line.find(":") ?? 0
-    let text = line[std.num.min(at + 1, line.len())..line.len()].trim_start().clone()
-    if text.is_empty() || !is_key(line[0..at], "_-") || !blank_at(line, at + 1) || (["\"", "'"].any { q => text.len() > 1 && text.starts_with(q) && text.ends_with(q) }) { return line.clone() }
+    if !is_key(line[0..at], "_-") || !blank_at(line, at + 1) { return line.clone() }
+    let text = line[at + 1..line.len()].trim_start().clone()
+    if text.is_empty() || (["\"", "'"].any { q => text.len() > 1 && text.starts_with(q) && text.ends_with(q) }) { return line.clone() }
     if !(["{", "}", "[", "]", "*", "&", "#", "!", "|", ">", "%", "@", "`", ": "].any { s => text.contains(s) }) { return line.clone() }
     "${line[0..at]}: \"${std.text.replace(std.text.replace(text, "\\", "\\\\"), "\"", "\\\"")}\""
 }
@@ -161,7 +184,7 @@ fn no_keys_in(src: [u8], y: Yaml, key: str) -> bool { y.doc.root_id() is .Some(r
 
 /// What agent `id` makes of the header of the file `text`.
 fn reading(id: agents.Id, text: str, mut y: Yaml) -> Reading {
-    let out = Reading { no: .None, held: false, name: "", about: "", asks: false, not_by_hand: false }
+    let out = Reading { no: .None, held: false, name: "", about: "", asks: false, stops: false, auto: "", deaf: true }
     let .Some(inner) = between(id, text) else { return Reading { no: if id is .Codex | .Pi { .Some("") } else { .None }, held: id is .OpenCode, ..out } }
     let .Some(head) = read_by(id, inner, mut y) else {
         return if id is .Grok { Reading { name: picked(inner, "name"), about: picked(inner, "description"), ..out } } else { Reading { no: if id is .Claude { .None } else { .Some("") }, ..out } }
@@ -169,9 +192,9 @@ fn reading(id: agents.Id, text: str, mut y: Yaml) -> Reading {
     let src = std.bytes.of_str(head)
     let (name, about) = (kind_of(src, y, "name"), kind_of(src, y, "description"))
     if y.doc.root_id() is .Some(root) {
-        let wanted: Vec<str> = ["name", "description", "disable-model-invocation", "user-invocable"]
-        let says = wanted.map { key => text_at(y.doc, src, root, key).trim().clone() }
-        out = Reading { name: says[0].clone(), about: if about is .Null | .List { "" } else { says[1].clone() }, asks: std.text.lower(says[2]) == "true", not_by_hand: std.text.lower(says[3]) == "false", ..out }
+        let told = if about is .Null | .List { "" } else { text_at(y.doc, src, root, "description").trim().clone() }
+        // Below a text in which Claude Code finds the end it sees no line.
+        out = Reading { name: text_at(y.doc, src, root, "name").trim().clone(), about: told, asks: who_asks(word_at(y.doc, src, root, ASK)).contains(id), stops: who_stops(word_at(y.doc, src, root, HAND)).contains(id), auto: auto_in(y.doc, src, root), deaf: id is .Claude && !inner.ends_with("\n"), ..out }
     }
     out.held = id is .OpenCode && about is .Gone
     out.no = match id {

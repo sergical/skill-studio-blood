@@ -6,7 +6,7 @@ const FILE: str = "/h/.agents/skills/pdf/SKILL.md"
 fn turned(agent: str, text: str, off: bool) -> str {
     let all = agents.all()
     let a = all[all.find_index { a => a.name == agent } ?? 0]
-    let s = facts.Skill { folder: "/h/.agents/skills/pdf", name: "pdf", description: "", header: .Good, flaws: [], deaf: [], ask_only: false, sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, never_by_hand: false, cut: false, bytes: 0, changed: 0, hash: "" }
+    let s = facts.Skill { folder: "/h/.agents/skills/pdf", name: "pdf", description: "", header: .Good, flaws: [], deaf: [], asks: [], stops: [], author_stops: [], sidecar_ask_only: .Some(false), opencode_auto: "", cut: false, bytes: 0, changed: 0, hash: "" }
     let now = (facts.switches_in(a, a.switch_file, text) ?? []).filter { w => facts.fits(w, a, s, "pdf", [s.folder.clone()]) }
     let out = text.clone()
     for w in switch(a, a.switch_file, text, ["pdf"], now, if off { .Off } else { .Auto }, false) { out = keys.set(out, w.0, w.1) ?? "<unfit>" }

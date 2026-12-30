@@ -50,19 +50,17 @@ pub struct Skill {
     header: Header
     /// Every fault in its header, also one that no agent minds: see `refused` and `withheld`.
     flaws: Vec<Flaw>
-    /// The agents that load it and go by neither line about who may start it, for a fault in the header.
+    /// The agents that wait for the person by what the header says, those that keep the person from starting it, and those that would by what its author wrote there, as `hand_before` tells it.
+    asks: Vec<agents.Id>
+    stops: Vec<agents.Id>
+    author_stops: Vec<agents.Id>
+    /// The agents that would hear no line about that in this header.
     deaf: Vec<agents.Id>
-    /// The header says to use it only when the person asks.
-    ask_only: bool
     /// `agents/openai.yaml` inside the skill says the same, which is where Codex looks. `None` when that file cannot be read.
     sidecar_ask_only: Option<bool>
     /// `metadata["opencode/autoinvoke"]` in the header, `true` or `false`, which OpenCode puts above the
     /// header's own key. Empty when it is not set.
     opencode_auto: str
-    /// The header says that a person cannot start it: `user-invocable: false`.
-    not_by_hand: bool
-    /// The same of its author's own header, as `hand_before` tells it.
-    never_by_hand: bool
     /// Its `SKILL.md` is longer than `LONGEST`, and only that much of it was read.
     cut: bool
     /// How much of `SKILL.md` was read, in bytes, and when it last changed, in nanoseconds.

@@ -60,14 +60,17 @@ fn cured(lines: Vec<str>, cures: Vec<Cure>, but: Option<u64>) -> Vec<str> {
     out
 }
 
-/// Tells of each flaw which agents mind it: those that mind the header still when everything else in it is mended.
+/// The most flaws that are looked for one by one. Beyond them nobody reads on, and each costs a look at the whole header.
+const MOST: u64 = 20
+
+/// Tells of each flaw which agents mind it: those that mind the header still when everything else in it is mended. Where there are too many, all of them are each agent's that minds the header.
 fn blame(text: str, lines: Vec<str>, cures: Vec<Cure>, mut flaws: Vec<Flaw>, mut y: Yaml) {
     for id in READERS {
         let whole = reading(id, text, mut y)
         if whole.no is .None && !whole.held { continue }
         let found = false
         for k in 0..flaws.len() {
-            let r = if flaws.len() == 1 { reading(id, text, mut y) } else { reading(id, std.text.join(cured(lines, cures, .Some(k)), "\n"), mut y) }
+            let r = if flaws.len() == 1 || flaws.len() >= MOST { reading(id, text, mut y) } else { reading(id, std.text.join(cured(lines, cures, .Some(k)), "\n"), mut y) }
             if r.no is .Some(_) { flaws[k].by.push(id) } else if r.held { flaws[k].holds.push(id) }
             found = found || r.no is .Some(_) || r.held
         }
@@ -122,6 +125,7 @@ pub fn mend(text: str, mut y: Yaml) -> Mended {
         }
         starts.push(last)
         for k in 0..starts.len() - 1 {
+            if out.flaws.len() == MOST { break }
             let (from, to) = (starts[k], starts[k + 1])
             let .Some(e) = strict(std.bytes.of_str(std.text.join(lines.slice(from, to), "\n")), true, mut y) else { continue }
             // Another line gives `*name` its text.
@@ -190,7 +194,7 @@ fn flaw_in(lines: Vec<str>, from: u64, to: u64) -> (Flaw, str) {
     // Lines that the text goes on in. A comment is none, though some agents take an indented one into the text.
     let more: Vec<u64> = []
     for i in from + 1..to { if !lines[i].trim().is_empty() && !lines[i].trim_start().starts_with("#") { more.push(i) } }
-    let whole = std.text.join(lines.slice(from, to), "\n").trim_end()[lines[from].len() - lines[from].trim_start().len() + line.len() - after.len()..].clone()
+    let whole = "${text}\n${std.text.join(lines.slice(from + 1, to), "\n")}".trim_end().clone()
     let (whole_line, end, sign) = (lines[from].clone(), lines[from].trim_end().len(), first_of(text))
     let spaced = after.is_empty() || after.starts_with(" ") || after.starts_with("\t")
     let cure = if key.is_empty() || text.is_empty() { "" } else { "${whole_line[0..end - text.len()]}${if spaced { "" } else { " " }}${in_quotes(text)}${whole_line[end..whole_line.len()]}" }
