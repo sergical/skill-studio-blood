@@ -130,7 +130,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 ```
 
 - **A reader brings its list up to date** after every command that writes, by dropping what is in `gone` and putting in what is in `skills`. The two say what changed in the list of the folder the command ran in, also when `undo` or `redo` is of a change made in
-  another folder: `said` tells how that one stands. A skill is in `skills` also when only what can be chosen for it, or the reason, is another.
+  another folder. `said` is about that folder too: only of a skill or a plugin that is not found there it tells how it stands where the change was made, under that folder's name. A skill is in `skills` also when only what can be chosen for it, or the reason, is another.
 - **`record`** is never in the answer of a command that writes. A reader keeps the one it has. Uses are counted by name. So when an ID in `skills` is new to the reader or comes with another name than it had, or an ID it had is in `gone`, it asks `list` again for the `record` of every skill
   with those names, old and new. When `plugins` is not empty it asks for the `record` of every skill, as each may name a plugin as its source. An ID can come with another name: a plugin's skill is `lint` while a person's own link to it is there, and `tools:lint` without that link.
 - **`gone`** has a skill also when only links went and its folder stays, as in a repo's own `skills/`: no agent finds it any more. The skill of a plugin, to which a person's own link went, is not gone: it is in `skills` as `tools:lint`, with the same ID.

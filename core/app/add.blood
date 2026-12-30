@@ -124,12 +124,11 @@ fn reach_of(r: Run, a: Look, base: str, name: str) -> Reach needs { disk.Read } 
     out
 }
 
-/// How the agents stand to the skills in `folders` by the look `a`, which is from the top folder of a repo or from the home folder. In a folder below that top an agent may look elsewhere.
-fn standing_at(r: Run, a: Look, folders: Vec<str>) -> str needs { disk.Read } {
-    let top = a.facts.folder.clone()
-    let seen = if top == r.folder || top == r.home { "" } else { "In a session at ${answer.short(r.home, top)}${if change.under(r.folder, top, true) { ", the top of this repo" } else { "" }}:\n" }
-    "${seen}${standing(a, folders)}"
-}
+/// How the agents stand to the skills in `folders`, by the look `here` from the folder the command runs in, which the lists of its answer are from too. Only of a skill that is not found there it says how it is `there`, where the change was made.
+fn standing_for(r: Run, here: Look, there: Look, folders: Vec<str>) -> str { "${standing(here, folders)}${elsewhere_too(r, there, standing(there, folders.filter { x => !here.at.contains_str(x) }))}" }
+
+/// `lines` about what is so in the folder of look `there`, under its name, or nothing when there are none.
+fn elsewhere_too(r: Run, there: Look, lines: str) -> str { if lines.is_empty() { "" } else { "In a session at ${answer.short(r.home, there.facts.folder)}:\n${lines}" } }
 
 /// The answer `out` with what it did not do, `left`, also as text.
 fn partly(move out: answer.Answer<answer.Changed>, left: Vec<answer.Left>) -> answer.Answer<answer.Changed> {
@@ -186,15 +185,17 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
     let place = answer.short(r.home, at)
     let links = reach.links.map { l => answer.short(r.home, change.path_of(l.0)) }
     let more = if links.is_empty() { "" } else { " With a link at ${std.text.join(links, " and ")}." }
-    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_at(r, a, [lies.clone()])}", unchanged(from_here(r, a), [lies.clone()])))? }
-    let was = before(r, from_here(r, a))
+    let seen = from_here(r, a)
+    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_for(r, seen, a, [lies.clone()])}", unchanged(seen, [lies.clone()])))? }
+    let was = before(r, seen)
     let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
-    if r.preview { return with_reach(r, a, c, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", unchanged(from_here(r, a), [])))? }
+    if r.preview { return with_reach(r, a, c, answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.", unchanged(seen, [])))? }
     change.keep(r.root, id, .Make)?
     let now = look(r.who, r.home, base)
+    let seen = from_here(r, now)
     let git = if there || change.nothing(std.path.join(from, ".git")) { "" } else { " Its .git was not copied." }
-    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_at(r, now, [lies.clone()])}", changed(was, from_here(r, now), [])) }
+    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_for(r, seen, now, [lies.clone()])}", changed(was, seen, [])) }
     out.next.push(take_back(id))
     with_reach(r, now, c, out)?
 }

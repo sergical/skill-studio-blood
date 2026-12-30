@@ -71,7 +71,12 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let by: Vec<u64> = []
     for j in 0..who.len() { if i is .None || i == .Some(j) { by.push(j) } }
     // What each skill can do is known only when all of it could be read. Then every reason is said at once.
-    if barred(stops(a, by, guessed), r.home) is .Some(no) { if gone.is_empty() && nos.is_empty() { return no } } else {
+    if barred(stops(a, by, guessed), r.home) is .Some(no) {
+        if gone.is_empty() && nos.is_empty() {
+            for m in all { no.next.append_move(from_home(a, m, i, to)?) }
+            return no
+        }
+    } else {
         for m in all {
             if refusal(a, m, i, to)? is .Some(no) { no.next.append_move(from_home(a, m, i, to)?); nos.push(no); continue }
             for x in 0..typed.len() {
