@@ -19,9 +19,9 @@ pub struct Hit { skill: str, session: str, folder: str, at: i64, kind: Kind, sou
 @derive(Eq, Show, std.Json)
 pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64 }
 
-/// An agent whose history is there and could not be read, and why.
+/// An agent whose history is there and could not be read, and why. With `part` the rest of it was read, and what was known of the agent before still holds. No record from before had that.
 @derive(Eq, Show, std.Json)
-pub struct Unknown { agent: str, why: str }
+pub struct Unknown { agent: str, why: str, part: bool = false }
 
 /// A stretch of time from which all uses by an agent are in the record. One agent can have several, the oldest first. The day of `since` itself is not whole.
 @derive(Eq, Show, std.Json)
@@ -1065,6 +1065,7 @@ fn opencode(db: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Index,
 
 /// Why the uses of an agent are not known when its history is there and closed.
 const LOST: str = "its history cannot be read"
+const LOST_PART: str = "some of its history cannot be read"
 
 /// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
 const KEPT: i64 = 30 * 86400 * 1000000000
@@ -1188,7 +1189,9 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     for i in 0..who.len() {
         let mine = places.filter { at => at.who == i }
         // While some of its history is closed, a use may be missed, so this count covers nothing.
-        let closed = out.unknown.any({ u => u.agent == who[i].name }) || (!mine.is_empty() && !roots[i].whole) || lost.any { u => u.agents.contains(i) }
+        // It is kept, since who shows the counts later does not look at the logs.
+        if (lost.any { u => u.agents.contains(i) }) && !out.unknown.any({ u => u.agent == who[i].name }) { out.unknown.push(Unknown { agent: who[i].name.clone(), why: LOST_PART, part: true }) }
+        let closed = out.unknown.any({ u => u.agent == who[i].name }) || (!mine.is_empty() && !roots[i].whole)
         for p in mut out.places { if !closed && p.agent == who[i].name && mine.any({ at => at.logs == p.logs }) { p.counted = true } }
         // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now. It says nothing of a place it did not read: that one is
         // known only by its own logs, and so are the agent's days before them.
