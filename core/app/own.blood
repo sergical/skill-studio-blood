@@ -90,7 +90,7 @@ struct Owned { name: str, folder: str, by: Vec<sources.Source>, came: Option<wan
 fn owned(r: Run, now: Look, a: Look, from: sources.Origins, word: str, here: bool) -> Result<Result<Owned, str>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     if plan.named(now.facts, word).is_empty() {
         let (found, _) = plugins_of(now, from, word)
-        if found.find({ s => s.installer.has_plugins() }) is .Some(s) { return .Err(because("${sources.public(word)} comes with ${s.name}, one of ${installer(s.installer)}. Its agent installs and updates a plugin whole, so no skill can be taken out of it", [])) }
+        if found.find({ s => s.installer.has_plugins() }) is .Some(s) { return .Err(because("${sources.public(word)} ${if s.name == word { "is" } else { "comes with ${s.name}," }} one of ${installer(s.installer)}. Its agent installs and updates a plugin whole, so no skill can be taken out of it", [])) }
         if found.find({ s => s.installer is .Dotagents | .NpxSkills }) is .Some(s) { let names = (s.skills ?? []).filter { k => k.installed == .Some(true) }.map { k => k.name.clone() }; return .Err(because("${sources.public(word)} is a source, and own takes skills by their names", [to_own("To have all its skills as yours", names, s.repo is .Some(_))])) }
         let no: answer.Answer<answer.Changed> = no_source(now, from, r.home, word)
         return .Err(answer.Answer { said: "Nothing was changed. ${no.said}", ..no })
@@ -221,7 +221,7 @@ fn own(r: Run, id: str, words: Vec<str>, here: bool) -> answer.Answer<answer.Cha
     }
     let shared = records.filter { f => here && (f.ends_with("/agents.toml") || f.ends_with("/skills-lock.json")) }
     if !shared.is_empty() { said.push("${spoken(shared.map { f => answer.short(r.home, f) })} ${if shared.len() == 1 { "is" } else { "are" }} usually shared through git, and ~/${WANTS} is yours alone. Once you commit this, no installer brings ${spoken(names)} for the others who work in this repo: commit ${spoken(all.map { x => answer.short(r.home, x.folder) })} too, and they have ${if one { "it as a skill" } else { "them as skills" }} made by hand.\n") }
-    said.push("undo gives ${it} back, and then ${spoken(runs)} writes over your edits.\n${idle}")
+    said.push("undo gives ${it} back, and then ${spoken(runs)} ${if runs.len() == 1 { "writes" } else { "write" }} over your edits.\n${idle}")
     if r.preview { return answer.Answer { next: [to_own("To do that", names, here)], ..answer.done("${c.asked} would do this. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}", unchanged(seen, [])) } }
     change.keep(r.root, id, .Make)?
     answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done(said, changed(was, look(r.who, r.home, r.folder), all.map { x => x.folder.clone() })) }

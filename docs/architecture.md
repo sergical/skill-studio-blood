@@ -60,6 +60,8 @@ skill-studio set pdf off --here   off in this repo alone, for the agents that ca
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
 skill-studio update pdf           bring a skill that `add` took from git to the newest commit (also: a source, --all, --pin, --newest, --here)
 skill-studio update pdf --from me/skills   have it come from another source from now on, such as your fork
+skill-studio update pdf --original   have it as the source has it, without what you edited
+skill-studio own pdf              make a skill that an installer put here yours, so that no installer writes over your edits (also: --here)
 skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
 skill-studio remove pdf           take a skill away for every agent, with its links (also: --here, for this repo's)
 skill-studio remove <path>        the same for one copy, one link or a dead link
@@ -671,7 +673,7 @@ agents_without_history = ["cursor"]
 ```
 
 One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
-that was asked for. `before` is the source it came from before `update --from` moved it. They are never agents. `add` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
+that was asked for. `before` is the source it came from before `update --from` moved it, and `tree`, for a skill that `own` took from a record without a commit, the hash git gave its folder. They are never agents. `add`, `own`, `update` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
 
 | Value | Meaning |
 |---|---|
@@ -1026,7 +1028,7 @@ A line in the wants file says where `add` got a skill and which version you acce
 Later `apply` fetches a folder that is missing or has another version, and swaps it in like any other edit.
 Installing is adding a line, updating is moving `at`, removing is deleting the line, and your own version is a
 source that is your own folder. It needs no new kind of edit, no new record and no new undo. A skill that an installer's record already names stays with that
-installer.
+installer, until the person asks for it with `own`: then that record lets go of it, and the line here takes its place. No skill has two owners.
 
 That part of `apply` is not in the first version, because the evidence points elsewhere. The owner's list of sources in git already
 drives an installer. All 53 update checks logged on this Mac reported an error, 51 of them because of one source that

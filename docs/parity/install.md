@@ -52,9 +52,9 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Warning before an update replaces your edits | keep | done | M | Skip an edited skill and say why. The key that `set ask` writes inside the skill must not count as an edit |
 | Update without losing the choice | keep | done | S | `update` does in the same change what `apply` would do after it |
 | Update copies that were split per agent | drop | missing | S | There are no split copies any more |
-| Keep your own version of a skill (fork) | keep | missing | M | `own NAME`. It stops updates from replacing your edits and saves the version it started from |
+| Keep your own version of a skill (fork) | keep | done | M | `own NAME`: the installer's record lets go of the skill, and Skill Studio's own names it with the version it started from. No installer writes over your edits then, see [below](#what-own-does) |
 | Take the newest changes into your own version | merge | missing | M | Into `update`. Blood's `diff` package has three-way merges. An overlap waits in a draft, and the live skill stays as it was |
-| Go back to the original (un-fork) | keep | missing | S | `own NAME --undo` |
+| Go back to the original (un-fork) | keep | done | S | `update NAME --original` brings the source's version in the place of your edits. `undo` of `own` gives the skill back to its installer |
 | See that the repo you forked is behind its original | merge | missing | S | A note in `show SOURCE`, when the repo's own record names an original |
 
 ### Remove
@@ -117,6 +117,16 @@ What `update` leaves as it is, because it is rare:
 - `--from` a source that is not on GitHub and has two skills of that name: SOURCE cannot name a folder there, so the skill cannot be moved to either. `remove` and `add` with the folder do it.
 - `show SOURCE` says where a skill came from before only for one that Skill Studio added: the records of the two installers have no place for it. How many commits lie between the two is not said, since the record has one commit and `show` asks no source. It has the command that compares them instead.
 - `redo` gives a script back its executable bit when a person changed only that bit after `undo`. Another `undo` recovers it.
+
+What `own` leaves as it is:
+
+- Newer text of the source together with the person's edits: `update` leaves an edited skill alone until the next step brings that.
+- To give a skill back to its installer there is `undo`, or `remove` and then the installer's own command.
+- `own` takes one skill or several, and no whole source.
+- A skill of a plugin, of an npm package or from a website stays with what brought it.
+- `update --from` still refuses a skill that the person edited.
+- Another program that brings back the old `agents.toml`, with an `install` before anyone looks, writes over the edit. So does `skills add` of the same skill by hand.
+- A source with links that lead out of the skill, which `update` refuses: `own` works, and `--original` does not.
 
 What `remove` leaves as it is, because it is rare:
 
@@ -313,10 +323,12 @@ Everything is fetched and judged before anything is written, so Ctrl-C until the
 | `--from`, and the old source does not answer any more | The new one is asked for the installed commit, which a fork has. Without it the skill stays, unless its files are the same there: then nothing of the old source is needed | Else nobody can tell whether it was edited |
 | `--from` with several names, `--all` or a source | Refused | Each skill has a place of its own in the new source |
 | `--from`, and one row `*` of `agents.toml` brings the skill | Refused, with `remove` and `add` as the way: `remove` puts it into the `exclude` of that row | A row has one source for all its skills |
+| `update NAME --original` | The skill comes as the source has it, at its newest version or at the tag or commit it is pinned to, and what the person edited is given up. Choices stay. The preview and the answer name each file that they edited, added or deleted, or say that this is not known. One `undo` brings the edits back | A person who tried something wants a way back. It also mends a skill of which nobody can tell whether it was edited |
+| `--original` with `--all`, a source or `--from` | Refused | It gives up what a person wrote, so they name each skill |
 | `--from SOURCE@PIN` or `--pin` with `--newest` | Refused before anything is asked | One names a pin, the other asks for none |
 | `--from`, and `[trust]` in `agents.toml` does not allow the new source, as an empty one allows none | Refused, with the reason | dotagents' next `install` would fail |
 | The source moved on, and the skill's own folder is the same | "The newest already", and nothing is written. Of a pinned one that was asked for by name it also names the pin and the way out | A repo moves for other reasons |
-| The person edited the skill, or whether they did is not known | It is left alone and named, with the commands to give up the one here | See below |
+| The person edited the skill, or whether they did is not known | It is left alone and named, with `update NAME --original`. For a skill of `npx skills` or dotagents `own NAME` stands before that, with the reason: the installer's next run writes over the edit. `outdated` offers `own` too | See below, and [What `own` does](#what-own-does) |
 | The new version cannot hold what the person chose, such as `ask` for Claude Code beside `user-invocable: false` | Left alone and named, with the skill, the agent, the repo if it is for one, and the reason | See below |
 | An agent would stand to the skill otherwise after the update | The answer and the preview have a line for it, such as "Claude Code: only when asked before, automatic now" | It must never be silent |
 | A script that is new or another one may hide the code it runs | That skill waits for `--trust`, and the others go on. `--preview` shows the lines | The same rule as `add`. A script that is byte for byte the one here was agreed to before |
@@ -334,6 +346,28 @@ A line about the person starting the skill, `user-invocable`, is `set`'s only un
 What comes by itself is no edit: `.DS_Store` and `__pycache__`.
 
 The command ends as `Done` when all that was asked for by name is done or is the newest already, as `Partial` when only some is, and as `Failed` when none is.
+
+### What `own` does
+
+An installer writes over what a person edited in a skill it put here: the next `update` of `npx skills`, the next `install` of dotagents, and a teammate's too. `own NAME...` makes such skills the person's. In one change, with one `undo`, the installer's record lets go of each skill, as `remove` would have it, and the choices file names the source, the folder there and the commit it came from. The files stay, and so do the choices. It asks no network and runs no installer. Whether an installer may write over a skill is worked out in one place, `holders` in `core/app/own.blood`, for the command and for what `look`, `show` and `outdated` say. Decided on 30 December:
+
+| When | Then | Why |
+|---|---|---|
+| `outdated` or `update` finds an edit in a skill of an installer | `own NAME` is offered, with the reason: that installer's next run writes over it | The way from an edit to safety is one command |
+| The skill was not edited | The same | A person may want it before the first edit |
+| One row `*` of `agents.toml` brings the skill | It goes into the row's `exclude`, and out of the lock | dotagents would bring it again |
+| The skill has links into dotagents' own copy of the source | Each becomes a link to the same file in the skill, or that file itself. The answer names them | dotagents writes that copy anew, and the skill with it |
+| The record has the hash of the skill's folder and no commit | The hash is kept as `tree`. It tells what was edited, and the next update puts a commit in its place | No commit is guessed |
+| The record has neither, or two records name different versions | The skill is the person's, and the answer says that what they edited cannot be told from the source's text: `update NAME --original` works, and an update that keeps edits does not | The same |
+| The skill was copied from a folder on this Mac | No source is written down, as for one made by hand | There is nothing to ask for a newer version |
+| `npx skills` has several copies of it that hold the same | One stays, and the others become links to it | An edit in one would not be in the next |
+| Those copies differ | Refused, with a `remove PATH` for each | Only a person knows which one is right |
+| `--here`: the skill is the repo's | The records in the repo let go of it, and the line in `.agents/.gitignore` goes too. The answer says that the others get it as a skill made by hand once its folder is committed, and that no installer brings it to them before that | The choices file is one person's alone, and a repo has no record of ours |
+| `agents.toml` is a link, or chezmoi has a file for it | The answer names the other file, which has to say the same. chezmoi's is found by its name, and chezmoi is not run. Without either, a sentence says that a program which writes `agents.toml` needs it too | Else that program brings the old list back |
+| An installer's list asks for a skill of the person's all the same | `look`, `show` and `outdated` say so, with `own NAME`, which mends it | |
+| `own` twice, or of a skill made by hand or got by `add` | `Done`, one sentence, and nothing is written | It is so already |
+| A plugin's skill, Claude Code's own, a skill inside another one, a whole source | Refused, with the reason | A plugin comes whole |
+| `undo`, and the skill was edited since `own` | The records are as before, byte for byte, and the edit stays. The answer says that the installer writes over it again | `own` changes no folder as a whole |
 
 ### What `remove` does
 

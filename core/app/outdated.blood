@@ -141,7 +141,7 @@ fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { 
             if o.installer.has_plugins() || (o.repo is .Some(_)) != here || k.state != .Some(.Newer) { continue }
             match may(o, k, .None, false, false) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
         } }
-        if !edited.is_empty() { out.push(to_own("To keep what you edited in ${spoken(edited)}, since ${spoken(runs)} writes over it", edited, here)) }
+        if !edited.is_empty() { out.push(to_own("To keep what you edited in ${spoken(edited)}, since ${spoken(runs)} ${if runs.len() == 1 { "writes" } else { "write" }} over it", edited, here)) }
         if names.is_empty() { continue }
         let args: Vec<str> = ["update"]
         if names.len() < 6 { args.append_cloned(names) } else { args.push(if name.is_empty() { "--all" } else { sources.public(name) }) }
