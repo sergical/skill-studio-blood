@@ -263,6 +263,13 @@ def repo_apply(h):
 
 
 # The folder the write puts its file in was there before, empty and closed to others: it stays, as closed.
+def repo_add(h):
+    home(h)
+    skill(h / "r/.claude/skills/own", "own")
+    (h / "r/.git").mkdir()
+    return "repo add r"
+
+
 def private_folder(h):
     pdf, settings = home(h)
     (pdf / "agents").mkdir()
@@ -377,7 +384,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

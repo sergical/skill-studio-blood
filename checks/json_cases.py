@@ -1410,6 +1410,54 @@ def what_to_watch():
     watch = look()[0]; case("and no agent's logs, none of what the program keeps for itself, and no folder of an agent as a whole", not [p for p in watch for log in (".claude/projects/x", ".codex/sessions/x", ".local/share/opencode/x", ".pi/agent/sessions/x", ".grok/sessions/x", ".agents/skill-studio-blood/uses", "r/.git/index", "Documents/x", "moved/b/sessions/x") if f"{home}/{log}".startswith(p + "/")], watch)
 
 
+def all_my_repos():
+    # When these fail: `known_repos`, `list_repos` or `track` in core/app/repo.blood, `list` with `--all-repos`, or `met_in` in the package `uses`. checks/uses/repos.py has the logs of every agent.
+    home = new_home(); src, wants = home / "src", home / ".agents/wants.toml"; today = time.strftime("%Y-%m-%d")
+    for name, own in (("shop", ["lint", "pdf"]), ("old", ["old"]), ("new", ["ship"]), ("none", []), ("gone", ["lost"])):
+        (src / name / ".git").mkdir(parents=True)
+        for skill in own: skill_at(src / name, f".claude/skills/{skill}", skill)
+    (src / "README.md").write_text("Mine.\n"); (src / "shop/web").mkdir(); tree = home / "trees/shop-2"; tree.mkdir(parents=True); (src / "shop/.git/worktrees/shop-2").mkdir(parents=True)
+    (tree / ".git").write_text(f"gitdir: {src}/shop/.git/worktrees/shop-2\n"); skill_at(tree, ".claude/skills/lint", "lint")
+    def session(id, folder, skill=None):
+        """A session of Claude Code, as it writes one, that calls a skill or none."""
+        log = home / f".claude/projects/-p/{id}.jsonl"; log.parent.mkdir(parents=True, exist_ok=True); base = {"cwd": str(folder), "sessionId": id, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}
+        said = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t", "name": "Skill", "input": {"skill": skill}}]}} if skill else {"type": "user", "message": {"content": "hello"}}
+        log.write_text(json.dumps({**said, **base}, separators=(",", ":")) + "\n"); return log
+    def known(): return {r["folder"]: (r["skills"], r["added"], r["last"]) for r in ask(home, "repo")["data"]["repos"]}
+    def every(*args): return ask(home, "list", "--all-repos", *args)
+    def rows(answer): return sorted((s["name"], s["folder"], s["repo"], str(s["each"]), str(s["record"])) for s in answer["data"]["skills"])
+    first = [ask(home, "repo"), every()]
+    case("before uses ran, repo and list --all-repos say that no session was looked for, and offer uses", known() == {} and all(["uses"] in [n["args"] for n in a["next"]] and "not looked for" in a["said"] for a in first), first)
+    for n, folder in enumerate((src / "shop/web", tree, src / "old", src / "none", src / "gone", home)): session(f"s{n}", folder, ["pdf", "lint", "pdf"][n] if n < 3 else None)
+    shutil.rmtree(src / "gone"); ask(home, "uses")
+    case("a repo is known by a session below it, or in its worktree; one that is gone or without skills, the worktree and the home folder are not there", known() == {"~/src/shop": (2, False, today), "~/src/old": (1, False, today)}, known())
+    whole = every(); parts = [ask(home, "list"), *(ask(home, "list", "--here", "--repo", str(src / n)) for n in ("shop", "old"))]
+    case("list --all-repos has what list has in the home folder, and list --here in each repo", rows(whole) == sorted(r for p in parts for r in rows(p)) and len(whole["data"]["skills"]) == whole["data"]["found"] == 5, [rows(whole), parts])
+    case("a filter and a limit work on the rows of all repos", [s["folder"] for s in every("pdf", "--limit", "2")["data"]["skills"]] == ["~/.agents/skills/pdf", "~/src/shop/.claude/skills/pdf"] and [s["name"] for s in every("--here")["data"]["skills"]] == ["lint", "old", "pdf"])
+    watch = whole["data"]["watch"]; seen = {f: any(f"{src}/{f}".startswith(p + "/") for p in watch) for f in ("shop/.claude/skills/x/SKILL.md", "old/.claude/skills/x/SKILL.md", "none/.claude/skills/x/SKILL.md", "shop/web/x")}
+    case("its watch has the places of every repo where a skill can come, and no other", list(seen.values()) == [True, True, True, False], [seen, watch])
+    was = files(home); shown = ask(home, "repo", "hide", str(src / "old"), "--preview"); same = files(home) == was; hid = ask(home, "repo", "hide", str(src / "old")); session("s7", src / "old/web"); ask(home, "uses")
+    case("repo hide keeps one out after a new session, and its preview writes nothing", same and shown["end"] == hid["end"] == "Done" and list(known()) == ["~/src/shop"] and tomllib.loads(wants.read_text())["options"] == {"hidden_repos": ["~/src/old"]} and not [r for r in rows(every()) if r[0] == "old"], [shown, hid])
+    # As a shell writes out `~/src/*`.
+    more = ask(home, "repo", "add", *sorted(map(str, src.iterdir()))); left = more["said"].split("Left out: ")[-1].split(". ")[0]
+    case("repo add takes several, brings back a hidden one, and names those without a skill", more["end"] == "Done" and left == "~/src/README.md, ~/src/none" and known() == {"~/src/new": (1, True, None), "~/src/old": (1, True, today), "~/src/shop": (2, True, today)} and tomllib.loads(wants.read_text())["options"]["hidden_repos"] == [], [more, known()])
+    back = [ask(home, "undo")["end"], list(known()), ask(home, "undo", hid["undo"])["end"], sorted(known()), {k: v for k, v in files(home).items() if "s7" not in str(k)} == was]
+    case("undo takes back an add, and then the hide", back == ["Done", ["~/src/shop"], "Done", ["~/src/old", "~/src/shop"], True], back)
+    # Everything of an answer, but the time of a count and the ID of a change.
+    plain = lambda ran: re.sub(r"\d{8}T\d{6}-\d+|\d\d:\d\d(:\d\d)?", "", ran.stdout); place = src / "shop/web"; (place / "mine").mkdir(); (place / "mine/SKILL.md").write_text("---\nname: mine\ndescription: Mine.\n---\nHi.\n"); unlike = []
+    for args in (["look"], ["list"], ["list", "--here"], ["show", "lint"], ["sources"], ["uses", "--here"], ["set", "lint", "ask", "--here", "--preview"], ["remove", "lint", "--here", "--preview"], ["set", "pdf", "off", "--here"], ["add", "./mine", "--here"]):
+        there = program(place, home, *args); json.loads(there.stdout)["undo"] and ask(home, "undo"); here = program(home, home, *args, "--repo", str(place)); json.loads(here.stdout)["undo"] and ask(home, "undo", "--repo", str(place))
+        if plain(there) != plain(here) or here.returncode not in (0, 4): unlike.append([args, there.stdout, here.stdout])
+    case("every command with --repo PATH answers what it does in that folder", not unlike and ask(home, "list", "--repo", str(src / "nix"))["end"] == "WrongUse", unlike)
+    case("and a worktree can be asked for", [s["repo"] for s in ask(home, "list", "--here", "--repo", str(tree))["data"]["skills"]] == [str(tree)])
+    with closed(src / "old"):
+        shut = every(); case("one closed repo is named once, and hides no other", [u["path"] for u in shut["data"]["unread"]] == [str(src / "old")] and sum(s["repo"] == str(src / "shop") for s in shut["data"]["skills"]) == 2 and [u["path"] for u in ask(home, "repo")["data"]["unread"]] == [str(src / "old")], shut)
+    # The record as reader 21 wrote it knew the folder of a use, and nothing of other sessions. A log that is gone is only known by that.
+    log = session("s8", src / "new", "ship"); ask(home, "uses"); record = next((home / ".agents/skill-studio-blood/uses").glob("*.json")); saved = json.loads(record.read_text()); del saved["met"]; saved["reader"] = 21; record.write_text(json.dumps(saved)); log.unlink()
+    asked = ask(home, "repo"); ask(home, "uses")
+    case("a record of the version before asks for uses first, and then a repo of a saved use is known without its log", ["uses"] in [n["args"] for n in asked["next"]] and asked["data"]["counted"] is None and known().get("~/src/new") == (1, False, today), [asked, known()])
+
+
 def one_plugin_of_two_agents():
     """Claude Code and Codex each have a plugin of the same name. What is asked of one is never done to, or told of, the other."""
     home = new_home(("pdf",)); lints = {}
@@ -1542,6 +1590,7 @@ def keeping_the_newest():
 
 
 with tempfile.TemporaryDirectory() as BASE:
+    all_my_repos()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
