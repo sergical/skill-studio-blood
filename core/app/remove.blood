@@ -177,7 +177,7 @@ fn by_source(a: Look, from: sources.Origins, word: str, here: bool) -> Option<(V
 }
 
 /// Works out what `remove WORD` takes away as the disk is now, or why it takes nothing. `now` is the look from the folder of `r`, and `reader` the folder of who asks, another one when a change made elsewhere is made again.
-fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Removal, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Removal, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
     // What is taken away may be what a closed folder leads to, for any agent.
     if barred(hiding(now.facts.unread), r.home) is .Some(no) { return .Err(no) }
     let one = is_path(r, word)
@@ -268,7 +268,7 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
 }
 
 /// The removal that `redo` of change `c` makes, by `now`, the look from the folder it was made in, or `None` when `c` is no removal: what `remove` would do now with the same words. When that would be something else than it was, it is not made again.
-fn same_removal(r: Run, now: Look, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn same_removal(r: Run, now: Look, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
     let said = std.text.strip_prefix(c.asked, "remove ") ?? ""
     if said.is_empty() && !c.edits.all({ e => e is .Swap { .. } }) { return .Ok(.None) }
     if said.is_empty() { return .Err(because("${c.asked} was made by an earlier version of this program, which chose by other rules what goes", [])) }

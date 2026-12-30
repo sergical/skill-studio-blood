@@ -412,19 +412,25 @@ pub fn own(home: str, top: str, who: Vec<agents.Agent>) -> (u64, Vec<facts.Unrea
     (n, out.unread)
 }
 
-/// Everything that decides which agent sees which skill from `folder`, and the newest list each agent wrote down for `folder`.
+/// What `read_now` finds, and the newest list each agent wrote down for `folder`: for who shows what an agent was told. All else decides nothing by those.
 pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
     let out = read_now(home, folder, who)
+    add_lists(who, mut out)
+    out
+}
+
+/// Adds to `out` the newest list each of the agents `who` wrote down for its folder, and what of their history could not be read.
+pub fn add_lists(who: Vec<agents.Agent>, mut out: facts.Facts) needs { disk.Read, disk.Database } {
+    let folder = out.folder.clone()
     for a in 0..who.len() {
         if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .Codex { read_codex_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .OpenCode { read_opencode_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .Pi { read_pi_list(a, who[a].logs, folder, mut out) }
     }
-    out
 }
 
-/// The same without the lists, for whom they say nothing: no log is read. That is the global skills under `home`, the skills of `folder` itself, and each agent's settings.
+/// Everything that decides which agent sees which skill from `folder`, without a look at any log: the global skills under `home`, the skills of `folder` itself, and each agent's settings.
 /// `who` says about which agents, in that order, and where each one looks: see `here`.
 pub fn read_now(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read } {
     // `folder` and every folder above it. `repo` is the index of the first one that holds `.git`.

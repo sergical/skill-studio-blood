@@ -230,7 +230,7 @@ fn whys_once(all: Vec<str>) -> Vec<str> {
 }
 
 /// The same `set` with `--here`, as what can be done after a refusal in a repo, when agent `i`, or for `None` one of all, can do it there.
-fn offer_here(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.Next> needs { disk.Read, disk.Database } {
+fn offer_here(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.Next> needs { disk.Read } {
     if a.facts.root == a.facts.home { return [] }
     let h = here_of(if a.facts.root == a.facts.folder { a.clone() } else { look(a.agents, a.facts.home, a.facts.root) })
     for j in 0..a.agents.len() {
@@ -253,7 +253,7 @@ fn not_here(a: Look, choices: wants.Choices, mut hopes: Vec<change.Hope>) needs 
 struct Repos { left: Vec<answer.Left>, gone: Vec<str>, missing: Vec<str>, names: Vec<str> }
 
 /// Asks for every key that makes the disk match what `choices` has for one repo alone, each looked at from the top of that repo, or from the worktree of it where the skill is found. One that cannot be followed stops no other.
-fn wanted_repos(r: Run, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Repos needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn wanted_repos(r: Run, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Repos needs { disk.Read } fails { std.sys.IoError } {
     let out = Repos { left: [], gone: [], missing: [], names: [] }
     for repo in choices.repos {
         if repo.wishes.is_empty() { continue }
@@ -300,7 +300,7 @@ fn meant_here(h: Here, name: str) -> Meant {
 }
 
 /// What `set --here` accepts for each row of `skills`, in the repo of look `a`: under `all` what at least one agent can do. Nothing in the home folder.
-fn with_here(a: Look, mut skills: Vec<answer.Skill>) needs { disk.Read, disk.Database } {
+fn with_here(a: Look, mut skills: Vec<answer.Skill>) needs { disk.Read } {
     for s in mut skills { s.all.can_here = .Some([]); for e in mut s.each { e.can_here = .Some([]) } }
     let choices = load_wishes(a.facts.home) catch { std.sys.IoError { .. } => return }
     if a.facts.root == a.facts.home || !choices.no.is_empty() { return }
