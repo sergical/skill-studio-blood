@@ -140,28 +140,30 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
     }
     if !nos.is_empty() { return declined(nos) }
     let asked = "set ${std.text.join(all.map { m => m.name.clone() }, " ")} ${wants.word_of(to)}${if i is .Some(_) { " --agent ${key}" } else { "" }} --here, in ${answer.short(home, top)}"
+    // What a person should know before it is written too, so the preview has it.
+    let (notes, shared): (Vec<str>, Vec<str>) = ([], [])
+    for j in by {
+        let .Some(x) = written.find { x => x.agent == j } else { continue }
+        let (agent, file) = (a.agents[j].clone(), answer.short(home, x.file))
+        let main = scan.kept_at(agent, top)
+        if main != top { notes.push("${agent.name} goes by the repo's main folder in every worktree: for it this holds in ${answer.short(home, main)} and all its worktrees.") }
+        if !(x.keys.any { w => w.1 is .Some(_) }) { continue }
+        if agent.id is .OpenCode | .Pi { shared.push("for ${agent.name} it stands in ${file}") }
+        if agent.id is .Pi { notes.push("pi goes by it only in sessions that start in ${answer.short(home, top)} itself.") }
+    }
+    if !shared.is_empty() { notes.push("Note: ${std.text.join(shared, ", and ")}. All who work in this repo share that once it is in git.") }
     let was = before(r, from)
     let at_top = Run { folder: top.clone(), ..r.clone() }
     let made = commit(at_top, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, files, hopes)?
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
     let now = match made {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would } => return answer.Answer { end, said: "${would.trim_end()}\n${whys_of(left).trim()}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) },
+        .Shown { would } => return answer.Answer { end, said: "${would.trim_end()}\n${"${std.text.join(notes, " ")}${whys_of(left)}".trim()}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) },
         .Same => return answer.Answer { end, said: "Nothing to change: ${spoken(all.map { m => m.name.clone() })} already ${if all.len() > 1 { "stand" } else { "stands" }} as asked in ${answer.short(home, top)}.${whys_of(left)}\n${standing(a, folders)}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) },
         .Open { now } => { change.keep(r.root, id, .Make)?; now }
     }
     said.push("In every other folder nothing changes.")
-    let shared: Vec<str> = []
-    for j in by {
-        let .Some(x) = written.find { x => x.agent == j } else { continue }
-        let (agent, file) = (a.agents[j].clone(), answer.short(home, x.file))
-        let main = scan.kept_at(agent, top)
-        if main != top { said.push("But ${agent.name} goes by the repo's main folder in every worktree: for it this holds in ${answer.short(home, main)} and all its worktrees.") }
-        if !(x.keys.any { w => w.1 is .Some(_) }) { continue }
-        if agent.id is .OpenCode | .Pi { shared.push("for ${agent.name} it stands in ${file}") }
-        if agent.id is .Pi { said.push("pi goes by it only in sessions that start in ${answer.short(home, top)} itself.") }
-    }
-    if !shared.is_empty() { said.push("Note: ${std.text.join(shared, ", and ")}. All who work in this repo share that once it is in git.") }
+    said.append_move(notes)
     let seen = from_here(r, now)
     let out: answer.Answer<answer.Changed> = answer.Answer {
         end, said: "${std.text.join(said, " ")}${whys_of(left)}\n${standing(now, folders)}", next: [take_back(id)], undo: .Some(id.clone())
@@ -199,13 +201,13 @@ fn not_here(a: Look, choices: wants.Choices, mut hopes: Vec<change.Hope>) needs 
 struct Repos { left: Vec<answer.Left>, gone: Vec<str>, missing: Vec<str>, names: Vec<str> }
 
 /// Asks for every key that makes the disk match what `choices` has for one repo alone, each looked at from the top of that repo. One that cannot be followed stops no other.
-fn wanted_repos(r: Run, a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Repos needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn wanted_repos(r: Run, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Repos needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let out = Repos { left: [], gone: [], missing: [], names: [] }
     for repo in choices.repos {
         if repo.wishes.is_empty() { continue }
         let top = facts.at_home(r.home, repo.folder)
         if change.nothing(top) { out.gone.push(repo.folder.clone()); continue }
-        let b = if a.facts.folder == top { a.clone() } else { look(r.who, r.home, top) }
+        let b = look(r.who, r.home, top)
         if b.facts.root != top || top == r.home { out.gone.push(repo.folder.clone()); continue }
         let lost = hiding(b.facts.unread)
         if !lost.is_empty() { out.left.push(answer.Left { id: .None, agent: .None, why: "Not done: the choices for ${repo.folder}, because ${answer.short(r.home, lost[0].path)} cannot be read." }); continue }

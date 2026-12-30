@@ -34,7 +34,7 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     if !wants_line(unmet).is_empty() { return answer.refused(.Failed, "${wants_line(unmet)} Nothing was changed.") }
     let carried = carry(a, choices.wishes, mut files, mut hopes)?
     not_here(a, choices, mut hopes)
-    let repos = wanted_repos(r, a, choices, mut files, mut hopes)?
+    let repos = wanted_repos(r, choices, mut files, mut hopes)?
     unmet.missing.append_cloned(repos.missing)
     let absent = if unmet.missing.is_empty() { "" } else { " Not on this Mac, so left alone: ${std.text.join(unmet.missing, ", ")}." }
     if !repos.gone.is_empty() { absent.push(" No repo is at ${spoken(repos.gone)} now, so the choices for it stay in the file and were left alone. If it moved, set them again there.") }
@@ -57,7 +57,7 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     let hoped = hopes.clone()
     let _ = wanted(again, choices, mut more, mut hoped)?
     let _ = carry(again, choices.wishes, mut more, mut hoped)?
-    let _ = wanted_repos(r, again, choices, mut more, mut hoped)?
+    let _ = wanted_repos(r, choices, mut more, mut hoped)?
     if pending(more) > 0 {
         let back = change.revert(r.who, r.root, id, .Make)?
         let out = "${head(back)}, because apply would not come to rest: a second run would change these again.\n"
