@@ -26,7 +26,7 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
 }
 
 /// The hopes of `c` for which a person chose how the agent stands to the skill. One that only brought a skill or mended its header asked nothing about that: `apply` does it afterwards, see `with_reach`.
-fn chosen(c: change.Change) -> Vec<change.Hope> { if change.mends(c) { [] } else { c.hopes.filter { h => h.want is .Some(_) } } }
+fn chosen(c: change.Change) -> Vec<change.Hope> { c.hopes.filter { h => h.want is .Some(_) } }
 
 /// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing.
 fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } {

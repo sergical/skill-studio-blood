@@ -196,6 +196,7 @@ One entry that is not as the agent writes it spoils the whole file, also when it
 
 **OpenCode's own agents** are `build`, `plan`, `general` and `explore`, and those a person adds: under `agent`, `mode` or `agents` in a settings file, or as a Markdown file in `agent`, `agents`, `mode` or `modes` beside one. Each can have rules of its own, which go before
 those for all. A skill is off for OpenCode only when none of them loads it. When only some do, the answer names those and the setting. `explore` has no skill unless a rule gives it one, and it does not count as one that is without. The agents that OpenCode runs by itself load none.
+The header of such a Markdown file ends above the first line that starts with `---`, whatever follows in that line, or with the file, and a text with a colon in it needs no quotes there: `facts.own_agent_in` reads it so.
 `facts.own_agents` alone knows this. A rule with an answer that OpenCode does not know, `off` too, does nothing there, and nothing here (`facts.rule_in`).
 
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
@@ -444,7 +445,8 @@ Where the header ends is for `fences` in [keys.blood](../core/keys/keys.blood) t
 above the next one, agents do not agree, so neither `fix` nor `set` writes in that file. No byte below the header changes.
 
 `list`, `show`, `look`, `set` and `fix` go by one plan, `repair` in [fix.blood](../core/app/fix.blood). They offer `fix` just when its preview would do it, and only a skill with a fault costs that time.
-`fix` asks nothing about how an agent stands to the skill, so `redo` of one from a repo with a copy of its own is `Done`, and tells how it stands there.
+`fix` asks only that the agents that refused the skill have it after, on or off, so `redo` also mends one that is off by now. From a repo with a copy of its own `redo` is `Done` too, and tells how it stands there.
+It mends what lies in a folder where an agent looks, or that settings name, but nothing behind a link on the way there, also when they name the skill or its file itself: that is another's. The home folder, the repo and a folder at the top of the disk, as `/var` on macOS, may be links.
 
 With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code, Cursor and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.
 
@@ -822,7 +824,7 @@ More rules:
 | A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off, `set tools@shop off` |
 | A name that means two different skills | Both paths, and the command with a path |
 | `fix` of a header that has more than one reading, or lacks something only a person knows, such as a description | What to write, and where |
-| `fix` of a skill that a link leads to outside the agents' folders, or of a plugin | Who has to mend it. One in a folder that settings name is the person's own, so `fix` mends it there, though `remove` leaves it |
+| `fix` of a skill that a link leads to outside the agents' folders, or of a plugin | Who has to mend it. One that settings name, with no link on the way, is the person's own, so `fix` mends it there, though `remove` leaves it |
 | `fix` where only an agent that waits for the person's trust would refuse the header | That agent, and that the trust comes first. Nothing offers `fix` until then |
 | `fix` while a settings file cannot be read, also one of the repo it runs in | The file |
 | `fix` where the mended copy would hide another that the agent has now | Both copies. Take one away first |

@@ -545,7 +545,7 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
         let i = a.agents.find_index { x => x.key == h.agent } ?? 0
         let folder = h.folder.clone()
         let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
-        if rule is .Some(r) && (h.want is .None || view.state(r) == h.want) {
+        if rule is .Some(r) && (if h.want is .None { r is .LeftOut { .. } || view.state(r) is .Some(_) } else { view.state(r) == h.want }) {
             if !(h.want is .Some(.Off)) { continue }
             let .Some(next) = next_copy(a, i, folder) else { continue }
             folder = next
@@ -673,8 +673,9 @@ fn brings(a: Look, c: change.Change, h: change.Hope) -> bool needs { disk.Read }
 /// Why change `c` would not bring about what was asked for, by `a`, the look now, and `after`, one with its edits made. Empty when it would. What makes a change asks this, and so does `unwelcome`: whether each agent
 /// would stand to the skills as hoped, whether one that is put in place is the only one of its name, and whether the key of a plugin would count.
 fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, disk.Database } {
-    // What it only brings, each by its folder and name, also when no agent here is to have it yet.
-    let brought = c.hopes.filter { h => h.want is .None }.map { h => (h.folder.clone(), h.named.clone(), "") }
+    // What it only brings, each by its folder and name, also when no agent here is to have it yet. A skill whose header it mends was there.
+    let brings_all = !change.mends(c)
+    let brought = c.hopes.filter { h => h.want is .None && brings_all }.map { h => (h.folder.clone(), h.named.clone(), "") }
     // An agent that looks at every depth also finds the skills that lie in the one it gets.
     let deep = false
     for i in 0..after.agents.len() { deep = deep || (after.facts.here[i] && facts.looks(after.agents[i], .Everywhere)) }
@@ -689,7 +690,7 @@ fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, dis
             if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${answer.short(a.facts.home, k.folder)}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
         }
     }
-    let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) })
+    let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings_all && brings(after, c, h)) })
     if !left.is_empty() { return "another setting still decides: ${std.text.join(left, "; ")}" }
     if turns_plugin(c) { overruled(a, c) } else { "" }
 }

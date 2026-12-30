@@ -38,14 +38,16 @@ fn usual(a: Look, w: facts.Way) -> bool {
     w.named.is_empty() || agent.reads.contains(w.path) || a.facts.folder != a.facts.home && agent.project_reads.any { rel => w.path == std.path.join(a.facts.root, rel) || w.path == std.path.join(a.facts.folder, rel) }
 }
 
-/// Whether what is at the real place `spot` may go: it is in a folder where an agent looks for skills, with no link on the way there, since what is behind one, such as a checkout of settings, is another's. In a folder that is not
-/// a `usual` one a link may go, and a skill's own `folder` may not.
+/// Whether no link is on the way to where way `w` leads, since what is behind one, such as a checkout of settings, is another's. The repo, the home folder, and a folder at the top of the disk, as /var on macOS, may be links themselves.
+fn straight(a: Look, w: facts.Way) -> bool needs { disk.Read } {
+    let own: Vec<str> = [a.facts.root.clone(), a.facts.home.clone()]
+    let base = own.find { b => sources.within(w.path, b) } ?? "/${w.path.split("/")[1]}"
+    a.facts.places[w.place].real == "${disk.Read.resolve(base) ?? base}${w.path[base.len()..w.path.len()]}"
+}
+
+/// Whether what is at the real place `spot` may go: it is in a folder where an agent looks for skills, and `straight` there. In a folder that is not a `usual` one a link may go, and a skill's own `folder` may not.
 fn may_go(a: Look, spot: str, folder: bool) -> bool needs { disk.Read } {
-    a.facts.ways.any { w => {
-        let base = if a.facts.places[w.place].project { a.facts.root.clone() } else { a.facts.home.clone() }
-        let plain = if w.path.starts_with("${base}/") { "${disk.Read.resolve(base) ?? base}${w.path[base.len()..w.path.len()]}" } else { w.path.clone() }
-        (!folder || usual(a, w)) && spot.starts_with("${plain}/") && a.facts.places[w.place].real == plain
-    } }
+    a.facts.ways.any { w => (!folder || usual(a, w)) && spot.starts_with("${a.facts.places[w.place].real}/") && straight(a, w) }
 }
 
 /// The sources of dotagents and `npx skills` that the skills behind `found` came from, each with the names of those skills in its record. `npx skills` makes links too. A link to what dotagents put there is a person's.
