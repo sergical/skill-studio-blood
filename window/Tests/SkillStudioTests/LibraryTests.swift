@@ -407,38 +407,46 @@ final class LibraryTests {
         await library.open()
         let pdf = try place("pdf", "codex")
         func about() -> String? { library.skill(pdf.skill)?.about }
-        try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Renamed over the old one.\n---\n")
-        try await until { about() == "Renamed over the old one." }
-        let file = try FileHandle(forWritingTo: home.appending(path: ".agents/skills/pdf/SKILL.md"))
-        try file.write(contentsOf: Data("---\nname: pdf\ndescription: Written in its place.\n---\n".utf8))
-        try file.close()
-        try await until { about()?.hasPrefix("Written in its place.") == true }
+        try await until { about() == "Renamed over the old one." } again: {
+            try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Renamed over the old one.\n---\n")
+        }
+        try await until { about()?.hasPrefix("Written in its place.") == true } again: {
+            let file = try FileHandle(forWritingTo: home.appending(path: ".agents/skills/pdf/SKILL.md"))
+            try file.write(contentsOf: Data("---\nname: pdf\ndescription: Written in its place.\n---\n".utf8))
+            try file.close()
+        }
         _ = try await program.set(pdf.skill, to: .off, for: "codex")
-        try await until { state(pdf) == .off }
+        let settings = try String(contentsOf: home.appending(path: ".codex/config.toml"), encoding: .utf8)
+        try await until { state(pdf) == .off } again: { try write(".codex/config.toml", settings) }
         // Grok Build has no folder here yet, and this one is a link to a skill elsewhere.
         try write("work/far/SKILL.md", "---\nname: far\ndescription: Far away.\n---\n")
-        try FileManager.default.createDirectory(at: home.appending(path: ".grok/skills"), withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(at: home.appending(path: ".grok/skills/far"), withDestinationURL: home.appending(path: "work/far"))
-        try await until { library.skills.contains { $0.name == "far" } }
-        try write("work/far/SKILL.md", "---\nname: far\ndescription: Edited there.\n---\n")
-        try await until { library.skills.contains { $0.about == "Edited there." } }
-        try FileManager.default.removeItem(at: home.appending(path: "work/far"))
-        try await until { !library.skills.contains { $0.name == "far" } }
+        let link = home.appending(path: ".grok/skills/far")
+        try await until { library.skills.contains { $0.name == "far" } } again: {
+            try? FileManager.default.removeItem(at: link)
+            try FileManager.default.createDirectory(at: home.appending(path: ".grok/skills"), withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: home.appending(path: "work/far"))
+        }
+        try await until { library.skills.contains { $0.about == "Edited there." } } again: { try write("work/far/SKILL.md", "---\nname: far\ndescription: Edited there.\n---\n") }
+        try await until { !library.skills.contains { $0.name == "far" } } again: {
+            try write("work/far/SKILL.md", "---\nname: far\ndescription: Edited there.\n---\n")
+            try FileManager.default.removeItem(at: home.appending(path: "work/far"))
+        }
 
         // The same answer is told to nobody.
-        try await Task.sleep(for: .milliseconds(500))
         let (before, told) = (library.read, Told())
         withObservationTracking {
             _ = (library.skills, library.agents, library.unread, library.hasList, library.trouble, library.remark, library.knowsNothing, library.isKnown(pdf.skill))
         } onChange: { told.isTold = true }
-        try write(".agents/skills/pdf/notes.txt", "x")
-        try await until { library.read != before }
+        try await until { library.read != before } again: { try write(".agents/skills/pdf/notes.txt", "x") }
         #expect(!told.isTold)
 
-        let runs = try runs()
-        for log in [".codex/sessions/2026/new.jsonl", ".claude/projects/x/new.jsonl", ".pi/agent/sessions/x/new.jsonl", ".local/share/opencode/x.db-wal"] { try write(log, "{}\n") }
-        try await Task.sleep(for: .milliseconds(700))
-        #expect(try self.runs() == runs)
+        let logs = [".codex/sessions/2026/new.jsonl", ".claude/projects/x/new.jsonl", ".pi/agent/sessions/x/new.jsonl", ".local/share/opencode/x.db-wal"]
+        let heard = try await listen(program)
+        try await until { heard.paths.contains { $0.hasSuffix("/skills/pdf/after.txt") } } again: {
+            for log in logs { try write(log, "{}\n") }
+            try write(".agents/skills/pdf/after.txt", "x")
+        }
+        #expect(!heard.paths.contains { path in logs.contains { path.hasPrefix(home.appending(path: $0).deletingLastPathComponent().path) } })
     }
 
     @Test func `when macOS refuses to tell of changes the window knows it, and Try Again asks macOS again`() async throws {
@@ -450,10 +458,7 @@ final class LibraryTests {
         try steer("fault", "")
         await library.open()
         #expect(library.isFollowing)
-        // Not one of what happened before.
-        try await Task.sleep(for: .milliseconds(700))
-        try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Heard again.\n---\n")
-        try await until { library.skills.contains { $0.about == "Heard again." } }
+        try await until { library.skills.contains { $0.about == "Heard again." } } again: { try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Heard again.\n---\n") }
     }
 
     @Test(arguments: ["replaced twice", "its folder replaced"])
@@ -469,12 +474,10 @@ final class LibraryTests {
         let library = Library(program: moved)
         await library.open()
         #expect(library.skills.contains { $0.name == "in-a" })
-        // Not one of what happened before.
-        try await Task.sleep(for: .milliseconds(700))
         if how == "replaced twice" {
             try link("new/now", to: "a")
             move("new/now", over: "way/now")
-            try await Task.sleep(for: .milliseconds(300))
+            try await until { library.skills.contains { $0.about == "Edited between." } } again: { try write("moved/a/skills/in-a/SKILL.md", "---\nname: in-a\ndescription: Edited between.\n---\n") }
             try link("new/now", to: "b")
             move("new/now", over: "way/now")
         } else {
@@ -484,42 +487,72 @@ final class LibraryTests {
         }
         try await until { library.skills.contains { $0.name == "in-b" } }
 
-        try await Task.sleep(for: .milliseconds(700))
-        let runs = try runs()
-        for number in 0..<200 { try write("way/\(number).txt", "x") }
-        try await Task.sleep(for: .milliseconds(700))
-        #expect(try self.runs() == runs)
+        let heard = try await listen(moved)
+        for number in 0..<200 {
+            try write("way/\(number).txt", "x")
+            await Task.yield()
+        }
+        try link("way/next", to: "a")
+        move("way/next", over: "way/now")
+        let way = home.appending(path: "way").path
+        try await until { heard.paths.contains { $0.hasPrefix(way) } }
+        #expect(heard.paths.filter { $0.hasPrefix(way) } == [way + "/now"])
     }
 
     @Test func `a look waits for the change that runs, and one that failed is tried once more`() async throws {
-        let library = Library(program: program, retryAfter: .milliseconds(300))
+        var patient = program
+        patient.patience = .seconds(60)
+        let library = Library(program: patient, retryAfter: .milliseconds(300))
+        // macOS tells nothing yet, so no look comes by itself while the runs are counted.
+        try steer("fault", "unwatched")
         await library.open()
-        let id = try #require(library.skills.first { $0.name == "pdf" }).id
-        try steer("delay", "0.6")
-        library.press(.off, at: Library.Place(skill: id))
-        _ = try await pid()
-        let ran = try runs()
-        try write(".agents/skills/bug-report/SKILL.md", "---\nname: bug-report\ndescription: Edited meanwhile.\n---\n")
-        await library.look()
-        #expect(library.isBusy)
-        #expect(try runs() == ran)
-        try steer("delay", "")
-        try await until { library.skills.contains { $0.about == "Edited meanwhile." } && library.skill(id)?.all.state == .off }
-
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(library.hasList && !library.isFollowing)
         let count = library.skills.count
         try steer("fault", "crash")
         try write(".agents/skills/new/SKILL.md", "---\nname: new\ndescription: New.\n---\n")
-        try await until { library.trouble == .crashed }
-        #expect(library.skills.count == count)
-        try steer("fault", "")
-        try await until { library.trouble == nil && library.skills.count == count + 1 }
-
-        try steer("fault", "crash")
         let started = try runs()
         await library.look()
-        try await Task.sleep(for: .milliseconds(1200))
+        #expect(library.trouble == .crashed && library.skills.count == count)
+        try await until { (try? runs()) == started + 2 }
+        // A third one would come as soon after the second as that after the first.
+        try await Task.sleep(for: .milliseconds(900))
         #expect(try runs() == started + 2)
+        try steer("fault", "")
+        await library.look()
+        #expect(library.trouble == nil && library.skills.count == count + 1)
+        try steer("fault", "crash")
+        await library.look()
+        try steer("fault", "")
+        try await until { library.trouble == nil }
+
+        let id = try #require(library.skills.first { $0.name == "pdf" }).id
+        try steer("only", "set")
+        try steer("delay", "50")
+        try await until { !library.isLooking }
+        library.press(.off, at: Library.Place(skill: id))
+        let changing = try await pid()
+        let looked = try runs("list")
+        try write(".agents/skills/bug-report/SKILL.md", "---\nname: bug-report\ndescription: Edited meanwhile.\n---\n")
+        await library.look()
+        #expect(library.isBusy)
+        #expect(try runs("list") == looked)
+        try steer("delay", "")
+        kill(changing, SIGTERM)
+        try await until { library.skills.contains { $0.about == "Edited meanwhile." } && library.skill(id)?.all.state == .off }
+    }
+
+    private final class Heard {
+        var paths: [String] = []
+        var watch: Watch?
+    }
+
+    /// What macOS tells from now on at the paths that the program names. A count of looks could not tell what caused them: macOS may tell of an old change at any time.
+    private func listen(_ program: Program) async throws -> Heard {
+        let (heard, since) = (Heard(), Watch.now)
+        let watch = Watch { heard.paths += $0 }
+        #expect(watch.follow(try await program.list().content.watch, since: since))
+        heard.watch = watch
+        return heard
     }
 
     nonisolated private final class Told: @unchecked Sendable { var isTold = false }
@@ -529,9 +562,13 @@ final class LibraryTests {
         try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).split(separator: "\n").count { command == nil || $0 == command! }
     }
 
-    /// Waits for what comes by itself. How soon it comes is measured in the open window: on a Mac where many programs write, macOS itself told of a change after more than 6 s.
-    private func until(_ isSo: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
-        for _ in 0..<1500 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
+    /// Waits for what comes by itself. On a Mac where many programs write, macOS tells of a change late or never: of 25 files written in 25 s it named 8. So with `again` the change is made anew
+    /// each second, as by a person who saves once more, until it is there.
+    private func until(_ isSo: () -> Bool, again: () throws -> Void = {}, at place: SourceLocation = #_sourceLocation) async throws {
+        for step in 0..<3000 where !isSo() {
+            if step % 50 == 0 { try again() }
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(isSo(), sourceLocation: place)
     }
 

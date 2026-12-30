@@ -207,7 +207,7 @@ final class Library {
     /// is over: a list from the usual places would be a wrong one for a person who moved an agent's folder.
     /// From then on every change on the disk calls for a look.
     func open() async {
-        watch = watch ?? Watch { [weak self] in Task { await self?.look() } }
+        watch = watch ?? Watch { [weak self] _ in Task { await self?.look() } }
         if let shell, asking == nil {
             asking = Task {
                 let told = await program.inTerminal(of: shell, patience: shellPatience)
