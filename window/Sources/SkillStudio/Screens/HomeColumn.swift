@@ -90,12 +90,15 @@ struct Said: View {
     let agent: Agent.ID?
     let browser: Browser
 
+    private func isHere(_ place: Library.Place) -> Bool {
+        if case .offer(_, let pressed) = place { browser.library.page(of: pressed) == agent } else { false }
+    }
     private var note: (place: Library.Place, words: String)? {
-        if let note = browser.library.note, case .offer(_, agent) = note.place { note } else { nil }
+        if let note = browser.library.note, isHere(note.place) { note } else { nil }
     }
     private var gone: [Library.Place] {
         let places = Set(rows.flatMap { $0.places(on: agent) })
-        return browser.library.complaints.keys.filter { if case .offer(_, agent) = $0 { !places.contains($0) } else { false } }.sorted { "\($0)" < "\($1)" }
+        return browser.library.complaints.keys.filter { isHere($0) && !places.contains($0) }.sorted { "\($0)" < "\($1)" }
     }
     var isEmpty: Bool { note == nil && gone.isEmpty }
 

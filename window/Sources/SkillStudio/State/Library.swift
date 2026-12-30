@@ -193,6 +193,9 @@ final class Library {
         skills.filter { $0.name == skill.name && $0.id != skill.id }
     }
 
+    /// The agent on whose page something is said that was pressed on the page of `agent`, or nothing for Home. Home stands in for an agent that is hidden since.
+    func page(of agent: Agent.ID?) -> Agent.ID? { agents.contains { $0.id == agent } ? agent : nil }
+
     func progress(at place: Place) -> Progress? {
         if presses.first?.place.isSame(as: place) == true { return .working }
         return presses.contains { $0.place.isSame(as: place) } ? .waiting : nil

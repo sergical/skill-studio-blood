@@ -255,6 +255,15 @@ extension LibraryTests {
         try await settle()
         #expect(try Data(contentsOf: settings) == after)
         #expect(browser.page == .agent("claude"))
+
+        // Its page is gone once a terminal hides the agent. Then Home says it.
+        browser.shelf = .agent("pi")
+        _ = try await program.take(["agents", "hide", "claude"])
+        await library.look()
+        browser.undo()
+        try await settle()
+        #expect(try Data(contentsOf: settings) == before)
+        #expect(browser.page == .all && library.note != nil)
     }
 
     @Test func `what a number on Home or on the page of an agent leads to has that number`() async throws {

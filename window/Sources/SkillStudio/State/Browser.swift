@@ -164,10 +164,8 @@ final class Browser {
         switch place {
         case .one(let skill, _): open(skill)
         case .change(let id): (shelf, change) = (.changes, id)
-        case .offer(_, let agent?):
-            shelf = .agent(agent)
-            chosen = nil
-        case .offer(_, nil): shelf = .home
+        case .offer(_, let agent):
+            if let agent = library.page(of: agent) { (shelf, chosen) = (.agent(agent), nil) } else { shelf = .home }
         }
     }
 
