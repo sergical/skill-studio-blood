@@ -485,18 +485,24 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | The same, and a comment on the line, after a space or a tab, or in the next line | loads | loads | refuses | loads | loads | what to write |
 | The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | loads | loads | yes |
 | A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
+| A text over lines with a colon only in a line below the first | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
-| The same with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
+| The same as the name or the description, with a colon behind the bracket | loads | loads | refuses | refuses | loads | yes |
+| The same at another key, with a colon behind the bracket | loads | loads | refuses | loads | loads | yes |
+| A text that starts with a bracket that is not closed | loads | loads | refuses | refuses | loads | yes |
 | `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
 | A text that starts with `@` or a backquote | loads | loads | refuses | loads | loads | yes |
 | A text that starts with `%`, `]` or `}` | loads | refuses | refuses | loads | loads | yes |
 | A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | loads | loads | what to write |
 | A text that starts with `- ` | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
-| A text that starts with `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| The name or the description when it starts with `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| The same at another key | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
 | A sign at the start and `: ` in the text too | loads | loads | refuses | loads | loads | as for the sign, and yes for `- ` |
-| The same with `? ` at the start | loads | loads | refuses | refuses | loads | yes |
+| The name or the description when it starts with `? ` and has `: ` | loads | loads | refuses | refuses | loads | yes |
+| The same at another key | loads | loads | refuses | loads | loads | yes |
 | The same with `\|` or `>` at the start | loads | refuses | refuses | loads | loads | what to write |
 | `: `, `@` or `[x] text` in a line below a key, such as `  note: when: needed` below `metadata:` | loads, deaf | loads | refuses | refuses | loads, deaf | what to write |
+| `[x] text: more` there | loads, deaf | loads | refuses | loads | loads, deaf | what to write |
 | Another fault in a line below a key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A text folded over lines with `>` or `\|`, beside a fault in another line | loads, deaf | as for the fault | as for the fault | as for the fault | loads, deaf | what to write |
 | A text that starts with `!word` | loads | loads | loads | loads | loads | what to write |

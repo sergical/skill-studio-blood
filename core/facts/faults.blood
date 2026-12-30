@@ -115,7 +115,9 @@ pub fn mend(text: str, mut y: Yaml) -> Mended {
         // Another line gives `*name` its text.
         if e.kind is .UndefinedAlias && inner.contains(": &") { continue }
         let (inside, x) = (lines[from].starts_with(" "), flaw_in(mut lines, from, to, first))
-        out.flaws.push(if !inside { x } else { Flaw { fault: if x.fault is .Colon | .Bracket | .Sign | .Pair { .Below } else { .Quote }, ..x } })
+        let known = x.key == "name" || x.key == "description"
+        let fault: agents.Fault = if inside { match x.fault { .Pair => .BelowPair, .Colon | .Bracket | .Sign | .Open => .Below, _ => .Quote } } else if known { x.fault } else { match x.fault { .Pair => .Bracket, .Question => .Dash, f => f } }
+        out.flaws.push(Flaw { fault, ..x })
     }
     // Those that read a header line by line when it is not YAML stop at a text that is folded over lines.
     if !whole && folded { out.flaws.push(by_hand(.Folded, first, "", "")) }
@@ -152,8 +154,25 @@ pub fn mend(text: str, mut y: Yaml) -> Mended {
 
 fn by_hand(fault: agents.Fault, line: u64, why: str, to_do: str) -> Flaw { Flaw { fault, line, key: "", why: why.clone(), to_do: to_do.clone() } }
 /// Whether a text with this fault only needs quotes.
-fn quoted(fault: agents.Fault) -> bool { fault is .Colon | .Bracket | .Sign | .Pair | .Special }
+fn quoted(fault: agents.Fault) -> bool { fault is .Colon | .Bracket | .Sign | .Pair | .Open | .Special }
 fn junk(line: u64, key: str) -> Flaw { Flaw { fault: .Junk, line, key: key.clone(), why: "line ${line} of its SKILL.md is not of the kind \"key: text\", and does not go on from the line above it", to_do: "Take that line out of the header, or put two spaces before it when it belongs to the line above. When the text of the skill starts there, write a line with only --- above it." } }
+
+/// What stands behind the bracket that `text` starts with and all that is in it, or `None` when that is not closed. A bracket in quotes is none.
+fn closed(text: str) -> Option<str> {
+    let (all, open, quote): ([u8], Vec<u8>, u8) = (std.bytes.of_str(text), [], 0)
+    let i = 0
+    while i < all.len() {
+        let c = all[i]
+        i += 1
+        if quote != 0 { if c == '\\' && quote == '"' { i += 1 } else if c == quote { quote = 0 }; continue }
+        if c == '"' || c == '\'' { if i > 1 && (all[i - 2] == ' ' || all[i - 2] == '[' || all[i - 2] == '{' || all[i - 2] == ',' || all[i - 2] == ':') { quote = c }; continue }
+        if c == '[' { open.push(']') } else if c == '{' { open.push('}') } else if c == ']' || c == '}' {
+            if (open.pop() ?? 0) != c { return .None }
+            if open.is_empty() { return .Some(text[i..text.len()].clone()) }
+        }
+    }
+    .None
+}
 
 /// The flaw of the key whose lines are `from..to`. In `lines` its text is put in quotes, as it is mended and as it is read. `first` is the number of `lines[0]` in the file.
 fn flaw_in(mut lines: Vec<str>, from: u64, to: u64, first: u64) -> Flaw {
@@ -179,10 +198,11 @@ fn flaw_in(mut lines: Vec<str>, from: u64, to: u64, first: u64) -> Flaw {
         flaw.why = "the text after ${key}: in ${there} starts with a quote, ${sign}, and does not end with it, or has something in it that ends it too early"
         flaw.to_do = "Put the whole text in one pair of quotes, of a kind that is not in the text."
     } else if sign == "[" || sign == "{" {
-        let end = text.find(if sign == "[" { "]" } else { "}" }) ?? text.len()
-        flaw.fault = if end + 1 < text.len() && !colon { .Bracket } else { .Pair }
+        let behind = closed(whole)
+        flaw.fault = if behind is .Some(b) { if b.contains(": ") || b.contains(":\n") || b.ends_with(":") { .Pair } else { .Bracket } } else { .Open }
     } else if colon && (sign == "|" || sign == ">") { flaw.fault = .Block } else if colon && sign == "?" { flaw.fault = .Pair } else if !colon && (sign == "@" || sign == "`") { flaw.fault = .Sign } else if colon {
-        flaw.fault = if more.is_empty() && whole.contains(": ") { .Colon } else { .ColonLast }
+        // OpenCode mends a line that is not valid by itself, and none that goes on from it.
+        flaw.fault = if more.is_empty() && whole.contains(": ") { .Colon } else if text.contains(": ") || text.ends_with(":") || ["@", "`", "%", "*", "!", ",", "]", "}", "-"].any({ s => s == sign }) { .ColonLast } else { .ColonBelow }
         flaw.why = "the text after ${key}: in ${there} has a colon in it, and no quotes around it"
     } else if sign == "-" { flaw.fault = .Dash } else if sign == "?" { flaw.fault = .Question }
     // The blanks before and behind the text stay as they are.
