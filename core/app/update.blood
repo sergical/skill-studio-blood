@@ -273,8 +273,8 @@ fn stand_in(a: Look, i: u64, folder: str) -> (Option<answer.State>, str) {
     (state, match state { .Some(.Auto) => "automatic", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "automatic and not by you", .None => say(rule, a.facts.home) })
 }
 
-/// The saved choice `to` for agent `agent` about the skill in the folder `id`, called `name` in the choices file, and how the agent stands to it as seen from `folder`. `repo` is the one repo the choice is for, as the file spells it, or empty when it is for every folder.
-struct Chosen { repo: str, folder: str, name: str, id: str, agent: u64, to: agents.Want, rule: Option<view.Rule> }
+/// The saved choice `to` for agent `agent` about the skill in the folder `id`, called `name` in the choices file, and how the agent stands to it as seen from `folder`. `repo` is the one repo the choice is for, as the file spells it, or empty when it is for every folder, and `spot` the folder that is exchanged.
+struct Chosen { repo: str, folder: str, name: str, spot: str, id: str, agent: u64, to: agents.Want, rule: Option<view.Rule> }
 
 /// THE RULE of `update` and what a person chose: every saved choice, for every folder or for one repo, about a skill that is or lies in the first folder of a pair in `places`. One that holds before an update holds after it, or that update is not made. `a` is the look from the folder that is updated.
 fn chosen_in(r: Run, a: Look, choices: wants.Choices, places: Vec<(str, str)>) -> Vec<Chosen> needs { disk.Read } {
@@ -294,18 +294,21 @@ fn chosen_in(r: Run, a: Look, choices: wants.Choices, places: Vec<(str, str)>) -
     }
     out
 }
-/// The same for the choices `wishes` alone, as look `l` has them. `top` is the folder that they are for.
+/// The same for the choices `wishes` alone, as look `l` has them. `top` is the folder that they are for. One for a repo is about the repo's own copies and about those for every folder: an agent may load either, and the choice does not hold for one that it does not load.
 fn chosen_from(l: Look, repo: str, top: str, wishes: Vec<wants.Wish>, places: Vec<(str, str)>) -> Vec<Chosen> needs { disk.Read } {
     let (out, folder): (Vec<Chosen>, str) = ([], l.facts.folder.clone())
     for w in wishes {
-        let own = if repo.is_empty() { [] } else { plan.aim(l.facts, w.name, true).files }
-        for file in if own.is_empty() { plan.aim(l.facts, w.name, false).files } else { own } {
-            let id = std.path.parent(file) ?? ""
-            if !(places.any { p => sources.within(id, p.0) }) { continue }
+        let ids: Vec<str> = []
+        for own in [true, false] {
+            if own && repo.is_empty() { continue }
+            for file in plan.aim(l.facts, w.name, own).files { let id = std.path.parent(file) ?? ""; if !ids.contains(id) { ids.push(id.clone()) } }
+        }
+        for id in ids {
+            let .Some((spot, _)) = places.find { p => sources.within(id, p.0) } else { continue }
             for i in 0..l.agents.len() {
                 let .Some(to) = wants.target(w, l.agents[i].key) else { continue }
                 if !repo.is_empty() && scan.kept_at(l.agents[i], folder) != top { continue }
-                out.push(Chosen { repo: repo.clone(), folder: folder.clone(), name: w.name.clone(), id: id.clone(), agent: i, to, rule: if row_of(l, i, id) is .Some(row) { row.rule } else { .None } })
+                out.push(Chosen { repo: repo.clone(), folder: folder.clone(), name: w.name.clone(), spot: spot.clone(), id: id.clone(), agent: i, to, rule: if row_of(l, i, id) is .Some(row) { row.rule } else { .None } })
             }
         }
     }
@@ -318,8 +321,8 @@ fn unheld_by(a: Look, had: Vec<Chosen>, has: Vec<Chosen>) -> Vec<(str, str, str)
     let out: Vec<(str, str, str)> = []
     for c in had {
         if c.stands() != .Some(c.to) { continue }
-        // A skill that is gone from the new version is none to hold it for.
-        let .Some(x) = has.find { x => x.repo == c.repo && x.folder == c.folder && x.name == c.name && x.agent == c.agent && x.stands() != .Some(c.to) } else { continue }
+        // A skill that is gone from the new version is none to hold it for. One inside the exchanged folder may have moved there, so it goes by that folder and not by its own.
+        let .Some(x) = has.find { x => x.repo == c.repo && x.folder == c.folder && x.spot == c.spot && x.name == c.name && x.agent == c.agent && x.stands() != .Some(c.to) } else { continue }
         if c.to is .Off && x.stands() is .None { continue }
         let why = "You chose \"${wants.word_of(c.to)}\" for ${a.agents[c.agent].name}${if c.repo.is_empty() { "" } else { " in ${c.repo}" }}, and ${c.name} would be ${if x.rule is .Some(rule) { say(rule, a.facts.home) } else { "not loaded" }}"
         if !(out.any { o => o.0 == c.id && o.2 == why }) { out.push((c.id.clone(), a.agents[c.agent].key.clone(), why)) }

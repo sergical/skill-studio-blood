@@ -97,6 +97,7 @@ What `update` leaves as it is, because it is rare:
 - A skill whose folder in `.agents/skills` is a link: it is left alone and named, since what is behind it is not Skill Studio's.
 - A skill on `ask` for every agent whose author wrote the same for Codex and later drops it, updated while Codex is hidden: Codex has it automatic when it is shown again. `agents show codex` offers `apply`, which sets it to `ask`.
 - An empty folder in a skill: git keeps none, so it is gone after an update.
+- `redo` of an update does not ask again whether a choice for one repo holds, or one of an agent that was hidden when the update was made. `list` and `show` say how it stands then, and `undo` takes it back.
 - `redo` gives a script back its executable bit when a person changed only that bit after `undo`. Another `undo` recovers it.
 
 What `remove` leaves as it is, because it is rare:
@@ -145,6 +146,7 @@ What `outdated` leaves as it is:
 
 What `add` and `new` leave as it is, because it is rare:
 
+- Two skills whose headers have one name, one of them in `.agents/skills` where Claude Code does not look: `show` offers `add` for that one. `add` refuses and says why.
 - A folder closed to its owner's writes is open to them in the copy. Every other bit of a file or a folder stays, also others' right to write, whatever this Mac takes from new folders.
 - The person deletes the added skill and puts an own copy there with the same files and bits: `undo` takes that one. It goes into the change's folder and is not lost.
 - A disk without a move that refuses a taken place, such as a USB stick's: a file that comes to a new link's place in the last moment before the move is written over. The home folder's own disk has that move.
