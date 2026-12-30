@@ -100,6 +100,7 @@ What `remove` leaves as it is, because it is rare:
 - A link in another repo to a skill of the home folder: neither `remove` nor a `redo` from elsewhere looks for it, only for those in the repo it runs in.
 - Two copies that differ only in whether a folder inside may be written: they count as the same. `undo` brings both back as they were.
 - `remove .` from inside the skill: it is refused, and the folder it names is not a clear one.
+- A plugin that its marketplace withdrew: `update` asks the marketplace, Claude Code then refuses, and the answer says that nothing was changed, though what the marketplace says of other plugins may be newer now. Its `data` is null, so a reader asks again.
 
 What `redo` leaves as it is:
 

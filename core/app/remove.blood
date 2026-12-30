@@ -137,7 +137,7 @@ fn by_path(r: Run, a: Look, given: str, here: bool) -> Result<(str, Vec<facts.En
     let path = typed_path(r.home, r.folder, given)
     let (at, shown, folder) = (disk.firm(path), answer.short(r.home, path), folder_of(a, given))
     let item = item_at(a, at)
-    if item is .None { item = a.facts.entries.find { e => e.skill is .Some(_) && behind(a, e) == path && (!here || of_repo(a, e)) } }
+    if item is .None { item = a.facts.entries.find { e => e.skill is .Some(_) && behind(a, e) == at && (!here || of_repo(a, e)) } }
     let .Some(e) = item else { return .Err(because("${shown} is not a skill or a link in a folder an agent reads from here${if folder != path && a.at.contains_str(folder) { ". It leads to ${answer.short(r.home, folder)}" } else { "" }}", [])) }
     if here && !of_repo(a, e) { return .Err(because("${shown} is not in this repo", [take("Take it away all the same", shown, false)])) }
     if a.facts.root != r.home && change.under(std.path.parent(path) ?? "/", a.facts.root, true) && !change.under(at, a.facts.root, false) { return .Err(because("${given} leads out of this repo, to ${answer.short(r.home, at)}. Take that away from the folder it belongs to", [])) }

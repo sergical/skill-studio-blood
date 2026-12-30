@@ -178,7 +178,7 @@ fn folders(f: facts.Facts, at: Vec<u64>, name: str, installer: Installer) -> Opt
     let out: Vec<str> = []
     let sure = !(f.unread.any { u => u.of is .Skills && at.any { p => f.places[p].real == u.path || f.places[p].real.starts_with("${u.path}/") } })
     let there = f.entries.filter { e => e.nested is .No && at.contains(e.place) }
-    let named = there.filter { e => e.name == name || (installer is .NpxSkills && npx_folder(e.name) == npx_folder(name)) }
+    let named = there.filter { e => e.name == name || (installer is .NpxSkills && e.name == npx_folder(name)) }
     if named.is_empty() && installer is .NpxSkills { named = there.filter { e => e.skill is .Some(k) && facts.name_of(f.skills[k]) == name } }
     for e in named {
         if e.kind is .Blocked { sure = false }

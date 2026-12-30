@@ -655,6 +655,7 @@ def removing():
     case("the answer speaks of the folder it is about, and says who still has the repo's", "no agent has solo in this repo" in solo["said"] and all("no agent has pdf from your home folder" in a["said"] and "In this repo Claude Code still has pdf, at ~/shop/.claude/skills/pdf" in a["said"] for a in (would, out)), [solo["said"], would["said"], out["said"]])
     program(repo, home, "undo", out["undo"]); again = [json.loads(program(repo, home, "redo", *more).stdout) for more in (["--preview"], [])]
     case("redo and its preview say it too", all(a["end"] == "Done" and "In this repo Claude Code still has pdf, at ~/shop/.claude/skills/pdf" in a["said"] for a in again), again)
+    program(repo, home, "undo", out["undo"]); (repo / "src").mkdir(); near = json.loads(program(repo / "src", home, "remove", "../skills/pdf", "--here", "--preview").stdout); case("the repo's original by a path from a folder beside it means the links to it", near["end"] == "Done" and "~/shop/.claude/skills/pdf" in near["said"], near)
     # One skill is a link into a checkout of settings, and the shared folder of another Mac is such a link itself.
     home = new_home(("notes",)); skill_at(home, "dots/pdf", "pdf"); (home / ".agents/skills/pdf").symlink_to("../../dots/pdf"); kept = all_of(home / "dots"); done = ask(home, "remove", "pdf")
     case("of a skill that is a link into a checkout only the link goes", done["end"] == "Done" and "~/dots/pdf" in done["said"] and all_of(home / "dots") == kept and not (home / ".agents/skills/pdf").is_symlink(), done)
