@@ -1884,11 +1884,15 @@ def what_needs_the_person():
     found = ask(home, "look")["data"]; limit = ask(home, "limit", "claude"); rows = found["problems"]; by = {(x["kind"], x["name"]): x for x in rows}; ids = {s["id"] for s in ask(home, "list")["data"]["skills"]}
     case("a home with nothing wrong has no problems", clean == [], clean)
     case("each skill has one entry for each reason, the worst first", [(x["kind"], x["name"]) for x in rows] == [("refused", "memo"), ("refused", "notes"), ("choice", "lint"), ("copies", "deck"), ("link", "gone"), ("script", "csv"), ("list", None)], [(x["kind"], x["name"]) for x in rows])
-    case("the same reason has the same words, and fix is offered for each skill it mends", by["refused", "memo"]["say"] == by["refused", "notes"]["say"] == "Cannot be loaded by pi" and [by["refused", n]["next"][0]["args"] for n in ("memo", "notes")] == [["fix", "memo"], ["fix", "notes"]], rows)
+    case("the same reason has the same words, and fix is offered for each skill it mends", by["refused", "memo"]["say"] == by["refused", "notes"]["say"] == "Cannot be loaded by pi" and [by["refused", n]["next"][0]["args"] for n in ("memo", "notes")] == [["fix", str(shared / n)] for n in ("memo", "notes")], rows)
     case("the copies are named by the IDs that list has, and a dead link has none", all(set(x["ids"]) <= ids for x in rows) and len(by["copies", "deck"]["ids"]) == 2 and by["link", "gone"]["ids"] == [] and by["link", "gone"]["at"] == ["~/.agents/skills/gone"], rows)
     case("a list without enough room is named also when it is from another folder, as limit has it", limit["data"]["list"]["by_name"] == 1 and limit["data"]["list"]["in_folder"] is False and by["list", None]["agents"] == ["claude"] and by["list", None]["next"][0]["args"] == ["limit", "claude", "all"], [rows, limit])
     ends = [ask(home, *x["next"][0]["args"])["end"] for x in rows if x["next"]]; left = [x["kind"] for x in ask(home, "look")["data"]["problems"]]
     case("each command offered can be run as it stands, and what it mends is gone", ends == ["Done"] * 4 and not {"refused", "choice", "list"} & set(left), [ends, left])
+    chosen = home / ".agents/wants.toml"; told = []
+    for line in ('notes = "maybe"', 'notes = { nobody = "off" }', 'elsewhere = "off"'):
+        chosen.write_text(f"[skills]\n{line}\n"); data = ask(home, "look")["data"]; told.append(([(x["say"], x["name"], x["at"]) for x in data["problems"] if x["kind"] == "choice"], any("wants.toml" in n for n in data["needs"])))
+    at = ["~/.agents/wants.toml"]; case("a choice that stops the others, or that cannot be, is a problem, and one for a skill that is not here is none", told == [([("What you chose cannot be used", None, at)], True), ([("Cannot be as you chose", "notes", at)], True), ([], True)], told)
 
 
 def one_plugin_of_two_agents():

@@ -465,18 +465,23 @@ name it asks only for that skill or that source.
   "problems": [{
     "kind": "refused", "say": "Cannot be loaded by pi", "why": "The text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it.",
     "name": "notes", "ids": ["/Users/me/.agents/skills/notes"], "at": ["~/.agents/skills/notes/SKILL.md"], "agents": ["pi"],
-    "next": [{ "say": "Mend it", "args": ["fix", "notes"] }]
+    "next": [{ "say": "Mend it", "args": ["fix", "/Users/me/.agents/skills/notes"] }]
   }]
 }
 ```
 
-- **`kind`**, in the order of the list: `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose; `copies` with different content; `link`, one that leads nowhere;
-  `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that hides a skill or a state; `list`, an agent's newest list had no room for all.
+- **`kind`**, in the order of the list: `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
+  `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that could not be read, or not in full; `list`, an agent's newest list had no room for all.
 - **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. Neither repeats what the author of a skill wrote, but for a word before a colon in its header.
 - **`name`** is null when it is about no skill, and a dead link's own name. **`ids`** are its copies, as in `list`, and empty for a dead link. **`at`** are the files or folders, and `agents` those it is about, empty when that is all or none in particular.
-- **`next`** has only commands that change something. One without `args` is something to do in System Settings. It is empty when only the person can say what to write.
+- **`next`** has only commands that change something. `fix` names the copy by its ID. One without `args` is something to do in System Settings. It is empty when only the person can say what to write.
 - A full list is found also when it is from another folder than this one, as `limit` does, and is left out once the limit was made high enough, while `needs` and the frame's `next` are about the list of this folder.
-- Not in it are the lines that only inform: agents that differ, a skill changed since a session, a description longer than an agent gives, copies with the same content, a choice for a skill that is not on this Mac, and a history or count that cannot be read.
+- Every line of `needs` that stops something, or that the person has to mend, is in it. These lines are not, as nothing is stopped and nothing is broken:
+  - an agent that has a skill in another state than the others, which can be on purpose;
+  - a skill changed since an agent's session, and a list that does not fit our table of agents: the next session, or a later version of this program, settles it;
+  - a description longer than the agent gives, and a Codex that gives every skill by name: each skill can still be used;
+  - copies with the same content;
+  - a choice for a skill that is not on this Mac, or for an agent that does not load it: it waits, and stops no other.
 
 ## Advice
 

@@ -21,7 +21,7 @@ fn refused_ones(a: Look, home: str, bad: Vec<answer.Skill>) -> Vec<Problem> {
         let .Some(h) = s.header else { continue }
         let (keys, whys): (Vec<str>, Vec<str>) = ([], [])
         for x in h.faults { whys.push(x.why.clone()); for g in x.agents { if !keys.contains(g) { keys.push(g.clone()) } } }
-        let next: Vec<answer.Next> = if h.can_fix && a.at.lookup_str(s.path) is .Some(k) { [answer.Next { say: "Mend it", args: ["fix", called_alone(a, k)] }] } else { [] }
+        let next: Vec<answer.Next> = if h.can_fix && a.at.contains_str(s.path) { [answer.Next { say: "Mend it", args: ["fix", s.id.clone()] }] } else { [] }
         out.push(Problem { kind: .Refused, say: "Cannot be loaded by ${any_of(a, keys)}", why: "${upper(std.text.join(whys, ". And "))}.", name: .Some(s.name.clone()), ids: [s.id.clone()], at: ["${s.folder}/SKILL.md"], agents: keys, next })
     }
     for r in a.view.rows {
@@ -33,6 +33,17 @@ fn refused_ones(a: Look, home: str, bad: Vec<answer.Skill>) -> Vec<Problem> {
         out.push(Problem { kind, say: "", why: "${upper(why)}.", name: .Some(r.name.clone()), ids: if entry.skill is .Some(s) { [a.facts.skills[s].folder.clone()] } else { [] }, at: [at], agents: [key], next: [] })
     }
     for p in mut out { if p.say.is_empty() { p.say = if p.kind is .Link { "A link that leads nowhere" } else { "Cannot be loaded by ${any_of(a, p.agents)}" } } }
+    out
+}
+
+/// What could not be read, or not in full, and what may be missing for it.
+fn unread_ones(a: Look, home: str, unread: Vec<facts.Unread>) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    for u in unread {
+        let lost = if u.hides() { "a skill" } else if u.of is .History { "uses" } else { "a difference between copies" }
+        out.push(Problem { kind: .Unread, say: "Could not be read, so ${lost} may be missing", why: answer.unread(home, a.agents, [u.clone()])[0].why.clone(), name: .None, ids: [], at: [answer.short(home, u.path)], agents: u.agents.map { i => a.agents[i].key.clone() }, next: answer.allow([u.clone()]) })
+    }
+    for s in a.facts.skills { if s.cut { out.push(Problem { kind: .Unread, say: "Too long to be read in full", why: "Its SKILL.md has more than ${facts.LONGEST / 1024 / 1024} MB, and only that much of it was read.", name: .Some(facts.name_of(s)), ids: [s.folder.clone()], at: ["${answer.short(home, s.folder)}/SKILL.md"], agents: [], next: [] }) } }
     out
 }
 
