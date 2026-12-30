@@ -187,12 +187,12 @@ fn short_list(paths: Vec<str>, home: str) -> str { listed(paths.map { p => answe
 fn reasons(done: change.Settled, home: str) -> Vec<str> {
     let out: Vec<str> = []
     if done.stopped { out.push("the command was asked to stop before it was done.\n") }
+    if done.later is .Some((id, asked)) { out.push("a later change is about the same. Take that back first:\n  ${asked} (change ${id})\n") }
     if done.trashed is .Some(g) {
         // What was removed goes back to where this change kept it, and undo does the rest: its places, its links and what they led to. What an add put there passes add again.
         let way = if g.undone { "take its folder out of the Trash, then run this, in a repo with --here:\n  skill-studio add FOLDER" } else { "run these two lines while it is in the Trash:\n  mv ~/.Trash/${disk.typed(g.name)} ${disk.typed(g.from)}\n  skill-studio undo ${change.id_in(std.path.file_name(std.path.parent(g.from) ?? "") ?? "")}" }
         out.push("the kept copy went to the Trash on ${g.day}, as “${g.name}”. Only the newest ${change.MOST} are kept. To have the skill again, ${way}\n")
     }
-    if done.later is .Some((id, asked)) { out.push("a later change is about the same. Take that back first:\n  ${asked} (change ${id})\n") }
     if !done.changed_since.is_empty() { out.push("something else changed these since:\n${short_list(done.changed_since, home)}") }
     if !done.against.is_empty() { out.push("of this:\n${short_list(done.against, home)}") }
     if !done.failed.is_empty() { out.push("this could not be read or written:\n${short_list(done.failed, home)}") }

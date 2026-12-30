@@ -1446,7 +1446,9 @@ def keeping_the_newest():
 
     # Two versions of one name, removed on one day, and one has a link that leads out of it. When this fails: `parcel` has one name for both, or `reasons` names another way back.
     home = a_home(claude=["s02"]); (home / ".agents/shared.md").write_text("for all"); both = [home / folder / "skills/s01" for folder in (".agents", ".claude")]; (both[0] / "more.md").symlink_to("../../shared.md"); skill_at(home, both[1], "s01"); (both[1] / "SKILL.md").write_text("---\nname: s01\ndescription: another version\n---\n"); was = [tree(at) for at in both]
-    two = [go(home, "remove", "~/.claude/skills/s01")["undo"], go(home, "remove", "s01")["undo"]]; removed(home, names[1:21]); seen = rows(home); sent = trash(home); went = [follow(home, seen[i]["why"]) for i in reversed(two)]
+    two = [go(home, "remove", "~/.claude/skills/s01")["undo"], go(home, "remove", "s01")["undo"]]; removed(home, names[1:20]); early = rows(home)[two[0]]["why"]
+    case("while a later removal of the same name can be taken back, the history says to do that first", trash(home) == called("s01") and 0 < early.find("Take that back first") < early.find("mv ") and two[1] in early, early)
+    go(home, "remove", "s21"); seen = rows(home); sent = trash(home); went = [follow(home, seen[i]["why"]) for i in reversed(two)]
     case("two versions of a skill are told apart in the Trash, and each comes back to its own place, also with a link that leads out of it", sent == called("s01", "s01") and went == [True, True] and [tree(at) for at in both] == was, [sent, went, [seen[i] for i in two]])
 
     # Two copies of one skill, and a Trash that takes one thing alone. When this fails: `parcel`, or one call for each folder.

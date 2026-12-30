@@ -87,7 +87,7 @@ pub layer Stop.Signal(w: view std.sys.SignalWatcher): Stop needs { std.sys.Signa
 }
 
 /// What came of a turn. Nothing was touched for `changed_since`, paths on neither side, `held`, paths an unfinished change holds, or, once all was exchanged back, `against`, what `differs` says. Where an edit `failed`, or the turn was `stopped` before the next one, the others were put back, but for those `stuck`.
-/// Nothing was touched either for `later`, the ID and the words of the newest change in effect that came later and is about the same, see `same`. An undo that finds everything `back` already has nothing to exchange, and only ends the change. With `trashed` the folders it would put back are no longer kept, and nothing else was asked.
+/// Nothing was touched either for `later`, the ID and the words of the newest change in effect that came later and is about the same, see `same`. An undo that finds everything `back` already has nothing to exchange, and only ends the change. With `trashed` the folders it would put back are no longer kept, and beside `later` nothing else was asked.
 @derive(Eq, Show)
 pub struct Settled { stopped: bool, changed_since: Vec<str>, failed: Vec<str>, stuck: Vec<str>, held: Vec<str>, against: Vec<str>, later: Option<(str, str)>, back: bool, trashed: Option<Gone> }
 const CLEAN: Settled = Settled { stopped: false, changed_since: [], failed: [], stuck: [], held: [], against: [], later: .None, back: false, trashed: .None }
@@ -936,7 +936,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     let from = std.path.join(root, name)
     let .Some(p) = past(from, c)? else { fail std.sys.io(.Invalid, turn_file(from, 0)) }
     let on = turning(name)
-    if in_trash(root, name) is .Some(g) { return Ready { n: p.count, held: [], seen: [], flips: [], out: Settled { trashed: .Some(g), ..CLEAN } } }
+    if in_trash(root, name) is .Some(g) { return Ready { n: p.count, held: [], seen: [], flips: [], out: Settled { trashed: .Some(g), later: later(root, all, id_in(name), c), ..CLEAN } } }
     if on is .Some(_) && p.last is .None { fail std.sys.io(.Invalid, turn_file(from, p.count)) }
     let stopped: Option<Step> = if on is .Some(_) && p.ending.is_empty() { p.last } else { .None }
     let resumed = stopped is .Some(s) && s.turn == t
