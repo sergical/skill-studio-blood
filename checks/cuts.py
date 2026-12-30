@@ -413,13 +413,18 @@ def dotagents_update(h):
     return "update csv"
 
 
-# An installer's record lets go of a skill that a person edited: `agents.toml`, `agents.lock` and the choices file change, and a link in the skill.
+# An installer's record lets go of a skill that a person edited: `agents.toml`, `agents.lock` and the choices file change, and a link in the skill. It is two skills in one change, and a row for all of another source.
 def dotagents_own(h):
     dotagents_update(h)
     csv, cache = h / ".agents/skills/csv", h / ".local/dotagents/acme/kit/src/csv"
     shutil.copytree(csv, cache, symlinks=True)
     (csv / "guide.md").symlink_to(cache / "SKILL.md")
-    return "own csv"
+    shutil.copytree(csv, h / ".agents/skills/table", symlinks=True)
+    wants, lock = h / ".agents/agents.toml", h / ".agents/agents.lock"
+    row, has = wants.read_text().split("\n\n", 1)[1], lock.read_text().split("\n\n", 1)[1]
+    with open(wants, "a") as f: f.write("\n" + row.replace('"csv"', '"table"') + 'path = "src/csv"\n\n[[skills]]\nname = "*"\nsource = "acme/other"\n')
+    with open(lock, "a") as f: f.write("\n" + has.replace("[skills.csv]", "[skills.table]"))
+    return "own csv table"
 
 
 # The folder that holds a person's edit, which stands nowhere else, is exchanged.
