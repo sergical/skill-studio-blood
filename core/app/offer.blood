@@ -15,12 +15,13 @@ fn words_for(s: answer.ReadAt, inside: str, here: bool, to_add: str = "") -> Vec
     out
 }
 
-/// The skills on this Mac that are called `name`, and whether each is from the source at `address`: not known for one that no record names.
-fn twins(a: Look, from: sources.Origins, name: str, address: str) -> Vec<answer.Twin> {
+/// The skills on this Mac that are called `name`, and whether each is from the source at `address`, or without one from the web site `site`: not known for one that no record names.
+fn twins(a: Look, from: sources.Origins, name: str, address: Option<str>, site: str) -> Vec<answer.Twin> {
     a.facts.skills.filter { s => facts.name_of(s) == name }.map { s => {
         let of = from.of_skill(s.folder, "")
-        let same = of.sources.any { x => x.is_at(address) }
-        answer.Twin { folder: s.folder.clone(), same_source: if same { .Some(true) } else if of.sources.all({ x => x.address is .None }) { .None } else { .Some(false) } }
+        let same = of.sources.any { x => if address is .Some(at) { x.is_at(at) } else { x.is_site(site) == .Some(true) } }
+        let unsure = of.sources.all({ x => x.address is .None }) || (address is .None && of.sources.any({ x => x.is_site(site) is .None }))
+        answer.Twin { folder: s.folder.clone(), same_source: if same { .Some(true) } else if unsure { .None } else { .Some(false) } }
     } }
 }
 
@@ -83,7 +84,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
         let skill = facts.skill_in(if d == "." { "/${t.name}" } else { "/${d}" }, text, mut yaml)
         let called = facts.name_of(skill)
         let why: Option<str> = if flaw(r.who, skill) is .Some((no, _)) { .Some("${called} ${no}") } else { .None }
-        all.push(answer.Offered { name: called.clone(), about: skill.description.clone(), inside: d.clone(), can_add: why is .None, why, here: twins(a, from, called, t.address), skill_md: .None, files: .None, scripts: .None, blocked: .None })
+        all.push(answer.Offered { name: called.clone(), about: skill.description.clone(), inside: d.clone(), can_add: why is .None, why, here: twins(a, from, called, .Some(t.address.clone()), ""), skill_md: .None, files: .None, scripts: .None, blocked: .None })
     }
     let count = all.len()
     let names = all.map { k => k.name.clone() }

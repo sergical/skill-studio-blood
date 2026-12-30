@@ -438,7 +438,7 @@ name it asks only for that skill or that source.
 - **`words`** is what was sent, and empty for the most installed ones. `skills` is empty when skills.sh has none, and that is `Done`.
 - **`address`** is null when the source is no repo on GitHub, such as a web site: then `add` cannot take the skill. Else `add SOURCE NAME --preview` shows it whole, and `next` has that for the first three that are not here from the same source. skills.sh gives no description in a list.
 - **`installs`** counts what `npx skills` told skills.sh, and is null when the answer has none.
-- **`here`** is as in [Skills of a git repo](#skills-of-a-git-repo), and worked out on this Mac.
+- **`here`** is as in [Skills of a git repo](#skills-of-a-git-repo), and worked out on this Mac. For a skill from a web site `same_source` is also null when the record names something else at that host, such as a git repo.
 - **`left_out`** counts the rows that cannot be shown as they are, because the name or the source would change the line it stands in, or is none.
 - It is `Failed` without a network, when there is no answer in time, when the answer is not a list, and when there were too many requests. `said` has the reason, with how long to wait when the server says that.
 

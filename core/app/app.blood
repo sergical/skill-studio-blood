@@ -12,7 +12,8 @@ extern service Folder { fn chdir(@ptr path: [u8]) -> i32 fails { std.os.Errno } 
 
 /// Goes to the folder that a person typed after `--repo`, or says why not.
 fn go_to(typed: str) -> str needs { Folder, std.sys.Env } {
-    try { let _ = Folder.chdir(std.bytes.of_str("${facts.at_home(std.sys.Env.var("HOME") ?? "", typed)}\0"))?; "" } catch { std.os.Errno { code } => {
+    let home = std.sys.Env.var("HOME") ?? ""
+    try { let _ = Folder.chdir(std.bytes.of_str("${if typed == "~" { home } else { facts.at_home(home, typed) }}\0"))?; "" } catch { std.os.Errno { code } => {
         let kind = std.sys.io_of(code, typed).kind
         if disk.gone(kind) { "There is no folder ${typed}." } else { "The folder ${typed} cannot be opened: ${kind}." }
     } }

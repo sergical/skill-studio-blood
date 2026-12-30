@@ -13,7 +13,7 @@ fn find(r: Run, asked: Asked, server: str) -> answer.Answer<answer.Finds> needs 
     let from = sources.read(a.facts, a.agents, r.state)
     let lost = hiding(a.facts.unread)
     lost.append_cloned(from.unread)
-    let skills = page.skills.map { k => answer.Found { name: k.name.clone(), source: k.source.clone(), address: k.address.clone(), installs: k.installs, here: twins(a, from, k.name, k.address ?? "") } }
+    let skills = page.skills.map { k => answer.Found { name: k.name.clone(), source: k.source.clone(), address: k.address.clone(), installs: k.installs, here: twins(a, from, k.name, k.address, k.source) } }
     let next = answer.allow(lost)
     let out = if skills.is_empty() { "skills.sh has no skill for ${words}.\n" } else if words.is_empty() { "The most installed skills of skills.sh:\n" } else { "What skills.sh has for ${words}, its best match first:\n" }
     let (offered, more) = (0u64, false)
