@@ -723,8 +723,8 @@ fn rewritten(text: str, sets: Vec<Set>, side: Side) -> str {
 /// What a key holds, in words. A string in a list reads as the empty text.
 pub fn value(v: Option<str>) -> str { match v { .None => "not set", .Some(x) => if x.is_empty() { "listed" } else { x.clone() } } }
 
-/// Whether `path` leads to nothing. One that cannot be followed may lead to something.
-fn gone(path: str) -> bool needs { disk.Read } { try { let _ = disk.Read.resolve(path)?; false } catch { std.sys.IoError { kind, .. } => kind is .NotFound || kind is .NotDir } }
+/// Whether `path` leads to nothing. One that cannot be followed may lead to something. The system may also follow a path to where nothing is.
+fn gone(path: str) -> bool needs { disk.Read } { try { nothing(disk.Read.resolve(path)?) } catch { std.sys.IoError { kind, .. } => kind is .NotFound || kind is .NotDir } }
 
 /// The highest folder above `real` that is not there, or `real` itself where they all are, or where something `live` is: see `Flip`.
 fn above(real: str, live: Mark) -> str needs { disk.Read } {
