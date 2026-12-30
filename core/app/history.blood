@@ -35,18 +35,31 @@ const LOST: str = "the records of its turns are missing or damaged"
 
 const SINCE: str = "It cannot be made again, because a change was made or taken back since."
 
+/// What cannot be read and may decide what comes of a turn of change `c`, from each folder that a turn is looked at from: `undo` and `redo` are refused because of it, and not offered.
+fn shut_to(r: Run, c: change.Change, mut looks: Map<str, facts.Facts>) -> Vec<facts.Unread> needs { disk.Read, disk.Database } {
+    let out = change.shut(c)
+    for folder in [c.home.clone(), c.from.clone(), r.folder.clone()] {
+        if !looks.contains_str(folder) { looks.insert(folder.clone(), scan.read(c.home, folder, r.who)) }
+        if looks.get_view(folder) is .Some(f) { for u in f.unread { if change.bars(r.who, c, u) && !(out.any { x => x.path == u.path }) { out.push(u.clone()) } } }
+    }
+    out
+}
+
 /// Why turn `t` of the change of folder `x` would be refused, by the checks that `undo` and `redo` make themselves. Empty when it would not.
 fn refusal_of(r: Run, x: change.Entry, t: change.Turn, all: Vec<change.Entry>, mut looks: Map<str, facts.Facts>) -> str needs { disk.Read, disk.Database } {
     let no = if t is .Undo { "It cannot be taken back" } else { "It cannot be made again" }
     let .Is { c } = x.kept else { return "${no}: ${x.kept.why()}." }
+    if barred(shut_to(r, c, mut looks), r.home) is .Some(shut) { return as_now(no, shut.said) }
     let (done, vain): (change.Settled, str) = try {
         let done = change.check(r.who, r.root, x.name, c, t, all, mut looks)?
         (done, if t is .Redo && done.ok() && unwelcome(r, look(r.who, c.home, c.from), change.from_kept(r.root, x.name, c)?)? is .Err(no) { no.said } else { "" })
     } catch { std.sys.IoError { kind, path } => return "${no}: ${if kind is .Invalid { LOST } else { "${answer.short(r.home, path)}: ${kind}" }}." }
-    // Every refusal begins with the same words.
-    if !vain.is_empty() { return "${no} now${std.text.strip_prefix(vain, "Nothing was changed") ?? ". ${vain}"}".trim_end().clone() }
+    if !vain.is_empty() { return as_now(no, vain) }
     std.text.join(reasons(done, r.home).map { why => "${no} now, because ${why.trim_end()}" }, "\n")
 }
+
+/// The refusal `said` of a turn, for the history: every one begins with the same words.
+fn as_now(no: str, said: str) -> str { "${no} now${std.text.strip_prefix(said, "Nothing was changed") ?? ". ${said}"}".trim_end().clone() }
 
 /// Whether `redo` would make change `id` again now, as the history has it.
 fn redoes(r: Run, id: str) -> bool needs { disk.Read, disk.Database } fails { std.sys.IoError } {

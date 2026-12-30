@@ -15,7 +15,7 @@ pub struct Agent { id: str, name: str }
 @derive(Eq, Show, std.Json)
 pub struct Together { state: Option<State>, why: Option<str>, can: Vec<State> }
 
-/// How one agent stands to one copy of a skill. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known.
+/// How one agent stands to one copy of a skill. `why` says why it does not load it, or, when `loads` is true and `state` is `None`, why that is not known, or which of OpenCode's own agents alone load it.
 @derive(Eq, Show, std.Json)
 pub struct Stand { agent: str, loads: bool, state: Option<State>, why: Option<str>, can: Vec<State> }
 
@@ -102,6 +102,8 @@ pub fn stand(agent: str, home: str, rule: Option<view.Rule>) -> Stand {
         .Some(.Hidden { by }) => .Some("Another skill with this name comes first for it, in ${short(home, by)}."),
         .Some(.Broken { why }) => .Some("It cannot load this copy: ${why}."),
         .Some(.Unknown { why }) => .Some("Not known: ${why}."),
+        .Some(.LeftOut { until }) => .Some("It leaves this copy out ${until}."),
+        .Some(.InSome { by, .. }) => .Some("It is ${by}."),
         .None => .Some(NOT_THERE),
         _ => .None,
     }

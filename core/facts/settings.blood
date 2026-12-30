@@ -4,22 +4,16 @@ namespace facts
 /// `path` with a `~` before it read as the home folder, as Codex and pi read the paths in their settings.
 pub fn at_home(home: str, path: str) -> str { if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() } }
 
-/// `path` as a person reads it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.
-pub fn short(home: str, path: str) -> str {
-    if path == home { return "~" }
-    try { "~/${std.text.strip_prefix(path, "${home}/")?}" } catch { std.NotFound {} => path.clone() }
-}
-
 /// The text of pi's `+path` or `-path` as pi 1.12.0 holds it against the paths of its skills, letter for letter (`matchesAnyExactPattern` in core/package-manager.js): see `spellings`.
 pub fn pi_text(home: str, spelled: str) -> str { at_home(home, std.text.strip_prefix(spelled, "./") ?? spelled.clone()) }
 
 /// One setting as its text alone tells it: `switches_in` adds whose it is and where it stands.
 fn by_name(key: str, name: str, value: str) -> Switch {
-    Switch { agent: 0, file: "", key: key.clone(), means: .Name { pattern: name.clone() }, value: if value == "deny" { "off" } else { value.clone() }, repo: "" }
+    Switch { agent: 0, file: "", key: key.clone(), means: .Name { pattern: name.clone() }, value: value.clone(), repo: "", within: "" }
 }
 
 fn by_path(key: str, path: str, value: str) -> Switch {
-    Switch { agent: 0, file: "", key: key.clone(), means: .Path { real: .Some(std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()), spelled: path.clone() }, value: value.clone(), repo: "" }
+    Switch { agent: 0, file: "", key: key.clone(), means: .Path { real: .Some(std.text.strip_suffix(path, "/SKILL.md") ?? path.clone()), spelled: path.clone() }, value: value.clone(), repo: "", within: "" }
 }
 
 /// The strings in the list `key` of a settings file, or none when it has no such list.
@@ -56,8 +50,9 @@ pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
     if a.id is .Claude { return skips(keys.parsed(text, false)?) }
     if a.id is .OpenCode {
         let settings = keys.parsed(text, true)?
-        let about: Vec<str> = ["tools", "permission", "permissions"]
-        let key = about.find { key => settings.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }?
+        let key = fetched(settings)
+        for x in own_agents_in(settings) { if key is .None { key = fetched(x.2) } }
+        let key = key?
         return .Some("Its ${key} take a text from elsewhere with {env:} or {file:}, and this program does not follow that")
     }
     if !(a.id is .Pi) { return .None }
@@ -71,13 +66,19 @@ pub fn unmatched(a: agents.Agent, text: str) -> Option<str> {
     .Some("Its skills list has \"${item}\", and this program does not know which skills are left out by that")
 }
 
-/// The paths without a sign that pi's settings file `file`, holding `text`, has in its `skills` list, whole and in its order: folders, or a skill's file. A relative path starts from the file's folder.
-pub fn named_in(home: str, file: str, text: str) -> Vec<str> {
-    let out: Vec<str> = []
+/// The first key about skills in `entry`, OpenCode's settings or one agent of its own in them, whose value holds a text from elsewhere.
+fn fetched(entry: std.json.Value) -> Option<str> {
+    let about: Vec<str> = ["tools", "permission", "permissions"]
+    about.find { key => entry.get_view(key) is .Some(v) && { let all = std.json.encode(v); all.contains("{env:") || all.contains("{file:") } }
+}
+
+/// The paths, each with the entry as spelled, without a sign that pi's settings file `file`, holding `text`, has in its `skills` list, whole and in its order: folders, or a skill's file. A relative path starts from the file's folder.
+pub fn named_in(home: str, file: str, text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
     for x in unsigned(text) {
         // With a `/` at its end a bare `~` is the home folder too.
         let path = std.path.normalize(std.path.join(std.path.parent(file) ?? "/", at_home(home, "${x.trim()}/")))
-        if !out.contains(path) { out.push(path) }
+        if !(out.any { o => o.0 == path }) { out.push((path, x.clone())) }
     }
     out
 }
@@ -106,6 +107,7 @@ fn settings_in(a: agents.Agent, text: str) -> Option<Vec<Switch>> {
     }
     if a.id is .Grok {
         for item in keys.items(text, ["skills"], "disabled")? { out.push(by_name("[skills].disabled", item, "off")) }
+        for item in keys.items(text, ["skills"], "ignore")? { out.push(by_path("[skills].ignore", item, "off")) }
         return .Some(out)
     }
     let settings = keys.parsed(text, a.id is .OpenCode)?
@@ -120,26 +122,111 @@ fn settings_in(a: agents.Agent, text: str) -> Option<Vec<Switch>> {
         for i in 0..keys.len() { if values[i].as_str() is .Some(value) { out.push(by_name("skillOverrides", keys[i], value)) } }
     }
     if a.id is .OpenCode {
-        // The order it goes by in one file, whatever order they stand in. An answer for every tool is one for skills too.
-        if settings.get_view("tools") is .Some(.Object { keys: names, values }) {
-            for i in 0..names.len() { if keys.globs(names[i], "skill") && values[i] is .Bool { value } { out.push(by_name("tools", "*", if value { "allow" } else { "deny" })) } }
-        }
-        if settings.get_view("permission") is .Some(all) {
-            if all.as_str() is .Some(value) { out.push(by_name("permission", "*", value)) }
-            if all is .Object { keys: names, values } {
-                for i in 0..names.len() {
-                    if !keys.globs(names[i], "skill") { continue }
-                    let key = "permission.${names[i]}"
-                    if values[i].as_str() is .Some(value) { out.push(by_name(key, "*", value)) }
-                    if values[i] is .Object { keys: rules, values: says } {
-                        for j in 0..rules.len() { if says[j].as_str() is .Some(value) { out.push(by_name(key, rules[j], value)) } }
-                    }
-                }
-            }
-        }
-        if settings.get_view("permissions") is .Some(.List { items }) {
-            for i in 0..items.len() { if keys.globs(said(items[i], "action"), "skill") { out.push(by_name("permissions", said(items[i], "resource"), said(items[i], "effect"))) } }
+        // The order it goes by in one file, whatever order they stand in.
+        out.append_move(older_rules(settings, ""))
+        out.append_move(newer_rules(settings, ""))
+        for (key, name, entry) in own_agents_in(settings) {
+            // One under a later key replaces the same one under an earlier.
+            out.retain { w => w.within != name }
+            out.append_move(own_rules(name, entry, "${key}.${name}.", key == "agents"))
         }
     }
     .Some(out)
+}
+
+/// The rule of OpenCode's under `key` for the skills that `name` fits, `value` as the file has it, or nothing: OpenCode 2.6.7 goes on as if a rule with a word it does not know were not there, and `off` is a word of ours alone.
+fn rule_in(key: str, name: str, value: str) -> Vec<Switch> { if name.is_empty() { [] } else if value == "deny" { [by_name(key, name, "off")] } else if value == "allow" || value == "ask" { [by_name(key, name, value)] } else { [] } }
+
+/// The rules about skills that OpenCode finds under `tools` and `permission` in `entry`, its settings or one agent of its own in them, which stands `at` there. An answer for every tool is one for skills too.
+fn older_rules(entry: std.json.Value, at: str) -> Vec<Switch> {
+    let out: Vec<Switch> = []
+    if entry.get_view("tools") is .Some(.Object { keys: names, values }) {
+        for i in 0..names.len() { if keys.globs(names[i], "skill") && values[i] is .Bool { value } { out.append_move(rule_in("${at}tools", "*", if value { "allow" } else { "deny" })) } }
+    }
+    let .Some(all) = entry.get_view("permission") else { return out }
+    if all.as_str() is .Some(value) { out.append_move(rule_in("${at}permission", "*", value)) }
+    if all is .Object { keys: names, values } {
+        for i in 0..names.len() {
+            if !keys.globs(names[i], "skill") { continue }
+            let key = "${at}permission.${names[i]}"
+            if values[i].as_str() is .Some(value) { out.append_move(rule_in(key, "*", value)) }
+            if values[i] is .Object { keys: rules, values: says } {
+                for j in 0..rules.len() { if says[j].as_str() is .Some(value) { out.append_move(rule_in(key, rules[j], value)) } }
+            }
+        }
+    }
+    out
+}
+
+/// The same in its newer list, `permissions`.
+fn newer_rules(entry: std.json.Value, at: str) -> Vec<Switch> {
+    let out: Vec<Switch> = []
+    if entry.get_view("permissions") is .Some(.List { items }) {
+        for i in 0..items.len() { if keys.globs(said(items[i], "action"), "skill") { out.append_move(rule_in("${at}permissions", said(items[i], "resource"), said(items[i], "effect"))) } }
+    }
+    out
+}
+
+/// OpenCode's own agents in its `settings`: the key each stands under, its name, and what is said of it. The last key counts.
+fn own_agents_in(settings: std.json.Value) -> Vec<(str, str, std.json.Value)> {
+    let out: Vec<(str, str, std.json.Value)> = []
+    let under: Vec<str> = ["agent", "mode", "agents"]
+    for key in under { if settings.get_view(key) is .Some(.Object { keys: names, values }) { for i in 0..names.len() { if values[i] is .Object { .. } && !names[i].is_empty() { out.push((key.clone(), names[i].clone(), values[i].clone())) } } } }
+    out
+}
+
+/// What `entry` says of OpenCode's own agent `name`: first that it is there, or `GONE`, by a setting that is about no skill, and then its rules. None for one that OpenCode runs by itself, which loads no skill.
+fn own_rules(name: str, entry: std.json.Value, at: str, newer: bool) -> Vec<Switch> {
+    if name == "compaction" || name == "title" || name == "summary" { return [] }
+    let gone = entry.get_view(if newer { "disabled" } else { "disable" }) is .Some(v) && v.as_bool() == .Some(true)
+    let out: Vec<Switch> = [by_name(at, "", if gone { GONE } else { "" })]
+    out.append_move(if newer { newer_rules(entry, at) } else { older_rules(entry, at) })
+    out.map { w => Switch { within: name.clone(), ..w.clone() } }
+}
+
+/// What a setting says that takes one of OpenCode's own agents out.
+const GONE: str = "gone"
+
+/// The settings about skills in `text`, the Markdown file of OpenCode's own agent that its path calls `name`. `None` when its header cannot be read.
+pub fn own_agent_in(name: str, text: str) -> Option<Vec<Switch>> {
+    let y = Yaml.new()
+    let head = front(std.bytes.of_str(text)) ?? std.bytes.of_str("")
+    yaml.Doc.parse_bytes_view_into(head, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return .None }
+    let entry = keys.parsed(if y.doc.root_id() is .Some(root) { json_of(y.doc, head, root) } else { "{}" }, false)?
+    let newer = ["permissions", "request", "system", "disabled"].any { key => entry.get_view(key) is .Some(_) }
+    let called = said(entry, "name")
+    .Some(own_rules(if called.is_empty() { name } else { called }, entry, "", newer))
+}
+
+/// The YAML at `id` as JSON.
+fn json_of(doc: yaml.Doc, src: [u8], id: yaml.NodeId) -> str {
+    let (parts, at): (Vec<str>, Option<yaml.NodeId>) = ([], doc.first_child(id))
+    while at is .Some(x) { parts.push(json_of(doc, src, x)); at = doc.next_child(id, x) }
+    match doc.kind(id) {
+        .Map => {
+            let out: Vec<str> = []
+            for i in 0..parts.len() / 2 { out.push("${if parts[2 * i].starts_with("\"") { parts[2 * i] } else { "\"${parts[2 * i]}\"" }}:${parts[2 * i + 1]}") }
+            "{${std.text.join(out, ",")}}"
+        }
+        .Seq => "[${std.text.join(parts, ",")}]",
+        _ => {
+            let word = doc.as_str_with(src, id) ?? ""
+            if doc.scalar_style(id) is .Plain && (word == "true" || word == "false") { word } else { std.json.encode(word) }
+        }
+    }
+}
+
+/// How each of OpenCode's own agents stands to a skill its settings know as `name`, by its settings `ws`: the agents that can load skills, and the setting that decides for each, `None` where none does. An agent's own rules go before those for all.
+pub fn own_agents(ws: Vec<Switch>, name: str) -> Vec<(str, Option<Switch>)> {
+    let general: Option<Switch> = .None
+    let own: Vec<(str, Option<Switch>, bool)> = [("build", .None, true), ("plan", .None, true), ("general", .None, true), ("explore", .None, true)]
+    for w in ws {
+        let .Name { pattern } = w.means else { continue }
+        if w.within.is_empty() { if keys.globs(pattern, name) { general = .Some(w.clone()) }; continue }
+        let at = own.find_index { x => x.0 == w.within } ?? own.len()
+        if at == own.len() { own.push((w.within.clone(), .None, true)) }
+        if pattern.is_empty() { own[at].2 = w.value != GONE; if w.value == GONE { own[at].1 = .None } } else if keys.globs(pattern, name) { own[at].1 = .Some(w.clone()) }
+    }
+    // Explore has no skill unless a rule gives it one.
+    own.filter { x => x.2 }.map { x => (x.0.clone(), if x.1 is .Some(_) { x.1.clone() } else { general.clone() }) }.filter { x => x.0 != "explore" || x.1 is .Some(_) }
 }

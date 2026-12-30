@@ -54,6 +54,14 @@ fn plugin_lines(all: Vec<sources.Source>, home: str) -> str {
     std.text.join(out, "")
 }
 
+/// The same for the plugins change `c` is about, as `standing_for` does it for skills.
+fn plugins_for(r: Run, here: Look, there: Look, c: change.Change) -> str needs { disk.Read } {
+    if !turns_plugin(c) { return "" }
+    let (near, far) = (its_plugins(here, c), its_plugins(there, c))
+    "${plugin_lines(near, r.home)}${elsewhere_too(r, there, plugin_lines(far.filter { s => !(near.any { n => n.name == s.name }) }, r.home))}"
+}
+fn its_plugins(a: Look, c: change.Change) -> Vec<sources.Source> needs { disk.Read } { sources.plugins(a.facts, a.agents).sources.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) } }
+
 /// Why the plugin's key that change `c` writes should not be written, by `a`, a look from the folder the change was made from. Empty when it may be: see `in_vain`. The file that is written has to be the one that
 /// decides there: else the key does nothing in that folder, and something in every other one. And Claude Code installs a plugin that its settings turn on, so the key of one that was taken away would bring it back.
 fn overruled(a: Look, c: change.Change) -> str needs { disk.Read } {

@@ -73,6 +73,10 @@ printf -- '---\nname: pdf\ndescription: This repo keeps its PDF files in docs.\n
 mkdir -p "$work/skills/build"
 printf -- '---\nname: build\ndescription: Build this repo.\n---\n' > "$work/skills/build/SKILL.md"
 ln -s ../../skills/build "$work/.claude/skills/build"
+# The person trusts it in pi and in Grok Build, which leave out what a repo has until then: checks/agents/repos.py has the repos that are not trusted.
+mkdir -p "$home/.grok"
+printf '{"%s": true}\n' "$work" > "$home/.pi/agent/trust.json"
+printf '[folders."%s"]\ntrusted = true\ndecided_at = 1798585177\n' "$work" > "$home/.grok/trusted_folders.toml"
 # The lists three agents wrote down at the start of their newest session in `work`, later than every file here.
 # Claude Code's had no room for all of pdf's description, and holds a plugin's skill and a built-in one.
 then="2099-01-01T00:00:00.000Z"

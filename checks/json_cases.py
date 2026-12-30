@@ -216,6 +216,13 @@ def skill_at(home, folder, name, more=""):
     return path
 
 
+def as_listed(answer, name):
+    """Whether the text of an answer has a line for just the agents that its lists have the skill `name` for, and says off of just those it is off for. When this fails: `standing_for` in the package `app`."""
+    lines = {l.split(":")[0].strip(): l for l in answer["said"].splitlines() if re.match("  [A-Z].*: |  pi: ", l) and ": left out" not in l}
+    rows = {g["name"]: e for s in answer["data"]["skills"] if s["name"] == name for g, e in zip(answer["data"]["agents"], s["each"])}
+    return "In a session at" not in answer["said"] and set(lines) == {n for n, e in rows.items() if e["loads"]} and all((": off" in lines[n]) == (rows[n]["state"] == "off") for n in lines)
+
+
 def own_text(home, name, more):
     # The text of a skill, once `more` stands in its header.
     path = home / f".agents/skills/{name}/SKILL.md"; was = path.read_text(); path.write_text(was.replace("---\n", f"---\n{more}", 1)); return was
@@ -381,6 +388,77 @@ def one_agent_and_many_skills():
     ask(home, "set", "pdf", "off"); wants.write_text("form = 2\n" + wants.read_text()); was = files(home)
     said = [ask(home, *args) for args in (("set", "pdf", "auto"), ("apply",), ("undo",))]
     case("a choices file of a later form is left alone, and the answer says to update", all(a["end"] == "Failed" and "Update Skill Studio" in a["said"] for a in said) and files(home) == was and ask(home, "show", "pdf")["data"]["skills"][0]["all"]["can"] == [], said)
+
+
+def settings_of_a_repo():
+    # A repo's own settings decide for a session in it: checks/agents/repos.py asks the agents. When this fails: `scan.settings_files`, `plan.stays_by`, or for redo `unwelcome` in the package `app`.
+    home = new_home(); repo = home / "r/a"; repo.mkdir(parents=True); (home / "r/.git").mkdir(); (home / "r/opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}')
+    def there(*args): return json.loads(program(repo, home, *args).stdout)
+    row = there("show", "pdf")["data"]["skills"][0]; was = files(home); no = [there("set", "pdf", "off", *more) for more in ([], ["--preview"], ["--agent", "opencode"])]; kept = files(home) == was
+    ask(home, "set", "pdf", "off"); ask(home, "undo"); offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]; no.append(there("apply"))
+    def left(answer): return [(l["id"] and l["id"].replace(str(home), "~"), l["agent"]) for l in (answer["data"] or {"left": []})["left"]]
+    case("where a repo's own settings keep a skill on, off is not offered below its top, set and apply name the file and do nothing, and redo names it and is Partial, as its preview", kept and "off" not in row["all"]["can"] and all(a["end"] == "Failed" and "~/r/opencode.json" in a["said"] for a in no) and offered == [["redo"]]
+         and all((a["end"], left(a)) == ("Partial", [("~/.agents/skills/pdf", "opencode")]) and "~/r/opencode.json" in a["said"] for a in again), [row["all"], no, offered, again])
+    # A change is made again as it was made, wherever `redo` runs. What a repo's own copy is there is told. When these fail: `otherwise` in the package `app`.
+    seen = []
+    for agent, first, to in (("pi", None, "off"), ("codex", None, "ask"), ("opencode", None, "ask"), ("codex", "ask", "auto"), ("claude", "ask", "auto"), ("codex", None, "off")):
+        home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); own = skill_at(home, "r/.agents/skills/pdf", "pdf", more="disable-model-invocation: true\n" if first else ""); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
+        if first: (own.parent / "agents").mkdir(); (own.parent / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: false\n"); (repo / ".claude/skills").mkdir(parents=True); (repo / ".claude/skills/pdf").symlink_to("../../.agents/skills/pdf"); ask(home, "set", "pdf", first, "--agent", agent)
+        ask(home, "set", "pdf", to, "--agent", agent); ask(home, "undo"); offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]
+        want = ("Done", []) if (agent, to) == ("codex", "off") or agent == "claude" else ("Partial", [("~/r/.agents/skills/pdf", agent)])
+        if offered != [["redo"]] or any((a["end"], left(a)) != want or (want[1] and "~/r/.agents/skills/pdf" not in a["said"]) for a in again): seen.append([agent, to, offered, again])
+    case("off, ask and auto are made again from a repo that has its own copy, and the answer and its preview name each copy that stands otherwise there", not seen, seen)
+    home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); at = home / ".claude/plugins/cache/shop/tools/1.0.0"; skill_at(at, "skills/lint", "lint"); on = '{"enabledPlugins":{"tools@shop":true}}'
+    for file, text in ((at / ".claude-plugin/plugin.json", '{"name":"tools","version":"1.0.0"}'), (home / ".claude/settings.json", on), (repo / ".claude/settings.json", on), (home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(at), "version": "1.0.0"}]}}))): file.parent.mkdir(parents=True, exist_ok=True); file.write_text(text)
+    ask(home, "set", "tools@shop", "off"); back = there("undo"); again = [there("redo", "--preview"), there("redo")]
+    case("a plugin turned off again from a repo whose own settings turn it on is Partial, and that file is named", all((a["end"], left(a)) == ("Partial", [(None, "claude")]) and "tools@shop is on for Claude Code, by ~/r/.claude/settings.json" in a["said"] for a in again), again)
+    case("undo and redo say of a plugin what is so in the folder they ran in, and not two things", all(re.findall("  tools@shop, .*", a["said"]) == ["  tools@shop, on, by ~/r/.claude/settings.json"] for a in (back, again[1])), [back, again])
+    home = new_home(); repo = home / "b"; (repo / ".git").mkdir(parents=True); skill_at(home, "b/.agents/skills/mine", "mine"); skill_at(home, "work/mine", "mine"); (home / "a/.git").mkdir(parents=True)
+    made = [json.loads(program(home / "a", home, *args).stdout)["end"] for args in (("add", "~/work/mine", "--here"), ("undo",))]; offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]
+    case("what add --here put in one repo comes back by a redo from another that has a skill of that name", (made[1], offered, [left(a) for a in again]) == ("Done", [["redo"]], [[], []]) and [a["end"] for a in again] == [made[0]] * 2 and (home / "a/.agents/skills/mine/SKILL.md").exists(), [made, offered, again])
+    home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); (repo / ".claude").mkdir(); (repo / ".claude/settings.local.json").write_text('{"skillOverrides":{"pdf":"off"}}')
+    def in_claude(answer): return [e["state"] for s in answer["data"]["skills"] if s["name"] == "pdf" for e in s["each"] if e["agent"] == "claude"]
+    ask(home, "set", "pdf", "off"); back = there("undo"); lines = [l for l in back["said"].splitlines() if "Claude Code:" in l]
+    case("what undo says of a skill is so in the folder it ran in", (back["end"], in_claude(back), in_claude(there("show", "pdf"))) == ("Done", ["off"], ["off"]) and len(lines) == 1 and "r/.claude/settings.local.json" in lines[0], back)
+    # `add` from a repo that turns the skill off for one agent, and again. Then a change made in one repo and taken back and made again from another: only of what cannot be seen from there the text says how it is where it was made.
+    home = new_home(()); repo = home / "r"; (repo / ".git").mkdir(parents=True); (repo / ".claude").mkdir(); (repo / ".claude/settings.json").write_text('{"skillOverrides":{"pdf":"off"}}'); skill_at(home, "work/pdf", "pdf")
+    seen = [there(*args) for args in (("add", "~/work/pdf"), ("add", "~/work/pdf"), ("undo",), ("redo",))]; case("what add and redo say of a skill is so in the folder they ran in", all(as_listed(seen[i], "pdf") and "Claude Code: off" in seen[i]["said"] for i in (0, 1, 3)), seen)
+    there("undo"); (home / "a/.git").mkdir(parents=True); program(home / "a", home, "add", "~/work/pdf", "--here"); seen = [there("undo"), there("redo")]
+    case("of a skill that cannot be seen from the folder redo ran in, the text says how it stands where it is, and names that", ["In a session at ~/a:\n" in a["said"] for a in seen] == [False, True] and "Claude Code: on" in seen[1]["said"] and not seen[1]["data"]["skills"], seen)
+    # A skills folder in the repo is closed. When this fails: `shut_to`.
+    home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); (repo / ".agents/skills").mkdir(parents=True); ask(home, "set", "pdf", "off"); seen = []
+    for turn in ("undo", "redo"):
+        with closed(repo / ".agents/skills"): row = there("history")["data"]["changes"][0]; no = there(turn)
+        seen.append(([n["args"][0] for n in row["next"]], "~/r/.agents/skills" in (row["why"] or ""), no["end"], [n["args"][0] for n in there("history")["data"]["changes"][0]["next"]])); there(turn)
+    case("history offers undo and redo in a repo just when they would work there", seen == [([], True, "Failed", ["undo"]), ([], True, "Failed", ["redo"])], seen)
+    # What is not known in a repo is named, and nothing is written for that agent. When this fails: `scan.own_agent_files` or `scan.shuts`.
+    seen = []
+    for agent, file, text in (("opencode", "r/.opencode/agents", None), *(("pi", ".pi/agent/trust.json", x) for x in ("{", "[]", '{"HOME/r": "true"}')), *(("grok", ".grok/trusted_folders.toml", x) for x in ("[folders", '[folders."HOME/r"]\ntrusted = "true"\ndecided_at = 1\n'))):
+        home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(home, "r/.agents/skills/own", "own")
+        if text is None: (home / file).mkdir(parents=True); (home / file).chmod(0)
+        else: (home / file).parent.mkdir(parents=True); (home / file).write_text(text.replace("HOME", str(home)))
+        # pi reads its list wherever it starts, and with a bad one it does not start.
+        at_home = next(e["state"] for e in ask(home, "show", "pdf")["data"]["skills"][0]["each"] if e["agent"] == agent); at_home = (at_home is None) == (agent == "pi") and (agent != "pi" or ask(home, "set", "pdf", "off", "--agent", "pi")["end"] == "Failed")
+        rows = [next(e for e in there("show", name)["data"]["skills"][0]["each"] if e["agent"] == agent) for name in ("pdf", "own")]; no = there("set", "pdf", "off", "--agent", agent); lost = there("look")["data"]["unread"]
+        ok = at_home and all(e["state"] is None and f"~/{file}" in e["why"] for e in rows) and no["end"] == "Failed" and f"~/{file}" in no["said"] and [u["path"] for u in lost if agent in u["agents"]] == [str(home / file)]
+        if not ok: seen.append([agent, text, rows, no["said"], lost])
+        (home / file).chmod(0o755)
+    case("a folder of OpenCode's own agents that cannot be read, and a list of trusted folders that is not valid, are named, and how the agent stands is not known", not seen, seen)
+    home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); (repo / "a").mkdir(); (repo / "a/.agents/skills").mkdir(parents=True); skill_at(home, "r/a/.agents/skills/own", "own"); (home / ".pi/agent").mkdir(parents=True)
+    (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True, str(repo / "a"): False})); repo = repo / "a"
+    why = next(e["why"] for e in there("show", "own")["data"]["skills"][0]["each"] if e["agent"] == "pi")
+    case("the folder that the person does not trust in pi is the one named", "until you trust ~/r/a in pi" in why, why)
+    # When this fails: `can.refusal` for what is named, and `set` for the way out.
+    home = new_home(); repo = Path(tempfile.mkdtemp(dir=BASE)).resolve(); (repo / ".git").mkdir(); (repo / "opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}'); skill_at(home, "more/extra", "extra"); skill_at(repo, "own/mine", "mine")
+    (repo / ".pi").mkdir(); (repo / ".pi/settings.json").write_text(json.dumps({"skills": [str(home / "more"), "../own"]})); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
+    no, extra, mine = there("set", "pdf", "off"), there("set", "extra", "off", "--agent", "pi"), there("set", "mine", "off", "--agent", "pi"); both, one = there("set", "pdf", "mine", "off"), there("set", "pdf", "off", "--agent", "opencode")
+    ways = [[n["say"].partition(": ")[2] for n in a["next"] if not n["args"]] for a in (no, extra, mine, both, one)]
+    case("the command for the home folder is offered whole from a repo that lies elsewhere, just for the skill it works for there", ways == [["cd ~ && skill-studio set pdf off"], [], [], ["cd ~ && skill-studio set pdf off"], ["cd ~ && skill-studio set pdf off --agent opencode"]], [ways, both])
+    was = (repo / "opencode.json").read_text(); (repo / "opencode.json").write_text("{"); shut = [there("set", *words, "off", "--agent", "opencode") for words in (["pdf"], ["mine"], ["pdf", "notes"])]; (repo / "opencode.json").write_text(was); ways = [[n["say"].partition(": ")[2] for n in a["next"]] for a in shut]
+    case("nor is it left out where the repo's settings cannot be read", [a["end"] for a in shut] == ["Failed"] * 3 and ways == [["cd ~ && skill-studio set pdf off --agent opencode"], [], [f"cd ~ && skill-studio set {n} off --agent opencode" for n in ("pdf", "notes")]], shut)
+    said = {agent: ask(home, "set", "pdf", "off", *(["--agent", agent] if agent else []))["said"] for agent in ("claude", "codex", "opencode", "pi", "grok", "")}; but = {agent: re.findall("unless a repo's own ([a-z ]+) still", text) for agent, text in said.items()}
+    case("off says what of a repo's own can still have the skill, for the agents it is about", but == {"claude": ["settings"], "codex": [], "opencode": ["settings"], "pi": ["settings or copy"], "grok": [], "": ["settings or copy"]}, said)
+    case("off for a skill in a folder that pi's settings in the repo name is refused with that file and that entry", all(a["end"] == "Failed" and f"{repo}/.pi/settings.json" in a["said"] and f'"{entry}"' in a["said"] for a, entry in ((extra, home / "more"), (mine, "../own"))), [extra, mine])
 
 
 def past(home, *args):
@@ -711,11 +789,40 @@ def removing_from_a_repo():
     for name in ("one", "two"): (home / name / ".git").mkdir(parents=True); (home / name / ".agents/skills").mkdir(parents=True)
     skill_at(home, "one/.agents/skills/solo", "solo"); gone = [of(home / "one", "remove", "solo", "--here")["undo"], of(home / "one", "remove", "pdf")["undo"]]; seen = [[n["args"] for n in of(home / at, "show", name)["next"]] for at, name in (("one", "solo"), ("two", "solo"), ("two", "pdf"))]
     case("show offers back what went from the home folder or from this repo, and not from another one", seen == [[["undo", gone[0]]], [], [["undo", gone[1]]]], [gone, seen])
-    # pi's settings name the repo's own `skills/`, where its originals are. When this fails: `may_go`.
-    home = new_home(()); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/skills/pdf", "pdf"); (repo / ".claude/skills").mkdir(parents=True); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [str(repo / "skills")]}))
-    alone = of(repo, "remove", "pdf", "--here"); link = repo / ".claude/skills/pdf"; link.symlink_to("../../skills/pdf"); part = of(repo, "remove", "pdf", "--here"); left = [(l["agent"], l["id"] == str(repo / "skills/pdf") and (repo / "skills/pdf/SKILL.md").exists()) for l in part["data"]["left"]]
-    of(repo, "undo"); again = [of(repo, "redo", *more) for more in (["--preview"], [])]
-    case("a folder that pi's settings name keeps its originals, only the link goes, and redo says the same", (alone["end"], part["end"], left, link.is_symlink()) == ("Failed", "Partial", [("pi", True)], False) and all((a["end"], a["data"]["left"], a["said"].split("\n")[1:]) == ("Partial", part["data"]["left"], part["said"].split("\n")[1:]) for a in again), [alone, part, again])
+    # pi's settings, the person's or the repo's, name the repo's own `skills/`, where its originals are. When this fails: `usual`, or `choices_left`, which may not take the name of the folder for a choice about the skill.
+    for whose, entry in ((".pi/agent", "HOME/shop/skills"), ("shop/.pi", "../skills")):
+        home = new_home(()); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/skills/pdf", "pdf"); (repo / ".claude/skills").mkdir(parents=True)
+        for folder in {".pi/agent", whose}: (home / folder).mkdir(parents=True)
+        (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True})); (home / whose / "settings.json").write_text(json.dumps({"skills": [entry.replace("HOME", str(home))]}))
+        alone = of(repo, "remove", "pdf", "--here"); link = repo / ".claude/skills/pdf"; link.symlink_to("../../skills/pdf"); part = of(repo, "remove", "pdf", "--here"); left = [(l["agent"], l["id"] == str(repo / "skills/pdf") and (repo / "skills/pdf/SKILL.md").exists()) for l in (part["data"] or {"left": []})["left"]]
+        of(repo, "undo"); again = [of(repo, "redo", *more) for more in (["--preview"], [])]
+        case(f"a folder that the settings in ~/{whose} name keeps its originals, only the link goes, and redo says the same", "What you chose" not in part["said"] and (alone["end"], part["end"], left, link.is_symlink()) == ("Failed", "Partial", [("pi", True)], False) and all((a["end"], (a["data"] or {}).get("left"), a["said"].split("\n")[1:]) == ("Partial", (part["data"] or {}).get("left"), part["said"].split("\n")[1:]) for a in again), [alone, part, again])
+    # One that an agent looks in anyway stays its own, whoever names it.
+    ends = []
+    for at, named, more in ((".pi/agent/skills", "skills", []), ("shop/.pi/skills", "HOME/shop/.pi/skills", ["--here"])):
+        home = new_home(()); repo = home / "shop"; (repo / ".git").mkdir(parents=True); (home / ".pi/agent").mkdir(parents=True); skill_at(home, f"{at}/pdf", "pdf"); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [named.replace("HOME", str(home))]})); (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
+        ends.append((of(repo, "remove", "pdf", *more)["end"], (home / at / "pdf").exists()))
+    home = new_home(()); skill_at(home, ".pi/skills/pdf", "pdf"); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [str(home / ".pi/skills")]})); no = of(home, "remove", "pdf")
+    case("a folder in the home folder that pi looks in only in repos is not its own there", no["end"] == "Failed" and (home / ".pi/skills/pdf/SKILL.md").exists(), no)
+    case("a folder of pi's own that its settings name as well is one that a skill can be taken from", ends == [("Done", False)] * 2, ends)
+    # A removal in one repo, made again from another that has a copy of its own. When these fail: `afterwards`, or `there` in `removal`; then `same_removal`.
+    home = new_home(()); one, two = home / "one", home / "two"
+    for at in (one, two): (at / ".git").mkdir(parents=True); skill_at(home, at / ".agents/skills/pdf", "pdf")
+    of(one, "remove", "pdf", "--here"); of(two, "undo"); seen = [of(at, "redo", *more) for at, more in ((two, ["--preview"]), (two, []))]; of(two, "undo"); seen.append(of(home, "redo")); of(two, "undo")
+    case("redo of a removal names the repo it was made in, and what the one it runs in still has", [a["end"] for a in seen] == ["Done"] * 3 and all("in ~/one, no agent has pdf" in a["said"] for a in seen) and ["In this repo Codex still has pdf, at ~/two/.agents/skills/pdf" in a["said"] for a in seen] == [True, True, False], seen)
+    (one / ".codex/skills").mkdir(parents=True); (one / ".codex/skills/pdf").symlink_to("../../.agents/skills/pdf"); no = of(two, "redo"); ways = [(n["args"], n["say"].partition(": ")[2]) for n in no["next"]]
+    case("what a refused redo offers for the repo of the change is a command for that repo", no["end"] == "Failed" and ways == [([], f"cd {one} && skill-studio remove pdf --here")], no)
+    # The same by a path, which is no agent's folder from the other repo.
+    home = new_home(()); one, two = home / "one", home / "two"
+    for at in (one, two): (at / ".git").mkdir(parents=True)
+    for at in (".agents", ".claude"): skill_at(home, one / at / "skills/pdf", "pdf")
+    of(one, "remove", ".claude/skills/pdf"); of(one, "undo"); (one / ".cursor/skills").mkdir(parents=True); (one / ".cursor/skills/pdf").symlink_to("../../.claude/skills/pdf"); no = of(two, "redo"); ways = [n["say"].partition("cd ")[2] for n in no["next"]]
+    case("nor is a path offered that is not known where redo runs", no["end"] == "Failed" and len(ways) >= 1 and all(w.startswith(f"{one} && skill-studio remove ") for w in ways), no)
+    # One repo, taken away at its top and made again from a folder below that has a copy of its own.
+    home = new_home(()); repo = home / "shop"; sub = repo / "web"; (repo / ".git").mkdir(parents=True)
+    for at in (repo, sub): skill_at(home, at / ".claude/skills/pdf", "pdf")
+    of(repo, "remove", "pdf", "--here"); of(repo, "undo"); seen = [of(sub, "redo", *more) for more in (["--preview"], [])]
+    case("redo from a folder below says what that folder still has, and not that no agent has it", all(a["end"] == "Done" and "in this repo" not in a["said"] and "In this folder Claude Code" in a["said"] and "~/shop/web/.claude/skills/pdf" in a["said"] for a in seen), seen)
 
 
 def removing_what_leads_elsewhere():
@@ -871,7 +978,7 @@ def add_and_new():
     no = [json.loads(program(repo, home, "add", "../src/pdf", "--here", *more).stdout) for more in (["--preview"], [])]
     case("--here is refused where the repo's folder of skills leads out of the repo", [a["end"] for a in no] == ["Failed"] * 2 and all("~/.agents/skills" in a["said"] for a in no) and all_of(home) == was, no)
     (repo / ".agents/skills").unlink(); below = repo / "docs"; below.mkdir(); seen = [json.loads(program(below, home, *args).stdout) for args in (("add", "../../src/pdf", "--here"), ("undo",), ("redo",))]
-    case("--here below the repo's top puts the skill at the top, and add and redo say from where they looked", [a["end"] for a in seen] == ["Done"] * 3 and (repo / ".agents/skills/pdf/SKILL.md").exists() and all("In a session at ~/repo, the top of this repo:" in seen[i]["said"] for i in (0, 2)), seen)
+    case("--here below the repo's top puts the skill at the top, and add and redo say how it stands below, as their lists do", [a["end"] for a in seen] == ["Done"] * 3 and (repo / ".agents/skills/pdf/SKILL.md").exists() and all(as_listed(seen[i], "pdf") for i in (0, 2)), seen)
     (home / ".git").mkdir(); was = all_of(home); no = [json.loads(program(home / "src", home, "add", "pdf", "--here", *more).stdout) for more in (["--preview"], [])]
     case("--here is refused where the top of the repo is the home folder", [a["end"] for a in no] == ["Failed"] * 2 and all("home folder" in a["said"] for a in no) and all_of(home) == was, no)
     # When this fails: `change.planned`, which must ask `disk.whole` before it takes anything back.
@@ -1048,6 +1155,7 @@ with tempfile.TemporaryDirectory() as BASE:
     removing_what_leads_elsewhere()
     what_cannot_be_read()
     one_agent_and_many_skills()
+    settings_of_a_repo()
     any_one_change()
     what_undo_goes_by()
     any_order_of_undo()

@@ -109,7 +109,7 @@ fn candidates(a: Look, brought: Vec<answer.Skill>, q: Question) -> Vec<Candidate
             if a.facts.entries[e].skill is .Some(k) { name = facts.name_of(a.facts.skills[k]) }
         } else if r.from is .Plugin { .. } { name = r.name.clone() }
         if name.is_empty() { continue }
-        if r.rule is .Some(.Broken { .. }) || r.rule is .Some(.Hidden { .. }) || (q.only is .Some(i) && r.agent != i) || !asks_for(q, name) { continue }
+        if r.rule is .Some(.Broken { .. } | .Hidden { .. } | .LeftOut { .. }) || (q.only is .Some(i) && r.agent != i) || !asks_for(q, name) { continue }
         let at = out.find_index { x => x.name == name } ?? out.len()
         if at == out.len() { out.push(Candidate { name, names: [], by: [] }) }
         out[at].names.append_move(names_of(a, r))

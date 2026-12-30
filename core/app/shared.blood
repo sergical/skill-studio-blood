@@ -63,6 +63,8 @@ fn say(rule: view.Rule, home: str) -> str {
         .AgentOnly { by } => "on its own, and not by you (${by})",
         .Hidden { by } => "hidden by ${answer.short(home, by)}",
         .Broken { why } => "broken: ${why}",
+        .InSome { by, ask } => "${if ask { "only when asked" } else { "on its own" }}, ${by}",
+        .LeftOut { until } => "left out ${until}",
         .Unknown { why } => "not known: ${why}",
     }
 }
@@ -124,7 +126,7 @@ fn missing<T>(a: Look, home: str, names: Vec<str>) -> answer.Answer<T> { missing
 fn missing_of<T>(a: Look, home: str, names: Vec<str>, more: Vec<str>) -> answer.Answer<T> {
     let known = a.facts.skills.map { s => facts.name_of(s) }
     known.append_cloned(more)
-    let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings || (u.of is .History && !u.agents.is_empty()) }
+    let lost = a.facts.unread.filter { u => u.of is .Skills | .Settings | .RepoSettings || (u.of is .History && !u.agents.is_empty()) }
     let said = names.map { name => {
         let shown = sources.public(name)
         if lost.is_empty() { "There is no skill called ${shown}.${if closest(known, name) is .Some(x) { " Did you mean ${x}?" } else { "" }}" } else if a.facts.entries.any({ e => e.kind is .Blocked && e.name == name }) { "${shown} is there, but it cannot be read." } else { "No skill called ${shown} is among those that could be read. It may be in what could not be read." }
@@ -264,9 +266,11 @@ fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
 
 /// Whether agent `i`'s own settings turn the skill in `folder` off, not its header.
 fn off_there(a: Look, i: u64, folder: str) -> bool {
-    let now = plan.known(a.facts, a.agents[i], i, [folder.clone()]).now
-    !now.is_empty() && now[now.len() - 1].value == "off"
+    setting_of(a, i, folder) is .Some(w) && w.value == "off"
 }
+
+/// The setting that decides how agent `i` stands to the skill in `folder`, or `None` when none is about it.
+fn setting_of(a: Look, i: u64, folder: str) -> Option<facts.Switch> { facts.decides(a.facts, a.facts.switches.filter { w => w.agent == i }, a.agents[i], i, row_of(a, i, folder)?.entry?) }
 
 /// The folders of all copies that a person means by `name`: of the skills agents find in their folders, and of those that plugins `brought`, which go by `lint` as well as by `tools:lint`.
 fn copies_named(a: Look, brought: Vec<answer.Skill>, name: str) -> Vec<str> {
@@ -516,6 +520,18 @@ fn next_copy(a: Look, i: u64, folder: str) -> Option<str> {
     .None
 }
 
+/// How agent `i` stands to the skill in `folder`, as what comes after its name, with the setting that says so.
+fn stood(a: Look, i: u64, folder: str) -> str {
+    let rule: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
+    // A setting that leaves the skill on is no part of its rule, so it is named here.
+    let by = ""
+    if rule is .Some(.Offered | .AgentOnly { .. } | .WhenAsked { .. }) && setting_of(a, i, folder) is .Some(w) && facts.leaves_on(w.value) {
+        let named = view.set_by(a.facts, w, plan.known(a.facts, a.agents[i], i, [folder.clone()]).names[0])
+        by = if rule is .Some(.WhenAsked { .. }) { ", and not off, by ${named}," } else { " (${named})" }
+    }
+    "is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by}"
+}
+
 /// What of `hopes` the disk does not hold, one sentence each. Only an agent that loads the skill and stands to it exactly as hoped holds a hope, and off holds only when no other copy takes its place.
 fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
     let out: Vec<str> = []
@@ -529,10 +545,7 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
             folder = next
             rule = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
         }
-        // A setting that leaves the skill on is no part of its rule, so it is named here.
-        let known = plan.known(a.facts, a.agents[i], i, [folder.clone()])
-        let by = if rule is .Some(.Offered | .AgentOnly { .. }) && !known.now.is_empty() { " (${view.set_by(a.facts, known.now[known.now.len() - 1], known.names[0])})" } else { "" }
-        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} is ${if rule is .Some(r) { say(r, a.facts.home) } else { "not loaded" }}${by} for ${h.agent}"
+        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} ${stood(a, i, folder)} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }
     out
