@@ -274,6 +274,18 @@ def no_shared_link(h):
     return "set pdf ask"
 
 
+# A header that pi refuses, mended and as it was.
+def plain_fix(h):
+    pdf, _ = home(h)
+    (pdf / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf: all of it.\n---\nUse pdf.\n")
+    return "fix pdf"
+
+
+def undo_fix(h):
+    done(h, plain_fix(h))
+    return "undo"
+
+
 # The change in the middle of three that wrote the same two files.
 def middle_undo(h):
     home(h)
@@ -320,7 +332,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

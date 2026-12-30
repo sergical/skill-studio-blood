@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
-WRITES = {"set", "add", "new", "apply", "undo", "redo", "update", "remove"}
+WRITES = {"set", "add", "new", "apply", "undo", "redo", "update", "remove", "fix"}
 wrong = []
 
 
@@ -36,6 +36,9 @@ def broken(command, ran):
     if (holds and a["data"] is None and command not in WRITES) or (not holds and (a["data"], a["undo"]) != (None, None)): return f"{a['end']} with data {str(a['data'])[:80]}"
     if any(set(n) != {"say", "args"} for n in a["next"]): return f"next {a['next']}"
     if a["undo"] is not None and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"] or a["undo"] == "": return f"undo {a['undo']} and next {a['next']}"
+    for s in (a["data"] or {}).get("skills", []) if isinstance(a["data"], dict) and command in WRITES | {"list", "show"} else []:
+        # A copy has faults exactly when an agent refuses it for its header, and `fix` says either that it mends them or why not.
+        if s["header"] and (not s["header"]["faults"] or any(not next(e["refuses"] for e in s["each"] if e["agent"] == g) for x in s["header"]["faults"] for g in x["agents"]) or s["header"]["can_fix"] != (s["header"]["why"] is None)): return f"header {s['header']}"
     if command in WRITES and a["data"]:
         d = a["data"]
         if list(d) != ["agents", "skills", "gone", "plugins", "left"]: return f"data has {list(d)}"
@@ -219,6 +222,38 @@ def skill_at(home, folder, name, more=""):
 def own_text(home, name, more):
     # The text of a skill, once `more` stands in its header.
     path = home / f".agents/skills/{name}/SKILL.md"; was = path.read_text(); path.write_text(was.replace("---\n", f"---\n{more}", 1)); return was
+
+
+def faults_in_a_header():
+    """When these fail: `core/facts/faults.blood`, the faults each agent refuses in the package `agents`, or `mending` in the package `app`. checks/agents/e2e.py holds the same against the agents themselves."""
+    home = new_home(("pdf", "notes", "csv")); (home / ".claude/skills").unlink(); at = {name: home / f".agents/skills/{name}/SKILL.md" for name in ("pdf", "notes", "csv")}
+    text = "---\r\nname: pdf # mine\r\ndescription: Fill in forms. Use when: a file ends in .pdf\r\nlicense: MIT\r\n---\r\nSteps: one.\r\n"; at["pdf"].write_bytes(text.encode()); at["notes"].write_text("---\nname: notes\n---\nUse notes.\n")
+    was = files(home); found = ask(home, "list", "--problems"); rows = {s["name"]: s for s in found["data"]["skills"]}; x = rows["pdf"]["header"]
+    case("list --problems has the skills that an agent refuses and no other, with the agents, the line and the words", sorted(rows) == ["notes", "pdf"] and [(f["line"], f["agents"]) for f in x["faults"]] == [(3, ["pi"])] and "colon" in x["faults"][0]["why"] and x["can_fix"], found)
+    case("the same row is in list, and the other agents have the skill", rows["pdf"] == next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf") and [e["agent"] for e in rows["pdf"]["each"] if e["loads"]] == ["codex", "opencode", "cursor", "grok"], rows)
+    seen = [ask(home, "show", "pdf"), ask(home, "look"), ask(home, "fix", "pdf", "--preview")]
+    case("show and look offer fix, and its preview has the line before and after", ["fix", "pdf"] in [n["args"] for n in seen[0]["next"]] and "skill-studio fix pdf" in seen[1]["said"] and 'description: "Fill in forms. Use when: a file ends in .pdf"' in seen[2]["said"] and files(home) == was, seen)
+    done = ask(home, "fix", "pdf"); mended = text.replace("Fill in forms. Use when: a file ends in .pdf", '"Fill in forms. Use when: a file ends in .pdf"').encode()
+    case("fix writes the quotes and no other byte, and every agent has the skill", done["end"] == "Done" and at["pdf"].read_bytes() == mended and done["data"]["skills"][0]["header"] is None and sum(e["loads"] for e in done["data"]["skills"][0]["each"]) == 5, done)
+    asked = [ask(home, "set", "pdf", to)["end"] for to in ("ask", "off")]; back = [ask(home, "undo")["end"] for _ in range(2)]
+    case("ask and off work on a mended skill as on any other", asked + back == ["Done"] * 4 and at["pdf"].read_bytes() == mended, [asked, back])
+    ends = [ask(home, "undo"), at["pdf"].read_bytes() == text.encode(), ask(home, "redo"), at["pdf"].read_bytes() == mended]
+    case("undo brings the old bytes back, redo mends it again, and history names it", [ends[0]["end"], ends[1], ends[2]["end"], ends[3]] == ["Done", True, "Done", True] and ask(home, "history")["data"]["changes"][-1]["asked"] == "fix pdf", ends)
+    no = ask(home, "fix", "notes"); same = ask(home, "fix", "csv")
+    case("a missing description is not made up: the answer says what to write, and a header without a fault is left", (no["end"], same["end"], same["undo"]) == ("Failed", "Done", None) and "description: What it does" in no["said"] and not rows["notes"]["header"]["can_fix"] and at["notes"].read_text() == "---\nname: notes\n---\nUse notes.\n", [no, same])
+    # A checkout that a link leads to, a plugin, and a skill that an installer put there.
+    bad = "---\nname: NAME\ndescription: Lint: all of it\n---\nLint.\n"; own = home / "code/lint"; own.mkdir(parents=True); (own / "SKILL.md").write_text(bad.replace("NAME", "lint")); (home / ".agents/skills/lint").symlink_to("../../code/lint")
+    tool = home / ".claude/plugins/cache/shop/tools/1"; (tool / "skills/saw").mkdir(parents=True); (tool / "skills/saw/SKILL.md").write_text('---\nname: saw\ndescription: "Saw\n---\nSaw.\n')
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
+    was = files(home); no = [ask(home, "fix", name) for name in ("lint", str(own), "tools:saw", str(tool / "skills/saw"))]; lint = ask(home, "show", "lint")
+    case("a skill in a folder that is no agent's own and one of a plugin are left alone, and fix is not offered", [a["end"] for a in no] == ["Failed"] * 4 and files(home) == was and not lint["data"]["skills"][0]["header"]["can_fix"] and not any("fix" in n["args"] for n in lint["next"]), no + [lint])
+    at["csv"].write_text(bad.replace("NAME", "csv")); (home / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"csv": {"source": "acme/kit", "sourceType": "github", "sourceUrl": "https://github.com/acme/kit.git", "skillPath": "skills/csv/SKILL.md"}}}))
+    done = ask(home, "fix", "csv"); case("a skill that an installer put there is mended, and the answer says that an update may undo that", done["end"] == "Done" and "acme/kit" in done["said"] and "next update" in done["said"], done)
+    # pi has the second of two copies, since it refuses the first: mending that would take the second one's place.
+    skill_at(home, ".pi/agent/skills/twin", "twin"); (home / ".pi/agent/skills/twin/SKILL.md").write_text(bad.replace("NAME", "twin")); skill_at(home, ".agents/skills/twin", "twin"); no = ask(home, "fix", "twin")
+    case("fix does not put a copy in the place of another that the agent has now", no["end"] == "Failed" and "~/.agents/skills/twin" in no["said"], no)
+    home = new_home(("pdf",)); (home / ".claude/skills").unlink(); skill_at(home, ".claude/skills/quiet", "quiet", "disable-model-invocation: true\nuser-invocable: false\n")
+    seen = ask(home, "show", "quiet"), ask(home, "look"); case("a skill that neither the agents nor a person can start is said to be so", all("Nobody can start it" in a["said"] for a in seen) and "Nobody can start it" in seen[0]["data"]["skills"][0]["all"]["why"], seen)
 
 
 def one_agent_and_many_skills():
@@ -1011,6 +1046,7 @@ with tempfile.TemporaryDirectory() as BASE:
     removing_from_a_repo()
     removing_what_leads_elsewhere()
     what_cannot_be_read()
+    faults_in_a_header()
     one_agent_and_many_skills()
     any_one_change()
     what_undo_goes_by()

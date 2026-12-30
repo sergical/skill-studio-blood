@@ -1896,7 +1896,7 @@ r set notes auto >/dev/null; cp "$h/was" "$h/.agents/skills/notes/SKILL.md"; r a
 # A skill of pi's with a name and no description, which no agent can load: set says so and stores no wish.
 new_home noload; mkdir -p "$h/.pi/agent/skills/notes"; printf -- '---\nname: notes\n---\n' > "$h/.pi/agent/skills/notes/SKILL.md"
 r set notes ask > "$h/out.txt" 2>&1 && fail "set must not report success for a skill no agent can load"
-grep -q '^Nothing was changed. No agent can load notes from here: it is broken: its header has no description.' "$h/out.txt" && [ ! -e "$h/.agents/wants.toml" ] || fail "set must say that no agent can load the skill, and store no wish"
+grep -q '^Nothing was changed. No agent can load notes from here: it is broken: its header, from line 1 of its SKILL.md, has no description' "$h/out.txt" && [ ! -e "$h/.agents/wants.toml" ] || fail "set must say that no agent can load the skill, and store no wish"
 # A skill of pi's set to ask, then its file closed to reading: look, show and set name the file that could not be read.
 new_home noread; skill .pi/agent/skills/notes notes; r set notes ask >/dev/null; chmod 000 "$h/.pi/agent/skills/notes/SKILL.md"
 r | grep -q 'but not among the skills that could be read: notes' || fail "look must not call a skill whose file cannot be read missing from this Mac"

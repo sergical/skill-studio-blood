@@ -60,9 +60,13 @@ Five are about what holds when an installer writes the skill again as its author
   kept-hand       its author keeps the person from starting it: only when asked for every agent, and by itself for Codex and OpenCode, each with our comment line in the header; then off and by itself
                   for every agent, and it is as its author made it
 
+One is about the header of a SKILL.md, for each of the five agents:
+  headers  skills with every fault of HEADERS, each also with the line that says only when asked. What the agent offers its model and has in its own list is what our program says. Then `fix`
+           for each one it accepts: no agent refuses that one any more, and it has its whole description. A refused `fix` changes no byte, `set ask` works on a mended header, and `undo` brings every byte back
+
 The last ones, `pi-path NAME`, are the ways to name a skill by its path in pi's list, see PATHS. pi must offer the skill, to the model and in its menu, just when our program says so. Where our program cannot tell, it must say that, and never `off`.
 """
-import base64, concurrent.futures, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
+import base64, concurrent.futures, html, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 PROGRAM, PI, GROK, S = [str(Path(p).resolve()) for p in sys.argv[1:4]] + [Path(sys.argv[4]).resolve()]
@@ -124,26 +128,32 @@ def run(h, cmd, env={}, said="", limit=75):
         return "#TIMEOUT " + str(x.stdout)[-1500:] + str(x.stderr)[-1500:]
 
 
-class Claude:
+class Agent:
+    def menu(self, h, out, called):
+        names = self.names(h, out)
+        return None if names is None else called in names
+
+
+class Claude(Agent):
     by_hand = "/"
 
     def ask(self, h, tag, prompt):
         return run(h, ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", "claude-haiku-5-5"],
                    {"ANTHROPIC_BASE_URL": url(tag), "ANTHROPIC_API_KEY": "sk-ant-x", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CLAUDE_CODE_MAX_RETRIES": "0"})
 
-    def menu(self, h, out, called):
+    def names(self, h, out):
         for line in out.splitlines():
-            if '"subtype":"init"' in line: return called in json.loads(line).get("slash_commands", [])
+            if '"subtype":"init"' in line: return json.loads(line).get("slash_commands", [])
 
 
-class Codex:
+class Codex(Agent):
     by_hand = "$"
 
     def ask(self, h, tag, prompt):
         provider = f'model_providers.rec={{name="rec",base_url="{url(tag)}",wire_api="responses",env_key="K",request_max_retries=0,stream_max_retries=0}}'
         return run(h, ["codex", "exec", "--skip-git-repo-check", "-c", 'model_provider="rec"', "-c", provider, prompt], {"K": "x", "CODEX_HOME": str(h / ".codex")})
 
-    def menu(self, h, out, called):
+    def names(self, h, out):
         messages = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "t", "version": "1"}}}, {"method": "initialized"},
                     {"id": 2, "method": "skills/list", "params": {"cwds": [str(h / "w")], "forceReload": True}}]
         p = subprocess.Popen(["codex", "app-server"], cwd=h / "w", env=env_of(h, {"CODEX_HOME": str(h / ".codex")}), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -154,13 +164,13 @@ class Codex:
             p.stdin.flush()
             for line in p.stdout:
                 answer = json.loads(line)
-                if answer.get("id") == 2: return any(k["name"] == called and k.get("enabled", True) for d in answer["result"]["data"] for k in d["skills"])
+                if answer.get("id") == 2: return [k["name"] for d in answer["result"]["data"] for k in d["skills"] if k.get("enabled", True)]
         finally:
             stop.cancel()
             p.kill()
 
 
-class Pi:
+class Pi(Agent):
     by_hand = "/skill:"
     env = {"PI_OFFLINE": "1"}
 
@@ -168,12 +178,12 @@ class Pi:
         put(config(h, "pi").parent / "models.json", {"providers": {"rec": {"baseUrl": url(tag), "api": "openai-completions", "apiKey": "x", "models": [{"id": "m"}]}}})
         return run(h, [NODE, PI, "-p", "--provider", "rec", "--model", "m", prompt], self.env)
 
-    def menu(self, h, out, called):
+    def names(self, h, out):
         answer = run(h, [NODE, PI, "--mode", "rpc", "--provider", "rec", "--model", "m"], self.env, '{"id":"1","type":"get_commands"}\n', 30)
-        return f'"skill:{called}"' in answer if "get_commands" in answer else None
+        return re.findall('"skill:([^"]+)"', answer) if "get_commands" in answer else None
 
 
-class OpenCode:
+class OpenCode(Agent):
     def ready(self, h, tag):
         """OpenCode names its model in the file that also holds the setting under test."""
         file = h / CONFIG["opencode"]
@@ -205,7 +215,7 @@ class OpenCode:
         finally:
             p.kill()
 
-    def menu(self, h, out, called): return self.serve(h, lambda call, listed: called in listed)
+    def names(self, h, out): return self.serve(h, lambda call, listed: listed)
 
     def load(self, h, called):
         def use(call, listed):
@@ -216,7 +226,7 @@ class OpenCode:
         return str(self.serve(h, use))
 
 
-class Grok:
+class Grok(Agent):
     by_hand = "/"
 
     def ready(self, h, tag):
@@ -224,9 +234,9 @@ class Grok:
 
     def ask(self, h, tag, prompt): return run(h, [GROK, "-p", prompt, "--output-format", "stream-json"], {"GROK_MODELS_BASE_URL": url(tag), "XAI_API_KEY": "x", "GROK_TELEMETRY_TRACE_UPLOAD": "0"})
 
-    def menu(self, h, out, called):
+    def names(self, h, out):
         answer = run(h, [GROK, "inspect"], {"GROK_TELEMETRY_TRACE_UPLOAD": "0"})
-        return any(called in line.split() and "[disabled]" not in line for line in answer.splitlines()) if "Skills" in answer else None
+        return [word for line in answer.splitlines() if "[disabled]" not in line for word in line.split()] if "Skills" in answer else None
 
 
 AGENTS = {"claude": Claude(), "codex": Codex(), "pi": Pi(), "opencode": OpenCode(), "grok": Grok()}
@@ -543,6 +553,78 @@ def removed(name, kind):
     return tag, wrong, seen
 
 
+def head(*lines, open="---\n", close="\n---\n"): return open + "\n".join(lines) + close + "ZBODY\n"
+def about(text): return lambda n, more: head(f"name: {n}", f"description: {text.replace('TEXT', 'Zebra helper ' + n)}", *more)
+def also(*lines, open="---\n", close="\n---\n"): return lambda n, more: head(f"name: {n}", f"description: Zebra helper {n}", *lines, *more, open=open, close=close)
+def bare(*lines): return lambda n, more: head(f"name: {n}", *lines, *more)
+
+
+# Every fault people make in a header, by a name for it: what the file holds for the skill `n`, with the lines `more` in its header. Those of UNSAID have no description our program could keep.
+HEADERS = {
+    "good": also(), "no-header": lambda n, more: f"Zebra helper {n}\n", "late": also(open="\n---\n"), "space-open": also(open=" ---\n"), "space-close": also(close="\n ---\n"), "space-after": also(open="--- \n", close="\n--- \n"),
+    "no-end": also(close="\n\n"), "mark": also(open="\ufeff---\n"), "windows": lambda n, more: about("TEXT: a")(n, more).replace("\n", "\r\n"),
+    "colon": about("TEXT. Use when: asked"), "colon-star": about("**TEXT**: a"), "colon-last": about("TEXT, use when:"), "colon-wrap": about("TEXT. Use when: a\n  and more"), "colon-key": also("compatibility: needs: node"), "colon-hyphen": also("allowed-tools: Bash(git: *)"),
+    "bracket": about("[TEXT] more"), "brace": about("{x} TEXT"), "bracket-colon": about("[x] TEXT: a"), "bracket-hyphen": also("argument-hint: [a] [b]"), "bracket-whole": about("[TEXT]"), "at": about("@TEXT"), "tick": about("`TEXT` more"),
+    "star": about("*TEXT* more"), "percent": about("%TEXT"), "greater": about("> TEXT"), "tag": about("!x TEXT"), "anchor": about("&x TEXT"),
+    "quote": about('"TEXT'), "quote-single": about("'TEXT"), "quote-early": about('"TEXT" more'), "quote-inside": about("'TEXT, it's more'"), "backslash": about('"TEXT \\d"'),
+    "tab": also("metadata:", "\tauthor: me"), "indented": lambda n, more: head(f"name: {n}", f"  description: Zebra helper {n}", *more), "no-space": lambda n, more: head(f"name: {n}", f"description:Zebra helper {n}", *more), "junk": also("some words"),
+    "twice": lambda n, more: head(f"name: {n}", "description: a", f"description: Zebra helper {n}", *more), "twice-other": also("license: a", "license: b"),
+    "none": bare("license: MIT"), "empty": bare("description:"), "blank": bare('description: ""'), "list": bare("description:", "  - a"), "number": bare("description: 42"),
+    "no-name": lambda n, more: head(f"description: Zebra helper {n}", *more), "name-empty": lambda n, more: head("name:", f"description: Zebra helper {n}", *more), "name-number": lambda n, more: head(f"name: {len(n)}", f"description: Zebra helper {n}", *more), "name-other": lambda n, more: head(f"name: {n}-other", f"description: Zebra helper {n}", *more),
+    "tools": also("allowed-tools:", "  - Bash", "  - Read"), "meta": also("metadata:", "  n: 3", "  l: [1, {a: b}]"), "meta-text": also("metadata: hello"),
+}
+UNSAID = ("no-header", "none", "empty", "blank", "list", "number", "bracket-whole")
+
+
+def headers(name, kind):
+    tag, wrong = f"{name}-{kind}", []
+    h = new_home(tag)
+    MORE[h] = {"GROK_FOLDER_TRUST": "0"} if name == "grok" else {}
+    put(h / CONFIG[name], {"skillListingBudgetFraction": .5} if name == "claude" else {} if CONFIG[name].endswith(".json") else "")
+    if hasattr(AGENTS[name], "ready"): AGENTS[name].ready(h, tag)
+    # pi calls a skill whose name is a number by its folder, which our program does not know.
+    files = {f"zh-{asks}-{k}": h / (".claude/skills" if name == "claude" else ".agents/skills") / f"zh-{asks}-{k}/SKILL.md" for asks in ("auto", "ask") for k in HEADERS if (name, k) != ("pi", "name-number")}
+    for n, file in files.items(): file.parent.mkdir(); file.write_bytes(HEADERS[n.split("-", 2)[2]](n, ["disable-model-invocation: true"] if "-ask-" in n else []).encode())
+    was = {n: file.read_bytes() for n, file in files.items()}
+
+    def expect(phase, whole=()):
+        """Compares each skill, and gives what our program says of it."""
+        ours = {Path(s["path"]).name: s for s in json.loads(program(h, "list", "--json", at=h / "w")[1])["data"]["skills"]}
+        out = AGENTS[name].ask(h, tag, "hello")
+        told, menu = html.unescape("\n".join(f.read_text(errors="replace") for f in (SENT / tag).glob("*.json"))), AGENTS[name].names(h, out)
+        (SENT / tag).rename(SENT / f"{tag}.{phase}")
+        # Codex leaves out every description when they take too much room, and Grok Build cuts them.
+        described = name != "grok" and "Zebra helper zh-auto-good" in told
+        for n, s in ours.items():
+            if n not in files: continue
+            each = next(e for e in s["each"] if e["agent"] == name)
+            called = n if name in FOLDER_NAMED else s["name"]
+            got = bool(re.search(rf"{n}(?![\w-])", told)), called in menu
+            if got != (each["state"] == "auto", each["loads"]) or (each["refuses"] and name not in [a for x in s["header"]["faults"] for a in x["agents"]]): wrong.append(f"{phase}: {n} is {each['state']} by our program{', which says it is refused' if each['refuses'] else ''}, and the agent has it for its model, and in its list: {got}")
+            text = json.dumps(s["about"])[1:-1]
+            if n in whole and (s["header"] or n.split("-", 2)[2] not in UNSAID and (f"Zebra helper {n}" not in s["about"] or described and "-auto-" in n and s["about"] not in told and text not in told and json.dumps(text)[1:-1] not in told)): wrong.append(f"{phase}: {n} is not whole: {s['about']} {s['header']}")
+        return ours
+
+    before = expect("before")
+    fixes = [n for n in files if before[n]["header"] and before[n]["header"]["can_fix"]]
+    for n in files:
+        code, said = program(h, "fix", str(files[n].parent))
+        if bool(code) != bool(before[n]["header"] and n not in fixes) or (n not in fixes and files[n].read_bytes() != was[n]): wrong.append(f"fix {n}: {code} {said}")
+    expect("mended", fixes)
+    if fixes:
+        for to in ("ask", "auto"):
+            code, said = program(h, "set", before[fixes[0]]["name"], to)
+            if code: wrong.append(f"set {to}: {said}")
+            expect(to)
+        for _ in range(2): program(h, "undo")
+    for _ in fixes:
+        code, said = program(h, "undo")
+        if code: wrong.append(f"undo: {said}")
+    wrong.extend(f"after undo {n} is not as it was" for n in files if files[n].read_bytes() != was[n])
+    if not any(line.startswith("before") for line in wrong): print(f"     {tag}: {sum(e['refuses'] for n in files for e in before[n]['each'] if e['agent'] == name)} of {len(files)} refused, {len(fixes)} mended")
+    return tag, wrong, {}
+
+
 def stand(h, tag, wrong, seen, phase, want, also={}, whom=()):
     """`want` is the state of the skill in the agents `whom`, or in all five, and `also` where another one holds."""
     whom = whom or list(AGENTS)
@@ -644,7 +726,7 @@ def one(kind):
 
 
 try:
-    jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS]
+    jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
     jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (len(job) == 2) + list(job[1:])) in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
     missed = 0
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
