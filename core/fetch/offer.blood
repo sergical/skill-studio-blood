@@ -77,6 +77,16 @@ pub fn shelf(address: str, folder: str, commit: str) -> Shelf needs { tools.Tool
     Shelf { all: r.items(commit)?, repo: r, commit: commit.clone(), pin: .None, inside: ".", twice: false, skills: [], left_out: [], helpers: [] }
 }
 
+/// The folders of skills below `inside` that the source at `address` has at `to` and had not at `was`, two commits that `compare` fetched to `folder`.
+pub fn added(address: str, folder: str, was: str, to: str, inside: str) -> Vec<str> needs { tools.Tools } fails { Unknown } {
+    let r = Repo { address: address.clone(), folder: folder.clone() }
+    let (had, has) = (skills_in(r.items(was)?), skills_in(below(r.items(to)?, inside)).map { d => from_top(inside, d) })
+    pick(has).0.filter { d => !had.contains(d) }
+}
+
+/// When the commit `commit` was made, in seconds since 1970. `compare` fetched it to `folder`.
+pub fn made_at(address: str, folder: str, commit: str) -> i64 needs { tools.Tools } fails { Unknown } { std.num.parse_i64(Repo { address: address.clone(), folder: folder.clone() }.told(["show", "-s", "--format=%ct", commit.clone()])?.trim()) ?? 0 }
+
 /// The text of the file at `path`, which `compare` fetched when it is another one than that with the hash `has`, which is here: else `None`. Empty when the source has no such file.
 pub fn Shelf.text(s: Shelf, path: str, has: str) -> Option<str> needs { tools.Tools } fails { Unknown } { if s.all.find({ i => i.path == path }) is .Some(i) { if i.hash == has { .None } else { .Some(s.repo.text(i.hash)?) } } else if has.is_empty() { .None } else { .Some("") } }
 

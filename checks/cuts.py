@@ -389,6 +389,29 @@ def git_update(h):
     return "update csv --newest"
 
 
+# The same for a skill that `npx skills` or dotagents installed, whose record says which version it is.
+def of_installer(h):
+    git_add(h)
+    done(h, "add acme/kit csv --pin v1 --trust")
+    (h / ".agents/wants.toml").unlink()
+    return [subprocess.run(["git", "-C", str(BASE / "acme/kit"), "rev-parse", what], capture_output=True, text=True, check=True).stdout.strip() for what in ("v1", "v1:src/csv")]
+
+
+def npx_update(h):
+    at, tree = of_installer(h)
+    (h / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"csv": {"source": "acme/kit", "sourceType": "github", "sourceUrl": "https://github.com/acme/kit", "skillPath": "src/csv/SKILL.md", "skillFolderHash": tree, "commit": at}}}, indent=2))
+    # Its copy for an agent that this program does not know moves with it.
+    shutil.copytree(h / ".agents/skills/csv", h / ".elsewhere/skills/csv", symlinks=True)
+    return "update csv"
+
+
+def dotagents_update(h):
+    at, _ = of_installer(h)
+    (h / ".agents/agents.toml").write_text(f'version = 1\n\n[[skills]]\nname = "csv"\nsource = "acme/kit"\nref = "{at}"\n')
+    (h / ".agents/agents.lock").write_text(f'version = 1\n\n[skills.csv]\nsource = "acme/kit"\nresolved_url = "https://github.com/acme/kit"\nresolved_path = "src/csv"\nresolved_ref = "{at}"\nresolved_commit = "{at}"\n')
+    return "update csv"
+
+
 # The old version goes back to where nothing is, after a person moved the new one away.
 def undo_moved(h):
     done(h, git_update(h))
@@ -417,7 +440,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

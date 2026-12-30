@@ -151,10 +151,26 @@ pub struct Say { file: str, skill: str, place: keys.Place, to: Option<str> }
 pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
     match s.installer {
         .Dotagents => dotagents_says(s, names, all),
-        .NpxSkills => .Some(names.map { n => Say { file: s.records[0].clone(), skill: n.clone(), place: .Object { at: ["skills"], key: n.clone() }, to: .None } }),
+        .NpxSkills => if npx_version(s.records[0]) == 0 { .None } else { .Some(names.map { n => Say { file: s.records[0].clone(), skill: n.clone(), place: .Object { at: ["skills"], key: n.clone() }, to: .None } }) },
         _ => .None,
     }
 }
+
+/// The version of a skill that takes the place of the one here. `pin` is what its record asks for from then on, `tree` git's hash of its folder in the source, and `files` that folder as the source has it.
+pub struct Moved { commit: str, pin: Option<str>, tree: str, files: str }
+
+/// What the records of source `s` have to say once its skill `k` is as `to` has it. Else why they cannot, as the end of a sentence, or nothing when a record is not as its installer writes it.
+pub fn Source.moves(s: Source, k: Skill, to: Moved) -> Result<Vec<Say>, str> needs { disk.Read } fails { std.sys.IoError } {
+    match s.installer {
+        .Dotagents => dotagents_moves(s, k.name, to),
+        .NpxSkills => npx_moves(s, k.name, to)?,
+        .SkillStudio => .Ok(studio_moves(s, k, to)),
+        _ => .Err(""),
+    }
+}
+
+/// The skills of source `s` that can only move with `name`, itself among them, since its record holds one version for them all. `anew` says that the version a record asks for is to be another one.
+pub fn Source.together(s: Source, name: str, anew: bool) -> Vec<str> needs { disk.Read } { if s.installer is .Dotagents { dotagents_together(s, name, anew) } else { [name.clone()] } }
 
 /// Whether the folder of `k`, a skill of `s`, is itself the one the record says it is from: then its installer copied nothing, and has it from nowhere else.
 pub fn Source.is_original(s: Source, k: Skill) -> bool needs { disk.Read } {

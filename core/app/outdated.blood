@@ -4,35 +4,39 @@ namespace app
 /// How many sources are asked at once. A server for ssh refuses more than ten.
 const AT_ONCE: u64 = 8
 
-/// A source at one pin and one commit, as the answer has it and as it is asked for. Both hold the same skills in the same order.
-struct Entry { shown: answer.Origin, held: fetch.Held }
+/// The source `of` at one pin and one commit, as the answer has it and as it is asked for. Both hold the same skills in the same order.
+struct Entry { of: sources.Source, shown: answer.Origin, held: fetch.Held }
 
 /// Whether `k` of source `s` is installed and is the skill called `name`, or lies in one of `folders`.
 fn is_meant(s: sources.Source, k: sources.Skill, name: str, folders: Vec<str>) -> bool { k.installed != .Some(false) && (sources.is_skill(s, k, "", name) || folders.any { f => sources.is_skill(s, k, f, "") }) }
 
 /// The sources of `from` that hold something installed, one for each pin and commit. With a `name`, only what it means: the skill of that name, which may lie in `folders`, or else the source.
-fn entries(from: sources.Origins, name: str, folders: Vec<str>) -> Vec<Entry> {
+fn entries(from: sources.Origins, name: str, folders: Vec<str>, home: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } {
     let one = !name.is_empty() && from.sources.any({ s => (s.skills ?? []).any { k => is_meant(s, k, name, folders) } })
     let out: Vec<Entry> = []
     for s in from.sources {
         // Codex does not write down which commit a plugin of its own is at.
         if s.installer is .CodexPlugin | .ClaudeCode || (!name.is_empty() && !one && !s.is_called(name) && !s.brings(name)) { continue }
-        let own: Vec<Entry> = []
         // A plugin may bring no skill and still be installed at a commit.
-        if !one && s.installer is .ClaudePlugin { own.push(entry(s, s.at)) }
+        if !one && s.installer is .ClaudePlugin { out.push(entry(s, s.at)) }
         for k in s.skills ?? [] {
             if k.installed == .Some(false) || (one && !is_meant(s, k, name, folders)) { continue }
-            let at = own.find_index { e => e.shown.pin == k.at.pin && e.held.commit == k.at.commit } ?? own.len()
-            if at == own.len() { own.push(entry(s, k.at)) }
-            own[at].held.skills.push(fetch.Installed { name: k.name.clone(), inside: k.inside.clone(), tree: k.tree.clone(), folders: k.folders.clone() })
+            enter(mut out, s, k, home)?
         }
-        out.append_move(own)
     }
     out
 }
 
+/// Puts the skill `k` of `s` in the entry of `all` that it belongs to, with every copy of it on this Mac, whose home folder is `home`.
+fn enter(mut all: Vec<Entry>, s: sources.Source, k: sources.Skill, home: str) needs { disk.Read } fails { std.sys.IoError } {
+    let at = all.find_index { e => e.of == s && e.shown.pin == k.at.pin && e.held.commit == k.at.commit } ?? all.len()
+    if at == all.len() { all.push(entry(s, k.at)) }
+    all[at].held.skills.push(fetch.Installed { name: k.name.clone(), inside: k.inside.clone(), tree: k.tree.clone(), folders: s.copies(k, home)? })
+}
+
 fn entry(s: sources.Source, at: sources.At) -> Entry {
     Entry {
+        of: s.clone()
         shown: answer.Origin { installer: s.installer, name: s.name.clone(), address: s.address.clone(), repo: s.repo.clone(), scope: s.scope.clone(), pin: at.pin.clone(), commit: at.commit.clone(), newest: .None, moved: .None, why: .None, skills: [] }
         held: fetch.Held { follow: if s.installer is .ClaudePlugin && at.pin is .Some(p) && p.len() == 40 { .Offered { commit: p.clone() } } else { .Pin { name: at.pin.clone() } }, commit: at.commit.clone(), left_out: s.installer.leaves_out(), exact: s.installer is .SkillStudio, skills: [] }
     }
@@ -122,14 +126,14 @@ fn repos(all: Vec<answer.Origin>) -> u64 {
 
 fn to_get_git() -> answer.Next { answer.Next { say: "To get git, run this in a terminal and agree to Apple's tools: xcode-select --install", args: [] } }
 
-/// The commands that bring the skills of Skill Studio in `found` that have a newer version to it: one for those of the home folder, one for those of this repo, and what a pinned one takes. With a `name` only what that means was asked.
+/// The commands that bring the skills in `found` that have a newer version to it: one for those of the home folder, one for those of this repo, and what a pinned one takes. With a `name` only what that means was asked.
 fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { std.sys.Fs } {
     let out: Vec<answer.Next> = []
     for here in [false, true] {
         let names: Vec<str> = []
         for o in found { for k in o.skills {
-            if !(o.installer is .SkillStudio) || (o.repo is .Some(_)) != here || k.state != .Some(.Newer) { continue }
-            match may(o, k, .None) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
+            if o.installer.has_plugins() || (o.repo is .Some(_)) != here || k.state != .Some(.Newer) { continue }
+            match may(o, k, .None, false) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
         } }
         if names.is_empty() { continue }
         let args: Vec<str> = ["update"]
@@ -144,7 +148,7 @@ fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { 
 fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { std.sys.Fs, tools.Tools, disk.Read, disk.Database, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
     let meant = plan.named(a.facts, name)
     let folders = a.facts.skills.filter { s => !name.is_empty() && meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() }
-    let all = entries(from, name, folders)
+    let all = entries(from, name, folders, home)?
     if all.is_empty() && !name.is_empty() {
         if from.by_hand.any({ x => x.name == name || folders.contains(x.folder) }) { return answer.refused(.Failed, "${name} was made by hand: no installer's record says where it is from, so there is no source to ask.") }
         if from.sources.find({ s => s.installer is .CodexPlugin && (s.is_called(name) || s.brings(name)) }) is .Some(s) { return answer.refused(.Failed, "Whether ${s.name} has a newer version is not known: Codex does not write down which commit it is at. ${ways(s)}") }

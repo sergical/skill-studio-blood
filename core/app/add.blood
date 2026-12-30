@@ -193,7 +193,7 @@ fn put_here(w: wants.Wish, key: str, base: str) -> bool needs { disk.Read } { w.
 /// Each of `doubts` about the source `name` as a sentence.
 fn doubted(doubts: Vec<answer.Doubt>, name: str) -> str {
     std.text.join(doubts.map { d => match d {
-        .NewSource => "No skill from ${name} is on this Mac yet.",
+        .NewSource => "No skill from ${name} is on this Mac yet, as your own records have it.",
         .BareCommit => "A commit that is named by its hash may be from anybody's copy of ${name}: GitHub gives those too.",
         .MayHideCode => "It has a script that may hide the code it runs.",
         .NotLookedAt => "Not all of its scripts were looked at for hidden code.",

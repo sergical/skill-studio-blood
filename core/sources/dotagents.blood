@@ -61,6 +61,11 @@ fn toml_of(path: str, mut lost: Vec<facts.Unread>) -> str needs { disk.Read } {
     if newer(path, has, 1, mut lost) { "" } else { text }
 }
 
+/// The number of the row that decides about the skill `name` of `source`: its own before one for every skill of the source. `None` when its own is for another source, which a person wrote since the last install.
+fn decides(asked: Vec<Wish>, name: str, source: str, inside: str) -> Option<u64> {
+    if asked.find_index({ w => w.name == name }) is .Some(i) { if key_of(asked[i].source) == key_of(source) { .Some(i) } else { .None } } else { asked.find_index { w => w.takes(name, source, inside) } }
+}
+
 /// What the two records in `dir` name. `agents.lock` alone says what is installed: a skill that only `agents.toml` asks for is a row too, but no folder is its own.
 fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Read } {
     let (list_at, lock_at) = (std.path.join(dir, "agents.toml"), std.path.join(dir, "agents.lock"))
@@ -74,8 +79,7 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
     for name in has.keys_view() {
         let row = has.lookup_str(name) ?? Map.new()
         let (source, inside) = (no_at(row.lookup_str("source") ?? ""), row.lookup_str("resolved_path") ?? "")
-        // Its own row decides before one for every skill of the source.
-        let by = asked.find_index({ w => w.name == name }) ?? asked.find_index({ w => w.takes(name, source, inside) }) ?? asked.len()
+        let by = decides(asked, name, source, inside) ?? asked.len()
         let pin = if by < asked.len() { asked[by].pin.clone() } else { row.lookup_str("resolved_ref") ?? "" }
         // Older versions wrote `commit`.
         let commit = row.lookup_str("resolved_commit") ?? row.lookup_str("commit") ?? ""
@@ -97,13 +101,65 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
     out
 }
 
+/// The two records of dotagents' source `s`: where each is, the text of the list, and what both name. `None` when one is not as dotagents writes it, also when it has a version that this program does not know: such a record is never written.
+struct Both { list_at: str, list: str, asked: Vec<Wish>, lock_at: str, has: Map<str, Map<str, str>> }
+fn both_of(s: Source) -> Option<Both> needs { disk.Read } {
+    let (dir, lost): (str, Vec<facts.Unread>) = (std.path.parent(s.records[0]) ?? "/", [])
+    let (list_at, lock_at) = (std.path.join(dir, "agents.toml"), std.path.join(dir, "agents.lock"))
+    let (list, lock) = (text_of(list_at, mut lost) ?? "", text_of(lock_at, mut lost) ?? "")
+    for text in [list.clone(), lock.clone()] { if !text.is_empty() && keys.get(text, .Toml { at: [], key: "version" }) != .Some("1") { return .None } }
+    .Some(Both { asked: wishes(list)?, has: locked(lock)?, list_at, list, lock_at })
+}
+
+/// The number of the row that decides about `name`, which the lock names.
+fn Both.decides(b: Both, name: str) -> Option<u64> {
+    let is = b.has.lookup_str(name)?
+    decides(b.asked, name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "")
+}
+
+/// The skills of dotagents' source `s` that move with `name`: those of its row for every skill, when that one has a `ref`, or gets one `anew`. Else `name` alone.
+fn dotagents_together(s: Source, name: str, anew: bool) -> Vec<str> needs { disk.Read } {
+    let alone: Vec<str> = [name.clone()]
+    let .Some(b) = both_of(s) else { return alone }
+    let .Some(i) = b.decides(name) else { return alone }
+    if b.asked[i].name != "*" || (b.asked[i].pin.is_empty() && !anew) { return alone }
+    let out: Vec<str> = []
+    for other in b.has.keys_view() { if b.decides(other) == .Some(i) { out.push(other.clone()) } }
+    out
+}
+
+/// What the records of dotagents' source `s` have to say once its skill `name` is as `to` has it: the `ref` of its row, and what was installed. Not when the version stands in the name of the source, where dotagents never writes one, nor when no row brings the skill from that source any more: the next install goes by the row.
+fn dotagents_moves(s: Source, name: str, to: Moved) -> Result<Vec<Say>, str> needs { disk.Read } {
+    let (b, out): (Both, Vec<Say>) = (both_of(s) ?? { return .Err("") }, [])
+    let pin: Option<str> = if to.pin is .Some(p) { .Some(keys.quoted(p)) } else { .None }
+    let (is, at): (Map<str, str>, Vec<str>) = (b.has.lookup_str(name) ?? { return .Err("") }, ["skills", name.clone()])
+    let i = b.decides(name) ?? { return .Err("agents.lock says that it is from ${s.name}, and agents.toml does not ask for it from there. The next install of dotagents goes by agents.toml") }
+    let w = b.asked[i].clone()
+    if field(b.list, i, "ref").is_empty() && !w.pin.is_empty() { return .Err("") }
+    out.push(Say { file: b.list_at.clone(), skill: name.clone(), place: .RowKey { name: w.name.clone(), source: field(b.list, i, "source"), key: "ref" }, to: pin.clone() })
+    // Older versions wrote `commit`.
+    let key = if is.contains_str("commit") && !is.contains_str("resolved_commit") { "commit" } else { "resolved_commit" }
+    out.push(Say { file: b.lock_at.clone(), skill: name.clone(), place: .Toml { at: at.clone(), key }, to: .Some(keys.quoted(to.commit)) })
+    out.push(Say { file: b.lock_at.clone(), skill: name.clone(), place: .Toml { at, key: "resolved_ref" }, to: pin })
+    .Ok(out)
+}
+
+/// How many minutes old a commit has to be before dotagents takes it from source `s`, or 0 when `agents.toml` does not say, or leaves this source out.
+pub fn Source.least_age(s: Source) -> u64 needs { disk.Read } {
+    if !(s.installer is .Dotagents) { return 0 }
+    let .Some(b) = both_of(s) else { return 0 }
+    let name = std.text.strip_prefix(s.name, "git:") ?? s.name
+    let free = (keys.items(b.list, [], "minimum_release_age_exclude") ?? []).any { x => let one = std.text.strip_prefix(x, "git:") ?? x; if one.contains("/") && !one.ends_with("/*") { name == one } else { name.starts_with("${std.text.strip_suffix(one, "/*") ?? one}/") } }
+    if free { 0 } else { std.num.parse_u64(keys.bare(keys.get(b.list, .Toml { at: [], key: "minimum_release_age" }) ?? "")) ?? 0 }
+}
+
 /// Where the records of dotagents' source `s` name the skills `names`. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too.
 /// In a repo dotagents also keeps git from its folders, by lines that would hide a later skill of the same name. `None` when a record is not one it writes.
 fn dotagents_says(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
-    let (dir, out, lost): (str, Vec<Say>, Vec<facts.Unread>) = (std.path.parent(s.records[0]) ?? "/", [], [])
-    let (list_at, lock_at, git_at) = (std.path.join(dir, "agents.toml"), std.path.join(dir, "agents.lock"), std.path.join(dir, ".agents/.gitignore"))
-    let (list, lock, git) = (text_of(list_at, mut lost) ?? "", text_of(lock_at, mut lost) ?? "", if s.repo is .Some(_) { text_of(git_at, mut lost) ?? "" } else { "" })
-    let (asked, has) = (wishes(list)?, locked(lock)?)
+    let Both { list_at, list, asked, lock_at, has } = both_of(s)?
+    let (out, lost): (Vec<Say>, Vec<facts.Unread>) = ([], [])
+    let git_at = std.path.join(std.path.parent(list_at) ?? "/", ".agents/.gitignore")
+    let git = if s.repo is .Some(_) { text_of(git_at, mut lost) ?? "" } else { "" }
     for i in 0..asked.len() {
         let (w, source) = (asked[i].clone(), field(list, i, "source"))
         let row: keys.Place = .SkillRow { name: w.name.clone(), source: source.clone() }

@@ -100,17 +100,28 @@ fn unread_record(r: Run, lost: Vec<facts.Unread>, names: Vec<str>, sides: Vec<bo
 
 /// The edits that take the skills `held` out of the records of the installers they came by, all of each source marked so. A record that cannot be changed safely stops it.
 fn struck(r: Run, a: Look, held: Vec<Held>) -> Result<Vec<change.Edit>, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
-    let files: Vec<File> = []
-    for h in held {
-        let s = h.source.clone()
-        let .Some(all) = s.without(h.names, h.all) else { return .Err(not_ours(r, s, h.names)) }
-        for x in all {
+    let says: Vec<Vec<sources.Say>> = []
+    for h in held { says.push(h.source.without(h.names, h.all) ?? { return .Err(not_ours(r, h.source, h.names)) }) }
+    match edits_for(a, says)? { .Ok(edits) => .Ok(edits), .Err(i) => .Err(not_ours(r, held[i].source, held[i].names)) }
+}
+
+/// The edits that have the installers' records say all of `says`, or the number of the first one that asks for what cannot be written safely.
+fn edits_for(a: Look, says: Vec<Vec<sources.Say>>) -> Result<Vec<change.Edit>, u64> needs { disk.Read } fails { std.sys.IoError } {
+    let (files, out): (Vec<File>, Vec<change.Edit>) = ([], [])
+    for i in 0..says.len() {
+        for x in says[i] {
             want(mut files, x.file, x.skill, x.place, x.to)?
-            if files.any({ f => f.asked == x.file && !keys.reads(f.old ?? "", x.place) }) { return .Err(not_ours(r, s, h.names)) }
+            if files.any({ f => f.asked == x.file && !keys.reads(f.old ?? "", x.place) }) { return .Err(i) }
         }
-        if edits_of(a, files) is .Err(_) { return .Err(not_ours(r, s, h.names)) }
+        out = match edits_of(a, files) { .Err(_) => return .Err(i), .Ok(x) => x.0.clone() }
     }
-    match edits_of(a, files) { .Err(why) => .Err(answer.refused(.Failed, why)), .Ok(x) => .Ok(x.0.clone()) }
+    .Ok(out)
+}
+
+/// The record that `edits` write though it lies outside the repo of look `a`, as a sentence without its end, or `None`. `repo` is what the reader knows the repo by.
+fn outside(r: Run, a: Look, edits: Vec<change.Edit>, repo: str) -> Option<str> needs { disk.Read } {
+    for e in edits { if e is .Keys { at, .. } && !change.under(at.real, a.facts.root, false) { return .Some("${answer.short(r.home, at.asked)} leads out of ${repo}, to ${answer.short(r.home, at.real)}") } }
+    .None
 }
 
 /// The name and the real place of a skill called `name` that agent `i` can start or be asked for, or `None`. Those of its plugins are in `brought`, and go by `tools:pdf` as well as by `pdf`.
@@ -301,7 +312,7 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
         if !goes.is_empty() || h.all { lost.push(Held { source: h.source.clone(), names: goes.map { k => k.name.clone() }, all: h.all && left.is_empty() }) }
     }
     match struck(r, a, lost.filter { h => !(h.source.installer is .SkillStudio) })? { .Err(no) => return .Err(no), .Ok(all) => edits.append_move(all) }
-    if here { for e in edits { if e is .Keys { at, .. } && !change.under(at.real, a.facts.root, false) { return .Err(because("${answer.short(r.home, at.asked)} leads out of ${repo}, to ${answer.short(r.home, at.real)}, and names ${spoken(names)} there", [])) } } }
+    if here && outside(r, a, edits, repo) is .Some(why) { return .Err(because("${why}, and names ${spoken(names)} there", [])) }
     let records = edits.filter { e => e is .Keys { .. } }.map { e => answer.short(r.home, change.path_of(e)) }
     let (gone, its): (Vec<str>, Option<str>) = ([], .None)
     for h in lost { if h.source.installer is .SkillStudio { gone.append_cloned(h.names); its = h.source.repo.clone() } }

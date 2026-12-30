@@ -55,3 +55,69 @@ pub fn npx_spots(base: str, folders: Vec<str>) -> Vec<str> needs { disk.Read } f
     }
     out
 }
+
+/// The version of the record at `file`, or 0 for one that this program does not know, and so never writes.
+fn npx_version(file: str) -> u64 needs { disk.Read } {
+    let lost: Vec<facts.Unread> = []
+    let has = keys.get(text_of(file, mut lost) ?? "", .Json { at: [], key: "version" }) ?? ""
+    let home = file.ends_with("/.skill-lock.json")
+    if (home && has == "3") || (!home && (has == "1" || has == "2")) { std.num.parse_u64(has) ?? 0 } else { 0 }
+}
+
+/// The folders of the skill `k` of source `s` on this Mac, whose home folder is `home`: those that agents see, and for `npx skills` also the copies it put there for agents that this program does not know. A link is none, and
+/// neither is one whose path has no hidden folder first, such as `skills/NAME`: there a person keeps the skills they write.
+pub fn Source.copies(s: Source, k: Skill, home: str) -> Option<Vec<str>> needs { disk.Read } fails { std.sys.IoError } {
+    let out: Vec<str> = k.folders.clone()?
+    if !(s.installer is .NpxSkills) { return .Some(out) }
+    let top = disk.Read.resolve(s.repo ?? home)?
+    for p in npx_spots(s.repo ?? home, out)? { let at = disk.firm(p); if p.starts_with("${top}/.") && (disk.Read.read_link(at) ?? "").is_empty() && !out.contains(at) { out.push(at) } }
+    .Some(out)
+}
+
+/// What the record of source `s` has to say once its skill `name` is as `to` has it, as its own `update` writes it. In a repo's record of version 1 it kept no commit, and wrote another hash.
+fn npx_moves(s: Source, name: str, to: Moved) -> Result<Vec<Say>, str> needs { disk.Read } fails { std.sys.IoError } {
+    let (file, lost, at): (str, Vec<facts.Unread>, Vec<str>) = (s.records[0].clone(), [], ["skills", name.clone()])
+    let (text, home) = (text_of(file, mut lost) ?? "", file.ends_with("/.skill-lock.json"))
+    if npx_version(file) < 2 { return .Err("") }
+    let hash = if home { "skillFolderHash" } else { "computedHash" }
+    // For a repo that is not on GitHub the record for the Mac has the same hash as one in a repo.
+    let own = !home || keys.bare(keys.get(text, .Field { at: at.clone(), key: hash.clone() }) ?? "").len() == 64
+    let made = if own { npx_hash(to.files)? ?? { return .Err("") } } else { to.tree.clone() }
+    let all: Vec<(str, Option<str>)> = [(hash, .Some(keys.quoted(made))), ("commit", .Some(keys.quoted(to.commit))), ("ref", if to.pin is .Some(p) { .Some(keys.quoted(p)) } else { .None })]
+    // It hashed the SKILL.md alone, and after an update it hashes the whole folder.
+    if !home { all.push(("computedHashScope", .None)) }
+    .Ok(all.map { x => Say { file: file.clone(), skill: name.clone(), place: .Field { at: at.clone(), key: x.0.clone() }, to: x.1.clone() } })
+}
+
+/// The hash `npx skills` 1.13 has for the files in the folder `dir`: of each, in the order of their paths, its path, its length and its content, with plain line ends. `None` when a link leads out of `dir`: what is there is not read.
+fn npx_hash(dir: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
+    let (paths, top): (Vec<str>, str) = ([], disk.Read.resolve(dir)?)
+    if !npx_files(dir, top, top, "", mut paths)? { return .None }
+    paths.sort_by { a, b => std.bytes.cmp(a, b) }
+    let (hash, data) = (std.crypto.Sha256.new(), std.bytes.Bytes.new())
+    for path in paths {
+        data.clear()
+        disk.Read.read_into(std.path.join(dir, path), mut data)?
+        let text: Vec<u8> = []
+        let plain = data.view_of().any { b => b == 0u8 }
+        let bytes = data.view_of()
+        for i in 0..bytes.len() { if plain || bytes[i] != '\r' || i + 1 == bytes.len() || bytes[i + 1] != '\n' { text.push(bytes[i]) } }
+        hash.update(std.bytes.of_str("${path}\0${text.len()}\0"))
+        hash.update(text)
+    }
+    .Some(std.enc.hex_str(hash.finish()))
+}
+/// Adds the path of each file that goes into that hash, below `dir`, whose real place is `real`. A link is what it leads to, and false says that one leads out of `top`.
+fn npx_files(dir: str, real: str, top: str, rel: str, mut out: Vec<str>) -> bool needs { disk.Read } fails { std.sys.IoError } {
+    for e in disk.Read.list(dir)? {
+        let (at, path) = (std.path.join(dir, e.name), "${rel}${e.name}")
+        if e.name == "metadata.json" { continue }
+        let leads = if e.kind is .Dir { std.path.join(real, e.name) } else { disk.Read.resolve(at) ?? { continue } }
+        if !within(leads, top) { return false }
+        let inner = if e.kind is .File { false } else { try { let _ = disk.Read.list(at)?; true } catch { std.sys.IoError { .. } => false } }
+        if !inner { out.push(path); continue }
+        if [".git", "__pycache__", "__pypackages__"].any({ x => x == e.name }) || within(real, leads) { continue }
+        if !npx_files(at, leads, top, "${path}/", mut out)? { return false }
+    }
+    true
+}
