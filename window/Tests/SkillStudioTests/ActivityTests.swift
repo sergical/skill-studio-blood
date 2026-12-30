@@ -23,6 +23,7 @@ extension LibraryTests {
     @Test func `each day of the calendar has the number that uses tells, for all and for each agent and start, and an agent without history has none`() async throws {
         try await addHistory()
         let browser = Browser(library: library)
+        browser.shelf = .all
         await browser.start()
         #expect(browser.activity.told == nil)
         let activity = browser.activity
@@ -61,6 +62,7 @@ extension LibraryTests {
     @Test func `the first start counts by itself, a count that fails keeps the numbers, and a day before the known history is not empty`() async throws {
         try FileManager.default.removeItem(at: home.appending(path: ".agents/skill-studio-blood/uses"))
         let browser = Browser(library: library)
+        browser.shelf = .all
         let activity = browser.activity
         await browser.library.look()
         #expect(!activity.isOffered)

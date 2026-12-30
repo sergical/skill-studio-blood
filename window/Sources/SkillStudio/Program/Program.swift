@@ -60,6 +60,20 @@ nonisolated struct Program: Sendable {
         try await ask(changing(args))
     }
 
+    /// What needs the person.
+    func problems() async throws(Trouble) -> [Problem] {
+        let reply: Reply<Problems?> = try await ask(reading("look"))
+        guard let told = reply.content else { throw .unreadable }
+        return told.problems
+    }
+
+    /// Which skills are worth changing, by the uses counted last.
+    func advice() async throws(Trouble) -> Reply<Advised> {
+        let reply: Reply<Advised?> = try await ask(reading("advice"))
+        guard let told = reply.content else { throw .unreadable }
+        return Reply(said: reply.said, undo: nil, isPartial: reply.isPartial, content: told)
+    }
+
     func agents() async throws(Trouble) -> [Agent] {
         let reply: Reply<AgentNames?> = try await ask(reading("agents"))
         guard let names = reply.content else { throw .unreadable }

@@ -13,6 +13,8 @@ final class Library {
         case one(Skill.ID, Agent.ID?)
         /// A row of the history.
         case change(Past.ID)
+        /// A command that the program offered for a problem, or as an advice.
+        case offer([String])
 
         init(skill: Skill.ID, agent: Agent.ID? = nil) { self = .one(skill, agent) }
     }
@@ -60,6 +62,8 @@ final class Library {
             case redo
             /// What the history offers for this change.
             case take(Past.Way, Done)
+            /// Another command that the program offered, and what it does in a few words.
+            case offered([String], String)
         }
 
         var what: What
@@ -68,7 +72,13 @@ final class Library {
         /// Hears where an undo or a redo works, as soon as that is known.
         var found: (Place) -> Void = { _ in }
 
-        var isSet: Bool { if case .set = what { true } else { false } }
+        /// Whether it makes a change of its own, and neither takes one back nor makes it again.
+        var isNew: Bool {
+            switch what {
+            case .set, .offered: true
+            case .undo, .redo, .take: false
+            }
+        }
     }
 
     private(set) var agents: [Agent] = []
@@ -141,7 +151,9 @@ final class Library {
     /// Whether the list is that of the folders where a change would go.
     private(set) var canChange = false
     var canUndo: Bool { !made.isEmpty || isBusy }
-    var canRedo: Bool { presses.last.map { !$0.isSet } ?? !undone.isEmpty }
+    var canRedo: Bool { presses.last.map { !$0.isNew } ?? !undone.isEmpty }
+    /// Where the change was made that Undo takes back now.
+    var newest: Place? { made.last?.place }
 
     init(program: Program, shell: String? = nil, shellPatience: Duration = .seconds(15), retryAfter: Duration = .seconds(5)) {
         self.program = program
@@ -233,6 +245,17 @@ final class Library {
         let changes = try await program.history(limit: limit)
         await learnNames(in: changes)
         return changes
+    }
+
+    /// What needs the person, in the folders the person's shell told of.
+    func problems() async throws(Trouble) -> [Problem] {
+        await asking?.value
+        return try await program.problems()
+    }
+
+    func advice() async throws(Trouble) -> Reply<Advised> {
+        await asking?.value
+        return try await program.advice()
     }
 
     private func learnNames(in changes: [Past]) async {
@@ -332,7 +355,7 @@ final class Library {
     func press(_ want: Want, at place: Place) {
         guard case .one(let skill, let agent) = place else { return }
         // An undo takes back what was pressed before it, so that has to stay.
-        let first = max(1, (presses.lastIndex { !$0.isSet } ?? 0) + 1)
+        let first = max(1, (presses.lastIndex { !$0.isNew } ?? 0) + 1)
         if first < presses.count { presses[first...].removeAll { $0.place == place } }
         begin(Press(what: .set(skill, want, agent), place: place))
     }
@@ -355,6 +378,13 @@ final class Library {
         let place = Place.change(change.id)
         guard progress(at: place) == nil else { return }
         begin(Press(what: .take(way, Done(id: change.id, place: place, words: change.words(name).whole, needsList: change.isAboutList)), place: place))
+    }
+
+    /// Runs a command that the program offered for these skills. Undo takes it back as any other.
+    func take(_ way: Past.Way, about names: [String]) {
+        let place = Place.offer(way.args)
+        guard progress(at: place) == nil else { return }
+        begin(Press(what: .offered(way.args, Past.words(way.args.joined(separator: " "), skills: names, name).whole), place: place))
     }
 
     /// For the end of the app: from now on nothing is started, also no press that waits. Answers whether nothing runs.
@@ -418,6 +448,10 @@ final class Library {
                 reply = try await program.set(skill, to: want, for: agent)
                 // One that changed nothing leaves the way back open.
                 if reply.undo != nil { undone = [] }
+            case .offered(let args, let said):
+                words = said
+                reply = try await program.take(args)
+                if reply.undo != nil { (undone, note) = ([], said) }
             case .undo(let named):
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
                 turn(to: change)
@@ -443,7 +477,7 @@ final class Library {
             }
             if let done, !made.contains(where: { $0.id == done.id }) { made.append(target ?? done) }
             complaints[place] = reply.isPartial ? Complaint(said: reply.said, left: reply.content?.left ?? [], undo: done) : nil
-            if let note, done == nil || way.first == "redo" { self.note = (place, "\(note): \(words)") }
+            if let note, done == nil || way.first == "redo" { self.note = (place, "\(note): \(words)") } else if let note { self.note = (place, note) }
             guard let change = reply.content else {
                 // It is done, and only a new list tells what changed.
                 forget()

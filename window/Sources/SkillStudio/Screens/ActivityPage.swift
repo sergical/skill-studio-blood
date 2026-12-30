@@ -131,7 +131,7 @@ private struct HourStrip: View {
 }
 
 /// A name, its number, and a bar as long as its part of the largest one.
-private struct UseRow: View {
+struct UseRow: View {
     let name: String
     let help: String
     let found: Int

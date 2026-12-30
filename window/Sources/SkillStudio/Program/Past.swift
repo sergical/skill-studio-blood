@@ -59,7 +59,11 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
     var isAboutList: Bool { ["agents", "repo"].contains(asked?.split(separator: " ").first) }
 
     func words(_ name: (Agent.ID) -> String) -> Words {
-        guard let asked else { return Words(title: "A change whose record cannot be read") }
+        asked.map { Self.words($0, skills: skills, name) } ?? Words(title: "A change whose record cannot be read")
+    }
+
+    /// The same for a command that is still to be run.
+    static func words(_ asked: String, skills: [String], _ name: (Agent.ID) -> String) -> Words {
         // `set pdf off --agent codex --here, in ~/src/shop`
         let parts = asked.split(separator: " --here, in ", maxSplits: 1).map(String.init)
         let isHere = parts.count > 1 || asked.hasSuffix(" --here")

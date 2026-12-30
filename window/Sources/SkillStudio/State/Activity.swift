@@ -12,6 +12,10 @@ final class Activity {
     private(set) var told: Uses?
     private(set) var trouble: Trouble?
     private(set) var month = Month()
+    /// Of all 30 days and all agents, whatever is looked at.
+    private(set) var whole = Month.Tally()
+    /// How many uses were found of each agent that left a history, with a plus when there may be more.
+    private(set) var byAgent: [Agent.ID: String] = [:]
     /// Of the chosen day, or of all.
     private(set) var tally = Month.Tally()
     private var counting: Task<Void, Never>?
@@ -55,6 +59,7 @@ final class Activity {
                     told = try await library.count()
                     trouble = nil
                     group()
+                    sum()
                 } catch { trouble = error }
             } while isDue
             counting = nil
@@ -69,6 +74,16 @@ final class Activity {
         let now = month.days.firstIndex { $0.id == day }
         let next = now.map { $0 + by } ?? last
         if month.days.indices.contains(next) { day = month.days[next].id }
+    }
+
+    private func sum() {
+        guard let told else { return }
+        whole = Month(told, .init()).tally(of: nil)
+        byAgent = Dictionary(uniqueKeysWithValues: told.agents.filter(\.hasHistory).map { agent in
+            let month = Month(told, .init(agent: agent.id))
+            let found = month.tally(of: nil).found
+            return (agent.id, found.formatted() + (month.days.allSatisfy(\.isWhole) ? "" : "+"))
+        })
     }
 
     private func group() {

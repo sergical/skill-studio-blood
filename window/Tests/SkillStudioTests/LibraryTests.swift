@@ -214,6 +214,7 @@ final class LibraryTests {
         await library.look()
         #expect(library.skills.map(\.id) == rows)
         let browser = Browser(library: library)
+        browser.shelf = .all
         #expect(browser.shown.count == rows.count)
         #expect(browser.count(on: .all) == rows.count - 2)
         #expect(shown(try place("bug-report", nil)) == .unknown)

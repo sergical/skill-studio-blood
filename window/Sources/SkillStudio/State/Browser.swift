@@ -5,6 +5,8 @@ import Observation
 @Observable
 final class Browser {
     enum Shelf: Hashable {
+        /// No list of skills, but what needs the person.
+        case home
         case all
         /// Skills that at least one agent has in this state.
         case want(Want)
@@ -19,8 +21,10 @@ final class Browser {
     let library: Library
     let activity: Activity
     let history: History
-    var shelf: Shelf = .all {
+    private(set) var home: Home!
+    var shelf: Shelf = .home {
         didSet {
+            home.isShown = shelf == .home
             keepChoiceInSight()
             if shelf == .changes, oldValue != .changes {
                 if change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
@@ -40,6 +44,7 @@ final class Browser {
         self.library = library
         activity = Activity(library: library)
         history = History(library: library)
+        home = Home(library: library, history: history) { [weak self] in await self?.count() }
     }
 
     var shown: [Skill] {
@@ -59,6 +64,13 @@ final class Browser {
         count.formatted() + (isShort(shelf) ? "+" : "")
     }
 
+    /// How many skills this agent may start by itself, counted as the sidebar counts.
+    func automatic(for agent: Agent.ID) -> Int? {
+        !library.hasList || library.knowsNothing ? nil : library.skills.count { skill in
+            library.isKnown(skill.id) && skill.each.contains { $0.agent == agent && $0.loads && library.shown($0, of: skill.id).want == .automatic }
+        }
+    }
+
     /// How many of these rows count, and of how many.
     func tally(_ rows: [Skill]) -> String {
         guard let all = count(on: .all) else { return "" }
@@ -69,25 +81,31 @@ final class Browser {
     func start() async {
         await library.open()
         if chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
-        await reread()
-        await recount()
+        await reread(counting: true)
+        if shelf != .home { await recount() }
     }
 
     /// Counts uses while they are shown, and until an agent has a history. Not at other times: it reads logs. With `again` a count that runs already is not enough.
     func recount(again: Bool = false) async {
         guard library.hasList, shelf == .activity || !activity.hasSomething else { return }
+        await count(again: again)
+    }
+
+    private func count(again: Bool = false) async {
         let isFirst = library.heard.isEmpty
         await activity.count(again: again)
         // The page of a skill tells its uses too, and until now nobody knew any.
         if isFirst, activity.trouble == nil { await library.look() }
     }
 
-    /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish.
-    func reread() async {
+    /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish. After it what needs the person, while that is shown,
+    /// and with `counting` after a count of the uses.
+    func reread(counting: Bool = false) async {
         guard library.hasList else { return }
         await history.read()
         // The skill of the chosen row may be there again.
         if shelf == .changes, chosen.flatMap(library.skill) == nil { turnPage() }
+        if shelf == .home { await home.read(counting: counting) }
     }
 
     /// Goes to the page of the first skill of the chosen row.
@@ -97,7 +115,7 @@ final class Browser {
 
     /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows, and no row is chosen there that is not about it.
     func open(_ skill: Skill.ID) {
-        if shelf == .activity { (shelf, filter) = (.all, "") }
+        if shelf == .activity || shelf == .home { (shelf, filter) = (.all, "") }
         if shelf == .changes, let row, let name = library.skill(skill)?.name, !row.words(library.name).skills.contains(name) { change = nil }
         chosen = skill
     }
@@ -107,8 +125,21 @@ final class Browser {
         switch place {
         case .one(let skill, _): open(skill)
         case .change(let id): (shelf, change) = (.changes, id)
+        case .offer: shelf = .home
         }
     }
+
+    /// Where a row of Home leads: to its change, or to its first skill that is here.
+    func open(_ item: Home.Item) {
+        switch item {
+        case .change(let change): open(.change(change.id))
+        case .need(let problems): if let skill = problems.lazy.flatMap(\.ids).first(where: { library.skill($0) != nil }) { open(skill) }
+        case .advice(let advice): if let skill = advice.ids.first(where: { library.skill($0) != nil }) { open(skill) }
+        }
+    }
+
+    /// Whether there is no skill and nothing else to say, for certain.
+    var isEmpty: Bool { library.hasList && !library.knowsNothing && library.trouble == nil && library.skills.isEmpty && library.unread.isEmpty && home.hasRead && home.needs.isEmpty }
 
     /// The copy that the history means by a name: it has no more than that, so the one for the whole Mac comes first. Nothing when there is none now.
     func copy(_ name: String) -> Skill.ID? {
@@ -135,7 +166,7 @@ final class Browser {
 
     /// Whether the chosen skill can be set to this for all agents.
     func canPress(_ want: Want) -> Bool {
-        shelf != .activity && library.canChange && chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
+        shelf != .activity && shelf != .home && library.canChange && chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
     }
 
     func press(_ want: Want) {
@@ -154,7 +185,7 @@ final class Browser {
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
         switch shelf {
-        case .all, .activity, .changes: true
+        case .all, .home, .activity, .changes: true
         case .want(let want): skill.each.contains { library.shown($0, of: skill.id).want == want }
         case .agent(let agent): skill.each.contains { $0.agent == agent && $0.loads }
         }

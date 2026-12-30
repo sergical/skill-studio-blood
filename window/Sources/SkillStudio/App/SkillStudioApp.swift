@@ -20,7 +20,7 @@ struct SkillStudioApp: App {
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }
                     .keyboardShortcut("f")
-                    .disabled([.activity, .changes].contains(browser.shelf))
+                    .disabled([.home, .activity, .changes].contains(browser.shelf))
             }
             CommandGroup(before: .sidebar) {
                 Button("Look Again") {
@@ -89,7 +89,9 @@ private struct ChangeCommands: Commands {
         // The buttons of the chosen row, for who has no mouse.
         CommandMenu("Change") {
             let change = browser.shelf == .changes ? browser.row : nil
-            if let change, !change.next.isEmpty {
+            if browser.shelf == .home {
+                HomeCommands(browser: browser)
+            } else if let change, !change.next.isEmpty {
                 ForEach(Array(change.next.enumerated()), id: \.element) { at, way in
                     Button(way.say) { browser.history.take(way, of: change) }
                         .keyboardShortcut(at == 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
