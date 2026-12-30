@@ -6,21 +6,40 @@ light and dark change while it is open. When the program crashes, hangs or print
 shows no state as true until it has looked again. It is 1,521 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
-Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20). All skills shown are made up.
+Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20), with a program that made its skills up.
+Step 27 put the real program in its place and checked again on 30 December, on a home with 202 made-up skills: see
+[With the real program](#with-the-real-program). Where the two differ, that part holds.
 
 ![Light](../../window/shots/light.png)
 ![Dark](../../window/shots/dark.png)
-![A part was done, with Undo](../../window/shots/undo.png)
+![An agent refuses the skill](../../window/shots/broken-header.png)
+![A script that may hide its code](../../window/shots/script.png)
+![Two copies of one name](../../window/shots/copies.png)
+![A part was done, with Undo](../../window/shots/partial.png)
 ![After a broken answer](../../window/shots/broken.png)
+![The login shell did not answer](../../window/shots/silent-shell.png)
 ![One change runs, the next one waits](../../window/shots/working.png)
 
 ```sh
-window/run.sh open [light|dark]   # builds the app and opens it on 438 made-up skills
-window/run.sh test                # 5 tests, 6 s (they wait for programs that hang or do not stop), no window
+window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
+window/run.sh test                # 8 tests, 12 s (they wait for programs that hang or do not stop), no window
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
-`Text/` draw. The [stand-in program](../../window/standin/main.blood) is written in Blood, so the JSON is what Blood really writes. It follows [json.md](../json.md).
+`Text/` draw. [home.py](../../window/checks/home.py) makes the home. The tests run the real program too, through
+[a script](../../window/Tests/standin.sh) that makes its answers late, cut or missing.
+
+## With the real program
+
+| Asked | Seen |
+|---|---|
+| Names equal `list --json` | [ax.swift](../../window/checks/ax.swift) scrolls through all rows: 202 of 202, in the same order, with the same states and descriptions. 204 of 204 when the app is started in a repo with two skills of its own |
+| Off for Codex | Pressed through the accessibility interface: `config.toml` got its three lines after 0.27 s. Undo gave the old bytes |
+| `data` null | A change of another skill was left unfinished. The next press settled it, and its answer had no `data`: the window asked for the whole list and showed Off after 0.43 s, with no complaint |
+| Copy across paragraphs | From a paragraph over a link, a heading and a numbered list into its bullets, with bold and the link's address |
+| Undo | By the change's ID, one after the other, back to the first one made in this window. An undo has no ID of its own, so it is not taken back by another one |
+| Opened from the Dock | The login shell is asked for its whole environment, so the window needs no list of variables. With an empty `.zshrc` that takes 9 ms. A shell that is silent for 5 s is ended, and a bar says what may be wrong. Until then no list is shown |
+| Speed with 202 skills | `list` 79 ms, `show` 12 ms. First window after 0.39 s, the list 0.16 s later. Scrolling lost no picture |
 
 ## Evidence
 
@@ -53,7 +72,7 @@ window/run.sh test                # 5 tests, 6 s (they wait for programs that ha
 Found by looking and fixed: the warning bar pushed the whole window up by 179 points; SKILL.md did not show; code had no
 plate; list rows had the role "unknown"; page and list were flat grey where the present app is white or near black.
 
-The window reads all of [json.md](../json.md) but `next`. What it asked there is settled there.
+The window reads what it shows of [json.md](../json.md). Of the fields for this step it leaves out `next`.
 
 ## Three decisions
 
@@ -87,7 +106,6 @@ removed) and its two line numbers. The window draws them in the same text view, 
 
 ## What should change in the plan
 
-1. Step 27 starts from `window/`, not from nothing. Left: the real program in place of the stand-in, `list --json` compared with
-   the names in the window, and one start on macOS 15.
+1. Step 27 started from `window/`, not from nothing. Left: one start on macOS 15.
 2. Step 9 gives `show --diff` as JSON lines, and step 37 only draws them.
 3. Section 5 speaks of `explore/swift`; it is `window/`.
