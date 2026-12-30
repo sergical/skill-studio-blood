@@ -281,7 +281,7 @@ final class LibraryTests {
     @Test func `at the end the change that runs is finished, and none that waits is begun`() async throws {
         await library.look()
         let (codex, other) = (try place("api-docs", "codex"), try place("changelog", "codex"))
-        try steer("delay", "0.5")
+        try steer("delay", "3")
         library.press(.off, at: codex)
         library.press(.off, at: other)
         _ = try await pid()

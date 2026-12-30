@@ -44,7 +44,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 21 tests, 18 s (they wait for programs that hang or do not stop), no window
+window/run.sh test                # 21 tests, about half a minute, no window. Two wait for macOS to tell of a file change: they fail while `fseventsd` is overloaded, as by `checks/cuts.py`
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
