@@ -93,7 +93,7 @@ private struct ChangeCommands: Commands {
                 ForEach(Array(change.next.enumerated()), id: \.element) { at, way in
                     Button(way.say) { browser.history.take(way, of: change) }
                         .keyboardShortcut(at == 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        .disabled(!browser.library.canChange || browser.history.isResting)
+                        .disabled(!browser.library.canChange || browser.history.isResting || browser.library.progress(at: .change(change.id)) != nil)
                 }
             } else {
                 Button(change == nil ? "Choose One in Changes" : "Nothing Can Be Done With This One") {}.disabled(true)

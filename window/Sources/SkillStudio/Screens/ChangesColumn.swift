@@ -97,7 +97,7 @@ struct ChangeRow: View {
                 .controlSize(.small)
                 .disabled(!library.canChange || isResting || progress != nil)
             }
-            if let complaint = library.complaints[.change(change.id)] { Complained(complaint: complaint, library: library) }
+            if let complaint = library.complaints[.change(change.id)] { Complained(complaint: complaint, library: library, history: nil) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

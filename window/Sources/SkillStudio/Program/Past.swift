@@ -98,7 +98,7 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
             guard about.count == 2 else { break }
             let list = "\(name(about[0]))’s list"
             let title = switch about[1] {
-            case "all": "Raised the limit of \(list)"
+            case "all": "Made room for all of \(list)"
             case "default": "Back to the usual limit of \(list)"
             case "none": "Took your own limit of \(list) out"
             default: "Set the limit of \(list) to \(about[1])"

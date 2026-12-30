@@ -547,7 +547,7 @@ final class LibraryTests {
     }
 
     /// The process number of the run that waits now.
-    private func pid() async throws -> pid_t {
+    func pid() async throws -> pid_t {
         let file = home.appending(path: "standin/pid")
         for _ in 0..<500 {
             if let number = try? pid_t(String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) { return number }

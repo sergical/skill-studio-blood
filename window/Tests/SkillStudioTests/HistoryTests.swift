@@ -130,9 +130,27 @@ extension LibraryTests {
         try await settle(library)
         #expect(library.complaints[.change(made)]?.left.map(\.agent) == ["pi"])
         #expect(library.canUndo && !library.canRedo)
+        await browser.reread()
+        #expect(browser.history.offersUndo(of: made))
         library.undo()
         try await settle(library)
         #expect(library.canRedo && !library.canUndo)
+        await browser.reread()
+        #expect(!browser.history.offersUndo(of: made))
+    }
+
+    @Test func `the older changes come also when the person reaches the last row while the rows are read again`() async throws {
+        await library.look()
+        for want in [Want.off, .ask, .off] { _ = try await program.set(try place("api-docs", "codex").skill, to: want, for: "codex") }
+        let history = History(library: library, limit: 2)
+        await history.read()
+        #expect(history.changes.count == 2 && history.hasMore)
+        try steer("delay", "0.5")
+        async let refresh: Void = history.read()
+        _ = try await pid()
+        await history.readMore()
+        await refresh
+        #expect(history.changes.count > 2 && !history.isResting)
     }
 
     @Test func `an unfinished change is told apart with its ways out, and one that is refused says so and changes nothing`() async throws {
