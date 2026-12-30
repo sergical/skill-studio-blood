@@ -123,6 +123,9 @@ What `remove` leaves as it is, because it is rare:
 - A `.agents/.gitignore` that cannot be read: it is left as it is, and so may go on hiding a later skill of that name from git.
 - A record that a newer version of its installer wrote anew between `remove` and `undo`: `undo` puts the entry back the way it was written before.
 - A link that `npx skills` made for an agent we do not know, in a folder that a link leads to, such as a `~/.config` kept elsewhere: it stays, and leads to nothing.
+- A whole source that was removed, and one of its skills then installed from another source: `undo` brings the row for every skill back beside the new one. `agents.toml` shows both.
+- A record that is a link to a file nobody may read: `remove` goes on without it, and an install may bring the skill back.
+- A record that somebody changes in the second in which `remove` writes: what it says since is not asked again.
 - `npx skills update --discover` offers every skill of a source that is not installed, so also one that was removed. It does so after its own `remove` too.
 - A plugin that its marketplace withdrew: `update` asks the marketplace, Claude Code then refuses, and the answer says that nothing was changed, though what the marketplace says of other plugins may be newer now. Its `data` is null, so a reader asks again.
 

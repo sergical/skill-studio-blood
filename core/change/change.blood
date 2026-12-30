@@ -842,7 +842,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if !(sets.all { s => keys.reads(text, s.place) }) { fail std.sys.io(.Invalid, at.real) }
                 if holds(text, sets, side) { return .None }
                 // Two rows for one skill would leave it to the installer which of them counts.
-                if side is .Before && sets.find({ s => !(s.was is .None) && keys.taken(text, s.place) }) is .Some(s) { out.against.push("${at.asked}: it has another row for ${keys.name(s.place)} now. Take that one out to go on, or leave it as it is"); return .None }
+                if side is .Before && sets.find({ s => (s.was is .None) == (s.place is .But { .. }) && keys.taken(text, s.place) }) is .Some(s) { out.against.push("${at.asked}: it has another row for ${keys.name(s.place)} now. Take that one out to go on, or leave it as it is"); return .None }
                 if !holds(text, sets, if side is .After { .Before } else { .After }) { out.against.push("${at.asked}: ${rewritten(text, sets, side)}"); return .None }
                 next = if side is .After { with_sets(text, sets, side) } else { taken_back(who, c, at.asked, before, text, sets, lists, mut looks) }
             }

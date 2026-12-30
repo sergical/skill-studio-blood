@@ -49,6 +49,7 @@ skill-studio sources              each source with its skills, and those made by
 skill-studio outdated             which skills have a newer version, and which sources moved on past your pin (also: a skill or a source)
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
+skill-studio advice               which skills to turn off or to set to ask, why, and the command for each (also: --limit)
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
 skill-studio add ./pdf            put a copy of a skill's folder where every agent on this Mac has it (also: --here, for this repo)
 skill-studio add owner/repo       which skills a git repo has (also: --pin, a folder in it, and NAME --preview to read one before you have it)
@@ -507,10 +508,9 @@ The second half of the answer is a list. Each line names the command that settle
 | Agents disagree | Only when I ask for one agent, automatic for another, and you did not say so |
 | Doubled | Two different skills have one name, and one hides the other |
 | Did not fit | An agent cut its description or left it out. The line gives the setting that shows everything |
-| Not used | No agent used it since the date the history starts |
 
-"Not used" is never advice to remove. The line says how old the skill is, which other skills name it, and whether
-its description was cut. A skill the model never saw described cannot be blamed for not being picked.
+Which skills are not used is not in this list. `skill-studio advice` names those that are worth turning off or setting to `ask`, by the rules in [usage.md](parity/usage.md#what-advice-says). It never advises to remove one, and says nothing of a skill
+whose description an agent cut. A skill the model never saw described cannot be blamed for not being picked.
 
 **Code that may be hidden.** The malware of December 2026 in skills kept its code as compressed text in a helper script, unpacked it and ran it. `scan.scripts(folder)` in [hidden.blood](../core/scan/hidden.blood) looks for that shape and is the one
 place that knows it. It takes a folder and no more, so it can be asked about one that is no skill yet. A script is named when the names of a call that unpacks and of one that runs text as code stand within 400 bytes of each other. That can be a comment too, so the warning says what the line may do. Decoding base64 is no unpacking unless the script holds a block of 1,000
@@ -582,6 +582,8 @@ OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-
 
 **Every folder a session was started in** is kept too (`met`), with the time of its last session, also when that session used no skill: by the main folder of its repo as it was at the count, since worktrees go. `repo` and
 `list --all-repos` go by this and read no log. For a repo, only the uses of its own skills are looked up: 20 repos of 10 skills beside 200 global ones take about 0.13 s, and a plain `list` 0.04 s.
+
+**When each skill was first found** is kept too (`skills`), by its folder, for global skills. A count that no longer finds one drops it. `advice` goes by it.
 
 **Agents whose folder moved.** The record keeps every way in which an agent was set up when it was counted (`places`): where its sessions
 are, and which folders of skills it reads. Each count adds how the agent is now, as `scan.here` says, and how it is without any variable. All of them are read, so sessions from before a move count, and so does a moved folder when the app is started without the terminal's variable. A session that lies in two places counts
@@ -932,6 +934,7 @@ what state a skill is in.
 | What each agent sees, new process | 100 ms | The prototype does it for the global folders of all six agents in 8 ms. A C test over 2,006 folders and 432 skills took 49 to 93 ms |
 | The lists the agents wrote down | in the same 100 ms | The newest session of a folder is found in 0.4 ms for Claude Code and 4 ms for Codex, and the list mostly sits in its first 100 KB |
 | New uses since last time | 100 ms | Listing 782 logs took 17 to 25 ms. Only logs that changed are read |
+| Which skills are worth changing | 150 ms | Measured: 109 ms for 440 skills of which 397 are worth it, since the text of every skill is read for links. The first look takes as long as before, 50 ms there |
 | First read of 3.8 GB of logs | 5 s, once | 1.9 to 3.7 s in a C test on 6 threads |
 | `set` for one skill | 300 ms | Measured: 240 ms with 200 skills and 200 choices, off for all six agents. That is four looks at the disk and 34 flushes, on a busy Mac |
 | `set` for a source with 50 skills | 1 s | Not measured. About 100 key edits and 200 flushes, if each folder is flushed once |

@@ -38,11 +38,53 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 
 | What | Decision | Blood today | Size |
 |---|---|---|---|
-| Compare agents: who uses a skill, who ignores it, whose list cuts its text, and one piece of advice with its reason (`usage --compare`, Home "Review skills") | Keep. The advice becomes a `set` command: off, ask, off for one agent, or raise the list limit | Partly. The facts are there: uses per agent, what each list showed, who names the skill. No advice | M |
-| "Not enough evidence" for a skill that is new, or in a repo others share | Keep. Part of the same advice | Missing. The age of a skill is not known | S |
+| Compare agents: who uses a skill, who ignores it, whose list cuts its text, and one piece of advice with its reason (`usage --compare`, Home "Review skills") | Keep. The advice becomes a `set` command | Done for off and ask, as `advice`: see [What `advice` says](#what-advice-says). Raising the list limit is step 15b | - |
+| "Not enough evidence" for a skill that is new, or in a repo others share | Keep. Part of the same advice | Done: `advice` names those it says nothing about, with the reason | - |
 | Findings from sessions: listed nearly always but never used; used by name only; not in a folder the agent reads; no description now | Merge into `show` and the advice | Partly. `show` says what the newest list gave, not over many sessions | M |
 | "Possibly missed": a guess that a session needed a skill and did not use it | Keep, last, always called a guess. On 194 labelled sessions it was right 63% of the time and found 29 of 66 | Missing. It also needs the first message of each session | M |
 | Set a date to look at a skill again (`review set`, `due`, `clear`) | Drop. No review file exists on this Mac, and the advice above answers "is it time?" each time | Missing | - |
+
+### What `advice` says
+
+`skill-studio advice` names the skills that some agent has on its own and that no agent started by itself in the 30 days up to the last count. It is a command and not a part of the first look: that answer stays under 2 KB, most of which the lines about each agent and what is broken can fill, and it stays as fast as it was.
+
+| Reason | Advice |
+|---|---|
+| Nobody used it | `set NAME off`, or `ask` where off cannot be |
+| Only the person started it, and no agent called or read it | `set NAME ask` |
+
+Of the length of a description it says how many characters every session gets. It promises no saving.
+
+It says nothing of a skill that the person chose something for with `set`. So `set NAME auto` keeps one as it is and ends the advice. It names, with the reason, each skill it advises nothing about although no agent started it by itself:
+
+- **Its uses are not known for all 30 days**, by rule 23, the one `list --not-used` goes by: the history of an agent that can load it is closed, not read or read in part, or starts later. `agents hide` takes an agent out that is not used.
+- **No agent that has it on its own left a history.** An agent without any is taken as not used: it neither proves nor stops an advice, and the answer names it, so that the person can object.
+- **It may be here for less than 30 days.** Two things prove that it was here: `uses` writes down when a count first found each skill's folder, or nothing came into or went from that folder, and no link to it was made, since the period began. The second goes by the time macOS calls the change time, which no program can set
+  back. The time a folder was made is no proof: unpacking an archive, `cp -p` and `touch` give a new folder an old one. Of the installers' records only that of `npx skills` has days, so none is asked. What `add` or `new` put there within the 30 days, by the history of changes, is perhaps new whatever those say: `remove` and `add` can put another skill at the same path.
+- **It is a skill of the current repo**, where others decide too: its `repo` in the JSON is not null. A skill in the home's folders is the person's own, also when those are kept in git.
+- **An agent did not give its model the whole description** in its newest list, of whatever folder, or no list of it was found. Cursor and Grok Build write none, so of those it is not known.
+- **Another skill names it**, by the rules of step 11. The skills of every repo that `repo` lists are asked too, because the advised `set` is for every folder. Then the reason names the repo.
+- **The person chose how it stands in one repo**, with `set --here`, whichever repo that is.
+- **`set` would refuse it.**
+
+Left out on purpose: off for one agent alone while others use the skill (few agents can do that for one skill, and the counts of a month are small), and a guess that a session needed a skill. A doubled skill is in the first look already, and a plugin is turned off as a whole.
+
+Accepted, because it is rare:
+
+- `dotagents install` writes every skill it lists again. Until `uses` has run for 30 days, those count as perhaps new.
+- A skill that was off, by hand or by a change taken back within the 30 days, can be called unused for all of them.
+- A skill that is linked from a home folder to a project's repo counts as the home's. The advised `set` may write into its folder there, as `--preview` shows.
+- What another tool puts at the same path between two counts, without this program, keeps the age of what was there.
+- A read through a link that has another name than the skill counts under the link's name.
+- A skill whose description an agent cut can be advised about once that is edited, before a session has had the new one.
+- A plugin's own folder that was linked by hand into the shared one is advised about as a skill of its own.
+- While the choices file cannot be written, an advice stands. The advised command says why it cannot be done.
+- When the files of another skill cannot all be read, the advice stands, and the answer says that this one may name it.
+- The advice goes by a count that may be 7 days old. It gives the days.
+- With two Macs that share this record, one whose count is current is enough. What the other one did since its own last count is not known here, and nothing says so. It would otherwise stop all advice for good once a Mac is given away.
+- A skill that only a repo's own pi settings lead to is not asked, from another folder, whom it names. The skills in the folders where agents look are.
+- A skill that an update brought into the folder of another one, in place of one of another name, has the age of that folder.
+- A change in the history that cannot be read is not asked what it put where. `history` names it.
 
 ### Looking at sessions
 
@@ -182,7 +224,7 @@ Paths are in the Rust repo. `core` is `crates/skill-studio-core/src`, `host` is 
 
 **Saying "not used"**
 
-23. Unused needs proof: an agent *that can load the skill* left readable history, and none of those agents has a gap. Else the answer is "not known". `core/agent/skill_facts.rs:468`
+23. Unused needs proof: an agent *that can load the skill* left readable history, and none of those agents has a gap. Else the answer is "not known". The record of another Mac proves nothing for the days after it was made. `core/agent/skill_facts.rs:468`
 24. All agents get the same 30 days, because Claude Code deletes older logs. Else a count shows how long an agent keeps logs. `core/skill_uses.rs:37`
 25. A period that is empty, or starts before the history, is refused, not answered with "all unused". Allow five minutes: an agent works out "30 days ago" and asks a little later. `host/usage_report.rs:155`, `:166`
 26. Never advise turning off a skill that is new (under 30 days), that another skill names, whose text an agent cut, or that sits in a shared repo. `core/agent/usage_compare.rs:287`

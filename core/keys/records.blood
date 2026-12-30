@@ -14,10 +14,11 @@ fn skill_rows(items: Vec<Item>, name: str, source: str) -> Vec<Vec<str>> {
     rows.map { it => it.path.clone() }
 }
 
-/// Whether the row that `p` is about is not there, and one for the same skill from another source is.
+/// Whether what `p` is about is about to come back, beside a row that brings the same skill from another source: its own row is not there and that one is, or it leaves the `exclude` of the row for every skill.
 pub fn taken(text: str, p: Place) -> bool {
-    let (.SkillRow { name, .. }, .Some(items)) = (p.clone(), toml(text)) else { return false }
-    name != "*" && get(text, p) is .None && items.any { it => it.kind is .Rows && it.path.len() == 2 && it.path[0] == "skills" && says(items, it.path, "name", name) }
+    let .Some(items) = toml(text) else { return false }
+    let (name, back) = match p { .SkillRow { name, .. } => (name.clone(), get(text, p) is .None), .But { name, .. } => (name.clone(), get(text, p) is .Some(_)), _ => return false }
+    name != "*" && back && items.any { it => it.kind is .Rows && it.path.len() == 2 && it.path[0] == "skills" && says(items, it.path, "name", name) }
 }
 
 /// The place, by the number of its row, that one of the three is about which are no whole part: `But`, `RowKey` and `Field`. None in a file without that row, and `None` when the file cannot be read, or has the row twice.

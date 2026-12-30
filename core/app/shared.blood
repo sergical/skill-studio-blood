@@ -133,7 +133,7 @@ fn missing_of<T>(a: Look, home: str, names: Vec<str>, more: Vec<str>) -> answer.
     let known = a.facts.skills.map { s => facts.name_of(s) }
     known.append_cloned(more)
     let f = a.facts.clone()
-    scan.add_lists(a.agents, mut f)
+    scan.add_lists(a.agents, a.facts.folder, mut f)
     let lost = f.unread.filter { u => u.of is .Skills | .Settings | .RepoSettings || (u.of is .History && !u.agents.is_empty()) }
     let said = names.map { name => {
         let shown = sources.public(name)
