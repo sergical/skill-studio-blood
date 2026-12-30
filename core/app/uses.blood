@@ -55,21 +55,22 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
     let out: Vec<History> = []
     for i in 0..a.agents.len() {
         let name = a.agents[i].name
-        // Of several machines, the one whose history starts last.
-        let at: i64 = 0
+        // Of several machines, the one whose history starts last, when one of them counted up to `to`: a record proves nothing after the day it was made.
+        let (at, whole): (i64, bool) = (0, false)
         for index in a.counted {
             if index.unknown.any({ u => u.agent == name && !u.part }) { continue }
-            // The last stretch that began by then. On this Mac it has to hold that day whole, or up to this count.
+            // The last stretch that began by then, and whether it holds that day whole, or up to this count.
             let (since, reached): (i64, bool) = (0, false)
             for k in index.known {
                 if k.agent != name || (since > 0 && date_of(k.since)? >= to) { continue }
                 let end = date_of(k.until)?
                 since = k.since
-                reached = index.machine != fresh.machine || end > to || end == today
+                reached = end > to || end == today
             }
-            if reached { at = std.num.max(at, since) }
+            if reached { whole = true }
+            if reached || index.machine != fresh.machine { at = std.num.max(at, since) }
         }
-        let since: Option<std.time.Date> = if at == 0 { .None } else { .Some(std.time.add_days(date_of(at)?, 1)) }
+        let since: Option<std.time.Date> = if !whole { .None } else { .Some(std.time.add_days(date_of(at)?, 1)) }
         // A log that last changed before the period holds no use in it.
         let undecoded: u64 = 0
         for s in fresh.seen { if s.agent == name && s.undecoded > 0 && !(from is .Some(f) && date_of(s.modified)? < f) { undecoded += s.undecoded } }
