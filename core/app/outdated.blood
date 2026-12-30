@@ -20,11 +20,16 @@ fn entries(from: sources.Origins, name: str, folders: Vec<str>, home: str) -> Ve
         // A plugin may bring no skill and still be installed at a commit.
         if !one && s.installer is .ClaudePlugin { out.push(entry(s, s.at)) }
         for k in s.skills ?? [] {
-            if k.installed == .Some(false) || (one && !is_meant(s, k, name, folders)) { continue }
+            if k.installed == .Some(false) || (one && !is_meant(s, k, name, folders)) || only_lies(from, s, k) { continue }
             enter(mut out, s, k, home)?
         }
     }
     out
+}
+
+/// Whether `s` only wrote down where its skill `k` lies, as `sync` of dotagents does with each one that its own list does not name, while another record of `from` says where that is from.
+fn only_lies(from: sources.Origins, s: sources.Source, k: sources.Skill) -> bool needs { disk.Read } {
+    s.is_original(k) && from.sources.any { o => o != s && (o.skills ?? []).any { x => x.installed == .Some(true) && (x.folders ?? []).any { f => (k.folders ?? []).contains(f) } } }
 }
 
 /// Puts the skill `k` of `s` in the entry of `all` that it belongs to, with every copy of it on this Mac, whose home folder is `home`.
