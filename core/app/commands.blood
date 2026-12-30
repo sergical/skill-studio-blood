@@ -126,8 +126,6 @@ fn read_words(given: Vec<str>) -> Asked {
     while i < given.len() {
         let word = given[i].clone()
         i += 1
-        // One that a script left empty is never taken for one that was not given.
-        if word.is_empty() { if out.wrong.is_empty() { out.wrong = "A word of the command is empty." }; continue }
         if word == "--json" { continue }
         if word == "--help" || word == "--version" { asks = word[2..].clone(); continue }
         if !word.starts_with("-") { words.push(word); continue }
@@ -199,6 +197,8 @@ fn read_words(given: Vec<str>) -> Asked {
     let at = all.find_index { c => c.name == out.command } ?? all.len()
     let c = all[at]
     for name in added { if name != "--repo" && !c.options.contains(name) { out.wrong = "${c.name} does not take ${name}." } }
+    // A word that a script left empty is never taken for one that was not given. Only the text that `list` looks for may be: every skill has it.
+    if c.name != "list" && out.words.any({ w => w.is_empty() }) { out.wrong = "A word of the command is empty." }
     // The words after one that stands for several are the last ones.
     let more = if c.words.any({ w => w.contains("...") }) && out.words.len() > c.words.len() { out.words.len() - c.words.len() } else { 0 }
     for k in 0..c.words.len() {
