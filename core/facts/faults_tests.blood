@@ -8,8 +8,8 @@ test "a header is mended only where that has one reading, and no byte below it i
         ("---\nname: pdf\ndescription: Read. Use when: asked\n---", "---\nname: pdf\ndescription: \"Read. Use when: asked\"\n---", 3, .Colon)
         ("---\r\nname: pdf\r\ndescription: Read \"it\": now\r\nlicense: MIT\r\n---\r", "---\r\nname: pdf\r\ndescription: 'Read \"it\": now'\r\nlicense: MIT\r\n---\r", 3, .Colon)
         ("---\nname: pdf\ndescription: Read\nargument-hint: [a] [b]\n---", "---\nname: pdf\ndescription: Read\nargument-hint: \"[a] [b]\"\n---", 4, .Bracket)
-        ("---\nname: pdf\ndescription: Read: a file\n# note: mine\nlicense: MIT\n---", "---\nname: pdf\ndescription: \"Read: a file\"\n# note: mine\nlicense: MIT\n---", 3, .Colon)
-        ("---\nname: pdf\ndescription: *Read* it\n---", "---\nname: pdf\ndescription: \"*Read* it\"\n---", 3, .Special)
+        ("---\nname: pdf\ndescription: Read: a file\n# note: mine\nlicense: MIT\n---", "", 3, .Colon)
+        ("---\nname: pdf\nmetadata:\n  author: me\ndescription: %Read it\n---", "---\nname: pdf\nmetadata:\n  author: me\ndescription: \"%Read it\"\n---", 5, .Special)
         // Agents do not agree where these end or begin.
         ("---\nname: pdf\ndescription: Read\n ---", "", 4, .IndentedEnd)
         ("---\nname: pdf\ndescription: Read\n----", "", 4, .LongEnd)
@@ -17,6 +17,12 @@ test "a header is mended only where that has one reading, and no byte below it i
         ("\u{FEFF}---\nname: pdf\ndescription: Read: it\n---", "", 1, .Mark)
         // Some of them read another text now than they would in quotes, or it is not clear what the text is.
         ("---\nname: pdf\ndescription: Read: it # soon\n---", "", 3, .Colon)
+        ("---\nname: pdf\ndescription: Read: it\t# soon\n---", "", 3, .Colon)
+        ("---\nx: &s Read\ndescription: *s\nargument-hint: [a] [b]\n---", "", 4, .Bracket)
+        ("---\ndescription: >-\n  Read\n  it\nargument-hint: [a] [b]\n---", "", 5, .Bracket)
+        ("---\ndescription: Read\nmetadata:\n  a: b\n  note: when: needed\n---", "", 5, .Below)
+        ("---\nname: pdf\ndescription: ? Read: it\n---", "---\nname: pdf\ndescription: \"? Read: it\"\n---", 3, .Sign)
+        ("---\nname: pdf\ndescription: | Read: it\n---", "", 3, .Block)
         ("---\nname: pdf\ndescription: Read: it\n  # soon\n---", "", 3, .Colon)
         ("---\nname: pdf\ndescription: Read: it\n  and more\n---", "", 3, .ColonLast)
         ("---\nname: pdf\ndescription: - Read it\n---", "", 3, .Dash)
@@ -41,6 +47,13 @@ test "a header is mended only where that has one reading, and no byte below it i
         assert now.flaws.is_empty()
         assert (now.name, now.description) == (was.name, was.description)
     }
+}
+
+test "what another line gives a name is read there, and a rule inside a text ends no header" {
+    let y = Yaml.new()
+    let s = skill_in("/h/pdf", std.bytes.of_str("---\nname: pdf\nx: &s Read files\ndescription: *s\n---\nBody\n"), mut y)
+    assert (s.description, s.flaws.len()) == ("Read files", 0)
+    assert body("---\nname: pdf\ndescription: Read\n  ---\n  files\n---\nBody\n") == "Body\n"
 }
 
 test "a header that no line ends is at fault in the last line of its file" {

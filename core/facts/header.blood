@@ -7,13 +7,16 @@ pub fn Yaml.new() -> Yaml { Yaml { scratch: yaml.ParseScratch.new(), doc: yaml.D
 
 /// The text of a SKILL.md without its header, also one that not every agent finds.
 pub fn body(text: str) -> str {
-    let rest = began(text).0
+    let (rest, y) = (began(text).0, Yaml.new())
     let f = keys.fences(std.bytes.of_str(rest))
-    if f.open is .Some(_) && (if f.like is .Some(_) { f.like } else { f.close }) is .Some(end) { rest[end.to..rest.len()].clone() } else { text.clone() }
+    if f.open is .Some(_) && ending(std.bytes.of_str(rest), f, mut y) is .Some(end) { rest[end.to..rest.len()].clone() } else { text.clone() }
 }
 
+/// What `key` in `root` is, also when it stands there as `*name` and another line gives it.
+fn value(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> Option<yaml.NodeId> { doc.resolve(doc.get_with(src, root, key)?) }
+
 fn text_at(doc: yaml.Doc, src: [u8], root: yaml.NodeId, key: str) -> str {
-    match doc.get_with(src, root, key) {
+    match value(doc, src, root, key) {
         .Some(id) => doc.as_str_with(src, id) ?? "",
         .None => "",
     }
@@ -44,27 +47,18 @@ pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
         folder: folder.clone(), name: "", description: "", header: .Missing, flaws: [], ask_only: false,
         sidecar_ask_only: .Some(false), opencode_auto: "", not_by_hand: false, never_by_hand: false, cut: false, bytes: src.len(), changed: 0, hash: "",
     }
-    let f = keys.fences(src)
-    let good: Option<[u8]> = if f.open is .Some(open) && f.close is .Some(close) { .Some(src[open.to..close.from]) } else { .None }
-    skill.header = if f.like is .None { .Good } else { .NotYaml }
-    let read = ""
-    if !(good is .Some(head) && strict(head, mut y) is .None && values(head, y).is_empty()) {
-        let text = std.text.from_utf8_lossy(src)
-        let x = mend(text, mut y)
-        skill.flaws = x.flaws
-        skill.header = if x.yaml.is_empty() { .Missing } else if keys.reads(text, hand_key()) { .Good } else { .NotYaml }
-        read = x.yaml
-        if read.is_empty() { return skill }
-    }
-    let own = std.bytes.of_str(read)
-    let head: [u8] = if read.is_empty() { good ?? src[0..0] } else { own.view_of() }
+    let text = std.text.from_utf8_lossy(src)
+    let x = mend(text, mut y)
+    skill.header = if x.yaml.is_empty() { .Missing } else if keys.fences(src).like is .None && (x.flaws.is_empty() || keys.reads(text, hand_key())) { .Good } else { .NotYaml }
+    skill.flaws = x.flaws
+    let head = std.bytes.of_str(x.yaml)
     yaml.Doc.parse_bytes_view_into(head, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return skill }
     let .Some(root) = y.doc.root_id() else { return skill }
     skill.name = text_at(y.doc, head, root, "name")
     skill.description = text_at(y.doc, head, root, "description")
     skill.ask_only = text_at(y.doc, head, root, "disable-model-invocation") == "true"
     skill.not_by_hand = text_at(y.doc, head, root, "user-invocable") == "false"
-    skill.never_by_hand = if std.bytes.find(head, 0, head.len(), keys.MARK) < head.len() { hand_before(std.text.from_utf8_lossy(src)) == .Some("false") } else { skill.not_by_hand }
+    skill.never_by_hand = if std.bytes.find(head, 0, head.len(), keys.MARK) < head.len() { hand_before(text) == .Some("false") } else { skill.not_by_hand }
     if y.doc.get_with(head, root, "metadata") is .Some(meta) {
         // OpenCode goes by the header's own key when this one says neither yes nor no.
         let says = std.text.lower(text_at(y.doc, head, meta, "opencode/autoinvoke"))

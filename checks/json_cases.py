@@ -227,7 +227,7 @@ def own_text(home, name, more):
 def faults_in_a_header():
     """When these fail: `core/facts/faults.blood`, the faults each agent refuses in the package `agents`, or `repair` in the package `app`. checks/agents/e2e.py holds the same against the agents themselves."""
     home = new_home(("pdf", "notes", "csv")); (home / ".claude/skills").unlink(); at = {name: home / f".agents/skills/{name}/SKILL.md" for name in ("pdf", "notes", "csv")}
-    text = "---\r\nname: pdf # mine\r\ndescription: Fill in forms. Use when: a file ends in .pdf\r\nlicense: MIT\r\n---\r\nSteps: one.\r\n"; at["pdf"].write_bytes(text.encode()); at["notes"].write_text("---\nname: notes\n---\nUse notes.\n")
+    text = "---\r\nname: pdf\r\ndescription: Fill in forms. Use when: a file ends in .pdf\r\nlicense: MIT\r\n---\r\nSteps: one.\r\n"; at["pdf"].write_bytes(text.encode()); at["notes"].write_text("---\nname: notes\n---\nUse notes.\n")
     was = files(home); found = ask(home, "list", "--problems"); rows = {s["name"]: s for s in found["data"]["skills"]}; x = rows["pdf"]["header"]
     case("list --problems has the skills that an agent refuses and no other, with the agents, the line and the words", sorted(rows) == ["notes", "pdf"] and [(f["line"], f["agents"]) for f in x["faults"]] == [(3, ["pi"])] and "colon" in x["faults"][0]["why"] and x["can_fix"], found)
     case("the same row is in list, and the other agents have the skill", rows["pdf"] == next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf") and [e["agent"] for e in rows["pdf"]["each"] if e["loads"]] == ["codex", "opencode", "cursor", "grok"], rows)
@@ -247,6 +247,9 @@ def faults_in_a_header():
     no = ask(two, "set", "one", "two", "ask"); case("set of two skills with a fault offers fix for each, once", no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["fix", "one"], ["fix", "two"]], no)
     skill_at(two, ".pi/agent/skills/one", "one"); (two / ".pi/agent/skills/one/SKILL.md").write_text(bad.replace("NAME", "one") + "Other.\n"); copy = two / ".pi/agent/skills/one"
     offer = [n["args"] for n in ask(two, "show", str(copy))["next"] if n["args"][:1] == ["fix"]]; case("show of one copy offers to mend that copy alone", offer == [["fix", str(copy)]] and ask(two, *offer[0])["end"] == "Done" and '"' in (copy / "SKILL.md").read_text() and '"' not in (two / ".agents/skills/one/SKILL.md").read_text(), offer)
+    # Two copies of one name, and one of them is for a person to mend: `set` offers the other one by its path, and that offer works.
+    (copy / "SKILL.md").write_text("---\nname: one\n---\nLint.\n"); offer = [n["args"] for n in ask(two, "set", "one", "ask")["next"] if n["args"][:1] == ["fix"]]; own = two / ".agents/skills/one"
+    case("set offers fix by the path of the one copy that it can mend", offer == [["fix", str(own)]] and ask(two, *offer[0])["end"] == "Done" and '"' in (own / "SKILL.md").read_text(), offer)
     # What bars the change bars the offer: pi's settings that cannot be read, and a SKILL.md that is a link out of its folder.
     (two / ".pi/agent/settings.json").write_text("{ no"); (two / "far.md").write_text(bad.replace("NAME", "two")); offers = lambda: [ask(two, "fix", "two", "--preview")["end"], *("fix two" in ask(two, c)["said"] for c in ("look", "list")), *(any(n["args"] == ["fix", "two"] for n in ask(two, *c)["next"]) for c in (("show", "two"), ("set", "two", "ask"))), next(s for s in ask(two, "list")["data"]["skills"] if s["name"] == "two")["header"]["can_fix"]]
     seen = [offers()]; (two / ".pi/agent/settings.json").write_text("{}"); seen.append(offers()); (two / ".agents/skills/two/SKILL.md").unlink(); (two / ".agents/skills/two/SKILL.md").symlink_to("../../../far.md"); seen.append(offers())

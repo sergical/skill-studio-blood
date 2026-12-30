@@ -689,10 +689,7 @@ fn edits_of(a: Look, files: Vec<File>) -> Result<(Vec<change.Edit>, str), str> n
                 shown.push("  ${answer.short(home, f.live)}${if f.old is .None { " (new file)" } else { "" }}\n${told(edit)}")
                 edits.push(edit)
             }
-            .Unfit { place } => {
-                let hint = if place is .Header { .. } | .Meta { .. } { NO_HEADER } else { "" }
-                return .Err("Nothing was changed, because ${answer.short(home, f.live)} is not written in a way this program can change safely.${hint}")
-            }
+            .Unfit { .. } => return .Err("Nothing was changed, because ${answer.short(home, f.live)} is not written in a way this program can change safely.")
         }
     }
     .Ok((edits, shown))

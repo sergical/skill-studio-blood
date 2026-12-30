@@ -640,7 +640,7 @@ def read_later():
     """`fix` of a skill of Codex's own is killed right before its record gets its ending. Then a person links the skill for pi, which reads it only since it is mended. `apply` must not take the mended header away from pi, and must say that the change is still open."""
     def leaf(h):
         file = skill(h / ".codex/skills/leaf", "leaf") / "SKILL.md"
-        file.write_text("---\nname: leaf\ndescription: * Read a leaf\n---\nLeaf.\n")
+        file.write_text("---\nname: leaf\ndescription: % Read a leaf\n---\nLeaf.\n")
         return "fix leaf"
     h, cmd = fresh(leaf)
     k = next(i for i, call in enumerate(run(h, cmd).calls) if call.endswith("turn.0.kept"))
@@ -650,7 +650,7 @@ def read_later():
     (h / ".pi/agent/skills").mkdir(parents=True)
     (h / ".pi/agent/skills/leaf").symlink_to("../../../.codex/skills/leaf")
     r = run(h, ["apply"])
-    check('"* Read a leaf"' in (h / ".codex/skills/leaf/SKILL.md").read_text() and any(s in r.said for s in SAID_OPEN), "a stopped fix, and then pi given the skill: apply takes the mended header away, or does not say that the change is open", r.said)
+    check('"% Read a leaf"' in (h / ".codex/skills/leaf/SKILL.md").read_text() and any(s in r.said for s in SAID_OPEN), "a stopped fix, and then pi given the skill: apply takes the mended header away, or does not say that the change is open", r.said)
     shutil.rmtree(h)
 
 

@@ -18,8 +18,10 @@ fn called_alone(a: Look, k: u64) -> str {
 fn mended(a: Look, k: u64) -> Result<str, No> needs { disk.Read } {
     let (s, home, whom) = (a.facts.skills[k].clone(), a.facts.home.clone(), against(a, k))
     let (name, own) = (facts.name_of(s), facts.in_repo(a.facts, k))
-    let theirs = s.flaws.filter { x => !x.mends }
-    if !theirs.is_empty() { return .Err(No { why: "What to write there is yours to say.\n${std.text.join(theirs.map { x => x.to_do.clone() }, "\n")}", next: [] }) }
+    let text = (change.text_at(std.path.join(s.folder, "SKILL.md")) catch { std.sys.IoError { kind, .. } => return .Err(No { why: "SKILL.md: ${kind}.", next: [] }) }) ?? ""
+    let y = facts.Yaml.new()
+    let head = facts.mend(text, mut y).head
+    if head.is_empty() { return .Err(No { why: "What to write there is yours to say.\n${std.text.join(s.flaws.filter({ x => whom.any { i => facts.refuses(a.agents[i], x) } }).map { x => x.to_do.clone() }, "\n")}", next: [] }) }
     let shut = elsewhere(a, meant_by(a, plan.Aim { name: name.clone(), files: plan.targets(a.facts, name, own), mixed: [] }, own, false, []), s.folder)
     if !shut.is_empty() { return .Err(No { why: shut, next: [] }) }
     if !may_go(a, s.folder, true) { return .Err(No { why: "${answer.short(home, s.folder)} is no agent's own folder: a link or a setting leads there. Whoever keeps that folder has to mend it there.", next: [] }) }
@@ -32,12 +34,6 @@ fn mended(a: Look, k: u64) -> Result<str, No> needs { disk.Read } {
             }
         }
     }
-    let text = (change.text_at(std.path.join(s.folder, "SKILL.md")) catch { std.sys.IoError { kind, .. } => return .Err(No { why: "SKILL.md: ${kind}.", next: [] }) }) ?? ""
-    let y = facts.Yaml.new()
-    let head = facts.mend(text, mut y).head
-    // The new header is read again: nothing is wrong with it, and it says what the old one did.
-    let after = facts.skill_in(s.folder, std.bytes.of_str(keys.set(text, .Head, .Some(head.clone())) ?? ""), mut y)
-    if !after.flaws.is_empty() || after.name != s.name || after.description != s.description { return .Err(No { why: "SKILL.md is not written in a way this program can change safely.", next: [] }) }
     .Ok(head)
 }
 

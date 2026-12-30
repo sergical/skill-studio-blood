@@ -578,13 +578,9 @@ pub fn fences(src: [u8]) -> Fences {
     let (line, from): (u64, u64) = (0, 0)
     while from < src.len() {
         let end = std.bytes.find(src, from, src.len(), "\n")
-        let (at, to) = (Fence { line, from, to: std.num.min(end + 1, src.len()) }, from)
-        while to < end && (src[to] == ' ' || src[to] == '\t') { to += 1 }
-        let dashes = to + 3 <= end && src[to] == '-' && src[to + 1] == '-' && src[to + 2] == '-'
-        let rest = to + 3
-        while dashes && rest < end && (src[rest] == ' ' || src[rest] == '\t' || src[rest] == '\r') { rest += 1 }
-        let whole = dashes && rest == end
-        if whole && to == from { if line == 0 { out.open = .Some(at) } else { out.close = .Some(at); return out } } else if line == 0 { return out } else if out.like is .None && dashes && (whole || to == from) { out.like = .Some(at) }
+        let (at, text) = (Fence { line, from, to: std.num.min(end + 1, src.len()) }, std.text.from_utf8_lossy(src[from..end]))
+        let (whole, left) = (text.trim() == "---", text.starts_with("---"))
+        if whole && left { if line == 0 { out.open = .Some(at) } else { out.close = .Some(at); return out } } else if line == 0 { return out } else if out.like is .None && (whole || left) { out.like = .Some(at) }
         line += 1
         from = end + 1
     }
