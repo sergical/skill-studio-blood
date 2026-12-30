@@ -14,13 +14,12 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let x = match same_removal(r, a, c)? { .Ok(x) => x, .Err(no) => return .Err(no) }
     if x is .Some(_) { return .Ok(x) }
     if change.mends(c) {
-        let broken: Vec<u64> = []
-        for path in change.paths(c) {
-            let folder = std.path.parent(path) ?? ""
-            let .Some(k) = a.at.lookup_str(folder) else { return .Err(because("no agent looks in ${answer.short(c.home, folder)} now", [])) }
-            if !broken.contains(k) { broken.push(k) }
+        let .Some(k) = a.at.lookup_str(c.hopes[0].folder) else { return .Err(because("no agent looks in ${answer.short(c.home, c.hopes[0].folder)} now", [])) }
+        // Only the agents it is recorded for may lose the skill again when it is stopped halfway.
+        return match repair(a, k, c.asked) {
+            .Err(no) => .Err(offered_from(r, c.from, declined([no]))),
+            .Ok(plan) => if plan.c.hopes == c.hopes { .Ok(.None) } else { .Err(offered_from(r, c.from, because("other agents would have ${name_at(a, c.hopes[0].folder)} by it now than did then", [answer.Next { say: "Mend it for those", args: ["fix", called_alone(a, k)] }]))) }
         }
-        return match repair(a, broken, c.asked) { .Err(nos) => .Err(declined(nos)), .Ok(_) => .Ok(.None) }
     }
     let after = look_with(r.who, c.home, c.from, c.edits)?
     let vain = in_vain(a, after, c)

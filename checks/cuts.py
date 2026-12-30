@@ -275,11 +275,11 @@ def no_shared_link(h):
     return "set pdf ask"
 
 
-# A header that pi refuses, mended and as it was.
+# A header that pi refuses, mended and as it was, beside another copy that it refuses too.
 def plain_fix(h):
     pdf, _ = home(h)
-    (pdf / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf: all of it.\n---\nUse pdf.\n")
-    return "fix pdf"
+    for folder in (pdf, skill(h / ".pi/agent/skills/pdf", "pdf")): (folder / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf: all of it.\n---\nUse pdf.\n")
+    return f"fix {pdf}"
 
 
 def undo_fix(h):

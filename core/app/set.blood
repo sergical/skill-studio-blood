@@ -79,8 +79,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     } else {
         for m in all {
             if refusal(a, m, i, to)? is .Some(no) {
-                let faulty = m.folders.map { folder => a.at.lookup_str(folder) ?? 0 }.filter { k => !(a.facts.skills[k].header is .Good) && !against(a, k).is_empty() }
-                for k in faulty { if repair(a, [k], "fix") is .Ok(_) { no.next.push(answer.Next { say: "To mend its header first", args: ["fix", called_alone(a, k)] }) } }
+                for folder in m.folders { if a.at.lookup_str(folder) is .Some(k) && repair(a, k, "fix") is .Ok(_) { no.next.push(answer.Next { say: "To mend its header first", args: ["fix", called_alone(a, k)] }) } }
                 no.next.append_move(from_home(a, m, i, to)?)
                 nos.push(no)
                 continue

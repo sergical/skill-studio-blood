@@ -255,15 +255,35 @@ def faults_in_a_header():
     colon, at_sign, good = ("---\n%sdescription: %s\n---\nHi\n" % x for x in (("", "Read notes: daily"), ("name: leaf\n", "@me reads"), ("name: leaf\n", "Own"))); done4 = ["Done"] * 4; seen, wants = {}, {}
     for what, shared, own, later, whom, ends in (
         ("no name", colon, "", "", "pi", done4), ("a blank name", colon.replace("desc", 'name: ""\ndesc', 1), "", "", "pi", done4), ("another name", colon.replace("desc", "name: other\ndesc", 1), "", "", "pi", done4),
-        ("pi has its own", at_sign, good, "", "OpenCode", done4), ("both copies at fault", at_sign, at_sign, "", "OpenCode and pi", done4), ("pi gets its own", at_sign, "", good, "OpenCode and pi", done4),
+        ("pi has its own", at_sign, good, "", "OpenCode", done4), ("pi gets its own", at_sign, "", good, "OpenCode and pi", ["Done", "Done", "Failed", "Failed"]),
         ("nobody gains it", colon.replace("desc", "name: leaf\ndesc", 1), good, "", None, ["Failed"] * 4), ("nobody gains it again", colon, "", good, "pi", ["Done", "Done", "Failed", "Failed"])):
         home2 = new_home(()); file, private = (home2 / d / "leaf/SKILL.md" for d in (".agents/skills", ".pi/agent/skills")); file.parent.mkdir(parents=True); file.write_text(shared); name = "other" if "other" in shared else "leaf"
         if own: private.parent.mkdir(parents=True); private.write_text(own)
         offered = ["fix", name] in [n["args"] for n in ask(home2, "show", str(file.parent))["next"]] or ["fix", str(file.parent)] in [n["args"] for n in ask(home2, "show", str(file.parent))["next"]]; preview = ask(home2, "fix", name, "--preview")["end"]; first = ask(home2, "fix", name); got = [first["end"], ask(home2, "undo")["end"]]
         if later: private.parent.mkdir(parents=True); private.write_text(later)
         got += [ask(home2, "redo", "--preview")["end"], ask(home2, "redo")["end"]]; m = re.search("for ([^.]*)\\.", first["said"].split("\n")[0]) if first["end"] == "Done" else None
-        seen[what] = [offered, preview, m and m[1], got, file.read_text() != shared, private.exists() and private.read_text() == (own or later)]; wants[what] = [bool(whom), ends[0], whom, ends, ends[3] == "Done", bool(own or later) and own != at_sign]
+        seen[what] = [offered, preview, m and m[1], got, file.read_text() != shared, private.exists() and private.read_text() == (own or later)]; wants[what] = [bool(whom), ends[0], whom, ends, ends[3] == "Done", bool(own or later)]
     case("fix and redo mend a header when an agent gains the skill by it, and no agent loses the copy it has", seen == wants, {k: v for k, v in seen.items() if v != wants[k]})
+    # Three copies of one name, pi's own without a fault and before the others. Each place offers `fix` for just the copies whose own preview would do it, and the name alone writes nothing.
+    def copies(texts, *order):
+        home = new_home(()); at = {d: home / d / "leaf/SKILL.md" for d in texts}; (home / ".pi/agent").mkdir(parents=True, exist_ok=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [f"~/{d}" for d in order]}))
+        for d, file in at.items(): file.parent.mkdir(parents=True); file.write_text(texts[d])
+        return home, at, lambda: {d for d, file in at.items() if file.read_text() != texts[d]}
+    home2, at2, written = copies({".agents/skills": at_sign, "a": at_sign, ".pi/agent/skills": good}, ".pi/agent/skills", "a"); no = ask(home2, "fix", "leaf"); by = lambda a: {n["args"][1] for n in a["next"] if n["args"][0] == "fix"}
+    seen = [{str(f.parent) for f in at2.values() if ask(home2, "fix", str(f.parent), "--preview")["end"] == "Done" and f.read_text() != good}, by(no), by(ask(home2, "fix", "leaf", "--preview")), by(ask(home2, "show", "leaf")), by(ask(home2, "set", "leaf", "ask")), {s["id"] for s in ask(home2, "list")["data"]["skills"] if s["header"] and s["header"]["can_fix"]}, *({str(f.parent) for d, f in at2.items() if f"skill-studio fix ~/{d}/leaf" in ask(home2, *w)["said"]} for w in (("look",), ("list",)))]
+    case("fix of a name that two faulty copies have names both, mends none, and every offer is for the one that its own preview mends", seen == [{str(at2[".agents/skills"].parent)}] * 8 and no["end"] == "Failed" and "~/.agents/skills/leaf" in no["said"] and "~/a/leaf: No agent would load it" in no["said"] and not written(), [seen, no])
+    # Two faulty copies that pi reads: one is mended and no other, and `redo` of that ends as Done after the order of the folders is turned.
+    home2, at2, written = copies({"a": colon, "b": colon}, "a", "b"); no = ask(home2, "fix", "leaf"); ends = [no["end"], sorted(by(no)) == [str(f.parent) for f in at2.values()], written(), ask(home2, "fix", str(at2["a"].parent))["end"], written(), ask(home2, "fix", "leaf")["end"], ask(home2, "undo")["end"], written()]
+    (home2 / ".pi/agent/settings.json").write_text('{"skills":["~/b","~/a"]}'); ends += [ask(home2, "redo", "--preview")["end"], ask(home2, "redo")["end"], written(), ask(home2, "apply")["end"], [c["state"] for c in ask(home2, "history")["data"]["changes"]]]
+    case("fix mends one copy at a time, and redo of it holds when pi reads the folders in another order", ends == ["Failed", True, set(), "Done", {"a"}, "Failed", "Done", set(), "Done", "Done", {"a"}, "Done", ["in-effect"]], ends)
+    # When another agent would have the skill by it now, or one less, `redo` writes nothing and offers `fix`, which does it.
+    seen = []
+    for gone in (True, False):
+        home2, at2, written = copies({".agents/skills": at_sign, **({".pi/agent/skills": good} if gone else {})}); private = home2 / ".pi/agent/skills/leaf"; ends = [ask(home2, w, *n)["end"] for w, *n in (("fix", "leaf"), ("undo",))]
+        if gone: shutil.rmtree(private); at2.pop(".pi/agent/skills")
+        else: private.mkdir(parents=True); (private / "SKILL.md").write_text(good)
+        no = [ask(home2, "redo", *n) for n in (["--preview"], [])]; seen.append(ends + [a["end"] for a in no] + [written(), ask(home2, *no[1]["next"][0]["args"])["end"] if no[1]["next"] else "", written()])
+    case("redo of fix writes nothing when it would be for other agents than then, and its offer does it", seen == [["Done", "Done", "Failed", "Failed", set(), "Done", {".agents/skills"}]] * 2, seen)
     no = ask(home, "fix", "notes"); same = ask(home, "fix", "csv")
     case("a missing description is not made up: the answer says what to write, and a header without a fault is left", (no["end"], same["end"], same["undo"]) == ("Failed", "Done", None) and "description: What it does" in no["said"] and not rows["notes"]["header"]["can_fix"] and at["notes"].read_text() == "---\nname: notes\n---\nUse notes.\n", [no, same])
     # Two copies of one name, and one of them asked for: the offer is for that one. And two skills in one command: one offer for each.
@@ -310,12 +330,10 @@ def faults_in_a_header():
             here = lambda *a: json.loads(program(way / "r", way, *a).stdout); key = f"{named} in {whose}"; wants[key] = [own] * 5
             seen[key] = [here("list")["data"]["skills"][0]["header"]["can_fix"], ["fix", "leaf"] in [n["args"] for n in here("show", "leaf")["next"]], here("fix", "leaf", "--preview")["end"] == "Done", here("fix", "leaf")["end"] == "Done", '"' in file.read_text()]
     case("fix, its preview, list and show leave alone what settings name by a link, in each form", seen == wants, {k: v for k, v in seen.items() if v != wants[k]})
-    # The same question before `redo`: the settings named the folder itself when it was mended, and name a link to it now. Also when that copy was mended beside another one, and no agent gained it.
-    for beside in (False, True):
-        home = new_home(()); at = [home / d / "leaf/SKILL.md" for d in ("mine", ".agents/skills", ".pi/agent/skills")]; (home / "lib").symlink_to("mine"); named = home / ".pi/agent/settings.json"; named.parent.mkdir(parents=True)
-        for file, about in zip(at if beside else at[:1], ("@me reads", "@me reads", "Own")): file.parent.mkdir(parents=True); file.write_text(f"---\nname: leaf\ndescription: {about}\n---\nHi\n")
-        named.write_text('{"skills":["~/.pi/agent/skills","~/mine"]}'); ends = [ask(home, "fix", "leaf")["end"], '"' in at[0].read_text(), ask(home, "undo")["end"]]; named.write_text('{"skills":["~/.pi/agent/skills","~/lib"]}'); no = [ask(home, *w) for w in (("fix", "leaf"), ("redo", "--preview"), ("redo",))]
-        case(f"redo of fix leaves alone what fix would leave alone now, for the same reason{', beside another copy' if beside else ''}", ends == ["Done", True, "Done"] and all(a["end"] == "Failed" and a["said"].count("a link leads there") == 1 for a in no) and '"' not in at[0].read_text() and not any(["redo"] in [n["args"] for n in c["next"]] for c in ask(home, "history")["data"]["changes"]), [ends, no])
+    # The same question before `redo`: the settings named the folder itself when it was mended, and name a link to it now.
+    home = new_home(()); file = home / "mine/leaf/SKILL.md"; file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", "leaf")); (home / "lib").symlink_to("mine"); (home / ".pi/agent").mkdir(parents=True); named = home / ".pi/agent/settings.json"
+    named.write_text('{"skills":["~/mine"]}'); ends = [ask(home, w, *n)["end"] for w, *n in (("fix", "leaf"), ("undo",))]; named.write_text('{"skills":["~/lib"]}'); no = [ask(home, *w) for w in (("fix", "leaf"), ("redo", "--preview"), ("redo",))]
+    case("redo of fix leaves alone what fix would leave alone now, for the same reason", ends == ["Done"] * 2 and all(a["end"] == "Failed" and "a link leads there" in a["said"] for a in no) and '"' not in file.read_text() and not any(["redo"] in [n["args"] for n in c["next"]] for c in ask(home, "history")["data"]["changes"]), [ends, no])
     # A repo that the person does not trust in pi yet, which alone would refuse the skill: trust decides, and fix is offered after that. And one whose settings for pi cannot be read.
     home = new_home(()); repo = home / "r"; (repo / ".git").mkdir(parents=True); file = repo / ".agents/skills/leaf/SKILL.md"; file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", "leaf")); (home / ".pi/agent").mkdir(parents=True)
     here = lambda *a: json.loads(program(repo, home, *a).stdout); offers = lambda: ["fix leaf" in here("look")["said"], ["fix", "leaf"] in [x["args"] for x in here("show", "leaf")["next"]], ["fix", "leaf"] in [x["args"] for x in here("set", "leaf", "ask")["next"]]]

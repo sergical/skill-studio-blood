@@ -162,14 +162,11 @@ fn declined(nos: Vec<No>) -> answer.Answer<answer.Changed> {
     out
 }
 
-/// `skills` of look `a`, each that has a fault with whether `fix` mends it, and why not. One plan for all of them takes a few looks at the disk, and one for each takes that for each: so it is asked first, and says yes for each.
+/// `skills` of look `a`, each that has a fault with whether `fix` mends it, and why not.
 fn with_fix(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read, disk.Database } {
-    let faulty: Vec<u64> = []
-    for s in skills { if s.header is .Some(_) && a.at.lookup_str(s.path) is .Some(k) && mended(a, k) is .Ok(_) { faulty.push(k) } }
-    let all = faulty.len() > 1 && repair(a, faulty, "fix") is .Ok(_)
     for s in mut skills {
         let (.Some(h), .Some(k)) = (s.header.clone(), a.at.lookup_str(s.path)) else { continue }
-        let why: Option<str> = if all && faulty.contains(k) { .None } else { match repair(a, [k], "fix") { .Ok(_) => .None, .Err(nos) => .Some(nos[0].why.clone()) } }
+        let why: Option<str> = match repair(a, k, "fix") { .Ok(_) => .None, .Err(no) => .Some(no.why) }
         s.header = .Some(answer.Header { can_fix: why is .None, why, ..h })
     }
     skills
