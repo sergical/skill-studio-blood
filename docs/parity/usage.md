@@ -81,6 +81,10 @@ Accepted, because it is rare:
 - While the choices file cannot be written, an advice stands. The advised command says why it cannot be done.
 - When the files of another skill cannot all be read, the advice stands, and the answer says that this one may name it.
 - The advice goes by a count that may be 7 days old. It gives the days.
+- With two Macs that share this record, one whose count is current is enough. What the other one did since its own last count is not known here, and nothing says so. It would otherwise stop all advice for good once a Mac is given away.
+- A skill that only a repo's own pi settings lead to is not asked, from another folder, whom it names. The skills in the folders where agents look are.
+- A skill that an update brought into the folder of another one, in place of one of another name, has the age of that folder.
+- A change in the history that cannot be read is not asked what it put where. `history` names it.
 
 ### Looking at sessions
 
