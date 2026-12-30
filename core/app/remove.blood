@@ -32,10 +32,10 @@ fn of_repo(a: Look, e: facts.Entry) -> bool { a.facts.places[e.place].project &&
 fn behind(a: Look, e: facts.Entry) -> str { if e.skill is .Some(k) { a.facts.skills[k].folder.clone() } else { "" } }
 fn is_called(a: Look, e: facts.Entry, name: str) -> bool { e.skill is .Some(k) && facts.name_of(a.facts.skills[k]) == name }
 
-/// Whether the agent of way `w` looks in that folder by itself. One that only settings name, the person's own or a repo's, holds the originals a person writes.
+/// Whether the agent of way `w` looks in that folder by itself: at home it looks in none that it has for repos. One that only settings name, the person's own or a repo's, holds the originals a person writes.
 fn usual(a: Look, w: facts.Way) -> bool {
     let agent = a.agents[w.agent]
-    w.named.is_empty() || agent.reads.contains(w.path) || agent.project_reads.any { rel => w.path == std.path.join(a.facts.root, rel) || w.path == std.path.join(a.facts.folder, rel) }
+    w.named.is_empty() || agent.reads.contains(w.path) || a.facts.folder != a.facts.home && agent.project_reads.any { rel => w.path == std.path.join(a.facts.root, rel) || w.path == std.path.join(a.facts.folder, rel) }
 }
 
 /// Whether what is at the real place `spot` may go: it is in a folder where an agent looks for skills, with no link on the way there, since what is behind one, such as a checkout of settings, is another's. In a folder that is not
@@ -232,11 +232,12 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     let kept: Vec<str> = []
     let whole = !one || item_at(a, disk.firm(typed_path(r.home, r.folder, word))) is .None
     for e in found { let (folder, at) = (behind(a, e), answer.short(r.home, behind(a, e))); if whole && !in_one(spots, folder) && !(stays.any { s => behind(a, s) == folder }) && !kept.contains(at) { kept.push(at) } }
-    // Someone in a repo who takes away the one of the home folder, or again the one of another repo, may have another one there.
-    let near = asker.facts.root == a.facts.root
+    // Someone in a repo who takes away the one of the home folder, or again the one of another folder, may have another one there.
+    let near = asker.facts.folder == a.facts.folder
+    let same = asker.facts.root == a.facts.root
     let there = if near || reader == r.home { [] } else { who_has(provide { Without(spots.clone()) } { look(r.who, r.home, reader) }, [], name).filter { x => sources.within(x.0.1, asker.facts.root) } }
-    let own = std.text.join(there.map { x => "In this repo ${has_still(r, x.0, x.1)}" }, "")
-    let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${if name.is_empty() { "" } else { afterwards(r, a, after, brought, name, one, if a.facts.folder == r.home { "from your home folder" } else { "in ${repo}" }, !near && (one || a.facts.folder != r.home)) }}${own}${if one { "" } else { choices_left(r, a, [name.clone()], found)? }}"
+    let own = std.text.join(there.map { x => "In this ${if same { "folder" } else { "repo" }} ${has_still(r, x.0, x.1)}" }, "")
+    let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${if name.is_empty() { "" } else { afterwards(r, a, after, brought, name, one, if a.facts.folder == r.home { "from your home folder" } else if same && !near { "from ${answer.short(r.home, a.facts.folder)}" } else { "in ${repo}" }, !near && (one || a.facts.folder != r.home)) }}${own}${if one { "" } else { choices_left(r, a, [name.clone()], found)? }}"
     let left: Vec<answer.Left> = []
     for i in 0..after.agents.len() { if after.facts.here[i] && has_at(after, brought, i, name) is .Some((_, at)) && stays.find({ e => disk.firm(e.path) == at }) is .Some(e) { left.push(answer.Left { id: .Some(behind(a, e)), agent: .Some(after.agents[i].key.clone()), why: "It still has ${name}, at ${answer.short(r.home, at)}" }) } }
     let link = if name.is_empty() { "the dead link " } else { "the link " }
@@ -254,10 +255,10 @@ fn same_removal(r: Run, now: Look, c: change.Change) -> Result<Option<Removal>, 
     let (goes, went) = (change.paths(x.change).map { p => disk.firm(p) }, change.paths(c).map { p => disk.firm(p) })
     if goes.len() == went.len() && goes.all({ p => went.contains(p) }) { .Ok(.Some(x)) } else { .Err(offered_from(r, c.from, because("${c.asked} would not take the same as it did then", [take("Take away what is there now", word, word != said)]))) }
 }
-/// The refusal `no`, worked out in the folder `from`, for someone in the folder of `r`: what it offers with `--here` is for the first.
+/// The refusal `no`, worked out in the folder `from`, for someone in the folder of `r`: what it offers is worked out there too.
 fn offered_from(r: Run, from: str, move no: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> {
     if r.folder == from { return no }
-    for n in mut no.next { if n.args.contains("--here") { n = answer.Next { say: "${n.say}: cd ${disk.typed(from)} && skill-studio ${std.text.join(n.args.map { w => disk.typed(w) }, " ")}", args: [] } } }
+    for n in mut no.next { if !n.args.is_empty() { n = answer.Next { say: "${n.say}: cd ${disk.typed(from)} && skill-studio ${std.text.join(n.args.map { w => disk.typed(w) }, " ")}", args: [] } } }
     no
 }
 

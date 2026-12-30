@@ -802,6 +802,8 @@ def removing_from_a_repo():
     for at, named, more in ((".pi/agent/skills", "skills", []), ("shop/.pi/skills", "HOME/shop/.pi/skills", ["--here"])):
         home = new_home(()); repo = home / "shop"; (repo / ".git").mkdir(parents=True); (home / ".pi/agent").mkdir(parents=True); skill_at(home, f"{at}/pdf", "pdf"); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [named.replace("HOME", str(home))]})); (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
         ends.append((of(repo, "remove", "pdf", *more)["end"], (home / at / "pdf").exists()))
+    home = new_home(()); skill_at(home, ".pi/skills/pdf", "pdf"); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [str(home / ".pi/skills")]})); no = of(home, "remove", "pdf")
+    case("a folder in the home folder that pi looks in only in repos is not its own there", no["end"] == "Failed" and (home / ".pi/skills/pdf/SKILL.md").exists(), no)
     case("a folder of pi's own that its settings name as well is one that a skill can be taken from", ends == [("Done", False)] * 2, ends)
     # A removal in one repo, made again from another that has a copy of its own. When these fail: `afterwards`, or `there` in `removal`; then `same_removal`.
     home = new_home(()); one, two = home / "one", home / "two"
@@ -810,6 +812,17 @@ def removing_from_a_repo():
     case("redo of a removal names the repo it was made in, and what the one it runs in still has", [a["end"] for a in seen] == ["Done"] * 3 and all("in ~/one, no agent has pdf" in a["said"] for a in seen) and ["In this repo Codex still has pdf, at ~/two/.agents/skills/pdf" in a["said"] for a in seen] == [True, True, False], seen)
     (one / ".codex/skills").mkdir(parents=True); (one / ".codex/skills/pdf").symlink_to("../../.agents/skills/pdf"); no = of(two, "redo"); ways = [(n["args"], n["say"].partition(": ")[2]) for n in no["next"]]
     case("what a refused redo offers for the repo of the change is a command for that repo", no["end"] == "Failed" and ways == [([], f"cd {one} && skill-studio remove pdf --here")], no)
+    # The same by a path, which is no agent's folder from the other repo.
+    home = new_home(()); one, two = home / "one", home / "two"
+    for at in (one, two): (at / ".git").mkdir(parents=True)
+    for at in (".agents", ".claude"): skill_at(home, one / at / "skills/pdf", "pdf")
+    of(one, "remove", ".claude/skills/pdf"); of(one, "undo"); (one / ".cursor/skills").mkdir(parents=True); (one / ".cursor/skills/pdf").symlink_to("../../.claude/skills/pdf"); no = of(two, "redo"); ways = [n["say"].partition("cd ")[2] for n in no["next"]]
+    case("nor is a path offered that is not known where redo runs", no["end"] == "Failed" and len(ways) >= 1 and all(w.startswith(f"{one} && skill-studio remove ") for w in ways), no)
+    # One repo, taken away at its top and made again from a folder below that has a copy of its own.
+    home = new_home(()); repo = home / "shop"; sub = repo / "web"; (repo / ".git").mkdir(parents=True)
+    for at in (repo, sub): skill_at(home, at / ".claude/skills/pdf", "pdf")
+    of(repo, "remove", "pdf", "--here"); of(repo, "undo"); seen = [of(sub, "redo", *more) for more in (["--preview"], [])]
+    case("redo from a folder below says what that folder still has, and not that no agent has it", all(a["end"] == "Done" and "in this repo" not in a["said"] and "In this folder Claude Code" in a["said"] and "~/shop/web/.claude/skills/pdf" in a["said"] for a in seen), seen)
 
 
 def removing_what_leads_elsewhere():
