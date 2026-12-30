@@ -131,8 +131,9 @@ fn plugin_commands(dir: str, entry: std.json.Value, own: std.json.Value, mut los
     out
 }
 
-/// The settings that an administrator gives Claude Code, which go before all others.
+/// The settings that an administrator gives Claude Code, which go before all others: this file, and before it those in the folder beside it, of which the last by name has the last word.
 const MANAGED: str = "/Library/Application Support/ClaudeCode/managed-settings.json"
+const MANAGED_MORE: str = "/Library/Application Support/ClaudeCode/managed-settings.d"
 
 /// What a settings file of Claude Code says of plugins: each by its name, with the value it has. `why` is why the file cannot be read, and empty when it can. `ignored` is why Claude
 /// Code takes nothing of the file, and empty when it does: see `facts.skips`.
@@ -154,18 +155,28 @@ pub fn settings_at(path: str) -> Settings needs { disk.Read } {
 /// The value that the file has for the plugin `name`, as JSON.
 pub fn Settings.says(s: Settings, name: str) -> Option<str> { if s.values.find({ v => v.0 == name }) is .Some(v) { .Some(std.json.encode(v.1)) } else { .None } }
 
-/// The settings files that may say whether a plugin is on in a session that starts in `folder`, the one that has the last word first. `user` is the person's own. Claude Code reads the shared file of
+/// The settings files of Claude Code that count in a session that starts in `folder`, the one that has the last word first. `user` is the person's own. Claude Code reads the shared file of
 /// that folder alone and not of one above it, and the local one of the repo's main folder also in its worktrees.
-pub fn settings_in(folder: str, user: str) -> Vec<Settings> needs { disk.Read } {
-    let paths: Vec<str> = [MANAGED]
+fn claude_files(folder: str, user: str) -> Vec<str> needs { disk.Read } {
+    let more: Vec<std.sys.DirEntry> = disk.items(MANAGED_MORE) catch { std.sys.IoError { .. } => [] }
+    let paths = more.map { e => e.name.clone() }.filter { n => n.ends_with(".json") && !n.starts_with(".") }
+    paths.sort()
+    paths.reverse()
+    paths = paths.map { n => std.path.join(MANAGED_MORE, n) }
+    paths.push(MANAGED.clone())
     let top = disk.repo_of(folder)
     if !top.is_empty() { paths.push(std.path.join(top, LOCAL)) }
     for rel in [LOCAL, SHARED_SETTINGS] { paths.push(std.path.join(folder, rel)) }
     paths.push(user.clone())
-    let out: Vec<Settings> = []
-    for path in paths { if !(out.any { s => s.path == path }) { out.push(settings_at(path)) } }
+    let out: Vec<str> = []
+    for path in paths { if !out.contains(path) { out.push(path.clone()) } }
     out
 }
+
+/// Those files with what each says of plugins.
+pub fn settings_in(folder: str, user: str) -> Vec<Settings> needs { disk.Read } { claude_files(folder, user).map { path => settings_at(path) } }
+
+fn is_managed(path: str) -> bool { path == MANAGED || path.starts_with("${MANAGED_MORE}/") }
 
 /// The settings files below a folder that its repo shares, and that are one person's own.
 pub const SHARED_SETTINGS: str = ".claude/settings.json"
@@ -184,7 +195,7 @@ pub fn stands_by(name: str, files: Vec<Settings>, home: str) -> Plugin {
         out.state = .Some(if says == "true" { .Auto } else { .Off })
         out.by = .Some(s.path.clone())
         if says.starts_with("[") { out.can = [.Off]; out.why = .Some("It has a list there, which Skill Studio does not write over") }
-        if s.path == MANAGED { out.can = []; out.why = .Some("The settings of this Mac's administrator decide it") }
+        if is_managed(s.path) { out.can = []; out.why = .Some("The settings of this Mac's administrator decide it") }
         return out
     }
     if out.why is .None { out.why = .Some("No settings file turns it on") }

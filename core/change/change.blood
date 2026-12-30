@@ -318,7 +318,7 @@ pub fn Left.none(l: Left) -> bool { l.changed_since.is_empty() && l.stuck.is_emp
 /// The agent whose settings keys like `sets` are, in whatever file they stand: its usual one, a moved one or a repo's. `None` for what is no agent's settings, as the header of a skill or the wants file.
 pub fn whose(sets: Vec<Set>) -> Option<agents.Id> {
     if sets.is_empty() { return .None }
-    match sets[0].place { .Row { .. } | .NameRow { .. } => .Some(.Codex), .TomlItem { at, .. } => if at == ["skills"] { .Some(.Grok) } else { .None }, .JsonItem { .. } => .Some(.Pi), .Rule { .. } => .Some(.OpenCode), .Json { .. } => .Some(.Claude), _ => .None }
+    match sets[0].place { .Row { .. } | .NameRow { .. } => .Some(.Codex), .Toml { key, .. } => if key == "max_context_tokens" || key == "omit_skill_descriptions" { .Some(.Codex) } else { .None }, .TomlItem { at, .. } => if at == ["skills"] { .Some(.Grok) } else { .None }, .JsonItem { .. } => .Some(.Pi), .Rule { .. } => .Some(.OpenCode), .Json { .. } => .Some(.Claude), _ => .None }
 }
 
 /// The agents of `who`, by their number, that change `c` may make stand otherwise to a skill: what cannot be read stops it only when it hides something from one of them. An agent's

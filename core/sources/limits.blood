@@ -1,0 +1,71 @@
+/// The limit of the list of skills that Claude Code and Codex give their model: what it is now, and which settings file or variable says so. How each agent counts is told in docs/architecture.md.
+namespace sources
+
+/// The variable of Claude Code that sets its limit in characters and goes before the setting, from a settings file's `env` or from the shell.
+pub const CLAUDE_ROOM: str = "SLASH_COMMAND_TOOL_CHAR_BUDGET"
+
+/// The keys that a person's own settings file has for it.
+pub fn claude_key() -> keys.Place { .Json { at: [], key: "skillListingBudgetFraction" } }
+pub fn codex_key() -> keys.Place { .Toml { at: ["skills"], key: "max_context_tokens" } }
+/// Whether Codex leaves every description out, which it does without this key since version 0.176.
+pub fn codex_omits() -> keys.Place { .Toml { at: ["features"], key: "omit_skill_descriptions" } }
+
+/// One key as it counts now: its `value` as the file has it, `None` where none sets it and the agent's default holds. `by` is the file, or the variable and its file, and `above` says that it goes before the person's own file.
+@derive(Eq, Show)
+pub struct Ruled { value: Option<str>, by: str, above: bool }
+fn unruled() -> Ruled { Ruled { value: .None, by: "", above: false } }
+
+/// `size` is the limit itself, in characters when `in_characters` says so and else in the agent's own unit. `omits` is Codex's key for the descriptions. `idle` is why the agent takes nothing of the person's own file, and `lost`
+/// has what cannot be read and may decide it.
+pub struct Limit { size: Ruled, in_characters: bool, omits: Ruled, idle: Option<str>, lost: Vec<facts.Unread> }
+
+/// The limit that counts in a session of agent `a` in the folder of `f`, `None` for one that has none that this program knows. `room` is `CLAUDE_ROOM` as this program was started with it.
+pub fn limit_of(f: facts.Facts, a: agents.Agent, room: str) -> Option<Limit> needs { disk.Read } {
+    match a.id { .Claude => .Some(claude_limit(f, a.switch_file, room)), .Codex => .Some(codex_limit(f, a.switch_file)), _ => .None }
+}
+
+fn claude_limit(f: facts.Facts, user: str, room: str) -> Limit needs { disk.Read } {
+    let out = Limit { size: unruled(), in_characters: false, omits: unruled(), idle: .None, lost: [] }
+    let own = false
+    for path in claude_files(f.folder, user) {
+        own = own || path == user
+        let text = text_of(path, mut out.lost) ?? ""
+        if text.trim().is_empty() { continue }
+        let .Some(v) = keys.parsed(text, false) else { lose(mut out.lost, damaged(path, "It is not JSON this program can read")); continue }
+        if facts.skips(v) is .Some(why) { if path == user { out.idle = .Some(why) }; continue }
+        if !out.in_characters && v.get_view("env") is .Some(env) && env.get_view(CLAUDE_ROOM) is .Some(n) && characters(n.as_str() ?? std.json.encode(n)) is .Some(n) {
+            out.in_characters = true
+            out.size = Ruled { value: .Some(n), by: "${CLAUDE_ROOM} in ${facts.short(f.home, path)}", above: true }
+        }
+        // One that is no number above 0 and up to 1 is passed over.
+        if out.size.value is .None && v.get_view("skillListingBudgetFraction") is .Some(.Number { value }) && is_fraction(value.text) { out.size = Ruled { value: .Some(value.text.clone()), by: path.clone(), above: !own } }
+    }
+    if !out.in_characters && characters(room) is .Some(n) { out.in_characters = true; out.size = Ruled { value: .Some(n), by: "the variable ${CLAUDE_ROOM}", above: true } }
+    out
+}
+
+fn characters(text: str) -> Option<str> { if (std.num.parse_u64(text) ?? 0) > 0 { .Some(text.clone()) } else { .None } }
+
+/// Whether Claude Code takes `text` for its fraction.
+pub fn is_fraction(text: str) -> bool { let n = std.num.parse_f64(text) ?? 0.0; n > 0.0 && n <= 1.0 }
+
+/// The files that an administrator gives Codex: one below all others, one above them, and one that can hold a feature fast.
+const CODEX_LOWEST: str = "/etc/codex/config.toml"
+const CODEX_MANAGED: str = "/etc/codex/managed_config.toml"
+const CODEX_REQUIRED: str = "/etc/codex/requirements.toml"
+
+fn codex_limit(f: facts.Facts, config: str) -> Limit needs { disk.Read } {
+    let out = Limit { size: unruled(), in_characters: false, omits: unruled(), idle: .None, lost: [] }
+    let layers: Vec<Layer> = [layer(CODEX_LOWEST, mut out.lost)]
+    layers.append_move(codex_layers(f, config, mut out.lost))
+    layers.push(layer(CODEX_MANAGED, mut out.lost))
+    let own = false
+    for l in layers {
+        let .Some(text) = l.text else { if !(out.lost.any { u => u.path == l.path }) { lose(mut out.lost, damaged(l.path, "It is not TOML this program can read")) }; continue }
+        if keys.get(text, codex_key()) is .Some(v) && (std.num.parse_u64(std.text.replace(v, "_", "")) ?? 0) > 0 { out.size = Ruled { value: .Some(std.text.replace(v, "_", "")), by: l.path.clone(), above: own } }
+        if keys.get(text, codex_omits()) is .Some(v) { out.omits = Ruled { value: .Some(v), by: l.path.clone(), above: own } }
+        own = own || l.path == config
+    }
+    if keys.get(layer(CODEX_REQUIRED, mut out.lost).text ?? "", codex_omits()) is .Some(v) { out.omits = Ruled { value: .Some(v), by: CODEX_REQUIRED.clone(), above: true } }
+    out
+}

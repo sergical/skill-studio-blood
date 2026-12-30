@@ -39,38 +39,38 @@ fn list_line(a: Look, agent: u64) -> str {
 }
 
 /// The lines about one agent where its rule and its own list disagree.
-fn differences(a: Look, agent: u64) -> str {
+fn differences(a: Look, agent: u64, room: Option<Room>) -> str {
     let who = a.agents[agent].name
     let cut: Vec<str> = []
     let bare: Vec<str> = []
     let changed: Vec<str> = []
     let stale: Vec<str> = []
+    let long: Vec<str> = []
     let described = false
     for r in a.view.rows {
         if r.agent != agent { continue }
         if r.given is .Some(.Described) || r.given is .Some(.Shortened { .. }) { described = true }
         if r.given is .Some(.NameOnly) && r.differs is .None { bare.push(r.name.clone()) }
-        if r.given is .Some(.Shortened { .. }) { cut.push(r.name.clone()) }
+        if r.given is .Some(.Shortened { .. }) && r.differs != .Some(.TooLong) { cut.push(r.name.clone()) }
         match r.differs {
             .Some(.ChangedSince) => if !changed.contains(r.name) { changed.push(r.name.clone()) },
+            .Some(.TooLong) => long.push(r.name.clone()),
             .Some(.RuleOutOfDate) => stale.push(r.name.clone()),
             .Some(.ListFull) => if r.given is .Some(.NameOnly) { bare.push(r.name.clone()) },
             .None => {},
         }
     }
     let out = ""
-    let budget = a.view.budgets.find_index { b => b.agent == agent } ?? a.view.budgets.len()
-    if budget < a.view.budgets.len() {
-        let b = a.view.budgets[budget]
-        let room = if b.setting.is_empty() { "" } else { " Add to ${answer.short(a.facts.home, a.agents[agent].switch_file)}: ${b.setting}" }
-        let needs = "The list has ${b.listed} characters and needs ${if b.at_least { "at least " } else { "" }}${b.needed}.${room}"
-        let parts: Vec<str> = []
-        if !cut.is_empty() { parts.push("${cut.len()} descriptions were cut (${some(cut)})") }
-        if !bare.is_empty() { parts.push("${bare.len()} skills were given by name only (${some(bare)})") }
-        out.push("  Did not fit for ${who}: ${std.text.join(parts, ", ")}. ${needs}\n")
+    let (parts, own): (Vec<str>, Option<view.Budget>) = ([], if room is .Some(m) { m.budget.clone() } else { .None })
+    if !cut.is_empty() { parts.push("${cut.len()} descriptions were cut (${some(cut)})") }
+    if !bare.is_empty() { parts.push("${bare.len()} skills were given by name only (${some(bare)})") }
+    if own is .Some(b) && b.missing > 0 { parts.push("${b.missing} skills were left out") }
+    if own is .Some(b) && b.full {
+        out.push("  Did not fit for ${who}: ${std.text.join(parts, ", ")}. The list has ${b.listed} ${if b.unit is .Tokens { "tokens" } else { "characters" }} and needs ${if b.at_least { "at least " } else { "" }}${b.needed}.\n")
     } else if !bare.is_empty() && !described {
         out.push("  ${who} gave every skill by name only: its list holds no descriptions. Codex 0.176 and later do that.\n")
     }
+    if !long.is_empty() { out.push("  Longer than ${who} gives of any description: ${some(long)}. It gives ${a.facts.longest} characters.\n") }
     if !changed.is_empty() { out.push("  Changed since ${who}'s session: ${some(changed)}. A new session will show the change.\n") }
     if !stale.is_empty() { out.push("  Rule and list disagree for ${who}: ${some(stale)}. Nothing changed since its session, so the table of agents may be out of date.\n") }
     out
@@ -131,7 +131,7 @@ struct Tally { id: str, name: str, auto: u64, ask: u64, off: u64, hidden: u64, b
 @derive(std.Json)
 struct Seen { agents: Vec<Tally>, needs: Vec<str>, unread: Vec<answer.Unread> }
 
-fn summary(a: Look, used: Vec<uses.Count>, home: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
+fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
     let local = a.facts.folder != home
     let from = sources.plugins(a.facts, a.agents)
     let brought = of_plugins(a, mut from)
@@ -202,7 +202,12 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str) -> answer.Answer<Seen> nee
     }
     needs.push(unmet_line(a, w))
     needs.push(disagree(a, w.wishes))
-    for agent in 0..a.agents.len() { needs.push(differences(a, agent)) }
+    let next = answer.allow(unread)
+    for agent in 0..a.agents.len() {
+        let room = room_in(a, agent, shell_room, brought)
+        needs.push(differences(a, agent, room))
+        if room is .Some(m) { next.append_move(more_room(m)) }
+    }
     for u in unread { if !u.hides() { needs.push("  ${closed(u, a.agents, home)}\n") } }
     for s in a.facts.skills { if s.cut { needs.push("  ${long(s, home)}\n") } }
     for c in a.view.duplicated {
@@ -212,17 +217,19 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str) -> answer.Answer<Seen> nee
     }
     // The whole answer stays under 2 KB. The lines that do not fit are counted, and --json has them all.
     let last = uses_line(a, used)
+    let room: u64 = 80
+    for n in next { room += n.say.len() + n.command().len() + 1 }
     let lines = needs.trim_end().split("\n").filter { line => !line.is_empty() }
     let (left, broken, full): (u64, u64, bool) = (0, 0, false)
     for line in lines {
         let is_broken = line.starts_with("  Broken for ")
         if is_broken { broken += 1 }
-        full = full || out.len() + line.len() + last.len() + 80 >= 2048
+        full = full || out.len() + line.len() + last.len() + room >= 2048
         if full || (is_broken && broken > 5) { left += 1 } else { out.push("${line}\n") }
     }
     if left > 0 { out.push("  and ${left} more ${if left == 1 { "line" } else { "lines" }}. See all of it with: skill-studio look --json\n") }
     out.push(last)
-    answer.Answer { next: answer.allow(unread), ..answer.done(out, Seen { agents: counts, needs: lines.map { line => line.trim().clone() }, unread: answer.unread(home, a.agents, unread) }) }
+    answer.Answer { next, ..answer.done(out, Seen { agents: counts, needs: lines.map { line => line.trim().clone() }, unread: answer.unread(home, a.agents, unread) }) }
 }
 
 /// The lines for what the wants file asks that the disk does not have.

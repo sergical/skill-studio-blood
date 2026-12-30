@@ -81,7 +81,7 @@ pub fn codex_items(agent: u64, list: str) -> Vec<Listed> {
             let root = std.num.parse_u64(path[1..slash]) ?? roots.len()
             if root < roots.len() { path = "${roots[root]}${path[slash..path.len()]}" }
         }
-        out.push(Listed { agent, name, given, path, size: chars(entry) })
+        out.push(Listed { agent, name, given, path, size: chars(entry), bytes: entry.len() })
         entry = ""
     }
     out

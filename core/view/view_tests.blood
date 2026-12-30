@@ -34,6 +34,7 @@ fn word(r: Row) -> str {
     let differs = match r.differs {
         .Some(.ChangedSince) => " changed since",
         .Some(.ListFull) => " list full",
+        .Some(.TooLong) => " too long",
         .Some(.RuleOutOfDate) => " rule out of date",
         .None => "",
     }
@@ -82,7 +83,7 @@ test "the agent's own list adds plugin and built-in skills and shows a list that
         // The list held 82 characters and needs 25 more for the rest of pdf's description.
         assert v.budgets[0].listed == 82
         assert v.budgets[0].needed == 107
-        assert v.budgets[0].setting.starts_with("\"skillListingBudgetFraction\": 0.")
+        assert v.budgets[0].full
     }
 }
 
