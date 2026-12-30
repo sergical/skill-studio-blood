@@ -38,9 +38,11 @@ struct MainWindow: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color("Page"), ignoresSafeAreaEdges: .all)
             .toolbar {
-                if let agent = browser.wayBack {
+                // It stays while nothing is chosen, so that the title beside it does not jump.
+                if case .agent = browser.shelf {
                     ToolbarItem(placement: .navigation) {
-                        Button("Back to \(agent.name)", systemImage: "chevron.left") { browser.goBack() }.help("Back to \(agent.name)")
+                        let words = "Back\(browser.wayBack.map { " to \($0.name)" } ?? "")"
+                        Button(words, systemImage: "chevron.left") { browser.goBack() }.help(words).disabled(browser.wayBack == nil)
                     }
                 }
             }

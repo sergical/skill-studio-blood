@@ -200,7 +200,9 @@ nonisolated struct Program: Sendable {
             watch.cancel()
             await clear(group)
             if Task.isCancelled { throw .silent }
-            Log.program.error("\(name, privacy: .public) did not run: \(error)")
+            // What kind of error it was, and nothing with a path in it.
+            let kind = (error as? SubprocessError).map { "\($0.code), \($0.underlyingError.map { "\($0)" } ?? "no reason")" } ?? "\(type(of: error))"
+            Log.program.error("\(name, privacy: .public) did not run: \(kind, privacy: .public)")
             throw (error as? SubprocessError)?.code == .executableNotFound ? .missing : .crashed
         }
     }

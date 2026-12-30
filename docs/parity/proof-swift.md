@@ -45,6 +45,14 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/home-advice-dark.png)
 ![Nothing needs me](../../window/shots/home-without-light.png)
 ![The same in the dark](../../window/shots/home-without-dark.png)
+![The page of an agent whose list had no room](../../window/shots/agent-claude-light.png)
+![The same in the dark](../../window/shots/agent-claude-dark.png)
+![One without a limit, with skills it cannot load](../../window/shots/agent-pi-light.png)
+![The same in the dark](../../window/shots/agent-pi-dark.png)
+![One without a history](../../window/shots/agent-cursor-light.png)
+![The same in the dark](../../window/shots/agent-cursor-dark.png)
+![A skill of an agent, with the way back above the list](../../window/shots/agent-skill-light.png)
+![The same in the dark](../../window/shots/agent-skill-dark.png)
 ![No skill at all](../../window/shots/home-empty-light.png)
 ![The same in the dark](../../window/shots/home-empty-dark.png)
 ![First start without any history: no Activity in the sidebar](../../window/shots/activity-first-start-light.png)
@@ -52,7 +60,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 30 tests, half a minute, no window. Four wait for macOS to tell of a file change: they can fail while `fseventsd` is overloaded, as by `checks/cuts.py`
+window/run.sh test                # 31 tests, half a minute, no window. Four wait for macOS to tell of a file change: they can fail while `fseventsd` is overloaded, as by `checks/cuts.py`
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -142,6 +150,20 @@ Home is the first entry of the sidebar, and the window always starts there. In t
 | Look Again | Reads all again and counts the uses, on Home and at a skill, as its page tells them too: a test |
 | Cost with 401 skills | Three runs, 0.5 to 0.8 s from the press on Home until all is new, and the window is busy for 128 ms at most in one go. At the start five in place of two, and the three take 0.85 s of the 2.6 s after the double click. None while another part of the window is shown, also after a file was edited |
 | Keys | The rows have the keyboard at once. Return opens the skill or the change, and the menu "Change" has the rest: one entry for each thing to do, with the name of the skill, as "Mend call-notes", "Mend meeting-notes" and "Mend trip-notes" for a row of three. Cmd+Return does it where there is exactly one, and Shift+Cmd+C copies. Read through the accessibility interface: "Mend it: meeting-notes". VoiceOver itself was not listened to |
+
+## The page of an agent
+
+Step 28b, on 30 December, on the same home. It stands beside the skills of an agent until one of them is chosen, from the sidebar and from the table on Home.
+
+| Asked | Seen |
+|---|---|
+| The numbers | Equal to `limit`, `uses` and `look` of the same home, in one test: for Claude Code, whose list had no room, Codex without a list, pi without a limit and Cursor without a history |
+| The list it got last | How many skills came whole, shortened, by name alone or not at all, the room and what the list took are fields of [`limit`](../json.md#limit). Without a limit or a list its own words stand there |
+| What fills it most | `longest` of `limit`: the five skills that take the most with their whole description, also when the last list gave them by name alone |
+| What stops it | The problems of `look` that name this agent, in the rows of Home. That its list had no room is not among them, as it stands above with the same button |
+| A button | "Make room for all of it" changed the settings, said so on the page with Undo, and Cmd+Z there brought the old bytes back |
+| The way back | An arrow over the list and Cmd+[, in the menu "View" as "Back to Claude Code". Both rest while the page is there |
+| When it asks | Like Home: `look`, `limit`, `uses`, one after another, when the page is opened, when the person comes back to the window, and after each change and look. Nothing beside the page of a skill: in the same test |
 
 ## Evidence
 
