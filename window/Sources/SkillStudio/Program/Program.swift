@@ -55,22 +55,22 @@ nonisolated struct Program: Sendable {
         try await ask(changing(["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? [])))
     }
 
-    /// Takes one change back. Answers as `set` does.
-    func undo(_ change: String) async throws(Trouble) -> Reply<Change?> {
-        try await ask(changing(["undo", change]))
+    /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
+    func take(_ args: [String]) async throws(Trouble) -> Reply<Change?> {
+        try await ask(changing(args))
     }
 
-    /// Makes one change again that was taken back. The program's `redo` takes no ID: it makes that one again which was taken
-    /// back last, also in a terminal. So the history is asked first whether it is this one, and else why it cannot be.
-    func redo(_ change: String) async throws(Trouble) -> Reply<Change?> {
-        let history: Reply<History?>
-        // Nothing is written yet, however this one ends.
-        do { history = try await ask(reading("history")) } catch { throw .refused(error.words) }
-        let one = history.content?.changes.first { $0.id == change }
-        guard let one, one.next.contains(where: { $0.args == ["redo"] }) else {
-            throw .refused(one?.why ?? "It cannot be made again, because something else was changed or taken back since.")
-        }
-        return try await ask(changing(["redo"]))
+    func agents() async throws(Trouble) -> [Agent] {
+        let reply: Reply<AgentNames?> = try await ask(reading("agents"))
+        guard let names = reply.content else { throw .unreadable }
+        return names.agents + names.hidden + names.absent
+    }
+
+    /// The newest changes, and every older one that did not finish.
+    func history(limit: Int) async throws(Trouble) -> [Past] {
+        let reply: Reply<Pasts?> = try await ask(reading("history", "--limit", "\(limit)"))
+        guard let pasts = reply.content else { throw .unreadable }
+        return pasts.changes
     }
 
     /// This program with everything in its environment that a new terminal window of the person has. An app opened from the
@@ -112,7 +112,8 @@ nonisolated struct Program: Sendable {
     }
 
     /// It goes at once, with every program it started.
-    private func reading(_ words: String...) -> Command {
+    private func reading(_ words: String...) -> Command { reading(words) }
+    private func reading(_ words: [String]) -> Command {
         Command(
             words: words, patience: patience,
             ending: [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: .milliseconds(200))])

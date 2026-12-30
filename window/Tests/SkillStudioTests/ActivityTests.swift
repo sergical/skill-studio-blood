@@ -73,9 +73,9 @@ extension LibraryTests {
         let month = activity.month
         #expect(month.tally(of: nil).found == 3)
         // Nothing is counted while nobody sees it.
-        let ran = try runs()
+        let ran = try runs("uses")
         await browser.recount()
-        #expect(try runs() == ran)
+        #expect(try runs("uses") == ran)
 
         browser.shelf = .activity
         // Look Again, twice while a count runs, starts one more after it.
@@ -85,7 +85,7 @@ extension LibraryTests {
         async let second: Void = browser.recount(again: true)
         async let third: Void = browser.recount(again: true)
         _ = await (first, second, third)
-        #expect(try runs() == ran + 2)
+        #expect(try runs("uses") == ran + 2)
         try steer("delay", "")
 
         try steer("fault", "crash")

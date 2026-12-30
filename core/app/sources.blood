@@ -48,7 +48,7 @@ fn origin(s: sources.Source, k: sources.Skill, home: str) -> str {
     let with = if others.is_empty() { "" } else { ", with ${others.len()} ${if others.len() == 1 { "other" } else { "others" }}: ${some(others)}" }
     let at = if k.inside is .Some(p) { ", from its folder ${p}" } else { "" }
     let lies = if k.folders is .Some(f) { if only_asked(s, k) { "${installer(s.installer)} is asked for ${k.name}, and has recorded no copy of its own" } else if f.is_empty() { "A record names ${k.name}, but it is in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, " and ") } } else { "Whether ${k.name} has a folder is not known" }
-    "${lies}: ${if only_asked(s, k) { "" } else { "by ${installer(s.installer)} " }}from ${answer.short(home, s.name)}${stands_as(s)}${held(k.at)}${scoped(s, home)}${at}${with}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
+    "${lies}: ${if only_asked(s, k) { "" } else { "by ${installer(s.installer)} " }}from ${answer.short(home, s.name)}${stands_as(s)}${held(k.at)}${scoped(s, home)}${at}${with}${if k.before is .Some(b) { ". It came from ${b} before" } else { "" }}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
 }
 
 /// Where the skill in `folder` comes from, by `of`, what is known about it.
@@ -121,7 +121,7 @@ fn command_line(c: sources.Command, home: str) -> str { "${c.name}, a command: $
 fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database } {
     let found = from.sources.filter { s => s.is_called(name) }
     if found.is_empty() { return no_source(a, from, home, name) }
-    let out = ""
+    let (out, next): (str, Vec<answer.Next>) = ("", [])
     for s in found {
         out.push("${titled(s, home)}, by ${installer(s.installer)}\n")
         if s.address is .Some(address) { out.push("  Address: ${answer.short(home, address)}\n") }
@@ -132,7 +132,9 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
         if (s.skills ?? []).is_empty() { out.push("  ${no_skill(s)}\n") }
         for k in s.skills ?? [] {
             let lies = if k.folders is .Some(f) { if only_asked(s, k) { "asked for, without a copy of its own on record" } else if f.is_empty() { "in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, ", ") } } else { "not known whether it has a folder" }
-            out.push("  ${k.name}${if k.inside is .Some(p) { " (${p})" } else { "" }}${if k.at == s.at { "" } else { held(k.at) }}: ${lies}\n")
+            out.push("  ${k.name}${if k.inside is .Some(p) { " (${p})" } else { "" }}${if k.at == s.at { "" } else { held(k.at) }}${if k.before is .Some(b) { ", from ${b} before" } else { "" }}: ${lies}\n")
+            // The record has no commit of the old source, so only that one can tell what is new there.
+            if k.before is .Some(b) { next.push(answer.Next { say: "To see how ${k.name} differs from the one in ${b} now", args: to_update(k.name, ["--from", b.clone(), "--preview"], s.repo is .Some(_)) }) }
         }
         for c in s.commands() { out.push("  ${command_line(c, home)}") }
     }
@@ -141,5 +143,6 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
     for u in lost { out.push("${closed(u, a.agents, home)}\n") }
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
     here.sources = found
-    answer.Answer { next: answer.allow(lost), ..answer.done(out, here) }
+    next.append_move(answer.allow(lost))
+    answer.Answer { next, ..answer.done(out, here) }
 }

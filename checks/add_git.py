@@ -402,6 +402,54 @@ def whoever_counts():
 RUBY = "require 'json'; puts ARGV.map { |f| h = (YAML.safe_load(File.read(f)[/\\A---\\s*\\n(.*?)^---/m, 1].to_s) rescue nil); h.is_a?(Hash) ? h['name'] : nil }.to_json"
 
 
+def moved():
+    """`update NAME --from SOURCE`: a skill that came from one repo comes from a fork of it from then on."""
+    old = BASE / "acme/desk"; fork = BASE / "me/desk"; fork.parent.mkdir(exist_ok=True); names = ("nib", "ink", "cork", "cap", "pen"); first = commit(old, {f"skills/{n}/SKILL.md": text_of(n) for n in names})
+    git(BASE, "clone", "-q", str(old), str(fork)); git(fork, "config", "uploadpack.allowFilter", "true"); git(fork, "rm", "-rq", "skills/cap"); last = commit(fork, {"skills/nib/SKILL.md": text_of("nib", "The fork.\n"), "skills/nib/more.txt": "x\n", "skills/ink/SKILL.md": text_of("ink", "Mine.\n"), "skills/cork/SKILL.md": text_of("cork", "The fork.\n"), "tools/pen/SKILL.md": text_of("pen", "The other.\n")})
+    home, late = BASE / "moved", BASE / "late"
+    def do(home, *args): return json.loads(run(home, *args, "--json", more={"SKILL_STUDIO_TRASH": "/usr/bin/false"}).stdout)
+    def now(home): return {p: x for p, x in all_of(home).items() if "skill-studio-blood" not in p}
+    def line(name): return next(l for l in (home / ".agents/wants.toml").read_text().splitlines() if l.startswith(f"{name} = "))
+    def args_of(a): return [n["args"] for n in a["next"]]
+    for at in (home, late): (at / ".claude").mkdir(parents=True); [do(at, "add", "acme/desk", n, "--trust") for n in (names if at == home else ("nib",))]
+    do(home, "set", "nib", "ask"); write(home / ".agents/skills/ink/SKILL.md", text_of("ink", "Mine.\n")); write(home / ".agents/skills/cork/SKILL.md", text_of("cork", "Mine.\n")); was = now(home)
+
+    no = do(home, "update", "nib", "--from", "me/desk"); ink = do(home, "update", "ink", "--from", "me/desk"); look = do(home, "update", "nib", "--from", "me/desk", "--preview"); held = now(home) == was
+    # When this fails: the trust of `read_new` in app/update.blood.
+    case("--from asks for --trust when no skill here is from that source yet, also when no file would change, and its command names the source", held and [x["end"] for x in (no, ink, look)] == ["Failed", "Failed", "Done"] and args_of(no) == [["update", "nib", "--from", "me/desk", x] for x in ("--preview", "--trust")] and "No skill from me/desk is on this Mac yet" in ink["said"] and args_of(look)[0] == args_of(no)[1], [no, ink, look])
+    a = do(home, *args_of(no)[1]); after = now(home); news = [[(u["name"], u["before"], u["from"], u["to"], [(f["path"], f["state"]) for f in u["files"]]) for u in x["data"]["updates"]] for x in (look, a)]
+    # When this fails: `led_to` or `new_source` in app/update.blood, or `studio_moves`.
+    case("it brings the skill of the new source, the preview said the same, what the person chose holds, and the record names the new source and the one before", a["end"] == "Done" and news[0] == news[1] == [("nib", "acme/desk", first, last, [("SKILL.md", "changed"), ("more.txt", "added")])] and f"nib, from acme/desk at commit {first[:7]} to commit {last[:7]} of me/desk" in a["said"] and "The fork." in after[".agents/skills/nib/SKILL.md"][1].decode() and all(x in line("nib") for x in ('from = "me/desk"', 'path = "skills/nib"', f'at = "{last}"', 'before = "acme/desk"', 'claude-code = "ask"' if "claude-code" in line("nib") else 'all = "ask"')) and {e["agent"]: e["state"] for k in do(home, "list")["data"]["skills"] if k["name"] == "nib" for e in k["each"]}["claude"] == "ask", [news, a["said"], line("nib")])
+    back = do(home, "undo"); undone = now(home) == was; again = do(home, "redo"); case("one undo brings back every byte, the record too, and redo the move", undone and back["end"] == again["end"] == "Done" and now(home) == after, [back, again])
+    shown = do(home, "show", "me/desk"); then = do(home, *args_of(shown)[0]) if shown["next"] else {}
+    # When this fails: `show_source` in app/sources.blood.
+    case("show of the new source says where the skill came from before, and its command shows how the one there differs", "from acme/desk before" in shown["said"] and [f["path"] for u in then["data"]["updates"] for f in u["files"]] == ["SKILL.md", "more.txt"] and now(home) == after, [shown, then])
+
+    was = now(home); ink = do(home, "update", "ink", "--from", "me/desk"); has = now(home); cork = do(home, "update", "cork", "--from", "me/desk", "--trust")
+    # When this fails: `led_to`, which asks the new source whether the files here are its own.
+    case("an edited skill goes when the edit is in the new source, and then only the record changes, and one with another edit stays, with the commands to have it anew that keep the word of trust", ink["end"] == "Done" and 'from = "me/desk"' in line("ink") and {p for p in has if has[p] != was.get(p)} == {".agents/wants.toml"} and cork["end"] == "Failed" and "you edited it here" in cork["said"] and any(n["args"][0] == "add" and "--trust" in n["args"] for n in cork["next"]) and now(home) == has, [ink, cork])
+    cap, pen, there = (do(home, "update", *x) for x in (("cap", "--from", "me/desk"), ("pen", "--from", "me/desk"), ("nib", "--from", "me/desk"))); held = now(home) == has; one = do(home, *args_of(pen)[1]); wrong_use = [run(home, "update", *x, "--from", "me/desk").returncode for x in (("nib", "cap"), ("--all",))]
+    # When this fails: `new_source`, or `read_words`.
+    case("a skill the new source does not have is refused, of two with its name the answer has the command for each, one that is from there already says so, and so do several names", held and [x["end"] for x in (cap, pen, there, one)] == ["Failed", "Failed", "Failed", "Done"] and "me/desk has no skill called cap" in cap["said"] and args_of(pen) == [["update", "pen", "--from", f"me/desk/{x}/pen"] for x in ("skills", "tools")] and 'path = "tools/pen"' in line("pen") and "is from me/desk already" in there["said"] and args_of(there) == [["update", "nib"]] and wrong_use == [2, 2], [cap, pen, there, one, wrong_use])
+
+    git(fork, "tag", "v1"); tagged = git(fork, "rev-parse", "v1"); commit(fork, {"skills/pen/SKILL.md": text_of("pen", "Later.\n")}); app = late / "app"; app.mkdir(); git(app, "init", "-q"); do(late, "add", "acme/desk", "cork", "--here", "--trust", "--repo", str(app))
+    pen = do(home, "update", "pen", "--from", "https://github.com/me/desk/tree/v1", "--trust", "--preview"); cork = do(late, "update", "cork", "--from", "me/desk@v1", "--preview", "--repo", str(app)); offers = args_of(pen); there = do(home, *offers[0])
+    # When this fails: `again_for`, by which every offer is spelled.
+    case("a command that it offers has the source, the pin and all else that was asked", offers == [["update", "pen", "--from", f"me/desk/{x}/pen", "--pin", "v1", "--trust", "--preview"] for x in ("skills", "tools")] and there["end"] == "Done" and [(u["to"], u["pin"]) for u in there["data"]["updates"]] == [(tagged, "v1")] and args_of(cork) == [["update", "cork", "--from", "me/desk@v1", "--here", "--preview"]], [pen, there, cork])
+
+    old.rename(BASE / "acme/no-desk"); a = do(late, "update", "nib", "--from", "me/desk", "--trust")
+    # When this fails: `led_to`, which then asks the fork for the installed commit.
+    case("a skill whose old repo is gone moves to a fork that still has the installed commit", a["end"] == "Done" and "The fork." in (late / ".agents/skills/nib/SKILL.md").read_text(), a)
+    # `me/apart` shares no commit with the old repo. Its nib is the one that the person wrote into the folder here, and its cork says more than the one here.
+    asks = "disable-model-invocation: true\n---\nUse"; mine = text_of("nib", "Mine.\n"); commit(BASE / "me/apart", {"skills/nib/SKILL.md": mine, "skills/cork/SKILL.md": text_of("cork").replace("---\nUse", asks)}); (BASE / "acme/no-desk").rename(old); apart = BASE / "apart"; (apart / ".claude").mkdir(parents=True); [do(apart, "add", "acme/desk", n, "--trust") for n in ("nib", "cork", "cap")]; do(apart, "set", "nib", "ask"); file = apart / ".agents/skills/nib/SKILL.md"; chosen = mine.replace("---\nUse", asks); file.write_text(chosen)
+    commit(fork, {"skills/cap/SKILL.md": text_of("cap").replace("---\nUse", asks)}); a = do(apart, "update", "cap", "--from", "me/desk", "--trust")
+    # When this fails: what `update` in app/update.blood takes for the same.
+    case("a fork whose only change is the setting of its author is exchanged, and the agent goes by it", a["end"] == "Done" and [f["path"] for f in a["data"]["updates"][0]["files"]] == ["SKILL.md"] and asks in (apart / ".agents/skills/cap/SKILL.md").read_text() and [(t["was"], t["now"]) for t in a["data"]["updates"][0]["turned"]] == [("auto", "ask")], a)
+    old.rename(BASE / "acme/no-desk"); a = do(apart, "update", "nib", "--from", "me/apart", "--trust"); was = now(apart); b = do(apart, "update", "cork", "--from", "me/apart", "--trust")
+    # When this fails: `unsure` in `read_new`.
+    case("with the old repo gone, files that are the new source's with the saved choice in them need nothing of it, and others stay, with the reason", a["end"] == "Done" and a["data"]["updates"][0]["files"] == [] and file.read_text() == chosen and 'from = "me/apart"' in (apart / ".agents/wants.toml").read_text() and b["end"] == "Failed" and "cork was left alone" in b["said"] and "is not known" in b["said"] and now(apart) == was, [a, b])
+
+
 def by_others():
     """`update` for skills that `npx skills` and dotagents installed, with records as skills 1.13.1 and dotagents 3.5.0 write them: the new folder, and the new version in the record, are one change."""
     bench = BASE / "acme/bench"; names = ("saw", "plane", "drill"); url = "https://github.com/acme/bench.git"
@@ -433,6 +481,7 @@ def by_others():
     npx, dot, star, repo, tags = new("npx", "npx"), new("dot", "dot"), new("star", "*"), new("repo", "npx", at="p"), [new(f"tag-{of}", of, ref="v1") for of in ("npx", "dot")]
     links, mates, other, copies, anew, leads = new("links", "npx"), new("mates", "*"), new("other", "dot"), new("copies", "npx"), new("anew", "dot"), new("leads", "npx", at="p")
     unknown = [(new(f"unknown-{i}", of, at=at), f"{at}/{file}" if at else f".agents/{file}") for i, (of, at, file) in enumerate((("npx", "", ".skill-lock.json"), ("npx", "p", "skills-lock.json"), ("dot", "", "agents.toml"), ("dot", "", "agents.lock")))]
+    homes = {n: new(f"go-{n}", of, at=at) for n, of, at in (("npx", "npx", ""), ("repo", "npx", "p"), ("dot", "dot", ""), ("star", "*", ""))}
     # The next install of dotagents writes over an edit in every skill of the row that moved.
     middle = commit(bench, {"skills/saw/more.txt": "More.\n"}); write(mates / ".agents/skills/plane/SKILL.md", text_of("plane", "Mine.\n")); a = do(mates, "update", "saw")
     # When this fails: `shares` of `may`.
@@ -475,6 +524,21 @@ def by_others():
     file = other / ".agents/agents.toml"; file.write_text(file.read_text().replace('source = "acme/bench"', 'source = "acme/kit"', 1).replace(first, "v7", 1)); was = now(other); a = do(other, "update", "saw"); held = now(other) == was; b = do(other, "remove", "saw")
     # When this fails: `decides` in sources/dotagents.blood.
     case("dotagents: a skill whose row a person changed to another source stays, with the reason, and remove takes that row away too", held and a["end"] == "Failed" and "agents.lock says that it is from acme/bench, and agents.toml does not ask for it from there" in a["said"] and b["end"] == "Done" and "acme/kit" not in file.read_text(), [a, b, file.read_text()])
+
+    # The fork has another folder for them.
+    fork = BASE / "me/bench"; fork.parent.mkdir(exist_ok=True); git(BASE, "clone", "-q", str(bench), str(fork)); git(fork, "config", "uploadpack.allowFilter", "true"); git(fork, "mv", "skills", "tools"); mine = commit(fork, {"tools/saw/SKILL.md": text_of("saw", "The fork.\n")}); into = git(fork, "rev-parse", f"{mine}:tools/saw"); seen = {}
+    for n, home in homes.items():
+        at, here = (home / "p", ["--here"]) if n == "repo" else (home, []); was = now(at); a = do(home, "update", "saw", "--from", "me/bench", "--trust", *here, at=at); has = now(at); do(home, "undo", at=at); back = now(at) == was; do(home, "redo", at=at); seen[n] = (a, was, has, back and now(at) == has)
+    def lock(n, file): was, has = (json.loads(seen[n][i][file][1])["skills"] for i in (1, 2)); return {k: v for k, v in has["saw"].items() if v != was["saw"].get(k)}, all(was[x] == has[x] for x in ("plane", "drill"))
+    files = {n: [seen[n][2][f".agents/agents.{x}"][1].decode() for x in ("toml", "lock")] for n in ("dot",)}; had = [seen["dot"][1][f".agents/agents.{x}"][1].decode() for x in ("toml", "lock")]
+    # When these fail: `npx_source` or `dotagents_source` in sources/, or `skill_rows` in keys/records.blood for undo.
+    case("npx skills: --from writes the new source into its record as its own add does, for the Mac and in a repo, and undo and redo give back every byte", all(seen[n][0]["end"] == "Done" and seen[n][3] for n in ("npx", "repo")) and lock("npx", ".agents/.skill-lock.json") == ({"source": "me/bench", "sourceUrl": "https://github.com/me/bench.git", "skillPath": "tools/saw/SKILL.md", "commit": mine, "skillFolderHash": into}, True) and lock("repo", "skills-lock.json") == ({"source": "me/bench", "skillPath": "tools/saw/SKILL.md", "commit": mine, "computedHash": hash_of(fork / "tools/saw")}, True), [seen["npx"][0], seen["repo"][0], lock("npx", ".agents/.skill-lock.json"), lock("repo", "skills-lock.json")])
+    row = f'name = "saw"\nsource = "acme/bench"\nref = "{first}" # mine\n'; line = had[1].split("[skills.saw]")[1].split("\n\n")[0]
+    case("dotagents: --from changes the row and the lock of that skill alone, and undo and redo give back every byte", seen["dot"][0]["end"] == "Done" and seen["dot"][3] and files["dot"][0] == had[0].replace(row, row.replace("acme/", "me/").replace(first, mine) + 'path = "tools/saw"\n') and files["dot"][1] == had[1].replace(line, line.replace(url, "https://github.com/me/bench").replace("acme/", "me/").replace("skills/saw", "tools/saw").replace(first, mine)), [seen["dot"][0], files["dot"], had])
+    toml = homes["dot"] / ".agents/agents.toml"; do(homes["dot"], "undo"); text = toml.read_text(); ends = []
+    for rule in ("", 'github_orgs = ["acme"]\n', 'github_orgs = ["acme", "me"]\n'): toml.write_text(f"{text}\n[trust]\n{rule}"); ends.append(do(homes["dot"], "update", "saw", "--from", "me/bench", "--trust"))
+    case("dotagents: a source that [trust] in agents.toml does not allow, also when that is empty, is refused, since its next install would fail, and one that it allows is taken", [x["end"] for x in ends] == ["Failed", "Failed", "Done"] and "[trust] in agents.toml does not allow me/bench" in ends[0]["said"], ends)
+    a, was, has, _ = seen["star"]; case("dotagents: a skill of a row for all cannot get another source, and the answer says why and what to do", a["end"] == "Failed" and was == has and "one row of agents.toml asks for all skills of acme/bench" in a["said"] and [["remove", "saw"], ["add", "me/bench", "tools/saw", "--trust"]] == [n["args"] for n in a["next"]], a)
 
     shutil.copytree(copies / ".agents/skills/saw", copies / ".elsewhere/skills/saw"); shutil.copytree(copies / ".agents/skills/saw", copies / "skills/saw"); two = [copies / f"{x}/skills/saw/SKILL.md" for x in (".agents", ".elsewhere")]; was = now(copies); a = do(copies, "update", "saw"); both = [p.read_text() for p in two]; wrote = (copies / "skills/saw/SKILL.md").read_text(); do(copies, "undo"); undone = now(copies) == was; two[1].write_text("Mine.\n"); was = now(copies); b = do(copies, "update", "saw")
     # When this fails: `Source.copies`.
@@ -553,9 +617,9 @@ with tempfile.TemporaryDirectory() as made:
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
-            if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others()))
+            if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others(), moved()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); added(repo, *commits[:2])
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2])
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass

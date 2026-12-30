@@ -45,7 +45,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   `redo` of one are, when an agent's own skills folder is a link to elsewhere: nothing is written through it, and `left` names the agent and the link to make. `new` reads the text of the skill from standard input. `undo` of either is `Failed` once the skill was edited.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
   a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. Two changes that are both for one repo alone, made with `--here`, stand in each other's way only where both go by the same line of one file. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
-  `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo` when the [history](#history) offers it too.
+  `Done`, and offers `redo ID` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo ID` when the [history](#history) offers it too.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
 - **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `apply` or `remove` is `Failed` where the command would be for that reason. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
@@ -111,7 +111,7 @@ What each command adds:
 |---|---|
 | `list` | All of the above, and what is said in [List](#list). Without a filter it is the whole truth of one moment: a skill that is not in it is gone, but for what `unread` may hide |
 | `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: the IDs of the skills that are no more, never null, `plugins`: see [Plugins](#plugins), and `left`: what a `Partial` did not do, one entry for each copy and agent, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know, and `id` when it is about a plugin, or about a choice for a skill that is not on this Mac |
-| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `scripts`: see [Scripts that may hide code](#scripts-that-may-hide-code), `links`: see [Links between skills](#links-between-skills), `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, and for a plugin's skill to its plugin, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
+| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `scripts`: see [Scripts that may hide code](#scripts-that-may-hide-code), `links`: see [Links between skills](#links-between-skills), `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, and older ones that did not finish, and for a plugin's skill to its plugin, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
@@ -310,6 +310,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
   that a plugin or an npm package has. For a source each is null when its skills differ. A plugin that is read live has the version its files have now, and no `commit`.
 - **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
 - **`tree`** of a skill is there only when its record has no commit: the hash git gave its folder in the source when it was installed, as older versions of `npx skills` wrote it.
+- **`before`** of a skill is there only when `update --from` moved it: the source it came from until then, as `--from` takes it. Only Skill Studio's own record has it.
 - **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
   installs for agents Skill Studio does not know. **`installed`** is false for a skill that
   `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. For `skill-studio` it is false when the folder is gone: `remove` with the source then takes out its line. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
@@ -388,6 +389,7 @@ name it asks only for that skill or that source.
 - **`scripts`** has only what is new in this version, and **`trust`** why it takes `--trust`, both as in [Skills of a git repo](#skills-of-a-git-repo).
 - **`came` and `went`** name the skills inside this one that the new version has and the old one had not, and the other way round.
 - **`turned`** has each agent that counts and stands to the skill, or to the one inside it that `name` says, otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.
+- **`before`** is there only for a skill that `--from` moves: the source it came from until then. `from` is a commit of that one, and `to` one of `source`.
 
 ## Skills of a git repo
 
@@ -499,7 +501,7 @@ name it asks only for that skill or that source.
 
 ## History
 
-`history [NAME]` holds the changes, newest first: with a name those of that skill, with `--limit N` the newest N of them. It reads, and settles nothing.
+`history [NAME]` holds the changes, newest first: with a name those of that skill, with `--limit N` the newest N of them, and with those every older one that is `unfinished`. It reads, and settles nothing.
 Each change takes a few milliseconds to judge, so ask with a limit where only the newest are shown.
 
 ```json
@@ -513,9 +515,9 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 
 - **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
-  as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
+  as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo ID` too.
 - **Only the newest 20 changes that keep a whole folder can be taken back or made again**: a removal, and an `add` that was taken back. The folder of an older one went to the Mac's Trash. Its `state` stays, `next` is empty, and `why` says on which day it went, under which name, and how to have the skill again.
-- **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin is not installed any more, another setting decides it now, or the wants file asks something else, and `why` then says why.
+- **At most one change offers `redo ID`**: the one that `redo` without an ID takes, also while a change is unfinished. With its ID the command makes that change again and no other, asked again while no other run writes: when another one is next by then, or a change was made since, it is `Failed` with the words of `why`, and nothing is changed. So a reader runs `next` as it is, however old the answer. None does where the check below refuses it, or where a plugin is not installed any more, another setting decides it now, or the wants file asks something else, and `why` then says why.
 - Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.

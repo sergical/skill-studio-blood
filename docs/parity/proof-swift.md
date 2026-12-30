@@ -3,7 +3,7 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 3,182 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 3,700 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20), with a program that made its skills up.
@@ -35,12 +35,16 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/activity-unreadable-dark.png)
 ![The first count failed](../../window/shots/activity-failed-light.png)
 ![The same in the dark](../../window/shots/activity-failed-dark.png)
+![Past changes, one of them not finished](../../window/shots/changes-light.png)
+![The same in the dark](../../window/shots/changes-dark.png)
+![The last changes on the page of a skill](../../window/shots/changes-of-skill-light.png)
+![The same in the dark](../../window/shots/changes-of-skill-dark.png)
 ![First start without any history: no Activity in the sidebar](../../window/shots/activity-first-start-light.png)
 ![The same in the dark](../../window/shots/activity-first-start-dark.png)
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 19 tests, 18 s (they wait for programs that hang or do not stop), no window
+window/run.sh test                # 24 tests, half a minute, no window. Two wait for macOS to tell of a file change: they fail while `fseventsd` is overloaded, as by `checks/cuts.py`
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -56,7 +60,7 @@ window/run.sh test                # 19 tests, 18 s (they wait for programs that 
 | `data` null | A change of another skill was left unfinished. The next press settled it, and its answer had no `data`: the window asked for the whole list and showed Off after 0.43 s, with no complaint. No switch shows a state from the moment that answer is there until the new list is |
 | Copy across paragraphs | From a paragraph over a link, a heading and a numbered list into its bullets, with bold and the link's address |
 | Undo | By the change's ID, one after the other, back to the first one made in this window. The button under a `Partial` takes back that change, also after others; when a later one stands on it, the program's sentence says which |
-| Redo | Shift+Cmd+Z makes again what was taken back last, until another change is made. A press that changes nothing leaves it open, and so does a `history` that broke, because nothing was written. The program's `redo` takes no ID, so the window first asks `history` whether that one is still the next, and shows its reason if not. Off, Cmd+Z, Shift+Cmd+Z and Cmd+Z again on Codex left the old bytes. A line at the switch says "Taken back: Off" or "Made again: Off" |
+| Redo | Shift+Cmd+Z makes again what was taken back last, by its ID, until another change is made. A press that changes nothing leaves it open. When a terminal took back another change since, the program refuses and its reason is shown. Off, Cmd+Z, Shift+Cmd+Z and Cmd+Z again on Codex left the old bytes. A line at the switch says "Taken back: Off" or "Made again: Off" |
 | A page newer than the list | `show` gives the whole row, and it goes into the list, unless a change or a list came in between. A skill that is gone by then calls for a new list |
 | A place that cannot be read | An agent that `unread` names is "Not known" where it does not load a copy, and the counts read "198+". A skill that was only seen before stays in the list and is in no number |
 | Quit or close during a change | The window goes at once and the app ends when the change has: 2.3 s with a change that took 2.5 s. The press that waited was not started. All that only reads is killed: with a `list` that took 30 s the app was gone after 0.2 s, and the `list` with it |
@@ -97,6 +101,22 @@ day, hour, skill and repo, in [Month.swift](../../window/Sources/SkillStudio/Sta
 | When it counts | At the start as long as no agent is known to have a history, when Activity is opened, when the person comes back to the window with Activity open, when a new day begins, and with Look Again there. One count at a time, and the old numbers stay. Look Again during a count starts one more after it. The time shown is that of the program. Not at every look, because counting reads logs. The system's notice of a new day was posted by hand, and one more count ran |
 | Keys | Arrows walk the calendar and the page follows, Escape goes back to all days. Read through the accessibility interface: each day says its date and number, each hour too. VoiceOver itself was not listened to |
 | Speed with 440 skills and 19,452 uses, on a busy Mac (load 8) | From the data to the drawn page 63 to 68 ms in 5 runs. Opening Activity with its numbers there 59 to 104 ms. A new count until it is drawn 380 to 410 ms, of which the program takes about 190. An arrow key 14 to 17 ms, 29 at most. A filter 26 ms, 48 at most. Scrolling all skills: 184 pictures at 60 a second, none late |
+
+## Past changes
+
+Step 30b, on 30 December, on a made-up home. "Changes" is an entry of its own in the sidebar, since Activity is about use. The rows stand in the middle, and beside them the page of a skill of the chosen
+one, so a press on "Take it back" is seen at the switch. All about a change is from [`history`](../json.md#history); [Past.swift](../../window/Sources/SkillStudio/Program/Past.swift) only puts its command into words, and shows a command it does not know as it was typed.
+
+| Asked | Seen |
+|---|---|
+| What can be done | The buttons of `next` with its words, or `why` in their place, two lines of it until the row is chosen. Set, removed, an older one taken back, one that a later change holds, and one that did not finish are tests with the real program |
+| Not finished | Above all others, and in the sidebar as "1 not finished" |
+| A press | Goes into the one queue of all changes of the window, with the words of `next`, which name the change: the program makes that one again or none, also when a terminal took back another one since. After any change or look the buttons rest until the rows are read again, and after a reading that failed until Try Again helped. A refusal stands at the row, and no file was changed. All of it but Try Again is in tests |
+| Cmd+Z, Shift+Cmd+Z | Stay the changes of this window, the newest first. One that a button took back is made again by Shift+Cmd+Z, at the switch it was made at. One that was made again only in part is in effect, so the next Cmd+Z takes it back: also a test |
+| Which are read | The newest 50, with every older one that did not finish, and twice as many when the person comes to the last row. Read again after every change of the window and every look, whatever is shown, so the first change ever made in a terminal brought "Changes" into the sidebar at once. A reading that something overtakes is ended |
+| The page of a skill | "Last changes" under the facts, closed at first, with the last three of that skill or its plugin, as `show` tells them |
+| Keys | The rows have the keyboard at once, arrows go through them, and the menu "Change" has the buttons of the chosen row, the first with Cmd+Return. Read through the accessibility interface: "Take it back: Turned off pdf, Today, 12:57 PM · Codex". VoiceOver itself was not listened to |
+| Speed with 302 changes and 400 skills | Opening keeps the window busy for 133 to 179 ms. The program takes 0.32 s for the newest 50 and 1.05 s for all, the same as before this step. From a press until every row, skill and button is new: 1.7 s for the newest, 2.1 s for one of the oldest after scrolling to the end. An arrow key with its page 25 to 63 ms. Scrolling all: 472 pictures at 60 a second, none late |
 
 ## Evidence
 

@@ -22,10 +22,10 @@ pub fn Installer.leaves_out(i: Installer) -> Vec<str> { if i is .NpxSkills { ["m
 pub struct At { pin: Option<str>, commit: Option<str>, version: Option<str> }
 
 /// One skill that a record names. `inside` is its folder in the source, `.` for the top one. `folders` are the real folders where it lies: none when the record names a
-/// skill that is not there, and `None` when a folder that could hold it cannot be read. `tree` is the hash git gave its folder in the source at the install, which only a record without a commit is asked for. `installed` is false when the record only asks for it, and `None` when the record that
+/// skill that is not there, and `None` when a folder that could hold it cannot be read. `tree` is the hash git gave its folder in the source at the install, which only a record without a commit is asked for. `before` is the source it came from before `update --from` moved it, which only Skill Studio's own record has. `installed` is false when the record only asks for it, and `None` when the record that
 /// would tell cannot be read.
 @derive(Eq, Show, std.Json)
-pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>>, @std.Json(omit_empty) tree: Option<str> }
+pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>>, @std.Json(omit_empty) tree: Option<str>, @std.Json(omit_empty) before: Option<str> = .None }
 
 /// What comes along with the next install though no record names it: each skill that is new below `inside`, or in the whole source, except those named in `but`.
 @derive(Eq, Show, std.Json)
@@ -61,7 +61,7 @@ pub struct Origins { sources: Vec<Source>, by_hand: Vec<Found>, not_known: Vec<F
 
 /// One line of a record: a skill of the source `from`, or with `skill` empty the source itself, which may have no skill here. `installed` is false for a skill that is only
 /// asked for, whatever lies under its name, and `None` when the record that would tell cannot be read.
-struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool>, tree: Option<str> }
+struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool>, tree: Option<str>, before: Option<str> = .None }
 
 fn some(s: str) -> Option<str> { if s.is_empty() { .None } else { .Some(s.clone()) } }
 
@@ -156,8 +156,10 @@ pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>>
     }
 }
 
-/// The version of a skill that takes the place of the one here. `pin` is what its record asks for from then on, `tree` git's hash of its folder in the source, and `files` that folder as the source has it.
-pub struct Moved { commit: str, pin: Option<str>, tree: str, files: str }
+/// The version of a skill that takes the place of the one here. `pin` is what its record asks for from then on, `tree` git's hash of its folder in the source, and `files` that folder as the source has it. `source` is another source than the record names, which it has to name from then on.
+pub struct Moved { commit: str, pin: Option<str>, tree: str, files: str, source: Option<New> = .None }
+/// A git source by its name as `typed` gives it and its address, and the skill's folder in it.
+pub struct New { name: str, address: str, inside: str }
 
 /// What the records of source `s` have to say once its skill `k` is as `to` has it. Else why they cannot, as the end of a sentence, or nothing when a record is not as its installer writes it.
 pub fn Source.moves(s: Source, k: Skill, to: Moved) -> Result<Vec<Say>, str> needs { disk.Read } fails { std.sys.IoError } {
@@ -255,7 +257,7 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
         let lies: Option<Vec<str>> = match row.installed { .Some(true) => folders(f, r.places, row.skill, r.installer), .Some(false) => .Some([]), .None => .None }
         // The wants file is a person's own, and its line stays when they delete the folder.
         let installed: Option<bool> = if r.installer is .SkillStudio { if lies is .Some(f) { .Some(!f.is_empty()) } else { .None } } else { row.installed }
-        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed, folders: lies, tree: row.tree.clone() })
+        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed, folders: lies, tree: row.tree.clone(), before: row.before.clone() })
     }
     for i in 0..mine.len() {
         if !has[i].is_empty() { mine[i].at = common(has[i].map { s => s.at.clone() }) }
@@ -361,7 +363,7 @@ fn Origins.make_public(mut out: Origins) {
     for i in 0..out.sources.len() {
         out.sources[i].name = public(out.sources[i].name)
         out.sources[i].address = if out.sources[i].address is .Some(a) { .Some(public(a)) } else { .None }
-        out.sources[i].skills = if out.sources[i].skills is .Some(all) { .Some(all.map { k => Skill { name: public(k.name), ..k.clone() } }) } else { .None }
+        out.sources[i].skills = if out.sources[i].skills is .Some(all) { .Some(all.map { k => Skill { name: public(k.name), before: if k.before is .Some(b) { .Some(public(b)) } else { .None }, ..k.clone() } }) } else { .None }
     }
     for i in 0..out.unread.len() { out.unread[i].why = public(out.unread[i].why) }
 }

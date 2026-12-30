@@ -29,9 +29,10 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--scope", takes: "SCOPE", about: "which install of a plugin, when it has more than one: user, project or local" }
         Extra { name: "--all", takes: "", about: "every skill that Skill Studio added from git" }
         Extra { name: "--pin", takes: "PIN", about: "the branch, the tag or the commit of a git source to read, and not its newest. For update: what the skill follows from now on" }
+        Extra { name: "--from", takes: "SOURCE", about: "the git source that the skill comes from, from now on" }
         Extra { name: "--newest", takes: "", about: "follow the newest again, and no pin" }
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
-        Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest" }
+        Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
         Extra { name: "--repo", takes: "PATH", about: "the same as running it in the folder PATH" }
@@ -87,8 +88,8 @@ fn commands() -> Vec<Command> {
             more: "NAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.", ..write.clone()
         }
         Command {
-            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--trust", "--here", "--scope", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
-            more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nA skill that you edited is left alone, and so is one that is pinned to a tag or a commit. --pin moves that one and its pin, and --newest lets it follow the newest again.\nIt takes --trust when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
+            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--trust", "--here", "--scope", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
+            more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nA skill that you edited is left alone, and so is one that is pinned to a tag or a commit. --pin moves that one and its pin, and --newest lets it follow the newest again.\n--from moves one skill to another source, such as your fork of its repo: update pdf --from me/skills. It is the skill of that name there, or the one in the folder that SOURCE names. An edited skill goes too when your files are those of the new source.\nIt takes --trust for a source that no skill here is from yet, and when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
         }
         Command {
             name: "remove", words: ["NAME"], options: ["--here", "--scope", "--preview"], about: "take a skill away for every agent, or one copy of it, or a plugin"
@@ -104,7 +105,7 @@ fn commands() -> Vec<Command> {
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
-        Command { name: "redo", about: "make the change again that was taken back last", ..write.clone() }
+        Command { name: "redo", words: ["[ID]"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
@@ -124,7 +125,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, all: bool, newest: bool, trust: bool, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, trust: bool, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -133,7 +134,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", without: "", repo: "", all_repos: false, state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", pin: "", all: false, newest: false, trust: false, period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, history: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", without: "", repo: "", all_repos: false, state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", pin: "", from: "", all: false, newest: false, trust: false, period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, history: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -187,6 +188,8 @@ fn read_words(given: Vec<str>) -> Asked {
             out.repo = value
         } else if word == "--pin" {
             out.pin = value
+        } else if word == "--from" {
+            out.from = value
         } else if word == "--limit" {
             let most = std.num.parse_u64(value) ?? 0
             if most == 0 { out.wrong = "--limit needs a number from 1 up, not ${value}." }
@@ -228,6 +231,8 @@ fn read_words(given: Vec<str>) -> Asked {
     if c.name == "update" && out.wrong.is_empty() && out.all != out.words.is_empty() { out.wrong = if out.all { "Give names or --all, not both." } else { "update needs NAME or --all." } }
     if out.newest && !out.pin.is_empty() { out.wrong = "Give --pin or --newest, not both." }
     if out.all && (out.newest || !out.pin.is_empty()) { out.wrong = "--pin and --newest are for the skills you name." }
+    if out.newest && sources.typed(out.from, "") is .Ok(t) && t.pin is .Some(p) { out.wrong = "The source names the pin ${p}, and --newest asks for none. Leave one of the two out." }
+    if !out.from.is_empty() && (out.all || out.words.len() != 1) { out.wrong = "--from is for one skill. Give its name, as in update pdf --from me/skills." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
     if out.command == "agents" {

@@ -82,6 +82,13 @@ nonisolated struct Agent: Decodable, Identifiable, Hashable, Sendable {
     var name: String
 }
 
+/// What `agents` answers: also those that no other answer names.
+nonisolated struct AgentNames: Decodable, Sendable {
+    var agents: [Agent]
+    var hidden: [Agent]
+    var absent: [Agent]
+}
+
 /// A row with a switch: how one agent, or all of them together, stand to a skill.
 nonisolated protocol Stand: Sendable {
     /// Nothing when the agents differ, or when this agent does not load the skill. `why` then says which.
@@ -211,6 +218,10 @@ nonisolated struct Page: Decodable, Hashable, Sendable {
     /// Nothing when a folder in it cannot be read.
     var size: Size?
     var scripts: Scripts
+    /// The last changes to a skill of this name or to its plugin, which `show` tells once for all copies. Nothing when they cannot be read.
+    var changes: [Past]?
+
+    private enum CodingKeys: String, CodingKey { case id, text, record, size, scripts }
 }
 
 /// What `show` answers: a page for each copy that was asked for, and its row as `list` has it.
@@ -219,28 +230,16 @@ nonisolated struct Pages: Decodable, Sendable {
     var rows: [Skill]
     var unread: [SkillList.Unread]
 
-    private enum Key: String, CodingKey { case skills, unread }
+    private enum Key: String, CodingKey { case skills, unread, changes }
 
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         pages = try fields.decode([Page].self, forKey: .skills)
+        let changes = try fields.decodeIfPresent([Past].self, forKey: .changes)
+        for at in pages.indices { pages[at].changes = changes }
         rows = try fields.decode([Skill].self, forKey: .skills)
         unread = try fields.decode([SkillList.Unread].self, forKey: .unread)
     }
-}
-
-/// What `history` answers, as far as a redo needs it.
-nonisolated struct History: Decodable, Sendable {
-    struct One: Decodable, Sendable {
-        struct Next: Decodable, Sendable { var args: [String] }
-
-        var id: String
-        /// Why it cannot be taken back or made again.
-        var why: String?
-        var next: [Next]
-    }
-
-    var changes: [One]
 }
 
 /// What `set`, `undo` and `redo` changed, and what they did not.

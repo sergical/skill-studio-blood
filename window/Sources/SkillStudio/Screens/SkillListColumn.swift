@@ -80,7 +80,7 @@ struct SkillListColumn: View {
         case .all: "Skills"
         case .want(let want): want.title
         case .agent(let id): library.agents.first { $0.id == id }?.name ?? id
-        case .activity: ""
+        case .activity, .changes: ""
         }
     }
 

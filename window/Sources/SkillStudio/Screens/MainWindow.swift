@@ -9,19 +9,29 @@ struct MainWindow: View {
                 .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
         } content: {
             Group {
-                if browser.shelf == .activity { ActivityColumn(browser: browser) } else { SkillListColumn(browser: browser) }
+                switch browser.shelf {
+                case .activity: ActivityColumn(browser: browser)
+                case .changes: ChangesColumn(browser: browser)
+                default: SkillListColumn(browser: browser)
+                }
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
         } detail: {
-            if browser.shelf == .activity {
-                ActivityPage(browser: browser)
-            } else if let id = browser.chosen, let skill = browser.library.skill(id) {
-                SkillPage(skill: skill, library: browser.library) { browser.chosen = $0 }
-            } else if browser.library.hasList {
-                ContentUnavailableView("No skill chosen", systemImage: "square.stack.3d.up").background(Color("Page"))
-            } else {
-                Color("Page").ignoresSafeArea()
+            Group {
+                if browser.shelf == .activity {
+                    ActivityPage(browser: browser)
+                } else if let id = browser.chosen, let skill = browser.library.skill(id) {
+                    SkillPage(skill: skill, library: browser.library, open: browser.open, copy: browser.copy)
+                } else if browser.shelf == .changes, browser.change != nil {
+                    ContentUnavailableView("No page for this change", systemImage: "clock.arrow.circlepath", description: Text("It was about no skill, or about one that is not here now."))
+                } else if browser.library.hasList {
+                    ContentUnavailableView("No skill chosen", systemImage: "square.stack.3d.up")
+                } else {
+                    Color("Page").ignoresSafeArea()
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color("Page"), ignoresSafeAreaEdges: .all)
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 860, minHeight: 480)
@@ -32,10 +42,15 @@ struct MainWindow: View {
         // New uses are made in another window, so they are counted when the person comes back from it.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await browser.recount() }
+            Task { await browser.reread() }
         }
+        // A look comes after a change that somebody else made.
+        .onChange(of: browser.library.moment) { Task { await browser.reread() } }
         // The system may tell this on any thread.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             if browser.shelf == .activity { Task { await browser.recount(again: true) } }
+            // Today is another day.
+            Task { await browser.reread() }
         }
         .onChange(of: browser.shelf == .activity) { _, isOpen in
             if isOpen { Task { await browser.recount() } }

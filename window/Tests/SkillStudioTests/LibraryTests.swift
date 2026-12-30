@@ -76,22 +76,14 @@ final class LibraryTests {
         library.undo()
         try await settle()
         let other = try await program.set(try place("pdf", "codex").skill, to: .off, for: "codex")
-        _ = try await program.undo(try #require(other.undo))
+        _ = try await program.take(["undo", try #require(other.undo)])
         library.redo()
         try await settle()
         #expect(state(claude) == .automatic)
         #expect(library.complaints[claude]?.said.contains("cannot be made again") == true)
         #expect(state(try place("pdf", "codex")) == .automatic)
 
-        // The history cannot be asked, so nothing is written, and the way stays open in both directions.
-        try steer("fault", "crash")
-        library.redo()
-        try await settle()
-        #expect(library.canUndo)
-        #expect(library.canRedo)
-        try steer("fault", "")
-        await library.look()
-        // So does a press that changes nothing, but not one that does.
+        // The way stays open after a press that changes nothing, but not after one that does.
         library.press(.off, at: codex)
         try await settle()
         #expect(library.canRedo)
@@ -281,7 +273,7 @@ final class LibraryTests {
     @Test func `at the end the change that runs is finished, and none that waits is begun`() async throws {
         await library.look()
         let (codex, other) = (try place("api-docs", "codex"), try place("changelog", "codex"))
-        try steer("delay", "0.5")
+        try steer("delay", "3")
         library.press(.off, at: codex)
         library.press(.off, at: other)
         _ = try await pid()
@@ -531,12 +523,12 @@ final class LibraryTests {
 
     nonisolated private final class Told: @unchecked Sendable { var isTold = false }
 
-    /// How often the program was started.
-    func runs() throws -> Int {
-        try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).count { $0 == "\n" }
+    /// How often the program ran, with one command or with any. A look may come by itself whenever macOS tells of a file.
+    func runs(_ command: String? = nil) throws -> Int {
+        try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).split(separator: "\n").count { command == nil || $0 == command! }
     }
 
-    /// Waits for what comes by itself. On a quiet Mac that is well within a second. While other checks write thousands of files, macOS tells of a change many seconds late.
+    /// Waits for what comes by itself. How soon it comes is measured in the open window: on a Mac where many programs write, macOS itself told of a change after more than 6 s.
     private func until(_ isSo: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
         for _ in 0..<1500 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(isSo(), sourceLocation: place)
@@ -565,11 +557,11 @@ final class LibraryTests {
     }
 
     /// The first skill of this name, for one agent or for all.
-    private func place(_ name: String, _ agent: Agent.ID?) throws -> Library.Place {
+    func place(_ name: String, _ agent: Agent.ID?) throws -> Library.Place {
         Library.Place(skill: try #require(library.skills.first { $0.name == name }).id, agent: agent)
     }
 
-    private func state(_ place: Library.Place) -> Want? {
+    func state(_ place: Library.Place) -> Want? {
         library.skill(place.skill)?.each.first { $0.agent == place.agent }?.state
     }
 
@@ -581,7 +573,14 @@ final class LibraryTests {
     }
 
     /// Waits until every press is answered.
-    private func settle() async throws {
+    func settle(_ library: Library? = nil) async throws {
+        let library = library ?? self.library
         for _ in 0..<2000 where library.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     }
+}
+
+extension Library.Place {
+    /// Of a switch.
+    var skill: Skill.ID { if case .one(let skill, _) = self { skill } else { "" } }
+    var agent: Agent.ID? { if case .one(_, let agent) = self { agent } else { nil } }
 }

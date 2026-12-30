@@ -353,9 +353,10 @@ def undo_add(h):
 
 
 def served():
-    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, which has another version since the tag v1, once, and gives the settings by which git finds it there as acme/kit on GitHub."""
+    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, which has another version since the tag v1, once, and gives the settings by which git finds it there as acme/kit and as me/kit on GitHub."""
     if "at" not in GIT:
         plain_add(BASE / "acme/kit")
+        (BASE / "me").symlink_to("acme")
         clean = dict(PATH="/bin:/usr/bin", HOME=str(BASE), GIT_CONFIG_GLOBAL="/dev/null")
         for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x", "tag v1", "rm -q src/csv/run", "-c user.name=a -c user.email=a@example.org commit -qm y"): subprocess.run(["git", "-C", str(BASE / "acme/kit"), *args.split()], env=clean, check=True)
         with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
@@ -412,6 +413,12 @@ def dotagents_update(h):
     return "update csv"
 
 
+# The key by which a row is told from others, its source, changes with it.
+def dotagents_move(h):
+    dotagents_update(h)
+    return "update csv --from me/kit --trust"
+
+
 # The old version goes back to where nothing is, after a person moved the new one away.
 def undo_moved(h):
     done(h, git_update(h))
@@ -440,7 +447,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_move, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.
@@ -502,7 +509,7 @@ def picks(h):
     """The change that history offers to redo, and those that `redo` and `undo` name in a preview."""
     rows = json.loads(run(h, ["history", "--json"]).said)["data"]["changes"]
     named = [re.findall(r"change (\d{8}T\d{6}-\d{3})", run(h, [word, "--preview"]).said)[:1] for word in ("redo", "undo")]
-    return [[row["id"] for row in rows if ["redo"] in [n["args"] for n in row["next"]]], *named]
+    return [[row["id"] for row in rows if ["redo", row["id"]] in [n["args"] for n in row["next"]]], *named]
 
 
 def stop(case, whole, k, how):

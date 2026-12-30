@@ -58,6 +58,7 @@ skill-studio new pdf              the same for a new skill, from the text on sta
 skill-studio set pdf off --here   off in this repo alone, for the agents that can do that. The others are named (also: ask, auto)
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
 skill-studio update pdf           bring a skill that `add` took from git to the newest commit (also: a source, --all, --pin, --newest, --here)
+skill-studio update pdf --from me/skills   have it come from another source from now on, such as your fork
 skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
 skill-studio remove pdf           take a skill away for every agent, with its links (also: --here, for this repo's)
 skill-studio remove <path>        the same for one copy, one link or a dead link
@@ -661,7 +662,7 @@ agents_without_history = ["cursor"]
 ```
 
 One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
-that was asked for. They are never agents. `add` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
+that was asked for. `before` is the source it came from before `update --from` moved it. They are never agents. `add` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
 
 | Value | Meaning |
 |---|---|
