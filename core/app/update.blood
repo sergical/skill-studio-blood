@@ -457,6 +457,8 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         }
         out.all.add(more)
     }
+    // The word of a person who says that they trust the source holds for having the skill from there anew too.
+    if asked.trust { out.all.next = out.all.next.map { n => let args = n.args.clone(); if !args.is_empty() && args[0] == "add" && !args.contains("--trust") { args.push("--trust") }; answer.Next { args, ..n.clone() } } }
     .Ok(out)
 }
 

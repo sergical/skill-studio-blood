@@ -93,6 +93,8 @@ What `sources` leaves as it is, because it is rare:
 What `update` leaves as it is, because it is rare:
 
 - A repo's skill on `ask` without `--here` whose author first writes the same setting and later drops it: it is automatic again, since that choice stands only in its files. The answer and the preview say so.
+- `update --from` with two copies by `npx skills`, of which one has the files of the new source and the other the old ones: both stay, as with one edited copy.
+- `metadata.json` that a person copied into a skill of `npx skills` themselves: `update --from` leaves it out, as that installer does. The new source has it.
 - `--pin` that changes no file asks neither for `--trust` nor for an unedited folder, since nothing on the disk is written over.
 - A skill whose folder is a link: it is left alone and named, since what is behind it is not the installer's.
 - A file that the person set to mode 600 comes back as 644: git keeps only the bit that lets a file run.
