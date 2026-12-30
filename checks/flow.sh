@@ -1365,7 +1365,8 @@ for agent in codex pi; do for how in undo stopped; do
   cp "$file" "$h/was"; printf -- '---\nname: notes\ndescription: About notes.\n--- # end\n' > "$h/.agents/skills/pdf/SKILL.md"
   if [ "$how" = undo ]; then r undo >/dev/null && fail "undo must be refused once the look reads another name in the header ($agent)"; else r set missing ask >/dev/null 2>&1 || true; r history | grep -q '(not finished)' || fail "a stopped set stays open once the look reads another name in the header ($agent)"; fi
   cmp -s "$file" "$h/was" || fail "an off setting must not come back for a skill of another name ($agent, $how)"
-  notes_on || fail "the skill of the new name must be on ($agent, $how)"
+  # Codex itself refuses a header that ends in such a line, and pi loads it: see the table in docs/architecture.md.
+  r show notes | grep -q '^pi: on its own' && r show notes | grep -q '^Codex: broken' || fail "the skill of the new name must be on for pi, and Codex must be said to refuse it ($agent, $how)"
 done; done
 # A copy that holds a link goes back only while the link leads to a skill of the same name.
 for agent in codex pi; do
@@ -1900,7 +1901,7 @@ r set notes auto >/dev/null; cp "$h/was" "$h/.agents/skills/notes/SKILL.md"; r a
 # A skill of pi's with a name and no description, which no agent can load: set says so and stores no wish.
 new_home noload; mkdir -p "$h/.pi/agent/skills/notes"; printf -- '---\nname: notes\n---\n' > "$h/.pi/agent/skills/notes/SKILL.md"
 r set notes ask > "$h/out.txt" 2>&1 && fail "set must not report success for a skill no agent can load"
-grep -q '^Nothing was changed. No agent can load notes from here: it is broken: its header has no description.' "$h/out.txt" && [ ! -e "$h/.agents/wants.toml" ] || fail "set must say that no agent can load the skill, and store no wish"
+grep -q '^Nothing was changed. No agent can load notes from here: it is broken: its header, from line 1 of its SKILL.md, has no description' "$h/out.txt" && [ ! -e "$h/.agents/wants.toml" ] || fail "set must say that no agent can load the skill, and store no wish"
 # A skill of pi's set to ask, then its file closed to reading: look, show and set name the file that could not be read.
 new_home noread; skill .pi/agent/skills/notes notes; r set notes ask >/dev/null; chmod 000 "$h/.pi/agent/skills/notes/SKILL.md"
 r | grep -q 'but not among the skills that could be read: notes' || fail "look must not call a skill whose file cannot be read missing from this Mac"

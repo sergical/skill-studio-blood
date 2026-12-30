@@ -165,8 +165,14 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - After an off entry was replaced by `!*`, or one of two was removed by hand, `undo` ends the change or refuses; rows put in another
   order by hand between `undo` and `redo` come back in the first order.
 - Two rows for the same skill in Codex's settings: `undo ID`, after other changes, brings back one of them. The skill is as it was before.
+- `fix` stopped just before its end, and then a person links the mended skill under another name: the next command puts the old header back. Nothing is lost, and `fix` can be run again.
 - Undo out of order can leave an empty list or object in a settings file that did not have one before. No agent reads anything into it.
 - It can leave an empty `metadata:` in a skill's header too. Claude Code, Codex and OpenCode load such a skill as any other. Pi and Grok Build were not asked.
+- `description: 2026-12-29`, a date alone: OpenCode refuses it, and this program says that it loads.
+- `description: 0x1F`, a hexadecimal number alone: pi and OpenCode refuse it, and this program says that they load it.
+- A key with a dot and `: ` in its text, as `a.b: c: d`: Codex loads the skill, and this program says that it refuses it.
+- `?Read: it` as description, with no blank after the `?`: OpenCode loads the skill, and this program says that it refuses it.
+- A skill's folder that is closed for writing while its `SKILL.md` is open: `fix` is offered, then fails with the reason and changes nothing. The history has a line for it that says it was taken back.
 - A repo's `SKILL.md` that is itself a link to a global copy's.
 - A Codex rule by path that leads through a closed folder to a skill that lies elsewhere.
 - `agents/openai.yaml` that is closed beside one skill, with its `SKILL.md` open: every write that Codex would read is refused, also about another

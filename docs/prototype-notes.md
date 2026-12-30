@@ -224,7 +224,9 @@ the search for "a saved file that fits" and the guess at which edits a turn "mad
   held as seen from the home folder and from the folder the change was made in, which every run sees
   alike, so the command that settles may run anywhere. Of what is seen only from the folder a command
   runs in, the list holds that an agent has each skill, and the two looks of one run are compared on
-  that: a skill an agent there gains is not judged, one it loses keeps the turn open. With about 180 skills a record is about 50 KB.
+  that: a skill an agent there gains is not judged, one it loses keeps the turn open. A skill that the change itself gave an
+  agent, by a new folder or by a header that `fix` mended for it, may go again when the change is taken back. An agent that
+  a person let read the mended skill later is not one of those: then the change stays open. With about 180 skills a record is about 50 KB.
 - **What was asked for is checked with the same look.** When the second look does not show each agent
   standing to the skill as the command asked, the exchanges are made back.
 - **`away` is held to the same rule, for what it moves.** A change made for no skill is for what agents
@@ -712,7 +714,7 @@ section says what was rebuilt for that. Where it disagrees with the sections bel
 - When a change makes an agent's first settings file, undo takes the file away and leaves its empty folder. An
   object or list made for a key (`"skillOverrides": { }`, `disabled = []`) stays behind empty when other things
   were written into the file since; when nothing was, undo puts the very same file back.
-- A skill without a header is not edited. The answer gives the three lines to add by hand. (Design: "A header
+- A skill without a header is not edited. The answer gives the lines to add by hand. (Design: "A header
   the program cannot edit safely is refused, with the line to add by hand".)
 - OpenCode's own key `metadata["opencode/autoinvoke"]` is read, not written. `set ask` on such a skill is
   refused with OpenCode's row as the reason.

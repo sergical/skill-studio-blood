@@ -18,7 +18,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **See what needs me** (`status`, `scan`, Home counts): per agent, how many skills it has, and what is broken | keep: `look` | partly: no missing-folder, hidden-code, header-line or update rows | S |
+| **See what needs me** (`status`, `scan`, Home counts): per agent, how many skills it has, and what is broken | keep: `look` | partly: no missing-folder, hidden-code or update rows | S |
 | **List and filter skills** (`library`, `scan`, Skills page): search; filter by agent, source, state, repo, problem, used or not; sort; limit | keep: `list` with the same filters in text and JSON | missing: only the whole `look --json` | M |
 | **Page of one skill** (`show`, Skill page): description, state per agent and why, where it lives, source, size, problems with the fix, uses, who names it, last changes with undo | keep: `show` | partly: has state, reason, path, uses; lacks description, source, size, problems, names, changes | M |
 | **See why an agent has it, or not**: which setting, folder or header decides | keep | partly: OpenCode patterns, its newer rule list and `opencode.jsonc` are not read; "only the agent may start it" is not a state | S |
@@ -47,7 +47,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
 | **One list of problems** (`diagnose`, `doctor`, `invocation`, Home) | merge into `look` and `show`; one rule set for all | partly | S |
-| **Broken header**, with file, line, cause | keep | partly: says broken, not the line | S |
+| **Broken header**, with file, line, cause | keep | done, with `fix` | S |
 | **Dead link** | keep. The fix removes the link; undo makes it again with the same target | partly: a link that may not be read is also called dead | S |
 | **Same name, different content**: which copy wins for each agent | keep | done | S |
 | **Compare two copies side by side** (`conflicts`, Compare) | keep: `show NAME --diff`, opens both files | missing | S |
@@ -105,7 +105,7 @@ agents" page, that page only needs to look for our own entry.
 1. The reading gaps in Blood that make a wrong answer: moved agent homes, OpenCode rules, unreadable versus dead
    links, Claude Code's `synced` folder, header parsing. All S.
 2. `list` with filters, then the full `show`. Every screen is one of these two answers.
-3. The missing warnings: installer entry without a folder, hidden code, header line, blocked folder.
+3. The missing warnings: installer entry without a folder, hidden code, blocked folder.
 4. Repos, then links between skills.
 5. Screens: Skills, Skill, Home, the rest.
 
@@ -133,10 +133,10 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - pi reads `.pi/skills` inside sub-folders. The walk needs a limit on depth and count, and must never start at `/` or the home. `host/discovery.rs:159`, `:244`.
 
 **Headers**
-- The `---` lines may have spaces around them. A missing second `---` is one error at the end of the file, not several about missing fields. Error lines count from the top of the file. `core/frontmatter.rs:129`. **Gap.**
-- An unquoted `: ` in a description is not valid YAML, but Claude Code and Codex still load it. It is a warning, not broken. Read such headers line by line and take off the quotes. `core/skill_health.rs:143`, `core/frontmatter.rs:215`. **Gap** (quotes).
+- The `---` lines may have spaces after them. A missing second `---` is one error at the end of the file, not several about missing fields. Error lines count from the top of the file. `core/frontmatter.rs:129`. Done; spaces before a `---` do stop some agents, see [the table](../architecture.md#what-each-agent-makes-of-a-header).
+- An unquoted `: ` in a description is not valid YAML, and pi refuses it, while Claude Code, Codex, OpenCode and Grok Build mend it themselves. So it is broken for pi alone. `core/skill_health.rs:143`, `core/frontmatter.rs:215`. Done.
 - `allowed-tools` may be a list, and `metadata` may hold anything. Neither is an error. `core/frontmatter.rs:20`.
-- `disable-model-invocation: true` with `user-invocable: false` means nobody can start it. Say so. `core/frontmatter.rs:105`. **Gap.**
+- `disable-model-invocation: true` with `user-invocable: false` means nobody can start it. Say so. `core/frontmatter.rs:105`. Done; OpenCode and pi still list it for the person.
 
 **What counts as a problem**
 - One rule set decides broken, warning and not used, for text, JSON and screens. Two sets gave nine questions two answers. `core/skill_health.rs:272`.

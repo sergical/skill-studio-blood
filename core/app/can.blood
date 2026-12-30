@@ -73,6 +73,7 @@ fn state_with(a: Look, j: u64, folder: str, to: agents.Want) -> Option<agents.Wa
 /// Why agent `i` alone cannot stand as `to` to the skill `name` in `folder`: what it goes by, and who else goes by that.
 fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
     let agent = a.agents[i]
+    if to is .Auto && facts.withheld(agent, skill_at(a, folder)) is .Some(x) { return No { why: "${agent.name} never starts ${name} by itself, because ${x.why}. ${x.to_do}", next: [] } }
     if to is .Off {
         return No { why: "${agent.name} has no setting that turns one skill off. Only two lines in the skill's own header hide it there, and Claude Code and Grok Build obey them too, so ${name} cannot be off for ${agent.name} alone.", next: [set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)] }
     }
@@ -109,7 +110,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
     for x in aims_of(a, goal) {
         let s = skill_at(a, x.folder)
         let writes = (x.write && x.after != s) || (a.agents.find_index({ g => g.id is .OpenCode }) is .Some(j) && x.each[j] is .Some(t) && plan.opencode_says(x.after, t) is .Some(_))
-        if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely.${NO_HEADER}", next: [] }) }
+        if writes && !(s.header is .Good) { return .Some(No { why: "${answer.short(a.facts.home, x.folder)}/SKILL.md is not written in a way this program can change safely${if s.flaws.is_empty() { "." } else { ": ${s.flaws[0].why}. ${s.flaws[0].to_do}" }}", next: [] }) }
     }
     if !m.own {
         let aims = aims_of(a, goal)
@@ -145,16 +146,14 @@ fn from_home(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.N
     [answer.Next { say: "For the global ${m.name}, in every folder that has nothing of its own for it: ${at_home(a, m.name, i, to)}", args: [] }]
 }
 
-const NO_HEADER: str = " A SKILL.md without a header is not edited. To make it only when asked, start it with three lines: ---, disable-model-invocation: true, ---."
-
 /// The refusal of a `set` because of `nos`. What can be done for several skills in the same way is one command.
 fn declined(nos: Vec<No>) -> answer.Answer<answer.Changed> {
     let out = answer.refused<answer.Changed>(.Failed, "Nothing was changed. ${std.text.join(nos.map { no => no.why.clone() }, "\n")}")
     for no in nos {
         for n in no.next {
             // `set NAME auto` and the same for another skill are `set NAME NAME auto`.
-            let at = out.next.find_index { x => x.say == n.say && !n.args.is_empty() && x.args[x.args.len() - 1] == n.args[2] }
-            let .Some(k) = at else { out.next.push(n.clone()); continue }
+            let at = out.next.find_index { x => x.say == n.say && n.args.len() == 3 && n.args[0] == "set" && x.args[x.args.len() - 1] == n.args[2] }
+            let .Some(k) = at else { if !out.next.contains(n) { out.next.push(n.clone()) }; continue }
             let last = out.next[k].args.len() - 1
             out.next[k].args[last] = n.args[1].clone()
             out.next[k].args.push(n.args[2].clone())
@@ -163,8 +162,19 @@ fn declined(nos: Vec<No>) -> answer.Answer<answer.Changed> {
     out
 }
 
+/// `skills` of look `a`, each that has a fault with whether `fix` mends it, and why not.
+fn with_fix(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read, disk.Database } {
+    for s in mut skills {
+        let (.Some(h), .Some(k)) = (s.header.clone(), a.at.lookup_str(s.path)) else { continue }
+        let why: Option<str> = match repair(a, k, "fix") { .Ok(_) => .None, .Err(no) => .Some(no.why) }
+        s.header = .Some(answer.Header { can_fix: why is .None, why, ..h })
+    }
+    skills
+}
+
 /// `skills`, as `answer.skills` gives them for look `a`, with what `set` accepts for each row, and why not the rest.
-fn with_can(a: Look, move skills: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read } {
+fn with_can(a: Look, move given: Vec<answer.Skill>) -> Vec<answer.Skill> needs { disk.Read, disk.Database } {
+    let skills = with_fix(a, given)
     let choices = try { load_wishes(a.facts.home)? } catch { std.sys.IoError { kind, .. } => wants.Choices { wishes: [], no: "cannot be read: ${kind}.", later: false } }
     let all: Vec<u64> = []
     for i in 0..a.agents.len() { all.push(i) }

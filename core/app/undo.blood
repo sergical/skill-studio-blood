@@ -9,10 +9,18 @@ fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoErro
 
 /// Why change `c` should not be made again, by `a`, the look now, and what can be done about it. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
 /// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. A change is made again as it was made, so all of it is asked for the folder it was made in: see `otherwise` for the one the command runs in.
-/// Of a removal it is what `remove` itself asks, and the removal comes back.
+/// Of a removal it is what `remove` itself asks, and the removal comes back. Of a mended header it is what `fix` asks.
 fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let x = match same_removal(r, a, c)? { .Ok(x) => x, .Err(no) => return .Err(no) }
     if x is .Some(_) { return .Ok(x) }
+    if change.mends(c) {
+        let .Some(k) = a.at.lookup_str(c.hopes[0].folder) else { return .Err(because("no agent looks in ${answer.short(c.home, c.hopes[0].folder)} now", [])) }
+        // Only the agents it is recorded for may lose the skill again when it is stopped halfway.
+        return match repair(a, k, c.asked) {
+            .Err(no) => .Err(offered_from(r, c.from, declined([no]))),
+            .Ok(plan) => if plan.c.hopes == c.hopes { .Ok(.None) } else { .Err(offered_from(r, c.from, because("other agents would have ${name_at(a, c.hopes[0].folder)} by it now than did then", [answer.Next { say: "Mend it for those", args: ["fix", called_alone(a, k)] }]))) }
+        }
+    }
     let after = look_with(r.who, c.home, c.from, c.edits)?
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return .Err(because(vain, [])) }
@@ -20,17 +28,19 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let left = provide { Over(texts) } { unmet(c.home, after)? }
     let unclear = wants_line(left)
     if !unclear.is_empty() { return .Err(because(std.text.strip_suffix(unclear, ".") ?? unclear, [])) }
-    // A change that only brought a skill asked nothing about how an agent stands to it: `apply` does that afterwards, see `with_reach`.
-    let folders = folders_of(c.hopes.filter { h => h.want is .Some(_) })
+    let folders = folders_of(chosen(c))
     let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
     if against.is_empty() { .Ok(.None) } else { .Err(because("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }])) }
 }
+
+/// The hopes of `c` for which a person chose how the agent stands to the skill. One that only brought a skill or mended its header asked nothing about that: `apply` does it afterwards, see `with_reach`.
+fn chosen(c: change.Change) -> Vec<change.Hope> { c.hopes.filter { h => h.want is .Some(_) } }
 
 /// Where an agent in the folder of look `a`, which the command runs in, stands otherwise to a skill of change `c`, or to a copy of its name, than the change asks, by a repo's own copy or its own settings. A skill that the agent does not find there says nothing.
 fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } {
     let out: Vec<answer.Left> = []
     let home = a.facts.home
-    for h in c.hopes {
+    for h in chosen(c) {
         let .Some(to) = h.want else { continue }
         let .Some(i) = a.agents.find_index { x => x.key == h.agent } else { continue }
         if row_of(a, i, h.folder) is .None { continue }

@@ -84,7 +84,7 @@ These are the 13 things the evidence calls essential, and where each one went.
 | Off for every agent, and on again | `set pdf ask` frees every agent's list. `set pdf off` also hides it from you |
 | Off for one agent | `set pdf off --agent codex`, where the agent has such a setting |
 | Fix a dead link | `remove <path>` |
-| Repair a bad header | The answer names the file, the line, the agents that reject it and the corrected line |
+| Repair a bad header | `fix pdf`. Every answer about the skill names the file, the line and the agents that refuse it. See [What each agent makes of a header](#what-each-agent-makes-of-a-header) |
 | History, and undo in one step | `history`, `undo` |
 | Something agents can use | `--json` and the skill |
 
@@ -196,6 +196,7 @@ One entry that is not as the agent writes it spoils the whole file, also when it
 
 **OpenCode's own agents** are `build`, `plan`, `general` and `explore`, and those a person adds: under `agent`, `mode` or `agents` in a settings file, or as a Markdown file in `agent`, `agents`, `mode` or `modes` beside one. Each can have rules of its own, which go before
 those for all. A skill is off for OpenCode only when none of them loads it. When only some do, the answer names those and the setting. `explore` has no skill unless a rule gives it one, and it does not count as one that is without. The agents that OpenCode runs by itself load none.
+The header of such a Markdown file ends above the first line that starts with `---`, whatever follows in that line, or with the file, and a text with a colon in it needs no quotes there: `facts.own_agent_in` reads it so.
 `facts.own_agents` alone knows this. A rule with an answer that OpenCode does not know, `off` too, does nothing there, and nothing here (`facts.rule_in`).
 
 **OpenCode's settings** are `opencode.json`, then `opencode.jsonc`, then the file in `OPENCODE_CONFIG`. In each: `tools`, then `permission`, then the newer list
@@ -335,8 +336,7 @@ pub enum Given {
 ```
 
 - **The rule** always names the file or key that caused it. It is per agent: the same header loads in one and fails
-  in another. Today only two defects stop a skill somewhere: no description, or a header that one agent cannot
-  repair.
+  in another: see [What each agent makes of a header](#what-each-agent-makes-of-a-header).
 - **What was given** comes with the time of that session. Without a session here, or for Cursor and Grok Build, it
   is "not known", and never "no".
 
@@ -377,13 +377,91 @@ handful of test skills, starts the agent there and compares. Four of the six ans
 three that were timed took half a second or less. Codex prints everything it would tell its model in 145 ms
 (`codex debug prompt-input`).
 
+### What each agent makes of a header
+
+Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.6.7, pi 1.12.0 and Grok Build 1.0.122, each in a
+home of its own, with a stand-in for its model. Cursor needs an account and was not asked: that it refuses nothing is a guess.
+
+- **refuses**: neither its model nor the person gets the skill.
+- **by hand**: the person can start it, and its model is never told of it. For us that is `ask`, with the reason.
+- **loads, deaf**: it loads the skill and goes by nothing in the header, also not by `disable-model-invocation: true`.
+
+| The header | Claude Code | Codex | pi | OpenCode | Grok Build | `fix` |
+|---|---|---|---|---|---|---|
+| No header | loads | refuses | refuses | by hand | loads | what to write |
+| Empty line above the first `---` | loads, deaf | refuses | refuses | by hand | loads | what to write |
+| Space before the first `---` | loads, deaf | loads | refuses | by hand | loads | what to write |
+| Space before the second `---` | loads | loads | refuses | refuses | loads, deaf | what to write |
+| `----` or `--- text` in the place of the second `---` | loads | refuses | loads | loads | loads | what to write |
+| No second `---` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | what to write |
+| `: ` in a text without quotes, on one line | loads | loads | refuses | loads | loads | yes |
+| The same, and a comment on the line, after a space or a tab, or in the next line | loads | loads | refuses | loads | loads | what to write |
+| The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | refuses | loads | yes |
+| A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
+| `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
+| The same after a key with a hyphen, or with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
+| `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
+| A text that starts with `@` or a backquote | loads | loads | refuses | refuses | loads | yes |
+| A text that starts with `%`, `]` or `}` | loads | refuses | refuses | refuses | loads | yes |
+| A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | refuses | loads | what to write |
+| A text that starts with `- ` or `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A sign at the start and `: ` in the text too | loads | loads | refuses | loads | loads | as for the sign, and yes for `- ` |
+| The same with `? ` at the start | loads | loads | refuses | refuses | loads | yes |
+| The same with `\|` or `>` at the start | loads | refuses | refuses | loads | loads | what to write |
+| `: `, `@` or `[x] text` in a line below a key, such as `  note: when: needed` below `metadata:` | loads, deaf | loads | refuses | refuses | loads, deaf | what to write |
+| Another fault in a line below a key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A text folded over lines with `>` or `\|`, beside a fault in another line | loads, deaf | as for the fault | as for the fault | as for the fault | loads, deaf | what to write |
+| A text that starts with `!word` | loads | loads | loads | refuses | loads | what to write |
+| A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A tab as indentation | loads | refuses | refuses | loads | loads, deaf | what to write |
+| A known key with spaces before it, or `description:text` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A line that is no key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| `name`, `description` or `metadata` twice | loads | refuses | refuses | refuses | loads | what to write |
+| Another key twice | loads | loads | refuses | refuses | loads | what to write |
+| No description | loads | refuses | refuses | by hand | loads | what to write |
+| `description:` with nothing after it | loads | refuses | refuses | refuses | loads | what to write |
+| `description: ""` | loads | refuses | refuses | loads | loads | what to write |
+| A number, or true or false, as the description | loads | loads | refuses | refuses | loads | what to write |
+| `name:` with nothing after it | loads | loads | loads | refuses | loads | what to write |
+| A number as the name | loads | loads | loads | refuses | loads | what to write |
+| A name of more than 64 characters | loads | refuses | loads | loads | loads | what to write |
+| `metadata:` with a text or a list | loads | refuses | loads | loads | loads | what to write |
+
+All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in it, with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's or with capitals in it, with `allowed-tools` as a list, with any keys below `metadata`, and
+with a description of more than 1024 characters. None of that is a problem here.
+
+The table is data: the faults are `Fault` in [agents.blood](../core/agents/agents.blood), and each agent's row there names those it `refuses`, `withholds` its model from, and `overlooks` the header with.
+[faults.blood](../core/facts/faults.blood) finds them and says each in words. It reads the header as a whole first, and looks at single keys only when that is not YAML. `fix` mends a header only when all of this is so:
+
+- Each line is blank, or `key: text` at its start. Below `metadata:` the same may stand behind spaces: 226 of the 1,639 different headers on the owner's Mac have such a block.
+- No text starts with `&`, `*`, `!`, `|`, `>` or `,`, and none has a `#` after a space or a tab.
+- Nothing is wrong but that a text needs quotes, and that text is not the name.
+
+Then each agent that loaded the skill has the same name and description after as before, and the cases `headers` compare them. In any other header they may not: Claude Code and Grok Build read one that is not YAML line by line, so
+they show `*name` as it stands, keep ` # note`, and miss a text that is folded over lines, until the header is mended. For `name: 42`, Codex and Grok Build say 42, and Claude Code and pi go by the folder. So a person mends those.
+
+Where the header ends is for `fences` in [keys.blood](../core/keys/keys.blood) to say, for reading, `show`, the preview and writing alike. A fence is a whole line `---`, with only spaces after it. With an indented `---` or a `----`
+above the next one, agents do not agree, so neither `fix` nor `set` writes in that file. No byte below the header changes.
+
+`list`, `show`, `look`, `set` and `fix` go by one plan, `repair` in [fix.blood](../core/app/fix.blood). They offer `fix` for a copy just when its own preview would do it. Only a copy with a fault costs that time, 16 ms each among 230 skills.
+A repair is worth making when at least one agent that refuses the skill has it after, on or off, and no agent loses the copy it has now or gets another one in its place. One that has another copy first keeps that.
+`redo` of a `fix` asks what `fix` would ask now, by the same `repair`, so it also mends one that is off by now, and refuses what is another's by now. It writes nothing when other agents
+would have the skill by it now than did then, since only those it is recorded for may lose it again when it is stopped halfway, and offers `fix` for how it is now. From a repo with a copy of its own `redo` is `Done` too, and tells how it stands there.
+
+One `fix` mends one header. In a repo a name means the repo's own copies, and the global ones only when it has none, as for `set`; `fix PATH` reaches each. Where an agent refuses more than one of those copies, `fix NAME` writes nothing, names each copy, and offers `fix PATH` for each one that it would mend. After one is mended, the other is only when an agent gains it by that.
+`fix` mends what lies in a folder where an agent looks, or that settings name, but nothing behind a link on the way there, also when they name the skill or its file itself: that is another's. The home folder, the repo and a folder at the top of the disk, as `/var` on macOS, may be links.
+
+With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code, Cursor and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.
+
 ### What needs you
 
 The second half of the answer is a list. Each line names the command that settles it, or says why there is none.
 
 | Line | Shown when |
 |---|---|
-| Broken | An agent does not load it |
+| Broken | An agent refuses it for its header. One line for each fault, with the agents, the line of the file and `fix`, or `show`, which says what to write |
+| Nobody can start it | Its header keeps the agents from it and the person too, and no agent on this Mac has it all the same |
 | Not what you wanted | The disk differs from the wants file, for example since the last install |
 | Agents disagree | Only when I ask for one agent, automatic for another, and you did not say so |
 | Doubled | Two different skills have one name, and one hides the other |
@@ -634,6 +712,7 @@ pub enum Edit {
 | `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
 | `set pdf ask --agent opencode` | The line in the wants file, and `opencode/autoinvoke` under `metadata` in the header |
 | `set pdf notes lint off` | All of that for each skill, as one change |
+| `fix pdf` | The whole header of the one copy that an agent refuses, as one key of the file: only the lines at fault are otherwise |
 | `remove ~/.cursor/skills/pdf` | Swap that path with nothing |
 | `remove pdf` | The same for each link to the skill, and then for its folder |
 | `add ./pdf` | Put a copy of the folder at `~/.agents/skills/pdf`, and a link to it in the skills folder of each agent on this Mac that does not look there |
@@ -748,6 +827,12 @@ More rules:
 | `off` for Cursor | It has no such setting and shares the folder with others. `set pdf off` hides the skill by two header lines, and `--agent cursor off` is refused, because Claude Code and Grok Build obey those lines too |
 | A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off, `set tools@shop off` |
 | A name that means two different skills | Both paths, and the command with a path |
+| `fix` of a header that has more than one reading, or lacks something only a person knows, such as a description | What to write, and where |
+| `fix` of a skill that a link leads to outside the agents' folders, or of a plugin | Who has to mend it. One that settings name, with no link on the way, is the person's own, so `fix` mends it there, though `remove` leaves it |
+| `fix` where only an agent that waits for the person's trust would refuse the header | That agent, and that the trust comes first. Nothing offers `fix` until then |
+| `fix` while a settings file cannot be read, also one of the repo it runs in | The file |
+| `fix` of a name whose header an agent refuses in more than one copy, of the repo or else of the global ones | Each copy by its folder, with `fix PATH` for each that it would mend, and why not the others |
+| `fix` where the mended copy would hide another that the agent has now | Both copies. Take one away first |
 | Two disks | The swap needs both paths on one disk. The answer says which folder is on another |
 
 ## What is stored

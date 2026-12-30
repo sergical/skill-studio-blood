@@ -45,8 +45,8 @@ pub fn headed(s: facts.Skill, to: agents.Want) -> facts.Skill {
 }
 
 /// Whether agent `a` alone can be kept standing as `to` to skill `s`: by a setting that no other agent reads, so whatever its author's next version says. Asking for it only by hand leaves nobody able
-/// to start a skill that the agent keeps from the person's hand.
-pub fn can_alone(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { a.alone.contains(to) && !(to is .Ask && s.not_by_hand && a.obeys_hand) }
+/// to start a skill that the agent keeps from the person's hand. And no setting makes one that it keeps from its model for a fault in the header start by itself.
+pub fn can_alone(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { a.alone.contains(to) && !(to is .Auto && facts.withheld(a, s) is .Some(_)) && !(to is .Ask && s.not_by_hand && a.obeys_hand) }
 
 /// Whether agent `a` can stand as `to` to skill `s` as its header is now: because the header makes it so, or by such a setting.
 pub fn can(a: agents.Agent, to: agents.Want, s: facts.Skill) -> bool { facts.by_header(a, s) == to || can_alone(a, to, s) }

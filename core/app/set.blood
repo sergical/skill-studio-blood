@@ -78,7 +78,12 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         }
     } else {
         for m in all {
-            if refusal(a, m, i, to)? is .Some(no) { no.next.append_move(from_home(a, m, i, to)?); nos.push(no); continue }
+            if refusal(a, m, i, to)? is .Some(no) {
+                for folder in m.folders { if a.at.lookup_str(folder) is .Some(k) && repair(a, k, "fix") is .Ok(_) { no.next.push(answer.Next { say: "To mend its header first", args: ["fix", called_alone(a, k)] }) } }
+                no.next.append_move(from_home(a, m, i, to)?)
+                nos.push(no)
+                continue
+            }
             for x in 0..typed.len() {
                 let .Some(k) = ids[x] else { continue }
                 if names[x] != m.name { continue }
@@ -146,6 +151,8 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let data = changed(was, now, folders)
     for m in all {
         for j in by {
+            let kept = m.folders.find { folder => facts.withheld(who[j], skill_at(now, folder)) is .Some(_) }
+            if to is .Auto && kept is .Some(folder) && !off_there(now, j, folder) { data.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(who[j].key.clone()), why: cannot(now, j, m.name, folder, to).why }); continue }
             let mine = if m.own { "your own settings turn off every skill of that name. To take that out: ${at_home(a, m.name, .None, .Auto)}" } else { "~/${WANTS} has a choice for it alone. To change that too: skill-studio set ${disk.typed(m.name)} ${wants.word_of(to)} --agent ${who[j].key}" }
             for folder in m.folders { if state_of(now, j, folder) is .Some(has) && has != to {
                 let why = if setting_of(now, j, folder) is .Some(w) && !w.repo.is_empty() { "this folder has settings of its own that say so, ${view.set_by(now.facts, w, m.name)}" } else { mine }

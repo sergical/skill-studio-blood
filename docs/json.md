@@ -64,7 +64,8 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
     "id": "…", "name": "pdf", "about": "…", "folder": "~/.agents/skills/pdf", "path": "/Users/me/.agents/skills/pdf",
     "repo": null, "mark": "9f2c…",
     "all": { "state": null, "why": "The agents differ.", "can": ["auto", "ask", "off"] },
-    "each": [{ "agent": "codex", "loads": true, "state": "ask", "why": null, "can": ["auto", "ask", "off"] }]
+    "header": null,
+    "each": [{ "agent": "codex", "loads": true, "refuses": false, "state": "ask", "why": null, "can": ["auto", "ask", "off"] }]
   }],
   "unread": [{ "path": "/Users/me/Documents/team", "why": "~/.agents/skills/team leads there. macOS does not let this program read it.", "agents": ["codex", "pi"], "privacy": true }]
 }
@@ -77,6 +78,10 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`repo`** is the root of the repo whose own skill this is, or null for a global one. For a plugin's skill it is the repo the plugin was installed for. `set` goes by the same rule: a skill in a repo that
   is only linked to from the home folder is global.
 - **`loads`** says whether this agent can see this copy at all. Counts per agent use it, so that no reader works it out.
+- **`refuses`** is true when the agent looks at this copy and cannot load it for a fault in its header. `loads` is then false.
+- **`header`** is null when no agent refuses the copy for its header. Else it is `{ "faults": [{ "line": 3, "why": "…", "to_do": "…", "agents": ["pi"] }], "can_fix": true, "why": null }`. `line` counts from the top of SKILL.md, `why` says what is
+  wrong, and `to_do` what a person would write instead. **`can_fix` is exactly whether `fix` with this ID mends it**, by the plan that `fix --preview` shows, and when it is false `why` says why not. What the agents make of each fault is in
+  [architecture.md](architecture.md#what-each-agent-makes-of-a-header).
 - **`state`** is what the agent does with the skill now: `auto`, `ask`, `off`, `agent-only` (only the agent may start it) or null
   when it does not load it or, under `all`, when the agents differ. With `loads` true it is null when it is not known, because the agent's
   settings cannot be read, or hold a pattern this program does not match: a reader then shows `why`, and no state.
@@ -107,6 +112,7 @@ What each command adds:
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | How the copies differ, see [Copies](#copies) |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
+| `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
@@ -155,7 +161,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used".** With `--agent` only that agent's uses count.
 - **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
-- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
+- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` gives the copies that an agent refuses for their header, and those whose state is not known for an agent that can see them. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
 - **`--source`** takes a source by any name that `show` takes for it, or `by-hand`.
 

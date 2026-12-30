@@ -67,7 +67,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let home = r.home
     let (a, all) = look_with_uses(r.who, home, r.folder)
     let from = sources.read(a.facts, a.agents, r.state)
-    let (out, blocked) = ("", false)
+    let (out, blocked, offers): (str, bool, Vec<answer.Next>) = ("", false, [])
     let brought = of_plugins(a, mut from)
     let count = last_count(a, all, 0, .None, brought)?
     let one = copy_at(a, brought, name)
@@ -103,13 +103,20 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let copies = with_can(a, answer.skills(a.facts, a.view, a.agents, meant))
     brought.retain { b => meant.contains(b.path) }
     for b in brought {
-        let i = a.agents.find_index { g => b.each.any { e => e.agent == g.key && e.loads } } ?? 0
-        if !(a.view.rows.any { row => row.agent == i && row.name == b.name }) { out.push("${a.agents[i].name}: ${match b.each[i].state { .Some(.Auto) => "on its own", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "on its own, and not by you", .None => "not known" }}, at ${b.folder}\n") }
+        let i = a.agents.find_index { g => b.each.any { e => e.agent == g.key && (e.loads || e.refuses) } } ?? 0
+        if !(a.view.rows.any { row => row.agent == i && row.name == b.name }) { out.push("${a.agents[i].name}: ${match b.each[i].state { .Some(.Auto) => "on its own", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "on its own, and not by you", .None => if b.each[i].refuses { "broken" } else { "not known" } }}, at ${b.folder}\n") }
     }
     copies.append_move(brought)
     let apart = a.agents.filter { g => !copies.is_empty() && copies.all { c => c.each.any { e => e.agent == g.key && e.why == .Some(answer.NOT_THERE) } } }.map { g => g.name.clone() }
     if !apart.is_empty() && !blocked { out.push("Not where ${spoken(apart)} ${if apart.len() == 1 { "looks" } else { "look" }}.\n") }
     for c in mut copies { c.record = .Some(record_of(from, count, c)); c.size = size_of(c.path) }
+    for c in copies {
+        if c.all.why is .Some(why) && why.starts_with(answer.NOBODY) { out.push("${answer.NOBODY}\n") }
+        let .Some(h) = c.header else { continue }
+        for line in fault_lines(a, c, false) { out.push("${line}\n") }
+        for x in h.faults { out.push("${x.to_do}\n") }
+        if h.can_fix { offers.push(answer.Next { say: "Or have that done", args: ["fix", if a.at.lookup_str(c.path) is .Some(k) { called_alone(a, k) } else { c.path.clone() }] }) } else if h.why is .Some(why) && !(h.faults.any { x => why.contains(x.to_do) }) { out.push("skill-studio fix does not do that here. ${why}\n") }
+    }
     // Two copies of one name share their uses.
     let told_uses: Vec<str> = []
     for c in copies {
@@ -144,6 +151,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
         copies[i].text = .Some(facts.body(std.text.from_utf8_lossy(start)))
     }
     let next = answer.allow(lost)
+    next.append_move(offers)
     here.commands = from.commands(name)
     // A change to a plugin is one to each of its skills. This program changes none of Codex's, so what is in the history under that name is about another agent's.
     let about: Vec<str> = []

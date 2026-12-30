@@ -5,6 +5,8 @@ namespace keys
 
 @derive(Eq, Show, std.Json)
 pub enum Place {
+    /// The whole header of a Markdown file as text, with both its `---`, also one that is not valid YAML. Only `fix` writes it.
+    Head
     /// A top-level key of the YAML header of a Markdown file.
     Header { key: str }
     /// What that key was before Skill Studio wrote it: the rest of a comment line that begins with `MARK`, right above the key. It stands in the file so that a new edition of the skill, which
@@ -563,21 +565,45 @@ fn yaml_file(text: str) -> Option<Vec<Item>> {
     .Some(out)
 }
 
-/// The lines of the YAML header of a Markdown file: the line after its opening `---` and the line of its closing one. `None` when the file has no header.
-fn header(lines: Vec<str>) -> Option<(u64, u64)> {
-    if lines.len() < 2 || lines[0].trim_end() != "---" { return .None }
-    for i in 1..lines.len() {
-        if lines[i].trim_end() == "---" { return .Some((1, i)) }
+/// One `---` line of a header: its number from 0, where it begins, and where the next line does.
+@derive(Copy)
+pub struct Fence { line: u64, from: u64, to: u64 }
+
+/// The two fences of the header at the start of a Markdown file. A fence is a whole line: `---`, with nothing but spaces behind it. `like` is a line between the two that some agents take for the second and others do not, or one where the second is missing: with
+/// spaces before its `---`, or with more behind it. Everything that reads or writes a header asks this where it ends.
+pub struct Fences { open: Option<Fence>, close: Option<Fence>, like: Option<Fence> }
+
+pub fn fences(src: [u8]) -> Fences {
+    let out = Fences { open: .None, close: .None, like: .None }
+    let (line, from): (u64, u64) = (0, 0)
+    while from < src.len() {
+        let end = std.bytes.find(src, from, src.len(), "\n")
+        let (at, text) = (Fence { line, from, to: std.num.min(end + 1, src.len()) }, std.text.from_utf8_lossy(src[from..end]))
+        let (whole, left) = (text.trim() == "---", text.starts_with("---"))
+        if whole && left { if line == 0 { out.open = .Some(at) } else { out.close = .Some(at); return out } } else if line == 0 { return out } else if out.like is .None && (whole || left) { out.like = .Some(at) }
+        line += 1
+        from = end + 1
     }
-    .None
+    out
+}
+
+/// The lines of the YAML header of a Markdown file: the line after its first fence and the line of its second. `None` when the file has no header, or when agents do not agree where it ends: then nothing is written in it.
+fn header(text: str) -> Option<(u64, u64)> {
+    let f = fences(std.bytes.of_str(text))
+    if f.open is .None || f.like is .Some(_) { .None } else { .Some((1, f.close?.line)) }
 }
 
 /// What the file holds, read as place `p` asks. For a rule, one answer for every rule is the rule for `*`.
 fn read(text: str, p: Place) -> Option<Vec<Item>> {
     let found: Option<Vec<Item>> = match p {
+        .Head => {
+            let lines = text.split("\n")
+            let (_, end) = header(text)?
+            .Some([leaf(way(p), std.text.join(lines.slice(0, end + 1), "\n"), false)])
+        }
         .Header { .. } | .Before { .. } | .Meta { .. } => {
             let lines = text.split("\n")
-            let (from, to) = header(lines)?
+            let (from, to) = header(text)?
             let out = yaml_file("${std.text.join(lines.slice(from, to), "\n")}\n")?
             if p is .Before { key } && lines.slice(from, to).find({ l => marked_as(l, key) is .Some(_) }) is .Some(l) { out.push(leaf(way(p), marked_as(l, key) ?? "", false)) }
             .Some(out)
@@ -627,6 +653,7 @@ fn read(text: str, p: Place) -> Option<Vec<Item>> {
 /// The keys that lead to place `p`.
 fn way(p: Place) -> Vec<str> {
     match p {
+        .Head => ["header"],
         .Header { key } => [key.clone()],
         .Before { key } => ["${key} before Skill Studio"],
         .Meta { under, key } => [under.clone(), key.clone()],
@@ -758,7 +785,8 @@ pub fn meets(p: Place, has: Option<str>, asked: Option<str>) -> bool {
 
 /// Every comment a person wrote in a file that place `p` is in, in file order. A file of strict JSON has none. The line that is `p`, of `Before`, is this program's.
 fn comments(text: str, p: Place) -> Vec<str> {
-    if p is .Json { .. } || p is .JsonItem { .. } { return [] }
+    // What looks like a comment in a header that is not valid YAML may be text.
+    if p is .Json { .. } || p is .JsonItem { .. } || p is .Head { return [] }
     if !(p is .Rule { .. }) { return text.split("\n").filter { line => !(p is .Before { key } && marked_as(line, key) is .Some(_)) }.map { line => line[outside(line, '#')..line.len()].trim_end().clone() }.filter { c => !c.is_empty() } }
     let (out, i): (Vec<str>, u64) = ([], 0)
     while i < text.len() {
@@ -1388,14 +1416,18 @@ fn yaml_set(text: str, under: str, key: str, to: Option<str>) -> Option<str> {
 
 fn write(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> {
     match p {
+        .Head => {
+            let lines = text.split("\n")
+            .Some(spliced(lines, 0, header(text)?.1 + 1, [(to?).clone()]))
+        }
         .Header { key } => {
             let lines = text.split("\n")
-            let (from, end) = header(lines)?
+            let (from, end) = header(text)?
             .Some(yaml_key(lines, from, end, 0, key, to, if lines[0].ends_with("\r") { "\r" } else { "" }))
         }
         .Before { key } => {
             let lines = text.split("\n")
-            let (from, end) = header(lines)?
+            let (from, end) = header(text)?
             let left = lines.slice(from, end).filter { l => marked_as(l, key) is .None }
             let .Some(was) = to else { return .Some(spliced(lines, from, end, left)) }
             let at = yaml_line(left, 0, left.len(), 0, key)
@@ -1404,7 +1436,7 @@ fn write(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<str> 
         }
         .Meta { under, key } => {
             let lines = text.split("\n")
-            let (from, end) = header(lines)?
+            let (from, end) = header(text)?
             let next = yaml_set("${std.text.join(lines.slice(from, end), "\n")}\n", under, key, to)?
             .Some(spliced(lines, from, end, [std.text.strip_suffix(next, "\n") ?? next]))
         }

@@ -8,7 +8,7 @@ from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
 EXIT = {"Done": 0, "Failed": 1, "WrongUse": 2, "Busy": 3, "Partial": 4}
-WRITES = {"set", "add", "new", "apply", "undo", "redo", "update", "remove"}
+WRITES = {"set", "add", "new", "apply", "undo", "redo", "update", "remove", "fix"}
 wrong = []
 
 
@@ -36,6 +36,9 @@ def broken(command, ran):
     if (holds and a["data"] is None and command not in WRITES) or (not holds and (a["data"], a["undo"]) != (None, None)): return f"{a['end']} with data {str(a['data'])[:80]}"
     if any(set(n) != {"say", "args"} for n in a["next"]): return f"next {a['next']}"
     if a["undo"] is not None and {"say": "Take it back", "args": ["undo", a["undo"]]} not in a["next"] or a["undo"] == "": return f"undo {a['undo']} and next {a['next']}"
+    for s in (a["data"] or {}).get("skills", []) if isinstance(a["data"], dict) and command in WRITES | {"list", "show"} else []:
+        # A copy has faults exactly when an agent refuses it for its header, and `fix` says either that it mends them or why not.
+        if s["header"] and (not s["header"]["faults"] or any(not next(e["refuses"] for e in s["each"] if e["agent"] == g) for x in s["header"]["faults"] for g in x["agents"]) or s["header"]["can_fix"] != (s["header"]["why"] is None)): return f"header {s['header']}"
     if command in WRITES and a["data"]:
         d = a["data"]
         if list(d) != ["agents", "skills", "gone", "plugins", "left"]: return f"data has {list(d)}"
@@ -226,6 +229,121 @@ def as_listed(answer, name):
 def own_text(home, name, more):
     # The text of a skill, once `more` stands in its header.
     path = home / f".agents/skills/{name}/SKILL.md"; was = path.read_text(); path.write_text(was.replace("---\n", f"---\n{more}", 1)); return was
+
+
+def faults_in_a_header():
+    """When these fail: `core/facts/faults.blood`, the faults each agent refuses in the package `agents`, or `repair` in the package `app`. checks/agents/e2e.py holds the same against the agents themselves."""
+    home = new_home(("pdf", "notes", "csv")); (home / ".claude/skills").unlink(); at = {name: home / f".agents/skills/{name}/SKILL.md" for name in ("pdf", "notes", "csv")}
+    text = "---\r\nname: pdf\r\ndescription: Fill in forms. Use when: a file ends in .pdf\r\nlicense: MIT\r\n---\r\nSteps: one.\r\n"; at["pdf"].write_bytes(text.encode()); at["notes"].write_text("---\nname: notes\n---\nUse notes.\n")
+    was = files(home); found = ask(home, "list", "--problems"); rows = {s["name"]: s for s in found["data"]["skills"]}; x = rows["pdf"]["header"]
+    case("list --problems has the skills that an agent refuses and no other, with the agents, the line and the words", sorted(rows) == ["notes", "pdf"] and [(f["line"], f["agents"]) for f in x["faults"]] == [(3, ["pi"])] and "colon" in x["faults"][0]["why"] and x["can_fix"], found)
+    case("the same row is in list, and the other agents have the skill", rows["pdf"] == next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf") and [e["agent"] for e in rows["pdf"]["each"] if e["loads"]] == ["codex", "opencode", "cursor", "grok"], rows)
+    seen = [ask(home, "show", "pdf"), ask(home, "look"), ask(home, "fix", "pdf", "--preview")]
+    case("show and look offer fix, and its preview has the line before and after", ["fix", "pdf"] in [n["args"] for n in seen[0]["next"]] and "skill-studio fix pdf" in seen[1]["said"] and 'description: "Fill in forms. Use when: a file ends in .pdf"' in seen[2]["said"] and files(home) == was, seen)
+    done = ask(home, "fix", "pdf"); mended = text.replace("Fill in forms. Use when: a file ends in .pdf", '"Fill in forms. Use when: a file ends in .pdf"').encode()
+    case("fix writes the quotes and no other byte, and every agent has the skill", done["end"] == "Done" and at["pdf"].read_bytes() == mended and done["data"]["skills"][0]["header"] is None and sum(e["loads"] for e in done["data"]["skills"][0]["each"]) == 5, done)
+    asked = [ask(home, "set", "pdf", to)["end"] for to in ("ask", "off")]; back = [ask(home, "undo")["end"] for _ in range(2)]
+    case("ask and off work on a mended skill as on any other", asked + back == ["Done"] * 4 and at["pdf"].read_bytes() == mended, [asked, back])
+    ends = [ask(home, "undo"), at["pdf"].read_bytes() == text.encode(), ask(home, "redo"), at["pdf"].read_bytes() == mended]
+    case("undo brings the old bytes back, redo mends it again, and history names it", [ends[0]["end"], ends[1], ends[2]["end"], ends[3]] == ["Done", True, "Done", True] and ask(home, "history")["data"]["changes"][-1]["asked"] == "fix pdf", ends)
+    # A header can be mended whatever the settings say by then, and the blanks around the text stay.
+    off = new_home(("pdf",)); (off / ".claude/skills").unlink(); file = off / ".agents/skills/pdf/SKILL.md"; file.write_text("---\nname: pdf\ndescription:   Fill in: forms  \n---\nSteps.\n"); ends = [ask(off, "fix", "pdf")["end"], ask(off, "undo")["end"]]
+    for f, what in ((".pi/agent/settings.json", '{"skills":["!pdf"]}'), (".codex/config.toml", f'[[skills.config]]\npath = "{file}"\nenabled = false\n')): (off / f).parent.mkdir(parents=True, exist_ok=True); (off / f).write_text(what)
+    ends += [ask(off, "redo", "--preview")["end"], ask(off, "redo")["end"], file.read_text()]
+    case("redo of fix mends the header of a skill that is off by now, and keeps the blanks around the text", ends == ["Done"] * 4 + ['---\nname: pdf\ndescription:   "Fill in: forms"  \n---\nSteps.\n'], ends)
+    # `leaf` in the shared folder, in pi's own, and what a person puts into pi's own after the undo: whom `fix` mends it for, or None, and how fix, undo, the preview of redo and redo end.
+    colon, at_sign, good = ("---\n%sdescription: %s\n---\nHi\n" % x for x in (("", "Read notes: daily"), ("name: leaf\n", "@me reads"), ("name: leaf\n", "Own"))); done4 = ["Done"] * 4; seen, wants = {}, {}
+    for what, shared, own, later, whom, ends in (
+        ("no name", colon, "", "", "pi", done4), ("a blank name", colon.replace("desc", 'name: ""\ndesc', 1), "", "", "pi", done4), ("another name", colon.replace("desc", "name: other\ndesc", 1), "", "", "pi", done4),
+        ("pi has its own", at_sign, good, "", "OpenCode", done4), ("pi gets its own", at_sign, "", good, "OpenCode and pi", ["Done", "Done", "Failed", "Failed"]),
+        ("nobody gains it", colon.replace("desc", "name: leaf\ndesc", 1), good, "", None, ["Failed"] * 4), ("nobody gains it again", colon, "", good, "pi", ["Done", "Done", "Failed", "Failed"])):
+        home2 = new_home(()); file, private = (home2 / d / "leaf/SKILL.md" for d in (".agents/skills", ".pi/agent/skills")); file.parent.mkdir(parents=True); file.write_text(shared); name = "other" if "other" in shared else "leaf"
+        if own: private.parent.mkdir(parents=True); private.write_text(own)
+        offered = ["fix", name] in [n["args"] for n in ask(home2, "show", str(file.parent))["next"]] or ["fix", str(file.parent)] in [n["args"] for n in ask(home2, "show", str(file.parent))["next"]]; preview = ask(home2, "fix", name, "--preview")["end"]; first = ask(home2, "fix", name); got = [first["end"], ask(home2, "undo")["end"]]
+        if later: private.parent.mkdir(parents=True); private.write_text(later)
+        got += [ask(home2, "redo", "--preview")["end"], ask(home2, "redo")["end"]]; m = re.search("for ([^.]*)\\.", first["said"].split("\n")[0]) if first["end"] == "Done" else None
+        seen[what] = [offered, preview, m and m[1], got, file.read_text() != shared, private.exists() and private.read_text() == (own or later)]; wants[what] = [bool(whom), ends[0], whom, ends, ends[3] == "Done", bool(own or later)]
+    case("fix and redo mend a header when an agent gains the skill by it, and no agent loses the copy it has", seen == wants, {k: v for k, v in seen.items() if v != wants[k]})
+    # Three copies of one name, pi's own without a fault and before the others. Each place offers `fix` for just the copies whose own preview would do it, and the name alone writes nothing.
+    def copies(texts, *order):
+        home = new_home(()); at = {d: home / d / "leaf/SKILL.md" for d in texts}; (home / ".pi/agent").mkdir(parents=True, exist_ok=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [f"~/{d}" for d in order]}))
+        for d, file in at.items(): file.parent.mkdir(parents=True); file.write_text(texts[d])
+        return home, at, lambda: {d for d, file in at.items() if file.read_text() != texts[d]}
+    home2, at2, written = copies({".agents/skills": at_sign, "a": at_sign, ".pi/agent/skills": good}, ".pi/agent/skills", "a"); no = ask(home2, "fix", "leaf"); by = lambda a: {n["args"][1] for n in a["next"] if n["args"][0] == "fix"}
+    seen = [{str(f.parent) for f in at2.values() if ask(home2, "fix", str(f.parent), "--preview")["end"] == "Done" and f.read_text() != good}, by(no), by(ask(home2, "fix", "leaf", "--preview")), by(ask(home2, "show", "leaf")), by(ask(home2, "set", "leaf", "ask")), {s["id"] for s in ask(home2, "list")["data"]["skills"] if s["header"] and s["header"]["can_fix"]}, *({str(f.parent) for d, f in at2.items() if f"skill-studio fix ~/{d}/leaf" in ask(home2, *w)["said"]} for w in (("look",), ("list",)))]
+    case("fix of a name that two faulty copies have names both, mends none, and every offer is for the one that its own preview mends", seen == [{str(at2[".agents/skills"].parent)}] * 8 and no["end"] == "Failed" and "~/.agents/skills/leaf" in no["said"] and "~/a/leaf: No agent would load it" in no["said"] and not written(), [seen, no])
+    # Two faulty copies that pi reads: one is mended and no other, and `redo` of that ends as Done after the order of the folders is turned.
+    home2, at2, written = copies({"a": colon, "b": colon}, "a", "b"); no = ask(home2, "fix", "leaf"); ends = [no["end"], sorted(by(no)) == [str(f.parent) for f in at2.values()], written(), ask(home2, "fix", str(at2["a"].parent))["end"], written(), ask(home2, "fix", "leaf")["end"], ask(home2, "undo")["end"], written()]
+    (home2 / ".pi/agent/settings.json").write_text('{"skills":["~/b","~/a"]}'); ends += [ask(home2, "redo", "--preview")["end"], ask(home2, "redo")["end"], written(), ask(home2, "apply")["end"], [c["state"] for c in ask(home2, "history")["data"]["changes"]]]
+    case("fix mends one copy at a time, and redo of it holds when pi reads the folders in another order", ends == ["Failed", True, set(), "Done", {"a"}, "Failed", "Done", set(), "Done", "Done", {"a"}, "Done", ["in-effect"]], ends)
+    # When another agent would have the skill by it now, or one less, `redo` writes nothing and offers `fix`, which does it.
+    seen = []
+    for gone in (True, False):
+        home2, at2, written = copies({".agents/skills": at_sign, **({".pi/agent/skills": good} if gone else {})}); private = home2 / ".pi/agent/skills/leaf"; ends = [ask(home2, w, *n)["end"] for w, *n in (("fix", "leaf"), ("undo",))]
+        if gone: shutil.rmtree(private); at2.pop(".pi/agent/skills")
+        else: private.mkdir(parents=True); (private / "SKILL.md").write_text(good)
+        no = [ask(home2, "redo", *n) for n in (["--preview"], [])]; seen.append(ends + [a["end"] for a in no] + [written(), ask(home2, *no[1]["next"][0]["args"])["end"] if no[1]["next"] else "", written()])
+    case("redo of fix writes nothing when it would be for other agents than then, and its offer does it", seen == [["Done", "Done", "Failed", "Failed", set(), "Done", {".agents/skills"}]] * 2, seen)
+    no = ask(home, "fix", "notes"); same = ask(home, "fix", "csv")
+    case("a missing description is not made up: the answer says what to write, and a header without a fault is left", (no["end"], same["end"], same["undo"]) == ("Failed", "Done", None) and "description: What it does" in no["said"] and not rows["notes"]["header"]["can_fix"] and at["notes"].read_text() == "---\nname: notes\n---\nUse notes.\n", [no, same])
+    # Two copies of one name, and one of them asked for: the offer is for that one. And two skills in one command: one offer for each.
+    bad = "---\nname: NAME\ndescription: Lint: all of it\n---\nLint.\n"; two = new_home(("one", "two")); (two / ".claude/skills").unlink()
+    for name in ("one", "two"): (two / f".agents/skills/{name}/SKILL.md").write_text(bad.replace("NAME", name))
+    no = ask(two, "set", "one", "two", "ask"); case("set of two skills with a fault offers fix for each, once", no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["fix", "one"], ["fix", "two"]], no)
+    skill_at(two, ".pi/agent/skills/one", "one"); (two / ".pi/agent/skills/one/SKILL.md").write_text(bad.replace("NAME", "one") + "Other.\n"); copy = two / ".pi/agent/skills/one"
+    offer = [n["args"] for n in ask(two, "show", str(copy))["next"] if n["args"][:1] == ["fix"]]; case("show of one copy offers to mend that copy alone", offer == [["fix", str(copy)]] and ask(two, *offer[0])["end"] == "Done" and '"' in (copy / "SKILL.md").read_text() and '"' not in (two / ".agents/skills/one/SKILL.md").read_text(), offer)
+    # Two copies of one name, and one of them is for a person to mend: `set` offers the other one by its path, and that offer works.
+    (copy / "SKILL.md").write_text("---\nname: one\n---\nLint.\n"); offer = [n["args"] for n in ask(two, "set", "one", "ask")["next"] if n["args"][:1] == ["fix"]]; own = two / ".agents/skills/one"
+    case("set offers fix by the path of the one copy that it can mend", offer == [["fix", str(own)]] and ask(two, *offer[0])["end"] == "Done" and '"' in (own / "SKILL.md").read_text(), offer)
+    # What bars the change bars the offer: pi's settings that cannot be read, and a SKILL.md that is a link out of its folder.
+    (two / ".pi/agent/settings.json").write_text("{ no"); (two / "far.md").write_text(bad.replace("NAME", "two")); offers = lambda: [ask(two, "fix", "two", "--preview")["end"], *("fix two" in ask(two, c)["said"] for c in ("look", "list")), *(any(n["args"] == ["fix", "two"] for n in ask(two, *c)["next"]) for c in (("show", "two"), ("set", "two", "ask"))), next(s for s in ask(two, "list")["data"]["skills"] if s["name"] == "two")["header"]["can_fix"]]
+    seen = [offers()]; (two / ".pi/agent/settings.json").write_text("{}"); seen.append(offers()); (two / ".agents/skills/two/SKILL.md").unlink(); (two / ".agents/skills/two/SKILL.md").symlink_to("../../../far.md"); seen.append(offers())
+    case("fix is offered everywhere just when its preview would do it", seen == [["Failed"] + [False] * 5, ["Done"] + [True] * 5, ["Failed"] + [False] * 5], seen)
+    # A checkout that a link leads to, a plugin, and a skill that an installer put there.
+    own = home / "code/lint"; own.mkdir(parents=True); (own / "SKILL.md").write_text(bad.replace("NAME", "lint")); (home / ".agents/skills/lint").symlink_to("../../code/lint")
+    tool = home / ".claude/plugins/cache/shop/tools/1"; (tool / "skills/saw").mkdir(parents=True); (tool / "skills/saw/SKILL.md").write_text('---\nname: saw\ndescription: "Saw\n---\nSaw.\n')
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
+    was = files(home); no = [ask(home, "fix", name) for name in ("lint", str(own), "tools:saw", str(tool / "skills/saw"))]; lint = ask(home, "show", "lint")
+    case("a skill in a folder that is no agent's own and one of a plugin are left alone, and fix is not offered", [a["end"] for a in no] == ["Failed"] * 4 and files(home) == was and not lint["data"]["skills"][0]["header"]["can_fix"] and not any("fix" in n["args"] for n in lint["next"]), no + [lint])
+    # A plugin of Codex, whose skill Codex refuses: list, look and show have the same words for it.
+    tool = home / ".codex/plugins/cache/shop/kit/1"; (tool / ".codex-plugin").mkdir(parents=True); (tool / ".codex-plugin/plugin.json").write_text('{"name":"kit","version":"1"}'); (tool / "skills/file").mkdir(parents=True); (tool / "skills/file/SKILL.md").write_text("---\nname: file\n---\nFile.\n"); (home / ".codex/config.toml").write_text('[plugins."kit@shop"]\nenabled = true\n')
+    said = [ask(home, *c)["said"] for c in (("list", "--problems"), ("look",), ("show", "kit:file"))]; case("list, look and show say the same of a plugin's skill that its agent refuses", all("Broken for Codex: kit:file, its header, from line 1 of its SKILL.md, has no description" in s for s in said) and "Codex: broken" in said[2] and "Claude Code" not in said[2], said)
+    at["csv"].write_text(bad.replace("NAME", "csv")); (home / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"csv": {"source": "acme/kit", "sourceType": "github", "sourceUrl": "https://github.com/acme/kit.git", "skillPath": "skills/csv/SKILL.md"}}}))
+    done = ask(home, "fix", "csv"); case("a skill that an installer put there is mended, and the answer says that an update may undo that", done["end"] == "Done" and "acme/kit" in done["said"] and "next update" in done["said"], done)
+    # pi has the second of two copies, since it refuses the first: mending that would take the second one's place.
+    skill_at(home, ".pi/agent/skills/twin", "twin"); (home / ".pi/agent/skills/twin/SKILL.md").write_text(bad.replace("NAME", "twin")); skill_at(home, ".agents/skills/twin", "twin"); no = ask(home, "fix", "twin")
+    case("fix does not put a copy in the place of another that the agent has now", no["end"] == "Failed" and "~/.agents/skills/twin" in no["said"], no)
+    # A folder that pi's settings name, and a skill that they name itself, hold what a person writes. What a link there leads to is another's.
+    home = new_home(()); at = {n: home / d / n / "SKILL.md" for n, d in (("leaf", "mine"), ("solo", "code"), ("far", "code"))}
+    for n, file in at.items(): file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", n))
+    (home / "mine/far").symlink_to("../code/far"); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": ["~/mine", str(home / "code/solo")]}))
+    seen = {n: (["fix", n] in [x["args"] for x in ask(home, "show", n)["next"]], ask(home, "fix", n)["end"], '"' in file.read_text()) for n, file in at.items()}
+    case("fix mends a skill in a folder that settings name, and not one that a link there leads to", seen == {"leaf": (True, "Done", True), "solo": (True, "Done", True), "far": (False, "Failed", False)}, seen)
+    # The same for each way to name it, in the person's settings and in a repo's: a link anywhere on the way leads to another's. The home folder and /var may be links.
+    seen, wants = {}, {}
+    for named, own in (("~/library", False), ("~/library/leaf", False), ("~/library/leaf/SKILL.md", False), ("~/mine", True), ("~/mine/leaf", True), ("~/mine/leaf/SKILL.md", True), ("OUT/leaf", True), ("LINK/mine/leaf", True)):
+        for whose in (".pi/agent/settings.json", "r/.pi/settings.json"):
+            home = new_home(()); out = Path(tempfile.mkdtemp(dir=BASE)); way = home; repo = home / "r"; (repo / ".git").mkdir(parents=True)
+            if named.startswith("LINK"): way = out / "home"; way.symlink_to(home)
+            file = (out if named.startswith("OUT") else home / ("mine" if own else "vendor/skills")) / "leaf/SKILL.md"; file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", "leaf")); (home / "library").symlink_to("vendor/skills")
+            for f, what in ((".pi/agent/trust.json", {str(way / "r"): True, str(repo): True}), (whose, {"skills": [named.replace("OUT", str(out)).replace("LINK", str(way))]})): (home / f).parent.mkdir(parents=True, exist_ok=True); (home / f).write_text(json.dumps(what))
+            here = lambda *a: json.loads(program(way / "r", way, *a).stdout); key = f"{named} in {whose}"; wants[key] = [own] * 5
+            seen[key] = [here("list")["data"]["skills"][0]["header"]["can_fix"], ["fix", "leaf"] in [n["args"] for n in here("show", "leaf")["next"]], here("fix", "leaf", "--preview")["end"] == "Done", here("fix", "leaf")["end"] == "Done", '"' in file.read_text()]
+    case("fix, its preview, list and show leave alone what settings name by a link, in each form", seen == wants, {k: v for k, v in seen.items() if v != wants[k]})
+    # The same question before `redo`: the settings named the folder itself when it was mended, and name a link to it now.
+    home = new_home(()); file = home / "mine/leaf/SKILL.md"; file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", "leaf")); (home / "lib").symlink_to("mine"); (home / ".pi/agent").mkdir(parents=True); named = home / ".pi/agent/settings.json"
+    named.write_text('{"skills":["~/mine"]}'); ends = [ask(home, w, *n)["end"] for w, *n in (("fix", "leaf"), ("undo",))]; named.write_text('{"skills":["~/lib"]}'); no = [ask(home, *w) for w in (("fix", "leaf"), ("redo", "--preview"), ("redo",))]
+    case("redo of fix leaves alone what fix would leave alone now, for the same reason", ends == ["Done"] * 2 and all(a["end"] == "Failed" and "a link leads there" in a["said"] for a in no) and '"' not in file.read_text() and not any(["redo"] in [n["args"] for n in c["next"]] for c in ask(home, "history")["data"]["changes"]), [ends, no])
+    # A repo that the person does not trust in pi yet, which alone would refuse the skill: trust decides, and fix is offered after that. And one whose settings for pi cannot be read.
+    home = new_home(()); repo = home / "r"; (repo / ".git").mkdir(parents=True); file = repo / ".agents/skills/leaf/SKILL.md"; file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", "leaf")); (home / ".pi/agent").mkdir(parents=True)
+    here = lambda *a: json.loads(program(repo, home, *a).stdout); offers = lambda: ["fix leaf" in here("look")["said"], ["fix", "leaf"] in [x["args"] for x in here("show", "leaf")["next"]], ["fix", "leaf"] in [x["args"] for x in here("set", "leaf", "ask")["next"]]]
+    seen = [offers(), here("fix", "leaf")]; (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True})); (repo / ".pi").mkdir(); (repo / ".pi/settings.json").write_text("{ no"); seen += [offers(), here("fix", "leaf")]; (repo / ".pi/settings.json").write_text("{}"); seen += [offers()]
+    case("fix is not offered for a skill that waits for trust, nor while the repo's own settings cannot be read, and says so", [seen[0], seen[2], seen[4]] == [[False] * 3, [False] * 3, [True] * 3] and seen[1]["undo"] is None and "until you trust ~/r in pi" in seen[1]["said"] and "~/r/.pi/settings.json" in seen[3]["said"], seen)
+    # The global one of that name is mended at home. From the repo, `redo` does the same, and says how it stands there.
+    (repo / ".pi/settings.json").unlink(); file.write_text("---\nname: leaf\ndescription: Own\ndisable-model-invocation: true\n---\nOwn.\n"); skill_at(home, ".agents/skills/leaf", "leaf"); (home / ".agents/skills/leaf/SKILL.md").write_text(bad.replace("NAME", "leaf"))
+    ends = [ask(home, "fix", "leaf")["end"], here("undo")["end"]]; again = here("redo"); case("redo of a fix from a repo with a copy of its own does all of it, and tells how it stands in that repo", ends == ["Done"] * 2 and again["end"] == "Done" and "pi: hidden by ~/r/.agents/skills/leaf" in again["said"] and '"' in (home / ".agents/skills/leaf/SKILL.md").read_text(), [ends, again])
+    home = new_home(("pdf",)); (home / ".claude/skills").unlink(); skill_at(home, ".claude/skills/quiet", "quiet", "disable-model-invocation: true\nuser-invocable: false\n")
+    seen = ask(home, "show", "quiet"), ask(home, "look"); case("a skill that neither the agents nor a person can start is said to be so", all("Nobody can start it" in a["said"] for a in seen) and "Nobody can start it" in seen[0]["data"]["skills"][0]["all"]["why"], seen)
 
 
 def one_agent_and_many_skills():
@@ -1154,6 +1272,7 @@ with tempfile.TemporaryDirectory() as BASE:
     removing_from_a_repo()
     removing_what_leads_elsewhere()
     what_cannot_be_read()
+    faults_in_a_header()
     one_agent_and_many_skills()
     settings_of_a_repo()
     any_one_change()
