@@ -59,7 +59,9 @@ fn links_of(all: Vec<Copy>, names: links.Names, c: Copy, words: Vec<str>) -> Res
                 let to = disk.Read.resolve(at) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Err("${path} cannot be read: ${kind}") } }
                 // What is in the skill is met there.
                 if within(to, c.folder) { continue }
-                let other = all.find { o => within(to, o.folder) }
+                // The innermost, since a skill may lie in another one.
+                let other: Option<Copy> = .None
+                for o in all { if within(to, o.folder) && (if other is .Some(x) { o.folder.len() > x.folder.len() } else { true }) { other = .Some(o.clone()) } }
                 if other is .Some(o) && o.name != c.name { found.push(links.Link { to: o.name.clone(), how: .Reads, path: "", file: path.clone(), line: 0, text: "" }) }
                 kind = (disk.Read.stat(to) catch { std.sys.IoError { kind, .. } => return .Err("${path} cannot be read: ${kind}") }).kind
                 if kind is .Dir && other is .Some(_) { continue }
@@ -142,11 +144,30 @@ fn link_lines(home: str, copies: Vec<answer.Skill>) -> str {
     out
 }
 
-/// Whether the path of link `x`, as it stands in copy `c`, leads to something for agent `i` of look `a`: from where it finds that skill, which may be a link, or from the skill's real folder, where a shell takes it from.
-fn leads(a: Look, i: u64, c: Copy, x: links.Link) -> bool needs { disk.Read } {
+/// Whether the path of link `x`, as it stands in copy `c`, leads to something for agent `i` of look `a`: from where it finds that skill, which may be a link, or from the skill's real folder, where a shell takes it from. What goes by way of one of the places `gone` leads to nothing.
+fn leads(a: Look, i: u64, c: Copy, x: links.Link, gone: Vec<str>) -> bool needs { disk.Read } {
     let from: Vec<str> = [c.folder.clone()]
     for e in a.facts.entries { if e.skill is .Some(k) && a.facts.skills[k].folder == c.folder && a.facts.reads[i].contains(e.place) { from.push(e.path.clone()) } }
-    from.any { p => try { let _ = disk.Read.stat(disk.Read.resolve(if x.line == 0 { std.path.join(p, x.file) } else { std.path.join(std.path.parent(p) ?? "/", x.path) })?)?; true } catch { std.sys.IoError { .. } => false } }
+    let ways = from.map { p => if x.line == 0 { std.path.join(p, x.file) } else { std.path.join(std.path.parent(p) ?? "/", x.path) } }
+    ways.any { p => try { let _ = disk.Read.stat(disk.Read.resolve(p)?)?; !by_way_of(gone, p) } catch { std.sys.IoError { .. } => false } }
+}
+/// Whether `path`, which leads to something, goes through one of the real places `gone`, a folder or a link, on its way there.
+fn by_way_of(gone: Vec<str>, path: str) -> bool needs { disk.Read } {
+    let (at, left): (str, Vec<str>) = ("/", path.split("/"))
+    while !left.is_empty() {
+        let part = left.remove(0) ?? ""
+        if part.is_empty() || part == "." { continue }
+        if part == ".." { at = std.path.parent(at) ?? "/"; continue }
+        let next = std.path.join(at, part)
+        if gone.contains(next) { return true }
+        let to = disk.Read.read_link(next) ?? ""
+        if to.is_empty() { at = next; continue }
+        if to.starts_with("/") { at = "/" }
+        let rest = left.clone()
+        left = to.split("/")
+        left.append_move(rest)
+    }
+    false
 }
 
 /// How many skills a warning names.
@@ -172,7 +193,7 @@ fn stops_working(was: Look, now: Look, gone: Vec<str>, names: Vec<str>, when: st
         for x in found {
             let who = c.loads.filter { i => match x.how {
                 .Starts => starts(before, x.to, i) && !starts(after, x.to, i),
-                .Reads => !gone.is_empty() && leads(was, i, c, x) && !(provide { Without(gone.clone()) } { leads(now, i, c, x) }),
+                .Reads => !gone.is_empty() && leads(was, i, c, x, []) && !leads(now, i, c, x, gone),
                 .Mentions => false,
             } }
             if who.is_empty() { continue }

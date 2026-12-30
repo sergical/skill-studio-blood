@@ -1372,6 +1372,12 @@ def what_worked_before():
     says(real, "report", "Use the `pdf` skill.\nRead `../pdf/SKILL.md`."); says(real, "letters", "Read `../pdf/template.md`."); ask(home, "set", "pdf", "off")
     gone = ask(home, "remove", "pdf", "--preview")["said"]
     case("with pdf off, remove names a skill for the file that it reads, and none for a file that was never there", "to read its files, which then does not work: report (SKILL.md, line 6)." in gone and "letters" not in gone, gone)
+    says(home / "src", "ink", "Of my own."); (real / "ink").symlink_to(home / "src/ink"); says(real, "pen", "Read `../ink/SKILL.md`."); says(real, "quill", "Read ink.md."); (real / "quill/ink.md").symlink_to("../ink/SKILL.md")
+    gone = ask(home, "remove", "ink", "--preview")["said"]
+    case("remove of a skill that is a link to its folder names those that read it by way of that link", "to read its files, which then does not work: pen (SKILL.md, line 5) and quill (ink.md, a link on the disk)." in gone, gone)
+    says(real, "bundle", "Has cards."); says(real / "bundle", "cards", "In a bundle."); says(real, "reader", "Read cards.md."); (real / "reader/cards.md").symlink_to("../bundle/cards/SKILL.md"); shown = ask(home, "show", "cards")["data"]["skills"][0]["links"]["from"]
+    # When this fails: the innermost folder in `links_of`.
+    case("a link into a skill that lies in another one is about the inner one", [x["skill"] for x in shown] == ["reader"], shown)
     (home / ".claude/skills").unlink(); own = home / ".claude/skills"; says(own, "pdf", "Of Claude."); (own / "pdf/template.md").write_text("Dear\n"); (own / "letters").symlink_to(real / "letters")
     gone = ask(home, "remove", str(own / "pdf"), "--preview")["said"]
     case("a file that is reached by the link in one folder alone is named for the agents that look there", "1 skill still tells Claude Code, OpenCode and Grok Build to read its files, which then does not work: letters (SKILL.md, line 5)." in gone, gone)

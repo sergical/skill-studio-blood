@@ -179,7 +179,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         }
     }
     said.push(whys_of(data.left))
-    let stops = stopped_by(a, now, names, to)
+    let stops = if made is .Some(_) { stopped_by(a, now, names, to) } else { "" }
     answer.Answer {
         end: if data.left.is_empty() { .Done } else { .Partial }, said: "${said}\n${if stops.is_empty() { "" } else { "${stops}\n" }}${standing(now, folders)}"
         next: if made is .Some(_) { [take_back(id)] } else { [] }, undo: made, data: .Some(data)

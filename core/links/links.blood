@@ -90,12 +90,12 @@ fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
         let how: How = if maybe(rest, at, end) { .Mentions } else { .Starts }
         if known is .Some(_) || how is .Starts { out.push((known ?? name.clone(), how, "")) }
     }
-    let (b, start, says): ([u8], u64, bool) = (std.bytes.of_str(rest), 0, rest.contains(" skill"))
+    let (b, start): ([u8], u64) = (std.bytes.of_str(rest), 0)
     for i in 0..b.len() + 1 {
         if i < b.len() && in_word(b[i]) { continue }
         // What stands before a colon and a word is a plugin.
         if i + 1 < b.len() && b[i] == ':' && in_word(b[i + 1]) { start = i + 1; continue }
-        if i > start && (says || all.by.contains_str(rest[start..i])) && !file.starts_with("${rest[start..i]}/") && named(rest, start, i) {
+        if i > start && (all.by.contains_str(rest[start..i]) || is_skill(b, i)) && !file.starts_with("${rest[start..i]}/") && named(rest, start, i) {
             // `tools:lint` names the skill of that plugin, where it is there.
             let from = start
             if start > 0 && b[start - 1] == ':' { from -= 1; while from > 0 && in_word(b[from - 1]) { from -= 1 } }
@@ -104,7 +104,7 @@ fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
             let how: How = if verb(told(rest, from)) > 0 && !past(rest, i).starts_with("(") && !maybe(rest, from, i) { .Starts } else { .Mentions }
             let known = all.meant(me, word)
             // One that is not there is known for a skill only by the word after it: "run `make`" names none.
-            if known is .None && !(how is .Starts && marked(rest, start, i) && is_name(rest[from..i]) && is_skill(past(rest, i))) { start = i + 1; continue }
+            if known is .None && !(how is .Starts && marked(rest, start, i) && is_name(rest[from..i]) && is_skill(b, i)) { start = i + 1; continue }
             if !refused(rest, from) { out.push((known ?? rest[from..i].clone(), how, "")) }
         }
         start = i + 1
@@ -165,8 +165,12 @@ fn started(line: str) -> Vec<(u64, u64, str)> {
     out
 }
 
-/// Whether `next`, what comes after a name, goes on with the word "skill".
-fn is_skill(next: str) -> bool { let b = std.bytes.of_str(next); next.starts_with(" skill") && (b.len() == 6 || !in_word(b[6])) }
+/// Whether the word "skill" comes right after the name that ends at `end` in `line`. Asked of every word, so it copies nothing: a line may be a whole file.
+fn is_skill(line: [u8], end: u64) -> bool {
+    let at = end
+    while at < line.len() && std.bytes.of_str(MARKS).contains(line[at]) { at += 1 }
+    at + 6 <= line.len() && std.bytes.find(line, at, at + 6, " skill") == at && (at + 6 == line.len() || !in_word(line[at + 6]))
+}
 
 /// Whether the word from `start` to `end` in `line` stands there as the name of a skill, and not as a word like any other: `marked`, or as in `pdf skill`.
 fn named(line: str, start: u64, end: u64) -> bool {
@@ -190,10 +194,11 @@ fn clause(line: str, at: u64) -> str {
     while from > 0 && !std.bytes.of_str(".;!?").contains(b[from - 1]) { from -= 1 }
     std.text.lower(line[from..at])
 }
+const MARKS: str = "`*\")]"
 /// What comes after `end`, without the marks that close a name.
 fn past(line: str, end: u64) -> str {
     let (b, at) = (std.bytes.of_str(line), end)
-    while at < b.len() && std.bytes.of_str("`*\")]").contains(b[at]) { at += 1 }
+    while at < b.len() && std.bytes.of_str(MARKS).contains(b[at]) { at += 1 }
     line[at..line.len()].clone()
 }
 /// Whether the name from `at` to `end` is only for where that skill is there.

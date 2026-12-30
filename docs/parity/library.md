@@ -181,6 +181,8 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - "Uses `pdf`" and "running `pdf`" are mentions: most tell what another skill does.
 - "Called by `/pdf`" is a mention. Today's app leaves it out; none of the ten repos has it before the name of a skill.
 - A name with a dot or a space is found only in a path or in a call of the Skill tool.
+- Claude Code, pi and OpenCode start a skill by the name of its folder or of the link to it. When a person's link has another name than the skill, a text that says that other name is not known for one that starts it.
+- A skill whose SKILL.md is a link to a file of another ending, such as `prompt.txt`, has no links.
 - A folder in a skill that is a link to one outside every skill is not read: the links of that skill are not known.
 - `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop. Nor does `remove` of a source, which only says what to run.
 - Two copies of one skill, one for each agent, that differ in where they name pdf: the warning gives the place of one, and `show` has both.
