@@ -126,7 +126,7 @@ What `own` leaves as it is:
 - A skill of a plugin, of an npm package or from a website stays with what brought it.
 - `update --from` still refuses a skill that the person edited.
 - A file that is saved through a link into dotagents' own copy in the very moment that `own` runs: the skill may keep the text from before it.
-- A row `*` for another source that a person writes into `agents.toml` after `own`: when that source has a skill of the same name, the next install writes over the person's. `look`, `show` and `outdated` do not warn of such a row, since it would be a guess. `own NAME` again puts the name into its `exclude`. [dotagents#248](https://github.com/getsentry/dotagents/pull/248) has dotagents leave such a skill alone.
+- A row `*` for another source that a person writes into `agents.toml` after `own`: when that source has a skill of the same name, the next install writes over the person's. `look`, `show` and `outdated` do not warn of such a row, since it would be a guess. `own NAME` again puts the name into its `exclude`. [dotagents#248](https://github.com/getsentry/dotagents/pull/248), open on 30 December, would have dotagents itself leave such a skill alone.
 - An edit made through a link into dotagents' own copy: `outdated` says that the skill was not edited, and the next install of dotagents deletes the edit. `own` before that keeps it. To compare the text behind the link would call a skill edited where only dotagents' copy moved on.
 - Another program that brings back the old `agents.toml`, with an `install` before anyone looks, writes over the edit. So does `skills add` of the same skill by hand.
 - A source with links that lead out of the skill, which `update` refuses: `own` works, and `--original` does not.
