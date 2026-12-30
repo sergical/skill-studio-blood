@@ -3,6 +3,7 @@ import SwiftUI
 struct SkillPage: View {
     let skill: Skill
     let library: Library
+    let history: History
     /// Goes to another copy of this skill.
     let open: (Skill.ID) -> Void
     /// The skill that the history means by a name.
@@ -122,13 +123,13 @@ struct SkillPage: View {
 
     private var switches: some View {
         VStack(spacing: 0) {
-            SwitchRow(name: "All agents", logo: nil, stand: skill.all, skill: skill.id, place: Library.Place(skill: skill.id), library: library)
+            SwitchRow(name: "All agents", logo: nil, stand: skill.all, skill: skill.id, place: Library.Place(skill: skill.id), library: library, history: history)
                 .fontWeight(.semibold)
             Divider().padding(.vertical, 4)
             ForEach(skill.each, id: \.agent) { stand in
                 SwitchRow(
                     name: library.name(of: stand.agent), logo: stand.agent, stand: stand, skill: skill.id,
-                    place: Library.Place(skill: skill.id, agent: stand.agent), library: library)
+                    place: Library.Place(skill: skill.id, agent: stand.agent), library: library, history: history)
             }
         }
         .padding(.horizontal, 16)
@@ -146,6 +147,7 @@ private struct SwitchRow: View {
     let skill: Skill.ID
     let place: Library.Place
     let library: Library
+    let history: History
 
     @State private var isSlow = false
 
@@ -185,7 +187,7 @@ private struct SwitchRow: View {
                     .padding(.leading, logo == nil ? 0 : 24)
                     .onAppear { AccessibilityNotification.Announcement(note.words).post() }
             }
-            if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library).fontWeight(.regular) }
+            if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library, history: history).fontWeight(.regular) }
         }
         .padding(.vertical, 5)
         // Most answers come within a few frames. A spinner that only flashes would be noise.
@@ -213,6 +215,8 @@ private struct SwitchRow: View {
 struct Complained: View {
     let complaint: Library.Complaint
     let library: Library
+    /// Says whether the change can still be taken back. Nothing in a row of the history, which has that button itself.
+    let history: History?
 
     var body: some View {
         // When a part was done, the switches show it. What was not done is what the person has to hear.
@@ -228,7 +232,9 @@ struct Complained: View {
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { AccessibilityNotification.Announcement(words).post() }
         HStack {
-            if let undo = complaint.undo { Button("Undo") { library.undo(undo) }.controlSize(.small) }
+            if let undo = complaint.undo, let history, history.isResting || history.offersUndo(of: undo.id) {
+                Button("Undo") { library.undo(undo) }.controlSize(.small).disabled(history.isResting)
+            }
             if !left.isEmpty { MoreButton(name: "All that was done", words: complaint.said) }
         }
         .padding(.leading, 24)

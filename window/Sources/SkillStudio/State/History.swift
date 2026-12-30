@@ -8,7 +8,9 @@ import Observation
 @Observable
 final class History {
     private let library: Library
-    private var limit = 50
+    private var limit: Int
+    /// The limit that the rows were read with.
+    private var knownLimit = 0
     private(set) var changes: [Past] = []
     /// Whether an answer came at all.
     private(set) var hasRead = false
@@ -21,15 +23,15 @@ final class History {
     /// The question that has no answer yet.
     private var asking: Task<Result<[Past], Trouble>, Never>?
 
-    init(library: Library) {
-        self.library = library
+    init(library: Library, limit: Int = 50) {
+        (self.library, self.limit) = (library, limit)
     }
 
     /// Whether the sidebar names it.
     var isOffered: Bool { !changes.isEmpty || trouble != nil }
     var unfinished: [Past] { changes.filter { $0.state == .unfinished } }
     /// Whether there may be older ones.
-    private(set) var hasMore = false
+    var hasMore: Bool { hasRead && changes.count >= knownLimit }
     /// Whether the rows may be those from before. Then nothing can be pressed in them.
     var isResting: Bool { trouble != nil || known != now }
 
@@ -39,7 +41,7 @@ final class History {
         asking?.cancel()
         let task = reading ?? Task {
             while known != now, !library.isBusy {
-                let asked = now
+                let (asked, limit) = (now, limit)
                 let question = Task { () -> Result<[Past], Trouble> in
                     do throws(Trouble) { return .success(try await library.history(limit: limit)) } catch { return .failure(error) }
                 }
@@ -47,7 +49,7 @@ final class History {
                 let answer = await question.value
                 guard asked == now, !library.isBusy else { continue }
                 switch answer {
-                case .success(let told): (changes, hasMore, hasRead, trouble) = (told, told.count >= limit, true, nil)
+                case .success(let told): (changes, knownLimit, hasRead, trouble) = (told, limit, true, nil)
                 case .failure(let error): trouble = error
                 }
                 known = asked
@@ -58,11 +60,16 @@ final class History {
         await task.value
     }
 
-    /// The person came to the last row.
+    /// The person came to the last row, maybe while the rows are read again. Then that reading is given up for one with more.
     func readMore() async {
-        guard hasMore, !isResting else { return }
+        guard hasMore, limit == knownLimit else { return }
         limit *= 2
         await read()
+    }
+
+    /// Whether the program offers to take this change back, by the rows.
+    func offersUndo(of change: Past.ID) -> Bool {
+        changes.first { $0.id == change }?.next.contains { $0.args == ["undo", change] } ?? false
     }
 
     /// Does what the program offered for a change.
