@@ -121,9 +121,11 @@ What each command adds:
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
-| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
+| `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread`. When an agent's list had no room for every description, the frame's `next` holds the command that makes it, `limit claude all`, or `limit claude` where that alone does not do. The same goes for `show` of a skill that lost its description |
 | `uses` | See [Uses](#uses) |
 | `advice` | See [Advice](#advice) |
+| `limit AGENT` | See [Limit](#limit) |
+| `limit AGENT VALUE` | The same as `set`, with every list empty: no skill changed. A reader asks `limit AGENT` again |
 | `repo` | See [Repos](#repos) |
 | `agents` | `agents`: those that count, as in every other answer, each with `skills`, how many `list --agent` has, `last`, the day it last used one, or null, `history`, whether its history is read, and `why` its uses are not known, or null, in the words `uses` has for it. `hidden` and `absent`: those a person hid, and those not found on this Mac, each with `id` and `name`. `counted`: when uses were last counted, or null. And `unread` |
 | `agents hide`, `agents show` | `show` takes an agent out of both lists, the hidden ones and those whose history is not read, so `--history` is for `hide` alone: with `show` it is `WrongUse`, and `next` has the `show` without it. Else the same as `set`, with the agents that count from now on in `agents`. Every row has another `each` then, so `skills` holds them all, and `gone` those that only a hidden agent has. After it, and after `undo` or `redo` of one, a reader asks `list` again: the uses in every `record` and what `list` says of plugins go by the agents that count, and no answer of a command that writes has those |
@@ -474,6 +476,26 @@ name it asks only for that skill or that source.
 - **`left_out`** are the skills that no agent started by itself either, and that nothing is advised for, by the reason. Not in it are those the person chose something for with `set`, those of plugins, and those no agent has on its own.
 - **`counted`** is as in [List](#list). An agent in it that left no history is taken as not used. It is null when nothing was counted, or not in the last 7 days. Then both lists are empty, and `next` of the answer holds `uses`.
 
+## Limit
+
+`limit claude` and `limit codex` say how much room that agent has for the list of skills it gives its model. They change nothing. How each agent counts is in [architecture.md](architecture.md#the-limit-of-an-agents-list). Any other agent is `Failed`, and `said` tells why.
+
+```json
+{
+  "agent": { "id": "claude", "name": "Claude Code" },
+  "value": "0.005", "unit": "fraction", "set_by": "/Users/me/.claude/settings.json", "descriptions": true,
+  "list": { "at": "2026-12-30T16:01:12.840Z", "version": "2.1.358", "in_folder": true, "skills": 75, "unit": "characters", "size": 14974, "needs": 31214, "at_least": true, "cut": 0, "by_name": 41, "missing": 0, "capped": 0 },
+  "all": "0.011", "costs": 5414, "why": null
+}
+```
+
+- **`value`** is the limit that counts now, as text, and null for the agent's default. `unit` is `fraction` (of the model's context), `characters` or `tokens`. **`set_by`** is the file, or the variable, that sets it, and null for the default.
+- **`descriptions`** is false when Codex leaves every description out, as it does by itself.
+- **`list`** is the newest list the agent wrote down, in this folder, or with `in_folder` false in another one. It is null when there is none. `size` is what it took and `needs` what it takes with every description, both in its own `unit`. With `at_least` it may need more.
+  `cut` descriptions were shortened, `by_name` skills came without one, and `missing` ones were not in the list. `capped` descriptions are longer than the agent gives of any, and no limit helps them.
+- **`all`** is the limit that holds the whole list, and null when nothing has to change, when no value does, or when the person's own would not count. **`costs`** is about how many tokens more each session then begins with. **`why`** says why a new value cannot be told or would not count.
+- **`next`** has the button: `limit claude all`, and `limit claude default` when the person's own file has a value.
+
 ## History
 
 `history [NAME]` holds the changes, newest first: with a name those of that skill, with `--limit N` the newest N of them. It reads, and settles nothing.
@@ -497,5 +519,5 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
-- **`skills`** are the names of all that a `set` named, also one that stood right already, of those an `apply` wrote something for, and of what lay in what a `remove` moved. The change keeps that itself.
+- **`skills`** are the names of all that a `set` named, also one that stood right already, of those an `apply` wrote something for, and of what lay in what a `remove` moved. For a `limit` it is that command, `limit claude`, which no skill can be called. The change keeps that itself.
 - **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.

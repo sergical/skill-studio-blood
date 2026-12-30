@@ -63,6 +63,7 @@ skill-studio remove pdf           take a skill away for every agent, with its li
 skill-studio remove <path>        the same for one copy, one link or a dead link
 skill-studio remove tools@shop    take a plugin away (also: --scope). There is no undo
 skill-studio apply                make the disk match your wants file
+skill-studio limit claude         how much room an agent has for its list of skills, and what was cut (also: codex; then all, a value or default to set it)
 skill-studio agents               the agents on this Mac (also: agents hide grok, with --history only its history, agents show grok)
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
 skill-studio undo                 take back the last command, or any one: undo ID (also: redo)
@@ -86,7 +87,7 @@ These are the 13 things the evidence calls essential, and where each one went.
 | One list of every copy, all agents | `skill-studio` |
 | Does anything need me? | The second half of the same answer |
 | Everything about one skill | `skill-studio pdf` |
-| What each agent's skill list shows, and at another limit | The same answer: what was shown, what was cut, and the setting that would show everything |
+| What each agent's skill list shows, and at another limit | The same answer: what was shown and what was cut. `limit claude all` makes room for everything |
 | Uses per skill and agent, with "unknown" where history is missing | `skill-studio uses` |
 | Which skills are broken or doubled, and for which agent | In the first answer |
 | Only when I ask | `set pdf ask`. For one agent `set pdf ask --agent claude`, where it has a setting that no other agent reads |
@@ -405,8 +406,33 @@ time. The released Skill Studio does not know it.
 **What if the limit were higher?** That needs only a sum: the length of all names and descriptions, against the
 list the agent wrote down. Claude Code wrote 266 lists on this Mac in a month. 150 were cut, and 147 of those were
 within 1% of the limit; the other three ran in temporary folders. All 116 whole lists were below it. So the answer
-is one line to paste, for example `"skillListingBudgetFraction": 0.026`. This is the question behind the one
+is one command, `limit claude all`, for example for `"skillListingBudgetFraction": 0.026`. This is the question behind the one
 documented decision ever made from Skill Studio's output.
+
+### The limit of an agent's list
+
+`limit claude` and `limit codex` say what the limit is, who set it, and what the last list took. `all`, a value or `default` after that writes one change into the person's own settings, with undo.
+All of this was found out on 30 December 2026. "Asked" means in a throwaway home, with a stand-in for the model and no account.
+
+| | Claude Code 2.1.358 | Codex 0.180.0 |
+|---|---|---|
+| Setting | `skillListingBudgetFraction`, a share of the model's context, 0.01 without one. Above 0 and up to 1; it ignores any other value (asked) | `max_context_tokens` under `[skills]`, whole tokens. It goes by 10,000 when there is more. With 0 it refuses its whole settings file (asked) |
+| What that is | 3 characters for each token: at 0.01 a list of 30,000 characters for a context of a million tokens and 6,000 for 200,000 (asked, with six models) | Without a value 2% of the model's context, 5,440 tokens for most of its models, or 8,000 characters when it does not know the context (its code) |
+| What a skill takes | Its characters in the list, `<` and `>` as four each (asked) | The bytes of its line and the line end, a quarter of that in whole tokens (its code, and asked) |
+| What goes when it is full | Whole descriptions (asked), of the skills used least first (its documents). Names always stay (asked) | It shortens the descriptions evenly. When not even the names fit, skills are left out of the list (asked) |
+| The most it gives of one description | 1,536 characters with `when_to_use`, or `skillListingMaxDescChars` (asked) | 1,024 characters (asked) |
+| Whether it gives descriptions | Always | Since 0.176 only with `omit_skill_descriptions = false` under `[features]` (asked) |
+| What goes before the person's own file | The administrator's files (its documents), the repo's `settings.local.json` and then `settings.json` (asked). Before all of these the variable `SLASH_COMMAND_TOOL_CHAR_BUDGET`, in characters, from the shell or a settings file's `env` (asked) | `.codex/config.toml` in a repo the person trusts (asked), and `/etc/codex/managed_config.toml` and `requirements.toml` (its code) |
+| Not looked at | `--settings`, a macOS profile, and settings that Claude Code gets from its server | `--profile` and `-c` |
+
+OpenCode 2.6.7 and pi 1.12.0 have no limit: each gave 300 descriptions of 1,000 characters whole (asked). Cursor and Grok Build write no list down, and whether they have a limit is not known.
+
+- **The value for `all`** goes by the list the agent wrote down. For Claude Code the share grows by the same factor as the list would, and 2% more. The model's context is not in the list, so the value holds for a model with as much
+  of it as in that session. For Codex it is the tokens of every line with its description, and 2% more. It is written only when the limit there is does not do.
+- A cut description is read from the skill's own file. Where that is not found, as for a skill built into Claude Code, the answer says "at least", and that it may take a second time.
+- When the limit changed after the list was written, the list says nothing of the new one. `limit claude all` then asks for a new session first, so a second click does not double the value.
+- **What goes before the person's own file is named, and nothing is written**, since it would not count.
+- The cost is the difference of the two lists, in tokens. Claude Code itself takes 3 characters for one.
 
 ### How the rules are checked
 
