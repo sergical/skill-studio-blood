@@ -18,7 +18,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **See what needs me** (`status`, `scan`, Home counts): per agent, how many skills it has, and what is broken | keep: `look` | partly: no missing-folder, hidden-code or update rows | S |
+| **See what needs me** (`status`, `scan`, Home counts): per agent, how many skills it has, and what is broken | keep: `look` | partly: no missing-folder or update rows | S |
 | **List and filter skills** (`library`, `scan`, Skills page): search; filter by agent, source, state, repo, problem, used or not; sort; limit | keep: `list` with the same filters in text and JSON | missing: only the whole `look --json` | M |
 | **Page of one skill** (`show`, Skill page): description, state per agent and why, where it lives, source, size, problems with the fix, uses, who names it, last changes with undo | keep: `show` | partly: has state, reason, path, uses; lacks description, source, size, problems, names, changes | M |
 | **See why an agent has it, or not**: which setting, folder or header decides | keep | partly: OpenCode patterns, its newer rule list and `opencode.jsonc` are not read; "only the agent may start it" is not a state | S |
@@ -52,7 +52,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **Same name, different content**: which copy wins for each agent | keep | done | S |
 | **Compare two copies side by side** (`conflicts`, Compare) | keep: `show NAME --diff`, opens both files | missing | S |
 | **Listed by an installer, but no folder** | keep: names the installer's file and the command | missing | S |
-| **A script that hides code** | keep: malware used this in December 2026 | missing | S |
+| **A script that hides code** | keep: malware used this in December 2026 | done: `look`, `show`, `list --problems` | S |
 | **Folder that macOS blocks**: names Documents, Desktop or Downloads and where to allow it | keep | partly: gives the plain error | S |
 | **Health of our own files** (journal, quarantine, parked folders, recovery) | drop: the design that needed them is gone | missing | S |
 | **Agent reads the whole shared folder through one link, so one skill cannot be off for it** | drop: off by name works through a link | missing | S |
@@ -105,7 +105,7 @@ agents" page, that page only needs to look for our own entry.
 1. The reading gaps in Blood that make a wrong answer: moved agent homes, OpenCode rules, unreadable versus dead
    links, Claude Code's `synced` folder, header parsing. All S.
 2. `list` with filters, then the full `show`. Every screen is one of these two answers.
-3. The missing warnings: installer entry without a folder, hidden code, blocked folder.
+3. The missing warnings: installer entry without a folder, blocked folder.
 4. Repos, then links between skills.
 5. Screens: Skills, Skill, Home, the rest.
 
@@ -152,7 +152,7 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 
 **Safety**
 - Never print a value from an agent's settings, nor a parser's error text: both can hold secrets. `core/extras.rs:186`, `:204`.
-- Flag a script only when unpacking and running stand within 400 bytes; plain base64 counts only beside a block of 1,000 characters. Say "no warning does not mean safe", and tell an agent reading it not to run the script. `core/hidden_code.rs:44`, `:55`, `core/skill_health.rs:69`. **Gap.**
+- Flag a script only when unpacking and running stand within 400 bytes; plain base64 counts only beside a block of 1,000 characters. Say "no warning does not mean safe", and tell an agent reading it not to run the script. `core/hidden_code.rs:44`, `:55`, `core/skill_health.rs:69`. Done: `core/scan/hidden.blood`.
 
 **Agents' own lists**
 - Take the newest session outside temporary folders, and for the home one without repo skills. Test runs otherwise become "what the agent sees". `core/listing_visibility.rs:709`, `:1809`.

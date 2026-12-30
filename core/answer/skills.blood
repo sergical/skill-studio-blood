@@ -47,11 +47,22 @@ pub struct Skill {
     size: Option<Size>
     @std.Json(omit_empty)
     text: Option<str>
+    @std.Json(omit_empty)
+    scripts: Option<Scripts>
 }
 
 /// What is on record about a skill, in the answers of `list` and `show` alone. `sources` are the names of those it comes from: none when it was made by hand, `None` when that is not known. `used` is `None` when that is not known.
 @derive(Eq, Show, std.Json)
 pub struct Record { sources: Option<Vec<str>>, used: Option<Count> }
+
+/// What a look at the scripts in a skill's folder found, in the answers of `show` and `list --problems` alone: those that hide the code they run, and what was not looked at. With both empty nothing was found, which does not mean that the skill is safe.
+@derive(Eq, Show, std.Json)
+pub struct Scripts { hiding: Vec<Hiding>, not_looked_at: Vec<NotLookedAt> }
+/// The script `file`, by its path from the skill's folder, unpacks text and runs it in line `line`.
+@derive(Eq, Show, std.Json)
+pub struct Hiding { file: str, line: u64, why: str }
+@derive(Eq, Show, std.Json)
+pub struct NotLookedAt { file: str, why: str }
 
 /// The files in a skill's folder, and their bytes together.
 @derive(Eq, Show, Copy, std.Json)
@@ -167,7 +178,7 @@ pub fn skills(f: facts.Facts, v: view.View, who: Vec<agents.Agent>, folders: Vec
         if view.for_nobody(f, v.rows, k) { all.why = .Some(NOBODY) }
         out.push(Skill {
             id: s.folder.clone(), name: facts.name_of(s), about: s.description.clone(), folder: short(f.home, s.folder), path: s.folder.clone(), repo: if facts.in_repo(f, k) { .Some(f.root.clone()) } else { .None }, mark: mark_of(s.folder)
-            all, header: header(who, s, each), each, record: .None, size: .None, text: .None
+            all, header: header(who, s, each), each, record: .None, size: .None, text: .None, scripts: .None
         })
     }
     out.sort_by { a, b => in_order(a, b) }

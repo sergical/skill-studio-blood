@@ -231,13 +231,34 @@ def own_text(home, name, more):
     path = home / f".agents/skills/{name}/SKILL.md"; was = path.read_text(); path.write_text(was.replace("---\n", f"---\n{more}", 1)); return was
 
 
+def scripts_that_hide_code():
+    """When these fail: `core/scan/hidden.blood`, or `core/app/scripts.blood`. Which script counts is held by `hidden_tests.blood` beside the first."""
+    home = new_home(("pdf", "notes", "csv")); skill = home / ".agents/skills/pdf"; helper = skill / "node_modules/helper/index.js"; helper.parent.mkdir(parents=True)
+    helper.write_text("const text = zlib.inflateRawSync(Buffer.from(DATA, 'base64'));\nvm.runInThisContext(text);\n"); (home / ".agents/skills/csv/sum.js").write_text("console.log(1);\n")
+    # The same script in a plugin's own copy, which counts too.
+    tool = home / ".claude/plugins/cache/shop/tools/1"; skill_at(home, ".claude/plugins/cache/shop/tools/1/skills/pdf", "pdf"); (tool / "skills/pdf/run.py").write_text("import zlib\n\nexec(zlib.decompress(DATA))\n")
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
+    # What is not looked at in another skill: a script that is closed, one that is too long, and a folder outside the skill. A link to a script elsewhere is read.
+    notes = home / ".agents/skills/notes"; (notes / "closed.js").write_text("1"); (home / "shared").mkdir(); (notes / "lib").symlink_to(home / "shared"); (home / "far.js").write_text(helper.read_text()); (notes / "near.js").symlink_to(home / "far.js")
+    with open(notes / "long.py", "w") as long: long.truncate(17 * 1024 * 1024)
+    with closed(notes / "closed.js"): found, looked = ask(home, "list", "--problems"), ask(home, "look")
+    rows = {s["name"]: s["scripts"] for s in found["data"]["skills"]}
+    case("list --problems has each skill with a script that hides its code, a plugin's too, with the file and the line", {n: [(x["file"], x["line"]) for x in r["hiding"]] for n, r in rows.items()} == {"pdf": [("node_modules/helper/index.js", 2)], "tools:pdf": [("run.py", 3)], "notes": [("near.js", 2)]}, found)
+    unseen = {x["file"]: x["why"] for x in rows["notes"]["not_looked_at"]}
+    case("what was not looked at is said, with the reason", sorted(unseen) == ["closed.js", "lib", "long.py"] and "Permission denied" in unseen["closed.js"] and "outside" in unseen["lib"] and "16 MB" in unseen["long.py"], unseen)
+    shown, clean = ask(home, "show", str(skill)), ask(home, "show", "csv"); line = "Hidden code: pdf, node_modules/helper/index.js, line 2. It unpacks text and runs it as code"
+    case("look, show and list --problems say the same of it, and ask a person to look", all(line in t and "Look at this file" in t for t in (looked["said"], shown["said"], found["said"])) and any("tools:pdf, run.py, line 3" in n for n in looked["data"]["needs"]) and any("Not looked at for hidden code: notes, closed.js" in n and "2 more files" in n for n in looked["data"]["needs"]), [looked, shown])
+    case("show has what the look at the scripts found, also when that is nothing, and list without --problems does not look", shown["data"]["skills"][0]["scripts"] == rows["pdf"] and clean["data"]["skills"][0]["scripts"] == {"hiding": [], "not_looked_at": []} and not any("scripts" in s for s in ask(home, "list")["data"]["skills"]), [shown, clean])
+    case("a warning stops no other command", ask(home, "set", "pdf", "ask")["end"] == "Done", shown)
+
+
 def faults_in_a_header():
     """When these fail: `core/facts/faults.blood`, the faults each agent refuses in the package `agents`, or `repair` in the package `app`. checks/agents/e2e.py holds the same against the agents themselves."""
     home = new_home(("pdf", "notes", "csv")); (home / ".claude/skills").unlink(); at = {name: home / f".agents/skills/{name}/SKILL.md" for name in ("pdf", "notes", "csv")}
     text = "---\r\nname: pdf\r\ndescription: Fill in forms. Use when: a file ends in .pdf\r\nlicense: MIT\r\n---\r\nSteps: one.\r\n"; at["pdf"].write_bytes(text.encode()); at["notes"].write_text("---\nname: notes\n---\nUse notes.\n")
     was = files(home); found = ask(home, "list", "--problems"); rows = {s["name"]: s for s in found["data"]["skills"]}; x = rows["pdf"]["header"]
     case("list --problems has the skills that an agent refuses and no other, with the agents, the line and the words", sorted(rows) == ["notes", "pdf"] and [(f["line"], f["agents"]) for f in x["faults"]] == [(3, ["pi"])] and "colon" in x["faults"][0]["why"] and x["can_fix"], found)
-    case("the same row is in list, and the other agents have the skill", rows["pdf"] == next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf") and [e["agent"] for e in rows["pdf"]["each"] if e["loads"]] == ["codex", "opencode", "cursor", "grok"], rows)
+    case("the same row is in list, and the other agents have the skill", {k: v for k, v in rows["pdf"].items() if k != "scripts"} == next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf") and [e["agent"] for e in rows["pdf"]["each"] if e["loads"]] == ["codex", "opencode", "cursor", "grok"], rows)
     seen = [ask(home, "show", "pdf"), ask(home, "look"), ask(home, "fix", "pdf", "--preview")]
     case("show and look offer fix, and its preview has the line before and after", ["fix", "pdf"] in [n["args"] for n in seen[0]["next"]] and "skill-studio fix pdf" in seen[1]["said"] and 'description: "Fill in forms. Use when: a file ends in .pdf"' in seen[2]["said"] and files(home) == was, seen)
     done = ask(home, "fix", "pdf"); mended = text.replace("Fill in forms. Use when: a file ends in .pdf", '"Fill in forms. Use when: a file ends in .pdf"').encode()
@@ -1273,6 +1294,7 @@ with tempfile.TemporaryDirectory() as BASE:
     removing_what_leads_elsewhere()
     what_cannot_be_read()
     faults_in_a_header()
+    scripts_that_hide_code()
     one_agent_and_many_skills()
     settings_of_a_repo()
     any_one_change()

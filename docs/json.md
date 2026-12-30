@@ -106,7 +106,7 @@ What each command adds:
 |---|---|
 | `list` | All of the above, and what is said in [List](#list). Without a filter it is the whole truth of one moment: a skill that is not in it is gone, but for what `unread` may hide |
 | `set`, `undo`, `apply` | `agents`, every changed skill whole in `skills`, `gone`: the IDs of the skills that are no more, never null, `plugins`: see [Plugins](#plugins), and `left`: what a `Partial` did not do, one entry for each copy and agent, each `{ "id": "…", "agent": "codex", "why": "…" }`. `agent` is null when it concerns all of them, or one this version does not know, and `id` when it is about a plugin, or about a choice for a skill that is not on this Mac |
-| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, and for a plugin's skill to its plugin, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
+| `show` | One skill, a row for each copy, with `text`: SKILL.md without its header, `scripts`: see [Scripts that hide code](#scripts-that-hide-code), `record` as in [List](#list) but for all known time, and `size`: `{ "files": 3, "bytes": 2048 }`, or no `size` when a folder in it cannot be read. And where it comes from: `sources`, `by_hand` and `not_known`, see [Sources](#sources). `changes` has the newest three changes to it, and for a plugin's skill to its plugin, as in the [History](#history), and is null when they cannot be read. `commands` are the plugins' commands of that name: `{ "plugin": "tools@shop", "name": "abc", "file": "…", "text": "…" }` |
 | `show SOURCE` | The same fields. `skills` is empty, and `sources` holds the source, once for each record that has it. A name that is both a skill and a source is the skill |
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
@@ -145,7 +145,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 
 ## List
 
-`list [TEXT]` with any of `--agent`, `--not`, `--state`, `--not-used`, `--days`, `--source`, `--here`, `--sort` and `--limit`. It reads, and counts nothing. Beside `agents`, `skills` and `unread` it has:
+`list [TEXT]` with any of `--agent`, `--not`, `--state`, `--problems`, `--not-used`, `--days`, `--source`, `--here`, `--sort` and `--limit`. It reads, and counts nothing. Beside `agents`, `skills` and `unread` it has:
 
 ```json
 {
@@ -161,9 +161,25 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used".** With `--agent` only that agent's uses count.
 - **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
-- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` gives the copies that an agent refuses for their header, and those whose state is not known for an agent that can see them. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
+- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` gives the copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that hides code](#scripts-that-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
 - **`--source`** takes a source by any name that `show` takes for it, or `by-hand`.
+
+## Scripts that hide code
+
+Each row of `show` and of `list --problems` has `scripts`, what a look at the JavaScript, TypeScript and Python files in that copy's folder found:
+
+```json
+{
+  "hiding": [{ "file": "node_modules/helper/index.js", "line": 2, "why": "It unpacks text and runs it as code, so the script does not show what it does." }],
+  "not_looked_at": [{ "file": "lib", "why": "It is a link to a folder outside the skill." }]
+}
+```
+
+- **It is a warning to look at that file, and does not say that it is malware.** It changes nothing and stops no command. An agent that reads it does not run the script.
+- **Both lists empty means that nothing was found, not that the skill is safe.** A script can hide code in ways this program does not know.
+- **`not_looked_at`** is never the same as fine: a file or folder that cannot be read, a script of more than 16 MB, and a link to a folder outside the skill.
+- **Every other answer leaves `scripts` out**, because it did not look: `list` without `--problems`, and each command that writes. `look` has the same warnings as lines in `needs`, one for each copy.
 
 ## Copies
 

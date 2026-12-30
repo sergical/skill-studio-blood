@@ -102,7 +102,7 @@ in its signature.
 | `disk` | Two services. `Read` lists and reads. `Write` has two functions and no delete | files |
 | `agents` | One row per coding agent: where it looks, how it is told, what it writes down | nothing |
 | `facts` | Folders, settings, install records and the agents' own lists for one place, as flat tables, and what a text of one of them says | nothing |
-| `scan` | Fills those tables from the disk, and names what cannot be read | `Read` |
+| `scan` | Fills those tables from the disk, and names what cannot be read. Finds scripts that hide code | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
 | `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
@@ -461,6 +461,7 @@ The second half of the answer is a list. Each line names the command that settle
 | Line | Shown when |
 |---|---|
 | Broken | An agent refuses it for its header. One line for each fault, with the agents, the line of the file and `fix`, or `show`, which says what to write |
+| Hidden code | A script in the skill's folder unpacks text and runs it as code. It names the file and the line, and asks the person to look at it. Or a script was not looked at, and why |
 | Nobody can start it | Its header keeps the agents from it and the person too, and no agent on this Mac has it all the same |
 | Not what you wanted | The disk differs from the wants file, for example since the last install |
 | Agents disagree | Only when I ask for one agent, automatic for another, and you did not say so |
@@ -470,6 +471,12 @@ The second half of the answer is a list. Each line names the command that settle
 
 "Not used" is never advice to remove. The line says how old the skill is, which other skills name it, and whether
 its description was cut. A skill the model never saw described cannot be blamed for not being picked.
+
+**Hidden code.** The malware of December 2026 in skills kept its code as compressed text in a helper script, unpacked it and ran it. `scan.scripts(folder)` in [hidden.blood](../core/scan/hidden.blood) looks for that shape and is the one
+place that knows it. It takes a folder and no more, so it can be asked about one that is no skill yet. A script is named when unpacking and running stand within 400 bytes of each other. Decoding base64 is no unpacking unless the script holds a block of 1,000
+characters of it. Large honest scripts do both, but far apart. Every copy counts, also a plugin's when the skill has its own, and whatever lies in `node_modules`. No warning does not mean safe.
+
+Only `look`, `show` and `list --problems` read the scripts. For 347 copies with 520 scripts, 10 MB, that takes `look` from 31 to 73 ms, and from 161 to 302 ms when nothing of it is in memory yet. `list` and `set` take as long as before.
 
 ## Counting uses
 

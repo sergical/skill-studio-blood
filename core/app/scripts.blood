@@ -1,0 +1,24 @@
+/// What `look`, `show` and `list --problems` say of a skill's scripts. The rule itself is `scan.scripts`.
+namespace app
+
+/// What a look at the scripts in `folder` found, as an answer has it.
+fn scripts_of(folder: str) -> answer.Scripts needs { disk.Read } {
+    let found = scan.scripts(folder)
+    answer.Scripts {
+        hiding: found.hiding.map { x => answer.Hiding { file: x.0.clone(), line: x.1, why: "It unpacks text and runs it as code, so the script does not show what it does." } }
+        not_looked_at: found.unseen.map { x => answer.NotLookedAt { file: x.0.clone(), why: "${x.1}." } }
+    }
+}
+
+/// The warnings about the scripts `found` in the skill `name` in `folder`: a line for each file, or without `each_file` the first of either kind and how many more there are. They ask a person to look, and call nothing malware.
+fn script_lines(home: str, name: str, folder: str, found: Option<answer.Scripts>, each_file: bool) -> Vec<str> {
+    let .Some(x) = found else { return [] }
+    let at = answer.short(home, folder)
+    let hiding = x.hiding.map { f => "Hidden code: ${name}, ${f.file}, line ${f.line}. ${f.why} Look at this file before anything runs it (${at})" }
+    let unseen = x.not_looked_at.map { f => "Not looked at for hidden code: ${name}, ${f.file}. ${f.why} (${at})" }
+    let out: Vec<str> = []
+    for lines in [hiding, unseen] {
+        if each_file || lines.len() < 2 { out.append_cloned(lines) } else { out.push("${lines[0]}. And ${plural(lines.len() - 1, "more file")} of it. To see all: skill-studio show ${disk.typed(at)}") }
+    }
+    out
+}
