@@ -144,7 +144,6 @@ What `add` for a git repo leaves as it is:
 - `owner/repo@pdf`, which `npx skills` takes for a skill called `pdf`: what stands behind the `@` is a pin here, as it is for dotagents.
 - A skill that says `internal: true` under `metadata`, which `npx skills` hides: listed.
 - A `%20` in a copied address is not read as a space.
-- A folder that git's own attributes file inside the skill gives other line ends: the preview shows it as git writes it.
 
 What the commands for plugins leave as they are:
 
@@ -203,6 +202,9 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | `owner/repo`, `owner/repo/folder`, a page of a repo, folder or SKILL.md on GitHub, a skill's page on skills.sh, any https or ssh address | It is a source. What stands behind `?` or `#` of a web address is dropped | These are what a person can copy |
 | A pin: `--pin v1.2`, `owner/repo@v1.2`, or in `/tree/v1.2/` | That branch, tag or commit is read, and no newer one | `outdated` and the records say `pin` too |
 | `/tree/fix/it/skills/pdf` | `fix` is tried first. When there is no such pin, the repo is asked for its branches and tags, and the one that fits is taken | git never has a branch `fix` beside one called `fix/it` |
+| NAME has a `/` | It is a folder, counted from the top of the repo, also when the address names one | The list names each skill so |
+| A skill has more than 2,000 files or 50 MB | It is not shown, and the answer says the limit | Of 590 skills in nine public repos the largest had 312 files, and the heaviest 5.6 MB |
+| A file is kept in Git LFS | The skill cannot be added, and `why` names the file | git starts no program of the person's for a file here, so there is only the note of where the file is |
 | A login in the address | Refused, without repeating it | git has saved logins of its own |
 | A folder with a SKILL.md | Listed, unless it lies inside another skill, or, above any folder called `skills`, in a hidden folder or one for tests, examples or builds. When the repo has no other skills, those of the last two kinds are listed too | `skills/.curated/pdf` is meant for others, `.claude/skills/release` mostly for those who work on the repo. What is not listed is named, and can be read by its folder |
 | ... beside `npx skills` 1.13 and dotagents 3.5 | In six of nine public repos all three list the same. Of `microsoft/skills`, which keeps 208 in `.github`, `npx skills` lists 13 and dotagents none | The two look in fixed folders, and also list `.claude/skills` beside `skills/` |

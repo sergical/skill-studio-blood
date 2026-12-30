@@ -108,7 +108,7 @@ in its signature.
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
 | `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
-| `fetch` | What a source has, by git: where a pin leads now, the files of a commit, which skills it offers, and how an installed skill stands to them | `Read`, `Tools` |
+| `fetch` | What a source has, by git: where a pin leads now, the files of a commit, which skills it offers, and how an installed skill stands to them | `Read`, `Tools`, the folder for temporary files |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | What the wants file says, and the keys that make it say something else | nothing |
 | `plan` | A request, or the wants file, to a change. Or a sentence saying why not | nothing |
@@ -254,7 +254,7 @@ entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write an
 **The network** is used by `outdated` and by `add` for a git repo, through the person's own `git`, and by `update` for a plugin, through `claude`. For `outdated`: one request for each source brings the newest commit and the installed one without the files in them; a second one brings
 the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23
 addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves. For `add owner/repo`: one request for the names of all files, and one for every SKILL.md. Measured on 30 December: 9 skills
-took 1.2 s and 64 KB, 216 took 1.6 s and 1.3 MB. git itself then writes the files into the folder for temporary files, with the person's own rules for line ends off, so that they have the hash they have in the repo.
+took 1.2 s and 64 KB, 216 took 1.6 s and 1.3 MB. git itself then writes the files into the folder for temporary files, without the person's git settings and with the repo's own attributes off: no filter such as Git LFS is started, and each file has the hash it has in the repo.
 
 Which skills a plugin has follows one rule, asked of Claude Code 2.1.358 in 128 layouts, and the same for a live folder and for a copy. "The entry" is the plugin's own in the marketplace's list.
 

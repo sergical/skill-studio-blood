@@ -323,13 +323,13 @@ name it asks only for that skill or that source.
 }
 ```
 
-- **`source.name`** is what `add` takes for it: `owner/repo` on GitHub, else the address. `pin` is null for the default branch, `commit` is the one that was read, and `inside` the folder that was looked in, `.` for all of it. With `/tree/fix/it/skills` in an address, `pin` is `fix/it` when the repo has that branch.
-- **`skills`** go by their path. `name` is that of the header, or of the folder when the header has none. Two may have one name: `inside` tells them apart, and `add` takes it as NAME, with `./` before it when it has no `/`.
-- **`can_add`** is false when `add` would refuse the skill, and `why` then says why. A list goes by the header alone. A preview has all files, so it also knows of a link that leads out of the skill.
-- **`here`** are the skills of that name on this Mac. It is empty when there is none, unless `unread` is not. `same_source` is null when it is not known where that one is from.
-- **`skill_md`, `files` and `scripts`** are there only in a preview of one skill. `skill_md` is the whole file with its header, unlike `text` of `show`. `link` is where a link leads. `scripts` are those of [Scripts that may hide code](#scripts-that-may-hide-code), and both lists empty does not mean safe.
+- **`source.name`** is what `add` takes for it: `owner/repo` on GitHub, else the address. Where a path here has that short name, take `address`: the commands in `next` do. `pin` is null for the default branch, `commit` is the one that was read, and `inside` the folder that was looked in, `.` for all of it. With `/tree/fix/it/skills` in an address, `pin` is `fix/it` when the repo has that branch.
+- **`skills`** go by their path. `name` is that of the header, or of the folder when the header has none. Two may have one name: `inside` tells them apart, always counted from the top of the repo, and `add` takes it as NAME, with `./` before it when it has no `/`.
+- **`can_add`** is about the skill's own files: it is false when `add` would refuse them wherever they go, and `why` then says why. A list goes by the header alone. A preview has all files, so it also knows of a link that leads out of the skill, and of a file kept in Git LFS, which is not fetched. What is in the way on this Mac is in `here`, and changes nothing about `can_add`.
+- **`here`** are the skills of that name on this Mac. It is empty when there is none, unless `unread` is not. `same_source` is false only when a record names another source for that one, and null when none names any, as for a copy made by hand.
+- **`skill_md`, `files` and `scripts`** are there only in a preview of one skill. `skill_md` is the whole file with its header, unlike `text` of `show`, but no more than its first 2 MB: `files` has its full size, and `said` tells it. `link` is where a link leads. `scripts` are those of [Scripts that may hide code](#scripts-that-may-hide-code), and both lists empty does not mean safe. It is left out when a link leads out of the skill: then no script was looked at.
 - **`left_out`** are the folders of skills that are not meant to be picked, by the rule in install.md. Each can be read by its folder. **`helpers`** are files of helper agents, which Skill Studio does not install.
-- It is `Failed` when the source cannot be read, has no such pin, folder or skill, or has several of that name: `next` then holds the preview of each. `said` has the reason and never a login.
+- It is `Failed` when the source cannot be read, has no such pin, folder or skill, when a skill to preview has more than 2,000 files or 50 MB, or when several have that name: `next` then holds the preview of each. `said` has the reason and never a login.
 
 ## Uses
 
