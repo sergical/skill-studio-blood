@@ -469,7 +469,7 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
         if !aims[x].mixed.is_empty() { out.clash.push("${wishes[x].name} is the folder of more than one skill (${std.text.join(aims[x].mixed, ", ")})") }
         for y in x + 1..wishes.len() {
             let shared = aims[x].files.any { file => aims[y].files.contains(file) }
-            if shared && !same_wish(wishes[x], wishes[y], a.agents) { out.clash.push("${wishes[x].name} and ${wishes[y].name} ask different things of one skill") }
+            if shared && wishes[x].chooses() && wishes[y].chooses() && !same_wish(wishes[x], wishes[y], a.agents) { out.clash.push("${wishes[x].name} and ${wishes[y].name} ask different things of one skill") }
         }
     }
     if !out.clash.is_empty() || !out.no.is_empty() { return out }

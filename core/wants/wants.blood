@@ -18,6 +18,9 @@ pub struct Wish {
     came: Option<Came>
 }
 
+/// Whether it says how an agent is to stand to the skill, and not only where that is from.
+pub fn Wish.chooses(w: Wish) -> bool { w.all is .Some(_) || !w.only.is_empty() }
+
 /// What Skill Studio writes down of a skill it got from a git repo: the source as `add` takes it, the skill's folder there, the whole commit, the pin that was asked for, for one that `update --from` moved here the source it came from before, and for one that `own` took over from a record without a commit, whose `at` is then empty, the hash git gave its folder there, `tree`.
 @derive(Eq, Show)
 pub struct Came { from: str, path: str, at: str, pin: Option<str>, before: Option<str> = .None, tree: Option<str> = .None }

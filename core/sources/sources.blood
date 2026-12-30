@@ -158,10 +158,10 @@ fn bare_host(s: str) -> str { let low = std.text.lower(s); std.text.strip_prefix
 /// What a record has to say at `place`, or no longer has to for `None`, once `skill` is taken away. `skill` is empty for what is about a whole source.
 pub struct Say { file: str, skill: str, place: keys.Place, to: Option<str> }
 
-/// What the records of source `s` have to say once its skills `names` are taken away, and with `all` the source too. `None` when a record cannot be read as its installer writes it.
-pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
+/// What the records of source `s` have to say once its skills `names` are taken away, and with `all` the source too. `known` is as for `dotagents_says`. `None` when a record cannot be read as its installer writes it.
+pub fn Source.without(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, str)> = []) -> Option<Vec<Say>> needs { disk.Read } {
     match s.installer {
-        .Dotagents => dotagents_says(s, names, all),
+        .Dotagents => dotagents_says(s, names, all, known),
         .NpxSkills => if npx_version(s.records[0]) == 0 { .None } else { .Some(names.map { n => Say { file: s.records[0].clone(), skill: n.clone(), place: .Object { at: ["skills"], key: n.clone() }, to: .None } }) },
         _ => .None,
     }

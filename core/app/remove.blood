@@ -198,15 +198,18 @@ fn by_path(r: Run, a: Look, given: str, here: bool, repo: str) -> Result<(str, V
     .Err(because("that is the only ${name} there is, and by its path remove takes away one of several, or a dead link", [take("Take ${name} away for every agent", name, of_repo(a, e))]))
 }
 
-/// Every item of the skill `word` in look `a`, with `here` those of the repo and else those of the home folder, and the skill's name. `now` is the look from the folder the command runs in, and `repo` what the reader knows its repo by.
-fn by_name(now: Look, a: Look, word: str, here: bool, repo: str) -> Result<(str, Vec<facts.Entry>), answer.Answer<answer.Changed>> {
+/// The same command as `take` has, or `own` when that is the one that `verb` names.
+fn instead(verb: str, say: str, word: str, here: bool) -> answer.Next { if verb == "own" { to_own("For ${say}", [word.clone()], here) } else { take("Take ${say} away", word, here) } }
+
+/// Every item of the skill `word` in look `a`, with `here` those of the repo and else those of the home folder, and the skill's name. `now` is the look from the folder the command runs in, `repo` what the reader knows its repo by, and `verb` the command that asks.
+fn by_name(now: Look, a: Look, word: str, here: bool, repo: str, verb: str) -> Result<(str, Vec<facts.Entry>), answer.Answer<answer.Changed>> {
     let names = plan.named(now.facts, word)
     if names.is_empty() { return .Err(because("there is no skill called ${word}", [])) }
-    if names.len() > 1 { return .Err(because("${word} is the folder of more than one skill: ${spoken(names)}. Say the one you mean", names.map { n => take("Take ${n} away", n, here) })) }
+    if names.len() > 1 { return .Err(because("${word} is the folder of more than one skill: ${spoken(names)}. Say the one you mean", names.map { n => instead(verb, n, n, here) })) }
     let name = names[0].clone()
     let found = a.facts.entries.filter { e => is_called(a, e, name) && of_repo(a, e) == here }
     if !found.is_empty() { return .Ok((name, found)) }
-    .Err(because("${if here { "${repo} has no skill called ${name}, but your home folder" } else { "your home folder has no skill called ${name}, but ${repo}" }} has", [take(if here { "Take away the one for every folder" } else { "Take away the one of this repo" }, name, !here)]))
+    .Err(because("${if here { "${repo} has no skill called ${name}, but your home folder" } else { "your home folder has no skill called ${name}, but ${repo}" }} has", [instead(verb, if here { "the one for every folder" } else { "the one of this repo" }, name, !here)]))
 }
 
 /// The sources called `word` that a skill is installed from, with `here` those of the repo of look `a` and else those of the home folder.
@@ -232,7 +235,7 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
             found.append_move(a.facts.entries.filter { e => e.skill is .Some(_) && of_repo(a, e) == here && !(found.any { f => f.path == e.path }) && h.skills().any({ k => sources.is_skill(h.source, k, behind(a, e), "") }) })
         }
     } else {
-        match if one { by_path(r, a, word, here, repo) } else { by_name(now, a, word, here, repo) } { .Ok(x) => { names.push(x.0.clone()); found = x.1.clone() }, .Err(no) => return .Err(no) }
+        match if one { by_path(r, a, word, here, repo) } else { by_name(now, a, word, here, repo, "remove") } { .Ok(x) => { names.push(x.0.clone()); found = x.1.clone() }, .Err(no) => return .Err(no) }
     }
     let dead = one && names[0].is_empty()
     // Of a repo nothing else goes: a link outside it is then one that stays, see below.

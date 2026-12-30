@@ -173,9 +173,18 @@ pub fn Source.least_age(s: Source) -> u64 needs { disk.Read } {
     if free { 0 } else { std.num.parse_u64(keys.bare(keys.get(b.list, .Toml { at: [], key: "minimum_release_age" }) ?? "")) ?? 0 }
 }
 
-/// Where the records of dotagents' source `s` name the skills `names`. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too.
+/// Whether the list of dotagents that source `s` is from asks for a skill `name`: by a row of its own, or by one for every skill of `source`, which has it at `inside`. A row that only says where `folder` lies, the skill's own, copies nothing there.
+pub fn Source.asks_for(s: Source, name: str, source: str, inside: str, folder: str) -> bool needs { disk.Read } {
+    if !(s.installer is .Dotagents) { return false }
+    let .Some(b) = both_of(s) else { return false }
+    // Its own row counts before one for all.
+    if b.asked.find({ w => w.name == name }) is .Some(w) { return !(w.source.starts_with("path:") && (disk.Read.resolve(address_of(w.source, std.path.parent(b.list_at) ?? "/", "")) ?? "") == folder) }
+    b.asked.any { w => w.takes(name, source, inside) }
+}
+
+/// Where the records of dotagents' source `s` name the skills `names`, of which `known` has the source and the folder there of those that only another record names. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too.
 /// In a repo dotagents also keeps git from its folders, by lines that would hide a later skill of the same name. `None` when a record is not one it writes.
-fn dotagents_says(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
+fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, str)>) -> Option<Vec<Say>> needs { disk.Read } {
     let Both { list_at, list, asked, lock_at, has } = both_of(s)?
     let (out, lost): (Vec<Say>, Vec<facts.Unread>) = ([], [])
     let git_at = std.path.join(std.path.parent(list_at) ?? "/", ".agents/.gitignore")
@@ -186,8 +195,8 @@ fn dotagents_says(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> nee
         if w.name != "*" { if names.contains(w.name) && (!all || s.is_called(w.source)) { out.push(Say { file: list_at.clone(), skill: w.name.clone(), place: row, to: .None }) }; continue }
         if all && s.is_called(w.source) { out.push(Say { file: list_at.clone(), skill: "", place: row, to: .None }); continue }
         for name in names {
-            let is = has.lookup_str(name) ?? Map.new()
-            if w.takes(name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
+            let (from, inside): (str, str) = if has.lookup_str(name) is .Some(is) { (no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") } else if known.find({ k => k.0 == name }) is .Some(k) { (k.1.clone(), k.2.clone()) } else { ("", "") }
+            if w.takes(name, from, inside) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
         }
     }
     for name in names {

@@ -22,7 +22,7 @@ def start(at, home, *args): return subprocess.run([str(a) for a in args], cwd=at
 def do(home, *args, at=None): return json.loads(start(at or home, home, PROGRAM, *args, "--json").stdout)
 def write(path, text): path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
 def text_of(name, more=""): return f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n{more}"
-def now(home): return {str(p.relative_to(home)): os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "" for p in home.rglob("*") if "skill-studio-blood" not in str(p) and ".git/" not in str(p)}
+def now(home): return {str(p.relative_to(home)): os.readlink(p) if p.is_symlink() else p.read_bytes() for p in home.rglob("*") if (p.is_symlink() or p.is_file()) and "skill-studio-blood" not in str(p) and ".git/" not in str(p)}
 def offers(a): return [n["args"] for n in a["next"]]
 
 
@@ -40,7 +40,7 @@ def commit(files):
 
 KIT = BASE / "srv/acme/kit"
 URL = "https://github.com/acme/kit.git"
-NAMES = ("pdf", "csv")
+NAMES = ("pdf", "csv", "doc")
 
 
 def new(name, of, at=""):
@@ -77,16 +77,66 @@ def taken_up():
     case("a row that sync of dotagents made for a skill where it lies is no second source of it", [(s["name"], s["installer"]) for s in a["data"]["sources"]] == [("acme/kit", "skill-studio")] and b["end"] == "Done" and "path:" not in b["said"] and "Newer." in (d / "skills/pdf/SKILL.md").read_text(), [a, b])
 
 
+def kept():
+    home = new("dot", "dot"); d = home / ".agents"; do(home, "set", "pdf", "ask"); edit(home); was = now(home)
+    look = do(home, "own", "pdf", "doc", "--preview"); held = now(home) == was; a = do(home, "own", "pdf", "doc"); after = now(home); state = do(home, "list", "pdf")["data"]["skills"][0]["all"]["state"]
+    # When this fails: `owned` in app/own.blood, or `dotagents_says`.
+    case("dotagents: own takes two skills out of its row and its lock, writes where they are from, and leaves the files and the choice", held and look["end"] == a["end"] == "Done" and {k for k in after.keys() | was.keys() if after.get(k) != was.get(k)} == {".agents/agents.toml", ".agents/agents.lock", ".agents/wants.toml", ".agents/skills/pdf/guide.txt", ".agents/skills/doc/terms.txt"}
+        and 'exclude = ["doc", "pdf"]' in (d / "agents.toml").read_text() and re.findall(r"\[skills.(\w+)", (d / "agents.lock").read_text()) == ["csv"] and f'pdf = {{ all = "ask", from = "acme/kit", path = "skills/pdf", at = "{FIRST}" }}' in (d / "wants.toml").read_text() and state == "ask", [look, a, (d / "wants.toml").read_text(), state])
+    # When this fails: `freed`.
+    case("... and a link into dotagents' own copy of the source is one within the skill, or a file", after[".agents/skills/pdf/guide.txt"] == "steps.txt" and after[".agents/skills/doc/terms.txt"] == b"Terms.\n", after)
+    back = do(home, "undo"); undone = now(home) == was; again = do(home, "redo"); case("... and undo brings back every byte, and redo makes it again", undone and "writes over your edits" in back["said"] and again["end"] == "Done" and now(home) == after, [back, again])
+    edit(home, "More.\n"); do(home, "undo"); case("... and an edit made after own is there after its undo", now(home) == was | {".agents/skills/pdf/SKILL.md": was[".agents/skills/pdf/SKILL.md"] + b"More.\n"}, now(home))
+
+    home = new("npx", "npx"); shared = home / ".agents/skills/pdf"; edit(home)
+    for at in (".cursor", ".elsewhere"): shutil.copytree(shared, home / at / "skills/pdf")
+    was = now(home); a = do(home, "own", "pdf"); links = {at: os.readlink(home / at / "skills/pdf") for at in (".cursor", ".elsewhere")}; lock = json.loads((home / ".agents/.skill-lock.json").read_text()); do(home, "undo")
+    # When this fails: `owned`, or `Source.copies`.
+    case("npx skills: its record lets go of it, copies that hold the same become links to the shared folder, and undo brings back every byte", a["end"] == "Done" and list(lock["skills"]) == ["csv", "doc"] and set(links.values()) == {"../../.agents/skills/pdf"} and now(home) == was, [a, links])
+    write(home / ".cursor/skills/pdf/notes.txt", "Other.\n"); was = now(home); a = do(home, "own", "pdf")
+    case("... and with a copy that holds something else nothing is changed, and both are named", a["end"] == "Failed" and now(home) == was and ["remove", "~/.cursor/skills/pdf"] in offers(a), a)
+
+    home = new("alone", "npx"); (home / ".claude/skills").unlink(); (home / ".agents/skills").rename(home / ".claude/skills"); a = do(home, "own", "pdf"); edit_at = home / ".claude/skills/pdf"; b = do(home, "update", "pdf")
+    # When this fails: `others` of `Record` in sources/sources.blood, or `spots_of`.
+    case("one that npx skills put there for one agent alone stays in that agent's folder, and update finds it", a["end"] == b["end"] == "Done" and "Newer." in (edit_at / "SKILL.md").read_text() and not (home / ".agents/skills").exists(), [a, b])
+
+    home = new("hash", "npx"); file = home / ".agents/.skill-lock.json"; file.write_text(re.sub(r'\s+"commit": "\w+",', "", file.read_text())); edit(home); a = do(home, "own", "pdf", "csv"); told = {k["name"]: k["edited"] for s in do(home, "outdated")["data"]["sources"] for k in s["skills"]}; b = do(home, "update", "csv"); text = (home / ".agents/wants.toml").read_text()
+    # When this fails: `tree` of `Came` in wants/wants.blood, or `came_of`.
+    case("from a record without a commit the hash of the folder is kept, which tells what was edited, and an update puts the commit in its place", a["end"] == b["end"] == "Done" and told == {"pdf": True, "csv": False} and re.search(r"csv = .*at = ", text) and text.count("tree = ") == 1, [a, told, b, text])
+
+
+def in_repo():
+    home = new("repo", "dot", at="p"); top = home / "p"; edit(top); was = now(home); a = do(home, "own", "pdf", "--here", at=top); ignored = (top / ".agents/.gitignore").read_text(); seen = git(top, "status", "--short", "-uall"); do(home, "undo", at=top)
+    # When this fails: `own`, or the lines of `.agents/.gitignore` in `dotagents_says`.
+    case("in a repo git sees the skill from then on, and the answer says what the others get", a["end"] == "Done" and "/skills/pdf" not in ignored and ".agents/skills/pdf/SKILL.md" in seen and ".agents/skills/csv" not in seen and "no installer brings pdf for the others" in a["said"] and "commit ~/p/.agents/skills/pdf too" in a["said"] and now(home) == was, [a, seen])
+
+
+def nothing_to_do():
+    home = new("idle", "npx"); do(home, "own", "pdf"); write(home / ".agents/skills/mine/SKILL.md", text_of("mine")); do(home, "add", "acme/kit", "tool", "--trust"); was = now(home); all = [do(home, "own", n) for n in ("pdf", "mine", "tool")]
+    # When this fails: `owned`.
+    case("own twice, of one made by hand and of one from add says in a sentence that it is so already", all_done(all) and now(home) == was and [("wants.toml says that it is from acme/kit" in a["said"], "made by hand" in a["said"]) for a in all] == [(True, False), (False, True), (True, False)], all)
+
+
+def all_done(all): return {a["end"] for a in all} == {"Done"}
+
+
+def elsewhere():
+    home = new("chezmoi", "dot"); other = home / ".local/share/chezmoi/private_dot_agents/agents.toml.tmpl"; write(other, "x"); a = do(home, "own", "pdf")
+    home = new("link", "dot"); file = home / ".agents/agents.toml"; (home / "dots").mkdir(); file.rename(home / "dots/agents.toml"); file.symlink_to("../dots/agents.toml"); b = do(home, "own", "pdf")
+    # When this fails: `kept_by`.
+    case("the file from which chezmoi writes agents.toml is named, and so is the one that a link leads to", "from ~/.local/share/chezmoi/private_dot_agents/agents.toml.tmpl" in a["said"] and "is a link to ~/dots/agents.toml" in b["said"] and 'exclude = ["pdf"]' in (home / "dots/agents.toml").read_text() and file.is_symlink(), [a, b])
+
+
 if __name__ == "__main__":
     for d in (ROOM, KIT): d.mkdir(parents=True)
     with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
     write(BASE / "gitconfig", f'[url "git://127.0.0.1:{port}/"]\n insteadOf = https://github.com/\n[user]\n name = a\n email = a@example.org\n[init]\n defaultBranch = main\n')
     git(KIT, "init", "-q"); git(KIT, "config", "uploadpack.allowFilter", "true"); git(KIT, "config", "uploadpack.allowAnySHA1InWant", "true"); (KIT.parent / "kit.git").symlink_to("kit")
-    write(KIT / "shared/terms.txt", "Terms.\n"); (KIT / "skills/pdf").mkdir(parents=True); (KIT / "skills/pdf/guide.txt").symlink_to("steps.txt"); (KIT / "skills/csv").mkdir(); (KIT / "skills/csv/terms.txt").symlink_to("../../shared/terms.txt")
-    FIRST = commit({f"skills/{n}/SKILL.md": text_of(n) for n in NAMES} | {"skills/pdf/steps.txt": "one\n"})
+    write(KIT / "shared/terms.txt", "Terms.\n"); (KIT / "skills/pdf").mkdir(parents=True); (KIT / "skills/pdf/guide.txt").symlink_to("steps.txt"); (KIT / "skills/doc").mkdir(); (KIT / "skills/doc/terms.txt").symlink_to("../../shared/terms.txt")
+    FIRST = commit({f"skills/{n}/SKILL.md": text_of(n) for n in NAMES} | {"skills/pdf/steps.txt": "one\n", "skills/tool/SKILL.md": text_of("tool")})
     OLD = BASE / "old"; git(BASE, "clone", "-q", str(KIT), str(OLD)); LAST = commit({f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in NAMES} | {"skills/pdf/steps.txt": "two\n"})
     daemon = subprocess.Popen(["git", "daemon", "--export-all", "--reuseaddr", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE / 'srv'}"], env=env(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.5)
     try:
-        taken_up()
+        taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere()
     finally: daemon.terminate(); daemon.wait(); shutil.rmtree(BASE)
     print(f"{len(wrong)} wrong"); sys.exit(1 if wrong else 0)

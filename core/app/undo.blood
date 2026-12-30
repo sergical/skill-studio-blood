@@ -140,7 +140,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let now = look(r.who, r.home, c.from)
     let folders = folders_of(c.hopes)
     change.keep(r.root, id, t)?
-    let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
+    let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id}).${if undo && c.asked.starts_with("own ") { " ${spoken(c.about)} ${if c.about.len() == 1 { "is" } else { "are" }} an installer's again, and its next run writes over your edits." } else { "" }}" }
     let seen = from_here(r, now)
     let out = answer.done("${did}\n${if change.alone(c) && !within(r.folder, c.from) { elsewhere_too(r, now, standing(now, folders)) } else { standing_for(r, seen, now, folders) }}${plugins_for(r, seen, now, c)}", changed(was, seen, []))
     only_known(seen, mut out)
