@@ -402,12 +402,16 @@ final class LibraryTests {
         #expect(!trusting.isShellSilent)
         try write(".zshrc", "")
         try steer("delay", "0.5")
-        async let telling: Void = unheard.open()
-        // The shell has told, and the list from the folders it told of is not there yet.
+        // One that began before the shell has told, as after an event of macOS, reads the usual folders.
+        async let early: Void = unheard.look()
         _ = try await pid()
-        #expect(!unheard.isShellSilent)
-        #expect(!unheard.canChange)
-        #expect(unheard.knowsNothing)
+        async let telling: Void = unheard.open()
+        // The shell has told, and only a list from the folders it told of counts.
+        try await until { !unheard.isShellSilent }
+        #expect(!unheard.canChange && unheard.knowsNothing)
+        try await until { unheard.canChange || !unheard.knowsNothing }
+        #expect(unheard.canChange)
+        await early
         await telling
         #expect(unheard.canChange)
         #expect(unheard.skills.contains { $0.name == "elsewhere" })

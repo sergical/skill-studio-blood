@@ -306,7 +306,8 @@ final class Library {
         defer { looks += 1 }
         do {
             let reply = try await program.list()
-            guard change == changes else { return false }
+            // One from before the shell has told may be from other folders.
+            guard change == changes, isTold == (shell == nil) else { return false }
             take(reply.content)
             if let watch { isFollowing = watch.follow(reply.content.watch, since: since) }
             (read, hasList, trouble, remark) = (.now, true, nil, reply.isPartial ? reply.said : nil)
