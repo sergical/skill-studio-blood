@@ -207,7 +207,7 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - Claude Code, pi and OpenCode start a skill by the name of its folder or of the link to it. When a person's link has another name than the skill, a text that says that other name is not known for one that starts it.
 - A skill whose SKILL.md is a link to a file of another ending, such as `prompt.txt`, has no links.
 - A folder in a skill that is a link to one outside every skill is not read: the links of that skill are not known.
-- `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop. Nor does `remove` of a source that another installer put here, which only says what to run.
+- `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop.
 - Two copies of one skill, one for each agent, that differ in where they name pdf: the warning gives the place of one, and `show` has both.
 - A Markdown link that leads to nothing is not told of.
 - A path that spells a folder in other capitals than the disk has, as `../Paper/SKILL.md` for `paper`, works on a Mac and is in `show`, but `remove` does not warn of it.

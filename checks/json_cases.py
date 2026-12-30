@@ -1111,15 +1111,13 @@ def removing_from_a_repo():
     skill_at(home, ".agents/skills/tax-forms", "Tax Forms"); lock(home / ".agents/.skill-lock.json", "acme/kit", "Tax Forms"); was = all_of(home)
     no = [of(repo, "remove", word, "--here") for word in ("tools@shop", "~/.agents/skills/pdf", "acme/kit", "Tax Forms")]
     case("with --here nothing outside the repo is taken, and the command for it is offered", [a["end"] for a in no] == ["Failed"] * 4 and [a["next"][0]["args"] for a in no] == [["remove", "tools@shop", "--scope", "user"], ["remove", "~/.agents/skills/pdf"], ["remove", "acme/kit"], ["remove", "Tax Forms"]] and all_of(home) == was, no)
-    # A name, a folder or a source with a space in it is one word of the command. When this fails: `its_remove`, or `typed` in the package `answer`.
-    text = run(home, "remove", "Tax Forms").stderr; skill_at(home, "my shop/.agents/skills/my-tax", "My Tax"); lock(repo / "skills-lock.json", "acme/kit", "My Tax"); mine = of(repo, "remove", "My Tax", "--here")["said"]
-    words = [shlex.split(line) for said in (text, mine) for line in said.split("\n") if line.startswith("  cd ")]; words = [w[w.index("remove") + 1] for w in words] + [words[-1][1]]
-    case("names and folders with a space are quoted in the command to copy", words == ["Tax Forms", "My Tax", str(repo)], [text, mine])
-    # `npx skills` names a skill's folder in its own way, so its record and the name in the header say whose it is. When these fail: `folders` in the package `sources`, or `theirs`.
-    odd = ("Cafe\u0301 Tool", "\u7a0e\u91d1 2026"); skill_at(home, repo / "data/skills/forms", "Tax Forms"); [skill_at(home, repo / ".agents/skills" / folder, name) for folder, name in zip(("caf-tool", "2026"), odd)]
-    lock(repo / "skills-lock.json", "acme/kit", "My Tax", *odd); no = [of(repo, "remove", name, "--here") for name in odd]
-    case("a skill is the installer's by its name, whatever its folder is called", all(a["end"] == "Failed" and "skills remove" in a["said"] for a in no), no)
-    case("the repo's own folders of skills, in which npx skills may delete, are named", all("in ~/my shop/data/skills too" in a["said"] for a in no) and "agent/skills" not in no[0]["said"], no)
+    # A name or a folder with a space in it is one word of the command that is left for a record of a newer version. When this fails: `unread_record`, `its_remove`, or `typed` in the package `answer`.
+    def newer(at): at.write_text(at.read_text().replace('"version": ', '"version": 9'))
+    skill_at(home, "my shop/.agents/skills/my-tax", "My Tax"); lock(repo / "skills-lock.json", "acme/kit", "My Tax"); newer(repo / "skills-lock.json"); newer(home / ".agents/.skill-lock.json"); was = all_of(home); no = of(home, "remove", "Tax Forms"), of(repo, "remove", "My Tax", "--here")
+    words = [shlex.split(line) for a in no for line in a["said"].split("\n") if line.startswith("  cd ")]; case("for a record of a newer version nothing is written, and the installer's command can be pasted, with a space in names and folders", [a["end"] for a in no] == ["Failed"] * 2 and all_of(home) == was and [w[w.index("remove") + 1] for w in words] + [words[-1][1]] == ["Tax Forms", "My Tax", str(repo)], no); lock(home / ".agents/.skill-lock.json", "acme/kit", "Tax Forms")
+    # `npx skills` names a skill's folder in its own way, so its record and the name in the header say whose it is. A repo's own folder of skills, where its own remove deletes, is left alone. When these fail: `folders` in the package `sources`, or `npx_spots`.
+    odd = ("Cafe\u0301 Tool", "\u7a0e\u91d1 2026"); skill_at(home, repo / "data/skills/my-tax", "My Tax"); [skill_at(home, repo / ".agents/skills" / folder, name) for folder, name in zip(("caf-tool", "2026"), odd)]; lock(repo / "skills-lock.json", "acme/kit", "My Tax", *odd)
+    done = [of(repo, "remove", name, "--here") for name in ("My Tax", *odd)]; case("a skill is the installer's by its name, whatever its folder is called, and the repo's own folders of skills stay", [a["end"] for a in done] == ["Done"] * 3 and json.loads((repo / "skills-lock.json").read_text())["skills"] == {} and (repo / "data/skills/my-tax/SKILL.md").exists() and "~/my shop/data/skills/my-tax stays" in done[0]["said"], done)
     # Codex has the repo's copy by a link in the home folder. When this fails: the first lines of `removal`.
     skill_at(home, "my shop/.claude/skills/pdf", "pdf"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to(repo / ".agents/skills/pdf"); was = all_of(home); no = of(repo, "remove", str(repo / ".agents/skills/pdf"), "--here"); same = all_of(home) == was
     case("with --here a link in the home folder is not taken, and named when it would lead to nothing", no["end"] == "Failed" and "~/.codex/skills/pdf is a link to it" in no["said"] and same, no); (home / ".codex/skills/pdf").unlink(missing_ok=True); shutil.rmtree(repo / ".claude")
@@ -1130,7 +1128,7 @@ def removing_from_a_repo():
     for link in links[1:]: link.unlink()
     shutil.rmtree(repo / ".claude"); shutil.rmtree(repo / "skills"); shutil.rmtree(repo / ".agents/skills/build"); (home / ".claude/skills").rmdir(); (home / ".claude/skills").symlink_to("../.agents/skills")
     # A command in a refusal is one to paste, with the whole path. When this fails: a sentence that is shortened after it was made.
-    of(repo, "remove", "pdf", "--here"); of(repo, "undo"); lock(repo / "skills-lock.json", "acme/kit", "pdf"); no = [of(repo, "redo")["said"], next(c["why"] for c in of(repo, "history")["data"]["changes"] if c["why"])]; (repo / "skills-lock.json").unlink()
+    of(repo, "remove", "pdf", "--here"); of(repo, "undo"); lock(repo / "skills-lock.json", "acme/kit", "pdf"); newer(repo / "skills-lock.json"); no = [of(repo, "redo")["said"], next(c["why"] for c in of(repo, "history")["data"]["changes"] if c["why"])]; (repo / "skills-lock.json").unlink()
     case("the command in a refused redo, and in the history, can be pasted", [shlex.split(line)[1] for said in no for line in said.split("\n") if line.startswith("  cd ")] == [str(repo)] * 2, no)
     # A copy at the top of the repo and one below, which is another version. When these fail: `by_name`.
     skill_at(home, "my shop/web/.agents/skills/pdf", "pdf", "Below."); two = of(low, "remove", "pdf", "--here"); one = of(low, *two["next"][0]["args"]); rest = of(low, "remove", "pdf", "--here"); back = [of(low, "undo")["end"] for _ in range(2)]
@@ -1212,9 +1210,43 @@ def removing_what_leads_elsewhere():
     ask(home, "remove", "pdf"); record = next(f for f in home.rglob("change.json") if '"asked":"remove pdf"' in f.read_text() and ".undone" not in str(f)); record.write_text(record.read_text().replace('"asked":"remove pdf"', '"asked":"away pdf"')); ends = [ask(home, "undo"), ask(home, "redo", "--preview"), ask(home, "redo")]
     case("a removal by an earlier build can be taken back, and is not made again", [a["end"] for a in ends] == ["Done", "Failed", "Failed"] and "an earlier version" in ends[2]["said"] and all_of(home) == was, ends)
     # An installer has the skill in its record since. When this fails: `same_removal`.
-    ask(home, "remove", "pdf"); ask(home, "undo"); (home / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"pdf": {"source": "acme/kit", "sourceType": "github", "sourceUrl": "https://github.com/acme/kit.git", "skillFolderHash": "x"}}}))
-    no = [ask(home, *args) for args in (("remove", "pdf"), ("redo", "--preview"), ("redo",))]; why = past(home)[0]
-    case("redo of a remove asks who installed the skill now, as remove does", [a["end"] for a in no] == ["Failed"] * 3 and len({a["said"] for a in no}) == 1 and "npx" in no[0]["said"] and all_of(home) == {**was, ".agents/.skill-lock.json": all_of(home)[".agents/.skill-lock.json"]} and why["next"] == [] and "npx" in why["why"], [no, why])
+    ask(home, "remove", "pdf"); ask(home, "undo"); (home / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {"pdf": {"source": "acme/kit", "sourceType": "github", "sourceUrl": "https://github.com/acme/kit.git", "skillFolderHash": "x"}}})); was = all_of(home)
+    no = [ask(home, *args) for args in (("redo", "--preview"), ("redo",))]; case("redo of a remove does not take the skill out of a record that names it only since, and offers remove", [a["end"] for a in no] == ["Failed"] * 2 and no[0]["said"] == no[1]["said"] and all_of(home) == was and ["remove", "pdf"] in [n["args"] for n in no[0]["next"]], no)
+
+
+def removing_what_an_installer_put_there():
+    def of(at, *args): return json.loads(program(at, home, *args).stdout)
+    def rec(name, source="acme/kit"): return {"source": source, "sourceType": "github", "sourceUrl": f"https://github.com/{source}.git", "skillPath": f"skills/{name}/SKILL.md", "skillFolderHash": "x", "later": {"key": 1}}
+    def table(name, source="acme/kit"): return f'[skills.{name}]\nsource = "{source}"\nresolved_url = "https://github.com/{source}.git"\nresolved_path = "skills/{name}"\n'
+    # Both installers have pdf, the one also as one of all skills of a source, and `npx skills` has linked it for an agent this program does not know. When these fail: `struck` in core/app/remove.blood, then `dotagents_says`, then core/keys/records.blood.
+    home = new_home(("pdf", "tax", "notes")); (home / ".trae/skills").mkdir(parents=True); (home / ".trae/skills/pdf").symlink_to("../../.agents/skills/pdf")
+    npx, toml, lock = home / ".agents/.skill-lock.json", home / ".agents/agents.toml", home / ".agents/agents.lock"; npx.write_text(json.dumps({"version": 3, "skills": {n: rec(n) for n in ("pdf", "tax")}, "dismissed": {"x": True}}, indent=2))
+    kept = '# Ours\nversion = 1\nagents = ["claude"]\n\n'; row = '[[skills]]\nname = "pdf" # for the reports\nsource = "acme/kit"\n\n'; every = '# The team\'s\n[[skills]]\nname = "*"\nsource = "acme/kit"\n'; toml.write_text(kept + row + every); lock.write_text(f"# By dotagents\nversion = 1\n\n{table('pdf')}\n{table('tax')}")
+    was = all_of(home); would = ask(home, "remove", "pdf", "--preview"); same = all_of(home) == was; done = ask(home, "remove", "pdf"); left = all_of(home); now = json.loads(npx.read_text())
+    case("remove takes a skill out of every record that names it, and changes nothing else in them", done["end"] == "Done" and now == {"version": 3, "skills": {"tax": rec("tax")}, "dismissed": {"x": True}} and toml.read_text() == kept + every + 'exclude = ["pdf"]\n' and lock.read_text() == f"# By dotagents\nversion = 1\n\n{table('tax')}", [done["said"], toml.read_text(), lock.read_text(), now])
+    case("a preview writes nothing and names each file and link", same and all(p in a["said"] for a in (would, done) for p in ("~/.agents/skills/pdf", "~/.trae/skills/pdf", "~/.agents/.skill-lock.json", "~/.agents/agents.toml", "~/.agents/agents.lock")) and not (home / ".trae/skills/pdf").is_symlink() and "git" not in done["said"], [would["said"], done["said"]])
+    ends = [ask(home, way)["end"] == "Done" and all_of(home) == to for way, to in (("undo", was), ("redo", left), ("undo", was), ("redo", left))]; case("undo brings the skill and its records back byte for byte, and redo takes them again", ends == [True] * 4, ends)
+    # The installers wrote their records since. When this fails: `whole_set` in core/keys/records.blood.
+    npx.write_text(json.dumps({**now, "skills": {**now["skills"], "new": rec("new")}}, indent=2)); lock.write_text(lock.read_text() + "\n" + table("new")); back = ask(home, "undo"); read = tomllib.loads(lock.read_text())["skills"], json.loads(npx.read_text())["skills"]
+    case("undo puts a skill back into records that were written since, beside what is new there", back["end"] == "Done" and (home / ".agents/skills/pdf/SKILL.md").exists() and toml.read_text() == kept + row + every and all(set(r) == {"pdf", "tax", "new"} for r in read) and read[1]["pdf"] == rec("pdf"), [back["said"], read])
+    # A whole source, in both. When this fails: `from_source`, or `all` in `dotagents_says`.
+    ask(home, "undo"); done = ask(home, "remove", "acme/kit"); case("remove SOURCE takes its skills, its rows and the row for all of them", done["end"] == "Done" and [p.name for p in (home / ".agents/skills").iterdir()] == ["notes"] and "[[skills]]" not in toml.read_text() and ("skills" not in tomllib.loads(lock.read_text()) or set(tomllib.loads(lock.read_text())["skills"]) <= {"new"}), [done["said"], toml.read_text(), lock.read_text()])
+    # One link of several. When this fails: `back` in `removal`.
+    home = new_home(("pdf",)); (home / ".claude/skills").unlink(); (home / ".claude/skills").mkdir(); link = home / ".claude/skills/pdf"; link.symlink_to("../../.agents/skills/pdf"); npx = home / ".agents/.skill-lock.json"; npx.write_text(json.dumps({"version": 3, "skills": {"pdf": rec("pdf")}})); was = npx.read_text(); done = ask(home, "remove", "~/.claude/skills/pdf")
+    case("of one link alone the record stays, and the answer says that its installer may put it back", done["end"] == "Done" and not link.is_symlink() and npx.read_text() == was and "npx skills may put back" in done["said"], done)
+    # A repo, whose records others share. When this fails: `shared` in `removal`, or the lines of .gitignore in `dotagents_says`.
+    repo = home / "shop"; (repo / ".git").mkdir(parents=True); [skill_at(home, f"shop/.agents/skills/{n}", n) for n in ("saw", "nail")]; (repo / "agents.toml").write_text('version = 1\n[[skills]]\nname = "*"\nsource = "acme/kit"\nexclude = ["old"]\n'); (repo / "agents.lock").write_text(f"version = 1\n\n{table('nail')}\n{table('saw')}"); (repo / ".agents/.gitignore").write_text("# By dotagents\n/skills/nail\n/skills/saw\n"); was = all_of(home)
+    done = of(repo, "remove", "saw", "--here"); case("in a repo git no longer hides that name, and the answer says that others share the list", done["end"] == "Done" and (repo / ".agents/.gitignore").read_text() == "# By dotagents\n/skills/nail\n" and tomllib.loads((repo / "agents.toml").read_text())["skills"][0]["exclude"] == ["saw", "old"] and set(tomllib.loads((repo / "agents.lock").read_text())["skills"]) == {"nail"} and "~/shop/agents.toml is usually shared through git" in done["said"], [done["said"], (repo / "agents.toml").read_text()]); of(repo, "undo"); case("and undo in a repo is exact too", all_of(home) == was)
+    # Two skills that dotagents has from folders here: one it copied, and one it only found in its own folder. When this fails: `is_original` in the package `sources`.
+    home = new_home(("pdf", "mine")); skill_at(home, ".agents/own/pdf", "pdf"); toml, lock = home / ".agents/agents.toml", home / ".agents/agents.lock"; toml.write_text('version = 1\n' + "".join(f'\n[[skills]]\nname = "{n}"\nsource = "{s}"\n' for n, s in (("pdf", "path:own/pdf"), ("mine", "path:skills/mine")))); lock.write_text('version = 1\n\n[skills.pdf]\nsource = "path:own/pdf"\n\n[skills.mine]\nsource = "path:skills/mine"\n')
+    done = ask(home, "remove", "pdf"); was = all_of(home); no = ask(home, "remove", "mine"); case("the folder a skill was copied from stays, and one that is itself the skill is not taken", done["end"] == "Done" and (home / ".agents/own/pdf/SKILL.md").exists() and not (home / ".agents/skills/pdf").exists() and "own/pdf" not in toml.read_text() and no["end"] == "Failed" and all_of(home) == was and ["set", "mine", "off"] in [n["args"] for n in no["next"]], [done, no])
+    # One made by hand, of a name that the list asks for and no install has brought yet. When this fails: `asked` in `removal`.
+    skill_at(home, ".agents/skills/csv", "csv"); toml.write_text(toml.read_text() + '\n[[skills]]\nname = "csv"\nsource = "acme/kit"\n'); done = ask(home, "remove", "csv"); case("a list that only asks for a skill of that name lets go of it too", done["end"] == "Done" and "csv" not in toml.read_text() and "mine" in toml.read_text(), [done, toml.read_text()])
+    toml.write_text(kept + every); done = ask(home, "remove", "acme/kit"); case("a source that brought no skill yet can go as well", done["end"] == "Done" and toml.read_text() == kept + "# The team's\n", [done, toml.read_text()])
+    # Rows in braces are valid, and not how dotagents writes them. When this fails: `reads` in `struck`.
+    toml.write_text('version = 1\nskills = [{ name = "pdf", source = "acme/kit" }]\n'); lock.write_text(f"version = 1\n\n{table('pdf')}"); skill_at(home, ".agents/skills/pdf", "pdf"); was = all_of(home); no = ask(home, "remove", "pdf")
+    case("a record that cannot be changed safely stops it, and the installer's own command is named", no["end"] == "Failed" and all_of(home) == was and "@sentry/dotagents remove pdf -y" in no["said"] and "~/.agents/agents.toml" in no["said"], no)
+
 
 
 def removing_by_id():
@@ -1851,6 +1883,7 @@ with tempfile.TemporaryDirectory() as BASE:
     hiding_an_agent_later()
     removing()
     removing_by_id()
+    removing_what_an_installer_put_there()
     removing_from_a_repo()
     removing_what_leads_elsewhere()
     what_cannot_be_read()

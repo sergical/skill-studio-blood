@@ -39,3 +39,13 @@ fn npx_rows(file: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Rea
     }
     out
 }
+
+/// The folders deeper than `.agent/skills` where `npx skills` puts a link for an agent, of those it knows in 1.6 to 1.13.
+const DEEPER: Vec<str> = [".astrbot/data", ".codeium/windsurf", ".config/agents", ".config/crush", ".config/devin", ".config/goose", ".config/kimchi/harness", ".config/opencode", ".deepagents/agent", ".gemini/antigravity", ".gemini/antigravity-cli", ".gemini/config", ".pi/agent", ".posit/assistant", ".snowflake/cortex", ".tabnine/agent", "agent", "data", "."]
+
+/// Where `npx skills` may have put the skill `name` for an agent, below `base`, the home folder or a repo. It knows many more agents than this program.
+pub fn npx_spots(base: str, name: str) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
+    let dirs = DEEPER.map { d => d.clone() }
+    for e in disk.items(base)? { if e.name.starts_with(".") && !(e.kind is .File) { dirs.push(e.name.clone()) } }
+    dirs.map { d => std.path.normalize(std.path.join(base, "${d}/skills/${npx_folder(name)}")) }.filter { p => there(p) }
+}

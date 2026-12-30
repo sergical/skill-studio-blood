@@ -63,27 +63,50 @@ fn installed(a: Look, from: sources.Origins, found: Vec<facts.Entry>, ours: bool
     out
 }
 
-/// What a person types to have the installer of `s` take away its skills `names`, or with `all` everything of that source, also what a next install would bring.
-fn its_remove(s: sources.Source, names: Vec<str>, all: bool) -> str {
-    let at = "cd ${if s.repo is .Some(repo) { disk.typed(repo) } else { "~" }} && npx -y"
-    let mac = s.repo is .None
-    let whole: Vec<str> = [s.name.clone()]
-    let what = (if all && s.installer is .Dotagents { whole } else { names }).map { n => disk.typed(n) }
-    if s.installer is .NpxSkills { "${at} skills remove ${std.text.join(what, " ")} --yes${if mac { " --global" } else { "" }}" } else { std.text.join(what.map { n => "${at} @sentry/dotagents ${if mac { "" } else { "--project " }}remove ${n} -y" }, "\n  ") }
+/// Skills that the record of one source names, and whether the source goes whole, with what a next install would bring from it.
+struct Held { source: sources.Source, names: Vec<str>, all: bool }
+fn Held.skills(h: Held) -> Vec<sources.Skill> { (h.source.skills ?? []).filter { k => h.names.contains(k.name) } }
+
+/// What a person types to have installer `i` take the skills `names` out of its record for `repo`, or for the Mac.
+fn its_remove(i: sources.Installer, repo: Option<str>, names: Vec<str>) -> str {
+    let at = "cd ${if repo is .Some(top) { disk.typed(top) } else { "~" }} && npx -y"
+    let (mac, what) = (repo is .None, names.map { n => disk.typed(n) })
+    if i is .NpxSkills { "${at} skills remove ${std.text.join(what, " ")} --yes${if mac { " --global" } else { "" }}" } else { std.text.join(what.map { n => "${at} @sentry/dotagents ${if mac { "" } else { "--project " }}remove ${n} -y" }, "\n  ") }
 }
 
-/// The refusal for skills that an installer put there. Its record would still ask for them, so it is the one to take them away.
-fn theirs(r: Run, held: Vec<(sources.Source, Vec<str>)>, all: bool) -> answer.Answer<answer.Changed> needs { disk.Read } {
-    let out = ""
-    for (s, names) in held {
-        out.push("${spoken(names)} came by ${installer(s.installer)}, from ${answer.short(r.home, s.name)}, and would come back with its next install or update. To take ${if names.len() == 1 { "it" } else { "them" }} away for good, run this:\n  ${its_remove(s, names, all)}\n")
-        if !(s.installer is .NpxSkills) || s.repo is .None { continue }
-        // It cleans the folders of every agent it knows, and three of those are where a repo may keep what it writes itself. What it calls a folder there is for it to say.
-        let dirs: Vec<str> = ["skills", "agent/skills", "data/skills"]
-        let own = dirs.map { d => std.path.join(s.repo ?? "", d) }.filter { d => (disk.items(d) ?? []).any { e => !(e.kind is .File) } }
-        if !own.is_empty() { out.push("That may delete a skill of ${if names.len() == 1 { "that name" } else { "those names" }} in ${spoken(own.map { d => answer.short(r.home, d) })} too, whatever its folder is called. Commit that first, or keep a copy.\n") }
+/// The refusal where the record of source `s` is written in a way this program does not change.
+fn not_ours(r: Run, s: sources.Source, names: Vec<str>) -> answer.Answer<answer.Changed> {
+    because("${spoken(names)} came by ${installer(s.installer)}, and ${spoken(s.records.map { f => answer.short(r.home, f) })} ${if s.records.len() == 1 { "is" } else { "are" }} not written in a way this program can change safely. While ${if names.len() == 1 { "it is" } else { "they are" }} named there, the next install brings ${if names.len() == 1 { "it" } else { "them" }} back. This has ${installer(s.installer)} do it, for good and without undo:\n  ${its_remove(s.installer, s.repo, names)}\n", [])
+}
+
+/// The refusal of what depends on the records `lost`, which cannot be read, with the command of each installer whose record it is, with `here` of those in a repo and else of those for the Mac.
+fn unread_record(r: Run, lost: Vec<facts.Unread>, names: Vec<str>, here: bool) -> Option<answer.Answer<answer.Changed>> {
+    let out = barred(lost, r.home)?
+    for u in lost {
+        let (dir, file) = (std.path.parent(u.path) ?? "", std.path.file_name(u.path) ?? "")
+        let by: sources.Installer = if file == "agents.toml" || file == "agents.lock" { .Dotagents } else if file == ".skill-lock.json" || file == "skills-lock.json" { .NpxSkills } else { continue }
+        let repo: Option<str> = if file == ".skill-lock.json" || dir == std.path.join(r.home, ".agents") { .None } else { .Some(dir) }
+        if (repo is .Some(_)) != here { continue }
+        let line = "If ${installer(by)} put ${spoken(names)} there, this takes ${if names.len() == 1 { "it" } else { "them" }} away, for good and without undo:\n  ${its_remove(by, repo, names)}\n"
+        if !out.said.contains(line) { out.said = "${out.said.trim_end()}\n${line}" }
     }
-    because(out, [])
+    .Some(out)
+}
+
+/// The edits that take the skills `held` out of the records of the installers they came by, all of each source marked so. A record that cannot be changed safely stops it.
+fn struck(r: Run, a: Look, from: sources.Origins, held: Vec<Held>) -> Result<Vec<change.Edit>, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
+    let files: Vec<File> = []
+    for h in held {
+        let s = h.source.clone()
+        if s.records.any({ f => from.unread.any { u => u.path == f } }) { return .Err(unread_record(r, from.unread.filter { u => s.records.contains(u.path) }, h.names, s.repo is .Some(_)) ?? not_ours(r, s, h.names)) }
+        let .Some(all) = s.without(h.names, h.all) else { return .Err(not_ours(r, s, h.names)) }
+        for x in all {
+            want(mut files, x.file, x.skill, x.place, x.to)?
+            if files.any({ f => f.asked == x.file && !keys.reads(f.old ?? "", x.place) }) { return .Err(not_ours(r, s, h.names)) }
+        }
+        if edits_of(a, files) is .Err(_) { return .Err(not_ours(r, s, h.names)) }
+    }
+    match edits_of(a, files) { .Err(why) => .Err(answer.refused(.Failed, why)), .Ok(x) => .Ok(x.0.clone()) }
 }
 
 /// The name and the real place of a skill called `name` that agent `i` can start or be asked for, or `None`. Those of its plugins are in `brought`, and go by `tools:pdf` as well as by `pdf`.
@@ -171,11 +194,9 @@ fn by_name(now: Look, a: Look, word: str, here: bool, repo: str) -> Result<(str,
     .Err(because("${if here { "${repo} has no skill called ${name}, but your home folder" } else { "your home folder has no skill called ${name}, but ${repo}" }} has", [take(if here { "Take away the one for every folder" } else { "Take away the one of this repo" }, name, !here)]))
 }
 
-/// Every item of the skills that Skill Studio got from the source called `word`, with `here` those of the repo of look `a` and else those of the home folder, with the names of the skills. `None` when it got none.
-fn by_source(a: Look, from: sources.Origins, word: str, here: bool) -> Option<(Vec<str>, Vec<facts.Entry>)> {
-    let s = from.sources.find { s => s.installer is .SkillStudio && s.is_called(word) && (s.repo is .Some(_)) == here }?
-    let all = s.skills.clone() ?? []
-    .Some((all.map { k => k.name.clone() }, a.facts.entries.filter { e => e.skill is .Some(_) && of_repo(a, e) == here && (all.any { k => sources.is_skill(s, k, behind(a, e), "") }) }))
+/// The sources called `word` that a skill is installed from, with `here` those of the repo of look `a` and else those of the home folder.
+fn from_source(from: sources.Origins, word: str, here: bool) -> Vec<Held> {
+    from.sources.filter { s => !s.installer.has_plugins() && !(s.installer is .ClaudeCode) && s.is_called(word) && (s.repo is .Some(_)) == here }.map { s => Held { source: s.clone(), names: (s.skills ?? []).map { k => k.name.clone() }, all: true } }
 }
 
 /// Works out what `remove WORD` takes away as the disk is now, or why it takes nothing. `now` is the look from the folder of `r`, and `reader` the folder of who asks, another one when a change made elsewhere is made again.
@@ -187,20 +208,30 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     let repo = if asker.facts.root == now.facts.root { "this repo" } else { answer.short(r.home, now.facts.root) }
     let a = if one || here || r.folder == r.home { now.clone() } else { look(r.who, r.home, r.home) }
     let from = sources.read(a.facts, a.agents, r.state)
-    let whole: Option<(Vec<str>, Vec<facts.Entry>)> = if one || !plan.named(now.facts, word).is_empty() { .None } else { by_source(a, from, word, here) }
-    let (names, found): (Vec<str>, Vec<facts.Entry>) = if whole is .Some(x) { (x.0.clone(), x.1.clone()) } else { match if one { by_path(r, a, word, here, repo) } else { by_name(now, a, word, here, repo) } { .Ok(x) => { let all: Vec<str> = [x.0.clone()]; (all, x.1.clone()) }, .Err(no) => return .Err(no) } }
+    let held = if one || !plan.named(now.facts, word).is_empty() { [] } else { from_source(from, word, here) }
+    let whole = !held.is_empty()
+    let (names, found): (Vec<str>, Vec<facts.Entry>) = ([], [])
+    if whole {
+        for h in held {
+            for n in h.names { if !names.contains(n) { names.push(n.clone()) } }
+            found.append_move(a.facts.entries.filter { e => e.skill is .Some(_) && of_repo(a, e) == here && !(found.any { f => f.path == e.path }) && h.skills().any({ k => sources.is_skill(h.source, k, behind(a, e), "") }) })
+        }
+    } else {
+        match if one { by_path(r, a, word, here, repo) } else { by_name(now, a, word, here, repo) } { .Ok(x) => { names.push(x.0.clone()); found = x.1.clone() }, .Err(no) => return .Err(no) }
+    }
+    let dead = one && names[0].is_empty()
     // Of a repo nothing else goes: a link outside it is then one that stays, see below.
     if here { found.retain { e => of_repo(a, e) } }
-    let held = installed(a, from, found)
-    if !held.is_empty() {
-        let (no, names, gone): (answer.Answer<answer.Changed>, Vec<str>, Vec<str>) = (theirs(r, held, false), [], [])
-        for (_, of) in held { for n in of { if !names.contains(n) { names.push(n.clone()) } } }
-        for e in found { gone.push(disk.firm(e.path)); if e.skill is .Some(_) { gone.push(behind(a, e)) } }
-        // Its installer takes it away without a word about this.
-        no.said.push(stops_working(asker, provide { Without(gone.clone()) } { look(r.who, r.home, reader) }, gone, names, "Without ${spoken(names)}"))
-        return .Err(no)
-    }
-    if found.any({ e => from.not_known.any { k => k.folder == behind(a, e) } }) && barred(from.unread, r.home) is .Some(no) { return .Err(no) }
+    // Every other record that names one of them has to let go of it too, or its installer brings it back.
+    for (s, of) in installed(a, from, found) { if !(held.any { h => h.source == s }) { held.push(Held { source: s.clone(), names: of.clone(), all: false }) } }
+    for (s, of) in installed(a, from, found, true) { if !(held.any { h => h.source == s }) { held.push(Held { source: s.clone(), names: of.clone(), all: false }) } }
+    // So would a list that asks for one of that name and has not brought it yet.
+    if !one { for s in from.sources {
+        let asked = (s.skills ?? []).filter { k => k.installed == .Some(false) && names.contains(k.name) }.map { k => k.name.clone() }
+        if s.installer is .Dotagents && (s.repo is .Some(_)) == here && !asked.is_empty() && !(held.any { h => h.source == s }) { held.push(Held { source: s.clone(), names: asked, all: false }) }
+    } }
+    if held.find({ h => h.source.installer is .ClaudeCode }) is .Some(h) { return .Err(because("${spoken(h.names)} is Claude Code's own: it brings it itself, and would put it back", [answer.Next { say: "Turn it off", args: ["set", h.names[0].clone(), "off"] }])) }
+    if found.any({ e => from.not_known.any { k => k.folder == behind(a, e) } }) && unread_record(r, from.unread, names, here) is .Some(no) { return .Err(no) }
     // Links go first: at no moment does one lead to nothing.
     let (links, folders, stays): (Vec<str>, Vec<str>, Vec<facts.Entry>) = ([], [], [])
     for e in found {
@@ -212,6 +243,13 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
         let every = look(r.all, r.home, a.facts.folder)
         for e in every.facts.entries { let spot = disk.firm(e.path); if e.kind is .Link && folders.contains(behind(every, e)) && !links.contains(spot) && item_at(a, spot) is .None && may_go(every, spot, false) { links.push(spot) } }
     }
+    // `npx skills` also links for agents that this program does not know.
+    let copies: Vec<str> = []
+    for h in held { if h.source.installer is .NpxSkills { for k in h.skills() { for path in sources.npx_spots(h.source.repo ?? r.home, k.name)? {
+        let spot = disk.firm(path)
+        if links.contains(spot) || in_one(folders, spot) || item_at(a, spot) is .Some(_) { continue }
+        if !(disk.Read.read_link(spot) ?? "").is_empty() { if in_one(folders, disk.Read.resolve(spot) ?? "") { links.push(spot) } } else if (k.folders ?? []).any({ f => folders.contains(f) }) && !copies.contains(spot) { copies.push(spot) }
+    } } } }
     let spots = links.clone()
     spots.append_cloned(folders)
     // What lies in a folder that goes, goes with it.
@@ -242,9 +280,26 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
         }
     } }
     let edits = change.swaps_of(spots)
-    // Where Skill Studio got it goes from the wants file with the folder.
-    let (gone, its): (Vec<str>, Option<str>) = if whole is .Some(_) { (names.clone(), if here { .Some(a.facts.root.clone()) } else { .None }) } else { ([], .None) }
-    if whole is .None { for (s, k) in installed(a, from, found.filter { e => in_one(spots, behind(a, e)) }, true) { gone.append_cloned(k); its = s.repo.clone() } }
+    // Once all folders of a skill go, what a record says of it goes with them. One whose record goes on naming it may come back.
+    let (lost, back): (Vec<Held>, str) = ([], "")
+    for h in held {
+        let goes = h.skills().filter { k => k.folders is .Some(all) && all.all({ f => in_one(spots, f) }) }
+        // What dotagents found in its own folder and only wrote down is the skill itself, unless another record says where to get it.
+        let others: Vec<str> = []
+        for o in held { if o.source != h.source { others.append_cloned(o.names) } }
+        let own = goes.filter { k => h.source.is_original(k) && !others.contains(k.name) }
+        if !own.is_empty() {
+            let k = own[0].clone()
+            return .Err(because("${answer.short(r.home, (k.folders ?? [""])[0])} is ${k.name} itself, and not an installed copy: ${installer(h.source.installer)} only wrote down that it is there, and its own remove would delete it for good", [answer.Next { say: "Turn it off", args: ["set", k.name.clone(), "off"] }]))
+        }
+        let left = h.names.filter { n => !(goes.any { k => k.name == n }) }
+        if !left.is_empty() && !(h.source.installer is .SkillStudio) { back.push("${spoken(h.source.records.map { f => answer.short(r.home, f) })} still ${if h.source.records.len() == 1 { "names" } else { "name" }} ${spoken(left)}, so ${installer(h.source.installer)} may put back what goes here.\n") }
+        if !goes.is_empty() || h.all { lost.push(Held { source: h.source.clone(), names: goes.map { k => k.name.clone() }, all: h.all && left.is_empty() }) }
+    }
+    match struck(r, a, from, lost.filter { h => !(h.source.installer is .SkillStudio) })? { .Err(no) => return .Err(no), .Ok(all) => edits.append_move(all) }
+    let records = edits.filter { e => e is .Keys { .. } }.map { e => answer.short(r.home, change.path_of(e)) }
+    let (gone, its): (Vec<str>, Option<str>) = ([], .None)
+    for h in lost { if h.source.installer is .SkillStudio { gone.append_cloned(h.names); its = h.source.repo.clone() } }
     if !gone.is_empty() { match recorded(a, if its is .Some(top) { answer.short(r.home, top) } else { "" }, gone.map { n => (n.clone(), Option<wants.Came>.None) })? { .Err(no) => return .Err(answer.refused(.Failed, no)), .Ok(edit) => edits.append_move(edit) } }
     let c = change.new("remove ${if one { answer.short(r.home, typed_path(r.home, r.folder, word)) } else { sources.public(word) }}${if here { " --here" } else { "" }}", r.home, a.facts.folder, edits, [])
     c.counted = r.who.map { g => g.key.clone() }
@@ -255,7 +310,7 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
         if !c.about.contains(its) { c.about.push(its) }
     }
     let after = provide { Without(spots.clone()) } { look(r.who, r.home, a.facts.folder) }
-    let inner = c.about.filter { n => !names.contains(n) && !names[0].is_empty() }
+    let inner = c.about.filter { n => !names.contains(n) && !dead }
     // The folder behind a link is no agent's own, such as the original that a repo keeps in its `skills/`.
     let kept: Vec<str> = []
     let wide = !one || item_at(a, disk.firm(typed_path(r.home, r.folder, word))) is .None
@@ -276,11 +331,15 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${now_so}${own}${if one { "" } else { choices_left(r, a, names, found)? }}"
     let stops = stops_working(asker, left_there, spots, c.about, "Without ${spoken(c.about)}")
     if !stops.is_empty() { more.push("${stops}\n") }
-    let link = if names[0].is_empty() { "the dead link " } else { "the link " }
+    let link = if dead { "the dead link " } else { "the link " }
     let parts = c.edits.filter { e => !(e is .Keys { .. }) }.map { e => "${if e is .Swap { was: .Link { .. }, .. } { link } else { "" }}${answer.short(r.home, change.path_of(e))}" }
-    // The folder of these was deleted by hand, so all that is left of them is a line.
-    let bare = names.filter { n => whole is .Some(_) && !(found.any { e => is_called(a, e, n) }) }
-    if !bare.is_empty() { parts.push("the note in ~/${WANTS} that says where ${spoken(bare)} ${if bare.len() == 1 { "is" } else { "are" }} from") }
+    let said = c.about.filter { n => lost.any { h => !(h.source.installer is .SkillStudio) && h.names.contains(n) } }
+    if !records.is_empty() { parts.push("what ${spoken(records)} ${if records.len() == 1 { "says" } else { "say" }} of ${if said.is_empty() { sources.public(word) } else { spoken(said) }}") }
+    if !gone.is_empty() { parts.push("the note in ~/${WANTS} that says where ${spoken(gone)} ${if gone.len() == 1 { "is" } else { "are" }} from") }
+    if !back.is_empty() { more.push(back) }
+    if !copies.is_empty() { more.push("${spoken(copies.map { p => answer.short(r.home, p) })} ${if copies.len() == 1 { "stays: it is no link, and may be" } else { "stay: they are no links, and may be" }} someone's own.\n") }
+    let shared = records.filter { f => here && (f.ends_with("/agents.toml") || f.ends_with("/skills-lock.json")) }
+    if !shared.is_empty() { more.push("${spoken(shared)} ${if shared.len() == 1 { "is" } else { "are" }} usually shared through git: once you commit this, the others who work in this repo lose ${if said.is_empty() { sources.public(word) } else { spoken(said) }} too.\n") }
     .Ok(Removal { change: c, what: spoken(parts), more, left })
 }
 
@@ -313,16 +372,10 @@ fn remove(r: Run, id: str, word: str, here: bool, scope: str) -> answer.Answer<a
         // Its scope says for which folders a plugin is, and `--here` may not take away one that is for all.
         return match install_of(r, now, sources.plugins(now.facts, now.agents), "remove", word, scope) { .Err(no) => no, .Ok(s) => because("--here is for skills, and ${s.name} is a plugin, for ${whom(s, r.home)}", [answer.Next { say: "Take the plugin away there", args: ["remove", s.name.clone(), "--scope", s.scope.clone() ?? "user"] }]) }
     }
-    let others = ""
     if !named && !path {
         let all = from.sources.filter { s => s.is_called(word) }
         if all.is_empty() { return no_source(now, from, r.home, word) }
-        let mine = all.filter { s => (s.repo is .Some(_)) == here }
-        if mine.is_empty() { return because("${sources.public(word)} is a source ${if here { "for every folder, and not of this repo" } else { "of this repo, and not for every folder" }}", [take("Take away its skills there", word, !here)]) }
-        let (ours, rest) = (mine.any { s => s.installer is .SkillStudio }, mine.filter { s => !(s.installer is .SkillStudio) })
-        let held = rest.map { s => (s.clone(), (s.skills ?? []).map { k => k.name.clone() }) }.filter { h => !h.1.is_empty() }
-        if !ours { return if held.is_empty() { because("no skill of ${sources.public(word)} is on this Mac", []) } else { theirs(r, held, true) } }
-        for (s, names) in held { others.push("${spoken(names)} from there stay${if names.len() == 1 { "s" } else { "" }}, since ${installer(s.installer)} put ${if names.len() == 1 { "it" } else { "them" }} there.\n") }
+        if from_source(from, word, here).is_empty() { return because("${sources.public(word)} is a source ${if here { "for every folder, and not of this repo" } else { "of this repo, and not for every folder" }}", [take("Take away its skills there", word, !here)]) }
     }
     let x = match removal(r, now, word, here, r.folder)? { .Ok(x) => x, .Err(no) => return no }
     let c = x.change.clone()
@@ -332,9 +385,8 @@ fn remove(r: Run, id: str, word: str, here: bool, scope: str) -> answer.Answer<a
     if !r.preview { change.keep(r.root, id, .Make)? }
     let out = if r.preview { answer.done("${c.asked} would take away ${x.what}. Nothing was changed.", unchanged(now, [])) } else { answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took away ${x.what}.", changed(was, look(r.who, r.home, r.folder), [])) } }
     let out = x.told(out)
-    out.said.push(others)
     if r.preview { out.said.push(also_hidden(r, c)) }
-    if !here && !path && now.facts.entries.any({ e => is_called(now, e, c.about[0]) && of_repo(now, e) }) {
+    if !here && !path && !c.about.is_empty() && now.facts.entries.any({ e => is_called(now, e, c.about[0]) && of_repo(now, e) }) {
         out.next.push(take("Take away the one of this repo", c.about[0], true))
     }
     out

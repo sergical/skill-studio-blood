@@ -264,3 +264,27 @@ test "a comment a person wrote anywhere around a setting stays when the setting 
     }
     assert tried > 300
 }
+
+test "what an installer's record says of a skill goes whole, and comes back into a record that was written since" {
+    // `agents.toml`, with a person's comments: a row's own goes with it, and any other one stays.
+    let row = "[[skills]]\nname = \"pdf\" # for the reports\nsource = \"a/b\""
+    let list = "version = 1\n# ours\nagents = [\"claude\"]\n\n${row}\n\n# all of these\n[[skills]]\nname = \"*\"\nsource = \"a/b\"\n"
+    let (named, but): (Place, Place) = (.SkillRow { name: "pdf", source: "a/b" }, .But { source: "a/b", name: "pdf" })
+    assert get(list, named) == .Some(row.clone())
+    let less = put(put(list, but, .Some("")), named, .None)
+    assert less == "version = 1\n# ours\nagents = [\"claude\"]\n\n# all of these\n[[skills]]\nname = \"*\"\nsource = \"a/b\"\nexclude = [\"pdf\"]\n"
+    let since = "${less}\n[[skills]]\nname = \"tax\"\nsource = \"c/d\"\n"
+    assert put(put(since, named, .Some(row.clone())), but, .None) == "${std.text.replace(since, "[\"pdf\"]", "[]")}\n${row}\n"
+    // A list with a line for each entry gets one more line.
+    let lines = "[[skills]]\nname = \"*\"\nsource = \"a/b\"\nexclude = [\n  # slow\n  \"old\",\n]\n"
+    assert put(lines, but, .Some("")) == std.text.replace(lines, "  \"old\"", "  \"pdf\",\n  \"old\"")
+    // `agents.lock`, and the record of `npx skills`.
+    let (lock, table): (str, Place) = ("version = 1\n\n[skills.pdf]\nsource = \"a/b\"\n\n[skills.tax]\nsource = \"c/d\"\n", .Table { at: ["skills"], key: "pdf" })
+    assert put(lock, table, .None) == "version = 1\n\n[skills.tax]\nsource = \"c/d\"\n"
+    let (json, entry): (str, Place) = ("{\n  \"skills\": {\n    \"pdf\": {\n      \"source\": \"a/b\"\n    },\n    \"tax\": {}\n  },\n  \"dismissed\": {}\n}", .Object { at: ["skills"], key: "pdf" })
+    let rest = put(json, entry, .None)
+    assert rest == "{\n  \"skills\": {\n    \"tax\": {}\n  },\n  \"dismissed\": {}\n}"
+    assert get(put(rest, entry, get(json, entry)), entry) == get(json, entry)
+    // Rows in braces are not how dotagents writes them, and two of one name are not told apart.
+    for odd in ["skills = [{ name = \"pdf\", source = \"a/b\" }]\n", "${list}\n${row}\n"] { assert !reads(odd, named) && set(odd, named, .None) is .None }
+}

@@ -39,6 +39,16 @@ pub enum Place {
     Row { path: str }
     /// The same in the rows for every skill called `name`, whatever folder it is in.
     NameRow { name: str }
+    /// All that the JSON object at `at` holds for `key`, itself an object. This one and those below are what an installer's record says of a skill: see records.blood.
+    Object { at: Vec<str>, key: str }
+    /// All of the table `key` in the table `at` of a TOML file, from its heading on.
+    Table { at: Vec<str>, key: str }
+    /// All of the row under `[[skills]]` with this name and source.
+    SkillRow { name: str, source: str }
+    /// `name` in the list `exclude` of the row under `[[skills]]` for every skill of `source`.
+    But { source: str, name: str }
+    /// A line of a file of plain lines.
+    Line { line: str }
 }
 
 /// The key and the value by which Codex's rows of place `p` name their skill, or `None` when `p` is no such row.
@@ -669,6 +679,10 @@ fn way(p: Place) -> Vec<str> {
         .RepoChoice { repo, skill, who } => ["repos", repo.clone(), skill.clone(), who.clone()],
         .TomlItem { at, key, .. } => joined(at, key),
         .Row { .. } | .NameRow { .. } => ["skills", "config", "enabled"],
+        .Object { at, key } | .Table { at, key } => joined(at, key),
+        .SkillRow { name, .. } => ["skills", name.clone()],
+        .But { name, .. } => ["skills", "*", "exclude", name.clone()],
+        .Line { line } => [line.clone()],
     }
 }
 
@@ -776,10 +790,10 @@ fn others(items: Vec<Item>, p: Place) -> Vec<str> {
 }
 
 /// Whether the file can be read by its structure, as place `p` needs it.
-pub fn reads(text: str, p: Place) -> bool { read(text, p) is .Some(_) }
+pub fn reads(text: str, p: Place) -> bool { if whole(p) { whole_reads(text, p) } else { read(text, p) is .Some(_) } }
 
 /// What the file holds at place `p`, as written there, or `None` when the key is not there or the file cannot be read. A string in a list reads as the empty text.
-pub fn get(text: str, p: Place) -> Option<str> { got(read(text, p)?, p) }
+pub fn get(text: str, p: Place) -> Option<str> { if whole(p) { whole_get(text, p) } else { got(read(text, p)?, p) } }
 
 /// Whether a file that holds `has` at place `p` says what `asked` asks. Codex refuses a row without
 /// `enabled`, so a row that says `true` is how a row that holds more says nothing.
@@ -811,6 +825,7 @@ fn keeps(old: str, new: str, p: Place) -> bool {
 /// The file with `to` at place `p`, or without the key for `None`. `None` when the file cannot be read, when
 /// the key cannot be set there, or when the result, read again, holds anything else than asked, or lost a comment: see `keeps`.
 pub fn set(text: str, p: Place, to: Option<str>) -> Option<str> {
+    if whole(p) { return whole_set(text, p, to) }
     let old = read(text, p)?
     if meets(p, got(old, p), to) { return .Some(text.clone()) }
     let next = write(text, old, p, to)?
@@ -894,11 +909,11 @@ fn toml_add(text: str, items: Vec<Item>, at: Vec<str>, line: str) -> str {
     // A key that belongs to no table stands before the first one.
     if at.is_empty() { return add_line(text, 0, line) }
     // A table in braces keeps to its line.
-    if items.find({ it => it.kind is .Box && it.path == at && it.text.starts_with("{") }) is .Some(box) {
+    if items.find({ it => (it.kind is .Box || it.kind is .Rows) && it.path == at && it.text.starts_with("{") }) is .Some(box) {
         let held = text[box.from..box.to - 1].trim_end()
         return splice(text, box.from + held.len(), box.to - 1, "${if held.len() == 1 { "" } else { "," }} ${line} ")
     }
-    let found = items.find_index { it => it.kind is .Head && it.path == at }
+    let found = items.find_index { it => (it.kind is .Head || heading(it)) && it.path == at }
     let .Some(head) = found else {
         let names = at.map { part => word(part) }
         return after(text, "[${std.text.join(names, ".")}]${eol(text)}${line}")
@@ -1085,8 +1100,10 @@ fn toml_set(text: str, items: Vec<Item>, p: Place, to: Option<str>) -> Option<st
                 let less = cut(text, items[i].from, items[i].to)
                 return toml_set(less, toml(less)?, p, .None)
             }
-            let open = items[list].from + 1
-            .Some(if to is .None { text.clone() } else { splice(text, open, open, "${quoted(item)}${if some { ", " } else { "" }}") })
+            // It comes first, and in a list with a line for each entry on a line of its own.
+            let first = if some { items[list + 1].from } else { items[list].from + 1 }
+            let before = text[line_start(text, first)..first].clone()
+            .Some(if to is .None { text.clone() } else { splice(text, first, first, "${quoted(item)}${if !some { "" } else if before.trim().is_empty() { ",${eol(text)}${before}" } else { ", " }}") })
         }
         .Row { .. } | .NameRow { .. } => {
             let nl = eol(text)
