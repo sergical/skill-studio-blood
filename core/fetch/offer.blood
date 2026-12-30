@@ -2,8 +2,8 @@
 namespace fetch
 
 /// A source as it was read. `pin` leads to `commit`, as the default branch does when it is `None`, and `inside` is the folder that was looked in. `skills` are the folders of those to pick from, by
-/// their path from the top, `left_out` those of the others, see `pick`, and `helpers` the files of helper agents, which are no skills.
-pub struct Shelf { repo: Repo, commit: str, pin: Option<str>, inside: str, all: Vec<Item>, skills: Vec<str>, left_out: Vec<str>, helpers: Vec<str> }
+/// their path from the top, `left_out` those of the others, see `pick`, and `helpers` the files of helper agents, which are no skills. `twice` says that the pin is a tag and that a branch has its name too.
+pub struct Shelf { repo: Repo, commit: str, pin: Option<str>, inside: str, twice: bool, all: Vec<Item>, skills: Vec<str>, left_out: Vec<str>, helpers: Vec<str> }
 
 /// Folders for what a source builds and tries out, not for what it gives.
 const ASIDE: [str; 11] = ["node_modules", "dist", "build", "test", "tests", "__tests__", "fixtures", "testdata", "example", "examples", "samples"]
@@ -26,12 +26,17 @@ fn pick(dirs: Vec<str>) -> (Vec<str>, Vec<str>) {
 /// The path from the top of `path`, which is one from the folder `at`.
 fn from_top(at: str, path: str) -> str { if at == "." { path.clone() } else if path == "." { at.clone() } else { "${at}/${path}" } }
 
-/// The commit that `pin` leads to, the default branch's without one, which is then fetched, or `None` when the source has no such thing.
-fn Repo.leads_to(r: Repo, pin: Option<str>) -> Option<str> needs { tools.Tools } fails { Unknown } {
-    let name = pin.clone() ?? "HEAD"
-    let at = if is_hex(name) && name.len() == 40 { name.clone() } else { "refs/at/pin" }
-    if !r.get([if at == name { name.clone() } else { "+${name}:${at}" }])?.is_empty() { return .None }
-    .Some(r.told(["rev-parse", "--verify", "${at}^{commit}"])?.trim().clone())
+/// Whether `pin` names a commit by its whole hash. It is asked for as one, also when a branch or a tag has that name.
+pub fn is_commit(pin: str) -> bool { is_hex(pin) && pin.len() == 40 }
+
+/// The commit that `pin` leads to, the default branch's without one, which is then fetched, or `None` when the source has no such thing. Only a branch, a tag and a whole hash are a pin: GitHub also has the pull
+/// requests of strangers under the owner's name. When a branch and a tag have one name it is the tag, as git takes it in `fetch` and `rev-parse`, and the answer says so.
+fn Repo.leads_to(r: Repo, pin: Option<str>) -> Option<(str, bool)> needs { tools.Tools } fails { Unknown } {
+    let (wants, places): (Vec<str>, Vec<str>) = (["+HEAD:refs/at/head"], ["refs/at/head"])
+    if pin is .Some(p) { if is_commit(p) { wants = [p.clone()]; places = [p.clone()] } else { wants = ["+refs/tags/${p}:refs/at/tag", "+refs/heads/${p}:refs/at/branch"]; places = ["refs/at/tag", "refs/at/branch"] } }
+    let lost = r.get(wants)?
+    let at = places[wants.find_index { w => !lost.contains(w) } ?? { return .None }].clone()
+    .Some((r.told(["rev-parse", "--verify", "${at}^{commit}"])?.trim().clone(), wants.len() == 2 && lost.is_empty()))
 }
 
 /// Asks the source at `address` what it has in its folder `inside` at `pin`, or in `instead` when that is not empty. With `split` the pin may go on in `inside`, and then the source is asked for its branches when it has none called `pin`. What is fetched goes to `folder`, which is made.
@@ -51,7 +56,7 @@ pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, instead:
             break
         }
     }
-    let .Some(found) = commit else {
+    let .Some((found, twice)) = commit else {
         let asked = pin ?? { fail Unknown { why: "It is empty." } }
         fail Unknown { why: "It has no commit, branch or tag ${asked}.${if is_hex(asked) && asked.len() < 40 { " A commit has to be given with all of its 40 signs." } else { "" }}" }
     }
@@ -63,7 +68,7 @@ pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, instead:
     let dirs = skills_in(here.filter { i => i.mode.starts_with("100") })
     let (skills, left_out) = pick(dirs)
     let helpers = here.filter { i => i.path.ends_with(".md") && i.path != "agents/README.md" && !i.path.ends_with("/agents/README.md") && (std.path.file_name(std.path.parent(i.path) ?? "") ?? "") == "agents" && !(dirs.any { d => d != "." && i.path.starts_with("${d}/") }) }
-    Shelf { repo: r, commit: found, pin: name, inside: at, all, skills: skills.map { d => from_top(at, d) }, left_out: left_out.map { d => from_top(at, d) }, helpers: helpers.map { i => from_top(at, i.path) } }
+    Shelf { repo: r, commit: found, pin: name, inside: at, twice, all, skills: skills.map { d => from_top(at, d) }, left_out: left_out.map { d => from_top(at, d) }, helpers: helpers.map { i => from_top(at, i.path) } }
 }
 
 /// The most that is fetched to be looked at. Of 590 skills in nine public repos on 30 December the largest had 312 files, and the heaviest 5.6 MB.

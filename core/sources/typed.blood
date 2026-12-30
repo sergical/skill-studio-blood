@@ -37,7 +37,7 @@ fn spelled(given: str) -> Result<Typed, str> {
     if web { rest = without_tab(rest); word = "${scheme}://${rest}" }
     if no_login(word) != word { return .Err("There is a login in that address. Leave it out: git uses the logins that it has saved itself, such as those in the Mac's keychain.") }
     if scheme == "file" { return .Err("That is a folder on this Mac. Give its path, as in ~/src/pdf.") }
-    if !scheme.is_empty() && !web && scheme != "ssh" && scheme != "git" { return .Err("Skill Studio asks sources with https, http, ssh and git, and not with ${scheme}. ${FORMS}") }
+    if !scheme.is_empty() && !web && scheme != "ssh" { return .Err("Skill Studio asks sources with https, http and ssh, and not with ${scheme}. ${FORMS}") }
     let (host, path) = cut(rest, "/")
     host = std.text.strip_prefix(std.text.lower(host), "www.") ?? std.text.lower(host)
     if web && (host == "github.com" || host == "skills.sh") { return on_github(path, "", host) }

@@ -513,12 +513,12 @@ def case(name, kind):
 
 @contextlib.contextmanager
 def served(folder):
-    """Makes `folder` a git repo, has git's own server give it out for a while, and gives its address."""
+    """Makes `folder` a git repo, has git's own server give it out for a while, and gives the settings by which git finds it there as x/src on GitHub."""
     for args in ("init -q", "add -A", "-c user.name=a -c user.email=a@example.org commit -qm x"): subprocess.run(["git", "-C", str(folder), *args.split()], check=True)
     with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
     server = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={folder.parent}", "--export-all", "--reuseaddr"], stderr=subprocess.DEVNULL)
     time.sleep(1)
-    try: yield f"git://127.0.0.1:{port}/{folder.name}"
+    try: yield f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/x/\n'
     finally: server.terminate(); server.wait()
 
 
@@ -541,8 +541,9 @@ def added(name, kind):
     expect("before", False)
     was = all_of()
     if kind == "added-git":
-        with served(h / "src") as address:
-            do("add", address, "ztest", "--trust")
+        with served(h / "src") as settings_of_git:
+            put(h / ".gitconfig", settings_of_git)
+            do("add", "x/src", "ztest", "--trust")
             if "from = " not in (h / ".agents/wants.toml").read_text(): wrong.append("no line says where it is from")
     else: do("add", "../src/ztest-main", *(["--here"] if kind == "added-here" else []))
     expect("after", True)

@@ -38,14 +38,17 @@ fn titled(s: sources.Source, home: str) -> str {
     "${answer.short(home, s.name)}${place}${mixed}${if s.takes is .Some(t) && !s.installer.has_plugins() { taken(t) } else { "" }}${stands_as(s)}${held(s.at)}${scoped(s, home)}"
 }
 
+/// Whether a record asks for `k` and does not say that it was installed. Skill Studio writes its own line with the folder, so there the folder was taken away since.
+fn only_asked(s: sources.Source, k: sources.Skill) -> bool { k.installed == .Some(false) && !(s.installer is .SkillStudio) }
+
 /// Where skill `k` of source `s` comes from, which others came with it, and where it lies.
 fn origin(s: sources.Source, k: sources.Skill, home: str) -> str {
     if s.installer is .ClaudeCode { return "${std.text.join((k.folders ?? []).map { p => answer.short(home, p) }, " and ")}: Claude Code's own, which it brings itself.\n" }
     let others = (s.skills ?? []).filter { o => o.name != k.name }.map { o => o.name.clone() }
     let with = if others.is_empty() { "" } else { ", with ${others.len()} ${if others.len() == 1 { "other" } else { "others" }}: ${some(others)}" }
     let at = if k.inside is .Some(p) { ", from its folder ${p}" } else { "" }
-    let lies = if k.folders is .Some(f) { if k.installed == .Some(false) { "${installer(s.installer)} is asked for ${k.name}, and has recorded no copy of its own" } else if f.is_empty() { "A record names ${k.name}, but it is in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, " and ") } } else { "Whether ${k.name} has a folder is not known" }
-    "${lies}: ${if k.installed == .Some(false) { "" } else { "by ${installer(s.installer)} " }}from ${answer.short(home, s.name)}${stands_as(s)}${held(k.at)}${scoped(s, home)}${at}${with}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
+    let lies = if k.folders is .Some(f) { if only_asked(s, k) { "${installer(s.installer)} is asked for ${k.name}, and has recorded no copy of its own" } else if f.is_empty() { "A record names ${k.name}, but it is in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, " and ") } } else { "Whether ${k.name} has a folder is not known" }
+    "${lies}: ${if only_asked(s, k) { "" } else { "by ${installer(s.installer)} " }}from ${answer.short(home, s.name)}${stands_as(s)}${held(k.at)}${scoped(s, home)}${at}${with}. The record is ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}.\n"
 }
 
 /// Where the skill in `folder` comes from, by `of`, what is known about it.
@@ -59,8 +62,8 @@ fn origins(of: sources.Origins, folder: str, home: str) -> str {
 
 /// The skills a record names that have no folder, and those of which that is not known.
 fn without_folder(s: sources.Source) -> str {
-    let asked = (s.skills ?? []).filter { k => k.installed == .Some(false) }.map { k => k.name.clone() }
-    let gone = (s.skills ?? []).filter { k => k.folders == .Some([]) && k.installed == .Some(true) }.map { k => k.name.clone() }
+    let asked = (s.skills ?? []).filter { k => only_asked(s, k) }.map { k => k.name.clone() }
+    let gone = (s.skills ?? []).filter { k => k.folders == .Some([]) && !only_asked(s, k) && k.installed is .Some(_) }.map { k => k.name.clone() }
     let unsure = (s.skills ?? []).filter { k => k.folders is .None }.map { k => k.name.clone() }
     "${if asked.is_empty() { "" } else { "    Asked for, without a copy of its own on record: ${std.text.join(asked, ", ")}\n" }}${if gone.is_empty() { "" } else { "    In the record, but in no folder Skill Studio looks in: ${std.text.join(gone, ", ")}\n" }}${if unsure.is_empty() { "" } else { "    Not known whether it has a folder: ${std.text.join(unsure, ", ")}\n" }}"
 }
@@ -128,7 +131,7 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
         }
         if (s.skills ?? []).is_empty() { out.push("  ${no_skill(s)}\n") }
         for k in s.skills ?? [] {
-            let lies = if k.folders is .Some(f) { if k.installed == .Some(false) { "asked for, without a copy of its own on record" } else if f.is_empty() { "in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, ", ") } } else { "not known whether it has a folder" }
+            let lies = if k.folders is .Some(f) { if only_asked(s, k) { "asked for, without a copy of its own on record" } else if f.is_empty() { "in no folder Skill Studio looks in" } else { std.text.join(f.map { p => answer.short(home, p) }, ", ") } } else { "not known whether it has a folder" }
             out.push("  ${k.name}${if k.inside is .Some(p) { " (${p})" } else { "" }}${if k.at == s.at { "" } else { held(k.at) }}: ${lies}\n")
         }
         for c in s.commands() { out.push("  ${command_line(c, home)}") }

@@ -321,16 +321,16 @@ def undo_add(h):
 
 
 def served():
-    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, once, and gives its address."""
+    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, once, and gives the settings by which git finds it there as acme/kit on GitHub."""
     if "at" not in GIT:
-        plain_add(BASE / "kit")
+        plain_add(BASE / "acme/kit")
         clean = dict(PATH="/bin:/usr/bin", HOME=str(BASE), GIT_CONFIG_GLOBAL="/dev/null")
-        for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x"): subprocess.run(["git", "-C", str(BASE / "kit"), *args.split()], env=clean, check=True)
+        for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x"): subprocess.run(["git", "-C", str(BASE / "acme/kit"), *args.split()], env=clean, check=True)
         with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
         server = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env=clean, stderr=subprocess.DEVNULL)
         atexit.register(server.terminate)
         time.sleep(1)
-        GIT["at"] = f"git://127.0.0.1:{port}/kit"
+        GIT["at"] = f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/\n'
     return GIT["at"]
 
 
@@ -341,7 +341,8 @@ GIT = {}
 def git_add(h):
     home(h)
     (h / ".claude").mkdir()
-    return f"add {served()} csv --trust"
+    (h / ".gitconfig").write_text(served())
+    return "add acme/kit csv --trust"
 
 
 def undo_git(h):

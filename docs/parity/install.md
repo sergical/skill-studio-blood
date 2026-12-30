@@ -137,6 +137,11 @@ What `add` and `new` leave as it is, because it is rare:
 
 What `add` for a git repo leaves as it is:
 
+- The branch may move between `--preview` and `add`: `--trust` is about the source and not about one reading of it, the scripts are looked at again, and the answer names the commit.
+- A repo that was renamed on its server: git follows it, and it goes by the name the person typed.
+- A refused command may make our own lock file and close our own history folder to others, as every command that writes does.
+- Two runs of one person at once may each ask, or not ask, by what was there when they began.
+- A person deletes the added folder and puts one of their own there by hand, without `add` or `new`: it counts as the one from the repo while its line is there.
 - A repo that the person has in two places: the line in the wants file is for the folder where `add --here` ran, and `sources` knows the skill only there.
 - A person writes a line with `from` by hand: it counts as one of `add` when the folder is there, since the file is the person's own.
 - What a source sends within the 30 seconds of a request is not limited, as with `git clone`: git tells the size of a file only once it has it. It lies in the folder for temporary files and is deleted at the end. What is shown of it is limited to 2,000 files and 50 MB.
@@ -204,6 +209,9 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | The word starts with `/`, `~` or `.`, has no `/` and no `:`, or something is there | It is a path, as before. So `add tools/pdf` takes the folder `tools/pdf` when there is one here, and else asks GitHub for the repo `tools/pdf` | A path can be typed with Tab. When there is no such repo either, the answer says both |
 | `owner/repo`, `owner/repo/folder`, a page of a repo, folder or SKILL.md on GitHub, a skill's page on skills.sh, any https or ssh address | It is a source. What stands behind `?` or `#` of a web address is dropped | These are what a person can copy |
 | A pin: `--pin v1.2`, `owner/repo@v1.2`, or in `/tree/v1.2/` | That branch, tag or commit is read, and no newer one | `outdated` and the records say `pin` too |
+| The pin is a branch and a tag | The tag is taken, and the answer says so | `git fetch` and `git rev-parse` do the same, and so does `outdated` |
+| The pin is `pull/5/head`, or anything else that is no branch, no tag and no whole commit | "no commit, branch or tag" | GitHub keeps the pull requests of strangers under the owner's name |
+| An address with `git://` | Refused | Nobody checks who answers it |
 | `/tree/fix/it/skills/pdf` | `fix` is tried first. When there is no such pin, the repo is asked for its branches and tags, and the one that fits is taken | git never has a branch `fix` beside one called `fix/it` |
 | NAME has a `/` | It is a folder, counted from the top of the repo, also when the address names one | The list names each skill so |
 | A skill has more than 2,000 files or 50 MB | It is not shown, and the answer says the limit | Of 590 skills in nine public repos the largest had 312 files, and the heaviest 5.6 MB |
@@ -213,15 +221,17 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | ... beside `npx skills` 1.13 and dotagents 3.5 | In six of nine public repos all three list the same. Of `microsoft/skills`, which keeps 208 in `.github`, `npx skills` lists 13 and dotagents none | The two look in fixed folders, and also list `.claude/skills` beside `skills/` |
 | Two skills with one name | Both are listed with their folders, and the folder can be given as NAME | The two tools silently take the first |
 | `agents/*.md` | Named in one line as not installed | They are helper agents, not skills |
-| No skill of the source is on this Mac | Refused, with the command to read it and the one with `--trust` | A skill tells an agent what to do. A source is known by a skill that is here and that Skill Studio, dotagents or `npx skills` wrote down for the home folder, or Skill Studio for a repo |
+| No skill of the source is on this Mac | Refused, with the command to read it and the one with `--trust` | A skill tells an agent what to do. A source is known by a skill that is here and that Skill Studio, dotagents or `npx skills` wrote down for the home folder, or Skill Studio for a repo. Its address counts, not its name: `team/tools` may be on GitHub and on GitLab |
 | ... and a repo's own `agents.lock` or `skills-lock.json` names the source, or a plugin came from it | It is not known by that | Whoever made the repo wrote that file, so a cloned repo could vouch for its friends. A marketplace holds plugins of many people |
-| The pin is a commit by its hash | It takes `--trust`, also from a known source | GitHub gives a commit of anybody's copy of `owner/repo` under the name `owner/repo` |
-| A script may hide the code it runs | It takes `--trust`, whoever it is from, and the answer shows the lines | The look is the one of `show` |
+| The pin is a commit by its hash | It takes `--trust`, also from a known source, and also when a branch has the hash for a name | GitHub gives a commit of anybody's copy of `owner/repo` under the name `owner/repo` |
+| A script may hide the code it runs, or was not looked at, such as one over 16 MB | It takes `--trust`, whoever it is from, and the answer shows the lines | The look is the one of `show` |
 | The hash that git gives the folder here is not the one it has in the repo | It cannot be added | Two names that differ only in capital letters are one file here, and a repo inside the skill is not fetched |
 | A link leads out of the skill, also by way of another link in it | It cannot be added | What is behind it would not come along, or would be a file of this Mac |
 | The same skill is here from the same source and commit, or with the same files | `Done`, nothing to change, also after `set` wrote into its header | Asked twice is no fault. A copy made by hand or by an installer stays that one's: no line is written |
 | Another commit of it is here | Refused, with both commits and the command that takes the old one away | Changing the version is the job of `update` |
 | `remove NAME`, `remove SOURCE` | The line that says where it is from goes in the same change. A choice on it stays | Else `sources` would name a skill that is gone |
+| The folder was deleted by hand | `sources` says that it is in no folder, and `remove SOURCE` takes out the line | The file is the person's own, so nothing else touches it |
+| ... and then `add PATH` or `new` puts a skill of that name there | The line goes in the same change, and `undo` brings it back | `remove SOURCE` must never take the person's own folder |
 
 ### What `remove` does
 

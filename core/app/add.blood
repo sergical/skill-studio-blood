@@ -154,7 +154,7 @@ fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.
 }
 
 /// A skill of a git repo that was fetched and may be put in place: its name, where it came from, `doubts`, why a person has to say that they trust it, and `trusted`, that they said so. `warned` is what there is to say about its scripts, and
-/// `asked` the words for the same command.
+/// `asked` the words that add it.
 struct Brought { folder: str, name: str, address: str, came: wants.Came, doubts: Vec<answer.Doubt>, warned: str, trusted: bool, asked: Vec<str> }
 
 /// Why it takes a person's word to put a skill of the source at `address` on this Mac. A source is known once a skill of it is there by the person's own records: Skill Studio's, or an installer's in the home folder. What the records in a repo
@@ -163,11 +163,12 @@ fn doubts_of(a: Look, from: sources.Origins, address: str, bare: bool, scripts: 
     let key = sources.key_of(address)
     let c = load_wishes(a.facts.home) catch { std.sys.IoError { .. } => wants.read("") }
     let known = c.wishes.any({ w => put_here(w, key, a.facts.home) }) || c.repos.any({ r => r.wishes.any { w => put_here(w, key, facts.at_home(a.facts.home, r.folder)) } })
-        || from.sources.any({ s => s.repo is .None && !s.installer.has_plugins() && s.is_called(address) && (s.skills ?? []).any({ k => k.installed == .Some(true) && !(k.folders ?? []).is_empty() }) })
+        || from.sources.any({ s => s.repo is .None && !s.installer.has_plugins() && s.is_at(address) && (s.skills ?? []).any({ k => k.installed == .Some(true) && !(k.folders ?? []).is_empty() }) })
     let out: Vec<answer.Doubt> = []
     if !known { out.push(.NewSource) }
     if bare { out.push(.BareCommit) }
     if scripts is .Some(x) && !x.may_hide.is_empty() { out.push(.MayHideCode) }
+    if scripts is .Some(x) && !x.not_looked_at.is_empty() { out.push(.NotLookedAt) }
     out
 }
 
@@ -180,6 +181,7 @@ fn doubted(doubts: Vec<answer.Doubt>, name: str) -> str {
         .NewSource => "No skill from ${name} is on this Mac yet.",
         .BareCommit => "A commit that is named by its hash may be from anybody's copy of ${name}: GitHub gives those too.",
         .MayHideCode => "It has a script that may hide the code it runs.",
+        .NotLookedAt => "Not all of its scripts were looked at for hidden code.",
     } }, " ")
 }
 
@@ -226,7 +228,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     let there = !change.nothing(at)
     let same = there && (lies == from || (disk.whole(lies, disk.litter()) ?? "") == holds)
     // What Skill Studio got from this source is known by its record too, whatever `set` wrote into its files since.
-    if by is .Some(b) && there && !same && sources.read(a.facts, a.agents, r.state).sources.find({ s => s.installer is .SkillStudio && (s.repo is .Some(_)) == here && s.is_called(b.address) }) is .Some(s) && (s.skills ?? []).find({ k => k.name == name }) is .Some(k) {
+    if by is .Some(b) && there && !same && sources.read(a.facts, a.agents, r.state).sources.find({ s => s.installer is .SkillStudio && (s.repo is .Some(_)) == here && s.is_at(b.address) }) is .Some(s) && (s.skills ?? []).find({ k => k.name == name }) is .Some(k) {
         same = k.at.commit == .Some(b.came.at.clone()) && k.inside == .Some(b.came.path.clone())
         if !same { return because("${name} is here already, from ${b.came.from} at commit ${short_commit(k.at.commit ?? "")}, and the one you ask for is at commit ${short_commit(b.came.at)}. Take away the one that is here first, and then add it again", [take("Take it away", name, here)]) }
     }
@@ -238,6 +240,15 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     if by is .Some(b) && !there {
         if !b.trusted && !b.doubts.is_empty() { return untrusted(b) }
         match recorded(a, if here { answer.short(r.home, base) } else { "" }, [name.clone()], .Some(b.came.clone()))? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) }
+    }
+    // A line of a skill that came from a git repo and is gone from here is not about this one.
+    let old: Option<wants.Came> = .None
+    if by is .None && !there {
+        let c = load_wishes(r.home)?
+        let repo = if here { answer.short(r.home, base) } else { "" }
+        let mine = if here { if c.repos.find({ x => x.folder == repo }) is .Some(x) { x.wishes.clone() } else { [] } } else { c.wishes.clone() }
+        if mine.find({ w => w.name == name }) is .Some(w) { old = w.came.clone() }
+        if old is .Some(_) { match recorded(a, repo, [name.clone()], .None)? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) } }
     }
     let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
     c.about.push(name.clone())
@@ -251,6 +262,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     let links = reach.links.map { l => answer.short(r.home, change.path_of(l.0)) }
     let more = if links.is_empty() { "" } else { " With a link at ${std.text.join(links, " and ")}." }
     if by is .Some(b) && !there { more.push(" It is from ${b.came.from} (${b.came.path}), at commit ${short_commit(b.came.at)}, as ~/${WANTS} ${if r.preview { "would then say" } else { "now says" }}.${b.warned}") }
+    if old is .Some(o) { more.push(" ~/${WANTS} ${if r.preview { "would no longer say" } else { "no longer says" }} that it is from ${sources.public(o.from)}.") }
     let seen = from_here(r, a)
     if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_for(r, seen, a, [lies.clone()])}", unchanged(seen, [lies.clone()])))? }
     let was = before(r, seen)

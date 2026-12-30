@@ -140,6 +140,9 @@ pub fn Source.is_called(s: Source, word: str) -> bool {
     key == key_of(s.name) || (s.address is .Some(a) && key == key_of(a)) || (s.installer.has_plugins() && s.name.starts_with("${word}@"))
 }
 
+/// Whether source `s` is the one at `address`, by its own address alone: `team/tools` may be a repo on GitHub and another one on GitLab.
+pub fn Source.is_at(s: Source, address: str) -> bool { s.address is .Some(a) && key_of(a) == key_of(address) }
+
 /// The text of the record at `path`, or `None` when there is none. One that is there and cannot be read is added to `lost`, and gives `None` too.
 fn text_of(path: str, mut lost: Vec<facts.Unread>) -> Option<str> needs { disk.Read } {
     let data = std.bytes.Bytes.new()
@@ -214,7 +217,9 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
         if mine[at].takes is .None { mine[at].takes = row.takes.clone() }
         if row.skill.is_empty() { continue }
         let lies: Option<Vec<str>> = match row.installed { .Some(true) => folders(f, r.places, row.skill, r.installer), .Some(false) => .Some([]), .None => .None }
-        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed: row.installed, folders: lies, tree: row.tree.clone() })
+        // The wants file is a person's own, and its line stays when they delete the folder.
+        let installed: Option<bool> = if r.installer is .SkillStudio { if lies is .Some(f) { .Some(!f.is_empty()) } else { .None } } else { row.installed }
+        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed, folders: lies, tree: row.tree.clone() })
     }
     for i in 0..mine.len() {
         if !has[i].is_empty() { mine[i].at = common(has[i].map { s => s.at.clone() }) }

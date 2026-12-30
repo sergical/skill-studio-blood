@@ -9,10 +9,10 @@ pub struct ReadAt { name: str, address: str, pin: Option<str>, commit: str, insi
 @derive(Eq, Show, std.Json)
 pub struct Twin { folder: str, same_source: Option<bool> }
 
-/// Why `add` takes a person's word, `--trust`: no skill of the source is on this Mac yet, the pin is a commit by its hash, which may be from another's copy of the repo, or a script may hide the code it runs.
+/// Why `add` takes a person's word, `--trust`: no skill of the source is on this Mac yet, the pin is a commit by its hash, which may be from another's copy of the repo, a script may hide the code it runs, or a script was not looked at.
 @derive(Eq, Show, Copy, std.Json)
 @std.Json(rename_all: "kebab-case")
-pub enum Doubt { NewSource, BareCommit, MayHideCode }
+pub enum Doubt { NewSource, BareCommit, MayHideCode, NotLookedAt }
 
 /// A file of a skill, by its path from the skill's folder. `link` is where a link leads.
 @derive(Eq, Show, std.Json)
