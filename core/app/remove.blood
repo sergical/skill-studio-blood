@@ -160,8 +160,8 @@ fn by_name(now: Look, a: Look, word: str, here: bool) -> Result<(str, Vec<facts.
     .Err(because("${if here { "this repo has no skill called ${name}, but your home folder" } else { "your home folder has no skill called ${name}, but this repo" }} has", [take(if here { "Take away the one for every folder" } else { "Take away the one of this repo" }, name, !here)]))
 }
 
-/// Works out what `remove WORD` takes away as the disk is now, or why it takes nothing. `now` is the look from the folder of `r`.
-fn removal(r: Run, now: Look, word: str, here: bool) -> Result<Removal, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+/// Works out what `remove WORD` takes away as the disk is now, or why it takes nothing. `now` is the look from the folder of `r`, and `reader` the folder of who asks, another one when a change made elsewhere is made again.
+fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Removal, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     // What is taken away may be what a closed folder leads to, for any agent.
     if barred(hiding(now.facts.unread), r.home) is .Some(no) { return .Err(no) }
     let one = is_path(r, word)
@@ -224,7 +224,8 @@ fn removal(r: Run, now: Look, word: str, here: bool) -> Result<Removal, answer.A
     let whole = !one || item_at(a, disk.firm(typed_path(r.home, r.folder, word))) is .None
     for e in found { let (folder, at) = (behind(a, e), answer.short(r.home, behind(a, e))); if whole && !in_one(spots, folder) && !(stays.any { s => behind(a, s) == folder }) && !kept.contains(at) { kept.push(at) } }
     // Someone in a repo who takes away the one of the home folder may have another one there.
-    let there = if a.facts.folder == r.folder { [] } else { provide { Without(spots.clone()) } { who_has(look(r.who, r.home, r.folder), [], name) }.filter { x => sources.within(x.0.1, now.facts.root) } }
+    let mine = if a.facts.folder != r.home || reader == r.home { after.clone() } else { provide { Without(spots.clone()) } { look(r.who, r.home, reader) } }
+    let there = if mine.facts.root == after.facts.root { [] } else { who_has(mine, [], name).filter { x => sources.within(x.0.1, mine.facts.root) } }
     let own = std.text.join(there.map { x => "In this repo ${has_still(r, x.0, x.1)}" }, "")
     let more = "${if kept.is_empty() { "" } else { "What the link led to stays: ${spoken(kept)}.\n" }}${if inner.is_empty() { "" } else { "With it ${if inner.len() == 1 { "goes" } else { "go" }} ${spoken(inner)}, which ${if inner.len() == 1 { "lies" } else { "lie" }} inside.\n" }}${std.text.join(stays.map { e => "${answer.short(r.home, e.path)} stays. It ${why}.\n" }, "")}${if name.is_empty() { "" } else { afterwards(r, a, after, brought, name, one) }}${own}${if one { "" } else { choices_left(r, a, [name.clone()], found)? }}"
     let left: Vec<answer.Left> = []
@@ -240,7 +241,7 @@ fn same_removal(r: Run, now: Look, c: change.Change) -> Result<Option<Removal>, 
     let said = std.text.strip_prefix(c.asked, "remove ") ?? ""
     if said.is_empty() { return .Err(because("${c.asked} was made by an earlier version of this program, which chose by other rules what goes", [])) }
     let word = std.text.strip_suffix(said, " --here") ?? said
-    let x = match removal(Run { folder: c.from.clone(), ..r.clone() }, now, word, word != said)? { .Ok(x) => x, .Err(no) => return .Err(no) }
+    let x = match removal(Run { folder: c.from.clone(), ..r.clone() }, now, word, word != said, r.folder)? { .Ok(x) => x, .Err(no) => return .Err(no) }
     let (goes, went) = (change.paths(x.change).map { p => disk.firm(p) }, change.paths(c).map { p => disk.firm(p) })
     if goes.len() == went.len() && goes.all({ p => went.contains(p) }) { .Ok(.Some(x)) } else { .Err(because("${c.asked} would not take the same as it did then", [take("Take away what is there now", word, word != said)])) }
 }
@@ -265,7 +266,7 @@ fn remove(r: Run, id: str, word: str, here: bool, scope: str) -> answer.Answer<a
         let held = mine.map { s => (s.clone(), (s.skills ?? []).map { k => k.name.clone() }) }.filter { h => !h.1.is_empty() }
         return if held.is_empty() { because("no skill of ${sources.public(word)} is on this Mac", []) } else { theirs(r, held, true) }
     }
-    let x = match removal(r, now, word, here)? { .Ok(x) => x, .Err(no) => return no }
+    let x = match removal(r, now, word, here, r.folder)? { .Ok(x) => x, .Err(no) => return no }
     let c = x.change.clone()
     let was = before(r, now)
     let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }

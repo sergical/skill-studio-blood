@@ -133,6 +133,9 @@ def what_the_records_say():
     # When this fails: `XDG_STATE_HOME` in `run` of the package `app`.
     moved = home / "state/skills/.skill-lock.json"; moved.parent.mkdir(parents=True); (home / ".agents/.skill-lock.json").rename(moved)
     case("the record of npx skills is found where XDG_STATE_HOME puts it", len(by(ask(home, "sources", more={"XDG_STATE_HOME": str(home / "state")}), "npx-skills")) == 3)
+    # When this fails: `folders` in the package `sources`.
+    home = new_home(); own = skill(home / ".claude/skills/pdf"); write(home / ".agents/.skill-lock.json", npx_lock(home)); draft = home / ".claude/skills/my-draft"; shutil.copytree(own, draft)
+    case("a person's copy under another folder name is not the installer's, and can go", lies(by(ask(home, "sources"), "npx-skills")["acme/papers"]) == {"pdf": [own]} and "Done" in json.loads(run(home, "remove", str(draft), "--json").stdout)["end"] and not draft.exists() and Path(own).exists())
     # When this fails: `places_at` in the package `sources`.
     home = new_home(); own = skill(home / ".pi/agent/skills/pdf"); write(home / ".agents/.skill-lock.json", npx_lock(home)); write(home / ".pi/agent/settings.json", '{"skills":["skills"]}')
     case("a skill of npx skills keeps its record when pi's settings also name pi's usual folder", lies(by(ask(home, "sources"), "npx-skills")["acme/papers"]) == {"pdf": [own]})

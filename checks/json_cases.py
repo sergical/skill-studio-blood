@@ -653,6 +653,8 @@ def removing():
     # When this fails: `afterwards`, or `there` in `removal`.
     skill_at(home, "shop/.agents/skills/solo", "solo"); solo = json.loads(program(repo, home, "remove", "solo", "--here").stdout)
     case("the answer speaks of the folder it is about, and says who still has the repo's", "no agent has solo in this repo" in solo["said"] and all("no agent has pdf from your home folder" in a["said"] and "In this repo Claude Code still has pdf, at ~/shop/.claude/skills/pdf" in a["said"] for a in (would, out)), [solo["said"], would["said"], out["said"]])
+    program(repo, home, "undo", out["undo"]); again = [json.loads(program(repo, home, "redo", *more).stdout) for more in (["--preview"], [])]
+    case("redo and its preview say it too", all(a["end"] == "Done" and "In this repo Claude Code still has pdf, at ~/shop/.claude/skills/pdf" in a["said"] for a in again), again)
     # One skill is a link into a checkout of settings, and the shared folder of another Mac is such a link itself.
     home = new_home(("notes",)); skill_at(home, "dots/pdf", "pdf"); (home / ".agents/skills/pdf").symlink_to("../../dots/pdf"); kept = all_of(home / "dots"); done = ask(home, "remove", "pdf")
     case("of a skill that is a link into a checkout only the link goes", done["end"] == "Done" and "~/dots/pdf" in done["said"] and all_of(home / "dots") == kept and not (home / ".agents/skills/pdf").is_symlink(), done)
@@ -733,7 +735,10 @@ def removing_what_leads_elsewhere():
     case("versions that differ in bits, an empty folder, a closed file, or behind a link are a person's to choose from", all(e[1:] == ("Done", "Failed", 2, True, True) for e in ends), ends)
     # A person's own link to a skill says nothing of what may go; the real folder of one that Codex has by a link does. When these fail: `by_path`, or `typed_path`.
     home = new_home(("pdf",)); skill_at(home, "store/pdf", "pdf"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to("../../store/pdf"); (home / "short").symlink_to("store/pdf"); (home / "quick").symlink_to(".agents/skills/pdf"); was = all_of(home)
-    no = [ask(home, "remove", word) for word in ("~/short", "~/quick", "~/short/.", "~/./quick/.")]; same = all_of(home) == was; done = ask(home, "remove", str(home / "store/pdf"))
+    no = [ask(home, "remove", word) for word in ("~/short", "~/quick", "~/short/.", "~/./quick/.")]; same = all_of(home) == was
+    # Nothing is at a path through a folder that is not there, or through a file, whatever its end says.
+    none = [ask(home, "remove", f"~/.agents/skills/{word}/../pdf") for word in ("missing", "pdf/SKILL.md/..")]; case("a path with a part that is not there takes nothing", [a["end"] for a in none] == ["Failed"] * 2 and all_of(home) == was, none)
+    done = ask(home, "remove", str(home / "store/pdf"))
     case("a path that only leads to a skill takes nothing, and the skill's folder is named", [a["end"] for a in no] == ["Failed"] * 4 and same and all("It leads to ~/store/pdf" in a["said"] for a in no[::2]) and all("It leads to ~/.agents/skills/pdf" in a["said"] for a in no[1::2]) and done["end"] == "Done" and not (home / ".codex/skills/pdf").is_symlink() and (home / "store/pdf").exists(), [no, done])
     # The skill's file is a link out of its folder. When this fails: `led_to` in the package `change`.
     home = new_home(("pdf",)); file = home / ".agents/skills/pdf/SKILL.md"; (home / "src").mkdir(); file.rename(home / "src/pdf.md"); file.symlink_to("../../../src/pdf.md"); was = all_of(home); ends = [ask(home, *args)["end"] for args in (("remove", "pdf", "--preview"), ("remove", "pdf"), ("undo",), ("redo",), ("undo",))]
@@ -763,7 +768,7 @@ def removing_by_id():
     def plugged(at): return {(p["name"], p["scope"], p["repo"]): p for p in of(at, "sources")["data"]["sources"] if p["plugin"]}
     def step(at, args):
         mine, plugins = listed(at), plugged(at); done = of(at, *args); all_done.append((args, done)); data = done["data"]
-        # Uses are counted by name, so when an ID comes, goes or gets another name, the records of those names are asked again.
+        # Uses are counted by name, so when an ID comes, goes or gets another name, the records of those names are asked again. Where a skill comes from may change with any plugin.
         names = {mine[i]["name"] for i in data["gone"] if i in mine}
         for i in data["gone"]: mine.pop(i, None)
         for s in data["skills"]:
@@ -774,7 +779,7 @@ def removing_by_id():
             if p["after"]: plugins[key] = p["after"]
         now = listed(at)
         for i, s in mine.items():
-            if s["name"] in names: s["record"] = now.get(i, {}).get("record")
+            if s["name"] in names or data["plugins"]: s["record"] = now.get(i, {}).get("record")
         if done["end"] not in ("Done", "Partial") or mine != now or plugins != plugged(at): stale.append((at.name, args, done["said"], [(i, mine.get(i), now.get(i)) for i in mine.keys() | now.keys() if mine.get(i) != now.get(i)], plugins == plugged(at)))
     # From the home folder, the repo and below its top, with the command in one and its undo in another. When these fail: `from_here`, or `rows`.
     for args in (("add", str(source)), ("add", str(source), "--here")):

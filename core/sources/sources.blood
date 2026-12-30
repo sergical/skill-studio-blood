@@ -172,13 +172,15 @@ fn places_at(f: facts.Facts, who: Vec<agents.Agent>, dir: str, shared: bool) -> 
 }
 
 /// The real folders of the skill that a record calls `name`, in the places `at`. `None` when there is none and something there cannot be read. A folder without a
-/// SKILL.md is not the skill, and what lies deeper in it did not come with it. `npx skills` makes the folder's name in its own way, so there the name in the header counts too.
+/// SKILL.md is not the skill, and what lies deeper in it did not come with it. `npx skills` makes the folder's name in its own way: when no folder has a name it could
+/// have made as far as we know its rules, one whose header has the skill's name is it. Beside its own folder that is another copy, which it did not make.
 fn folders(f: facts.Facts, at: Vec<u64>, name: str, installer: Installer) -> Option<Vec<str>> {
     let out: Vec<str> = []
     let sure = !(f.unread.any { u => u.of is .Skills && at.any { p => f.places[p].real == u.path || f.places[p].real.starts_with("${u.path}/") } })
-    for e in f.entries {
-        let named = e.name == name || (installer is .NpxSkills && ((e.skill is .Some(k) && facts.name_of(f.skills[k]) == name) || npx_folder(e.name) == npx_folder(name)))
-        if !named || !(e.nested is .No) || !at.contains(e.place) { continue }
+    let there = f.entries.filter { e => e.nested is .No && at.contains(e.place) }
+    let named = there.filter { e => e.name == name || (installer is .NpxSkills && npx_folder(e.name) == npx_folder(name)) }
+    if named.is_empty() && installer is .NpxSkills { named = there.filter { e => e.skill is .Some(k) && facts.name_of(f.skills[k]) == name } }
+    for e in named {
         if e.kind is .Blocked { sure = false }
         if e.kind is .Blocked | .DeadLink { continue }
         if e.skill is .Some(k) && !out.contains(f.skills[k].folder) { out.push(f.skills[k].folder.clone()) }

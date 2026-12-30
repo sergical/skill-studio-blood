@@ -271,9 +271,7 @@ fn after(r: Run, mine: Rows, s: sources.Source, was: Vec<(str, str)>) -> After n
         if new is .Some(x) { if x.1 == word { left.push("${file} still says ${word} of it") } else { moved.push("${file} says ${x.1} of it, and said ${word}") } } else { moved.push("${file} said ${word} of it, and does not name it any more") }
     }
     for (path, word) in is { if !(was.any { x => x.0 == path }) { moved.push("${answer.short(r.home, path)} says ${word} of it, and did not name it") } }
-    let data = changed(mine, now, [])
-    data.plugins.retain { t => !moved.is_empty() && ((t.before is .Some(b) && b.name == s.name) || (t.after is .Some(n) && n.name == s.name)) }
-    After { install, moved, left, data, now }
+    After { install, moved, left, data: changed(mine, now, []), now }
 }
 
 /// The answer when Claude Code did not say that `verb` went well: nothing is otherwise, or some of it is, and then what is and what is not.
