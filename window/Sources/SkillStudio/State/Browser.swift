@@ -44,7 +44,7 @@ final class Browser {
     func tally(_ rows: [Skill]) -> String {
         guard let all = count(on: .all) else { return "" }
         let here = rows.count { library.isKnown($0.id) }
-        return "\(here == all ? "" : words(here, on: shelf) + " of ")\(words(all, on: .all)) skills"
+        return "\(here == all ? "" : words(here, on: shelf) + " of ")\(words(all, on: .all)) \(all == 1 ? "skill" : "skills")"
     }
 
     func start() async {

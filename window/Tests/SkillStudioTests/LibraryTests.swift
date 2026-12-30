@@ -157,6 +157,10 @@ final class LibraryTests {
         #expect(library.knowsNothing)
 
         try steer("fault", "")
+        // A page tells about its own skill, and of no number.
+        _ = try await library.page(of: codex.skill)
+        #expect(shown(codex) != .unknown)
+        #expect(Browser(library: library).count(on: .all) == nil)
         // The old list says Automatic. The program may have Off by now.
         library.press(.automatic, at: codex)
         try await settle()

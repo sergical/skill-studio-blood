@@ -84,6 +84,8 @@ final class Library {
     /// Those that were taken back, the last one last, until another change is made.
     private var undone: [Done] = []
     private var unsure: Set<Skill.ID> = []
+    /// Whether the whole list is only one from before. A page then tells about its own skill, and of no number.
+    private(set) var knowsNothing = false
     /// The look that is under way.
     private var looking: Task<Void, Never>?
     /// The question to the shell that has no answer yet.
@@ -99,7 +101,7 @@ final class Library {
     private var presses: [Press] = []
     /// Goes up with every change that ended. A look that began before it is out of date.
     private var changes = 0
-    /// Goes up with every look that ended, also a failed one. A page that was asked for before it is out of date.
+    /// Goes up with every look that ended, also a failed one, and when nothing is known any more. A page that was asked for before is out of date.
     private var looks = 0
     /// Goes up with every call for a look. One that came while a look was under way gets a look of its own after it.
     private var calls = 0
@@ -112,7 +114,6 @@ final class Library {
     private(set) var canChange = false
     var canUndo: Bool { !made.isEmpty || isBusy }
     var canRedo: Bool { presses.last.map { !$0.isSet } ?? !undone.isEmpty }
-    var knowsNothing: Bool { !skills.isEmpty && unsure.count == skills.count }
 
     init(program: Program, shell: String? = nil, shellPatience: Duration = .seconds(15)) {
         self.program = program
@@ -161,7 +162,10 @@ final class Library {
                 let told = await program.inTerminal(of: shell, patience: shellPatience)
                 (asking, isShellSilent) = (nil, told == nil)
                 // What is shown until the new list is there may be from other folders.
-                if let told { (program, self.shell, unsure) = (told, nil, Set(skills.map(\.id))) }
+                if let told {
+                    (program, self.shell) = (told, nil)
+                    forget()
+                }
             }
         }
         await look()
@@ -195,7 +199,7 @@ final class Library {
             if isTold { canChange = true }
         } catch {
             trouble = error
-            if error.isBroken { unsure = Set(skills.map(\.id)) }
+            if error.isBroken { forget() }
         }
         return call == calls && change == changes
     }
@@ -225,13 +229,19 @@ final class Library {
         await look()
     }
 
+    /// From now on nothing is known until the next list, and no page that was asked for before counts.
+    private func forget() {
+        (unsure, knowsNothing) = (Set(skills.map(\.id)), true)
+        looks += 1
+    }
+
     /// A skill that is not in the list is gone, unless its folder could not be read. Then it stays where it was, and
     /// how it stands is not known.
     private func take(_ list: SkillList) {
         var rows = list.skills
         let told = Set(rows.map(\.id))
         let hidden = skills.filter { skill in !told.contains(skill.id) && list.unread.contains { $0.holds(skill) } }
-        unsure = Set(hidden.map(\.id))
+        (unsure, knowsNothing) = (Set(hidden.map(\.id)), false)
         if !hidden.isEmpty {
             var next = 0
             for skill in skills {
@@ -290,7 +300,7 @@ final class Library {
             if isUnclear {
                 await look()
                 // The bar over the list says why. The states in it are from before the change.
-                if trouble != nil { unsure = Set(skills.map(\.id)) }
+                if trouble != nil { forget() }
             }
             presses.removeFirst()
         }
@@ -347,7 +357,7 @@ final class Library {
             if let note { self.note = (place, "\(note): \(want.title)") }
             guard let change = reply.content else {
                 // It is done, and only a new list tells what changed.
-                unsure = Set(skills.map(\.id))
+                forget()
                 return true
             }
             return take(change.skills, gone: change.gone)
@@ -357,7 +367,7 @@ final class Library {
             complaints[place] = Complaint(said: error.words, undo: undo)
             // A program that is not there wrote nothing.
             if error.isBroken, error != .missing {
-                unsure = Set(skills.map(\.id))
+                forget()
                 (made, undone) = ([], [])
             }
             // Also when it did nothing: it may have settled an earlier change first.
