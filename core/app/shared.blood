@@ -355,7 +355,7 @@ fn hope_of(a: Look, i: u64, folder: str, to: agents.Want, paths: Vec<facts.Switc
         if agent.id is .Pi && !facts.about(a.facts, paths, agent, i, at).is_empty() { spelled.push(walked[0].clone()) }
         vias.append_move(walked)
     }
-    change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(to), vias, spelled, repo: "", file: "" }
+    change.Hope { agent: agent.key.clone(), folder: folder.clone(), named: scan.name_in(folder) ?? "", want: .Some(to), vias, spelled, repo: "", line: "" }
 }
 
 /// Asks for the keys that make each agent stand to the skill as `goal` says, and records a hope for each that loads it. An agent that cannot stand so gets no key.
@@ -551,7 +551,7 @@ fn unheld(a: Look, hopes: Vec<change.Hope>) -> Vec<str> {
             folder = next
             rule = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
         }
-        let line = "${h.named}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} ${stood(a, i, folder)} for ${h.agent}"
+        let line = "${h.called()}${if folder == h.folder { "" } else { " in ${answer.short(a.facts.home, folder)}" }} ${stood(a, i, folder)} for ${h.agent}"
         if !out.contains(line) { out.push(line) }
     }
     out
@@ -739,7 +739,7 @@ fn plan_of(a: Look, after: Look, asked: str, who: str, about: Vec<str>, edits: V
     if !vain.is_empty() { return .No { why: "Nothing was changed, because ${vain}." } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
-    c.hopes.retain { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }
+    c.hopes.retain { h => skills.contains(h.called()) }
     c.who = who.clone()
     c.about = if about.is_empty() { skills } else { about.clone() }
     .Is { plan: Plan { c, after: after.clone(), shown: shown.clone() } }

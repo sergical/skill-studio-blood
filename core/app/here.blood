@@ -66,8 +66,8 @@ fn asks_here(h: Here, m: Meant, i: u64, to: agents.Want, keep: bool) -> Result<A
     if agent.switch_file.is_empty() || (agent.repo_own && !m.own) { return .Err(none) }
     for folder in folders {
         let s = skill_at(a, folder)
-        // Claude Code alone says "only when I ask" in a file of its own. The others go by the skill's header, which holds everywhere.
-        if !(to is .Off) && facts.by_header(agent, s) != to && !(to is .Ask && agent.id is .Claude && plan.can_alone(agent, to, s)) { return .Err(none) }
+        // Claude Code alone says "only when I ask" in a file of its own. The others go by what stands in the skill's folder, which holds everywhere.
+        if !(to is .Off) && view.state(view.by_files(agent, s)) != .Some(to) && !(to is .Ask && agent.id is .Claude && plan.can_alone(agent, to, s)) { return .Err(none) }
     }
     if agent.repo_own && to is .Off && next_copy(a, i, folders[0]) is .Some(other) { return .Err(.Kept { why: "${agent.name} has the global ${m.name} too, in ${answer.short(home, other)}, and no setting that turns that off for one repo alone", never: true }) }
     if !k.no.is_empty() { return .Err(if none is .Stands { none } else { .Kept { why: k.no.clone(), never: false } }) }
@@ -82,11 +82,8 @@ fn asks_here(h: Here, m: Meant, i: u64, to: agents.Want, keep: bool) -> Result<A
     .Ok(Asks { agent: i, file: k.file.clone(), folders, keys: wanted, needed: to is .Off || (to is .Ask && agent.id is .Claude) || otherwise_here(h, i, folders, without, to) is .Some(_) })
 }
 
-/// Whether the agent of `x` has a line of its own that makes it stand as `to`, or gets one.
-fn own_line(x: Asks, to: agents.Want) -> bool { x.needed || (to is .Auto && x.keys.any { w => w.1 is .Some(_) }) }
-
 /// Whether the header or a setting for every folder makes it so, and there is nothing to write: then there is no choice to record.
-fn stands_by(h: Here, x: Asks, to: agents.Want) -> bool { !own_line(x, to) && x.keys.all { w => keys.meets(w.0, keys.get(h.kept[x.agent].text, w.0), w.1) } }
+fn stands_by(h: Here, x: Asks, to: agents.Want) -> bool { !x.needed && !(to is .Auto && x.keys.any { w => w.1 is .Some(_) }) && x.keys.all { w => keys.meets(w.0, keys.get(h.kept[x.agent].text, w.0), w.1) } }
 
 /// Asks for the keys of `x`, and records that its agent stands so to each copy, seen from the top of the repo of look `a`.
 fn want_here(a: Look, m: Meant, x: Asks, to: agents.Want, mut files: Vec<File>, mut hopes: Vec<change.Hope>) needs { disk.Read } fails { std.sys.IoError } {
@@ -95,16 +92,19 @@ fn want_here(a: Look, m: Meant, x: Asks, to: agents.Want, mut files: Vec<File>, 
     for (place, value) in x.keys { if !keys.meets(place, keys.get(text, place), value) { want(mut files, x.file, m.name, place, value)? } }
     // Codex and Grok Build know it by its path.
     let by_path = a.agents[x.agent].repo_own && !(a.agents[x.agent].id is .Pi)
-    for folder in x.folders { hopes.push(change.Hope { repo: a.facts.root.clone(), file: if own_line(x, to) { files[at].live.clone() } else { "" }, spelled: if by_path { [folder.clone()] } else { [] }, ..hope_of(a, x.agent, folder, to, []) }) }
+    for folder in x.folders { hopes.push(change.Hope { repo: a.facts.root.clone(), line: "${files[at].live}\n${if by_path { folder } else { m.name }}", spelled: if by_path { [folder.clone()] } else { [] }, ..hope_of(a, x.agent, folder, to, []) }) }
 }
 
-/// The wish `w` for one repo once agent `key`, or every agent for `None`, is asked to stand as `to` there. Without `keep` that is how it stands in every folder, and there is nothing to remember.
-fn next_here(w: wants.Wish, key: Option<str>, to: agents.Want, keep: bool) -> wants.Wish {
-    let next = w.clone()
-    let .Some(one) = key else { next.all = if keep { .Some(to) } else { .None }; next.only = []; return next }
-    next.only.retain { x => x.0 != one }
-    if if next.all is .Some(all) { all != to } else { keep } { next.only.push((one.clone(), to)) }
-    next
+/// The choices of `w`, the wish for the repo of `h`, that stay when every agent is asked for another and those in `got` alone get it: the ones an agent has a line for, or may have where that cannot be told now.
+fn staying(h: Here, m: Meant, w: wants.Wish, got: Vec<u64>) -> Vec<(str, agents.Want)> needs { disk.Read } {
+    let out: Vec<(str, agents.Want)> = []
+    for j in 0..h.a.agents.len() {
+        let key = h.a.agents[j].key.clone()
+        if got.contains(j) || h.kept[j].folder != h.a.facts.root { continue }
+        let .Some(to) = wants.target(w, key) else { continue }
+        if w.only.any({ x => x.0 == key }) || asks_here(h, m, j, to, false) is .Ok(_) | .Err(.Kept { never: false, .. }) { out.push((key, to)) }
+    }
+    out
 }
 
 /// What each of `nos`, an agent and why, comes to in words: those without a setting for it are one sentence.
@@ -154,8 +154,14 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
             let whole = i is .None && folder == answer.short(home, top)
             let some = keep.any { x => h.kept[x].folder == h.kept[j].folder }
             let at = kept.find_index { x => x.0 == folder } ?? kept.len()
-            if at == kept.len() { kept.push((folder.clone(), if whole { next_here(choices.in_repo(folder, m.name), .None, to, !(to is .Auto) && some) } else { choices.in_repo(folder, m.name) })) }
-            if !whole || keep.contains(j) { kept[at].1 = next_here(kept[at].1, .Some(a.agents[j].key.clone()), to, keep.contains(j)) }
+            if at == kept.len() {
+                let was = choices.in_repo(folder, m.name)
+                let got = can.clone()
+                got.append_cloned(idle)
+                kept.push((folder.clone(), if whole { wants.Wish { all: if !(to is .Auto) && some { .Some(to) } else { .None }, only: staying(h, m, was, got), ..was } } else { was }))
+            }
+            // What the wish has for all is not what this agent is to do, so it gets a word of its own.
+            if !whole || keep.contains(j) { kept[at].1 = wants.for_one(kept[at].1, a.agents[j].key, to, keep.contains(j) || kept[at].1.all is .Some(_)) }
         }
         for j in can {
             let folder = answer.short(home, h.kept[j].folder)
@@ -239,7 +245,7 @@ fn offer_here(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.
 fn not_here(a: Look, choices: wants.Choices, mut hopes: Vec<change.Hope>) needs { disk.Read } {
     if a.facts.folder == a.facts.home { return }
     let kept = a.agents.map { g => (g.key.clone(), answer.short(a.facts.home, scan.kept_at(g, a.facts.root))) }
-    hopes.retain { h => !(kept.any { x => x.0 == h.agent && wants.target(choices.in_repo(x.1, h.named), h.agent) is .Some(_) }) }
+    hopes.retain { h => !(kept.any { x => x.0 == h.agent && wants.target(choices.in_repo(x.1, h.called()), h.agent) is .Some(_) }) }
 }
 
 /// What `apply` has to say of the choices for one repo alone: those not met, the repos that are not there, the skills that are not there, and the repos it writes for.

@@ -18,9 +18,12 @@ fn Turn.back(t: Turn) -> str { match t { .Make => ".dropped", .Undo => "", .Redo
 fn Turn.side(t: Turn) -> Side { match t { .Make => .After, .Undo => .Before, .Redo => .After } }
 
 /// What a change is for: how agent `agent` should stand to the skill in `folder`, whose header says `named`. A `want` of `None` is that it has the skill, however it stands to it.
-/// `vias` are the paths the agent reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`. `repo` is the top of the checkout that this was asked for alone, and where it is looked at from, and `file` the settings file with the agent's own line for it there, or empty when what holds in every folder makes it so: both empty for all others.
+/// `vias` are the paths the agent reaches it by, `spelled` those its settings name it by. See `strangers` and `differs`. `repo` is the top of the checkout that this was asked for alone, and where it is looked at from, and `line` what the agent goes by there: its settings file, and the name or folder that a line in it has for the skill. Both are empty for all others.
 @derive(Eq, Show, std.Json)
-pub struct Hope { agent: str, folder: str, named: str, want: Option<agents.Want>, vias: Vec<str>, spelled: Vec<str>, @std.Json(default) repo: str, @std.Json(default) file: str }
+pub struct Hope { agent: str, folder: str, named: str, want: Option<agents.Want>, vias: Vec<str>, spelled: Vec<str>, @std.Json(default) repo: str, @std.Json(default) line: str }
+
+/// What people call its skill: see `facts.name_of`.
+pub fn Hope.called(h: Hope) -> str { if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() } }
 
 /// One key of a file: what it held before the change and what it holds after. `None` is no key there. `skill` is the name of the skill it was written for.
 @derive(Eq, Show, std.Json)
@@ -896,29 +899,9 @@ fn entry(root: str, name: str) -> Entry needs { disk.Read } {
 pub fn open_entries(root: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } { folders(root)?.filter { n => is_open(n) }.map { n => entry(root, n) }.filter { x => x.open() } }
 
 /// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one: they name one of the same skills, and are for the same agent or one of them for all. A name is
-/// enough, since agents go by it in every folder: the newest choice counts also where it wrote nothing, and two repos with a skill of one name stand in each other's way. But one for a repo alone is about the same as another only when both go by one line of one file for that skill, from whichever checkout, see `lines`, or when `a`, the later, `stands_on` what `b` wrote.
+/// enough, since agents go by it in every folder: the newest choice counts also where it wrote nothing, and two repos with a skill of one name stand in each other's way. Only two that are both for one repo alone need more: a `Hope.line` that both go by, from whichever checkout.
 fn same(a: Change, b: Change) -> bool {
-    if !(a.who == b.who || a.who == "all" || b.who == "all") || !(a.about.any { name => b.about.contains(name) }) { return false }
-    let theirs = lines(b)
-    (!alone(a) && !alone(b)) || stands_on(a, b) || lines(a).any { l => theirs.contains(l) }
-}
-
-/// Whether a choice in `a` for one repo alone is so only while what `c` wrote stands. Off holds by the agent's own line. The two others go by the skill's header too, and without such a line by the settings for every folder.
-fn stands_on(a: Change, c: Change) -> bool {
-    a.hopes.any { h => !h.repo.is_empty() && h.want != .Some(.Off) && (c.who == "all" || c.who == h.agent) && c.about.contains(h.named) && ((h.file.is_empty() && !alone(c)) || c.edits.any { e => within(spot_of(e).real, h.folder) }) }
-}
-
-/// Each file that `c` writes keys in, or that a choice for one repo alone goes by though it stood there already, with the skill, and what of that file is meant where the skill has more than one line in it: a repo's table of the wants file, or a copy by its folder.
-pub fn lines(c: Change) -> Vec<(str, str, str)> {
-    let out: Vec<(str, str, str)> = []
-    for e in c.edits { if e is .Keys { at, sets, .. } { for s in sets { if !(s.place is .Toml { .. }) { out.push(line(at.real, s.skill, s.place)) } } } }
-    for h in c.hopes { if !h.file.is_empty() { out.push((h.file.clone(), h.named.clone(), if h.spelled.is_empty() { "" } else { h.folder.clone() })) } }
-    out
-}
-
-/// That for the key at `place` in `file`, written for `skill`.
-pub fn line(file: str, skill: str, place: keys.Place) -> (str, str, str) {
-    (file.clone(), skill.clone(), match place { .RepoChoice { repo, .. } => repo.clone(), .Row { path } => std.text.strip_suffix(path, "/SKILL.md") ?? path.clone(), .TomlItem { key, item, .. } => if key == "ignore" { item.clone() } else { "" }, _ => "" })
+    (a.who == b.who || a.who == "all" || b.who == "all") && (a.about.any { name => b.about.contains(name) }) && (!alone(a) || !alone(b) || (a.hopes.any { h => b.hopes.any { x => x.line == h.line } }))
 }
 
 /// Whether all that `c` asked for was for a repo alone.

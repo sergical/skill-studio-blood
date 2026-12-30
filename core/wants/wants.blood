@@ -90,6 +90,13 @@ pub fn target(w: Wish, key: str) -> Option<agents.Want> {
     w.all
 }
 
+/// The wish `w` once agent `key` alone is asked to stand as `to`. Without `keep` that is no choice of its own to remember.
+pub fn for_one(w: Wish, key: str, to: agents.Want, keep: bool) -> Wish {
+    let only = w.only.filter { x => x.0 != key }
+    if keep && w.all != .Some(to) { only.push((key.clone(), to)) }
+    Wish { only, ..w.clone() }
+}
+
 fn said(want: Option<agents.Want>) -> Option<str> { if want is .Some(to) { .Some(keys.quoted(word_of(to))) } else { .None } }
 
 fn place(repo: str, skill: str, who: str) -> keys.Place { if repo.is_empty() { .Choice { skill: skill.clone(), who: who.clone() } } else { .RepoChoice { repo: repo.clone(), skill: skill.clone(), who: who.clone() } } }

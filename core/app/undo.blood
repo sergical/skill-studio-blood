@@ -25,10 +25,10 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return .Err(because(vain, [])) }
     let texts = texts_with(c.edits)?
-    let alone: Vec<File> = []
+    let alone: Vec<change.Hope> = []
     let left = provide { Over(texts) } {
-        let hopes: Vec<change.Hope> = []
-        let _ = wanted_repos(r, load_wishes(c.home)?, mut alone, mut hopes)?
+        let files: Vec<File> = []
+        let _ = wanted_repos(r, load_wishes(c.home)?, mut files, mut alone)?
         unmet(c.home, after)?
     }
     let unclear = wants_line(left)
@@ -36,8 +36,7 @@ fn unwelcome(r: Run, a: Look, c: change.Change) -> Result<Option<Removal>, answe
     let folders = folders_of(chosen(c))
     let against = left.names.filter { name => plan.aim(after.facts, name, false).files.any { file => folders.contains(std.path.parent(file) ?? "") } }
     // The same for what it wrote for one repo alone.
-    let wrote = change.lines(c)
-    for f in alone { for w in f.wanted { if !against.contains(w.skill) && !keys.meets(w.place, keys.get(f.old ?? "", w.place), w.value) && wrote.contains(change.line(f.live, w.skill, w.place)) { against.push(w.skill.clone()) } } }
+    for h in alone { if !against.contains(h.called()) && c.hopes.any({ x => x.line == h.line && x.want != h.want }) { against.push(h.called()) } }
     if against.is_empty() { .Ok(.None) } else { .Err(because("~/${WANTS} now asks something else for ${std.text.join(against, ", ")}", [answer.Next { say: "Make the disk match it", args: ["apply"] }])) }
 }
 
@@ -55,8 +54,8 @@ fn otherwise(a: Look, c: change.Change) -> Vec<answer.Left> needs { disk.Read } 
         if row_of(a, i, h.folder) is .None { continue }
         for k in 0..a.facts.skills.len() {
             let folder = a.facts.skills[k].folder.clone()
-            if facts.name_of(a.facts.skills[k]) != h.named || !(row_of(a, i, folder) is .Some(row) && row.rule is .Some(rule) && (rule is .Unknown { .. } || (view.state(rule) is .Some(has) && has != to))) { continue }
-            let left = answer.Left { id: .Some(folder.clone()), agent: .Some(h.agent.clone()), why: "In ${answer.short(home, a.facts.folder)} ${h.named} ${stood(a, i, folder)} for ${a.agents[i].name}, at ${answer.short(home, folder)}" }
+            if facts.name_of(a.facts.skills[k]) != h.called() || !(row_of(a, i, folder) is .Some(row) && row.rule is .Some(rule) && (rule is .Unknown { .. } || (view.state(rule) is .Some(has) && has != to))) { continue }
+            let left = answer.Left { id: .Some(folder.clone()), agent: .Some(h.agent.clone()), why: "In ${answer.short(home, a.facts.folder)} ${h.called()} ${stood(a, i, folder)} for ${a.agents[i].name}, at ${answer.short(home, folder)}" }
             if !out.contains(left) { out.push(left) }
         }
     }
