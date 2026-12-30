@@ -134,6 +134,7 @@ Accepted for now, in the window:
 - When that folder may be passed through but not read, the window follows nothing and says so in its line. Try Again helps once it can be read.
 - Where macOS gives an app only a few thousand open files, a link replaced among hundreds of them can bring the same line. Try Again helps.
 - Uses are counted from logs, which are not watched. A new use shows after the next count: when Activity is opened, on coming back to it, or with Look Again there.
+- A row of the history has names of skills and not their folders. With several copies of one name it opens the one for the whole Mac.
 - In Activity a skill that is not in the window's list, such as one of a repo the window was not started in, has its numbers but no link.
 - When the count at midnight fails, the calendar keeps yesterday as its last day, and calls it today, beside the message that says why. The next count that works puts it right.
 - A change made in the window is heard from the disk too, so one look follows it.

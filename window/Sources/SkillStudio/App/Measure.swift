@@ -43,6 +43,7 @@
             await browser.library.look()
             print("ask the program and read \(browser.library.skills.count) skills: \((ContinuousClock.now - look) / .milliseconds(1)) ms")
             await activity(browser)
+            await changes(browser)
             quit()
         }
 
@@ -72,6 +73,30 @@
             report("scroll all skills of 30 days", await scroll())
         }
 
+        private static func changes(_ browser: Browser) async {
+            func busy(_ change: () async -> Void) async -> Double {
+                turns = []
+                await change()
+                try? await Task.sleep(for: .milliseconds(400))
+                return turns.max() ?? 0
+            }
+            report("open Changes", [await busy { browser.shelf = .changes }])
+            let start = ContinuousClock.now
+            await browser.history.read()
+            print("Changes: \(browser.history.changes.count) read in \((ContinuousClock.now - start) / .milliseconds(1)) ms")
+            report("leave and open Changes again", [await busy { browser.shelf = .all }, await busy { browser.shelf = .changes }].suffix(1))
+            var rows: [Double] = []
+            for change in browser.history.changes.prefix(20) { rows.append(await busy { browser.change = change.id }) }
+            report("each row, with the page of its skill", rows)
+            report("scroll all changes", await scroll())
+            if let change = browser.history.changes.last(where: { $0.next.first?.args.first == "undo" }), let way = change.next.first {
+                let start = ContinuousClock.now
+                browser.history.take(way, of: change)
+                while browser.history.isStale(change) { try? await Task.sleep(for: .milliseconds(5)) }
+                print("take back an old one until its row and its skill are new: \((ContinuousClock.now - start) / .milliseconds(1)) ms")
+            }
+        }
+
         /// Not from inside a task: the app waits for what it started, and the task would be in its way.
         private static func quit() {
             NSApp.perform(#selector(NSApplication.terminate), with: nil, afterDelay: 0)
@@ -84,7 +109,8 @@
             turns = []
             await ticker.finish()
             let gaps = ticker.gaps.sorted()
-            print("scroll: \(gaps.count) pictures, time between two: half \(gaps[gaps.count / 2]) ms, 99 of 100 under \(gaps[gaps.count * 99 / 100]) ms, longest \(gaps.last!) ms")
+            guard let longest = gaps.last else { return [] }
+            print("scroll: \(gaps.count) pictures, time between two: half \(gaps[gaps.count / 2]) ms, 99 of 100 under \(gaps[gaps.count * 99 / 100]) ms, longest \(longest) ms")
             return turns
         }
 
