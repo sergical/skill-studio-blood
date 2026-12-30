@@ -84,7 +84,7 @@ These are the 13 things the evidence calls essential, and where each one went.
 | Off for every agent, and on again | `set pdf ask` frees every agent's list. `set pdf off` also hides it from you |
 | Off for one agent | `set pdf off --agent codex`, where the agent has such a setting |
 | Fix a dead link | `remove <path>` |
-| Repair a bad header | The answer names the file, the line, the agents that reject it and the corrected line |
+| Repair a bad header | `fix pdf`. Every answer about the skill names the file, the line and the agents that refuse it. See [What each agent makes of a header](#what-each-agent-makes-of-a-header) |
 | History, and undo in one step | `history`, `undo` |
 | Something agents can use | `--json` and the skill |
 
@@ -307,8 +307,7 @@ pub enum Given {
 ```
 
 - **The rule** always names the file or key that caused it. It is per agent: the same header loads in one and fails
-  in another. Today only two defects stop a skill somewhere: no description, or a header that one agent cannot
-  repair.
+  in another: see [What each agent makes of a header](#what-each-agent-makes-of-a-header).
 - **What was given** comes with the time of that session. Without a session here, or for Cursor and Grok Build, it
   is "not known", and never "no".
 
@@ -349,13 +348,64 @@ handful of test skills, starts the agent there and compares. Four of the six ans
 three that were timed took half a second or less. Codex prints everything it would tell its model in 145 ms
 (`codex debug prompt-input`).
 
+### What each agent makes of a header
+
+Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.6.7, pi 1.12.0 and Grok Build 1.0.122, each in a
+home of its own, with a stand-in for its model. Cursor needs an account and was not asked: that it refuses nothing is a guess.
+
+- **refuses**: neither its model nor the person gets the skill.
+- **by hand**: the person can start it, and its model is never told of it. For us that is `ask`, with the reason.
+- **loads, deaf**: it loads the skill and goes by nothing in the header, also not by `disable-model-invocation: true`.
+
+| The header | Claude Code | Codex | pi | OpenCode | Grok Build | `fix` |
+|---|---|---|---|---|---|---|
+| No header | loads | refuses | refuses | by hand | loads | what to write |
+| Empty line above the first `---` | loads, deaf | refuses | refuses | by hand | loads | yes |
+| Space before the first `---` | loads, deaf | loads | refuses | by hand | loads | yes |
+| Space before the second `---` | loads | loads | refuses | refuses | loads, deaf | yes |
+| No second `---` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | yes |
+| `: ` in a text without quotes, on one line | loads | loads | refuses | loads | loads | yes |
+| The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | refuses | loads | yes |
+| A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | yes |
+| `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
+| The same after a key with a hyphen, or with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
+| `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
+| A text that starts with `@` or a backquote | loads | loads | refuses | refuses | loads | yes |
+| A text that starts with `*`, `%`, `>`, `\|`, `- `, `? `, `,` or `& ` | loads | refuses | refuses | refuses | loads | yes |
+| A text that starts with `!word` | loads | loads | loads | refuses | loads | yes |
+| A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | yes |
+| A tab as indentation | loads | refuses | refuses | loads | loads, deaf | yes |
+| A known key with spaces before it, or `description:text` | loads, deaf | refuses | refuses | refuses | loads, deaf | yes |
+| A line that is no key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| `name`, `description` or `metadata` twice | loads | refuses | refuses | refuses | loads | what to write |
+| Another key twice | loads | loads | refuses | refuses | loads | what to write |
+| No description | loads | refuses | refuses | by hand | loads | what to write |
+| `description:` with nothing after it | loads | refuses | refuses | refuses | loads | what to write |
+| `description: ""` | loads | refuses | refuses | loads | loads | what to write |
+| A number, or true or false, as the description | loads | loads | refuses | refuses | loads | yes |
+| `name:` with nothing after it | loads | loads | loads | refuses | loads | what to write |
+| A number as the name | loads | loads | loads | refuses | loads | yes |
+| A name of more than 64 characters | loads | refuses | loads | loads | loads | what to write |
+| `metadata:` with a text or a list | loads | refuses | loads | loads | loads | what to write |
+
+All of them load a header with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's or with capitals in it, with `allowed-tools` as a list, with any keys below `metadata`, and
+with a description of more than 1024 characters. None of that is a problem here.
+
+The table is data: the faults are `Fault` in [agents.blood](../core/agents/agents.blood), and each agent's row there names those it `refuses`, `withholds` its model from, and `overlooks` the header with.
+[faults.blood](../core/facts/faults.blood) finds them, says each in words, and mends what takes no guess. A text goes into quotes with all that stands on its line, also a part behind ` #`, since that is how the agents
+that load it read it. `list`, `show`, `look` and `fix` all ask the same function whether `fix` can do it.
+
+With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code, Cursor and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.
+
 ### What needs you
 
 The second half of the answer is a list. Each line names the command that settles it, or says why there is none.
 
 | Line | Shown when |
 |---|---|
-| Broken | An agent does not load it |
+| Broken | An agent refuses it for its header. One line for each fault, with the agents, the line of the file and `fix`, or `show`, which says what to write |
+| Nobody can start it | Its header keeps the agents from it and the person too, and no agent on this Mac has it all the same |
 | Not what you wanted | The disk differs from the wants file, for example since the last install |
 | Agents disagree | Only when I ask for one agent, automatic for another, and you did not say so |
 | Doubled | Two different skills have one name, and one hides the other |
@@ -606,6 +656,7 @@ pub enum Edit {
 | `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
 | `set pdf ask --agent opencode` | The line in the wants file, and `opencode/autoinvoke` under `metadata` in the header |
 | `set pdf notes lint off` | All of that for each skill, as one change |
+| `fix pdf` | The whole header of each copy that an agent refuses, as one key of the file: only the lines at fault are otherwise |
 | `remove ~/.cursor/skills/pdf` | Swap that path with nothing |
 | `remove pdf` | The same for each link to the skill, and then for its folder |
 | `add ./pdf` | Put a copy of the folder at `~/.agents/skills/pdf`, and a link to it in the skills folder of each agent on this Mac that does not look there |
@@ -720,6 +771,9 @@ More rules:
 | `off` for Cursor | It has no such setting and shares the folder with others. `set pdf off` hides the skill by two header lines, and `--agent cursor off` is refused, because Claude Code and Grok Build obey those lines too |
 | A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off, `set tools@shop off` |
 | A name that means two different skills | Both paths, and the command with a path |
+| `fix` of a header that lacks something only a person knows, such as a description | What to write, and where |
+| `fix` of a skill in a folder that is no agent's own, or of a plugin | Who has to mend it. `set` and `remove` go by the same rule |
+| `fix` where the mended copy would hide another that the agent has now | Both copies. Take one away first |
 | Two disks | The swap needs both paths on one disk. The answer says which folder is on another |
 
 ## What is stored

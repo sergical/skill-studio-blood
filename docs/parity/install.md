@@ -237,7 +237,7 @@ Whether another skill names this one in its text is for step 11, where that is r
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
-| Repair a broken header | keep | partly | M | Blood names the broken skill and the agent. Missing: the corrected line and `fix NAME`. Rust repairs three things: a colon without quotes, a name that is not the folder's, two keys that contradict each other |
+| Repair a broken header | keep | done | M | `fix NAME` changes only the lines at fault. A name unlike the folder's is not repaired, since every agent takes it, and of two equal keys the person picks one |
 | Repair a dead link | merge | done | S | `remove PATH`, or `add` again |
 | Turn a linked folder into links per skill; copy instead of link; keep live or parked; restore a moved folder | drop | missing | S | All exist only because folders were moved |
 | Finish or give up a change that stopped halfway | merge | done | S | Every writing command settles it first, and one that cannot be settled blocks only its own paths. So `recovery list` and `recovery drop` go |
