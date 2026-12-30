@@ -51,14 +51,14 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let .Is { c } = x.kept else { return unusable(id, x.kept.why()) }
     if x.ending == ".let-go" { return answer.refused(.Failed, "Nothing was changed. ${c.asked} (change ${id}) did not finish and was let go of, so there is nothing to take back: what it had made then is as any other setting.") }
     // The person is told how it stands where the change was made, and a reader gets what is otherwise in the list it has here.
-    let before = look(r.who, r.home, c.from)
-    let here = if r.folder == c.from { before.clone() } else { look(r.who, r.home, r.folder) }
+    let there = look(r.who, r.home, c.from)
+    let here = from_here(r, there)
     if undo && (x.ending == ".undone" || x.ending == ".dropped") {
         let out = answer.done("Taken back already: ${c.asked} (change ${id}).", unchanged(here, folders_of(c.hopes)))
         if redoes(r, id)? { out.next.push(make_again()) }
         return out
     }
-    let lost = before.facts.unread.filter { u => change.bars(r.who, c, u) }
+    let lost = there.facts.unread.filter { u => change.bars(r.who, c, u) }
     for u in change.shut(c) { if !(lost.any { x => x.path == u.path }) { lost.push(u.clone()) } }
     if barred(lost, r.home) is .Some(no) { return no }
     let choices = load_wishes(r.home)?
@@ -66,16 +66,15 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let looks: Map<str, facts.Facts> = Map.new()
     let sure = change.check(r.who, r.root, x.name, c, t, all, mut looks) catch { std.sys.IoError { kind, path, .. } => if kind is .Invalid { return unusable(id, LOST) } else { fail std.sys.io(kind, path) } }
     if !sure.ok() { return in_the_way(sure, r.home) }
-    let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, before, change.from_kept(r.root, x.name, c)?)? }
+    let asks: Result<Option<Removal>, answer.Answer<answer.Changed>> = if undo { .Ok(.None) } else { unwelcome(r, there, change.from_kept(r.root, x.name, c)?)? }
     let removal = match asks { .Ok(x) => x, .Err(no) => return no }
     if r.preview {
         let no = if sure.back { sure } else { change.foreseen(r.who, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }
         let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.", unchanged(here, []))
-        return if removal is .Some(x) { x.told(out) } else if !undo && change.puts(c) { with_reach(r, before, c, out)? } else { out }
+        return if removal is .Some(x) { x.told(out) } else if !undo && change.puts(c) { with_reach(r, there, c, out)? } else { out }
     }
-    let plugins = if turns_plugin(c) { sources.plugins(before.facts, before.agents).sources } else { [] }
-    let was = rows(here)
+    let was = before(r, here)
     change.give_up(r.root, x.name, id, t)?
     let done = change.go(r.who, r.root, id, t, when)?
     if !done.ok() { return in_the_way(done, r.home) }
@@ -83,10 +82,10 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let folders = folders_of(c.hopes)
     change.keep(r.root, id, t)?
     let did = if done.back { "There was nothing to take back: something else had put back all that ${c.asked} (change ${id}) changed." } else { "${if undo { "Took back" } else { "Made again" }}: ${c.asked} (change ${id})." }
-    let seen = if r.folder == c.from { now.clone() } else { look(r.who, r.home, r.folder) }
+    let seen = from_here(r, now)
     let after = if turns_plugin(c) { sources.plugins(now.facts, now.agents).sources } else { [] }
     let out = answer.done("${did}\n${if !undo && change.puts(c) { standing_at(r, now, folders) } else { standing(now, folders) }}${plugin_lines(after.filter { s => s.installer is .ClaudePlugin && c.about.contains(s.name) }, r.home)}", changed(was, seen, []))
-    add_turned(seen, turned(plugins, after), mut out)
+    only_known(seen, mut out)
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     if removal is .Some(x) { x.told(out) } else if !undo && change.puts(c) { with_reach(r, now, c, out)? } else { out }

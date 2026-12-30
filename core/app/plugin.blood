@@ -34,24 +34,14 @@ fn turned(was: Vec<sources.Source>, now: Vec<sources.Source>) -> Vec<answer.Turn
     out
 }
 
-/// Puts the plugins that were `turned` into the data of `out`, with the skills of each as they are by the look `now`, and the IDs of those that went away with a plugin or with its older version. When the skills of one, or one of them, cannot be read, not all that
-/// changed can be named, and `out` has no data: see docs/json.md.
-fn add_turned(now: Look, turned: Vec<answer.Turned>, mut out: answer.Answer<answer.Changed>) needs { disk.Read } {
+/// Leaves `out` without data when the skills of a plugin in it, or one of them, cannot be read, by the look `now`: not all that changed can be named then, see docs/json.md.
+fn only_known(now: Look, mut out: answer.Answer<answer.Changed>) needs { disk.Read } {
     let .Some(data) = out.data.clone() else { return }
-    if turned.is_empty() { return }
-    let still: Vec<str> = []
-    for s in sources.plugins(now.facts, now.agents).sources { for k in s.skills ?? [] { still.append_cloned(k.folders ?? []) } }
-    let after: Vec<sources.Source> = []
-    for t in turned {
-        if t.after is .Some(s) { after.push(s.clone()) }
-        let .Some(s) = t.before else { continue }
-        for k in s.skills ?? [] { for folder in k.folders ?? [] { if !still.contains(folder) && !now.at.contains_str(folder) && !data.gone.contains(folder) { data.gone.push(folder.clone()) } } }
-    }
-    let from = sources.Origins { sources: after, by_hand: [], not_known: [], unread: [] }
-    data.skills.append_move(of_plugins(now, mut from))
-    data.skills.sort_by { a, b => answer.in_order(a, b) }
-    data.plugins = turned.clone()
-    out.data = if from.unread.any({ u => u.of is .Skills }) || turned.any({ t => (t.before is .Some(s) && s.skills is .None) || (t.after is .Some(n) && n.skills is .None) }) { .None } else { .Some(data) }
+    let from = sources.Origins { sources: [], by_hand: [], not_known: [], unread: [] }
+    let known = true
+    for t in data.plugins { for s in [t.before.clone(), t.after.clone()] { if s is .Some(x) { known = known && x.skills is .Some(_) } }; if t.after is .Some(x) { from.sources.push(x.clone()) } }
+    let _ = of_plugins(now, mut from)
+    if !known || from.unread.any({ u => u.of is .Skills }) { out.data = .None }
 }
 
 /// How each of the plugins `all` stands. The settings say the same of every install of one.
@@ -181,7 +171,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     want(mut files, file, name, sources.switch_of(name), .Some(if to is .Off { "false" } else { "true" }))?
     let whom = if file == user { "in every folder whose own settings do not say otherwise" } else if file.ends_with(sources.SHARED_SETTINGS) { "for sessions that start in ${answer.short(r.home, r.folder)}. All who work in that repo share this setting" } else { "for you, in ${answer.short(r.home, std.text.strip_suffix(file, "/${sources.LOCAL}") ?? file)}" }
     // A plugin that no file names is off already.
-    let was = if r.preview { [] } else { rows(a) }
+    let was = before(r, a)
     let made: Made = if p.state == .Some(power) { .Same } else { commit(r, id, a, "set ${name} ${word}", "claude", [name.clone()], files, [])? }
     match made {
         .Refused { why } => answer.refused(.Failed, why),
@@ -191,7 +181,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
             change.keep(r.root, id, .Make)?
             let other = if key.is_empty() && from.sources.any({ x => x.installer is .CodexPlugin && x.name == name }) { " Codex has a plugin of that name too, and it stays as it was." } else { "" }
             let out = answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("${name} is ${on} ${whom}. It is one key in ${answer.short(r.home, file)}.${other} ${NEXT_SESSION}", changed(was, now, [])) }
-            add_turned(now, turned(from.sources, sources.plugins(now.facts, now.agents).sources), mut out)
+            only_known(now, mut out)
             out
         }
     }
@@ -263,9 +253,9 @@ fn switches(s: sources.Source, a: Look) -> Vec<(str, str)> needs { disk.Read } {
 
 /// What the disk says after Claude Code's program ran for one install, whatever the program said. `moved` says in words what is otherwise with that install and with its switch, and is empty when nothing is: what its
 /// marketplace says of it may change with no change of the install. `left` is what stayed as it was, and `data` the part of the answer for a reader whose list was `mine`.
-struct After { now: Look, data: answer.Changed, install: Option<sources.Source>, moved: Vec<str>, left: Vec<str>, plugins: Vec<answer.Turned> }
+struct After { now: Look, data: answer.Changed, install: Option<sources.Source>, moved: Vec<str>, left: Vec<str> }
 
-fn after(r: Run, mine: Vec<answer.Skill>, from: sources.Origins, s: sources.Source, was: Vec<(str, str)>) -> After needs { disk.Read, disk.Database } {
+fn after(r: Run, mine: Rows, s: sources.Source, was: Vec<(str, str)>) -> After needs { disk.Read, disk.Database } {
     let now = look(r.who, r.home, r.folder)
     let plugins = sources.plugins(now.facts, now.agents).sources
     let install = plugins.find { n => same_install(n, s) }
@@ -281,7 +271,9 @@ fn after(r: Run, mine: Vec<answer.Skill>, from: sources.Origins, s: sources.Sour
         if new is .Some(x) { if x.1 == word { left.push("${file} still says ${word} of it") } else { moved.push("${file} says ${x.1} of it, and said ${word}") } } else { moved.push("${file} said ${word} of it, and does not name it any more") }
     }
     for (path, word) in is { if !(was.any { x => x.0 == path }) { moved.push("${answer.short(r.home, path)} says ${word} of it, and did not name it") } }
-    After { install, plugins: if moved.is_empty() { [] } else { turned(from.sources, plugins).filter { t => (t.before is .Some(b) && b.name == s.name) || (t.after is .Some(n) && n.name == s.name) } }, moved, left, data: changed(mine, now, []), now }
+    let data = changed(mine, now, [])
+    data.plugins.retain { t => !moved.is_empty() && ((t.before is .Some(b) && b.name == s.name) || (t.after is .Some(n) && n.name == s.name)) }
+    After { install, moved, left, data, now }
 }
 
 /// The answer when Claude Code did not say that `verb` went well: nothing is otherwise, or some of it is, and then what is and what is not.
@@ -291,7 +283,7 @@ fn not_done(x: After, s: sources.Source, verb: str, said: str) -> answer.Answer<
     data.left.push(answer.Left { id: .None, agent: .Some("claude"), why: said.clone() })
     let rest = if x.left.is_empty() { "" } else { "This is as it was:\n${listed(x.left)}" }
     let out = answer.Answer { end: .Partial, ..answer.done("Not all of it was done. ${NO_UNDO} ${said}\nThis is otherwise now:\n${listed(x.moved)}${rest}", data) }
-    add_turned(x.now, x.plugins, mut out)
+    only_known(x.now, mut out)
     if x.install is .Some(n) {
         out.next.push(answer.Next { say: "Try again", args: [verb.clone(), s.name.clone(), "--scope", s.scope.clone() ?? "user"] })
         // It lost its switch and not its place, so it is off.
@@ -311,17 +303,17 @@ fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let (market, typed, folder) = (halves(s.name).1, typed_for(s, "update"), s.repo.clone() ?? r.home)
     if r.preview { return answer.done("update ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  claude plugin marketplace update ${disk.typed(market)}\n  ${typed}\nWhether there is a version newer than ${at_now(s)} shows only then. ${NO_UNDO} Nothing was changed.", unchanged(a, [])) }
     warn(r, "Updating ${name}, for ${whom(s, r.home)}.")
-    let (was, mine) = (switches(s, a), rows(a))
+    let (was, mine) = (switches(s, a), before(r, a))
     let asked = claude_plugin(["marketplace", "update", market.clone()], folder, ASKING)
-    if !asked.ok { return not_done(after(r, mine, from, s, was), s, "update", "Whether ${name} has a newer version is not known, because its marketplace could not be asked. ${its_words(asked, "claude plugin marketplace update ${disk.typed(market)}")}") }
+    if !asked.ok { return not_done(after(r, mine, s, was), s, "update", "Whether ${name} has a newer version is not known, because its marketplace could not be asked. ${its_words(asked, "claude plugin marketplace update ${disk.typed(market)}")}") }
     if change.Stop.asked() { return answer.refused(.Failed, "Nothing was changed.") }
     let did = claude_plugin(["update", s.name.clone(), "--scope", s.scope.clone() ?? "user"], folder, FETCHING)
-    let x = after(r, mine, from, s, was)
+    let x = after(r, mine, s, was)
     if !did.ok { return not_done(x, s, "update", its_words(did, typed)) }
     let .Some(n) = x.install else { return not_done(x, s, "update", "Claude Code says: ${did.said} But its record does not name the plugin any more.") }
     if x.moved.is_empty() { return answer.done("${name} is up to date for ${whom(s, r.home)}: ${at_now(n)}. Its marketplace was asked just now.", x.data) }
     let out = answer.done("${name} went from ${at_now(s)} to ${if at_now(n) == at_now(s) { "newer files of the same version" } else { at_now(n) }} for ${whom(s, r.home)}. ${NEXT_SESSION} ${NO_UNDO}", x.data)
-    add_turned(x.now, x.plugins, mut out)
+    only_known(x.now, mut out)
     out
 }
 
@@ -336,12 +328,12 @@ fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let back = "To install it again: ${typed_for(s, "install")}"
     if r.preview { return answer.done("remove ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  ${typed}\n${at_now(s)} would go, with ${brings}.${shared} ${NO_UNDO} ${back}\nNothing was changed.", unchanged(a, [])) }
     warn(r, "Taking ${name} away, for ${whom(s, r.home)}.")
-    let (was, mine) = (switches(s, a), rows(a))
+    let (was, mine) = (switches(s, a), before(r, a))
     let did = claude_plugin(["uninstall", s.name.clone(), "--scope", s.scope.clone() ?? "user", "--keep-data"], s.repo.clone() ?? r.home, FETCHING)
-    let x = after(r, mine, from, s, was)
+    let x = after(r, mine, s, was)
     if !did.ok { return not_done(x, s, "remove", its_words(did, typed)) }
     if x.install is .Some(_) { return not_done(x, s, "remove", "Claude Code says: ${did.said} But its record still names the plugin.") }
     let out = answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}.${shared} What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", x.data)
-    add_turned(x.now, x.plugins, mut out)
+    only_known(x.now, mut out)
     out
 }

@@ -266,7 +266,7 @@ fn remove(r: Run, id: str, word: str, here: bool, scope: str) -> answer.Answer<a
     }
     let x = match removal(r, now, word, here)? { .Ok(x) => x, .Err(no) => return no }
     let c = x.change.clone()
-    let was = if r.preview { [] } else { rows(now) }
+    let was = before(r, now)
     let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if !r.preview { change.keep(r.root, id, .Make)? }

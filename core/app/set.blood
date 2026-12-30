@@ -115,7 +115,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let asked = "set ${std.text.join(names, " ")} ${wants.word_of(to)}${if i is .Some(j) { " --agent ${who[j].key}" } else { "" }}"
     let named = if by.any({ j => who[j].key != "cursor" }) { if many { " That goes by name: skills of these names are off in every folder, and stay off when they are installed again." } else { " That goes by name: a skill called ${called} is off in every folder, and stays off when it is installed again." } } else { "" }
     let header = if i is .None { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
-    let was = if r.preview { [] } else { rows(a) }
+    let was = before(r, a)
     let made = commit(r, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, files, hopes)?
     let (now, said, made): (Look, str, Option<str>) = match made {
         .Refused { why } => return answer.refused(.Failed, why),

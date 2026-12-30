@@ -131,10 +131,11 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 
 - **A reader brings its list up to date** after every command that writes, by dropping what is in `gone` and putting in what is in `skills`. The two say what changed in the list of the folder the command ran in, also when `undo` or `redo` is of a change made in
   another folder: `said` tells how that one stands. A skill is in `skills` also when only what can be chosen for it, or the reason, is another.
-- **`record`** is never in the answer of a command that writes. A reader keeps the one it has. For an ID in `skills` that it did not have, it asks `list` again.
+- **`record`** is never in the answer of a command that writes. A reader keeps the one it has. Uses are counted by name. So when an ID in `skills` is new to the reader or comes with another name than it had, or an ID it had is in `gone`, it asks `list` again for the `record` of every skill
+  with those names, old and new. An ID can come with another name: a plugin's skill is `lint` while a person's own link to it is there, and `tools:lint` without that link.
 - **`gone`** has a skill also when only links went and its folder stays, as in a repo's own `skills/`: no agent finds it any more. The skill of a plugin, to which a person's own link went, is not gone: it is in `skills` as `tools:lint`, with the same ID.
 - **`left`** has each agent that still has the skill from a folder `remove` does not touch, and `end` is `Partial`. The preview, `redo` and the preview of `redo` say the same.
-- `show NAME` of a skill that is gone is `Failed`. When a `remove` in effect took it from an agent, `said` tells when, and `next` holds the `undo`, or `said` why it cannot be taken back.
+- `show NAME` of a skill that is gone is `Failed`. When a `remove` in effect took it from an agent, in the home folder or in the repo one stands in, `said` tells when, and `next` holds the `undo`, or `said` why it cannot be taken back.
 
 ## List
 
@@ -238,7 +239,8 @@ A source that is a plugin says in `plugin` how it stands for a session that star
 - **`by`** is the file that decides it, for Codex also a repo's `.codex/config.toml`, and null when none that counts says a word of it: then it is off. When the state is not known, `by` is the file that could not be read.
 - **`commands`** are those that Claude Code lists among its skills, as `tools:abc`, with `:` for each folder: `sub:deep`. It is null when they are not known, and always for Codex. `file` is null when the command's text stands in the plugin's own list. The skills of
   a plugin are in `skills` of the source, as for any other one.
-- **`set`, `undo`, `redo`, `update` and `remove`** name each plugin they changed in `plugins` of their `data`, with its skills as they are now in `skills`, and in `gone` those that went with it or with its older version: `{ "before": …, "after": … }`, each a whole entry of [Sources](#sources). `after` is null for one that is taken away.
+- **`set`, `undo`, `redo`, `update` and `remove`** name each plugin they changed in `plugins` of their `data`, by what changed in the list of plugins of the folder the command ran in: `{ "before": …, "after": … }`, each a whole entry of [Sources](#sources). `before` is null for one that was not there, and `after` for one that is taken away.
+  The skills that changed with it are in `skills` and `gone`, as after any other command.
   In the [history](#history) a plugin stands in `skills` by its full name, `tools@shop`.
 - **`update` and `remove` of a plugin have no undo.** `undo` is null, `said` says so, and so does the answer to `--preview`, which a program shows before it asks the person. As text they also say it on stderr before they start. `Failed` means that the record
   of the plugin and its key in Claude Code's settings are as they were. `Partial` means that Claude Code's program did not finish and one of the two is otherwise all the same: `said` names what is and what is not, and `next` holds the command that goes on.

@@ -499,10 +499,13 @@ fn told(e: change.Edit) -> str {
 /// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
 struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str }
 
-/// The path a person typed as `given`, from the folder `folder` that the command runs in.
-fn typed_path(home: str, folder: str, given: str) -> str {
-    let path = facts.at_home(home, given)
-    if path.starts_with("/") { path } else { std.path.join(folder, path) }
+/// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.`, a `..` or a slash too many. A `..` after a link goes up from where the link leads, as everywhere on the disk.
+fn typed_path(home: str, folder: str, given: str) -> str needs { disk.Read } {
+    let (path, out) = (facts.at_home(home, given), "/")
+    for part in (if path.starts_with("/") { path } else { std.path.join(folder, path) }).split("/") {
+        if part == ".." { out = std.path.parent(disk.Read.resolve(out) ?? out) ?? "/" } else if !part.is_empty() && part != "." { out = std.path.join(out, part) }
+    }
+    out
 }
 
 /// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
@@ -563,26 +566,35 @@ fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
     out
 }
 
-/// Every skill of look `a` as a reader's list has it. What a row accepts depends on files too, so a command that writes asks this before it does.
-fn rows(a: Look) -> Vec<answer.Skill> needs { disk.Read } { with_can(a, answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() })) }
+/// What a reader's lists hold: each skill, also of plugins, and each plugin.
+struct Rows { skills: Vec<answer.Skill>, plugins: Vec<sources.Source> }
 
-/// The part of its answer that every command that writes has, for a reader whose list is `was`: each skill whose row in look `now` is another one, and those in the folders `also`. `gone` are the IDs of those that are no
-/// more. One that lies in what cannot be read now is not called gone.
-fn changed(was: Vec<answer.Skill>, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read } {
-    let skills = rows(now)
-    let gone = was.filter { s => !now.at.contains_str(s.path) && !(hiding(now.facts.unread).any { u => within(s.path, u.path) || within(u.path, s.path) }) }.map { s => s.id.clone() }
-    skills.retain { s => also.contains(s.path) || !was.contains(s) }
-    if !gone.is_empty() {
-        // A link to a skill of a plugin is gone, and the plugin still brings the skill: it is one of the plugin's now, under its whole name.
-        let from = sources.plugins(now.facts, now.agents)
-        for b in of_plugins(now, mut from) { if gone.contains(b.path) { gone.retain { g => g != b.path }; skills.push(b.clone()) } }
-        skills.sort_by { a, b => answer.in_order(a, b) }
-    }
-    answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: [], left: [] }
+fn rows(a: Look) -> (Rows, Vec<facts.Unread>) needs { disk.Read } {
+    let from = sources.plugins(a.facts, a.agents)
+    let skills = with_can(a, answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() }))
+    skills.append_move(of_plugins(a, mut from))
+    skills.sort_by { x, y => answer.in_order(x, y) }
+    (Rows { skills, plugins: from.sources }, from.unread)
+}
+
+/// The lists of a reader in the folder of look `a` before the command writes, which it asks first: what a row accepts depends on files too. A preview needs none.
+fn before(r: Run, a: Look) -> Rows needs { disk.Read } { if r.preview { Rows { skills: [], plugins: [] } } else { rows(a).0 } }
+
+/// The part of its answer that every command that writes has, for a reader whose lists were `was`: each skill whose row in look `now` is another one, those in the folders `also`, and each plugin that is otherwise.
+/// `gone` are the IDs of those that are no more. One that lies in what cannot be read now is not called gone. Both looks are from the folder the command runs in.
+fn changed(was: Rows, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read } {
+    let (has, shut) = rows(now)
+    shut.append_move(hiding(now.facts.unread))
+    let gone = was.skills.filter { s => !(has.skills.any { h => h.id == s.id }) && !(shut.any { u => within(s.path, u.path) || within(u.path, s.path) }) }.map { s => s.id.clone() }
+    let skills = has.skills.filter { s => also.contains(s.path) || !was.skills.contains(s) }
+    answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: turned(was.plugins, has.plugins), left: [] }
 }
 
 /// The same part when nothing was written, with the skills in `folders` as they are.
 fn unchanged(a: Look, folders: Vec<str>) -> answer.Changed needs { disk.Read } { answer.Changed { agents: answer.agents_of(a.agents), skills: with_can(a, answer.skills(a.facts, a.view, a.agents, folders)), gone: [], plugins: [], left: [] } }
+
+/// The look of a reader in the folder the command runs in, when `a` is one from the folder a change is made in.
+fn from_here(r: Run, a: Look) -> Look needs { disk.Read, disk.Database } { if r.folder == a.facts.folder { a.clone() } else { look(r.who, r.home, r.folder) } }
 
 /// Names the change, so that it never takes back another one made since.
 fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }
