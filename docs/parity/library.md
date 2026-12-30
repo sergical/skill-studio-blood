@@ -166,13 +166,18 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - A skill that lists many others is an index. It never causes a warning. `core/skill_links.rs:238`.
 - A skill whose files could not be read has links "not known", not "none". Limit the walk to 1,000 files and 16 levels. `core/ops_skill_links.rs:24`, `:600`.
 - Done: `core/links`, which has the rules, and `core/app/links.blood`, which reads the files. A need is one of two: the text has the agent start the other skill, or read a file of it. Off moves no folder here, so it stops only the first; `remove` stops both.
-  What "ask" stops is in [switching.md](switching.md#ask-and-automatic-for-one-agent). Compared with 0.5.6 on 30 December 2026, on 351 skills of ten public repos in two throw-away homes: 1,117 of 1,122 links are the same, in both directions. The other five name a skill by its folder, whose
-  header has another name: 0.5.6 gives the folder's name, and `show` that of the skill. With half of the skills of four of those repos all 68 are the same, 25 of them to a skill that is not there.
+  What "ask" stops is in [switching.md](switching.md#ask-and-automatic-for-one-agent).
+- **What counts as a start**, decided on 30 December 2026: a call of the Skill tool, and a verb right before the marked name, as in "Use the `pdf` skill" or "Invoke the tools:pdf skill". The verbs are `use`, `run`, `invoke`, `load`, `start`, `follow`, `apply` and "hand off to". Today's app knows
+  only the call and warns of none of the others. In ten public repos `use` has 93 links, `invoke` 39, `run` 15, "hand off to" 13, `load` 8, `follow` 2 and `start` 1. `apply` has none there and stands in skills people use. Left out: `launch`, `trigger` and `read` stand before no name there, and
+  `call` before one, which says what other skills do. The text of a link to a path, as in "hand off to [pdf](../pdf/SKILL.md)", is read and not started.
+- **Compared with 0.5.6** on 30 December 2026, on the 350 skills of those ten repos in one throw-away home. It has 1,160 links and `show` 1,156, and 1,150 of them are between the same two skills. Of these 992 have the same strength. The other 158 are starts for `show`: 154 are mentions in 0.5.6 and 4 are needs by a path,
+  where a line in plain words starts the skill too. So 19 starts became 177. Six links name a skill by its folder, whose header has another name: 0.5.6 gives the folder's name, and `show` that of the skill. The last four of 0.5.6 are no names of a skill: in `/trailmark:taint-trace-run` a plugin stands before the colon.
 
 **Accepted for now**, for links, because it is rare or changes no warning:
 
-- No skill is marked as an index. The five that today's app marks in those ten repos, such as `ask-matt`, only mention their skills, which never warns. One that lists them by a path is named by `remove`: its paths then lead to nothing.
-- "Invoke the pdf skill" or "Use tools:pdf" in plain words is a mention, as in today's app, so turning pdf off does not name that skill. Only a call of the Skill tool counts as a start.
+- No skill is marked as an index. What an index lists is a mention, which never warns. One that says "use `pdf`" is named like any other skill, since what it says then does not work: of the 177 starts 13 are in the five that today's app marks, such as `ask-matt`.
+- "Tell the user to run `/pdf`" counts as a start by the agent, so `set pdf ask` names that skill too, though the person can still start pdf. So does a line that quotes such an instruction as an example, or whose "do not" stands further back in the sentence. All 158 new starts were read: 7 are of the first kind, and 7 of the others.
+- "Uses `pdf`" and "running `pdf`" are mentions: most tell what another skill does.
 - "Called by `/pdf`" is a mention. Today's app leaves it out; none of the ten repos has it before the name of a skill.
 - A name with a dot or a space is found only in a path or in a call of the Skill tool.
 - A folder in a skill that is a link to one outside every skill is not read: the links of that skill are not known.

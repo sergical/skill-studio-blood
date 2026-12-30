@@ -1,4 +1,4 @@
-/// Which skill needs which. Reads the Markdown files of skills for the package `links`: for `show`, and for `set` and `remove`, which name the skills that they stop from working right.
+/// Which skill needs which. Reads the Markdown files of skills for the package `links`: for `show`, and for `set` and `remove`, which name the skills whose text then has an agent do what does not work.
 namespace app
 
 /// How many Markdown files are read in one skill, and how many folders deep.
@@ -153,12 +153,17 @@ fn cut_off(a: Look, c: Copy, x: links.Link, gone: Vec<str>) -> bool needs { disk
     !there.is_empty() && there.all { p => in_one(gone, disk.firm(p)) || in_one(gone, disk.Read.resolve(p) ?? "") }
 }
 
-/// The skills in `all`, the copies of look `a`, that no longer work right `when` it is so: those that start a skill of `lost`, for the agents there that can no longer start it, and those that read files in the places `gone`. Empty when there is none. It is said, and stops nothing.
+/// How many skills a warning names.
+const NAMED: u64 = 5
+
+/// The skills in `all`, the copies of look `a`, whose text tells an agent to do what does not work `when` it is so: to start a skill of `lost`, for the agents there that can no longer start it, or to read files in the places `gone`. Empty when there is none. It is said, and stops nothing.
+/// Whether such a skill is of use without it depends on what it wants of the other, so that is not said.
 fn stops_working(a: Look, all: Vec<Copy>, lost: Vec<(str, Vec<u64>)>, gone: Vec<str>, when: str) -> str needs { disk.Read } {
     if gone.is_empty() && lost.all({ l => l.1.is_empty() }) { return "" }
     let (names, words): (links.Names, Vec<str>) = (names_in(all), [])
     for (name, _) in lost { words.append_move(words_of(all, name)) }
-    let (said, closed, whom): (Vec<str>, Vec<str>, Vec<u64>) = ([], [], [])
+    let (said, closed, whom, told): (Vec<str>, Vec<str>, Vec<u64>, Vec<str>) = ([], [], [], [])
+    let (starts, reads) = (false, false)
     for c in all {
         if in_one(gone, c.folder) || !(c.loads.any { i => !gone.is_empty() || lost.any { l => l.1.contains(i) } }) { continue }
         let found = match links_of(all, names, c, words) { .Ok(x) => x, .Err(why) => { closed.push("${c.name}, since ${why}"); continue } }
@@ -169,13 +174,22 @@ fn stops_working(a: Look, all: Vec<Copy>, lost: Vec<(str, Vec<u64>)>, gone: Vec<
                 .Mentions => [],
             }
             if who.is_empty() { continue }
-            said.push("${c.name}, which ${does(x.how, x.to)} (${spot(x.file, if x.line == 0 { .None } else { .Some(x.line) })})")
+            if x.how is .Starts { starts = true } else { reads = true }
+            // One line of each skill is enough here, and `show` has them all.
+            if !told.contains(c.name) { told.push(c.name.clone()); said.push("${c.name} (${if lost.len() > 1 { "${x.to}, " } else { "" }}${spot(x.file, if x.line == 0 { .None } else { .Some(x.line) })})") }
             for i in who { if !whom.contains(i) { whom.push(i) } }
         }
     }
     whom.sort()
     let out: Vec<str> = []
-    if !said.is_empty() { out.push("${when}, ${if said.len() == 1 { "this skill no longer works" } else { "these skills no longer work" }} right for ${spoken(whom.map { i => a.agents[i].name.clone() })}: ${std.text.join(said, "; ")}.") }
+    if !said.is_empty() {
+        let (it, its) = if lost.len() > 1 { ("one of them", "their files") } else { ("it", "its files") }
+        let what = if !reads { "use ${it}" } else if !starts { "read ${its}" } else { "use ${it} or read ${its}" }
+        let first = said.slice(0, std.num.min(said.len(), NAMED))
+        if said.len() > NAMED { first.push("${said.len() - NAMED} more") }
+        let all_of = if said.len() > NAMED { " ${spoken(lost.map { l => "skill-studio show ${disk.typed(l.0)}" })} ${if lost.len() == 1 { "names" } else { "name" }} them all${if gone.is_empty() { "" } else { " while ${if lost.len() == 1 { "it is" } else { "they are" }} there" }}." } else { "" }
+        out.push("${when}, ${said.len()} ${if said.len() == 1 { "skill still tells" } else { "skills still tell" }} ${spoken(whom.map { i => a.agents[i].name.clone() })} to ${what}, which then does not work: ${spoken(first)}.${all_of}")
+    }
     if !closed.is_empty() { out.push("Whether ${if closed.len() == 1 { "this skill needs" } else { "these skills need" }} it is not known: ${std.text.join(closed, "; ")}.") }
     std.text.join(out, " ")
 }

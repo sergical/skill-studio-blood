@@ -37,9 +37,12 @@ fn Names.meant(all: Names, me: str, word: str) -> Option<str> {
 
 /// How many letters of a line are kept.
 const SHOWN: u64 = 200
-/// Words before a name that say not to use it.
-const NOT: [str; 7] = ["do not call", "don't call", "never call", "do not use", "don't use", "never use", "do not invoke"]
-/// Words before a name that say the skill works without it.
+/// The verbs that have the agent start the skill whose name comes right after them, as in "use the `pdf` skill". Counted in ten public repos on 30 December 2026: `launch`, `trigger` and `read` stood before no name of a skill, and `call` before one, in a line about what
+/// other skills do.
+const VERBS: [str; 8] = ["use", "run", "invoke", "load", "start", "follow", "apply", "hand off to"]
+/// Words before such a verb that say not to.
+const NOT: [str; 3] = ["do not", "don't", "never"]
+/// Words before a name, or right after it, that say the skill works without it.
 const MAYBE: [str; 4] = ["if available", "when available", "if installed", "optional"]
 const TOOL: str = "the skill tool "
 
@@ -77,23 +80,27 @@ fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
         let .Some(folder) = beside(file, line[from..to]) else { continue }
         let known = all.meant(me, folder)
         if refused(line, from) || (known is .None && !line[from..to].ends_with("/SKILL.md")) { continue }
-        out.push((known ?? folder.clone(), if maybe(line, from) { .Mentions } else { .Reads }, folder))
+        out.push((known ?? folder.clone(), if maybe(line, from, to) { .Mentions } else { .Reads }, folder))
     }
-    for (at, name, soft) in started(rest) {
+    for (at, end, name) in started(rest) {
         let known = all.meant(me, name)
         if known is .None && !is_name(name) { continue }
-        let how: How = if soft || maybe(rest, at) { .Mentions } else { .Starts }
+        let how: How = if maybe(rest, at, end) { .Mentions } else { .Starts }
         if known is .Some(_) || how is .Starts { out.push((known ?? name.clone(), how, "")) }
     }
     let (b, start): ([u8], u64) = (std.bytes.of_str(rest), 0)
     for i in 0..b.len() + 1 {
         if i < b.len() && in_word(b[i]) { continue }
+        // What stands before a colon and a word is a plugin.
+        if i + 1 < b.len() && b[i] == ':' && in_word(b[i + 1]) { start = i + 1; continue }
         if i > start && all.by.contains_str(rest[start..i]) && !file.starts_with("${rest[start..i]}/") && named(rest, start, i) {
             // `tools:lint` names the skill of that plugin, where it is there.
             let from = start
             if start > 0 && b[start - 1] == ':' { from -= 1; while from > 0 && in_word(b[from - 1]) { from -= 1 } }
             let word = if from < start && all.by.contains_str(rest[from..i]) { rest[from..i].clone() } else { rest[start..i].clone() }
-            if all.meant(me, word) is .Some(to) { out.push((to, .Mentions, "")) }
+            // The text of a link leads to its address: that is read, as a path or not at all.
+            let how: How = if verb(told(rest, from)) > 0 && !past(rest, i).starts_with("(") && !maybe(rest, from, i) { .Starts } else { .Mentions }
+            if all.meant(me, word) is .Some(to) && !refused(rest, from) { out.push((to, how, "")) }
         }
         start = i + 1
     }
@@ -124,9 +131,9 @@ fn beside(file: str, path: str) -> Option<str> {
     .Some(parts[ups].clone())
 }
 
-/// What `line` has the agent start, as in `call the Skill tool with "pdf"`, and `twice, for "pdf" and "docx"`: where that begins, each name, and whether it is only for where that is possible.
-fn started(line: str) -> Vec<(u64, str, bool)> {
-    let out: Vec<(u64, str, bool)> = []
+/// What `line` has the agent start, as in `call the Skill tool with "pdf"`, and `twice, for "pdf" and "docx"`: where that begins, and where each name ends.
+fn started(line: str) -> Vec<(u64, u64, str)> {
+    let out: Vec<(u64, u64, str)> = []
     let low = std.text.lower(line)
     // Lower case may take other bytes than the letter it is of: then nothing is where it was.
     if low.len() != line.len() { return out }
@@ -146,7 +153,7 @@ fn started(line: str) -> Vec<(u64, str, bool)> {
             if end == left.len() { break }
             let name = left[0..end].clone()
             left = left[end + 1..left.len()].clone()
-            out.push((from, name, left.starts_with(" where possible")))
+            out.push((from, line.len() - left.len(), name))
             left = std.text.strip_prefix(left, " and ") ?? std.text.strip_prefix(left, ", ") ?? ""
         }
     }
@@ -157,15 +164,13 @@ fn started(line: str) -> Vec<(u64, str, bool)> {
 fn named(line: str, start: u64, end: u64) -> bool {
     let before = line[0..start]
     let after = line[end..line.len()]
-    if refused(line, start) || before.ends_with("npx ") { return false }
-    let past = after.clone()
-    while ["`", "*", "\""].any({ m => past.starts_with(m) }) { past = past[1..past.len()].clone() }
-    if past.starts_with(" cli") || past.starts_with(" command") { return false }
+    let next = past(line, end)
+    if before.ends_with("npx ") || next.starts_with(" cli") || next.starts_with(" command") { return false }
     let b = std.bytes.of_str(before)
     let last = if b.is_empty() { ' ' } else { b[b.len() - 1] }
     let above = if b.len() < 2 { ' ' } else { b[b.len() - 2] }
     let typed = last == '/' && !after.starts_with("/") && std.bytes.of_str(" \t`*[('\"").contains(above)
-    typed || past.starts_with(" skill") || (last == ':' && is_letter(above)) || (last == '`' && after.starts_with("`")) || (last == '[' && after.starts_with("]")) || (before.ends_with("**") && after.starts_with("**"))
+    typed || next.starts_with(" skill") || (last == ':' && is_letter(above)) || (last == '`' && after.starts_with("`")) || (last == '[' && after.starts_with("]")) || (before.ends_with("**") && after.starts_with("**"))
 }
 
 /// What stands before `at` in its sentence, in small letters.
@@ -174,11 +179,41 @@ fn clause(line: str, at: u64) -> str {
     while from > 0 && !std.bytes.of_str(".;!?").contains(b[from - 1]) { from -= 1 }
     std.text.lower(line[from..at])
 }
-fn maybe(line: str, at: u64) -> bool { let c = clause(line, at); MAYBE.any { w => c.contains(w) } }
-fn refused(line: str, at: u64) -> bool {
+/// What comes after `end`, without the marks that close a name.
+fn past(line: str, end: u64) -> str {
+    let (b, at) = (std.bytes.of_str(line), end)
+    while at < b.len() && std.bytes.of_str("`*\")]").contains(b[at]) { at += 1 }
+    line[at..line.len()].clone()
+}
+/// Whether the name from `at` to `end` is only for where that skill is there.
+fn maybe(line: str, at: u64, end: u64) -> bool {
+    let (c, next) = (clause(line, at), past(line, end))
+    let after = std.text.strip_prefix(next, " skill") ?? next
+    MAYBE.any { w => c.contains(w) || after.starts_with(" ${w}") } || after.starts_with(" where possible")
+}
+/// The words before the name at `at`, without marks and a `the`.
+fn told(line: str, at: u64) -> str {
     let c = clause(line, at)
-    while [" ", "`", "*", "/", "\""].any({ m => c.ends_with(m) }) { c = c[0..c.len() - 1].clone() }
-    NOT.any { w => c.ends_with(w) } || c.contains("不要")
+    for m in ["*", "`", "\""] { c = std.text.replace(c, m, "") }
+    let words = c.trim_end().clone()
+    while words.ends_with("/") || words.ends_with("[") || words.ends_with(" ") { words = words[0..words.len() - 1].clone() }
+    std.text.strip_suffix(words, " the") ?? words
+}
+/// How many letters the verb has that the words `said` end with, zero without one.
+fn verb(said: str) -> u64 {
+    let b = std.bytes.of_str(said)
+    for v in VERBS { if said.ends_with(v) && (b.len() == v.len() || !in_word(b[b.len() - v.len() - 1])) { return v.len() } }
+    0
+}
+/// Whether the words before `at` say not to: "do not use", and "do not call" the Skill tool.
+fn refused(line: str, at: u64) -> bool {
+    let c = told(line, at)
+    if c.contains("不要") { return true }
+    let n = if c.ends_with("call") { 4 } else { verb(c) }
+    if n == 0 { return false }
+    let left = c[0..c.len() - n].trim_end().clone()
+    let said = std.text.strip_suffix(left, " also") ?? left
+    NOT.any { w => said.ends_with(w) }
 }
 
 /// A name as the rules for skills have it, also with that of a plugin before it.

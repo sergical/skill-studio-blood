@@ -1318,27 +1318,31 @@ def who_needs_it():
     home = new_home(("pdf", "docx", "notes")); real = home / ".agents/skills"; (home / ".config/opencode").mkdir(parents=True)
     def says(name, text): (real / name).mkdir(exist_ok=True); (real / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n{text}\n")
     says("pdf", "Read `../docx/SKILL.md` first, then `../ocr/SKILL.md`."); (real / "pdf/forms.md").write_text("Forms.\n")
-    says("report", 'Call the Skill tool with "pdf".'); says("letters", "Read [the forms](../pdf/forms.md)."); says("index", "- `pdf`: makes PDFs"); says("shared", "Read forms.md."); (real / "shared/forms.md").symlink_to("../pdf/forms.md")
+    says("report", 'Call the Skill tool with "pdf".'); says("letters", "Read [the forms](../pdf/forms.md)."); says("check", "Once done, use `pdf` to review the work."); says("index", "- `pdf`: makes PDFs"); says("shared", "Read forms.md."); (real / "shared/forms.md").symlink_to("../pdf/forms.md")
     def at(name): return [str(real / name)] if (real / name).exists() else []
     def link(name, how, line, text, file="SKILL.md"): return {"skill": name, "ids": at(name), "how": how, "file": file, "line": line, "text": text}
 
     # When this fails: `links.read`, or `with_links`. A skill that is needed and not there has no ID.
     line = "Read `../docx/SKILL.md` first, then `../ocr/SKILL.md`."; shown = ask(home, "show", "pdf"); links = shown["data"]["skills"][0].get("links")
-    case("show has the skills that pdf needs, and those that need or name it, each with its line", links == {"to": [link("docx", "reads", 5, line), link("ocr", "reads", 5, line)], "from": [link("letters", "reads", 5, "Read [the forms](../pdf/forms.md)."), link("report", "starts", 5, 'Call the Skill tool with "pdf".'), link("shared", "reads", None, None, "forms.md"), link("index", "mentions", 5, "- `pdf`: makes PDFs")], "not_known": []}
+    case("show has the skills that pdf needs, and those that need or name it, each with its line", links == {"to": [link("docx", "reads", 5, line), link("ocr", "reads", 5, line)], "from": [link("check", "starts", 5, "Once done, use `pdf` to review the work."), link("letters", "reads", 5, "Read [the forms](../pdf/forms.md)."), link("report", "starts", 5, 'Call the Skill tool with "pdf".'), link("shared", "reads", None, None, "forms.md"), link("index", "mentions", 5, "- `pdf`: makes PDFs")], "not_known": []}
         and "ocr: needs it, reads a file of it, and it is not on this Mac. SKILL.md, line 5: Read" in shown["said"] and "links" not in ask(home, "list")["data"]["skills"][0], links)
 
     # When these fail: `stops_working`, or `starts_ask` in the table of agents. Off moves no folder, so a skill that reads a file of pdf is not named.
-    def named(answer): return {name for name in ("report", "letters", "shared", "index") if f"{name}, which" in answer["said"]}
+    def named(answer): return {name for name in ("check", "report", "letters", "shared", "index") if f" {name} (SKILL.md, line 5)" in answer["said"] or f" {name} (forms.md, a link on the disk)" in answer["said"]}
     def twice(*args): return [ask(home, *args, "--preview"), ask(home, *args)]
     both = twice("set", "pdf", "ask"); ask(home, "undo")
-    case("set ask names the skill that starts pdf, for the agents that then cannot, and does it", all((x["end"], named(x)) == ("Done", {"report"}) and "right for Claude Code and Codex: report, which starts pdf (SKILL.md, line 5)." in x["said"] for x in both), both)
+    case("set ask names the skills that have an agent start pdf, by a call or in plain words, for the agents that then cannot, and does it", all((x["end"], named(x)) == ("Done", {"check", "report"}) and "With pdf only when asked, 2 skills still tell Claude Code and Codex to use it, which then does not work: check (SKILL.md, line 5) and report (SKILL.md, line 5)." in x["said"] for x in both), both)
     both = twice("set", "pdf", "off"); ask(home, "undo")
-    case("set off names it for OpenCode too", all((x["end"], named(x)) == ("Done", {"report"}) and "for Claude Code, Codex and OpenCode: report" in x["said"] for x in both), both)
-    ask(home, "set", "report", "off", "--agent", "codex")
-    alone, without, together = ask(home, "set", "pdf", "off", "--preview"), ask(home, "set", "pdf", "off", "--agent", "codex", "--preview"), ask(home, "set", "pdf", "report", "off", "--preview")
-    case("a skill that the agent has off, or that goes off with pdf, is not named", "for Claude Code and OpenCode: report" in alone["said"] and not named(without) and not named(together), [alone, without, together])
+    case("set off names them for OpenCode too", all((x["end"], named(x)) == ("Done", {"check", "report"}) and "2 skills still tell Claude Code, Codex and OpenCode to use it" in x["said"] for x in both), both)
+    ask(home, "set", "report", "check", "off", "--agent", "codex")
+    alone, without, together = ask(home, "set", "pdf", "off", "--preview"), ask(home, "set", "pdf", "off", "--agent", "codex", "--preview"), ask(home, "set", "pdf", "report", "check", "off", "--preview")
+    case("a skill that the agent has off, or that goes off with pdf, is not named", "2 skills still tell Claude Code and OpenCode to use it" in alone["said"] and not named(without) and not named(together), [alone, without, together])
     both = twice("remove", "pdf"); ask(home, "undo")
-    case("remove names those that start pdf and those that read its files, and does it", all((x["end"], named(x)) == ("Done", {"report", "letters", "shared"}) for x in both), both)
+    case("remove names those that start pdf and those that read its files, and does it", all((x["end"], named(x)) == ("Done", {"check", "report", "letters", "shared"}) and "to use it or read its files, which then does not work" in x["said"] for x in both), both)
+
+    for n in range(5): says(f"more{n}", "Use the `pdf` skill.")
+    many = ask(home, "set", "pdf", "off", "--preview")["said"]
+    case("of many it names five, says how many more there are and what shows them all", "7 skills still tell" in many and "(SKILL.md, line 5) and 2 more. skill-studio show pdf names them all." in many, many)
 
     # When this fails: the limits in `links_of`. What was not read is not known, and never "none".
     says("manuals", "Many pages."); (real / "manuals/pages").mkdir()

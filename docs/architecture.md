@@ -622,7 +622,7 @@ One word is for every agent. In a table `all` is for every agent, and an agent's
 edits that are missing. It is repeatable: a second run does nothing. It also carries an author's "only when I
 ask" to agents that cannot read it: Codex ignores the header key, so it gets its own.
 
-Before `ask`, `off` or `remove`, the answer names the skills that will no longer work right: with `off` and `ask` those that start this one, and with `remove` also those that read its files. It stops nothing. `show` names every skill whose text sends an agent to this one. That matters: 138 of the
+Before `ask`, `off` or `remove`, the answer names the skills whose text still tells an agent to do what then does not work: with `off` and `ask` those that start this one, and with `remove` also those that read its files. It stops nothing. `show` names every skill whose text sends an agent to this one. That matters: 138 of the
 owner's 180 skills are named by another skill.
 
 ### Why the wish and the setting are in two places

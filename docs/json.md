@@ -201,7 +201,7 @@ Each row of `show` has `links`: which other skills the text of that copy names, 
 }
 ```
 
-- **`how`** is `starts`: the text has the agent start the other skill, `reads`: it has the agent read a file in the other's folder, or a link in its folder leads into that one, or `mentions`: all else. **The first two mean that it needs the other skill.** One that only `reads`
+- **`how`** is `starts`: the text has the agent start the other skill, by a call of the Skill tool or by a verb right before its name, as in "Use the `pdf` skill", `reads`: it has the agent read a file in the other's folder, or a link in its folder leads into that one, or `mentions`: all else. **The first two mean that it needs the other skill.** One that only `reads`
   still works while the other is off, since off moves no folder.
 - **`skill` and `ids`** say which skill is at the other end: in `to` the one that is named, in `from` the one whose text it is. A text names a skill, never one copy of it, and which copy an agent then takes is for that agent. So `ids` in `to` are all copies of that name, and
   **with no `ids` the skill is not on this Mac**. In `to` that is only so for one that is needed: a name that is merely mentioned and that no skill has is left out. In `from` they are the copies with this same line.
@@ -209,7 +209,7 @@ Each row of `show` has `links`: which other skills the text of that copy names, 
 - **`to` is null when it is not known**, never empty: not all the Markdown files of this copy could be read, or there are more than 1,000, or they lie more than 16 folders deep. Then `not_known` says why, under the ID of this copy.
 - **`not_known`** also has each other skill of which that is so. When it is not empty, `from` may leave one of these out.
 - **Order.** The needed first, then by name.
-- **Every other answer leaves `links` out.** When `set … off`, `set … ask` or `remove` stops another skill from working right, `said` names it, in the preview too, and `end` stays what it is.
+- **Every other answer leaves `links` out.** When after `set … off`, `set … ask` or `remove` the text of another skill still has an agent do what then does not work, `said` names that skill, in the preview too, and `end` stays what it is. Of more than five it names five, says how many more there are, and `show` has them all.
 
 ## Copies
 
