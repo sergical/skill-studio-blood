@@ -835,13 +835,13 @@ pub fn under(text: str, at: Vec<str>) -> Option<Vec<(Vec<str>, str)>> {
     .Some(out)
 }
 
-/// The strings in the list `key` of table `at` of a TOML file, none when it has no such key. `None` when the file cannot be read, or the key is no list.
+/// The strings in the list `key` of table `at` of a TOML file, none when it has no such key. `None` when the file cannot be read, or the key is no list of strings.
 pub fn items(text: str, at: Vec<str>, key: str) -> Option<Vec<str>> {
     let out: Vec<str> = []
     let to = joined(at, key)
     for it in toml(text)? {
-        if it.path != to { continue }
-        if it.kind is .Elem { out.push(bare(it.text)) } else if !(it.kind is .Box && it.text.starts_with("[")) { return .None }
+        if !starts(it.path, to) { continue }
+        if it.path == to && it.kind is .Elem && (it.text.starts_with("\"") || it.text.starts_with("'")) { out.push(bare(it.text)) } else if !(it.path == to && it.kind is .Box && it.text.starts_with("[")) { return .None }
     }
     .Some(out)
 }
