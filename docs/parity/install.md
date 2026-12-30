@@ -62,7 +62,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
 | Remove a skill or a whole source, with undo | keep | partly | M | `remove NAME`, `remove PATH` or `remove SOURCE`: see "What `remove` does" below. Missing: a skill that an installer put there, whose record must go too. The answer names the installer's own command until step 22 |
-| Limit on what is kept for undo | keep | done | S | As in Rust, the newest 20 changes that keep a whole folder keep it. The folder of an older one goes to the Mac's Trash by the skill's name, and `history`, `show` and `undo ID` say when. Settings changes keep everything. How: "More rules" in [architecture.md](../architecture.md#one-function-to-settle-them) |
+| Limit on what is kept for undo | keep | done | S | As in Rust, the newest 20 changes that keep a whole folder keep it. The folder of an older one goes to the Mac's Trash in a parcel with the skill's name, and `history`, `show` and `undo ID` say when, and how to have the skill again. Settings changes keep everything. How: "More rules" in [architecture.md](../architecture.md#one-function-to-settle-them) |
 
 ### Sources (packs), sharing, repos
 
@@ -104,8 +104,11 @@ What `remove` leaves as it is, because it is rare:
 
 What the limit on kept folders leaves as it is:
 
-- "Put Back" in the Trash puts a folder where it waited, in the change's folder, and not where the skill was. The answer names the right place.
-- An empty folder `to-trash.0` stays in the change's folder.
+- "Put Back" in the Trash returns the parcel to the change's folder, and not the skill to its place. `undo ID` then does that.
+- A change that the Trash did not take is not sent again, so its folder stays for good.
+- `add` gives a skill to every agent. One that was removed from the folder of a single agent comes back for all.
+- `undo` without an ID stops at a choice for a skill whose folder is gone, and says why. The changes before it can be taken back by their IDs.
+- An empty folder `skill-studio-trash` stays in the change's folder.
 - An `add` that `redo` had to copy anew, since the folder above it was made again meanwhile, keeps the first copy in the change's folder. It is not counted.
 
 What `redo` leaves as it is:

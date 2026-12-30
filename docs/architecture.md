@@ -786,8 +786,9 @@ changes/20261225T073102-114.let-go/   did not finish, and was closed as it was
     change.json                       who asked, for what, and the edits
     turn.0.kept turn.1.kept           one record for each time it was made, undone or redone, with when
     0.0 1.0                           what was put aside
-    gone                              which of those folders went to the Trash, and on which day
-    to-trash.0/pdf                    one that is on its way there, by the name of its skill
+    skill-studio-trash/pdf (kept by Skill Studio)/0.0/pdf
+                                      the same, on its way to the Trash
+    skill-studio-sent-to-trash        that it was sent there once, and on which day
 ```
 
 A turn is over once its record has its ending, `.kept` or `.back`. A command killed between that and the folder's new name
@@ -851,11 +852,13 @@ More rules:
   the undo for those changes and nothing else.
 - **The newest 20 changes that keep a whole folder keep it, and older ones hand theirs to the Mac's Trash** (`trim` in `core/change/kept.blood`). Settings changes keep everything. A removal keeps a folder while it is in effect, and an `add` once it is taken back.
   The newest is the one that was turned last, so what `redo` is about does not go. It runs when a turn that keeps a folder has ended, under the same lock, and never in a preview.
-  - For each change the file `gone` is written first. It counts only once a folder it names is not at its place. Then one move gives the folder the name of its skill, and the Trash takes it. So at every stop it is at its place, on its way or in the Trash, and from that first move on the
-    history calls it gone. The next turn that keeps a folder sends on what is still on its way.
-  - A change that did not finish, or was let go of, is not touched and not counted. No other change needs a folder that goes: each keeps what it needs in its own folder.
-  - What went to the Trash cannot be undone or redone, and the answer says since when and where it belongs. A change before it about the same skill is not held back by it, since "take that back first" could never be done.
-  - `/usr/bin/trash` does it, which macOS has since version 15. It ends well also when it moved nothing, so the disk is asked. When a folder did not go it gets its place back, undo works as before, and nothing is said. The next such turn tries again.
+  - All folders of a change go in one parcel, by one move: a folder in the change's folder whose name begins with that of the skill, so a person knows it in the Trash. Each one keeps its own name in it.
+  - Where the folders are is asked of the disk each time (`spare_of`). While they are at their places or in the parcel the change is kept in every way: `history` offers its undo, and it holds older ones back. Undo and redo put them back at their places first (`unpack`).
+    So a stop at any point, a refusal and "Put Back" in the Finder need nothing of their own.
+  - Only when they are in neither, `history`, `show` and `undo ID` say on which day they went and how to have the skill again: take the folder out of the Trash, then `skill-studio add FOLDER`, which also makes the agents' links. Then the change holds nothing back, and `undo` and `redo` without an ID step over it.
+  - Before the tool is called the day is noted in `skill-studio-sent-to-trash`, and a change with that note is never sent again. So a Trash that refuses costs one try for each change, and what a person put back stays.
+  - A change that did not finish, or was let go of, is not touched and not counted, and the one just made stays whatever the clock says. No other change needs a folder that goes: each keeps what it needs in its own folder.
+  - `/usr/bin/trash` does it, which macOS has since version 15, and no other program of that name. The variable `SKILL_STUDIO_TRASH` names another one in its place. It is there for the checks: they must never reach the Trash of the person who runs them.
   - A home folder without a `.Trash` keeps everything. The tool goes by the account and not by `HOME`, as far as its manual tells, so a check in a temporary home would else fill the person's own Trash.
 
 ### When the answer is no
