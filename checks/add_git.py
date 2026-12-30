@@ -432,9 +432,22 @@ def moved():
     # When this fails: `new_source`, or `read_words`.
     case("a skill the new source does not have is refused, of two with its name the answer has the command for each, one that is from there already says so, and so do several names", held and [x["end"] for x in (cap, pen, there, one)] == ["Failed", "Failed", "Failed", "Done"] and "me/desk has no skill called cap" in cap["said"] and args_of(pen) == [["update", "pen", "--from", f"me/desk/{x}/pen"] for x in ("skills", "tools")] and 'path = "tools/pen"' in line("pen") and "is from me/desk already" in there["said"] and args_of(there) == [["update", "nib"]] and wrong_use == [2, 2], [cap, pen, there, one, wrong_use])
 
+    git(fork, "tag", "v1"); tagged = git(fork, "rev-parse", "v1"); commit(fork, {"skills/pen/SKILL.md": text_of("pen", "Later.\n")}); app = late / "app"; app.mkdir(); git(app, "init", "-q"); do(late, "add", "acme/desk", "cork", "--here", "--trust", "--repo", str(app))
+    pen = do(home, "update", "pen", "--from", "https://github.com/me/desk/tree/v1", "--trust", "--preview"); cork = do(late, "update", "cork", "--from", "me/desk@v1", "--preview", "--repo", str(app)); offers = args_of(pen); there = do(home, *offers[0])
+    # When this fails: `again_for`, by which every offer is spelled.
+    case("a command that it offers has the source, the pin and all else that was asked", offers == [["update", "pen", "--from", f"me/desk/{x}/pen", "--pin", "v1", "--trust", "--preview"] for x in ("skills", "tools")] and there["end"] == "Done" and [(u["to"], u["pin"]) for u in there["data"]["updates"]] == [(tagged, "v1")] and args_of(cork) == [["update", "cork", "--from", "me/desk@v1", "--here", "--preview"]], [pen, there, cork])
+
     old.rename(BASE / "acme/no-desk"); a = do(late, "update", "nib", "--from", "me/desk", "--trust")
     # When this fails: `led_to`, which then asks the fork for the installed commit.
     case("a skill whose old repo is gone moves to a fork that still has the installed commit", a["end"] == "Done" and "The fork." in (late / ".agents/skills/nib/SKILL.md").read_text(), a)
+    # `me/apart` shares no commit with the old repo. Its nib is the one that the person wrote into the folder here, and its cork says more than the one here.
+    asks = "disable-model-invocation: true\n---\nUse"; mine = text_of("nib", "Mine.\n"); commit(BASE / "me/apart", {"skills/nib/SKILL.md": mine, "skills/cork/SKILL.md": text_of("cork").replace("---\nUse", asks)}); (BASE / "acme/no-desk").rename(old); apart = BASE / "apart"; (apart / ".claude").mkdir(parents=True); [do(apart, "add", "acme/desk", n, "--trust") for n in ("nib", "cork", "cap")]; do(apart, "set", "nib", "ask"); file = apart / ".agents/skills/nib/SKILL.md"; chosen = mine.replace("---\nUse", asks); file.write_text(chosen)
+    commit(fork, {"skills/cap/SKILL.md": text_of("cap").replace("---\nUse", asks)}); a = do(apart, "update", "cap", "--from", "me/desk", "--trust")
+    # When this fails: what `update` in app/update.blood takes for the same.
+    case("a fork whose only change is the setting of its author is exchanged, and the agent goes by it", a["end"] == "Done" and [f["path"] for f in a["data"]["updates"][0]["files"]] == ["SKILL.md"] and asks in (apart / ".agents/skills/cap/SKILL.md").read_text() and [(t["was"], t["now"]) for t in a["data"]["updates"][0]["turned"]] == [("auto", "ask")], a)
+    old.rename(BASE / "acme/no-desk"); a = do(apart, "update", "nib", "--from", "me/apart", "--trust"); was = now(apart); b = do(apart, "update", "cork", "--from", "me/apart", "--trust")
+    # When this fails: `unsure` in `read_new`.
+    case("with the old repo gone, files that are the new source's with the saved choice in them need nothing of it, and others stay, with the reason", a["end"] == "Done" and a["data"]["updates"][0]["files"] == [] and file.read_text() == chosen and 'from = "me/apart"' in (apart / ".agents/wants.toml").read_text() and b["end"] == "Failed" and "cork was left alone" in b["said"] and "is not known" in b["said"] and now(apart) == was, [a, b])
 
 
 def by_others():
@@ -523,8 +536,8 @@ def by_others():
     row = f'name = "saw"\nsource = "acme/bench"\nref = "{first}" # mine\n'; line = had[1].split("[skills.saw]")[1].split("\n\n")[0]
     case("dotagents: --from changes the row and the lock of that skill alone, and undo and redo give back every byte", seen["dot"][0]["end"] == "Done" and seen["dot"][3] and files["dot"][0] == had[0].replace(row, row.replace("acme/", "me/").replace(first, mine) + 'path = "tools/saw"\n') and files["dot"][1] == had[1].replace(line, line.replace(url, "https://github.com/me/bench").replace("acme/", "me/").replace("skills/saw", "tools/saw").replace(first, mine)), [seen["dot"][0], files["dot"], had])
     toml = homes["dot"] / ".agents/agents.toml"; do(homes["dot"], "undo"); text = toml.read_text(); ends = []
-    for orgs in ('"acme"', '"acme", "me"'): toml.write_text(f"{text}\n[trust]\ngithub_orgs = [{orgs}]\n"); ends.append(do(homes["dot"], "update", "saw", "--from", "me/bench", "--trust"))
-    case("dotagents: a source that [trust] in agents.toml does not allow is refused, since its next install would fail, and one that it allows is taken", [x["end"] for x in ends] == ["Failed", "Done"] and "[trust] in agents.toml does not allow me/bench" in ends[0]["said"], ends)
+    for rule in ("", 'github_orgs = ["acme"]\n', 'github_orgs = ["acme", "me"]\n'): toml.write_text(f"{text}\n[trust]\n{rule}"); ends.append(do(homes["dot"], "update", "saw", "--from", "me/bench", "--trust"))
+    case("dotagents: a source that [trust] in agents.toml does not allow, also when that is empty, is refused, since its next install would fail, and one that it allows is taken", [x["end"] for x in ends] == ["Failed", "Failed", "Done"] and "[trust] in agents.toml does not allow me/bench" in ends[0]["said"], ends)
     a, was, has, _ = seen["star"]; case("dotagents: a skill of a row for all cannot get another source, and the answer says why and what to do", a["end"] == "Failed" and was == has and "one row of agents.toml asks for all skills of acme/bench" in a["said"] and [["remove", "saw"], ["add", "me/bench", "tools/saw"]] == [n["args"] for n in a["next"]], a)
 
     shutil.copytree(copies / ".agents/skills/saw", copies / ".elsewhere/skills/saw"); shutil.copytree(copies / ".agents/skills/saw", copies / "skills/saw"); two = [copies / f"{x}/skills/saw/SKILL.md" for x in (".agents", ".elsewhere")]; was = now(copies); a = do(copies, "update", "saw"); both = [p.read_text() for p in two]; wrote = (copies / "skills/saw/SKILL.md").read_text(); do(copies, "undo"); undone = now(copies) == was; two[1].write_text("Mine.\n"); was = now(copies); b = do(copies, "update", "saw")

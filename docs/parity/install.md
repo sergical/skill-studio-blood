@@ -100,6 +100,7 @@ What `update` leaves as it is, because it is rare:
 - A link of the source that leads to another link: what it leads to counts as not known, so the skill stays unless Skill Studio installed it.
 - A skill of `npx skills` whose copies that agents here load were all deleted by hand, while one for an agent this program does not know is still there: `update` says that its folder is gone, and has `npx skills`' own command.
 - A copy that `npx skills` put into a folder `skills` at the top of a repo, for OpenClaw: `update` leaves it as it is, since authors keep the skills they write there.
+- `install` of dotagents copies each skill anew every time, and so takes out what `set` wrote into its files: a skill on `ask` is automatic again. Seen with 3.5.0 after `set` alone, after `update` and after `update --from`, so it does not come from an update. The choice stays in the choices file: `apply` writes it again. `undo` of an earlier update refuses while the folder is another one than it put there. When the person moves that folder away, as the answer says, `undo` brings back the old version with the choice in it.
 - A link in a skill that dotagents installed comes back as the source has it, and dotagents' next install puts its own one to the same file in its place.
 - `outdated` offers `update` also for a skill whose row in `agents.toml` names another source than `agents.lock`. `update` then says why it stays.
 - `updatedAt` in the record of `npx skills` for the Mac keeps the day of its own last update. Nothing reads it but its list.
@@ -306,11 +307,12 @@ Everything is fetched and judged before anything is written, so Ctrl-C until the
 | `update NAME --newest` | The pin goes, and the skill follows the default branch again | A flag cannot be the name of a branch |
 | `update NAME --from SOURCE` | The skill comes from that source from now on: its folder there takes the place of the one here, and the record names the new source, commit and pin. It is found by its name, or by the folder in SOURCE. None or several there is refused as by `add`, with the commands to choose | It is `update` in all else: choices, `--preview`, `--pin`, one `undo` |
 | `--from`, and no skill here is from that source yet | It takes `--trust`, also when no file changes | The same rule as `add`. From then on the source counts as known |
-| `--from`, and the person edited the skill | It stays, unless the files here are those of the new source: then it goes, and only the record changes | A person who pushed the edit to their fork loses nothing |
-| `--from`, and the old source does not answer any more | The new one is asked for the installed commit, which a fork has. Without it the skill stays, unless its files are the same there | Else nobody can tell whether it was edited |
+| `--from`, and the person edited the skill | It stays, unless the files here are those of the new source, byte for byte or with only what the person chose written into them: then it goes, and only the record changes. A setting that the new source's author added is no such thing, and comes | A person who pushed the edit to their fork loses nothing |
+| `--from`, and the old source does not answer any more | The new one is asked for the installed commit, which a fork has. Without it the skill stays, unless its files are the same there: then nothing of the old source is needed | Else nobody can tell whether it was edited |
 | `--from` with several names, `--all` or a source | Refused | Each skill has a place of its own in the new source |
 | `--from`, and one row `*` of `agents.toml` brings the skill | Refused, with `remove` and `add` as the way: `remove` puts it into the `exclude` of that row | A row has one source for all its skills |
-| `--from`, and `[trust]` in `agents.toml` does not allow the new source | Refused, with the reason | dotagents' next `install` would fail |
+| `--from SOURCE@PIN` or `--pin` with `--newest` | Refused before anything is asked | One names a pin, the other asks for none |
+| `--from`, and `[trust]` in `agents.toml` does not allow the new source, as an empty one allows none | Refused, with the reason | dotagents' next `install` would fail |
 | The source moved on, and the skill's own folder is the same | "The newest already", and nothing is written. Of a pinned one that was asked for by name it also names the pin and the way out | A repo moves for other reasons |
 | The person edited the skill, or whether they did is not known | It is left alone and named, with the commands to give up the one here | See below |
 | The new version cannot hold what the person chose, such as `ask` for Claude Code beside `user-invocable: false` | Left alone and named, with the skill, the agent, the repo if it is for one, and the reason | See below |

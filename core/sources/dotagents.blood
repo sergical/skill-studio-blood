@@ -157,7 +157,8 @@ fn dotagents_source(list: str, new: New) -> Result<(str, str), str> {
     let rules: Vec<str> = ["github_orgs", "github_repos", "git_domains"]
     let has = rules.map { of => (keys.items(list, ["trust"], of) ?? []).map { x => std.text.lower(x) } }
     let allows = if short { has[0].any({ x => key.starts_with("github.com/${x}/") }) || has[1].any({ x => key == "github.com/${x}" }) } else { has[2].any { x => within(key, x) } }
-    if !allows && !(keys.under(list, ["trust"]) ?? []).is_empty() && keys.get(list, .Toml { at: ["trust"], key: "allow_all" }) != .Some("true") { return .Err("[trust] in agents.toml does not allow ${new.name}, and dotagents would refuse it") }
+    // An empty one allows nothing.
+    if !allows && keys.has(list, ["trust"]) && keys.get(list, .Toml { at: ["trust"], key: "allow_all" }) != .Some("true") { return .Err("[trust] in agents.toml does not allow ${new.name}, and dotagents would refuse it") }
     if !short { return .Ok(("git:${new.address}", new.address.clone())) }
     let named = keys.bare(keys.get(list, .Toml { at: [], key: "defaultRepositorySource" }) ?? "") == "gitlab"
     .Ok((if named { new.address.clone() } else { new.name.clone() }, new.address.clone()))

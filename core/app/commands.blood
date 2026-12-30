@@ -231,6 +231,7 @@ fn read_words(given: Vec<str>) -> Asked {
     if c.name == "update" && out.wrong.is_empty() && out.all != out.words.is_empty() { out.wrong = if out.all { "Give names or --all, not both." } else { "update needs NAME or --all." } }
     if out.newest && !out.pin.is_empty() { out.wrong = "Give --pin or --newest, not both." }
     if out.all && (out.newest || !out.pin.is_empty()) { out.wrong = "--pin and --newest are for the skills you name." }
+    if out.newest && sources.typed(out.from, "") is .Ok(t) && t.pin is .Some(p) { out.wrong = "The source names the pin ${p}, and --newest asks for none. Leave one of the two out." }
     if !out.from.is_empty() && (out.all || out.words.len() != 1) { out.wrong = "--from is for one skill. Give its name, as in update pdf --from me/skills." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
