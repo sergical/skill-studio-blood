@@ -57,6 +57,7 @@ case "${1:-build}" in
     measure) app Measure --scratch-path "$root/window/.build/measure" -Xswiftc -DMEASURE ;;
     test)
         program
-        REAL_PROGRAM="$out/skill-studio" swift test --package-path "$root/window" ;;
+        # Four at a time: each test watches a home of its own, for which macOS opens some hundred files, and one process has 10,240.
+        REAL_PROGRAM="$out/skill-studio" SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=4 swift test --package-path "$root/window" ;;
     *) echo "run.sh program, build, home, open, test or measure" >&2; exit 2 ;;
 esac
