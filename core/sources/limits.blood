@@ -6,9 +6,12 @@ pub const CLAUDE_ROOM: str = "SLASH_COMMAND_TOOL_CHAR_BUDGET"
 
 /// The keys that a person's own settings file has for it.
 pub fn claude_key() -> keys.Place { .Json { at: [], key: "skillListingBudgetFraction" } }
-pub fn codex_key() -> keys.Place { .Toml { at: [facts.CODEX_LIMIT[0].clone()], key: facts.CODEX_LIMIT[1].clone() } }
+pub fn codex_key() -> keys.Place { .Toml { at: ["skills"], key: "max_context_tokens" } }
 /// Whether Codex leaves every description out, which it does without this key since version 0.176.
 pub fn codex_omits() -> keys.Place { .Toml { at: ["features"], key: "omit_skill_descriptions" } }
+
+/// The number above 0 that the TOML `text` has at `at`.
+fn number_at(text: str, at: keys.Place) -> Option<str> { characters(std.text.replace(keys.get(text, at) ?? "", "_", "")) }
 
 /// One key as it counts now: its `value` as the file has it, `None` where none sets it and the agent's default holds. `by` is the file, or the variable and its file, and `above` says that it goes before the person's own file.
 @derive(Eq, Show)
@@ -62,8 +65,8 @@ fn codex_limit(f: facts.Facts, config: str) -> Limit needs { disk.Read } {
     let own = false
     for l in layers {
         let .Some(text) = l.text else { if !(out.lost.any { u => u.path == l.path }) { lose(mut out.lost, damaged(l.path, "It is not TOML this program can read")) }; continue }
-        if facts.number_at(text, facts.CODEX_LIMIT) > 0 { out.size = Ruled { value: .Some("${facts.number_at(text, facts.CODEX_LIMIT)}"), by: l.path.clone(), above: own } }
-        if facts.number_at(text, facts.CODEX_CONTEXT) > 0 { out.context = .Some(facts.number_at(text, facts.CODEX_CONTEXT)) }
+        if number_at(text, codex_key()) is .Some(n) { out.size = Ruled { value: .Some(n), by: l.path.clone(), above: own } }
+        if number_at(text, .Toml { at: [], key: "model_context_window" }) is .Some(n) { out.context = .Some(std.num.parse_u64(n) ?? 0) }
         if keys.get(text, codex_omits()) is .Some(v) { out.omits = Ruled { value: .Some(v), by: l.path.clone(), above: own } }
         own = own || l.path == config
     }

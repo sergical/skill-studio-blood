@@ -199,7 +199,7 @@ fn summary(a: Look, used: Vec<uses.Count>, home: str, shell_room: str) -> answer
     needs.push(disagree(a, w.wishes))
     let next = answer.allow(unread)
     for agent in 0..a.agents.len() {
-        let room = room_in(a, agent, shell_room, brought)
+        let room = room_in(a, agent, shell_room, brought, true)
         needs.push(differences(a, agent, room))
         if room is .Some(m) { next.append_move(more_room(m)) }
     }

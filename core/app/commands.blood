@@ -76,7 +76,7 @@ fn commands() -> Vec<Command> {
         }
         Command {
             name: "limit", words: ["AGENT", "[VALUE]"], options: ["--preview"], writes: true, about: "how much room Claude Code or Codex has for its list of skills, and whether it cut any description. Or give it another limit"
-            more: "Each gives its model a list of your skills with their descriptions, and cuts what goes over the limit.\nVALUE is all, for what holds the whole list, default, for no limit of your own, or for claude a share of the model's context, such as 0.02, and for codex a number of tokens up to 10000. Codex then gives descriptions, which it leaves out by itself.\nIt goes by the last list the agent wrote down, and counts from its next session on.", ..read.clone()
+            more: "Each gives its model a list of your skills with their descriptions, and cuts what goes over the limit.\nVALUE is all, for what holds the whole list, default, for what the agent does by itself, or for claude a share of the model's context, such as 0.02, and for codex a number of tokens up to 10000. Codex then gives descriptions, which it leaves out by itself. none, for codex, keeps the descriptions and takes your own limit out.\nIt goes by the last list the agent wrote down, and counts from its next session on.", ..read.clone()
         }
         Command {
             name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--here", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"

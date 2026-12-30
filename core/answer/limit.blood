@@ -2,9 +2,9 @@
 namespace answer
 
 /// What the newest list shows that the agent wrote down, `in_folder` when that was in this folder and else in another one. `size` is what it takes. `cut` descriptions were shortened, `capped` ones are longer than the agent gives of any, `by_name`
-/// skills came without one, of which `not_by_limit` for another reason than the limit, and `missing` were left out of the list, `None` when that is not known.
+/// skills came without one, of which `not_by_limit` for another reason than the limit, and `missing` were left out of the list for want of room. The last two are `None` when that is not known.
 @derive(Eq, Show, std.Json)
-pub struct Given { at: str, version: str, in_folder: bool, skills: u64, size: u64, cut: u64, capped: u64, by_name: u64, not_by_limit: u64, missing: Option<u64> }
+pub struct Given { at: str, version: str, in_folder: bool, skills: u64, size: u64, cut: u64, capped: u64, by_name: u64, not_by_limit: Option<u64>, missing: Option<u64> }
 
 /// The limit of agent `agent`: `value` as it is set, `None` for the agent's own default, measured in `unit`, `fraction` of the model's context, `characters` or `tokens`. `set_by` is the file or variable that sets it, and `descriptions` whether the
 /// agent gives any at all. `list` is `None` when the agent wrote none down. `takes` is about what a list with every description takes, in characters, and for Codex in tokens. `all` is the value that `limit AGENT all` sets, `None` when it changes nothing,
