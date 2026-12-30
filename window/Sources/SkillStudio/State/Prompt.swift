@@ -9,7 +9,7 @@ nonisolated enum Prompt {
     static func text(_ item: Home.Item) -> String? {
         var lines = ["Skill Studio found a problem with the skills on this Mac.", ""]
         switch item {
-        case .advice: return nil
+        case .advice, .room: return nil
         case .change(let change):
             lines.append("Problem: a change did not finish.")
             if let asked = change.asked { lines.append("Change: \(quoted(asked))") }

@@ -258,6 +258,11 @@ final class Library {
         return try await program.advice()
     }
 
+    func limit(of agent: Agent.ID) async throws(Trouble) -> Reply<Limit> {
+        await asking?.value
+        return try await program.limit(of: agent)
+    }
+
     private func learnNames(in changes: [Past]) async {
         if others.isEmpty, !Set(changes.flatMap(\.named)).isSubset(of: agents.map(\.id)) { others = (try? await program.agents()) ?? [] }
     }

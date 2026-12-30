@@ -69,8 +69,7 @@ struct HomePage: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .background(Color("Card"), in: .rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+        .card()
     }
 
     private func row(_ agent: Agent) -> some View {

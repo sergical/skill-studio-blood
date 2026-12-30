@@ -23,6 +23,9 @@ struct SkillStudioApp: App {
                     .disabled([.home, .activity, .changes].contains(browser.shelf))
             }
             CommandGroup(before: .sidebar) {
+                Button("Back\(browser.wayBack.map { " to \($0.name)" } ?? "")") { browser.goBack() }
+                    .keyboardShortcut("[")
+                    .disabled(browser.wayBack == nil)
                 Button("Look Again") {
                     Task { await browser.lookAgain() }
                 }
@@ -86,7 +89,7 @@ private struct ChangeCommands: Commands {
         // The buttons of the chosen row, for who has no mouse.
         CommandMenu("Change") {
             let change = browser.shelf == .changes ? browser.row : nil
-            if browser.shelf == .home {
+            if browser.page != nil {
                 HomeCommands(browser: browser)
             } else if let change, !change.next.isEmpty {
                 ForEach(Array(change.next.enumerated()), id: \.element) { at, way in

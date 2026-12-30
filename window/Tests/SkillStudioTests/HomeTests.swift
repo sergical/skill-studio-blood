@@ -8,10 +8,13 @@ import Testing
 extension LibraryTests {
     /// What the program answers, read without the window's own types.
     private func told(_ words: String...) async throws -> [String: Any] {
+        try #require(try await answer(words)["data"] as? [String: Any])
+    }
+
+    private func answer(_ words: [String]) async throws -> [String: Any] {
         let ran = try await Subprocess.run(
             .path(.init(program.file.path)), arguments: .init(words + ["--json"]), environment: program.environment, workingDirectory: .init(home.path), output: .bytes(limit: 1 << 24))
-        let answer = try JSONSerialization.jsonObject(with: Data(ran.standardOutput)) as? [String: Any]
-        return try #require(answer?["data"] as? [String: Any])
+        return try #require(try JSONSerialization.jsonObject(with: Data(ran.standardOutput)) as? [String: Any])
     }
 
     private func addNeeds() async throws {
@@ -177,5 +180,50 @@ extension LibraryTests {
         browser.shelf = .home
         await home.read(counting: true)
         #expect(!home.isAdviceResting && !home.needs.isEmpty)
+    }
+
+    @Test func `the page of an agent has the numbers of limit, uses and look, and asks for nothing beside the page of a skill`() async throws {
+        try await addNeeds()
+        let browser = Browser(library: library)
+        await browser.start()
+        let home = browser.home!
+        let uses = try #require(try await told("uses")["uses"] as? [[String: Any]])
+        let problems = try #require(try await told("look")["problems"] as? [[String: Any]])
+        // One whose list had no room, one whose list is not here, one without a limit, and one without a history.
+        for agent in ["claude", "codex", "pi", "cursor"] {
+            browser.shelf = .agent(agent)
+            #expect(browser.chosen == nil && home.room(of: agent) == nil)
+            await browser.reread(counting: true)
+            let answer = try await answer(["limit", agent])
+            let room = try #require(home.room(of: agent))
+            #expect(room.said == answer["said"] as? String)
+            #expect(room.next.map(\.args) == (answer["next"] as? [[String: Any]])?.map { $0["args"] as? [String] ?? [] })
+            let (data, list) = (answer["data"] as? [String: Any], (answer["data"] as? [String: Any])?["list"] as? [String: Any])
+            #expect((room.limit != nil) == ["claude", "codex"].contains(agent))
+            #expect(room.limit?.room == data?["room"] as? String && room.limit?.takes == data?["takes"] as? Int && room.limit?.costs == data?["costs"] as? Int)
+            #expect(room.limit?.longest.map { [$0.name, "\($0.size)"] } == (data?["longest"] as? [[String: Any]])?.map { [$0["name"] as? String ?? "", "\($0["size"] as? Int ?? 0)"] })
+            let given = room.limit?.list
+            #expect((given != nil) == (agent == "claude"))
+            #expect([given?.skills, given?.whole, given?.cut, given?.capped, given?.byName, given?.notByLimit, given?.missing, given?.size]
+                == ["skills", "whole", "cut", "capped", "by_name", "not_by_limit", "missing", "size"].map { list?[$0] as? Int })
+            if let given { #expect(given.whole + given.cut + given.capped + given.byName == given.skills && given.writtenAt != nil) }
+
+            let its = uses.filter { $0["agent"] as? String == agent }.compactMap { $0["skill"] as? String }
+            #expect(browser.activity.byAgent[agent] == (agent == "cursor" ? nil : its.count.formatted()))
+            #expect(Dictionary(uniqueKeysWithValues: (browser.activity.skillsByAgent[agent] ?? []).map { ($0.id, $0.found) }) == Dictionary(its.map { ($0, 1) }, uniquingKeysWith: +))
+            if agent == "cursor" { #expect(browser.activity.heard.first { $0.id == agent }?.why != nil) }
+
+            let named = home.needs(of: agent).flatMap { item -> [String] in if case .need(let those) = item { those.map { "\($0.kind) \($0.name ?? "")" } } else { [] } }
+            let stops = problems.filter { ($0["agents"] as? [String] ?? []).contains(agent) && $0["kind"] as? String != "list" }.map { "\($0["kind"] as? String ?? "") \($0["name"] as? String ?? "")" }
+            #expect(named.sorted() == stops.sorted())
+        }
+
+        browser.open(try #require(browser.shown.first).id)
+        let ran = (try runs("look"), try runs("limit"), try runs("uses"))
+        #expect(browser.page == nil && browser.wayBack?.id == "cursor")
+        await browser.reread(counting: true)
+        #expect(try (runs("look"), runs("limit"), runs("uses")) == ran)
+        browser.goBack()
+        #expect(browser.page == .agent("cursor") && browser.wayBack == nil)
     }
 }

@@ -21,6 +21,8 @@ struct MainWindow: View {
             Group {
                 if browser.shelf == .home {
                     HomePage(browser: browser)
+                } else if case .agent(let id) = browser.page, let agent = browser.library.agents.first(where: { $0.id == id }) {
+                    AgentPage(agent: agent, browser: browser).id(id)
                 } else if browser.shelf == .activity {
                     ActivityPage(browser: browser)
                 } else if let id = browser.chosen, let skill = browser.library.skill(id) {
@@ -35,6 +37,13 @@ struct MainWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color("Page"), ignoresSafeAreaEdges: .all)
+            .toolbar {
+                if let agent = browser.wayBack {
+                    ToolbarItem(placement: .navigation) {
+                        Button("Back to \(agent.name)", systemImage: "chevron.left") { browser.goBack() }.help("Back to \(agent.name)")
+                    }
+                }
+            }
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 860, minHeight: 480)
@@ -44,7 +53,7 @@ struct MainWindow: View {
         }
         // New uses are made in another window, so they are counted when the person comes back from it.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if browser.shelf != .home { Task { await browser.recount() } }
+            if browser.page == nil { Task { await browser.recount() } }
             Task { await browser.reread(counting: true) }
         }
         // A look comes after a change that somebody else made.
@@ -57,7 +66,9 @@ struct MainWindow: View {
         }
         .onChange(of: browser.shelf) { _, shelf in
             if shelf == .activity { Task { await browser.recount() } }
-            if shelf == .home { Task { await browser.home.read(counting: true) } }
+        }
+        .onChange(of: browser.page) { _, page in
+            if page != nil { Task { await browser.home.read(counting: true) } }
         }
         .task {
             await browser.start()

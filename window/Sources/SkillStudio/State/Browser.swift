@@ -10,7 +10,7 @@ final class Browser {
         case all
         /// Skills that at least one agent has in this state.
         case want(Want)
-        /// Copies of skills this agent loads.
+        /// Copies of skills this agent loads, and the page of the agent until one of them is chosen.
         case agent(Agent.ID)
         /// No skills, but how often they were used.
         case activity
@@ -24,18 +24,16 @@ final class Browser {
     private(set) var home: Home!
     var shelf: Shelf = .home {
         didSet {
-            home.isShown = shelf == .home
-            // Activity needs the same count, and so does the sidebar until it knows of a history.
-            if oldValue == .home, ![.home, .activity].contains(shelf), activity.hasSomething { activity.leaveHome() }
-            keepChoiceInSight()
+            if case .agent = shelf, shelf != oldValue { chosen = nil } else { keepChoiceInSight() }
             if shelf == .changes, oldValue != .changes {
                 if change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
                 turnPage()
             }
+            turnHome()
         }
     }
     var filter = "" { didSet { keepChoiceInSight() } }
-    var chosen: Skill.ID?
+    var chosen: Skill.ID? { didSet { if chosen != oldValue { turnHome() } } }
     /// The row in the history. Its first skill is then the chosen one.
     var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
     var row: Past? { history.changes.first { $0.id == change } }
@@ -47,6 +45,32 @@ final class Browser {
         activity = Activity(library: library)
         history = History(library: library)
         home = Home(library: library, history: history) { [weak self] in await self?.count(forHome: true) }
+    }
+
+    /// What of Home the window shows: all of it, or the page of an agent.
+    var page: Home.Page? {
+        switch shelf {
+        case .home: .all
+        case .agent(let agent): chosen == nil ? .agent(agent) : nil
+        default: nil
+        }
+    }
+
+    /// Stops what ran for the page that is left.
+    private func turnHome() {
+        guard page != home.page else { return }
+        home.page = page
+        // Activity needs the same count, and so does the sidebar until it knows of a history.
+        if page == nil, shelf != .activity, activity.hasSomething { activity.leaveHome() }
+    }
+
+    /// The agent whose page the person came from to the page of a skill, and can go back to.
+    var wayBack: Agent? {
+        if case .agent(let agent) = shelf, chosen != nil { library.agents.first { $0.id == agent } } else { nil }
+    }
+
+    func goBack() {
+        if wayBack != nil { chosen = nil }
     }
 
     var shown: [Skill] {
@@ -82,9 +106,9 @@ final class Browser {
 
     func start() async {
         await library.open()
-        if chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
+        if page == nil, chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
         await reread(counting: true)
-        if shelf != .home { await recount() }
+        if page == nil { await recount() }
     }
 
     /// Counts uses while they are shown, and until an agent has a history. Not at other times: it reads logs. With `again` a count that runs already is not enough.
@@ -98,7 +122,10 @@ final class Browser {
         await library.look()
         guard library.hasList else { return }
         let before = activity.told?.uses
-        if shelf == .home { await reread(counting: true) } else { await count(again: true) }
+        if page != nil {
+            activity.askAgain()
+            await reread(counting: true)
+        } else { await count(again: true) }
         // The page of a skill is read again after a look.
         if activity.told?.uses != before { await library.look() }
     }
@@ -117,7 +144,7 @@ final class Browser {
         await history.read()
         // The skill of the chosen row may be there again.
         if shelf == .changes, chosen.flatMap(library.skill) == nil { turnPage() }
-        if shelf == .home { await home.read(counting: counting) }
+        if page != nil { await home.read(counting: counting) }
     }
 
     /// Goes to the page of the first skill of the chosen row.
@@ -137,7 +164,8 @@ final class Browser {
         switch place {
         case .one(let skill, _): open(skill)
         case .change(let id): (shelf, change) = (.changes, id)
-        case .offer: shelf = .home
+        // The page of an agent has it too.
+        case .offer: if page == nil { shelf = .home }
         }
     }
 
@@ -147,7 +175,18 @@ final class Browser {
         case .change(let change): open(.change(change.id))
         case .need(let problems): if let skill = problems.lazy.flatMap(\.ids).first(where: { library.skill($0) != nil }) { open(skill) }
         case .advice(let advice): if let skill = advice.ids.first(where: { library.skill($0) != nil }) { open(skill) }
+        case .room(let agent, _): shelf = .agent(agent)
         }
+    }
+
+    /// What can be done on this page: for the chosen row of Home, or for all of an agent.
+    var offers: [(item: Home.Item, offer: Home.Item.Offer)] {
+        let items: [Home.Item] = switch page {
+        case .all: [home.row].compactMap(\.self)
+        case .agent(let agent): [.room(agent, home.room(of: agent)?.next ?? [])] + home.needs(of: agent)
+        case nil: []
+        }
+        return items.flatMap { item in item.offers.map { (item, $0) } }
     }
 
     /// Whether there is no skill and nothing else to say, for certain.
@@ -204,9 +243,10 @@ final class Browser {
     }
 
     /// Only a new shelf or new words move the choice. A switch that takes a skill off its shelf leaves its page open,
-    /// so that the person can take it back.
+    /// so that the person can take it back. Beside the skills of an agent its page needs no choice.
     private func keepChoiceInSight() {
         let rows = shown
+        if case .agent = shelf, chosen == nil { return }
         if !rows.contains(where: { $0.id == chosen }) { chosen = rows.first?.id }
     }
 }
