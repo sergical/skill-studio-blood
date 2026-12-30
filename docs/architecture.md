@@ -52,9 +52,10 @@ skill-studio add ./pdf            put a copy of a skill's folder where every age
 skill-studio new pdf              the same for a new skill, from the text on standard input
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
 skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
+skill-studio remove pdf           take a skill away for every agent, with its links (also: --here, for this repo's)
+skill-studio remove <path>        the same for one copy, one link or a dead link
 skill-studio remove tools@shop    take a plugin away (also: --scope). There is no undo
 skill-studio apply                make the disk match your wants file
-skill-studio away <path>          put one copy aside: a dead link, a second copy
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
 skill-studio undo                 take back the last command, or any one: undo ID (also: redo)
 ```
@@ -82,7 +83,7 @@ These are the 13 things the evidence calls essential, and where each one went.
 | Only when I ask | `set pdf ask`. For one agent `set pdf ask --agent claude`, where it has a setting that no other agent reads |
 | Off for every agent, and on again | `set pdf ask` frees every agent's list. `set pdf off` also hides it from you |
 | Off for one agent | `set pdf off --agent codex`, where the agent has such a setting |
-| Fix a dead link | `away <path>` |
+| Fix a dead link | `remove <path>` |
 | Repair a bad header | The answer names the file, the line, the agents that reject it and the corrected line |
 | History, and undo in one step | `history`, `undo` |
 | Something agents can use | `--json` and the skill |
@@ -251,8 +252,8 @@ copies with the same name are the same, so only those copies are hashed.
 
 ### What cannot be read
 
-A link has three states: it works, its target is missing, or it cannot be read. Only the second is a dead link, which `away` may put
-aside. The same holds for a folder, a `SKILL.md`, a settings file and a history: what is not there is nothing, and what may not
+A link has three states: it works, its target is missing, or it cannot be read. Only the second is a dead link, which `remove` may
+take. The same holds for a folder, a `SKILL.md`, a settings file and a history: what is not there is nothing, and what may not
 be read is named, with its real path and the reason. The rest of the answer is given, and it says that it is not the whole one.
 macOS answers "not permitted" for what it guards for your privacy, such as Documents, and "denied" for file permissions. Only the first sends
 you to System Settings.
@@ -263,7 +264,7 @@ from **one of those agents**, and by nothing else. The refusal names the path. T
 | Command | The agents it decides about |
 |---|---|
 | `set --agent codex` | Codex |
-| `set`, `apply`, `away` | All |
+| `set`, `apply`, `add`, `remove` | All |
 | A preview, `undo`, `redo`, and settling a change that did not finish | Those that go by what the change writes: one agent for its settings file, Codex for its file beside a skill, OpenCode for its own key in a header, all for any other key there or a moved folder, and none for a plugin's key |
 
 `undo`, `redo` and settling are also stopped by any file the change wrote that cannot be read now, the wants file included.
@@ -605,7 +606,8 @@ pub enum Edit {
 | `set pdf off --agent codex` | The line in the wants file, and the key in Codex's settings |
 | `set pdf ask --agent opencode` | The line in the wants file, and `opencode/autoinvoke` under `metadata` in the header |
 | `set pdf notes lint off` | All of that for each skill, as one change |
-| `away ~/.cursor/skills/pdf` | Swap that path with nothing |
+| `remove ~/.cursor/skills/pdf` | Swap that path with nothing |
+| `remove pdf` | The same for each link to the skill, and then for its folder |
 | `add ./pdf` | Put a copy of the folder at `~/.agents/skills/pdf`, and a link to it in the skills folder of each agent on this Mac that does not look there |
 
 In the code the kinds are `Keys`, `Swap` for what is put aside, and `Put` for a folder or a link that comes in place of nothing or of what was there. What `Put` places is made in the change's folder first,
@@ -680,7 +682,7 @@ More rules:
 - A change records what it hopes for only of the skills it writes for. `apply` looks at every choice there is, and one that stood already does not stop its `redo` later.
 - `undo` takes back the newest change in effect, and `undo ID` any one. Those before and after it stay.
 - **One rule says when a later change stands in the way: the name.** Every change records the names of the skills it is about, and for whom it is, one agent or all. A `set` records every skill that was
-  named, also one that stood right already. `apply` is for all, about the skills it wrote for, and `away` for all, about what lay in what it moved. An undo is refused while a later change in effect shares a name
+  named, also one that stood right already. `apply` is for all, about the skills it wrote for, and `remove` for all, about what lay in what it moved. An undo is refused while a later change in effect shares a name
   with it and is for the same agent, or one of the two is for all, and it names the newest such change. Choices for two different agents, or two different names, do not stand in each other's way.
   `redo` goes by the same rule, a change that did not finish holds others by it, and a preview and the history ask it too.
 - No path is asked for that. Agents go by a skill's name in every folder, and a folder may be a link, or another one by then. So two repos with a skill of one name get in each other's way now and then.
@@ -844,7 +846,7 @@ needs its own sign-in. In Skill Studio's own benchmark, updating showed almost n
 2. **Uses.** Compare the counts with a direct search of the logs.
 3. **`set ask`, `set auto`, `apply` and `undo`**, first on the simulated disk with power cuts, then in a temporary
    home. This is where the program replaces the owner's Ruby script.
-4. **`away`.**
+4. **`away`**, for one copy. `remove` has replaced it.
 5. **`off` and single agents.** These write agents' settings files, which is where Skill Studio had the most trouble.
 
 Then stop and use it for a month before adding anything.

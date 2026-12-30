@@ -133,7 +133,8 @@ has `node:ffi` behind a flag. I did not try it.
 - A failure is not a value. `match f() { ... }` on a call that can fail is refused. Write `f() ?? fallback`,
   `f() catch { _ => ... }`, or `try { f()? } catch { ... }`.
 - `for` binds one name. There is no `for i, e in list`.
-- A call that ends in a closure (`list.any { x => ... }`) cannot stand bare in an `if` condition. Give it a name first.
+- A call that ends in a closure (`list.any { x => ... }`) cannot stand bare in an `if` condition. Write `if list.any({ x => ... }) {`.
+- The guard of a `match` arm may call nothing that has an effect, such as reading the disk.
 - A text block (`"""`) needs a line break right after it opens.
 - `Map.get` fails when the key is missing. `lookup_str` gives an `Option`.
 - A list has `find_index`, `append_cloned`, `append_move`, `retain` and `sort_by`. It has no `position` and no `extend`.

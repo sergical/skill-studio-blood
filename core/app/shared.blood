@@ -179,23 +179,23 @@ fn listed(paths: Vec<str>) -> str { "  ${std.text.join(paths, "\n  ")}\n" }
 const OPEN: str = "The change stays open, and the next command that writes settles it."
 const STUCK: str = "The change failed and could not be fully reversed. These paths remain changed. The change stays open, and the next command tries again:\n"
 
+fn short_list(paths: Vec<str>, home: str) -> str { listed(paths.map { p => answer.short(home, p) }) }
+
 /// Why a turn was not made, each reason as what comes after `because`.
-fn reasons(done: change.Settled) -> Vec<str> {
+fn reasons(done: change.Settled, home: str) -> Vec<str> {
     let out: Vec<str> = []
     if done.stopped { out.push("the command was asked to stop before it was done.\n") }
     if done.later is .Some((id, asked)) { out.push("a later change is about the same. Take that back first:\n  ${asked} (change ${id})\n") }
-    if !done.changed_since.is_empty() { out.push("something else changed these since:\n${listed(done.changed_since)}") }
-    if !done.against.is_empty() { out.push("of this:\n${listed(done.against)}") }
-    if !done.failed.is_empty() { out.push("this could not be read or written:\n${listed(done.failed)}") }
-    if !done.held.is_empty() { out.push("another change did not finish and still holds these, or what is above or below them:\n${listed(done.held)}") }
+    if !done.changed_since.is_empty() { out.push("something else changed these since:\n${short_list(done.changed_since, home)}") }
+    if !done.against.is_empty() { out.push("of this:\n${short_list(done.against, home)}") }
+    if !done.failed.is_empty() { out.push("this could not be read or written:\n${short_list(done.failed, home)}") }
+    if !done.held.is_empty() { out.push("another change did not finish and still holds these, or what is above or below them:\n${short_list(done.held, home)}") }
     out
 }
 
 fn trouble(done: change.Settled, home: str) -> str {
     let head = if done.stuck.is_empty() { "Nothing was changed" } else { "The change failed" }
-    let out = std.text.join(reasons(done).map { why => "${head}, because ${why}" }, "")
-    if !done.stuck.is_empty() { out.push("${STUCK}${listed(done.stuck)}") }
-    std.text.replace(out, "${home}/", "~/")
+    "${std.text.join(reasons(done, home).map { why => "${head}, because ${why}" }, "")}${if done.stuck.is_empty() { "" } else { "${STUCK}${short_list(done.stuck, home)}" }}"
 }
 
 fn head(back: change.Left) -> str { if back.none() { "Nothing was changed" } else { "The change failed" } }
@@ -289,8 +289,7 @@ fn skill_at(a: Look, folder: str) -> facts.Skill { a.facts.skills[a.at.lookup_st
 /// The real folder that `typed` leads to from here, or empty when it is no path: an ID, which is a real path, or one that a person wrote. A source such as `owner/repo` is a path to nothing.
 fn folder_of(a: Look, typed: str) -> str needs { disk.Read } {
     if !typed.contains("/") && !typed.starts_with(".") { return "" }
-    let path = facts.at_home(a.facts.home, typed)
-    if !path.starts_with("/") { path = std.path.join(a.facts.folder, path) }
+    let path = typed_path(a.facts.home, a.facts.folder, typed)
     disk.Read.resolve(path) ?? path
 }
 
@@ -497,13 +496,14 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files.
-struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str }
+/// One command that changes the disk, for the agents `who` as they are set up here: see `scan.here`. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
+struct Run { who: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str }
 
-/// The path a person typed as `given`, from the folder the command runs in.
-fn typed_path(r: Run, given: str) -> str {
-    let path = facts.at_home(r.home, given)
-    if path.starts_with("/") { path } else { std.path.join(r.folder, path) }
+/// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
+fn typed_path(home: str, folder: str, given: str) -> str {
+    let path = facts.at_home(home, given)
+    let parts = (if path.starts_with("/") { path } else { std.path.join(folder, path) }).split("/").filter { p => !p.is_empty() && p != "." }
+    "/${std.text.join(parts, "/")}"
 }
 
 /// The folder of another copy of the skill in `folder` that agent `i` can start or be asked for, or `None`: with one copy off, an agent takes the next.
@@ -564,22 +564,35 @@ fn folders_of(hopes: Vec<change.Hope>) -> Vec<str> {
     out
 }
 
-/// Those folders of the skills in `hopes` that hold one of `paths`.
-fn holding(hopes: Vec<change.Hope>, paths: Vec<str>) -> Vec<str> { folders_of(hopes).filter { dir => paths.any { p => p.starts_with("${dir}/") } } }
+/// What a reader's lists hold: each skill, also of plugins, and each plugin.
+struct Rows { skills: Vec<answer.Skill>, plugins: Vec<sources.Source> }
 
-/// The part of its answer that every command that writes has: each skill that an agent stands to otherwise in look `now` than in look `was`, and those in the folders
-/// `also`, as they are now. `gone` are the IDs of those that are no more. One that lies in what cannot be read now is not called gone.
-fn changed(was: Look, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read } {
-    let (before, after) = (answer.rules(was.facts, was.view), answer.rules(now.facts, now.view))
-    let folders = also.clone()
-    for k in 0..after.len() {
-        let folder = now.facts.skills[k].folder
-        let at = was.facts.skills.find_index { s => s.folder == folder }
-        if !(at is .Some(j) && before[j] == after[k]) { folders.push(folder.clone()) }
-    }
-    let gone = was.facts.skills.filter { s => !(now.facts.skills.any { n => n.folder == s.folder }) && !(hiding(now.facts.unread).any { u => within(s.folder, u.path) || within(u.path, s.folder) }) }.map { s => s.folder.clone() }
-    answer.Changed { agents: answer.agents_of(now.agents), skills: with_can(now, answer.skills(now.facts, now.view, now.agents, folders)), gone, plugins: [], left: [] }
+fn rows(a: Look) -> (Rows, Vec<facts.Unread>) needs { disk.Read } {
+    let from = sources.plugins(a.facts, a.agents)
+    let skills = with_can(a, answer.skills(a.facts, a.view, a.agents, a.facts.skills.map { s => s.folder.clone() }))
+    skills.append_move(of_plugins(a, mut from))
+    skills.sort_by { x, y => answer.in_order(x, y) }
+    (Rows { skills, plugins: from.sources }, from.unread)
 }
+
+/// The lists of a reader in the folder of look `a` before the command writes, which it asks first: what a row accepts depends on files too. A preview needs none.
+fn before(r: Run, a: Look) -> Rows needs { disk.Read } { if r.preview { Rows { skills: [], plugins: [] } } else { rows(a).0 } }
+
+/// The part of its answer that every command that writes has, for a reader whose lists were `was`: each skill whose row in look `now` is another one, those in the folders `also`, and each plugin that is otherwise.
+/// `gone` are the IDs of those that are no more. One that lies in what cannot be read now is not called gone. Both looks are from the folder the command runs in.
+fn changed(was: Rows, now: Look, also: Vec<str>) -> answer.Changed needs { disk.Read } {
+    let (has, shut) = rows(now)
+    shut.append_move(hiding(now.facts.unread))
+    let gone = was.skills.filter { s => !(has.skills.any { h => h.id == s.id }) && !(shut.any { u => within(s.path, u.path) || within(u.path, s.path) }) }.map { s => s.id.clone() }
+    let skills = has.skills.filter { s => also.contains(s.path) || !was.skills.contains(s) }
+    answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: turned(was.plugins, has.plugins), left: [] }
+}
+
+/// The same part when nothing was written, with the skills in `folders` as they are.
+fn unchanged(a: Look, folders: Vec<str>) -> answer.Changed needs { disk.Read } { answer.Changed { agents: answer.agents_of(a.agents), skills: with_can(a, answer.skills(a.facts, a.view, a.agents, folders)), gone: [], plugins: [], left: [] } }
+
+/// The look of a reader in the folder the command runs in, when `a` is one from the folder a change is made in.
+fn from_here(r: Run, a: Look) -> Look needs { disk.Read, disk.Database } { if r.folder == a.facts.folder { a.clone() } else { look(r.who, r.home, r.folder) } }
 
 /// Names the change, so that it never takes back another one made since.
 fn take_back(id: str) -> answer.Next { answer.Next { say: "Take it back", args: ["undo", id.clone()] } }
@@ -654,7 +667,7 @@ fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, dis
     }
     for (folder, name, holds) in brought {
         for k in after.facts.skills {
-            if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${k.folder}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
+            if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${answer.short(a.facts.home, k.folder)}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
         }
     }
     let left = unheld(after, c.hopes.filter { h => !(h.want is .None && brings(after, c, h)) })
@@ -691,7 +704,7 @@ fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files
     let after = look_with(r.who, r.home, r.folder, edits)?
     let c = change.new(asked, r.home, r.folder, edits, hopes)
     let vain = in_vain(a, after, c)
-    if !vain.is_empty() { return .Refused { why: "Nothing was changed, because ${std.text.replace(vain, "${r.home}/", "~/")}." } }
+    if !vain.is_empty() { return .Refused { why: "Nothing was changed, because ${vain}." } }
     // The change is about the skills it writes for, and no other: `apply` looked at every choice there is, and one that stood already is not this change's to hold later.
     let skills = skills_of(edits)
     c.hopes.retain { h => skills.contains(if h.named.is_empty() { std.path.file_name(h.folder) ?? "" } else { h.named.clone() }) }

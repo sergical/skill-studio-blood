@@ -67,10 +67,12 @@ pub fn skill_of(folder: str) -> Option<facts.Skill> needs { disk.Read } fails { 
 }
 
 /// The name in the header of the skill in `folder`, read as every look reads it: `None` without a skill file, "?" for one that cannot be read.
-pub fn name_in(folder: str) -> Option<str> needs { disk.Read } {
-    let w = Walk.new()
-    let found = read_skill(folder, mut w) catch { std.sys.IoError { .. } => return .Some("?") }
-    .Some(found?.name)
+pub fn name_in(folder: str) -> Option<str> needs { disk.Read } { name_at(std.path.join(folder, "SKILL.md")) }
+/// The same, of the skill file at `file`.
+pub fn name_at(file: str) -> Option<str> needs { disk.Read } {
+    let (data, yaml) = (std.bytes.Bytes.new(), facts.Yaml.new())
+    disk.Read.read_start(file, facts.LONGEST, mut data) catch { std.sys.IoError { kind, .. } => return if disk.gone(kind) { .None } else { .Some("?") } }
+    .Some(facts.skill_in("", data.view_of(), mut yaml).name)
 }
 
 /// The skills that lie below the skill's own folder `folder`, each by its path from there and its name, as an agent that looks at every depth finds them.

@@ -1,10 +1,10 @@
 """Asks the built program where skills come from, and holds the answer against what the installers wrote.
 
 Usage: sources.py PROGRAM [--tools]. It works in temporary homes. The records in it are as skills 1.13.0, dotagents 3.5.0 and Claude Code wrote them on 29 December
-2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours. That needs
+2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours, and the commands that `remove` gives for them are run. That needs
 `npx`, the network for the two npm packages, and `claude`. The two parts can run at the same time. Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, json, os, re, subprocess, sys, tempfile
+import concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -133,6 +133,9 @@ def what_the_records_say():
     # When this fails: `XDG_STATE_HOME` in `run` of the package `app`.
     moved = home / "state/skills/.skill-lock.json"; moved.parent.mkdir(parents=True); (home / ".agents/.skill-lock.json").rename(moved)
     case("the record of npx skills is found where XDG_STATE_HOME puts it", len(by(ask(home, "sources", more={"XDG_STATE_HOME": str(home / "state")}), "npx-skills")) == 3)
+    # When this fails: `folders` in the package `sources`.
+    home = new_home(); own = skill(home / ".claude/skills/pdf"); write(home / ".agents/.skill-lock.json", npx_lock(home)); drafts = [home / ".claude/skills" / name for name in ("my-draft", "Pdf.")]; [shutil.copytree(own, draft) for draft in drafts]
+    case("a person's copy under another folder name is not the installer's, and can go", lies(by(ask(home, "sources"), "npx-skills")["acme/papers"]) == {"pdf": [own]} and all(json.loads(run(home, "remove", str(draft), "--json").stdout)["end"] == "Done" and not draft.exists() for draft in drafts) and Path(own).exists())
     # When this fails: `places_at` in the package `sources`.
     home = new_home(); own = skill(home / ".pi/agent/skills/pdf"); write(home / ".agents/.skill-lock.json", npx_lock(home)); write(home / ".pi/agent/settings.json", '{"skills":["skills"]}')
     case("a skill of npx skills keeps its record when pi's settings also name pi's usual folder", lies(by(ask(home, "sources"), "npx-skills")["acme/papers"]) == {"pdf": [own]})
@@ -248,12 +251,13 @@ def how_a_plugin_stands():
     def trust(folder): return f'\n[projects."{folder}"]\ntrust_level = "trusted"\n'
     rows = [({config: bench(True), top: bench(False)}, repo, "auto", config), ({config: bench(True) + trust(repo), top: bench(False)}, repo / "web", "off", top), ({config: bench(True) + trust(repo), top: bench(False), below: bench(True)}, repo / "web", "auto", below), ({config: bench(True) + trust(repo / "web"), top: bench(False)}, repo / "web", "auto", config),
         ({config: bench(True) + trust(repo), side / ".codex/config.toml": bench(False)}, side, "off", side / ".codex/config.toml"), ({config: bench(None)}, repo, "auto", config), ({config: bench(False) + trust(repo), top: bench(None)}, repo, "off", config), ({config: bench(True) + trust(repo), top: "x = ["}, repo, None, top)]
-    seen = []
+    seen, why = [], ""
     for files, at, *_ in rows:
         for file, text in files.items(): write(file, text)
-        p = by(ask(home, "sources", at=at), "codex-plugin")["bench@yard"]["plugin"]; seen.append((p["state"], p["by"] and Path(p["by"])))
+        p = by(ask(home, "sources", at=at), "codex-plugin")["bench@yard"]["plugin"]; seen.append((p["state"], p["by"] and Path(p["by"]))); why = p["why"]
         for file in files: file.unlink()
     case("in a repo that Codex trusts, the deepest settings file that says it decides", seen == [tuple(row[2:]) for row in rows], seen)
+    case("and the last one, which cannot be read, is named by its short path", why == f"~/{top.relative_to(home)} may decide it and cannot be read", why)
 
 
 def what_may_not_be_shown():
@@ -289,6 +293,10 @@ def what_cannot_be_read():
     case("with the shared folder closed it is not known whether a skill has a folder", lies(by(a, "dotagents")["acme/kit"]) == {"hammer": None, "saw": None} and [u["path"] for u in a["unread"]] == [str(shared)], a)
 
 
+# Names that `npx skills` folds in its own way into a folder's: an accent that is a letter of its own, and Japanese.
+ODD = {"cafe": "Cafe\u0301 Tool", "zeikin": "\u7a0e\u91d1 2026"}
+
+
 def the_real_installers():
     home = new_home(); src = home / "src"; repo = home / "shop"; (repo / ".git").mkdir(parents=True); (home / ".claude").mkdir()
     env = {"HOME": str(home), "PATH": os.environ["PATH"], "npm_config_cache": str(home / "npm"), "DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1", "NO_COLOR": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
@@ -299,7 +307,9 @@ def the_real_installers():
     skills, dota = (lambda *a, **k: tool("npx", "-y", "skills", *a, **k)), (lambda *a, **k: tool("npx", "-y", "@sentry/dotagents", *a, **k))
     for pack, has in (("kit", ("hammer", "saw")), ("papers", ("pdf", "tax", "forms"))):
         for name in has: skill(src / pack / "skills" / name)
+        if pack == "papers": write(src / pack / "skills/tax-forms/SKILL.md", "---\nname: Tax Forms\ndescription: About both.\n---\n"); [write(src / pack / "skills" / folder / "SKILL.md", f"---\nname: {name}\ndescription: About it.\n---\n") for folder, name in ODD.items()]
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qm", "one"], ["tag", "v1"]): tool("git", *args, at=src / pack)
+    book = home / "book"; (book / ".git").mkdir(parents=True)
     papers, kit = src / "papers", f"git:file://{src}/kit"
     market = src / "market"; other = home / "other"; other.mkdir()
     for folder in ("plugins/tools/skills/drill", "skills/ink", "skills/nail", *(f"plugins/{p}/{s}" for p in ("loose", "all", "clash") for s in ("skills/normal", "extras/pick", "own/mine"))): skill(market / folder)
@@ -309,8 +319,9 @@ def the_real_installers():
     for name in ("all", "clash"): write(market / f"plugins/{name}/.claude-plugin/plugin.json", json.dumps({"name": name, "version": "1.0.0", "skills": ["./own/mine"]}))
     # Each installer writes its own files, so they run side by side. `npx skills` keeps no record of a skill for the whole Mac from a file:// address, so that one is a path.
     def with_npx():
-        skills("add", str(papers), "-g", "-y", "-s", "pdf", "-a", "claude-code"); skills("add", str(papers), "-g", "-y", "-s", "tax", "-a", "claude-code", "-a", "codex")
+        skills("add", str(papers), "-g", "-y", "-s", "pdf", "-a", "claude-code"); skills("add", str(papers), "-g", "-y", "-s", "tax", "forms", "Tax Forms", "-a", "claude-code", "-a", "codex")
         skills("add", f"file://{papers}", "-y", "-s", "pdf", "-a", "codex", at=repo); skills("add", str(papers), "-y", "-s", "forms", "--rename", "papers", "-a", "claude-code", at=repo)
+        skills("add", str(papers), "-y", "-s", "Tax Forms", *ODD.values(), "-a", "codex", at=book)
     def with_dotagents(): dota("init"); dota("remove", "dotagents", "-y"); dota("add", kit, "--all"); dota("--project", "init", at=repo); dota("--project", "add", kit, "saw", "--ref", "v1", at=repo)
     def with_claude(): tool("claude", "plugin", "marketplace", "add", str(market)); tool("claude", "plugin", "install", "tools@shop"); tool("claude", "plugin", "install", "tools@shop", "--scope", "project", at=other); [tool("claude", "plugin", "install", f"{name}@shop") for name in ("drawing", "loose", "all", "clash")]
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
@@ -325,7 +336,7 @@ def the_real_installers():
     for at, npx_list, dota_list in ((home, npx_mac, dota_mac), (repo, npx_repo, dota_repo)):
         a = ask(home, "sources", at=at); mine = None if at == home else repo; where = "the Mac" if at == home else "a repo"
         ours = {(k["name"], f) for s in by(a, "npx-skills", mine).values() for k in s["skills"] for f in k["folders"] or [None]}; theirs = {(k["name"], k["path"]) for k in npx_list if k["status"] != "untracked"}
-        case(f"npx skills lists the same skills, in the same folders ({where})", len(ours) == 2 and ours == theirs, [ours, npx_list])
+        case(f"npx skills lists the same skills, in the same folders ({where})", len(ours) == (4 if at == home else 2) and ours == theirs, [ours, npx_list])
         ours = {(k["name"], s["name"], bool(k["folders"])) for s in by(a, "dotagents", mine).values() for k in s["skills"]}
         case(f"dotagents lists the same skills, from the same sources ({where})", bool(ours) and ours == {(k["name"], k["source"], k["status"] == "ok") for k in dota_list["skills"]}, [ours, dota_list])
     case("the pin and the commit of dotagents", [(k["at"]["pin"], len(k["at"]["commit"] or "")) for k in by(a, "dotagents", repo)[kit]["skills"]] == [("v1", 40)], by(a, "dotagents", repo))
@@ -334,6 +345,23 @@ def the_real_installers():
     case("claude lists the same plugins, with the same version and folder", {(i, s["at"]["version"], s["folder"]) for i, s in ours.items()} == {(i, p["version"], p.get("readFromFolder", p["installPath"])) for i, p in listed.items()} and len(ours) == 6, [ours, listed])
     case("claude gives each plugin the same skills", {i: names(s["skills"]) for (i, repo), s in ours.items() if not repo and s["skills"] is not None} == has == {"tools@shop": ["drill", "fresh"], "drawing@shop": ["ink"], "loose@shop": ["normal", "pick"], "all@shop": ["mine", "normal", "pick"]} and "conflicting manifests" in str(listed["clash@shop", None]), [ours, has])
     case("what no installer put here is by hand", names(ask(home, "sources")["by_hand"]) == ["notes"], ask(home, "sources")["by_hand"])
+    # What `remove` answers for an installer's skill is a command that takes it away for good. When this fails: `its_remove` in core/app/remove.blood.
+    left = []
+    for at, *words in ((home, "Tax Forms"), (home, "tax"), (repo, "papers", "--here"), (repo, "saw", "--here"), (home, "hammer"), (home, kit)):
+        no = run(home, "remove", *words, at=at); line = re.findall(r"^  (cd .*)$", no.stderr, re.M)
+        if no.returncode == 0 or len(line) != 1: left.append((words, no)); continue
+        subprocess.run(["/bin/sh", "-c", line[0]], cwd=src, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+        if run(home, "remove", *words, at=at).returncode == 0 or re.findall(r"^  cd ", run(home, "remove", *words, at=at).stderr, re.M): left.append((words, line))
+        # Its name, unquoted, is the names of two others.
+        if words == ["Tax Forms"] and not all((home / ".agents/skills" / n / "SKILL.md").exists() for n in ("tax", "forms")): left.append((words, line, "took others"))
+    case("the command that remove gives for an installer's skill, or for its source, takes it away with its record", not left, left)
+    # The repo's own folder with the same files goes too, under whatever name `npx skills` makes of the skill's. When this fails: `folders` in core/sources/sources.blood, or `theirs` in core/app/remove.blood.
+    seen = {}
+    for name in ("Tax Forms", *ODD.values()):
+        put = [f.parent for f in book.glob(".agents/skills/*/SKILL.md") if f"name: {name}\n" in f.read_text()][0]; own = book / "data/skills" / put.name; shutil.copytree(put, own); said = run(home, "remove", name, "--here", at=book).stderr; line = re.findall(r"^  (cd .*)$", said, re.M)
+        if line: subprocess.run(["/bin/sh", "-c", line[0]], cwd=src, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+        seen[name] = (put.name, len(line), "in ~/book/data/skills too" in said, put.exists(), own.exists())
+    case("remove names the repo's own folder that npx skills then deletes", {x[1:] for x in seen.values()} == {(1, True, False, False)}, seen)
 
 
 with tempfile.TemporaryDirectory() as BASE:

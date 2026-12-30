@@ -122,7 +122,7 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
         if s.address is .Some(address) { out.push("  Address: ${answer.short(home, address)}\n") }
         if !s.records.is_empty() { out.push("  Record: ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n") }
         if s.plugin is .Some(p) {
-            out.push("  ${if p.state is .None { "Not known whether it is on" } else if p.state is .Some(.Auto) { "On" } else { "Off" }}${if p.state is .Some(_) && p.by is .Some(by) { ", by ${answer.short(home, by)}" } else { "" }}${if p.why is .Some(why) { ". ${std.text.replace(why, "${home}/", "~/")}" } else { "" }}\n  ${ways(s)}\n")
+            out.push("  ${if p.state is .None { "Not known whether it is on" } else if p.state is .Some(.Auto) { "On" } else { "Off" }}${if p.state is .Some(_) && p.by is .Some(by) { ", by ${answer.short(home, by)}" } else { "" }}${if p.why is .Some(why) { ". ${why}" } else { "" }}\n  ${ways(s)}\n")
         }
         if (s.skills ?? []).is_empty() { out.push("  ${no_skill(s)}\n") }
         for k in s.skills ?? [] {

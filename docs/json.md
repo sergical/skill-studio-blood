@@ -46,7 +46,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo` when the [history](#history) offers it too.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
-- **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `apply` or `away` is `Failed` where the command would be for that reason. While there is one, `next` of every
+- **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `apply` or `remove` is `Failed` where the command would be for that reason. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
   `undo`, and `said` names what stays and how.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
@@ -71,7 +71,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 ```
 
 - **`id`** names one copy of a skill, also when two folders hold the same name, and stays the same between runs. Readers do not
-  look inside it. `set` and `show` take an ID wherever they take a name. `show ID` is about that copy alone. `set ID` is about the skill that copy is of, with all
+  look inside it. `set`, `show` and `remove` take an ID wherever they take a name. `show ID` is about that copy alone. `set ID` is about the skill that copy is of, with all
   its copies, because a choice goes by name. It does only what `can` has in that copy's own row, and is `Failed` with the `why` of that row for anything else. A person may write a path to the folder too, as `library/pdf`.
 - **`mark`** changes whenever any byte of SKILL.md does, the header included, also when SKILL.md or its folder is a link. It is null when the file cannot be read. A reader that shows the text asks `show` again when it changes.
 - **`repo`** is the root of the repo whose own skill this is, or null for a global one. For a plugin's skill it is the repo the plugin was installed for. `set` goes by the same rule: a skill in a repo that
@@ -107,11 +107,35 @@ What each command adds:
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | How the copies differ, see [Copies](#copies) |
 | `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
-| `away`, `redo`, `update`, `remove` | The same as `undo` |
+| `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken` and `unknown`, and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
 | `history` | See [History](#history) |
 | `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
+
+## Remove
+
+`remove ID` takes that one copy, or for a folder outside every agent's own, the links to it. When it is the only one of its name it is `Failed`, and `next` holds `remove NAME`, which takes the skill for every agent. For a plugin's skill it is `Failed`
+too, and `next` holds the command for the whole plugin of Claude Code; `said` has that of Codex.
+
+After `remove pdf`, where pi's settings name a folder with an original in it, `data` holds:
+
+```json
+{
+  "skills": [],
+  "gone": ["/Users/me/.agents/skills/pdf"],
+  "plugins": [],
+  "left": [{ "id": "/Users/me/library/pdf", "agent": "pi", "why": "It still has pdf, at ~/library/pdf" }]
+}
+```
+
+- **A reader brings its list up to date** after every command that writes, by dropping what is in `gone` and putting in what is in `skills`. The two say what changed in the list of the folder the command ran in, also when `undo` or `redo` is of a change made in
+  another folder: `said` tells how that one stands. A skill is in `skills` also when only what can be chosen for it, or the reason, is another.
+- **`record`** is never in the answer of a command that writes. A reader keeps the one it has. Uses are counted by name. So when an ID in `skills` is new to the reader or comes with another name than it had, or an ID it had is in `gone`, it asks `list` again for the `record` of every skill
+  with those names, old and new. When `plugins` is not empty it asks for the `record` of every skill, as each may name a plugin as its source. An ID can come with another name: a plugin's skill is `lint` while a person's own link to it is there, and `tools:lint` without that link.
+- **`gone`** has a skill also when only links went and its folder stays, as in a repo's own `skills/`: no agent finds it any more. The skill of a plugin, to which a person's own link went, is not gone: it is in `skills` as `tools:lint`, with the same ID.
+- **`left`** has each agent that still has the skill from a folder `remove` does not touch, and `end` is `Partial`. The preview, `redo` and the preview of `redo` say the same.
+- `show NAME` of a skill that is gone is `Failed`. When a `remove` in effect took it from an agent, in the home folder or in the repo one stands in, `said` tells when, and `next` holds the `undo`, or `said` why it cannot be taken back.
 
 ## List
 
@@ -215,9 +239,10 @@ A source that is a plugin says in `plugin` how it stands for a session that star
 - **`by`** is the file that decides it, for Codex also a repo's `.codex/config.toml`, and null when none that counts says a word of it: then it is off. When the state is not known, `by` is the file that could not be read.
 - **`commands`** are those that Claude Code lists among its skills, as `tools:abc`, with `:` for each folder: `sub:deep`. It is null when they are not known, and always for Codex. `file` is null when the command's text stands in the plugin's own list. The skills of
   a plugin are in `skills` of the source, as for any other one.
-- **`set`, `undo`, `redo`, `update` and `remove`** name each plugin they changed in `plugins` of their `data`, with its skills as they are now in `skills`, and in `gone` those that went with it or with its older version: `{ "before": …, "after": … }`, each a whole entry of [Sources](#sources). `after` is null for one that is taken away.
+- **`set`, `undo`, `redo`, `update` and `remove`** name each plugin they changed in `plugins` of their `data`, by what changed in the list of plugins of the folder the command ran in: `{ "before": …, "after": … }`, each a whole entry of [Sources](#sources). `before` is null for one that was not there, and `after` for one that is taken away.
+  The skills that changed with it are in `skills` and `gone`, as after any other command.
   In the [history](#history) a plugin stands in `skills` by its full name, `tools@shop`.
-- **`update` and `remove` have no undo.** `undo` is null, `said` says so, and so does the answer to `--preview`, which a program shows before it asks the person. As text they also say it on stderr before they start. `Failed` means that the record
+- **`update` and `remove` of a plugin have no undo.** `undo` is null, `said` says so, and so does the answer to `--preview`, which a program shows before it asks the person. As text they also say it on stderr before they start. `Failed` means that the record
   of the plugin and its key in Claude Code's settings are as they were. `Partial` means that Claude Code's program did not finish and one of the two is otherwise all the same: `said` names what is and what is not, and `next` holds the command that goes on.
 - **`set` takes a plugin alone.** With more than one name, of which one is a plugin or belongs to one, it ends as `Failed` and changes nothing. `next` holds the command for each plugin.
 - When a plugin is installed more than once here, the two need `--scope user`, `project` or `local`. Without it they end as `Failed`, and `next` holds the command for each.
@@ -310,5 +335,5 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
-- **`skills`** are the names of all that a `set` named, also one that stood right already, of those an `apply` wrote something for, and of what lay in what an `away` moved. The change keeps that itself.
+- **`skills`** are the names of all that a `set` named, also one that stood right already, of those an `apply` wrote something for, and of what lay in what a `remove` moved. The change keeps that itself.
 - **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.

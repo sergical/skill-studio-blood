@@ -2,7 +2,7 @@
 /// and does not write down which. It takes every folder with the skill's name in any of them for its own, also when it removes one, so that is what is said here.
 namespace sources
 
-/// The folder `npx skills` makes for a skill called `name`: small letters, and `-` for each run of other signs.
+/// The folder `npx skills` makes for a skill called `name`: small letters, and `-` for each run of other signs. It is only the second way to know its skill, see `folders`: the name in the header is the first.
 fn npx_folder(name: str) -> str {
     let out = ""
     let low = std.text.lower(name)
