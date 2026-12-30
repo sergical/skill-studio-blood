@@ -100,7 +100,7 @@ What `update` leaves as it is, because it is rare:
 - A version that stands in the `source` of a row in `agents.toml`, as in `owner/repo@v1`: dotagents never writes one there. The skill is left alone and named.
 - `minimum_release_age` in `agents.toml`: while the newest commit is younger, the skill stays, and an older one that dotagents would take meanwhile is not looked for.
 - Plugins in `agents.toml`, `[[plugins]]`: they are not in `sources` either.
-- `undo` of a `remove` or an `update` does not see that a row `*` for another source, written since, also has a skill of that name.
+- A row `*` for another source, written since, that also has the skill: `undo` of an `update` does not see it.
 - A skill on `ask` for every agent whose author wrote the same for Codex and later drops it, updated while Codex is hidden: Codex has it automatic when it is shown again. `agents show codex` offers `apply`, which sets it to `ask`.
 - An empty folder in a skill: git keeps none, so it is gone after an update.
 - `redo` of an update does not ask again whether a choice for one repo holds, or one of an agent that was hidden when the update was made. `list` and `show` say how it stands then, and `undo` takes it back.
