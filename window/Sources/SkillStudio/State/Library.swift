@@ -65,8 +65,9 @@ final class Library {
     private(set) var unread: [SkillList.Unread] = [] { didSet { doubted = Set(unread.flatMap(\.agents)) } }
     /// The agents that may load more than the program could tell.
     private(set) var doubted: Set<Agent.ID> = []
-    /// When `skills` was read, or nothing before the first answer.
+    /// When `skills` was read, or nothing before the first answer. Goes up with every look, so what need not know that asks `hasList`.
     private(set) var read: Date?
+    private(set) var hasList = false
     /// Why the newest look failed. `skills` is then still the list from before.
     private(set) var trouble: Trouble?
     /// Whether the person's shell did not tell where agents keep their folders. The list is then that of the usual places, and
@@ -90,6 +91,17 @@ final class Library {
     private var looking: Task<Void, Never>?
     /// The question to the shell that has no answer yet.
     private var asking: Task<Void, Never>?
+    /// Tells of changes on the disk, once the window is open.
+    private var watch: Watch?
+    /// Whether it does. Each look tries again.
+    private(set) var isFollowing = true
+    /// Whether a look was called for that has to wait for the changes of this window.
+    private var isDue = false
+    /// Whether the change that runs needs the look itself.
+    private var isSettling = false
+    /// The look that follows one that failed. Only one does, until a look succeeds.
+    private var retry: Task<Void, Never>?
+    private let retryAfter: Duration
     /// The skill whose page called for the last look, so that one which stays wrong does not call for ever.
     private var missed: Skill.ID?
 
@@ -115,10 +127,11 @@ final class Library {
     var canUndo: Bool { !made.isEmpty || isBusy }
     var canRedo: Bool { presses.last.map { !$0.isSet } ?? !undone.isEmpty }
 
-    init(program: Program, shell: String? = nil, shellPatience: Duration = .seconds(15)) {
+    init(program: Program, shell: String? = nil, shellPatience: Duration = .seconds(15), retryAfter: Duration = .seconds(5)) {
         self.program = program
         self.shell = shell
         self.shellPatience = shellPatience
+        self.retryAfter = retryAfter
     }
 
     func skill(_ id: Skill.ID) -> Skill? {
@@ -156,7 +169,9 @@ final class Library {
 
     /// The first look, and another try when the shell was silent. Nothing is read before the shell has answered or its time
     /// is over: a list from the usual places would be a wrong one for a person who moved an agent's folder.
+    /// From then on every change on the disk calls for a look.
     func open() async {
+        watch = watch ?? Watch { [weak self] in Task { await self?.look() } }
         if let shell, asking == nil {
             asking = Task {
                 let told = await program.inTerminal(of: shell, patience: shellPatience)
@@ -173,33 +188,50 @@ final class Library {
 
     /// The person says that no agent's folder was moved. Holds until the app is opened again.
     func useUsualFolders() {
-        if isShellSilent, asking == nil { (shell, isShellSilent, canChange) = (nil, false, read != nil) }
+        if isShellSilent, asking == nil { (shell, isShellSilent, canChange) = (nil, false, hasList) }
     }
 
-    /// Asks the program for the whole list, as it is after this call. When that fails, the old list stays.
+    /// Asks the program for the whole list, as it is after this call. When that fails, the old list stays. There is one look at
+    /// a time and at most one after it, and while this window changes something it comes after that.
     func look() async {
+        if hasToWait { return }
         calls += 1
         let look = looking ?? Task {
-            repeat { await asking?.value } while await !lookOnce()
+            repeat { await asking?.value } while await !lookOnce() && !hasToWait
             looking = nil
         }
         looking = look
         await look.value
     }
 
+    /// Whether this window changes something. Then the look comes after it.
+    private var hasToWait: Bool {
+        if isBusy, !isSettling { isDue = true }
+        return isBusy && !isSettling
+    }
+
     /// Whether nothing happened meanwhile that calls for another look.
     private func lookOnce() async -> Bool {
-        let (call, change, isTold) = (calls, changes, shell == nil)
+        let (call, change, isTold, since) = (calls, changes, shell == nil, Watch.now)
         defer { looks += 1 }
         do {
             let reply = try await program.list()
             guard change == changes else { return false }
             take(reply.content)
-            (read, trouble, remark) = (.now, nil, reply.isPartial ? reply.said : nil)
+            if let watch { isFollowing = watch.follow(reply.content.watch, since: since) }
+            (read, hasList, trouble, remark) = (.now, true, nil, reply.isPartial ? reply.said : nil)
+            retry?.cancel()
+            retry = nil
             if isTold { canChange = true }
         } catch {
             trouble = error
             if error.isBroken { forget() }
+            if watch != nil, retry == nil {
+                retry = Task {
+                    try? await Task.sleep(for: retryAfter)
+                    if !Task.isCancelled { await look() }
+                }
+            }
         }
         return call == calls && change == changes
     }
@@ -253,6 +285,7 @@ final class Library {
                 }
             }
         }
+        // What is written with the same value is told to nobody, so nothing is drawn again for it.
         (agents, skills, unread) = (list.agents, rows, list.unread)
     }
 
@@ -298,11 +331,17 @@ final class Library {
             let isUnclear = await run(press)
             changes += 1
             if isUnclear {
+                isSettling = true
                 await look()
+                isSettling = false
                 // The bar over the list says why. The states in it are from before the change.
                 if trouble != nil { forget() }
             }
             presses.removeFirst()
+        }
+        if isDue {
+            isDue = false
+            await look()
         }
     }
 

@@ -64,6 +64,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     // Where every agent looks and keeps its settings, worked out once for the whole run.
     let told: Map<str, str> = Map.new()
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
+    if name == "list" && json { return answer.print(list_to_follow(home, folder, asked, told)?, name, json) }
     let who = scan.here(home, told)
     if name == "look" {
         let a = look(who, home, folder)

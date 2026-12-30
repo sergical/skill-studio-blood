@@ -83,6 +83,64 @@ fn follow(seen: view std.sync.Shared<std.sync.Mutex<Found>>, path: str, hops: u6
     real
 }
 
+/// What was asked of the disk: every path, there or not, with whether all below it counts, as for a folder that was listed and for what is not there; and the links that were followed.
+pub struct Notes { paths: Map<str, bool>, links: Vec<str> }
+pub fn notes() -> std.sync.Shared<std.sync.Mutex<Notes>> { std.sync.Shared.new_mutex(Notes { paths: Map.new(), links: [] }) }
+
+fn note(seen: view std.sync.Shared<std.sync.Mutex<Notes>>, path: str, below: bool) { seen.with_mutex { k => if below || !k.paths.contains_str(path) { k.paths.insert(path.clone(), below) } } }
+
+/// The disk for a run that says afterwards what its answer depends on, see `watch`.
+pub layer Read.Noted(move seen: std.sync.Shared<std.sync.Mutex<Notes>>): Read needs { Read } {
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { note(seen, dir, true); Read.list(dir)? }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { note(seen, path, false); Read.stat(path) catch { std.sys.IoError { kind, path: at } => { note(seen, path, true); fail std.sys.io(kind, at) } } }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { note(seen, path, false); Read.read_into(path, mut into)? }
+    fn read_start(path: str, most: u64, mut into: std.bytes.Bytes) fails { std.sys.IoError } { note(seen, path, false); Read.read_start(path, most, mut into)? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { note(seen, path, false); let to = Read.read_link(path)?; seen.with_mutex { k => k.links.push(path.clone()) }; to }
+    fn resolve(path: str) -> str fails { std.sys.IoError } { note(seen, path, false); Read.resolve(path)? }
+    fn map(path: str) -> std.ReadMap fails { std.sys.IoError } { note(seen, path, false); Read.map(path)? }
+}
+
+fn within(path: str, folders: Vec<str>) -> bool { folders.any { f => path == f || path.starts_with("${f}/") } }
+
+/// The fewest paths of `all` that with everything below them hold the rest, without those in `but`.
+fn tops(all: Map<str, bool>, but: Vec<str>) -> Vec<str> {
+    let (out, above): (Vec<str>, Map<str, bool>) = ([], Map.new())
+    for path in all.keys_view() {
+        if !path.starts_with("/") || path.len() == 1 || within(path, but) { continue }
+        let (over, listed): (Vec<str>, bool) = ([], false)
+        let up = std.path.parent(path) ?? "/"
+        while up.len() > 1 && !listed { listed = all.lookup_str(up) == .Some(true); over.push(up.clone()); up = std.path.parent(up) ?? "/" }
+        if listed { continue }
+        for o in over { above.insert(o.clone(), true) }
+        out.push(path.clone())
+    }
+    // One that was only looked at on the way to another comes and goes with that one.
+    out.retain { p => all.lookup_str(p) == .Some(true) || !above.contains_str(p) }
+    out.sort()
+    out
+}
+
+/// The paths where a change, at one of them or anywhere below, can change what was worked out while `seen` was noted, but for those in the folders `but`. Each is a real path, since macOS tells of a change
+/// by that one, or a link on the way to one, which stands for itself alone.
+pub fn watch(seen: view std.sync.Shared<std.sync.Mutex<Notes>>, but: Vec<str>) -> Vec<str> needs { Read } {
+    let all = seen.with_mutex { k => k.paths.clone() }
+    // Before any is dropped: what lies in a listed folder may be a link to elsewhere.
+    provide { Read.Noted(seen.share()) } { provide { Read.Look(found()) } {
+        for path in all.keys_view() {
+            if within(path, but) { continue }
+            let real = Read.resolve(path) catch { std.sys.IoError { .. } => continue }
+            note(seen, real, all.lookup_str(path) == .Some(true))
+        }
+    } }
+    // Nothing changes below the name of a link, only where it leads.
+    seen.with_mutex { k => for l in k.links { k.paths.insert(l.clone(), true) } }
+    // Git writes in its folder all day. HEAD is there as long as the repo.
+    tops(seen.with_mutex { k => k.paths.clone() }, but).map { p => 
+        let repo = p.ends_with("/.git") && try { Read.stat(p)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+        if repo { "${p}/HEAD" } else { p.clone() }
+    }
+}
+
 /// Whether an error says that nothing is there: no such thing, a file where a folder would have to be, or links that go round. Any other error says that it is not known,
 /// and is never taken for "nothing there".
 pub fn gone(kind: std.sys.IoKind) -> bool { kind is .NotFound || kind is .NotDir || kind == .Other { code: std.os.ELOOP } }
