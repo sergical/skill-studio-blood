@@ -17,7 +17,7 @@ fn studio_rows(c: wants.Choices, home: str, dir: str) -> Vec<Row> {
     for w in wishes {
         let .Some(came) = w.came else { continue }
         if came.from.is_empty() { continue }
-        out.push(Row { from: came.from.clone(), address: .Some(address_of(came.from, dir, "github.com")), skill: w.name.clone(), inside: some(came.path), at: At { pin: came.pin.clone(), commit: some(came.at), version: .None }, takes: .None, installed: .Some(true), tree: .None })
+        out.push(Row { from: came.from.clone(), address: .Some(address_of(came.from, dir, "github.com")), skill: w.name.clone(), inside: some(came.path), at: At { pin: came.pin.clone(), commit: some(came.at), version: .None }, takes: .None, installed: .Some(true), tree: .None, before: came.before.clone() })
     }
     out
 }
@@ -26,6 +26,7 @@ fn studio_rows(c: wants.Choices, home: str, dir: str) -> Vec<Row> {
 fn studio_moves(s: Source, k: Skill, to: Moved) -> Vec<Say> needs { disk.Read } {
     let (file, lost): (str, Vec<facts.Unread>) = (s.records[0].clone(), [])
     let repo = if s.repo is .Some(top) { facts.short(std.text.strip_suffix(file, "/${agents.WANTS}") ?? "", top) } else { "" }
-    let came = wants.Came { from: s.name.clone(), path: k.inside.clone() ?? ".", at: to.commit.clone(), pin: to.pin.clone() }
+    let came = wants.Came { from: s.name.clone(), path: k.inside.clone() ?? ".", at: to.commit.clone(), pin: to.pin.clone(), before: k.before.clone() }
+    if to.source is .Some(new) { came = wants.Came { from: new.name.clone(), path: new.inside.clone(), before: if s.is_at(new.address) { k.before.clone() } else { .Some(s.name.clone()) }, ..came } }
     wants.record(text_of(file, mut lost) ?? "", repo, k.name, .Some(came)).map { x => Say { file: file.clone(), skill: k.name.clone(), place: x.0.clone(), to: x.1.clone() } }
 }

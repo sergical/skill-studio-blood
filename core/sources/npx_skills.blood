@@ -81,12 +81,25 @@ fn npx_moves(s: Source, name: str, to: Moved) -> Result<Vec<Say>, str> needs { d
     if npx_version(file) < 2 { return .Err("") }
     let hash = if home { "skillFolderHash" } else { "computedHash" }
     // For a repo that is not on GitHub the record for the Mac has the same hash as one in a repo.
-    let own = !home || keys.bare(keys.get(text, .Field { at: at.clone(), key: hash.clone() }) ?? "").len() == 64
+    let own = !home || if to.source is .Some(new) { !is_short(new.name) } else { keys.bare(keys.get(text, .Field { at: at.clone(), key: hash.clone() }) ?? "").len() == 64 }
     let made = if own { npx_hash(to.files)? ?? { return .Err("") } } else { to.tree.clone() }
     let all: Vec<(str, Option<str>)> = [(hash, .Some(keys.quoted(made))), ("commit", .Some(keys.quoted(to.commit))), ("ref", if to.pin is .Some(p) { .Some(keys.quoted(p)) } else { .None })]
     // It hashed the SKILL.md alone, and after an update it hashes the whole folder.
     if !home { all.push(("computedHashScope", .None)) }
+    if to.source is .Some(new) { all.append_move(npx_source(new, home)) }
     .Ok(all.map { x => Say { file: file.clone(), skill: name.clone(), place: .Field { at: at.clone(), key: x.0.clone() }, to: x.1.clone() } })
+}
+
+/// What a record of `npx skills`, the one for the Mac for `home`, says of a skill from `new`, as its `add` writes it.
+fn npx_source(new: New, home: bool) -> Vec<(str, Option<str>)> {
+    let (kind, rest) = cut(key_of(new.address), "/")
+    let web = new.address.starts_with("http")
+    let git = if is_short(new.name) || (web && kind == "gitlab.com") { "${std.text.strip_suffix(new.address, ".git") ?? new.address}.git" } else { new.address.clone() }
+    let of = if is_short(new.name) { "github" } else if web && kind == "gitlab.com" { "gitlab" } else { "git" }
+    let name = if is_short(new.name) { new.name.clone() } else if web || !rest.contains("/") { git.clone() } else { rest }
+    let url: Option<str> = if home || of != "github" { .Some(keys.quoted(git)) } else { .None }
+    // The plugin is one of the old source, by whose name it listed the skill.
+    [("source", .Some(keys.quoted(name))), ("sourceType", .Some(keys.quoted(of))), ("sourceUrl", url), ("skillPath", .Some(keys.quoted(if new.inside == "." { "SKILL.md" } else { "${new.inside}/SKILL.md" }))), ("pluginName", .None)]
 }
 
 /// The hash `npx skills` 1.13 has for the files in the folder `dir`: of each, in the order of their paths, its path, its length and its content, with plain line ends. `None` when a link leads out of `dir`: what is there is not read.

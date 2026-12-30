@@ -8,9 +8,9 @@ pub fn whole(p: Place) -> bool { p is .Object { .. } || p is .Table { .. } || p 
 /// Whether the row that `row` leads to says `what` for `key`.
 fn says(items: Vec<Item>, row: Vec<str>, key: str, what: str) -> bool { items.any { it => it.kind is .Key && it.path == joined(row, key) && bare(it.text) == what } }
 
-/// The rows under `[[skills]]` with this name and source, each by the names that lead to it.
+/// The rows under `[[skills]]` with this name and source, or with any source for an empty one, each by the names that lead to it.
 fn skill_rows(items: Vec<Item>, name: str, source: str) -> Vec<Vec<str>> {
-    let rows = items.filter { it => it.kind is .Rows && it.path.len() == 2 && it.path[0] == "skills" && says(items, it.path, "name", name) && says(items, it.path, "source", source) }
+    let rows = items.filter { it => it.kind is .Rows && it.path.len() == 2 && it.path[0] == "skills" && says(items, it.path, "name", name) && (source.is_empty() || says(items, it.path, "source", source)) }
     rows.map { it => it.path.clone() }
 }
 

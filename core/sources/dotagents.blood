@@ -128,20 +128,39 @@ fn dotagents_together(s: Source, name: str, anew: bool) -> Vec<str> needs { disk
     out
 }
 
-/// What the records of dotagents' source `s` have to say once its skill `name` is as `to` has it: the `ref` of its row, and what was installed. Not when the version stands in the name of the source, where dotagents never writes one, nor when no row brings the skill from that source any more: the next install goes by the row.
+/// What the records of dotagents' source `s` have to say once its skill `name` is as `to` has it: the `ref` of its row, and what was installed. Not when the version stands in the name of the source, where dotagents never writes one, nor when no row brings the skill from that source any more: the next install goes by the row. To another source only a row of its own can move.
 fn dotagents_moves(s: Source, name: str, to: Moved) -> Result<Vec<Say>, str> needs { disk.Read } {
     let (b, out): (Both, Vec<Say>) = (both_of(s) ?? { return .Err("") }, [])
     let pin: Option<str> = if to.pin is .Some(p) { .Some(keys.quoted(p)) } else { .None }
     let (is, at): (Map<str, str>, Vec<str>) = (b.has.lookup_str(name) ?? { return .Err("") }, ["skills", name.clone()])
     let i = b.decides(name) ?? { return .Err("agents.lock says that it is from ${s.name}, and agents.toml does not ask for it from there. The next install of dotagents goes by agents.toml") }
     let w = b.asked[i].clone()
-    if field(b.list, i, "ref").is_empty() && !w.pin.is_empty() { return .Err("") }
-    out.push(Say { file: b.list_at.clone(), skill: name.clone(), place: .RowKey { name: w.name.clone(), source: field(b.list, i, "source"), key: "ref" }, to: pin.clone() })
+    if to.source is .Some(new) {
+        if w.name == "*" { return .Err("one row of agents.toml asks for all skills of ${s.name}, and a row has one source") }
+        let (source, url) = match dotagents_source(b.list, new) { .Err(why) => return .Err(why), .Ok(x) => x }
+        // Its source is another one before and after, so the row goes by the name alone.
+        for (key, v) in [("source", source.clone()), ("path", new.inside.clone())] { out.push(Say { file: b.list_at.clone(), skill: name.clone(), place: .RowKey { name: name.clone(), source: "", key: key.clone() }, to: .Some(keys.quoted(v)) }) }
+        for (key, v) in [("source", source), ("resolved_url", url), ("resolved_path", new.inside.clone())] { out.push(Say { file: b.lock_at.clone(), skill: name.clone(), place: .Toml { at: at.clone(), key: key.clone() }, to: .Some(keys.quoted(v)) }) }
+    } else if field(b.list, i, "ref").is_empty() && !w.pin.is_empty() { return .Err("") }
+    out.push(Say { file: b.list_at.clone(), skill: name.clone(), place: .RowKey { name: w.name.clone(), source: if to.source is .Some(_) { "" } else { field(b.list, i, "source") }, key: "ref" }, to: pin.clone() })
     // Older versions wrote `commit`.
     let key = if is.contains_str("commit") && !is.contains_str("resolved_commit") { "commit" } else { "resolved_commit" }
     out.push(Say { file: b.lock_at.clone(), skill: name.clone(), place: .Toml { at: at.clone(), key }, to: .Some(keys.quoted(to.commit)) })
     out.push(Say { file: b.lock_at.clone(), skill: name.clone(), place: .Toml { at, key: "resolved_ref" }, to: pin })
     .Ok(out)
+}
+
+/// How the records of dotagents name the source `new`, and its address in the lock. Else why `list`, its `agents.toml`, does not take it, as the end of a sentence.
+fn dotagents_source(list: str, new: New) -> Result<(str, str), str> {
+    let (short, key) = (is_short(new.name), std.text.lower(key_of(new.address)))
+    if !short && !["https://", "ssh://", "git@"].any({ x => new.address.starts_with(x) }) { return .Err("dotagents takes no address like ${new.address}") }
+    let rules: Vec<str> = ["github_orgs", "github_repos", "git_domains"]
+    let has = rules.map { of => (keys.items(list, ["trust"], of) ?? []).map { x => std.text.lower(x) } }
+    let allows = if short { has[0].any({ x => key.starts_with("github.com/${x}/") }) || has[1].any({ x => key == "github.com/${x}" }) } else { has[2].any { x => within(key, x) } }
+    if !allows && !(keys.under(list, ["trust"]) ?? []).is_empty() && keys.get(list, .Toml { at: ["trust"], key: "allow_all" }) != .Some("true") { return .Err("[trust] in agents.toml does not allow ${new.name}, and dotagents would refuse it") }
+    if !short { return .Ok(("git:${new.address}", new.address.clone())) }
+    let named = keys.bare(keys.get(list, .Toml { at: [], key: "defaultRepositorySource" }) ?? "") == "gitlab"
+    .Ok((if named { new.address.clone() } else { new.name.clone() }, new.address.clone()))
 }
 
 /// How many minutes old a commit has to be before dotagents takes it from source `s`, or 0 when `agents.toml` does not say, or leaves this source out.

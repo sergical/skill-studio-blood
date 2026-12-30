@@ -74,7 +74,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Note about helper agents a source ships that are not installed | merge | missing | S | One line in `show SOURCE` |
 | Copy a line that lets a teammate install the same thing | keep | missing | S | `show SOURCE` prints it, without secrets |
 | Make a new pack folder from installed skills | keep | missing | S | `export FOLDER NAME...`, only into a new or empty folder |
-| Move skills to another repo, such as your fork | merge | missing | S | `update NAME --from SOURCE`. Undo brings the old source back |
+| Move skills to another repo, such as your fork | merge | done | S | `update NAME --from SOURCE`, one skill at a time, whoever installed it. Undo brings the old source back |
 | Bring back the skills a repo's lock file names | merge | missing | S | `apply --here`. It runs the installer that owns the lock and refuses to touch an edited copy |
 | Skills that come inside npm packages | merge | missing | S | The same `apply --here` runs `npx skills` for it. Copy none of Rust's dependency reading |
 
@@ -111,6 +111,8 @@ What `update` leaves as it is, because it is rare:
 - A skill on `ask` for every agent whose author wrote the same for Codex and later drops it, updated while Codex is hidden: Codex has it automatic when it is shown again. `agents show codex` offers `apply`, which sets it to `ask`.
 - An empty folder in a skill: git keeps none, so it is gone after an update.
 - `redo` of an update does not ask again whether a choice for one repo holds, or one of an agent that was hidden when the update was made. `list` and `show` say how it stands then, and `undo` takes it back.
+- `--from` a source that is not on GitHub and has two skills of that name: SOURCE cannot name a folder there, so the skill cannot be moved to either. `remove` and `add` with the folder do it.
+- `show SOURCE` says where a skill came from before only for one that Skill Studio added: the records of the two installers have no place for it. How many commits lie between the two is not said, since the record has one commit and `show` asks no source. It has the command that compares them instead.
 - `redo` gives a script back its executable bit when a person changed only that bit after `undo`. Another `undo` recovers it.
 
 What `remove` leaves as it is, because it is rare:
@@ -302,6 +304,13 @@ Everything is fetched and judged before anything is written, so Ctrl-C until the
 | A source that only a repo's own record names | It takes `--trust` | Anybody may have written that record, see `add` |
 | `update NAME --pin NEW` | The pin and the files change together. A commit takes `--trust`, as with `add` | |
 | `update NAME --newest` | The pin goes, and the skill follows the default branch again | A flag cannot be the name of a branch |
+| `update NAME --from SOURCE` | The skill comes from that source from now on: its folder there takes the place of the one here, and the record names the new source, commit and pin. It is found by its name, or by the folder in SOURCE. None or several there is refused as by `add`, with the commands to choose | It is `update` in all else: choices, `--preview`, `--pin`, one `undo` |
+| `--from`, and no skill here is from that source yet | It takes `--trust`, also when no file changes | The same rule as `add`. From then on the source counts as known |
+| `--from`, and the person edited the skill | It stays, unless the files here are those of the new source: then it goes, and only the record changes | A person who pushed the edit to their fork loses nothing |
+| `--from`, and the old source does not answer any more | The new one is asked for the installed commit, which a fork has. Without it the skill stays, unless its files are the same there | Else nobody can tell whether it was edited |
+| `--from` with several names, `--all` or a source | Refused | Each skill has a place of its own in the new source |
+| `--from`, and one row `*` of `agents.toml` brings the skill | Refused, with `remove` and `add` as the way: `remove` puts it into the `exclude` of that row | A row has one source for all its skills |
+| `--from`, and `[trust]` in `agents.toml` does not allow the new source | Refused, with the reason | dotagents' next `install` would fail |
 | The source moved on, and the skill's own folder is the same | "The newest already", and nothing is written. Of a pinned one that was asked for by name it also names the pin and the way out | A repo moves for other reasons |
 | The person edited the skill, or whether they did is not known | It is left alone and named, with the commands to give up the one here | See below |
 | The new version cannot hold what the person chose, such as `ask` for Claude Code beside `user-invocable: false` | Left alone and named, with the skill, the agent, the repo if it is for one, and the reason | See below |
@@ -433,6 +442,11 @@ Read from the source of `npx skills` 1.13.1 and 1.6.0 and of dotagents 3.5.0 and
 - `minimum_release_age` in `agents.toml` makes `install` take the newest commit that is old enough. `update` leaves the skill alone until the newest commit is that old, or `install` would take the skill back a step.
 - What dotagents copies is the whole folder without `.git`. `npx skills` leaves out `metadata.json` too.
 - **Tried with `update` itself**, on three skills of `vercel-labs/agent-skills`, for `npx skills` also of `anthropics/skills`, one of them edited. After it `npx skills` 1.13.1 and 1.6.0 said "up to date" for the two and wrote 0 files, for the Mac and with 1.13.1 in a repo. `install` of dotagents 3.5.0 and 2.2.0 then changed one file, the edited one, as it does without us, and 0 files after a row `*` for nine skills. `undo` left 0 files that differ from before.
+
+**Another source for one skill (step 21b): yes, for both.** Tried with `npx skills` 1.13.1 and dotagents 3.5.0, which installed two skills from one repo, by `owner/repo` and by an https address elsewhere, for the Mac and in a repo. `update NAME --from` moved one of them to a fork that has it in another folder, while the old repo got a newer version of it. Then `check` and `update` of `npx skills` said "up to date" and wrote 0 files, and `install`, `list` and `doctor` of dotagents left the skill and its entries byte for byte as they were:
+
+- `npx skills` needs `source`, `sourceType`, `sourceUrl` and `skillPath` beside the commit and the hash. A repo's record has no `sourceUrl` for GitHub. The record for the Mac has git's hash of the folder for GitHub, and its own hash for any other server.
+- dotagents needs `source` and `path` in the row and `source`, `resolved_url` and `resolved_path` in the lock. An address outside GitHub needs `git:` before it, or dotagents takes it for a website.
 
 ## Behaviour worth keeping
 

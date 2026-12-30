@@ -47,7 +47,7 @@ pub enum Place {
     SkillRow { name: str, source: str }
     /// `name` in the list `exclude` of the row under `[[skills]]` for every skill of `source`.
     But { source: str, name: str }
-    /// `key` in the row under `[[skills]]` with this name and source.
+    /// `key` in the row under `[[skills]]` with this name and source. With an empty `source` it is the one row with this name: then `key` may be the source itself.
     RowKey { name: str, source: str, key: str }
     /// A member of the JSON object at `at` in an installer's record. In an agent's settings it is `Json`.
     Field { at: Vec<str>, key: str }

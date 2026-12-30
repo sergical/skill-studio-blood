@@ -310,6 +310,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
   that a plugin or an npm package has. For a source each is null when its skills differ. A plugin that is read live has the version its files have now, and no `commit`.
 - **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
 - **`tree`** of a skill is there only when its record has no commit: the hash git gave its folder in the source when it was installed, as older versions of `npx skills` wrote it.
+- **`before`** of a skill is there only when `update --from` moved it: the source it came from until then, as `--from` takes it. Only Skill Studio's own record has it.
 - **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
   installs for agents Skill Studio does not know. **`installed`** is false for a skill that
   `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. For `skill-studio` it is false when the folder is gone: `remove` with the source then takes out its line. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
@@ -388,6 +389,7 @@ name it asks only for that skill or that source.
 - **`scripts`** has only what is new in this version, and **`trust`** why it takes `--trust`, both as in [Skills of a git repo](#skills-of-a-git-repo).
 - **`came` and `went`** name the skills inside this one that the new version has and the old one had not, and the other way round.
 - **`turned`** has each agent that counts and stands to the skill, or to the one inside it that `name` says, otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.
+- **`before`** is there only for a skill that `--from` moves: the source it came from until then. `from` is a commit of that one, and `to` one of `source`.
 
 ## Skills of a git repo
 
