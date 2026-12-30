@@ -43,7 +43,7 @@ fn entry(s: sources.Source, at: sources.At) -> Entry {
     Entry {
         of: s.clone()
         shown: answer.Origin { installer: s.installer, name: s.name.clone(), address: s.address.clone(), repo: s.repo.clone(), scope: s.scope.clone(), pin: at.pin.clone(), commit: at.commit.clone(), newest: .None, moved: .None, why: .None, skills: [] }
-        held: fetch.Held { follow: if s.installer is .ClaudePlugin && at.pin is .Some(p) && p.len() == 40 { .Offered { commit: p.clone() } } else { .Pin { name: at.pin.clone() } }, commit: at.commit.clone(), left_out: s.installer.leaves_out(), exact: s.installer is .SkillStudio, skills: [] }
+        held: fetch.Held { follow: if s.installer is .ClaudePlugin && at.pin is .Some(p) && p.len() == 40 { .Offered { commit: p.clone() } } else { .Pin { name: at.pin.clone() } }, commit: at.commit.clone(), left_out: if s.installer is .SkillStudio { sources.LACKS } else { s.installer.leaves_out() }, exact: s.installer is .SkillStudio, skills: [] }
     }
 }
 

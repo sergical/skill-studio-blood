@@ -43,6 +43,8 @@ pub enum Thing {
     /// A copy of the folder `from`, which held `holds` when the change was asked for: see `disk.whole`.
     Folder { from: str, holds: str }
     Link { target: str }
+    /// A copy of the file `from`, whose hash was `holds`.
+    File { from: str, holds: str }
 }
 
 @derive(Eq, Show, std.Json)
@@ -435,8 +437,8 @@ pub fn mends(c: Change) -> bool { c.edits.any { e => e is .Keys { sets, .. } && 
 pub fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }
 /// Whether `c` puts something where nothing was, or only a link, as `add` does and `update` does not.
 pub fn adds(c: Change) -> bool { c.edits.any { e => e is .Put { .. } && !exchanges(e) } }
-/// Whether `e` puts another version of a folder in its place, in one move: at no moment is there none.
-pub fn exchanges(e: Edit) -> bool { e is .Put { was: .Folder { .. }, what: .Folder { .. }, .. } }
+/// Whether `e` puts something in the place of what was there, in one move: at no moment is there none. `add` puts a link in the place of a dead one that says the same.
+pub fn exchanges(e: Edit) -> bool { match e { .Put { was: .Folder { .. }, .. } => true, .Put { was: .Link { target }, what, .. } => what != .Link { target: target.clone() }, _ => false } }
 
 /// Change `c` as a turn made it by its exchanges `flips`: where the undo of an exchange found nothing, since the person had moved the new version away, that turn put the old one there as `add` does.
 fn as_turned(c: Change, flips: Vec<Flip>) -> Change {
@@ -625,7 +627,10 @@ pub fn from_kept(root: str, name: str, c: Change) -> Change needs { disk.Read } 
     let .Some(p) = past(dir, c)? else { return c.clone() }
     let out = c.clone()
     for i in 0..c.edits.len() {
-        if c.edits[i] is .Put { at, was, what: .Folder { holds, .. } } && newest(dir, c, p, i) is .Some((f, _)) { out.edits[i] = .Put { at: at.clone(), was: was.clone(), what: .Folder { from: tucked(dir, c, f), holds: holds.clone() } } }
+        if c.edits[i] is .Put { at, was, what } && !(what is .Link { .. }) && newest(dir, c, p, i) is .Some((f, _)) {
+            let from = tucked(dir, c, f)
+            out.edits[i] = .Put { at: at.clone(), was: was.clone(), what: match what { .Folder { holds, .. } => .Folder { from, holds: holds.clone() }, .File { holds, .. } => .File { from, holds: holds.clone() }, .Link { target } => .Link { target: target.clone() } } }
+        }
     }
     out
 }
@@ -776,10 +781,11 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             let kept = if was is .Some((f, after)) && !after && turned is .None && mark(spare_of(dir, c, f)) == f.live { tucked(dir, c, f) } else { "" }
             if (was is .None || !kept.is_empty()) && whole && live.is == held && side is .After {
                 let made = "${std.path.join(dir, spare)}${at.real[top.len()..at.real.len()]}"
-                let source = if what is .Folder { from, .. } && kept.is_empty() { from.clone() } else { kept.clone() }
-                match what { .Folder { .. } => disk.Change.copy(source, made)?, .Link { target } => disk.Change.link(made, target)? }
+                let source = if what is .Folder { from, .. } | .File { from, .. } && kept.is_empty() { from.clone() } else { kept.clone() }
+                match what { .Folder { .. } => disk.Change.copy(source, made)?, .Link { target } => disk.Change.link(made, target)?, .File { .. } => { let data = std.bytes.Bytes.new(); disk.Read.read_into(source, mut data)?; disk.Change.keep(made, data, source, 0o644u32)? } }
                 // The copy is what was there when the change was asked for, or it is not put in place. A look ahead, which makes none, asks what it would be made from.
-                if !(what is .Folder { holds, .. } && disk.whole(if nothing(made) { source } else { made }, disk.litter())? != holds) { return .Some(Flip { edit: i, live, new: mark(std.path.join(dir, spare)), spare, top: if top == at.real { "" } else { top }, bits: mark(made).mode }) }
+                let it = if nothing(made) { source.clone() } else { made.clone() }
+                if match what { .Folder { holds, .. } => disk.whole(it, disk.litter())? == holds, .File { holds, .. } => disk.print(it)? == .File { hash: holds.clone() }, .Link { .. } => true } { return .Some(Flip { edit: i, live, new: mark(std.path.join(dir, spare)), spare, top: if top == at.real { "" } else { top }, bits: mark(made).mode }) }
                 out.changed_since.push(source)
                 return .None
             }
@@ -790,7 +796,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 return .None
             }
             // It is what was put there, by every byte and bit. That Finder looked at it is no edit.
-            let same = match what { .Folder { holds, .. } => live.is is .Folder { .. } && disk.whole(at.real, [".DS_Store"])? == holds, .Link { target } => live.is == .Link { target: target.clone() } }
+            let same = match what { .Folder { holds, .. } => live.is is .Folder { .. } && disk.whole(at.real, [".DS_Store"])? == holds, .Link { target } => live.is == .Link { target: target.clone() }, .File { holds, .. } => live.is == .File { hash: holds.clone() } }
             // After such an undo there is no new version left to put back.
             if side is .After && !(held is .Nothing) && f.live.is is .Nothing { out.against.push("${at.asked}: what this change had put there was moved away before it was undone, so it is not here to put back. Give the command again to have it"); return .None }
             if turned is .Some(_) && (same || side is .After) { return turned }

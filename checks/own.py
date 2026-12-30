@@ -74,7 +74,7 @@ def taken_up():
     write(d / "agents.lock", re.sub(r"\[skills.pdf\].*?\n\n", '[skills.pdf]\nsource = "path:skills/pdf"\n\n', (d / "agents.lock").read_text(), flags=re.S))
     a = do(home, "outdated", "pdf"); b = do(home, "update", "pdf")
     # When this fails: `only_lies` in app/outdated.blood.
-    case("a row that sync of dotagents made for a skill where it lies is no second source of it", [(s["name"], s["installer"]) for s in a["data"]["sources"]] == [("acme/kit", "skill-studio")] and "path:" not in b["said"], [a, b])
+    case("a row that sync of dotagents made for a skill where it lies is no second source of it", [(s["name"], s["installer"]) for s in a["data"]["sources"]] == [("acme/kit", "skill-studio")] and b["end"] == "Done" and "path:" not in b["said"] and "Newer." in (d / "skills/pdf/SKILL.md").read_text(), [a, b])
 
 
 if __name__ == "__main__":
@@ -82,7 +82,7 @@ if __name__ == "__main__":
     with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
     write(BASE / "gitconfig", f'[url "git://127.0.0.1:{port}/"]\n insteadOf = https://github.com/\n[user]\n name = a\n email = a@example.org\n[init]\n defaultBranch = main\n')
     git(KIT, "init", "-q"); git(KIT, "config", "uploadpack.allowFilter", "true"); git(KIT, "config", "uploadpack.allowAnySHA1InWant", "true"); (KIT.parent / "kit.git").symlink_to("kit")
-    write(KIT / "shared/terms.txt", "Terms.\n"); (KIT / "skills/pdf").mkdir(parents=True); (KIT / "skills/pdf/guide.txt").symlink_to("steps.txt"); (KIT / "skills/pdf/terms.txt").symlink_to("../../shared/terms.txt")
+    write(KIT / "shared/terms.txt", "Terms.\n"); (KIT / "skills/pdf").mkdir(parents=True); (KIT / "skills/pdf/guide.txt").symlink_to("steps.txt"); (KIT / "skills/csv").mkdir(); (KIT / "skills/csv/terms.txt").symlink_to("../../shared/terms.txt")
     FIRST = commit({f"skills/{n}/SKILL.md": text_of(n) for n in NAMES} | {"skills/pdf/steps.txt": "one\n"})
     OLD = BASE / "old"; git(BASE, "clone", "-q", str(KIT), str(OLD)); LAST = commit({f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in NAMES} | {"skills/pdf/steps.txt": "two\n"})
     daemon = subprocess.Popen(["git", "daemon", "--export-all", "--reuseaddr", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE / 'srv'}"], env=env(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.5)

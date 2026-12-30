@@ -316,9 +316,10 @@ fn unwritten_for(r: Run, o: answer.Origin, name: str, records: Vec<str>, why: st
     "${name} was not updated, because ${spoken(records.map { f => answer.short(r.home, f) })} ${if records.len() == 1 { "is" } else { "are" }} not written in a way this program can change safely${if how.is_empty() { "" } else { ". This has ${installer(o.installer)} do it, for good and without undo: ${how}" }}"
 }
 
-/// The folders of the skill `k` of source `s` as places to put another one, with what each holds now. Skill Studio's is the one it made. Of another installer it is each copy, by the path an agent finds it at.
+/// The folders of the skill `k` of source `s` as places to put another one, with what each holds now. Skill Studio's is the one in the shared folder, when there is one. Else it is each copy, by the path an agent finds it at.
 fn spots_of(a: Look, s: sources.Source, k: fetch.Installed) -> Vec<change.Edit> needs { disk.Read } {
-    let at: Vec<str> = if s.installer is .SkillStudio { [std.path.join(a.facts.folder, "${SHARED}/${k.name}")] } else { (k.folders ?? []).map { f => if a.facts.entries.find({ e => e.kind is .Folder && disk.firm(e.path) == f }) is .Some(e) { e.path.clone() } else if a.facts.entries.find({ e => behind(a, e) == f }) is .Some(e) { e.path.clone() } else { f.clone() } } }
+    let shared = std.path.join(a.facts.folder, "${SHARED}/${k.name}")
+    let at: Vec<str> = if s.installer is .SkillStudio && ((k.folders ?? []).is_empty() || !change.nothing(shared)) { [shared] } else { (k.folders ?? []).map { f => if a.facts.entries.find({ e => e.kind is .Folder && disk.firm(e.path) == f }) is .Some(e) { e.path.clone() } else if a.facts.entries.find({ e => behind(a, e) == f }) is .Some(e) { e.path.clone() } else { f.clone() } } }
     at.map { p => change.put_of(p, .Folder { from: "", holds: "" }) }
 }
 
