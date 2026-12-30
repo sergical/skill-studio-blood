@@ -61,7 +61,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
-| Remove a skill or a whole source, with undo | keep | partly | M | `remove NAME`, `remove PATH` or `remove SOURCE`: see "What `remove` does" below. Missing: a skill that an installer put there, whose record must go too. The answer names the installer's own command until step 22 |
+| Remove a skill or a whole source, with undo | keep | done | M | `remove NAME`, `remove PATH` or `remove SOURCE`: see "What `remove` does" below. What an installer wrote down of the skill goes with it, without running the installer: see "The records of the two installers" |
 | Limit on what is kept for undo | keep | done | S | As in Rust, the newest 20 changes that keep a whole folder keep it. The folder of an older one goes to the Mac's Trash in a parcel with the skill's name, and `history`, `show` and `undo ID` say when, and how to have the skill again. Settings changes keep everything. How: "More rules" in [architecture.md](../architecture.md#one-function-to-settle-them) |
 
 ### Sources (packs), sharing, repos
@@ -110,6 +110,17 @@ What `remove` leaves as it is, because it is rare:
 - A link in another repo to a skill of the home folder: neither `remove` nor a `redo` from elsewhere looks for it, only for those in the repo it runs in.
 - Two copies that differ only in whether a folder inside may be written: they count as the same. `undo` brings both back as they were.
 - `remove .` from inside the skill: it is refused, and the folder it names is not a clear one.
+- A comment between the first and the last line of a row in `agents.toml` goes with the row, and `undo` brings it back. A comment above the row stays.
+- Two sources in `agents.toml` that both take every skill, and that both have one of the same name: only the one the skill came from lets go of it, since what the other one has is not known without asking it.
+- Plugins and subagents of a source in `agents.toml` stay when the source goes.
+- The lines of `.agents/.gitignore`: when that file changed since, `undo` puts the skill's line at its end. The order of rules that contradict each other can then be another one than before.
+- A `.agents/.gitignore` that cannot be read: it is left as it is, and so may go on hiding a later skill of that name from git.
+- A record that a newer version of its installer wrote anew between `remove` and `undo`: `undo` puts the entry back the way it was written before.
+- A link that `npx skills` made for an agent we do not know, in a folder that a link leads to, such as a `~/.config` kept elsewhere: it stays, and leads to nothing.
+- A whole source that was removed, and one of its skills then installed from another source: `undo` brings the row for every skill back beside the new one. `agents.toml` shows both.
+- A record that is a link to a file nobody may read: `remove` goes on without it, and an install may bring the skill back.
+- A record that somebody changes in the second in which `remove` writes: what it says since is not asked again.
+- `npx skills update --discover` offers every skill of a source that is not installed, so also one that was removed. It does so after its own `remove` too.
 - A plugin that its marketplace withdrew: `update` asks the marketplace, Claude Code then refuses, and the answer says that nothing was changed, though what the marketplace says of other plugins may be newer now. Its `data` is null, so a reader asks again.
 
 What the limit on kept folders leaves as it is:
@@ -313,10 +324,19 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | The skill lies in a folder that pi's settings name, in a repo or not | The same, also by its path. pi still has it, so the answer is `Partial`, or refused when no link is there to take | A person names such a folder because the originals are in it |
 | A link in an agent's folder leads into a checkout, such as one of settings | The link goes, the checkout stays and is named | The checkout is what other computers get |
 | The agent's whole skills folder is a link to a checkout | The skill in it stays, the answer names it, and is `Partial` when an agent still has the skill from there. When nothing else is left to take, it is refused | The same |
-| `npx skills` or dotagents put the skill there | Refused, with the reason and that tool's own command. For a source, the command that takes the whole source | Its record would bring the skill back at the next `install`. Step 22 runs that command itself |
-| ... in a repo that has any folder in `skills/`, `agent/skills/` or `data/skills/`, and the tool is `npx skills` | The answer names those of the three, warns that the command may delete a skill of that name there, whatever its folder is called, and says to commit first | The tool may delete it, see below. It has its own rules for a folder's name, so none is guessed |
+| `npx skills` or dotagents put the skill there | It goes, with its links, and in the same change what their records say of it, also when both name it, or one of them and Skill Studio. The answer names each file. For a source, all its skills, its rows and its entries go. No installer runs, so no Node and no network are needed | The record would bring the skill back at the next `install`. `undo` brings all of it back as it was |
+| ... in a repo | The answer says that `agents.toml` or `skills-lock.json` is usually shared through git, so that others lose the skill too once this is committed | The file belongs to everyone who works there |
+| ... and `npx skills` linked it for an agent we do not know | That link goes too, when it leads to the skill's own folder and no folder on the way to it is a link. What is no link, such as a repo's own `data/skills/NAME`, stays and is named | The link would be dead, and the folder may be the original |
+| ... and only a link or one of several copies goes | The record stays, and the answer says that the installer may put it back | The skill is still installed |
+| ... and dotagents only wrote down where it lay (`path:skills/NAME`), as its `sync` does with every skill made by hand | It goes like any skill made by hand, with its row and its entry. The answer says that this is the only copy, and that `undo` brings it back | Nothing is deleted: the folder is kept as after any removal. dotagents' own `remove` deletes it for good |
+| ... and dotagents copied it from another folder on this Mac (`path:own/NAME`) | The copy goes. The folder it was copied from is not touched | That one is the person's |
+| ... and the record is of a newer version, or written in another form than the installer's own, such as rows in braces | Refused before anything moves, with the file and the installer's own command | Nobody else's file is changed on a guess |
 | ... and the path is a link the person made to a skill of dotagents | The link goes | dotagents has no record of it |
-| An installer's record cannot be read | Refused, and named | The skill may be the installer's |
+| ... and with `--here` a record in the repo is a link to a file outside it | Refused, and where it leads is named | `--here` never writes outside the repo |
+| ... and `undo` comes when `agents.toml` has a row for that skill from another source | Refused, and that row is named | With two rows for one skill dotagents installs both, and the old one can win |
+| ... and `redo` comes when the lists changed, so that `remove` would now write something else in them | Refused, and `remove` is offered | A new row for all skills of the source would bring the skill back |
+| An installer's record cannot be read, for the Mac or, with `--here`, in the repo | No skill is removed there, also when another record names it. The file is named, with that installer's own command. A dead link still goes by its path | That record may name the skill too, and its installer would bring it back |
+| Claude Code brings the skill itself | Refused, and `set NAME off` is offered | It would put it back |
 | A skill of a plugin, by its name or its ID | Refused, with `remove tools@shop`, or for Codex with its own command | Claude Code would load it again |
 | ... and the path or the name is that of a link the person made to it | The link goes, and the answer says that the plugin still has the skill | The link is the person's, the folder is the plugin's |
 | An ID | As its path. For a folder that agents have by links alone, those links go | |
@@ -362,8 +382,36 @@ Whether another skill names this one in its text is for step 11, where that is r
 1. **Read the installers' records** into `facts`: `.skill-lock.json`, `skills-lock.json`, `agents.toml` with `agents.lock`, `installed_plugins.json`. Reading only.
 2. **`fetch`**: one package that starts `git` and gives a commit and its skill folders. Tried on 0.0.26: a timeout also ends the program's children, but what it had printed is lost. `Command` has no way to set a variable, so start git through `/usr/bin/env GIT_TERMINAL_PROMPT=0`. Then `outdated` and `show SOURCE`.
 3. **An edit that puts a whole folder in place.** `change` can move a folder aside today. Its exchange already works both ways, so this is a new kind of edit, not a new engine. Then `add`, `update` and `remove` for Skill Studio's own skills.
-4. **Run an installer and record what it changed.** Copy the folders and records it may touch into the change's folder first (`cp -c` costs no space on a Mac), run it, compare, and save the differences as edits. One function for all installers replaces most of the rules below about undo.
+4. **Write into an installer's record what it would write itself**, in the same change as the folder, and never run it. `remove` does this. `update` can too: see "The records of the two installers".
 5. Own versions, plugins, then Browse. For skills.sh use the Mac's `curl`: Blood's own encryption is not audited.
+
+### The records of the two installers
+
+Read from the source of `npx skills` 1.13.1 and 1.6.0 and of dotagents 3.5.0 and 2.2.0, and tried with all four in temporary homes on 30 December 2026: a home and a repo each.
+
+| | `npx skills` | dotagents |
+|---|---|---|
+| For the Mac | `~/.agents/.skill-lock.json`, or `$XDG_STATE_HOME/skills/.skill-lock.json`: version 3 | `~/.agents/agents.toml` and `agents.lock`: version 1 |
+| In a repo | `skills-lock.json` at the top, shared through git: version 1 or 2 | The same two at the top. The list is shared, the lock is normally not. Also `.agents/.gitignore`, with a line `/skills/NAME` for each skill |
+| Of one skill | One entry under `skills` | A row `[[skills]]` with its name, or one with the name `*` for all of a source, and a table `[skills.NAME]` in the lock |
+| Other state | None. A file `<record>.lock` is there only while it runs | None. The copy of the source in `~/.local/dotagents` is only a cache |
+
+**`remove` without the installer: yes, for both.** One home had the installer's own `remove`, a second one the same skills taken out by hand:
+
+- `npx skills` 1.13.1: 0 files differ. `list`, `check`, `update` and in a repo `install` answer the same in both, and nothing comes back. 1.6.0 lays out its record otherwise, and answers the same.
+- dotagents, both versions: only blanks in `agents.toml` differ. `list`, `doctor`, `sync` and `install` end with 0, and nothing comes back.
+- Its own `remove` has a fault that this does not: where a skill has a row of its own and a `*` row takes it too, it takes out the first alone, and the next `install` brings the skill back. So the name goes into `exclude` of every `*` row of the source as well.
+- The line in `.agents/.gitignore` must go: it would hide a later skill of that name from git.
+
+**`update` without the installer (step 22b): yes, for both.** The new folder was put in place by hand, from a plain `git clone`, and the record written by hand:
+
+- **`npx skills`, for the Mac: yes.** `skillFolderHash` is what `git rev-parse COMMIT:FOLDER` says, the same for 2 of 2 skills of a real repo on GitHub. For a skill at the top of its repo it is the commit. 1.13 also keeps `commit`, 1.6 does not. After that `check` and `update` say "All global skills are up to date" and write 0 files, with both versions.
+- **`npx skills`, in a repo: yes.** `computedHash` is a SHA-256 over all files in the order of their paths: path, a zero byte, the length, a zero byte, the content, with Windows line ends as plain ones and without `metadata.json`, `.git`, `__pycache__` and `__pypackages__`. 1.13 also keeps `commit`. The result was the same, byte for byte, as its own `update` made, and `check`, `update`, `install` and `list` wrote 0 files. In a record of version 1 the hash is another one, and 1.13 writes such a record anew as version 2: leave the version, and write the older hash, which is over path and content alone. That one was read and not tried.
+- **dotagents: yes.** It keeps no hash: `resolved_commit` in the lock is all there is, and it reads it nowhere. It has no "up to date" either: `install` fetches and copies every skill each time. After ours it copied the very same bytes: 0 files differ, in a home and in a repo, and also from what its own `install` makes of the same start.
+- **With a `ref` in the row, the row must move too.** With only the folder and the lock written, the next `install` put the old version back, in 3 of 3 skills. With `ref` in `agents.toml` and `resolved_ref` in the lock moved as well, 0 files differ. A `*` row has one `ref` for all its skills, so they go together: `update` of one of them has to say so and take all, or give that skill a row of its own.
+- Without a `ref`, one skill can go alone. The next `install` then brings the others to the newest too, as it always does.
+- `minimum_release_age` in `agents.toml` makes `install` take the newest commit that is old enough. `update` has to take that one, or `install` takes the skill back a step.
+- What dotagents copies is the whole folder without `.git`. `npx skills` leaves out `metadata.json` too.
 
 ## Behaviour worth keeping
 

@@ -1,7 +1,7 @@
 """Asks the built program where skills come from, and holds the answer against what the installers wrote.
 
 Usage: sources.py PROGRAM [--tools]. It works in temporary homes. The records in it are as skills 1.13.0, dotagents 3.5.0 and Claude Code wrote them on 29 December
-2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours, and the commands that `remove` gives for them are run. That needs
+2026, with made-up names. With --tools it does another part instead: the real installers make new ones from folders on this Mac, and their own lists are compared with ours, and `remove` takes some of them away and brings them back. That needs
 `npx`, the network for the two npm packages, and `claude`. The two parts can run at the same time. Beside each check stands what to change in the program when it fails.
 """
 import concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile
@@ -345,23 +345,17 @@ def the_real_installers():
     case("claude lists the same plugins, with the same version and folder", {(i, s["at"]["version"], s["folder"]) for i, s in ours.items()} == {(i, p["version"], p.get("readFromFolder", p["installPath"])) for i, p in listed.items()} and len(ours) == 6, [ours, listed])
     case("claude gives each plugin the same skills", {i: names(s["skills"]) for (i, repo), s in ours.items() if not repo and s["skills"] is not None} == has == {"tools@shop": ["drill", "fresh"], "drawing@shop": ["ink"], "loose@shop": ["normal", "pick"], "all@shop": ["mine", "normal", "pick"]} and "conflicting manifests" in str(listed["clash@shop", None]), [ours, has])
     case("what no installer put here is by hand", names(ask(home, "sources")["by_hand"]) == ["notes"], ask(home, "sources")["by_hand"])
-    # What `remove` answers for an installer's skill is a command that takes it away for good. When this fails: `its_remove` in core/app/remove.blood.
+    # `remove` takes an installer's skill out of its record too: the installer then neither lists it nor brings it back, and after `undo` it lists it again. When this fails: `without` in core/sources, or `struck` in core/app/remove.blood.
+    def npx_has(at): return {k["name"] for k in json.loads(skills("list", "-g" if at == home else "-p", "--json", at=at)) if k["status"] != "untracked"}
+    def dota_has(at): flags = [] if at == home else ["--project"]; dota(*flags, "install", at=at); said = dota(*flags, "list", "--json", at=at); return {k["name"] for k in json.loads(said)["skills"] if k["status"] == "ok"} if said.startswith("{") else set()
+    # The list asks for notes, which its source does not have: `install` works again once that goes too.
+    run(home, "remove", "notes")
     left = []
-    for at, *words in ((home, "Tax Forms"), (home, "tax"), (repo, "papers", "--here"), (repo, "saw", "--here"), (home, "hammer"), (home, kit)):
-        no = run(home, "remove", *words, at=at); line = re.findall(r"^  (cd .*)$", no.stderr, re.M)
-        if no.returncode == 0 or len(line) != 1: left.append((words, no)); continue
-        subprocess.run(["/bin/sh", "-c", line[0]], cwd=src, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
-        if run(home, "remove", *words, at=at).returncode == 0 or re.findall(r"^  cd ", run(home, "remove", *words, at=at).stderr, re.M): left.append((words, line))
-        # Its name, unquoted, is the names of two others.
-        if words == ["Tax Forms"] and not all((home / ".agents/skills" / n / "SKILL.md").exists() for n in ("tax", "forms")): left.append((words, line, "took others"))
-    case("the command that remove gives for an installer's skill, or for its source, takes it away with its record", not left, left)
-    # The repo's own folder with the same files goes too, under whatever name `npx skills` makes of the skill's. When this fails: `folders` in core/sources/sources.blood, or `theirs` in core/app/remove.blood.
-    seen = {}
-    for name in ("Tax Forms", *ODD.values()):
-        put = [f.parent for f in book.glob(".agents/skills/*/SKILL.md") if f"name: {name}\n" in f.read_text()][0]; own = book / "data/skills" / put.name; shutil.copytree(put, own); said = run(home, "remove", name, "--here", at=book).stderr; line = re.findall(r"^  (cd .*)$", said, re.M)
-        if line: subprocess.run(["/bin/sh", "-c", line[0]], cwd=src, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
-        seen[name] = (put.name, len(line), "in ~/book/data/skills too" in said, put.exists(), own.exists())
-    case("remove names the repo's own folder that npx skills then deletes", {x[1:] for x in seen.values()} == {(1, True, False, False)}, seen)
+    for has_now, at, word, *more in ((npx_has, home, "Tax Forms"), (npx_has, repo, "papers", "--here"), (npx_has, book, ODD["cafe"], "--here"), (dota_has, repo, "saw", "--here"), (dota_has, home, "hammer"), (dota_has, home, kit)):
+        was = has_now(at); gone = names([s for s in ask(home, "sources", at=at)["sources"] if s["name"] == kit and s["repo"] is None][0]["skills"]) if word == kit else [word]
+        done = run(home, "remove", word, *more, at=at); after = has_now(at); back = run(home, "undo", at=at); again = has_now(at)
+        if (done.returncode, back.returncode) != (0, 0) or not was & set(gone) or after != was - set(gone) or again != was: left.append((word, done.stdout + done.stderr, back.stderr, was, after, again))
+    case("what remove takes away is gone for its installer too, and after undo it has it again", not left, left)
 
 
 with tempfile.TemporaryDirectory() as BASE:

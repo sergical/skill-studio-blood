@@ -96,3 +96,28 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
     }
     out
 }
+
+/// Where the records of dotagents' source `s` name the skills `names`. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too.
+/// In a repo dotagents also keeps git from its folders, by lines that would hide a later skill of the same name. `None` when a record is not one it writes.
+fn dotagents_says(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
+    let (dir, out, lost): (str, Vec<Say>, Vec<facts.Unread>) = (std.path.parent(s.records[0]) ?? "/", [], [])
+    let (list_at, lock_at, git_at) = (std.path.join(dir, "agents.toml"), std.path.join(dir, "agents.lock"), std.path.join(dir, ".agents/.gitignore"))
+    let (list, lock, git) = (text_of(list_at, mut lost) ?? "", text_of(lock_at, mut lost) ?? "", if s.repo is .Some(_) { text_of(git_at, mut lost) ?? "" } else { "" })
+    let (asked, has) = (wishes(list)?, locked(lock)?)
+    for i in 0..asked.len() {
+        let (w, source) = (asked[i].clone(), field(list, i, "source"))
+        let row: keys.Place = .SkillRow { name: w.name.clone(), source: source.clone() }
+        if w.name != "*" { if names.contains(w.name) && (!all || s.is_called(w.source)) { out.push(Say { file: list_at.clone(), skill: w.name.clone(), place: row, to: .None }) }; continue }
+        if all && s.is_called(w.source) { out.push(Say { file: list_at.clone(), skill: "", place: row, to: .None }); continue }
+        for name in names {
+            let is = has.lookup_str(name) ?? Map.new()
+            if w.takes(name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
+        }
+    }
+    for name in names {
+        if has.contains_str(name) { out.push(Say { file: lock_at.clone(), skill: name.clone(), place: .Table { at: ["skills"], key: name.clone() }, to: .None }) }
+        let line: keys.Place = .Line { line: "/skills/${name}" }
+        if keys.get(git, line) is .Some(_) { out.push(Say { file: git_at.clone(), skill: name.clone(), place: line, to: .None }) }
+    }
+    .Some(out)
+}

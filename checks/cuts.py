@@ -259,6 +259,21 @@ def redo_remove(h):
     return "redo"
 
 
+# The same skill as `npx skills` puts it there, which one line of its record names.
+def npx_remove(h):
+    done(h, plain_add(h))
+    (h / ".agents/.skill-lock.json").write_text(json.dumps({"version": 3, "skills": {n: {"source": "acme/kit", "sourceType": "github", "skillPath": f"src/{n}/SKILL.md"} for n in ("csv", "tax")}}, indent=2))
+    return "remove csv"
+
+
+# And as dotagents does: the list that asks for every skill of its source, and the record of what is installed.
+def dotagents_remove(h):
+    done(h, plain_add(h))
+    (h / ".agents/agents.toml").write_text('version = 1\n\n[[skills]]\nname = "*"\nsource = "acme/kit"\n')
+    (h / ".agents/agents.lock").write_text("version = 1\n" + "".join(f'\n[skills.{n}]\nsource = "acme/kit"\nresolved_path = "src/{n}"\n' for n in ("csv", "tax")))
+    return "remove csv"
+
+
 # A choice for one repo alone, whose lines are gone: apply makes a file, and a folder for one, in the repo.
 def repo_apply(h):
     home(h)
@@ -402,7 +417,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

@@ -144,6 +144,24 @@ pub fn Source.is_called(s: Source, word: str) -> bool {
 /// Whether source `s` is the one at `address`, by its own address alone: `team/tools` may be a repo on GitHub and another one on GitLab.
 pub fn Source.is_at(s: Source, address: str) -> bool { s.address is .Some(a) && key_of(a) == key_of(address) }
 
+/// What a record has to say at `place`, or no longer has to for `None`, once `skill` is taken away. `skill` is empty for what is about a whole source.
+pub struct Say { file: str, skill: str, place: keys.Place, to: Option<str> }
+
+/// What the records of source `s` have to say once its skills `names` are taken away, and with `all` the source too. `None` when a record cannot be read as its installer writes it.
+pub fn Source.without(s: Source, names: Vec<str>, all: bool) -> Option<Vec<Say>> needs { disk.Read } {
+    match s.installer {
+        .Dotagents => dotagents_says(s, names, all),
+        .NpxSkills => .Some(names.map { n => Say { file: s.records[0].clone(), skill: n.clone(), place: .Object { at: ["skills"], key: n.clone() }, to: .None } }),
+        _ => .None,
+    }
+}
+
+/// Whether the folder of `k`, a skill of `s`, is itself the one the record says it is from: then its installer copied nothing, and has it from nowhere else.
+pub fn Source.is_original(s: Source, k: Skill) -> bool needs { disk.Read } {
+    let at = s.address ?? ""
+    at.starts_with("/") && [at.clone(), std.path.join(at, k.inside ?? "")].any({ p => (k.folders ?? []).contains(disk.Read.resolve(p) ?? p) })
+}
+
 /// The text of the record at `path`, or `None` when there is none. One that is there and cannot be read is added to `lost`, and gives `None` too.
 fn text_of(path: str, mut lost: Vec<facts.Unread>) -> Option<str> needs { disk.Read } {
     let data = std.bytes.Bytes.new()

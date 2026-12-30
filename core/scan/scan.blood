@@ -395,12 +395,12 @@ fn settle(who: Vec<agents.Agent>, w: Walk, mut out: facts.Facts) {
     out.unread.retain { u => !(u.of is .Skills && all.any { x => x.of is .Skills && u.path.starts_with("${x.path}/") }) }
 }
 
-/// How many skills the repo at `top` has of its own, see `facts.in_repo`, and what kept some from being read. It goes by the folders where an agent looks in any repo, and reads no settings and no log.
-pub fn own(home: str, top: str, who: Vec<agents.Agent>) -> (u64, Vec<facts.Unread>) needs { disk.Read } {
+/// The skills the repo at `top` has of its own, see `facts.in_repo`, each by its name and folder, and what kept some from being read. It goes by the folders where an agent looks in any repo, and reads no settings and no log.
+pub fn own(home: str, top: str, who: Vec<agents.Agent>) -> (Vec<(str, str)>, Vec<facts.Unread>) needs { disk.Read } {
     let (out, w, every) = (facts.Facts { home: home.clone(), folder: top.clone(), root: top.clone(), ..facts.none() }, Walk.new(), Vec<u64>.new())
     for i in 0..who.len() { every.push(i) }
     // One that is closed is named once, and not each folder in it.
-    for path in [top.clone(), std.path.join(top, ".git")] { let _ = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => { if unread(top, kind, .Skills, every) is .Some(u) { return (0, [u]) }; if path == top { return (0, []) }; continue } } }
+    for path in [top.clone(), std.path.join(top, ".git")] { let _ = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => { if unread(top, kind, .Skills, every) is .Some(u) { return ([], [u]) }; if path == top { return ([], []) }; continue } } }
     for a in who {
         let mine: Vec<u64> = []
         for rel in a.project_reads { if place_at(std.path.join(top, rel), true, false, mut w, mut out) is .Some(at) { mine.push(at) } }
@@ -408,24 +408,26 @@ pub fn own(home: str, top: str, who: Vec<agents.Agent>) -> (u64, Vec<facts.Unrea
     }
     share(top, true, mut w, mut out)
     settle(who, w, mut out)
-    if out.skills.is_empty() { return (0, out.unread) }
+    if out.skills.is_empty() { return ([], out.unread) }
     // What the home folder leads to as well is global.
     for a in who { for path in a.reads { let real = disk.Read.resolve(path) ?? ""; for p in mut out.places { if p.real == real { p.project = false } } } }
-    let n: u64 = 0
-    for k in 0..out.skills.len() { if facts.in_repo(out, k) { n += 1 } }
-    (n, out.unread)
+    let mine: Vec<(str, str)> = []
+    for k in 0..out.skills.len() { if facts.in_repo(out, k) { mine.push((facts.name_of(out.skills[k]), out.skills[k].folder.clone())) } }
+    (mine, out.unread)
 }
 
 /// What `read_now` finds, and the newest list each agent wrote down for `folder`: for who shows what an agent was told. All else decides nothing by those.
 pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs { disk.Read, disk.Database } {
     let out = read_now(home, folder, who)
-    add_lists(who, mut out)
+    add_lists(who, folder, mut out)
     out
 }
 
-/// Adds to `out` the newest list each of the agents `who` wrote down for its folder, and what of their history could not be read.
-pub fn add_lists(who: Vec<agents.Agent>, mut out: facts.Facts) needs { disk.Read, disk.Database } {
-    let folder = out.folder.clone()
+/// Whether agent `a` writes down the list of skills it gives its model. Cursor and Grok Build do not.
+pub fn has_lists(a: agents.Agent) -> bool { a.id is .Claude | .Codex | .OpenCode | .Pi }
+
+/// Adds to `out` the newest list each of the agents `who` wrote down for `folder`, or for any with an empty one, and what of their history could not be read.
+pub fn add_lists(who: Vec<agents.Agent>, folder: str, mut out: facts.Facts) needs { disk.Read, disk.Database } {
     for a in 0..who.len() {
         if !who[a].no_history.is_empty() { continue }
         if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }

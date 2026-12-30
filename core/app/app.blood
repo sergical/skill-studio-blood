@@ -106,6 +106,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
     let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
     if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }
+    if name == "advice" { return answer.print(advice(r, asked.limit)?, name, json) }
     if name == "sources" {
         let a = look(who, home, folder)
         return answer.print(list_sources(a, sources.read(a.facts, a.agents, r.state), home), name, json)
