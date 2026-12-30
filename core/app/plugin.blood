@@ -128,7 +128,7 @@ fn named_once(found: Vec<sources.Source>) -> Vec<str> {
 fn no_plugin(a: Look, from: sources.Origins, home: str, name: str, verb: str, rest: Vec<str>, key: str) -> answer.Answer<answer.Changed> needs { disk.Read } {
     let (found, part) = plugins_of(a, from, name)
     if found.is_empty() {
-        if verb == "update" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and ${verb} is for plugins. Nothing was changed.") }
+        if verb == "update" && !plan.aim(a.facts, name, false).files.is_empty() { return answer.refused(.Failed, "${name} is a skill, and --scope is for plugins. Nothing was changed.") }
         if !from.unread.is_empty() { return no_source(a, from, home, name) }
         return if verb == "set" && !name.contains("@") { missing(a, home, [name.clone()]) } else { answer.refused(.Failed, "There is no plugin called ${sources.public(name)}. Nothing was changed.") }
     }

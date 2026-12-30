@@ -196,15 +196,15 @@ fn untrusted(b: Brought) -> answer.Answer<answer.Changed> {
     out
 }
 
-/// The edit that writes into the wants file that each skill in `names` came from `to`, for the one repo at `repo` or with an empty one everywhere, or that takes out where they came from. None when it says so already, or why it cannot be written.
-fn recorded(a: Look, repo: str, names: Vec<str>, to: Option<wants.Came>) -> Result<Vec<change.Edit>, str> needs { disk.Read } fails { std.sys.IoError } {
+/// The edit that writes into the wants file where each skill in `all` came from, for the one repo at `repo` or with an empty one everywhere, or that takes that out. None when it says so already, or why it cannot be written.
+fn recorded(a: Look, repo: str, all: Vec<(str, Option<wants.Came>)>) -> Result<Vec<change.Edit>, str> needs { disk.Read } fails { std.sys.IoError } {
     let files: Vec<File> = []
     let path = std.path.join(a.facts.home, WANTS)
     let at = current(mut files, path)?
     let text = files[at].old.clone() ?? ""
     let no = wants.read(text).no
     if !no.is_empty() { return .Err("~/${WANTS} ${no} Nothing was changed.") }
-    for name in names { for (place, value) in wants.record(text, repo, name, to) { want(mut files, path, name, place, value)? } }
+    for (name, to) in all { for (place, value) in wants.record(text, repo, name, to) { want(mut files, path, name, place, value)? } }
     match edits_of(a, files) { .Err(why) => .Err(why), .Ok(x) => .Ok(x.0.clone()) }
 }
 
@@ -230,7 +230,11 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     // What Skill Studio got from this source is known by its record too, whatever `set` wrote into its files since.
     if by is .Some(b) && there && !same && sources.read(a.facts, a.agents, r.state).sources.find({ s => s.installer is .SkillStudio && (s.repo is .Some(_)) == here && s.is_at(b.address) }) is .Some(s) && (s.skills ?? []).find({ k => k.name == name }) is .Some(k) {
         same = k.at.commit == .Some(b.came.at.clone()) && k.inside == .Some(b.came.path.clone())
-        if !same { return because("${name} is here already, from ${b.came.from} at commit ${short_commit(k.at.commit ?? "")}, and the one you ask for is at commit ${short_commit(b.came.at)}. Take away the one that is here first, and then add it again", [take("Take it away", name, here)]) }
+        if !same {
+            let no = "${name} is here already, from ${b.came.from} at commit ${short_commit(k.at.commit ?? "")}, and the one you ask for is at commit ${short_commit(b.came.at)}"
+            if k.inside != .Some(b.came.path.clone()) { return because("${no}, in another folder. Take away the one that is here first, and then add it again", [take("Take it away", name, here)]) }
+            return because("${no}. update brings another version", [answer.Next { say: "Update it", args: to_update(name, if k.at.pin == b.came.pin { [] } else if b.came.pin is .Some(p) { ["--pin", p.clone()] } else { ["--newest"] }, here) }])
+        }
     }
     if there && !same { return in_use(r, at, name) }
     if !there { edits.push(change.put_of(at, .Folder { from: from.clone(), holds })) }
@@ -239,7 +243,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     edits.append_move(reach.links.map { l => l.0.clone() })
     if by is .Some(b) && !there {
         if !b.trusted && !b.doubts.is_empty() { return untrusted(b) }
-        match recorded(a, if here { answer.short(r.home, base) } else { "" }, [name.clone()], .Some(b.came.clone()))? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) }
+        match recorded(a, if here { answer.short(r.home, base) } else { "" }, [(name.clone(), .Some(b.came.clone()))])? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) }
     }
     // A line of a skill that came from a git repo and is gone from here is not about this one.
     let old: Option<wants.Came> = .None
@@ -248,7 +252,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
         let repo = if here { answer.short(r.home, base) } else { "" }
         let mine = if here { if c.repos.find({ x => x.folder == repo }) is .Some(x) { x.wishes.clone() } else { [] } } else { c.wishes.clone() }
         if mine.find({ w => w.name == name }) is .Some(w) { old = w.came.clone() }
-        if old is .Some(_) { match recorded(a, repo, [name.clone()], .None)? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) } }
+        if old is .Some(_) { match recorded(a, repo, [(name.clone(), .None)])? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) } }
     }
     let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
     c.about.push(name.clone())

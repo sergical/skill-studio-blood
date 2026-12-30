@@ -122,7 +122,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
         if undo { return out }
         if removal is .Some(x) { return x.told(out) }
         if r.folder != c.from { let texts = texts_with(whole.edits)?; out = partly(out, provide { Over(texts) } { otherwise(look(r.who, r.home, r.folder), whole) }) }
-        return if change.puts(c) { with_reach(r, there, c, out)? } else { out }
+        return if change.adds(c) { with_reach(r, there, c, out)? } else { out }
     }
     let was = before(r, here)
     change.give_up(r.root, x.name, id, t)?
@@ -138,7 +138,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r, id)? { out.next.push(make_again()) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     if !undo && r.folder != c.from { out = partly(out, otherwise(seen, whole)) }
-    if removal is .Some(x) { x.told(out) } else if !undo && change.puts(c) { with_reach(r, now, c, out)? } else { out }
+    if removal is .Some(x) { x.told(out) } else if !undo && change.adds(c) { with_reach(r, now, c, out)? } else { out }
 }
 
 /// `undo ID --let-go`: closes a change that did not finish as it stands, and says what stays. Nothing of an agent is written, and all the change had put aside is kept.

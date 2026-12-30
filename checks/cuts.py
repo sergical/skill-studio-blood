@@ -327,11 +327,11 @@ def undo_add(h):
 
 
 def served():
-    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, once, and gives the settings by which git finds it there as acme/kit on GitHub."""
+    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, which has another version since the tag v1, once, and gives the settings by which git finds it there as acme/kit on GitHub."""
     if "at" not in GIT:
         plain_add(BASE / "acme/kit")
         clean = dict(PATH="/bin:/usr/bin", HOME=str(BASE), GIT_CONFIG_GLOBAL="/dev/null")
-        for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x"): subprocess.run(["git", "-C", str(BASE / "acme/kit"), *args.split()], env=clean, check=True)
+        for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x", "tag v1", "rm -q src/csv/run", "-c user.name=a -c user.email=a@example.org commit -qm y"): subprocess.run(["git", "-C", str(BASE / "acme/kit"), *args.split()], env=clean, check=True)
         with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
         server = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env=clean, stderr=subprocess.DEVNULL)
         atexit.register(server.terminate)
@@ -356,6 +356,14 @@ def undo_git(h):
     return "undo"
 
 
+# Its next version, with what `set` wrote into the one that is there and the line that says which it is.
+def git_update(h):
+    git_add(h)
+    done(h, "add acme/kit csv --pin v1 --trust")
+    done(h, "set csv ask")
+    return "update csv --newest"
+
+
 # The first skill in the shared folder, which is not there yet.
 def first_new(h):
     no_shared(h)
@@ -377,7 +385,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

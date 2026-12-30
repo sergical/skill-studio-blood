@@ -184,7 +184,7 @@ fn led_to(path: str, place: str, at: str, hops: u64) -> str needs { disk.Read } 
 }
 
 fn spot_of(e: Edit) -> Spot { match e { .Swap { at, .. } | .Put { at, .. } | .Keys { at, .. } => at.clone() } }
-fn path_of(e: Edit) -> str { spot_of(e).asked }
+pub fn path_of(e: Edit) -> str { spot_of(e).asked }
 
 /// Whether the spot of `e` is still the change's own: its path leads to its real place. The last name of something put aside may itself be a link.
 pub fn own(e: Edit) -> bool needs { disk.Read } { (if e is .Keys { .. } { disk.Read.resolve(path_of(e)) ?? disk.firm(path_of(e)) } else { disk.firm(path_of(e)) }) == spot_of(e).real }
@@ -432,6 +432,10 @@ fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
 /// Whether `c` mends the header of a skill, as `fix` does.
 pub fn mends(c: Change) -> bool { c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place is .Head } } }
 pub fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }
+/// Whether `c` puts something where nothing was, or only a link, as `add` does and `update` does not.
+pub fn adds(c: Change) -> bool { c.edits.any { e => e is .Put { .. } && !exchanges(e) } }
+/// Whether `e` puts another version of a folder in its place, in one move: at no moment is there none.
+pub fn exchanges(e: Edit) -> bool { e is .Put { was: .Folder { .. }, what: .Folder { .. }, .. } }
 
 /// Whether following `path`, link by link, comes by one of `reals` on the way: where it ends does not matter, nor whether anything is there. `known` keeps the answers of one look:
 /// the paths of all skills in a folder go by the same folders above it.
@@ -454,10 +458,10 @@ fn by_name(c: Change) -> bool {
     c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => match s.place { .Json { .. } | .Rule { .. } | .TomlItem { .. } | .NameRow { .. } => true, .JsonItem { item, .. } => item.starts_with("!"), _ => false } } }
 }
 
-/// Whether row `t` is of a skill that `c` gave to its agent: at a place where it put something and no skill was, or one whose header it mended, for an agent that it was mended for. An agent that came to read that one later is not one of those.
+/// Whether row `t` is of a skill that `c` gave to its agent: at a place where it put something and no skill was, inside a folder that it exchanges, or one whose header it mended, for an agent that it was mended for. An agent that came to read that one later is not one of those.
 fn brought(c: Change, t: Stand) -> bool {
     let mended = mends(c) && c.hopes.any { h => h.agent == t.agent && t.skill.starts_with("${h.folder}\n") }
-    mended || c.edits.any { e => e is .Put { at, was, .. } && !(was is .Folder { .. }) && within(t.at, at.real) }
+    mended || c.edits.any { e => e is .Put { at, was, .. } && if exchanges(e) { t.skill.starts_with("${at.real}/") } else { !(was is .Folder { .. }) && within(t.at, at.real) } }
 }
 
 /// What of look `s` is not the change's own to change, and, after a `+`, that an agent has each skill at all, each as a short hash, for a turn's record to keep and for two looks of one run to be compared by. Of what is seen from this folder alone, after a `*`, only that an agent has each skill.
@@ -474,13 +478,14 @@ fn rest(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } {
 fn short(line: str) -> str { "${line[0..1]}${std.enc.hex_str(disk.file_hash(line))[0..12]}" }
 
 /// Why the exchanges of the paths `reals` may not be made, by look `s`: what could not be read, each file outside the change that is really at or below one of `reals`, and each place outside the change
-/// where an agent reads a skill that comes by one of `reals` on its way. Nothing that another leans on is moved, and a look after a pass is asked the same of the paths the pass left empty, so it finds what came to lean on one meanwhile.
+/// where an agent reads a skill that comes by one of `reals` on its way. A link to a folder that is exchanged leads to a skill before and after, and does not count. Nothing that another leans on is moved, and a look after a pass is asked the same of the paths the pass left empty, so it finds what came to lean on one meanwhile.
 fn leans(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } { provide { disk.Read.Look(disk.found()) } { leans_once(c, reals, s) } }
 fn leans_once(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } {
     let out = s.missed.clone()
     let known: Map<str, bool> = Map.new()
     for (path, real, file) in s.reads {
         let words = "${path}, which leads to what would be moved"
+        if c.edits.any({ e => exchanges(e) && spot_of(e).real == real }) { continue }
         if !owns(c, reals, path, real) && ((reals.any { r => within(real, r) }) || (file.starts_with("@") && through(reals, path, 0, mut known))) && !out.contains(words) { out.push(words) }
     }
     out

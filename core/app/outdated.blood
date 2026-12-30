@@ -44,12 +44,15 @@ fn unasked(o: answer.Origin) -> Option<str> {
     .Some(if o.installer is .ClaudePlugin { "Its marketplace's list on this Mac does not say where it is." } else { "The record gives no git address for it. A skill from an npm package is updated with that package." })
 }
 
+/// The folder in `room` that the source at `address` is fetched to.
+fn repo_in(room: str, address: str) -> str { std.path.join(room, "git.${std.enc.hex_str(disk.file_hash(address))}") }
+
 /// Asks every source once, however many entries it has, and gives what came of each entry.
 fn asked_all(all: Vec<Entry>, room: str) -> Vec<answer.Origin> needs { tools.Tools, disk.Read, std.tasks.Tasks } {
     let addresses: Vec<str> = []
     for e in all { if unasked(e.shown) is .None && e.shown.address is .Some(a) && !addresses.contains(a) { addresses.push(a.clone()) } }
     let of = addresses.map { a => all.filter { e => e.shown.address == .Some(a.clone()) }.map { e => e.held.clone() } }
-    let came = std.tasks.for_n_bounded(addresses.len(), AT_ONCE) { i => fetch.compare(addresses[i], of[i], std.path.join(room, "${i}")) }
+    let came = std.tasks.for_n_bounded(addresses.len(), AT_ONCE) { i => fetch.compare(addresses[i], of[i], repo_in(room, addresses[i])) }
     let next = addresses.map { _ => 0u64 }
     let out: Vec<answer.Origin> = []
     for e in all {
@@ -119,8 +122,26 @@ fn repos(all: Vec<answer.Origin>) -> u64 {
 
 fn to_get_git() -> answer.Next { answer.Next { say: "To get git, run this in a terminal and agree to Apple's tools: xcode-select --install", args: [] } }
 
+/// The commands that bring the skills of Skill Studio in `found` that have a newer version to it: one for those of the home folder, one for those of this repo, and what a pinned one takes.
+fn can_update(found: Vec<answer.Origin>) -> Vec<answer.Next> needs { std.sys.Fs } {
+    let out: Vec<answer.Next> = []
+    for here in [false, true] {
+        let names: Vec<str> = []
+        for o in found { for k in o.skills {
+            if !(o.installer is .SkillStudio) || (o.repo is .Some(_)) != here || k.state != .Some(.Newer) { continue }
+            match may(o, k, .None) { .Yes => names.push(k.name.clone()), .No { next, pinned: true, .. } => out.append_cloned(next), _ => {} }
+        } }
+        if names.is_empty() { continue }
+        let args: Vec<str> = ["update"]
+        if names.len() < 6 { args.append_cloned(names) } else { args.push("--all") }
+        if here { args.push("--here") }
+        out.push(answer.Next { say: if names.len() == 1 { "To update it" } else { "To update them" }, args })
+    }
+    out
+}
+
 /// What `outdated` answers. `room` is an empty folder for what is fetched.
-fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { tools.Tools, disk.Read, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
+fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { std.sys.Fs, tools.Tools, disk.Read, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
     let meant = plan.named(a.facts, name)
     let folders = a.facts.skills.filter { s => !name.is_empty() && meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() }
     let all = entries(from, name, folders)
@@ -142,5 +163,6 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
     for o in found { out.push(aged(o, home)) }
     let next = answer.allow(lost)
     if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(to_get_git()) }
+    next.append_move(can_update(found))
     answer.Answer { next, ..answer.done(out, answer.Outdated { checked: local_time(std.sys.Clock.wall().ns)?, newer: fresh.len(), moved, sources: found, unread: answer.unread(home, a.agents, lost) }) }
 }

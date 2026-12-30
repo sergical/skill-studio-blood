@@ -110,9 +110,14 @@ pub fn allow(all: Vec<facts.Unread>) -> Vec<Next> {
 @derive(Eq, Show, std.Json)
 pub struct Turned { before: Option<sources.Source>, after: Option<sources.Source> }
 
-/// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin.
+/// A skill that `update` brings from the commit `from` to the commit `to` of its source, or would. `pin` is what it follows then, and `files` are those that differ. `scripts` has what in the new version may hide code and is not here yet, and `trust` why that takes a
+/// person's word. `came` and `went` are the names of skills inside it that are new, and that are no more.
 @derive(Eq, Show, std.Json)
-pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left> }
+pub struct Update { id: str, name: str, source: str, from: str, to: str, pin: Option<str>, files: Vec<File>, scripts: Scripts, trust: Vec<Doubt>, came: Vec<str>, went: Vec<str> }
+
+/// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin. `updates` is there only in the answer of `update`.
+@derive(Eq, Show, std.Json)
+pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left>, @std.Json(omit_empty) updates: Option<Vec<Update>> }
 
 pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { id: a.key.clone(), name: a.name.clone() } } }
 

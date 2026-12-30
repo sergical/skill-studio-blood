@@ -118,6 +118,7 @@ What each command adds:
 | `add SOURCE` for a git repo | The skills it has, see [Skills of a git repo](#skills-of-a-git-repo). Nothing is written, so `undo` is null |
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
+| `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
 | `history` | See [History](#history) |
@@ -318,7 +319,7 @@ name it asks only for that skill or that source.
 
 - **One entry of `sources`** is a source of [Sources](#sources) at one pin and one commit. A source whose skills are held at different ones has an entry for each. A skill that is only asked for is in none.
 - **`newest`** is where the source is now: the newest commit of the branch or tag that `pin` names, of the default branch when `pin` is a commit or null, and for a version such as `v1.2.0` the
-  highest version tag of that kind, named in `tag`. It is null when that is not known.
+  highest version tag of that kind. `tag` is the tag it was found by, and null for a branch, a commit or the default branch. `newest` is null when it is not known.
 - **`moved`** is whether `newest` is another commit than the one installed. It is null when either is not known. It says nothing about a skill: a source moves for many reasons.
 - **`state`** of a skill compares its own folder in `newest` with the one that was installed: `same`, `newer` when any file in it differs, `gone` when the source has no such skill there any more, and null
   when it is not known. **`inside_now`** is its folder in `newest`: another one when it moved there, and null when it is gone for good or not known. A folder that already
@@ -330,6 +331,23 @@ name it asks only for that skill or that source.
 - **Which addresses are asked:** those with `https`, `http`, `ssh` and `git`. A path and a `file:` address are a folder on this Mac, and nothing is fetched from them. One of another kind is not known.
 - **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. When that is the installed one, `moved` is null and `why` says that the list may be old: `update` asks for it
   again. This tells what the source has, not whether Claude Code would update the plugin: that goes by the plugin's version and needs `claude`. Codex's plugins are in none of the entries, because Codex does not write down their commit.
+
+- **`next`** has the `update` commands for the skills that Skill Studio added and may update, and for a pinned one those that move it.
+
+## Updates
+
+```json
+"updates": [{
+  "id": "/Users/me/.agents/skills/pdf", "name": "pdf", "source": "acme/kit",
+  "from": "3f2c9e1…", "to": "77ab012…", "pin": null,
+  "files": [{ "path": "SKILL.md", "state": "changed" }],
+  "scripts": { "may_hide": [], "not_looked_at": [] }, "trust": [], "came": [], "went": []
+}]
+```
+
+- **`from` and `to`** are whole commits, and **`pin`** is what the skill follows after it. **`files`** are as in [Copies](#copies), the old version first. It is empty when only the pin changed.
+- **`scripts`** has only what is new in this version, and **`trust`** why it takes `--trust`, both as in [Skills of a git repo](#skills-of-a-git-repo).
+- **`came` and `went`** name the skills inside this one that the new version has and the old one had not, and the other way round.
 
 ## Skills of a git repo
 

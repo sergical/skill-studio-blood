@@ -97,6 +97,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
     let full = asked.preview || !name_of(asked).is_empty()
     let trust = doubts_of(a, from, t.address, bare, .None)
     if full && all.len() == 1 {
+        s.put([all[0].inside.clone()], fetch.MOST_FILES, files)?
         out = whole(r, t, s, mut all[0], files, when)?
         trust = doubts_of(a, from, t.address, bare, all[0].scripts)
         if r.preview && all[0].can_add {
@@ -132,9 +133,8 @@ fn in_lfs(path: str, size: u64) -> bool needs { disk.Read } fails { std.sys.IoEr
     std.text.from_utf8_lossy(data).starts_with("version https://git-lfs.github.com/spec/")
 }
 
-/// Fetches all files of skill `k`, adds to it what a person looks at before having it, and says that in words.
-fn whole(r: Run, t: sources.Typed, s: fetch.Shelf, mut k: answer.Offered, files: str, when: str) -> str needs { std.sys.Fs, disk.Read, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
-    s.put([k.inside.clone()], fetch.MOST_FILES, files)?
+/// Looks at all files of skill `k`, which were fetched, adds to it what a person looks at before having it, and says that in words.
+fn whole(r: Run, t: sources.Typed, s: fetch.Shelf, mut k: answer.Offered, files: str, when: str) -> str needs { disk.Read, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
     let folder = if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }
     let (sizes, text): (Vec<(str, u64)>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
     files_in(folder, "", mut sizes)?

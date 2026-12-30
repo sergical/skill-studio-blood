@@ -609,11 +609,11 @@ fn changed(was: Rows, now: Look, also: Vec<str>) -> answer.Changed needs { disk.
     shut.append_move(hiding(now.facts.unread))
     let gone = was.skills.filter { s => !(has.skills.any { h => h.id == s.id }) && !(shut.any { u => within(s.path, u.path) || within(u.path, s.path) }) }.map { s => s.id.clone() }
     let skills = has.skills.filter { s => also.contains(s.path) || !was.skills.contains(s) }
-    answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: turned(was.plugins, has.plugins), left: [] }
+    answer.Changed { agents: answer.agents_of(now.agents), skills, gone, plugins: turned(was.plugins, has.plugins), left: [], updates: .None }
 }
 
 /// The same part when nothing was written, with the skills in `folders` as they are.
-fn unchanged(a: Look, folders: Vec<str>) -> answer.Changed needs { disk.Read, disk.Database } { answer.Changed { agents: answer.agents_of(a.agents), skills: with_can(a, answer.skills(a.facts, a.view, a.agents, folders)), gone: [], plugins: [], left: [] } }
+fn unchanged(a: Look, folders: Vec<str>) -> answer.Changed needs { disk.Read, disk.Database } { answer.Changed { agents: answer.agents_of(a.agents), skills: with_can(a, answer.skills(a.facts, a.view, a.agents, folders)), gone: [], plugins: [], left: [], updates: .None } }
 
 /// The look of a reader in the folder the command runs in, when `a` is one from the folder a change is made in.
 fn from_here(r: Run, a: Look) -> Look needs { disk.Read, disk.Database } { if r.folder == a.facts.folder { a.clone() } else { look(r.who, r.home, r.folder) } }
@@ -682,15 +682,17 @@ fn brings(a: Look, c: change.Change, h: change.Hope) -> bool needs { disk.Read }
 /// would stand to the skills as hoped, whether one that is put in place is the only one of its name, and whether the key of a plugin would count.
 fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, disk.Database } {
     // What it only brings, each by its folder and name, also when no agent here is to have it yet. A skill whose header it mends was there.
-    let brought = c.hopes.filter { h => h.want is .None && !change.mends(c) }.map { h => (h.folder.clone(), h.named.clone(), "") }
+    let brought = c.hopes.filter { h => h.want is .None && !change.mends(c) && change.adds(c) }.map { h => (h.folder.clone(), h.named.clone(), "") }
     // An agent that looks at every depth also finds the skills that lie in the one it gets.
     let deep = false
     for i in 0..after.agents.len() { deep = deep || (after.facts.here[i] && facts.looks(after.agents[i], .Everywhere)) }
     for e in c.edits {
         let .Put { at, what: .Folder { from, .. }, .. } = e else { continue }
         let name = std.path.file_name(at.real) ?? ""
-        brought.push((at.real.clone(), name.clone(), ""))
-        for (path, inner) in if deep { scan.inside(from) } else { [] } { brought.push((std.path.join(at.real, path), inner.clone(), "${name} holds another one, in ${path}, ")) }
+        // Of a new version only the skills in it that the old one had not.
+        let had = if deep && change.exchanges(e) { scan.inside(at.real).map { x => x.1.clone() } } else { [] }
+        if !change.exchanges(e) { brought.push((at.real.clone(), name.clone(), "")) }
+        for (path, inner) in if deep { scan.inside(from).filter { x => !had.contains(x.1) } } else { [] } { brought.push((std.path.join(at.real, path), inner.clone(), "${name} holds another one, in ${path}, ")) }
     }
     for (folder, name, holds) in brought {
         for k in after.facts.skills {

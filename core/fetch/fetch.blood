@@ -16,11 +16,11 @@ pub const NO_REPO: str = "There is no git repo at its address, or your git has n
 pub struct Repo { address: str, folder: str }
 
 /// What of a source is the newest: what the person's pin leads to, a commit, a branch or a tag, or the default branch without one. `Offered` is a commit that a plugin's
-/// marketplace names. The person did not pick it, and gets nothing newer until the marketplace names another.
+/// marketplace names. The person did not pick it, and gets nothing newer until the marketplace names another. `Named` is what a person asks for now: that branch, tag or commit and no other.
 @derive(Eq, Show)
-pub enum Follow { Pin { name: Option<str> }, Offered { commit: str } }
+pub enum Follow { Pin { name: Option<str> }, Offered { commit: str }, Named { name: str } }
 
-/// Where a pin leads now. `tag` is the version tag it was found by, and `None` when a branch or the pin itself names it.
+/// Where a pin leads now. `tag` is the tag it was found by, and `None` when a branch, a commit or the default branch is followed: only a branch moves.
 @derive(Eq, Show, std.Json)
 pub struct Newest { commit: str, tag: Option<str> }
 
@@ -117,16 +117,16 @@ pub fn Repo.look(r: Repo, follows: Vec<Follow>, hashes: Vec<str>) -> (Vec<Result
     let head = "+HEAD:refs/at/head"
     let (wants, tags): (Vec<str>, Vec<Option<str>>) = ([], [])
     let known: Option<Vec<str>> = .None
-    let pins = follows.map { f => match f { .Pin { name } => name.clone() ?? "", .Offered { commit } => commit.clone() } }
+    let pins = follows.map { f => match f { .Pin { name } => name.clone() ?? "", .Offered { commit } => commit.clone(), .Named { name } => name.clone() } }
     for i in 0..pins.len() {
         let pin = pins[i].clone()
-        let tag: Option<str> = .None
-        if !is_hex(pin) && version(pin) is .Some(_) {
-            // Only here is a list of tags needed.
+        let (tag, named): (Option<str>, bool) = (.None, follows[i] is .Named { .. })
+        if !pin.is_empty() && (if named { !is_commit(pin) } else { !is_hex(pin) }) {
+            // Only the list of tags tells whether it is one or a branch.
             if known is .None { known = .Some(r.told(["ls-remote", "--tags", "--refs", "--", r.address.clone()])?.split("\n").filter { l => l.contains("refs/tags/") }.map { l => l[(l.find("refs/tags/") ?? 0) + 10..l.len()].clone() }) }
-            if (known ?? []).contains(pin) { tag = .Some(highest(pin, known ?? [])) }
+            if (known ?? []).contains(pin) { tag = .Some(if named { pin.clone() } else { highest(pin, known ?? []) }) }
         }
-        wants.push(if follows[i] is .Offered { commit } { commit.clone() } else if pin.is_empty() || (is_hex(pin) && pin.len() == 40) { head.clone() } else if tag is .Some(t) { "+refs/tags/${t}:refs/at/${i}" } else { "+${pin}:refs/at/${i}" })
+        wants.push(if follows[i] is .Offered { commit } { commit.clone() } else if named && is_commit(pin) { pin.clone() } else if pin.is_empty() || (is_hex(pin) && pin.len() == 40) { head.clone() } else if tag is .Some(t) { "+refs/tags/${t}:refs/at/${i}" } else { "+${if named { "refs/heads/" } else { "" }}${pin}:refs/at/${i}" })
         tags.push(tag)
     }
     let all: Vec<str> = []
@@ -137,7 +137,7 @@ pub fn Repo.look(r: Repo, follows: Vec<Follow>, hashes: Vec<str>) -> (Vec<Result
     if !all.contains(head) && lost.any({ w => w.starts_with("+") && is_hex(asked(w)) }) { lost.append_move(r.get([head.clone()])?) }
     let out: Vec<Result<Newest, Unknown>> = []
     for i in 0..pins.len() {
-        if lost.contains(wants[i]) && wants[i].starts_with("+") && is_hex(pins[i]) { wants[i] = head.clone() }
+        if lost.contains(wants[i]) && wants[i].starts_with("+") && is_hex(pins[i]) && !(follows[i] is .Named { .. }) { wants[i] = head.clone() }
         if lost.contains(wants[i]) { out.push(.Err(Unknown { why: if wants[i] == head { "It is empty." } else { "It has no commit, branch or tag ${pins[i]}." } })); continue }
         let at = if wants[i].starts_with("+") { wants[i].split(":")[1].clone() } else { wants[i].clone() }
         out.push(.Ok(Newest { commit: r.told(["rev-parse", "--verify", "${at}^{commit}"])?.trim().clone(), tag: tags[i].clone() }))
