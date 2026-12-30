@@ -66,7 +66,7 @@ fn codex_plugins(f: facts.Facts, config: str, mut out: Vec<Source>, mut lost: Ve
             // It keeps one version. With more, which one it loads is not known.
             if versions.len() != 1 { continue }
             let (dir, id) = (std.path.join(home, versions[0]), "${name}@${market}")
-            let stands = if there(std.path.join(home, BY_ACCOUNT)) { Plugin { state: .None, can: [], by: .None, why: .Some("The person's account installed it, and only Codex knows whether it is on"), commands: .None } } else { codex_stands(id, layers, home) }
+            let stands = if there(std.path.join(home, BY_ACCOUNT)) { Plugin { state: .None, can: [], by: .None, why: .Some("The person's account installed it, and only Codex knows whether it is on"), commands: .None } } else { codex_stands(id, layers, f.home) }
             let own = json_at(std.path.join(dir, ".codex-plugin/plugin.json"), mut lost) ?? .Null
             let at = At { pin: .None, commit: .None, version: .Some(versions[0].clone()) }
             let (skills, takes) = plugin_skills(name, dir, .None, at, .Null, own, mut lost)
