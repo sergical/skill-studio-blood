@@ -356,6 +356,7 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 - **`state`** is `in-effect`, `taken-back`, `unfinished` or `let-go`. It is worked out from the change's own records each time. A change that something else put back is `in-effect` until `undo` ends it, which then writes nothing.
 - **`next`** is what can be done with this change now, in the shape of the frame's `next`: a button for each. It is empty when nothing can, and then **`why`** says why,
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo` too.
+- **Only the newest 20 changes that keep a whole folder can be taken back or made again**: a removal, and an `add` that was taken back. The folder of an older one went to the Mac's Trash. Its `state` stays, `next` is empty, and `why` says on which day it went and where it belongs.
 - **At most one change offers `redo`**: the one that the command `redo` takes, also while a change is unfinished. None does where the check below refuses it, or where a plugin is not installed any more, another setting decides it now, or the wants file asks something else, and `why` then says why.
 - Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.

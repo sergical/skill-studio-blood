@@ -106,7 +106,7 @@ in its signature.
 | `scan` | Fills those tables from the disk, and names what cannot be read. Finds scripts that may hide code | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records: each source with its skills, and what no record names. One reader for each installer | `Read` |
-| `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
+| `tools` | Starts the person's own programs, `git` and `claude`, and `trash` of macOS: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, and how an installed skill stands to them | `Read`, `Tools` |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | What the wants file says, and the keys that make it say something else | nothing |
@@ -786,6 +786,8 @@ changes/20261225T073102-114.let-go/   did not finish, and was closed as it was
     change.json                       who asked, for what, and the edits
     turn.0.kept turn.1.kept           one record for each time it was made, undone or redone, with when
     0.0 1.0                           what was put aside
+    gone                              which of those folders went to the Trash, and on which day
+    to-trash.0/pdf                    one that is on its way there, by the name of its skill
 ```
 
 A turn is over once its record has its ending, `.kept` or `.back`. A command killed between that and the folder's new name
@@ -847,6 +849,14 @@ More rules:
   that needs that record says so.
 - The program has no code that deletes. Change folders are plain folders. Remove them when you like. You lose
   the undo for those changes and nothing else.
+- **The newest 20 changes that keep a whole folder keep it, and older ones hand theirs to the Mac's Trash** (`trim` in `core/change/kept.blood`). Settings changes keep everything. A removal keeps a folder while it is in effect, and an `add` once it is taken back.
+  The newest is the one that was turned last, so what `redo` is about does not go. It runs when a turn that keeps a folder has ended, under the same lock, and never in a preview.
+  - For each change the file `gone` is written first. It counts only once a folder it names is not at its place. Then one move gives the folder the name of its skill, and the Trash takes it. So at every stop it is at its place, on its way or in the Trash, and from that first move on the
+    history calls it gone. The next turn that keeps a folder sends on what is still on its way.
+  - A change that did not finish, or was let go of, is not touched and not counted. No other change needs a folder that goes: each keeps what it needs in its own folder.
+  - What went to the Trash cannot be undone or redone, and the answer says since when and where it belongs. A change before it about the same skill is not held back by it, since "take that back first" could never be done.
+  - `/usr/bin/trash` does it, which macOS has since version 15. It ends well also when it moved nothing, so the disk is asked. When a folder did not go it gets its place back, undo works as before, and nothing is said. The next such turn tries again.
+  - A home folder without a `.Trash` keeps everything. The tool goes by the account and not by `HOME`, as far as its manual tells, so a check in a temporary home would else fill the person's own Trash.
 
 ### When the answer is no
 
