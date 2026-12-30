@@ -103,7 +103,8 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
             let args = words_for(t, s.pin, all[0].inside, true)
             if asked.here { args.push("--here") }
             if !trust.is_empty() { args.push("--trust") }
-            if !(would.end is .Failed) { next.push(answer.Next { say: "To add it${if trust.is_empty() { "" } else { ", when you trust it" }}", args }) } else { next.append_cloned(would.next) }
+            let at = std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${all[0].name}")
+            if would.end is .Failed { next.append_cloned(would.next) } else if !(all[0].here.any { h => h.folder == at }) { next.push(answer.Next { say: "To add it${if trust.is_empty() { "" } else { ", when you trust it" }}", args }) }
         }
     } else if full && !want.is_empty() {
         let out = answer.refused<answer.Offer>(.Failed, "${t.name} has ${all.len()} skills called ${want}${at}. Ask for one by its folder.")
