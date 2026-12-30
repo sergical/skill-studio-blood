@@ -182,9 +182,12 @@ pub fn Source.asks_for(s: Source, name: str, source: str, inside: str, folder: s
     b.asked.any { w => w.takes(name, source, inside) }
 }
 
-/// Where the records of dotagents' source `s` name the skills `names`, of which `known` has the source and the folder there of those that another record names: the lock may have no more than where `sync` found one. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too.
+/// Whether the list of dotagents that source `s` is from has a row for every skill of a source, any one, that does not leave out `name`. Which skills a source has nobody knows without asking it.
+pub fn Source.may_bring(s: Source, name: str) -> bool needs { disk.Read } { s.installer is .Dotagents && both_of(s) is .Some(b) && b.asked.any({ w => w.name == "*" && !w.exclude.contains(name) }) }
+
+/// Where the records of dotagents' source `s` name the skills `names`, of which `known` has the source and the folder there of those that another record names: the lock may have no more than where `sync` found one. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too. With `every` each such row gets it, whatever its source: see `may_bring`.
 /// In a repo dotagents also keeps git from its folders, by lines that would hide a later skill of the same name. `None` when a record is not one it writes.
-fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, str)>) -> Option<Vec<Say>> needs { disk.Read } {
+fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, str)>, every: bool) -> Option<Vec<Say>> needs { disk.Read } {
     let Both { list_at, list, asked, lock_at, has } = both_of(s)?
     let (out, lost): (Vec<Say>, Vec<facts.Unread>) = ([], [])
     let git_at = std.path.join(std.path.parent(list_at) ?? "/", ".agents/.gitignore")
@@ -196,7 +199,7 @@ fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, s
         if all && s.is_called(w.source) { out.push(Say { file: list_at.clone(), skill: "", place: row, to: .None }); continue }
         for name in names {
             let is = has.lookup_str(name) ?? Map.new()
-            if w.takes(name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") || known.any({ k => k.0 == name && w.takes(name, k.1, k.2) }) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
+            if (every && !w.exclude.contains(name)) || w.takes(name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") || known.any({ k => k.0 == name && w.takes(name, k.1, k.2) }) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
         }
     }
     for name in names {

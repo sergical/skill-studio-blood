@@ -197,6 +197,21 @@ def real():
     a = do(home, "redo"); b = do(home, "own", "csv"); at = d / "skills/csv/SKILL.md"; at.write_text(at.read_text() + "Mine.\n"); start(home, home, *dot, "install")
     case("redo of own sees a row that came since, and the own that it offers keeps the edit", a["end"] == "Failed" and ["own", "csv"] in offers(a) and b["end"] == "Done" and "Mine." in at.read_text(), [a, b])
 
+    # Another source has a skill of the same name, and `*` asks for all of it.
+    other = BASE / "srv/acme/other"; other.mkdir(); (other.parent / "other.git").symlink_to("other"); git(other, "init", "-q")
+    for key in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"): git(other, "config", key, "true")
+    write(other / "skills/csv/SKILL.md", text_of("csv", "Other.\n")); write(other / "skills/odd/SKILL.md", text_of("odd")); git(other, "add", "-A"); git(other, "commit", "-qm", "x"); more = '\n[[skills]]\nname = "*"\nsource = "acme/other"\n'
+    home = new("real-other", "dot"); d = home / ".agents"; list_at = d / "agents.toml"; list_at.write_text(list_at.read_text().replace('"*"', '"csv"')); start(home, home, *dot, "install"); alone = list_at.read_text(); do(home, "own", "csv"); do(home, "undo"); list_at.write_text(alone + more); again = do(home, "redo")
+    a = do(home, "own", "csv"); at = d / "skills/csv/SKILL.md"; at.write_text(at.read_text() + "Mine.\n"); runs = [start(home, home, *dot, w) for w in ("install", "sync", "install")]
+    # When this fails: `may_bring` in sources/dotagents.blood, or `letting_go`.
+    case("own keeps a skill also from the row for all of another source, which redo sees too, and that source's others come", again["end"] == "Failed" and ["own", "csv"] in offers(again) and a["end"] == "Done" and [r.returncode for r in runs] == [0] * 3 and "Mine." in at.read_text() and (d / "skills/odd").exists() and 'exclude = ["csv"]' in list_at.read_text(), [again, a, [r.stdout + r.stderr for r in runs], list_at.read_text()])
+
+    home = new("real-two", "dot", at="p"); top = home / "p"; (top / "agents.toml").write_text((top / "agents.toml").read_text() + '\n[[skills]]\nname = "table"\nsource = "acme/kit"\npath = "skills/csv"\n'); start(top, home, *dot, "--project", "install"); was = now(home); a = do(home, "own", "table", "csv", "--here", at=top); do(home, "undo", at=top); back = now(home) == was; b = do(home, "own", "csv", "--here", at=top); wants = (home / ".agents/wants.toml").read_text(); files = [top / ".agents/skills" / n / "SKILL.md" for n in ("table", "csv")]
+    for file in files: file.write_text(file.read_text() + "Mine.\n")
+    run = start(top, home, *dot, "--project", "install")
+    # When this fails: `held` in `owned`.
+    case("a skill that an installer put under two folder names becomes the person's in both, by either name", a["end"] == b["end"] == "Done" and back and all(f"~/p/.agents/skills/{n})" in x["said"] and f"{n} = {{ from" in wants for n in ("table", "csv") for x in (a, b)) and run.returncode == 0 and all("Mine." in file.read_text() for file in files), [a, b, wants, run.stdout + run.stderr])
+
     home = BASE / "homes/real-npx"; (home / ".claude").mkdir(parents=True); start(home, home, *npx, "add", "acme/kit", "--global", "--yes", "--agent", "claude-code", "cursor", "--skill", "pdf", "csv"); lock = home / ".agents/.skill-lock.json"; there = lock.exists() and set(json.loads(lock.read_text())["skills"])
     commit({"skills/pdf/steps.txt": "three\n", "skills/csv/SKILL.md": text_of("csv", "Third.\n")}); edit(home); a = do(home, "own", "pdf"); run = start(home, home, *npx, "update", "--global", "--yes")
     case("npx skills: update leaves the edited skill alone, and brings the newest of the other", there == {"pdf", "csv"} and a["end"] == "Done" and run.returncode == 0 and "Mine." in (home / ".agents/skills/pdf/SKILL.md").read_text() and "two" in (home / ".agents/skills/pdf/steps.txt").read_text() and "Third." in (home / ".agents/skills/csv/SKILL.md").read_text(), [there, a, run.stdout + run.stderr])

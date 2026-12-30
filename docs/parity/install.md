@@ -126,6 +126,8 @@ What `own` leaves as it is:
 - A skill of a plugin, of an npm package or from a website stays with what brought it.
 - `update --from` still refuses a skill that the person edited.
 - A file that is saved through a link into dotagents' own copy in the very moment that `own` runs: the skill may keep the text from before it.
+- A row `*` for another source that a person writes into `agents.toml` after `own`: when that source has a skill of the same name, the next install writes over the person's. `look`, `show` and `outdated` do not warn of such a row, since it would be a guess. `own NAME` again puts the name into its `exclude`. [dotagents#248](https://github.com/getsentry/dotagents/pull/248) has dotagents leave such a skill alone.
+- An edit made through a link into dotagents' own copy: `outdated` says that the skill was not edited, and the next install of dotagents deletes the edit. `own` before that keeps it. To compare the text behind the link would call a skill edited where only dotagents' copy moved on.
 - Another program that brings back the old `agents.toml`, with an `install` before anyone looks, writes over the edit. So does `skills add` of the same skill by hand.
 - A source with links that lead out of the skill, which `update` refuses: `own` works, and `--original` does not.
 
@@ -356,14 +358,14 @@ An installer writes over what a person edited in a skill it put here: the next `
 |---|---|---|
 | `outdated` or `update` finds an edit in a skill of an installer | `own NAME` is offered, with the reason: that installer's next run writes over it | The way from an edit to safety is one command |
 | The skill was not edited | The same | A person may want it before the first edit |
-| One row `*` of `agents.toml` brings the skill | It goes into the row's `exclude`, and out of the lock | dotagents would bring it again |
+| `agents.toml` has rows `*`, for all skills of a source | The name goes into the `exclude` of every one, whatever its source, and out of the lock | dotagents would bring it again, and nobody knows without asking whether another source has one of that name. dotagents 3.5.0 takes an `exclude` of a name that the source does not have, in `install`, `sync` and `add` |
 | The skill has links into dotagents' own copy of the source | Each becomes a link to the same file in the skill, or that file itself. The answer names them | dotagents writes that copy anew, and the skill with it |
 | The record has the hash of the skill's folder and no commit | The hash is kept as `tree`. It tells what was edited, and the next update puts a commit in its place | No commit is guessed |
 | The record has neither, or two records name different versions | The skill is the person's, and the answer says that what they edited cannot be told from the source's text: `update NAME --original` works, and an update that keeps edits does not | The same |
 | The skill was copied from a folder on this Mac | No source is written down, as for one made by hand | There is nothing to ask for a newer version |
 | `npx skills` has several copies of it that hold the same | One stays, and the others become links to it | An edit in one would not be in the next |
 | Those copies differ, or another folder has a skill of that name with other files | Refused, with a `remove PATH` for each | Only a person knows which one is right |
-| Several folders have a skill of that name | It is the one that an installer put there, whichever is found first. A folder of another name that holds the same stays as it is | A backup is no installer's copy |
+| Several folders have a skill of that name | Each one that an installer put there is taken over, with a line of its own in our record, and the answer names each folder. A folder that no installer put there stays as it is | A row of `agents.toml` may give a skill another name, and a backup is no installer's copy |
 | `--here`, and a link in the repo leads a copy or a record out of it | Refused, and nothing is written there | That place is not the repo's |
 | `--here`: the skill is the repo's | The records in the repo let go of it, and the line in `.agents/.gitignore` goes too. The answer says that the others get it as a skill made by hand once its folder is committed, and that no installer brings it to them before that | The choices file is one person's alone, and a repo has no record of ours |
 | `agents.toml` is a link, or chezmoi has a file for it | The answer names the other file, which has to say the same. chezmoi's is found by its name, and chezmoi is not run. Without either, a sentence says that a program which writes `agents.toml` needs it too | Else that program brings the old list back |
