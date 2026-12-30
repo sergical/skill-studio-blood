@@ -248,6 +248,14 @@ def redo_remove(h):
     return "redo"
 
 
+# A choice for one repo alone, whose lines are gone: apply makes a file, and a folder for one, in the repo.
+def repo_apply(h):
+    home(h)
+    (h / "r/.git").mkdir(parents=True)
+    (h / ".agents/wants.toml").write_text('form = 1\n\n[repos."~/r"]\npdf = "off"\n')
+    return "apply"
+
+
 # The folder the write puts its file in was there before, empty and closed to others: it stays, as closed.
 def private_folder(h):
     pdf, settings = home(h)
@@ -333,7 +341,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.
