@@ -171,7 +171,7 @@ Each row of `show` and of `list --problems` has `scripts`, what a look at the Ja
 
 ```json
 {
-  "may_hide": [{ "file": "node_modules/helper/index.js", "line": 2, "why": "This line may unpack text and run it as code. Read the file before anything runs it." }],
+  "may_hide": [{ "file": "node_modules/helper/index.js", "line": 2, "why": "This line may run text that is unpacked beside it. Read the file before anything runs it." }],
   "not_looked_at": [{ "file": "lib", "why": "It is a link to a folder outside the skill." }]
 }
 ```

@@ -26,14 +26,14 @@ pub fn scripts(folder: str) -> Scripts needs { disk.Read } {
         for i in 0..all.len() {
             let (path, script) = (below(under, all[i].name), is_script(all[i].name))
             let (at, plain) = (std.path.join(root, path), script && all[i].kind is .File)
-            let len = if plain { disk.Read.stat(at)?.len } else { 0 } catch { std.sys.IoError { kind, .. } => { out.unseen.push((path, why(kind))); continue } }
+            let (len, shut): (u64, str) = if plain && met < FILES { try { (disk.Read.stat(at)?.len, "") } catch { std.sys.IoError { kind, .. } => (0, why(kind)) } } else { (0, "") }
             if met == FILES || (len > room && len <= MOST * 1024 * 1024) {
                 out.unseen.push((path, "The look at this skill ended here, at its limit of ${FILES} files and ${MOST} MB of scripts. Left out are this file, others in its folder (${all.len() - i - 1}), and folders with all in them (${dirs.len() - next})"))
                 next = dirs.len()
                 break
             }
             met += 1
-            let no = if all[i].kind is .Symlink { leads_out(root, at) } else if script && !plain { "It is no plain file" } else if len > MOST * 1024 * 1024 { "It is larger than ${MOST} MB" } else { "" }
+            let no = if !shut.is_empty() { shut } else if all[i].kind is .Symlink { leads_out(root, at) } else if script && !plain { "It is no plain file" } else if len > MOST * 1024 * 1024 { "It is larger than ${MOST} MB" } else { "" }
             if !no.is_empty() { out.unseen.push((path, no)); continue }
             if !plain { continue }
             room -= len

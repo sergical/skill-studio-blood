@@ -246,7 +246,7 @@ def scripts_that_hide_code():
     case("list --problems has each skill with a script that hides its code, a plugin's too, with the file and the line", {n: [(x["file"], x["line"]) for x in r["may_hide"]] for n, r in rows.items()} == {"pdf": [("node_modules/helper/index.js", 2)], "tools:pdf": [("run.py", 3)], "notes": []}, found)
     unseen = {x["file"]: x["why"] for x in rows["notes"]["not_looked_at"]}
     case("what was not looked at is said, with the reason", sorted(unseen) == ["closed.js", "lib", "long.py", "near.js", "pipe.js"] and "Permission denied" in unseen["closed.js"] and "folder outside" in unseen["lib"] and "file outside" in unseen["near.js"] and "no plain file" in unseen["pipe.js"] and "16 MB" in unseen["long.py"], unseen)
-    shown, clean = ask(home, "show", str(skill)), ask(home, "show", "csv"); line = "May hide code: pdf, node_modules/helper/index.js, line 2. This line may unpack text and run it as code. Read the file before anything runs it."
+    shown, clean = ask(home, "show", str(skill)), ask(home, "show", "csv"); line = "May hide code: pdf, node_modules/helper/index.js, line 2. This line may run text that is unpacked beside it. Read the file before anything runs it."
     case("look, show and list --problems say the same of it, and ask a person to read the file", all(line in t for t in (looked["said"], shown["said"], found["said"])) and any("tools:pdf, run.py, line 3" in n for n in looked["data"]["needs"]) and any("Not looked at for hidden code: notes, closed.js" in n and "4 more files" in n for n in looked["data"]["needs"]), [looked, shown])
     case("show has what the look at the scripts found, also when that is nothing, and list without --problems does not look", shown["data"]["skills"][0]["scripts"] == rows["pdf"] and clean["data"]["skills"][0]["scripts"] == {"may_hide": [], "not_looked_at": []} and not any("scripts" in s for s in ask(home, "list")["data"]["skills"]), [shown, clean])
     case("a warning stops no other command", ask(home, "set", "pdf", "ask")["end"] == "Done", shown)
@@ -254,6 +254,11 @@ def scripts_that_hide_code():
     many = home / ".agents/skills/csv"; (many / "node_modules/a/b").mkdir(parents=True); (many / "z.js").write_text(helper.read_text())
     for i in range(2100): (many / f"node_modules/a/{i:04}.js").write_text("1")
     x = ask(home, "show", "csv")["data"]["skills"][0]["scripts"]; case("a skill with very many files is looked at from its own folder inwards, up to a limit that the answer names", [f["file"] for f in x["may_hide"]] == ["z.js"] and [f["file"] for f in x["not_looked_at"]] == ["node_modules/a/1997.js"] and "2000 files" in x["not_looked_at"][0]["why"] and "others in its folder (102), and folders with all in them (1)" in x["not_looked_at"][0]["why"], x)
+    # A folder that lists its files and lets nobody ask about them.
+    folder = many / "node_modules/a"; was = folder.stat().st_mode; folder.chmod(0o444)
+    try: x = ask(home, "show", "csv")["data"]["skills"][0]["scripts"]["not_looked_at"]
+    finally: folder.chmod(was)
+    case("files that cannot be asked about count for that limit too", len(x) <= 2001 and any("2000 files" in f["why"] for f in x), len(x))
 
 
 def faults_in_a_header():

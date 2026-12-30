@@ -5,7 +5,7 @@ namespace app
 fn scripts_of(folder: str) -> answer.Scripts needs { disk.Read } {
     let found = scan.scripts(folder)
     answer.Scripts {
-        may_hide: found.may_hide.map { x => answer.MayHide { file: x.0.clone(), line: x.1, why: "This line may unpack text and run it as code. Read the file before anything runs it." } }
+        may_hide: found.may_hide.map { x => answer.MayHide { file: x.0.clone(), line: x.1, why: "This line may run text that is unpacked beside it. Read the file before anything runs it." } }
         not_looked_at: found.unseen.map { x => answer.NotLookedAt { file: x.0.clone(), why: "${x.1}." } }
     }
 }
