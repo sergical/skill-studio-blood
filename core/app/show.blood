@@ -64,13 +64,14 @@ fn taken_away(r: Run, a: Look, name: str, move no: answer.Answer<answer.Shown>) 
     no
 }
 
-/// Everything known about the skill called `name`, or about its one copy with that ID: each agent's rule for each copy, what the agent was given, its uses, where it comes from and its last changes. Or about the source `name`. With each copy, its SKILL.md without the header.
-fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+/// Everything known about the skill called `name`, or about its one copy with that ID: each agent's rule for each copy, what the agent was given, its uses, where it comes from, which skills it names and which name it, and its last changes. Or about the source `name`. With each copy, its SKILL.md without the header.
+fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     let home = r.home
     let (a, all) = look_with_uses(r.who, home, r.folder)
     let from = sources.read(a.facts, a.agents, r.state)
     let (out, blocked, offers): (str, bool, Vec<answer.Next>) = ("", false, [])
     let brought = of_plugins(a, mut from)
+    let linked = copies_in(a, brought)
     let count = last_count(a, all, 0, .None, brought)?
     let one = copy_at(a, brought, name)
     let meant: Vec<str> = if one is .Some(at) { [at.clone()] } else { copies_named(a, brought, name) }
@@ -113,6 +114,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     let apart = a.agents.filter { g => !copies.is_empty() && copies.all { c => c.each.any { e => e.agent == g.key && e.why == .Some(answer.NOT_THERE) } } }.map { g => g.name.clone() }
     if !apart.is_empty() && !blocked { out.push("Not where ${spoken(apart)} ${if apart.len() == 1 { "looks" } else { "look" }}.\n") }
     for c in mut copies { c.record = .Some(record_of(from, count, c)); c.size = size_of(c.path); c.scripts = .Some(scripts_of(c.path)) }
+    with_links(linked, lost, mut copies)
     for c in copies {
         if c.all.why is .Some(why) && why.starts_with(answer.NOBODY) { out.push("${answer.NOBODY}\n") }
         for line in script_lines(home, c.name, c.path, c.scripts, true) { out.push("${line}\n") }
@@ -140,6 +142,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
         here.by_hand.append_cloned(of.by_hand)
         here.not_known.append_cloned(of.not_known)
     }
+    out.push(link_lines(home, copies))
     for s in named {
         for k in s.skills ?? [] { if sources.is_skill(s, k, "", name) && !(k.folders ?? []).any({ p => told.any { x => sources.within(x, p) } }) { out.push(origin(s, k, home)) } }
         // Installs for the Mac and for a repo may read one file.

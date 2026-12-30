@@ -1313,6 +1313,94 @@ def list_and_show():
         and [(l["kind"], l["old"], l["new"], l["text"]) for l in other["files"][0]["lines"]][3:] == [("same", 4, 4, "---"), ("removed", 5, None, "Use pdf."), ("added", None, 5, "Use the pdf."), ("added", None, 6, "Then stop.")], both)
 
 
+def who_needs_it():
+    """A person asks of pdf which skills need it, and turns it off, sets it to ask and takes it away: each answer names the skills that this stops, and it is done all the same."""
+    home = new_home(("pdf", "docx", "notes")); real = home / ".agents/skills"; (home / ".config/opencode").mkdir(parents=True)
+    def says(name, text): (real / name).mkdir(exist_ok=True); (real / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n{text}\n")
+    says("pdf", "Read `../docx/SKILL.md` first, then `../ocr/SKILL.md`."); (real / "pdf/forms.md").write_text("Forms.\n")
+    says("report", 'Call the Skill tool with "pdf".'); says("letters", "Read [the forms](../pdf/forms.md)."); says("check", "Once done, use `pdf` to review the work."); says("index", "- `pdf`: makes PDFs"); says("shared", "Read forms.md."); (real / "shared/forms.md").symlink_to("../pdf/forms.md")
+    def at(name): return [str(real / name)] if (real / name).exists() else []
+    def link(name, how, line, text, file="SKILL.md"): return {"skill": name, "ids": at(name), "how": how, "file": file, "line": line, "text": text}
+
+    # When this fails: `links.read`, or `with_links`. A skill that is needed and not there has no ID.
+    line = "Read `../docx/SKILL.md` first, then `../ocr/SKILL.md`."; shown = ask(home, "show", "pdf"); links = shown["data"]["skills"][0].get("links")
+    case("show has the skills that pdf needs, and those that need or name it, each with its line", links == {"to": [link("docx", "reads", 5, line), link("ocr", "reads", 5, line)], "from": [link("check", "starts", 5, "Once done, use `pdf` to review the work."), link("letters", "reads", 5, "Read [the forms](../pdf/forms.md)."), link("report", "starts", 5, 'Call the Skill tool with "pdf".'), link("shared", "reads", None, None, "forms.md"), link("index", "mentions", 5, "- `pdf`: makes PDFs")], "not_known": []}
+        and "ocr: needs it, reads a file of it, and no copy of it is found from here. SKILL.md, line 5: Read" in shown["said"] and "links" not in ask(home, "list")["data"]["skills"][0], links)
+
+    # When these fail: `stops_working`, or `starts_ask` in the table of agents. Off moves no folder, so a skill that reads a file of pdf is not named.
+    def named(answer): return {name for name in ("check", "report", "letters", "shared", "index") if f" {name} (SKILL.md, line 5)" in answer["said"] or f" {name} (forms.md, a link on the disk)" in answer["said"]}
+    def twice(*args): return [ask(home, *args, "--preview"), ask(home, *args)]
+    both = twice("set", "pdf", "ask"); ask(home, "undo")
+    case("set ask names the skills that have an agent start pdf, by a call or in plain words, for the agents that then cannot, and does it", all((x["end"], named(x)) == ("Done", {"check", "report"}) and "With pdf only when asked, 2 skills still tell Claude Code and Codex to use it, which then does not work: check (SKILL.md, line 5) and report (SKILL.md, line 5)." in x["said"] for x in both), both)
+    both = twice("set", "pdf", "off"); ask(home, "undo")
+    case("set off names them for OpenCode too", all((x["end"], named(x)) == ("Done", {"check", "report"}) and "2 skills still tell Claude Code, Codex and OpenCode to use it" in x["said"] for x in both), both)
+    ask(home, "set", "report", "check", "off", "--agent", "codex")
+    alone, without, together = ask(home, "set", "pdf", "off", "--preview"), ask(home, "set", "pdf", "off", "--agent", "codex", "--preview"), ask(home, "set", "pdf", "report", "check", "off", "--preview")
+    case("a skill that the agent has off, or that goes off with pdf, is not named", "2 skills still tell Claude Code and OpenCode to use it" in alone["said"] and not named(without) and not named(together), [alone, without, together])
+    both = twice("remove", "pdf"); ask(home, "undo")
+    case("remove names those that start pdf and those that read its files, and does it", all((x["end"], named(x)) == ("Done", {"check", "report", "letters", "shared"}) and "to use it or read its files, which then does not work" in x["said"] for x in both), both)
+
+    for n in range(5): says(f"more{n}", "Use the `pdf` skill.")
+    many = ask(home, "set", "pdf", "off", "--preview")["said"]
+    case("of many it names five, says how many more there are and what shows them all", "7 skills still tell" in many and "(SKILL.md, line 5) and 2 more. skill-studio show pdf names them all." in many, many)
+
+    # When this fails: the limits in `links_of`. What was not read is not known, and never "none".
+    says("manuals", "Many pages."); (real / "manuals/pages").mkdir()
+    for n in range(1000): (real / "manuals/pages" / f"{n}.md").write_text("A page.\n")
+    own, other, off = ask(home, "show", "manuals")["data"]["skills"][0].get("links"), ask(home, "show", "pdf")["data"]["skills"][0].get("links"), ask(home, "set", "pdf", "off", "--preview")
+    lost = [{"id": str(real / "manuals"), "why": "it has more than 1000 Markdown files"}]
+    case("the links of a skill with too many files are not known, and are not called none", own and (own["to"], own["not_known"], other["not_known"]) == (None, lost, lost) and "needs it is not known: manuals, since it has more than 1000 Markdown files." in off["said"], [own, other, off["said"]])
+
+
+def what_worked_before():
+    """A warning names what worked from the folder one stands in and then does not: skills of a repo, two copies of pdf, files that were never there, and what cannot be read."""
+    home = new_home(("pdf",)); real, shop = home / ".agents/skills", home / "shop"; (shop / ".git").mkdir(parents=True); (shop / "web").mkdir()
+    def says(at, name, text): (at / name).mkdir(parents=True, exist_ok=True); (at / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n{text}\n")
+    def there(at, *args): return json.loads(program(at, home, *args).stdout)["said"]
+    says(shop / ".claude/skills", "bill", "Use the `pdf` skill."); says(shop / "web/.claude/skills", "page", "Use the `pdf` skill.")
+
+    # When these fail: the looks that `stops_working` gets in `removal`, `set_here` and `set`.
+    gone = there(shop, "remove", "pdf", "--preview")
+    case("remove in a repo names the skill of that repo that starts pdf", "1 skill still tells Claude Code to use it, which then does not work: bill (SKILL.md, line 5)." in gone, gone)
+    below = there(shop / "web", "set", "pdf", "off", "--here", "--preview")
+    case("set --here below the top of a repo names the skill that lies there", "page (SKILL.md, line 5)" in below, below)
+    says(shop / ".agents/skills", "pdf", "Of the shop."); says(real, "report", "Use the `pdf` skill.")
+    both = there(shop, "set", "pdf", "ask", "--preview")
+    case("an agent that still has another copy of pdf to start is not named", "disable-model-invocation" in both and "Codex to use it" not in both and "still tell" not in both, both)
+
+    # When these fail: `leads`, or `links_of` gives not every link.
+    says(real, "report", "Use the `pdf` skill.\nRead `../pdf/SKILL.md`."); says(real, "letters", "Read `../pdf/template.md`."); ask(home, "set", "pdf", "off")
+    gone = ask(home, "remove", "pdf", "--preview")["said"]
+    case("with pdf off, remove names a skill for the file that it reads, and none for a file that was never there", "to read its files, which then does not work: report (SKILL.md, line 6)." in gone and "letters" not in gone, gone)
+    says(home / "src", "ink", "Of my own."); (real / "ink").symlink_to(home / "src/ink"); says(real, "pen", "Read `../ink/SKILL.md`."); says(real, "quill", "Read ink.md."); (real / "quill/ink.md").symlink_to("../ink/SKILL.md")
+    gone = ask(home, "remove", "ink", "--preview")["said"]
+    case("remove of a skill that is a link to its folder names those that read it by way of that link", "to read its files, which then does not work: pen (SKILL.md, line 5) and quill (ink.md, a link on the disk)." in gone, gone)
+    says(real, "bundle", "Has cards."); says(real / "bundle", "cards", "In a bundle."); says(real, "reader", "Read cards.md."); (real / "reader/cards.md").symlink_to("../bundle/cards/SKILL.md"); shown = ask(home, "show", "cards")["data"]["skills"][0]["links"]["from"]
+    # When this fails: the innermost folder in `links_of`.
+    case("a link into a skill that lies in another one is about the inner one", [x["skill"] for x in shown] == ["reader"], shown)
+    # When this fails: `innermost` in `links_of`. Only the disk tells which skill lies at a path: tools groups skills, and bundle is one itself.
+    says(real / "tools", "dice", "Read `more.md`."); (real / "tools/dice/more.md").write_text("More.\n"); says(real, "roller", "Read `../tools/dice/more.md`."); says(real, "gamer", "Read `../tools/dice/SKILL.md`."); says(real, "bundle", "Read `cards/SKILL.md`."); (real / "bundle/short.md").symlink_to("cards/SKILL.md")
+    says(real, "box", "Read short.md."); says(real / "box", "chips", "In a box."); (real / "box/short.md").symlink_to("chips/SKILL.md")
+    def by(name): return [x["skill"] for x in ask(home, "show", name)["data"]["skills"][0]["links"]["from"]]
+    seen = {name: (by(name), [n for n in ("roller", "gamer", "reader", "bundle", "box", "dice", "cards") if f" {n} (" in ask(home, "remove", name, "--preview")["said"]]) for name in ("dice", "cards", "chips")}
+    case("a path to a skill in a folder of skills, or inside another skill, is about that one, for show and for remove", seen == {"dice": (["gamer", "roller"], ["roller", "gamer"]), "cards": (["bundle", "reader"], ["reader", "bundle"]), "chips": (["box"], ["box"])} and [x["skill"] for x in ask(home, "show", "gamer")["data"]["skills"][0]["links"]["to"]] == ["dice"], seen)
+    (home / ".claude/skills").unlink(); own = home / ".claude/skills"; says(own, "pdf", "Of Claude."); (own / "pdf/template.md").write_text("Dear\n"); (own / "letters").symlink_to(real / "letters")
+    gone = ask(home, "remove", str(own / "pdf"), "--preview")["said"]
+    case("a file that is reached by the link in one folder alone is named for the agents that look there", "1 skill still tells Claude Code, OpenCode and Grok Build to read its files, which then does not work: letters (SKILL.md, line 5)." in gone, gone)
+
+    # When this fails: `closed` in `with_links`. What cannot be read may name pdf.
+    with closed(real / "letters/SKILL.md"):
+        shown = ask(home, "show", "report"); links = shown["data"]["skills"][0]["links"]
+        case("a skill that cannot be read is not known to name nothing", [x["id"] for x in links["not_known"]] == [str(real / "letters")] and "No other skill that could be read names report." in shown["said"], shown["said"])
+
+    # When this fails: `links_of` opens what is no file, and waits for ever.
+    os.mkfifo(real / "report/x.md"); ended = []
+    for args in (["show", "pdf"], ["set", "pdf", "auto"], ["set", "pdf", "off"], ["undo"], ["remove", str(own / "pdf")], ["undo"]):
+        try: ended.append(subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, timeout=10).returncode)
+        except subprocess.TimeoutExpired: ended.append("waits")
+    case("a named pipe in a skill holds nothing up", ended == [0] * 6, ended)
+
+
 def copies_repos_and_plugins():
     """One name in two folders and in a plugin, a repo with a plugin of its own, and what cannot be read."""
     home = new_home(("pdf", "lint")); real, shop = home / ".agents/skills", home / "shop"; (home / ".claude/skills").unlink(); (shop / ".git").mkdir(parents=True)
@@ -1545,6 +1633,8 @@ with tempfile.TemporaryDirectory() as BASE:
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
+    who_needs_it()
+    what_worked_before()
     add_and_new()
     keeping_the_newest()
     removing()

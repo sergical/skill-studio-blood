@@ -41,7 +41,7 @@ fn commands() -> Vec<Command> {
     [
         read.clone()
         Command {
-            name: "show", words: ["NAME"], options: ["--diff"], about: "one skill: each agent's rule, what it was given, its uses, where it comes from and its last changes. Or one source"
+            name: "show", words: ["NAME"], options: ["--diff"], about: "one skill: each agent's rule, what it was given, its uses, where it comes from, which skills it needs and which need it, and its last changes. Or one source"
             more: "NAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.", ..read.clone()
         }
         Command {

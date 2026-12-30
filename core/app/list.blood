@@ -31,7 +31,7 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
                 }
                 out.push(answer.Skill {
                     id: folder.clone(), name: "${s.short()}:${k.name}", about: skill.description, folder: answer.short(a.facts.home, folder), path: folder.clone(), repo: s.repo.clone(), mark: answer.mark_of(folder)
-                    all: answer.together(each), header: if answer.header(a.agents, skill, each) is .Some(h) { .Some(answer.Header { why: .Some("It is part of the plugin ${s.name}, whose next version would write over it. Ask its author to mend it."), ..h }) } else { .None }, each, record: .None, size: .None, text: .None, scripts: .None
+                    all: answer.together(each), header: if answer.header(a.agents, skill, each) is .Some(h) { .Some(answer.Header { why: .Some("It is part of the plugin ${s.name}, whose next version would write over it. Ask its author to mend it."), ..h }) } else { .None }, each, record: .None, size: .None, text: .None, scripts: .None, links: .None
                 })
             }
         }

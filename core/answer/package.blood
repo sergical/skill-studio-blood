@@ -5,6 +5,7 @@ Package {
         Dep { name: "disk", caps: [.Fs, .Process] }
         Dep { name: "agents" }
         Dep { name: "facts" }
+        Dep { name: "links" }
         Dep { name: "view" }
         Dep { name: "sources", caps: [.Fs, .Process] }
         Dep { name: "fetch", caps: [.Fs, .Process] }
