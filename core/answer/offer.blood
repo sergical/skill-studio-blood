@@ -1,0 +1,35 @@
+/// What `add SOURCE` answers, as docs/json.md has it: the skills of a git source, before any of them is on this Mac.
+namespace answer
+
+/// What was read. `name` is what `add` takes for the source, `pin` is `None` for its default branch, and `inside` is the folder that was looked in, `.` for all.
+@derive(Eq, Show, std.Json)
+pub struct ReadAt { name: str, address: str, pin: Option<str>, commit: str, inside: str }
+
+/// A skill of the same name that is on this Mac. `same_source` is `None` when it is not known where that one is from.
+@derive(Eq, Show, std.Json)
+pub struct Twin { folder: str, same_source: Option<bool> }
+
+/// A file of a skill, by its path from the skill's folder. `link` is where a link leads.
+@derive(Eq, Show, std.Json)
+pub struct Sized { path: str, bytes: u64, link: Option<str> }
+
+/// One skill of a source. `why` says why it cannot be added. The last three are there only in a preview of it.
+@derive(Eq, Show, std.Json)
+pub struct Offered {
+    name: str
+    about: str
+    inside: str
+    can_add: bool
+    why: Option<str>
+    here: Vec<Twin>
+    @std.Json(omit_empty)
+    skill_md: Option<str>
+    @std.Json(omit_empty)
+    files: Option<Vec<Sized>>
+    @std.Json(omit_empty)
+    scripts: Option<Scripts>
+}
+
+/// `left_out` are the folders of skills that are not meant to be picked, and `helpers` the files of helper agents, which are not installed.
+@derive(Eq, Show, std.Json)
+pub struct Offer { source: ReadAt, skills: Vec<Offered>, left_out: Vec<str>, helpers: Vec<str>, unread: Vec<Unread> }

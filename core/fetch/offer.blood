@@ -1,0 +1,77 @@
+/// Which skills a source has to give, and their files. The first request brings the names of all files, and a second one what is asked for of them.
+namespace fetch
+
+/// A source as it was read. `pin` leads to `commit`, as the default branch does when it is `None`, and `inside` is the folder that was looked in. `skills` are the folders of those to pick from, by
+/// their path from the top, `left_out` those of the others, see `pick`, and `helpers` the files of helper agents, which are no skills.
+pub struct Shelf { repo: Repo, commit: str, pin: Option<str>, inside: str, all: Vec<Item>, skills: Vec<str>, left_out: Vec<str>, helpers: Vec<str> }
+
+/// Folders for what a source builds and tries out, not for what it gives.
+const ASIDE: [str; 11] = ["node_modules", "dist", "build", "test", "tests", "__tests__", "fixtures", "testdata", "example", "examples", "samples"]
+
+/// Whether the folder `path` lies in a hidden folder or one of `ASIDE`. What is below a folder called `skills` that lies in neither is meant to be found, also `skills/.curated/pdf`.
+fn aside(path: str) -> bool {
+    let parts = path.split("/")
+    let end = parts.find_index { p => p == "skills" } ?? parts.len()
+    path != "." && parts.slice(0, end).any { p => p.starts_with(".") || ASIDE.any { x => x == p } }
+}
+
+/// The skills to pick from among `dirs`, all folders with a SKILL.md, and the others: those inside another skill, and those `aside` unless there is nothing else.
+fn pick(dirs: Vec<str>) -> (Vec<str>, Vec<str>) {
+    let own = dirs.filter { d => !(dirs.any { o => o != d && (o == "." || d.starts_with("${o}/")) }) }
+    let good = own.filter { d => !aside(d) }
+    if good.is_empty() { good = own }
+    (good.clone(), dirs.filter { d => !good.contains(d) })
+}
+
+/// The path from the top of `path`, which is one from the folder `at`.
+fn from_top(at: str, path: str) -> str { if at == "." { path.clone() } else if path == "." { at.clone() } else { "${at}/${path}" } }
+
+/// The commit that `pin` leads to, the default branch's without one, which is then fetched, or `None` when the source has no such thing.
+fn Repo.leads_to(r: Repo, pin: Option<str>) -> Option<str> needs { tools.Tools } fails { Unknown } {
+    let name = pin.clone() ?? "HEAD"
+    let at = if is_hex(name) && name.len() == 40 { name.clone() } else { "refs/at/pin" }
+    if !r.get([if at == name { name.clone() } else { "+${name}:${at}" }])?.is_empty() { return .None }
+    .Some(r.told(["rev-parse", "--verify", "${at}^{commit}"])?.trim().clone())
+}
+
+/// Asks the source at `address` what it has in its folder `inside` at `pin`. With `split` the pin may go on in `inside`, and then the source is asked for its branches when it has none called `pin`. What is fetched goes to `folder`, which is made.
+pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, folder: str) -> Shelf needs { tools.Tools } fails { Unknown } {
+    let r = open(address, folder)?
+    let (name, at, commit) = (pin.clone(), inside.clone(), r.leads_to(pin)?)
+    if commit is .None && split {
+        let whole = "${pin ?? ""}/${inside}/"
+        for line in r.told(["ls-remote", "--heads", "--tags", "--refs", "--", address.clone()])?.split("\n") {
+            let parts = line.split("/")
+            if parts.len() < 3 { continue }
+            let branch = std.text.join(parts.slice(2, parts.len()), "/")
+            if !whole.starts_with("${branch}/") { continue }
+            name = .Some(branch.clone())
+            at = if whole.len() == branch.len() + 1 { "." } else { whole[branch.len() + 1..whole.len() - 1].clone() }
+            commit = r.leads_to(name)?
+            break
+        }
+    }
+    let .Some(found) = commit else {
+        let asked = pin ?? { fail Unknown { why: "It is empty." } }
+        fail Unknown { why: "It has no commit, branch or tag ${asked}.${if is_hex(asked) && asked.len() < 40 { " A commit has to be given with all of its 40 signs." } else { "" }}" }
+    }
+    let all = r.items(found)?
+    let here = below(all, at)
+    if here.is_empty() { fail Unknown { why: if at == "." { "It is empty." } else { "It has no folder ${at}${if name is .Some(n) { " at ${n}" } else { "" }}." } } }
+    // A link called SKILL.md is not followed.
+    let dirs = skills_in(here.filter { i => i.mode.starts_with("100") })
+    let (skills, left_out) = pick(dirs)
+    let helpers = here.filter { i => i.path.ends_with(".md") && i.path != "agents/README.md" && !i.path.ends_with("/agents/README.md") && (std.path.file_name(std.path.parent(i.path) ?? "") ?? "") == "agents" && !(dirs.any { d => d != "." && i.path.starts_with("${d}/") }) }
+    Shelf { repo: r, commit: found, pin: name, inside: at, all, skills: skills.map { d => from_top(at, d) }, left_out: left_out.map { d => from_top(at, d) }, helpers: helpers.map { i => from_top(at, i.path) } }
+}
+
+/// Puts `paths` of the source, files or whole folders, below the folder `to` at their places, byte for byte as it has them. All of them are fetched in one request.
+pub fn Shelf.put(s: Shelf, paths: Vec<str>, to: str) needs { tools.Tools } fails { Unknown } {
+    let (wants, met): (Vec<str>, Set<str>) = ([], Set.new())
+    for i in s.all { if i.mode != "160000" && (paths.any { p => p == "." || i.path == p || i.path.starts_with("${p}/") }) && met.insert(i.hash.clone()) { wants.push(i.hash.clone()) } }
+    if !s.repo.get(wants)?.is_empty() { fail Unknown { why: "It did not give all of its files." } }
+    // No setting of the person's may change a line end, and none may leave a program running.
+    let args: Vec<str> = ["-C", to.clone(), "--work-tree=${to}", "--literal-pathspecs", "-c", "core.autocrlf=false", "-c", "core.attributesFile=/dev/null", "-c", "core.fsmonitor=false", "checkout", "--quiet", s.commit.clone(), "--"]
+    args.append_cloned(paths)
+    let _ = s.repo.told(args)?
+}

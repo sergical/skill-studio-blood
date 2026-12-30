@@ -1,0 +1,69 @@
+/// What a person types as the place to get a skill from: `owner/repo`, a folder in it, an address copied from the browser, or any address of git.
+namespace sources
+
+/// A source as a person typed it. `name` is `owner/repo` for one on GitHub, else its address. `inside` is a folder in it, `.` for all of it, and `skill` the one skill the address is about, or empty.
+/// `open` says that `inside` may begin with the rest of the pin: in `/tree/fix/it/skills/pdf` only the source knows where its branch ends.
+@derive(Eq, Show)
+pub struct Typed { name: str, address: str, pin: Option<str>, inside: str, skill: str, open: bool }
+
+const FORMS: str = "A source is owner/repo, a folder in one as in owner/repo/skills/pdf, an address on GitHub or skills.sh, or any https or ssh address of git."
+
+/// Whether `word` is spelled as a source, so that it is one when nothing on this Mac is at it. What starts with `/`, `~` or `.` is always a path.
+pub fn is_source(word: str) -> bool { !(["/", "~", "."].any { x => word.starts_with(x) }) && (word.contains("/") || word.contains(":")) }
+
+/// Whether `pin` can be a branch, a tag or a commit. git reads other signs in it as something of its own.
+fn is_pin(pin: str) -> bool { !pin.is_empty() && !pin.starts_with("-") && !(["..", " ", "~", "^", ":", "?", "*", "[", "\\"].any { x => pin.contains(x) }) }
+
+/// The source in `given`, held at `pin` when that is not empty, or why it is none. The reason never repeats a login.
+pub fn typed(given: str, pin: str) -> Result<Typed, str> {
+    let out = match spelled(given.trim()) { .Err(why) => return .Err(why), .Ok(x) => x }
+    if !pin.is_empty() {
+        if out.pin is .Some(has) { return .Err("The address names a pin already, ${has}. Leave one of the two out.") }
+        out.pin = .Some(pin.clone())
+    }
+    if out.pin is .Some(p) && !is_pin(p) { return .Err("${p} cannot be the name of a branch, a tag or a commit.") }
+    .Ok(out)
+}
+
+fn spelled(given: str) -> Result<Typed, str> {
+    let word = if given.starts_with("git://") { given.clone() } else { std.text.strip_prefix(given, "git:") ?? given.clone() }
+    if ["github.com/", "www.github.com/", "skills.sh/", "www.skills.sh/"].any({ x => word.starts_with(x) }) { word = "https://${word}" }
+    let (kind, rest) = cut(word, "://")
+    let scheme = if rest.is_empty() { "" } else { std.text.lower(kind) }
+    let web = scheme == "https" || scheme == "http"
+    // A copied address may end in the tab or the heading that was open.
+    if web { rest = cut(cut(rest, "?").0, "#").0; word = "${scheme}://${rest}" }
+    if no_login(word) != word { return .Err("There is a login in that address. Leave it out: git uses the logins that it has saved itself, such as those in the Mac's keychain.") }
+    if scheme == "file" { return .Err("That is a folder on this Mac. Give its path, as in ~/src/pdf.") }
+    if !scheme.is_empty() && !web && scheme != "ssh" && scheme != "git" { return .Err("Skill Studio asks sources with https, http, ssh and git, and not with ${scheme}. ${FORMS}") }
+    let (host, path) = cut(rest, "/")
+    host = std.text.strip_prefix(std.text.lower(host), "www.") ?? std.text.lower(host)
+    if web && (host == "github.com" || host == "skills.sh") { return on_github(path, "", host) }
+    if scheme.is_empty() && !cut(word, "/").0.contains(":") { let (path, pin) = cut(word, "@"); return on_github(path, pin, "") }
+    if word.starts_with("-") || rest.starts_with("-") || word.contains(" ") { return .Err("That is no address. ${FORMS}") }
+    while word.ends_with("/") { word = word[0..word.len() - 1].clone() }
+    .Ok(Typed { name: word.clone(), address: word, pin: .None, inside: ".", skill: "", open: false })
+}
+
+fn is_word(s: str) -> bool { !s.starts_with("-") && s != ".." && std.bytes.of_str(s).all({ b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' }) }
+
+/// The source at `path`, which begins with the owner and the repo, as `host` has it: the page of a folder or a SKILL.md on GitHub, the page of a skill on skills.sh, or typed without a host.
+fn on_github(path: str, pin: str, host: str) -> Result<Typed, str> {
+    let parts = path.split("/").filter { p => !p.is_empty() }
+    if parts.len() < 2 || !is_word(parts[0]) || !is_word(parts[1]) { return .Err("That names no repo. ${FORMS}") }
+    let name = "${parts[0]}/${std.text.strip_suffix(parts[1], ".git") ?? parts[1].clone()}"
+    let out = Typed { name: name.clone(), address: "https://github.com/${name}", pin: some(pin), inside: ".", skill: "", open: false }
+    let rest = parts.slice(2, parts.len())
+    if rest.is_empty() { return .Ok(out) }
+    if host == "skills.sh" { out.skill = rest[rest.len() - 1].clone(); return .Ok(out) }
+    let file = rest[rest.len() - 1] == "SKILL.md"
+    if host == "github.com" {
+        if rest.len() < 2 || !(rest[0] == "tree" || (rest[0] == "blob" && file)) { return .Err("That page of GitHub is no folder and no SKILL.md. Give ${name}, or the address of a skill's folder.") }
+        out.pin = .Some(rest[1].clone())
+        rest = rest.slice(2, rest.len())
+    }
+    if file { rest = rest.slice(0, rest.len() - 1) }
+    if !rest.is_empty() { out.inside = std.text.join(rest, "/") }
+    out.open = host == "github.com" && !rest.is_empty()
+    .Ok(out)
+}
