@@ -1,0 +1,9 @@
+Package {
+    name: "store"
+    caps: [.Fs, .Process]
+    deps: [
+        Dep { name: "tools", caps: [.Fs, .Process] }
+        Dep { name: "facts" }
+        Dep { name: "sources", caps: [.Fs, .Process] }
+    ]
+}

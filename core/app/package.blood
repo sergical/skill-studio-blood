@@ -20,5 +20,6 @@ Package {
         Dep { name: "sources", caps: [.Fs, .Process] }
         Dep { name: "tools", caps: [.Fs, .Process] }
         Dep { name: "fetch", caps: [.Fs, .Process] }
+        Dep { name: "store", caps: [.Fs, .Process] }
     ]
 }

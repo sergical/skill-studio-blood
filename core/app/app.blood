@@ -12,7 +12,8 @@ extern service Folder { fn chdir(@ptr path: [u8]) -> i32 fails { std.os.Errno } 
 
 /// Goes to the folder that a person typed after `--repo`, or says why not.
 fn go_to(typed: str) -> str needs { Folder, std.sys.Env } {
-    try { let _ = Folder.chdir(std.bytes.of_str("${facts.at_home(std.sys.Env.var("HOME") ?? "", typed)}\0"))?; "" } catch { std.os.Errno { code } => {
+    let home = std.sys.Env.var("HOME") ?? ""
+    try { let _ = Folder.chdir(std.bytes.of_str("${if typed == "~" { home } else { facts.at_home(home, typed) }}\0"))?; "" } catch { std.os.Errno { code } => {
         let kind = std.sys.io_of(code, typed).kind
         if disk.gone(kind) { "There is no folder ${typed}." } else { "The folder ${typed} cannot be opened: ${kind}." }
     } }
@@ -87,10 +88,10 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     let (name, json) = (asked.command.clone(), asked.json)
     if name == "help" { return answer.print(help(if asked.words.is_empty() { "" } else { asked.words[0] }), name, json) }
     if name == "version" { return answer.print(answer.done("skill-studio ${VERSION}", Version { version: VERSION }), name, json) }
-    // What lists the skills of a repo changes nothing at all here.
+    // What lists the skills of a repo, or of skills.sh, changes nothing at all here.
     let of_repo = name == "add" && !asked.writes
     let lists = of_repo && (asked.words.len() < 2 || asked.preview)
-    if !lists { disk.close(std.path.join(home, CHANGES))? }
+    if !lists && name != "find" { disk.close(std.path.join(home, CHANGES))? }
     // Where every agent looks and keeps its settings, worked out once for the whole run.
     let told: Map<str, str> = Map.new()
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
@@ -116,6 +117,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         let a = look(who, home, folder)
         return answer.print(list_sources(a, sources.read(a.facts, a.agents, r.state), home), name, json)
     }
+    if name == "find" { return answer.print(find(r, asked, std.sys.Env.var_non_empty("SKILL_STUDIO_SERVER") ?? store.SERVER), name, json) }
     if name == "outdated" {
         let a = look(who, home, folder)
         let from = sources.read(a.facts, a.agents, r.state)

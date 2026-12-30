@@ -3,9 +3,10 @@
 namespace tools
 
 /// A program of the person's own, or of macOS. The step that needs another one adds it here. `PlainGit` is git without the person's settings, for what asks no server and so needs no login: a setting can name a program that git starts for a file.
+/// `Curl` is the one of macOS, which asks a web server.
 /// `trash` is in macOS since version 15: it moves what it is given to the Trash, under a free name, and asks for no access that a terminal or the window lacks.
 @derive(Eq, Show, Copy)
-pub enum Tool { Git, PlainGit, Claude, Trash }
+pub enum Tool { Git, PlainGit, Claude, Trash, Curl }
 
 /// What a program did: the number it exited with, 255 when a signal ended it, and what it printed.
 @derive(Eq, Show)
@@ -26,11 +27,12 @@ const QUIET: [str; 5] = ["GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=/
 /// could else send git on to one that nobody checks. No server can send it on to `git`, but a person's own `insteadOf` may.
 const OUR_GIT: [str; 3] = ["GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0"]
 
-/// The programs as they are found in `dirs`, the value of `PATH`, but for `trash`, which is the one at that path: a person may have another of that name.
+/// The programs as they are found in `dirs`, the value of `PATH`, but for `trash`, which is the one at that path, and `curl`, which is that of macOS: a person may have another of that name.
 pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.sys.Fs } {
     fn run(tool: Tool, args: Vec<str>, folder: str, seconds: u64) -> Ran fails { std.sys.IoError } {
         if tool is .Trash { return ended(trash, args, folder, seconds)? }
-        let name = match tool { .Git | .PlainGit => "git", .Claude => "claude", .Trash => "trash" }
+        if tool is .Curl { return ended("/usr/bin/curl", args, folder, seconds)? }
+        let name = match tool { .Git | .PlainGit => "git", .Claude => "claude", .Trash => "trash", .Curl => "curl" }
         let at = dirs.split(":").find_index { d => d.starts_with("/") && (std.sys.Fs.exists(std.path.join(d, name)) ?? false) } ?? { fail std.sys.io(.NotFound, name) }
         let path = std.path.join(dirs.split(":")[at], name)
         // Without Apple's tools, their `git` opens a window that offers to install them.

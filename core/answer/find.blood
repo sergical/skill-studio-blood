@@ -1,0 +1,10 @@
+/// What `find` answers, as docs/json.md has it: skills of skills.sh, none of which has to be on this Mac.
+namespace answer
+
+/// One skill. `address` is that of its git repo, and `None` when it is from none that `add` takes. `installs` is how often it was installed with `npx skills`, as skills.sh counts it.
+@derive(Eq, Show, std.Json)
+pub struct Found { name: str, source: str, address: Option<str>, installs: Option<u64>, here: Vec<Twin> }
+
+/// `words` is what was asked for, and empty for the most installed ones. `left_out` counts the rows of skills.sh that cannot be shown.
+@derive(Eq, Show, std.Json)
+pub struct Finds { words: str, skills: Vec<Found>, left_out: u64, unread: Vec<Unread> }

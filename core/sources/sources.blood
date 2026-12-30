@@ -144,6 +144,15 @@ pub fn Source.is_called(s: Source, word: str) -> bool {
 /// Whether source `s` is the one at `address`, by its own address alone: `team/tools` may be a repo on GitHub and another one on GitLab.
 pub fn Source.is_at(s: Source, address: str) -> bool { s.address is .Some(a) && key_of(a) == key_of(address) }
 
+/// Whether source `s` is the web site `host`, as skills.sh names one that is no git repo. `npx skills` writes the host alone. `None` when that cannot be told: for a source without an address, for another one at the same host, such as a git repo, and when `host` is none.
+pub fn Source.is_site(s: Source, host: str) -> Option<bool> {
+    let .Some(address) = s.address else { return .None }
+    let (site, at) = (bare_host(host), bare_host(key_of(address)))
+    if site.contains("/") || site.contains(":") { return .None }
+    if site == bare_host(s.name) || site == at { .Some(true) } else if cut(at, "/").0 == site { .None } else { .Some(false) }
+}
+fn bare_host(s: str) -> str { let low = std.text.lower(s); std.text.strip_prefix(low, "www.") ?? low }
+
 /// What a record has to say at `place`, or no longer has to for `None`, once `skill` is taken away. `skill` is empty for what is about a whole source.
 pub struct Say { file: str, skill: str, place: keys.Place, to: Option<str> }
 
