@@ -54,7 +54,7 @@ fn taken_away(r: Run, a: Look, name: str, move no: answer.Answer<answer.Shown>) 
         let .Is { c } = x.kept else { continue }
         if x.ending == ".draft" || !change.takes(c) || !is_about(c, name) || !(change.paths(c).any { p => a.facts.places.any { x => within(disk.firm(p), x.real) } }) { continue }
         // Of one whose folder was gone before, `remove SOURCE` took only the note in the wants file.
-        if c.edits.any({ e => e is .Keys { .. } }) && !(change.paths(c).any { p => (std.path.file_name(p) ?? "") == name }) { continue }
+        if c.edits.any({ e => e is .Keys { sets, .. } && sets.any { k => k.skill == name } }) && !(change.paths(c).any { p => (std.path.file_name(p) ?? "") == name }) { continue }
         let (state, why, next) = stands(r, x, all, .None, mut looks)
         if !(state is .InEffect) { continue }
         no.said = "${no.said.trim_end()}\nIt was taken away on ${day(made_at(change.id_in(x.name)) ?? "")}, by ${c.asked}.${if why.is_empty() { "" } else { " ${why}" }}"

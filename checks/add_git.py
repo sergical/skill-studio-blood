@@ -192,6 +192,9 @@ def whose(repo, first, last):
     # When this fails: `old` in `place`, or `installed` in `gather`.
     case("a skill of the person's own is not taken for the one of a repo that was gone from there, and undo brings the line back", [s[1:6] for s in seen] == [("Done", False, "Failed", True, True)] * 3, seen)
     case("one whose folder is gone is not installed, and remove SOURCE takes out its line", [(s[0], *s[6:]) for s in seen] == [([False], "Done", False)] * 3, seen)
+    home = new("nested"); do(home, "add", "acme/kit", "hammer", "--trust"); gone = do(home, "remove", "acme/kit"); shows = [do(home, "show", n) for n in ("hammer", "inner")]
+    # When this fails: the line about a note in `taken_away`.
+    case("show has the way back for a removed skill and for the one that lay inside it", [args_of(x) for x in shows] == [[["undo", gone["undo"]]]] * 2, [gone["said"], shows])
     home = new("accounts"); commit(BASE / "tools.git", {"skills/drill/SKILL.md": text_of("drill")}); write(home / ".agents/skills/saw/SKILL.md", text_of("saw")); write(home / ".agents/agents.toml", 'version = 1\n[[skills]]\nname = "saw"\nsource = "alice@example.org:tools.git"\n')
     write(home / ".agents/agents.lock", f'version = 1\n[skills.saw]\nsource = "alice@example.org:tools.git"\nresolved_url = "alice@example.org:tools.git"\nresolved_path = "skills/saw"\nresolved_commit = "{first}"\n')
     a = do(home, "add", "bob@example.org:tools.git", "drill"); do(home, "add", "acme/kit", "hammer", "--trust"); ways = ("git@github.com:acme/kit", "ssh://git@github.com/Acme/kit.git", "https://github.com/acme/kit", "org-1@github.com:acme/kit"); there = [run(home, "list", "--source", w).stdout for w in ways]; own = run(home, "list", "--source", "alice@example.org:tools").stdout

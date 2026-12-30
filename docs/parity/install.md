@@ -151,6 +151,8 @@ What `add` for a git repo leaves as it is:
 - The branch may move between `--preview` and `add`: `--trust` is about the source and not about one reading of it, the scripts are looked at again, and the answer names the commit.
 - `--pin refs/heads/main` is not known: the short name, `main`, is. A whole hash in capital letters is refused too.
 - `http://` on `[::1]` is refused. On `127.0.0.1` and `localhost` it is not.
+- A web server on this Mac, asked with `http://`, may send git on to another one with http: the person runs it.
+- On a server of one's own, `me@host:tools` in the home folder of an account and `ssh://me@host/tools` at the top of the disk count as one source: whoever writes to one of the two is let in by that account.
 - A person's own `insteadOf` that leads an address with https to one with http: refused, since git has one list for that and for where a server sends it.
 - A repo that was renamed on its server: git follows it, and it goes by the name the person typed.
 - A refused command may make our own lock file and close our own history folder to others, as every command that writes does.
