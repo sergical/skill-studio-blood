@@ -1,7 +1,7 @@
 """Asks the built program which skills a git repo has, and what one of them holds, and compares that with repos made here.
 
-Usage: add_git.py PROGRAM [--quick | --real]. It works in temporary homes, without a network and without the logins of whoever runs it: git's own server, `git daemon`, gives out the repos made here on
-127.0.0.1, also under the names they would have on GitHub. One case waits the 30 seconds after which a source that does not answer is given up, beside all others, and --quick leaves it out.
+Usage: add_git.py PROGRAM [--quick | --update | --real]. It works in temporary homes, without a network and without the logins of whoever runs it: git's own server, `git daemon`, gives out the repos made here on
+127.0.0.1, also under the names they would have on GitHub. One case waits the 30 seconds after which a source that does not answer is given up, beside all others, and --quick leaves it out. --update runs the cases of `update` alone.
 With --real it does another part instead: it asks public repos on GitHub without a login, and compares the list with a plain `git clone` that is counted here a second way. Beside each check stands what to change in the program when it fails.
 """
 import concurrent.futures, http.server, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
@@ -259,6 +259,96 @@ def refused(home, slow):
     case("asked to stop while a source does not answer, it ends at once", ended == -15, ended)
 
 
+def updated():
+    """`update`: from the first commit of a repo to its newest, with what a person chose, edited and pinned on the way. Each case has a home of its own."""
+    shelf = BASE / "acme/shelf"; ask_line = "disable-model-invocation: true\n"; hides = "import zlib\nexec(zlib.decompress(DATA))\n"
+    def skill(name, more=""): return text_of(name, more).replace("---\nUse", f"{ask_line}---\nUse") if name == "vise" and not more else text_of(name, more)
+    first = commit(shelf, {f"skills/{n}/SKILL.md": skill(n) for n in ("saw", "plane", "vise", "drill", "hinge", "hook", "jig")} | {"skills/saw/old.txt": "x\n", "skills/saw/run.sh": "ls\n", "skills/jig/parts/bolt/SKILL.md": text_of("bolt")}); git(shelf, "tag", "v1")
+    commit(BASE / "acme/away", {"skills/lamp/SKILL.md": text_of("lamp")}); names = ("saw", "plane", "vise", "drill", "hinge", "hook", "jig")
+    def new(name, *skills): home = BASE / "updated" / name; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); [do(home, "add", "acme/shelf", n, "--trust") for n in skills]; return home
+    def start(home, *args, at=None, **more): return subprocess.run([PROGRAM, *args], cwd=at or home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"} | more, capture_output=True, text=True, timeout=300)
+    def do(home, *args, **more): return json.loads(start(home, *args, "--json", **more).stdout)
+    def now(home): return {p: x for p, x in all_of(home).items() if "skill-studio-blood" not in p}
+    def tree(at, name): return git(shelf, "rev-parse", f"{at}:skills/{name}")
+    def hashes(home): return {k["path"].rpartition("/")[2]: k["hash"] for k in do(home, "hashes")["data"]}
+    def stands(home, *more, at=None): return {k["name"]: {e["agent"]: e["state"] for e in k["each"]} for k in do(home, "list", *more, at=at)["data"]["skills"]}
+    def wants(home): return (home / ".agents/wants.toml").read_text()
+    def args_of(a): return [n["args"] for n in a["next"]]
+    plain, chosen, mixed, pinned, silent = new("plain", "saw"), new("chosen", "saw", "plane", "vise"), new("mixed", *names), new("pinned"), new("silent", "saw")
+    do(mixed, "add", "acme/away", "lamp", "--trust"); do(pinned, "add", "acme/shelf", "saw", "--pin", "v1", "--trust"); branch, branched = git(shelf, "branch", "--show-current"), new("branched"); do(branched, "add", "acme/shelf", "saw", "--pin", branch, "--trust"); app = chosen / "app"; app.mkdir(); git(app, "init", "-q")
+    for args in (("saw", "ask"), ("plane", "off", "--agent", "codex"), ("vise", "ask")): do(chosen, "set", *args)
+    do(chosen, "set", "plane", "off", "--agent", "claude", "--here", at=app); do(chosen, "add", "acme/shelf", "drill", "--here", at=app); do(chosen, "set", "drill", "off", "--here", at=app)
+    write(mixed / ".agents/skills/drill/SKILL.md", text_of("drill", "Mine.\n")); (mixed / ".claude/skills/hinge").unlink(); shutil.rmtree(mixed / ".agents/skills/hinge"); write(mixed / ".agents/skills/shed/SKILL.md", text_of("shed") + "\nUse the `bolt` skill.\n"); (BASE / "acme/away").rename(BASE / "acme/gone")
+    for x in ("hinge", "saw/old.txt", "jig/parts"): git(shelf, "rm", "-rq", f"skills/{x}")
+    last = commit(shelf, {f"skills/{n}/SKILL.md": skill(n, "Newer.\n") for n in names if n != "hinge"} | {"skills/saw/new.txt": "y\n", "skills/hook/run.py": hides, "skills/jig/more/clip/SKILL.md": text_of("clip")}); git(shelf, "tag", "v2")
+
+    was = now(plain); look = do(plain, "update", "saw", "--preview"); text = start(plain, "update", "saw", "--preview").stdout; held = now(plain) == was; news = do(plain, "outdated"); other = do(plain, "add", "acme/shelf", "saw"); a = do(plain, "update", "saw"); after = now(plain)
+    # When these fail: `news_of` or `update` in app/update.blood.
+    case("the preview says from which commit to which and names each file, and changes nothing", held and look["end"] == "Done" and [(u["name"], u["from"], u["to"], [(f["path"], f["state"]) for f in u["files"]]) for u in look["data"]["updates"]] == [("saw", first, last, [("SKILL.md", "changed"), ("new.txt", "added"), ("old.txt", "removed")])] and all(x in text for x in (f"from commit {first[:7]} to {last[:7]}", "+ Newer.", "new.txt", "old.txt")), [look, text])
+    case("update brings the skill to the newest commit, with the files of the repo, and the link and the choices file say so", a["end"] == "Done" and hashes(plain)["saw"] == tree(last, "saw") and (plain / ".claude/skills/saw").is_symlink() and f'at = "{last}"' in wants(plain) and first not in wants(plain) and {p for p in {**was, **after} if was.get(p) != after.get(p)} == {".agents/wants.toml", *(f".agents/skills/saw/{f}" for f in ("SKILL.md", "new.txt", "old.txt"))}, [a, wants(plain)])
+    case("outdated and add of the newest commit name that command", ["update", "saw"] in args_of(news) and args_of(other) == [["update", "saw"]], [args_of(news), other])
+    back = do(plain, "undo"); undone = now(plain) == was; again = do(plain, "redo", PATH=f"{BASE}/empty"); same = do(plain, "update", "saw", "--trust")
+    case("one undo brings back every byte, redo needs no git, and then there is nothing newer", undone and again["end"] == "Done" and now(plain) == after and same["end"] == "Done" and same["undo"] is None and "Nothing to change" in same["said"], [back, again, same["said"]])
+
+    was = stands(chosen), stands(chosen, at=app); before = now(chosen); a = do(chosen, "update", "--all"); b = do(chosen, "update", "drill", "--here", at=app); has = stands(chosen), stands(chosen, at=app); unmet = do(chosen, "apply", "--preview")
+    # When this fails: `kept_in`, or where `update` asks `wanted`. The author of vise asked for `ask` until this version.
+    case("only when asked, off for one agent and off in one repo hold, also where the author changed that, and apply has nothing to do", (a["end"], b["end"]) == ("Done", "Done") and has == was and was[0]["vise"]["claude"] == "ask" and unmet["data"]["skills"] == [] and "already matches" in unmet["said"] and "Newer." in (chosen / ".agents/skills/vise/SKILL.md").read_text() and "Newer." in (app / ".agents/skills/drill/SKILL.md").read_text(), [a, b, was, has, unmet["said"]])
+    do(chosen, "undo"); do(chosen, "undo"); case("and undo of both brings back every byte", now(chosen) == before, {p for p in {**before, **now(chosen)} if before.get(p) != now(chosen).get(p)})
+
+    was = now(mixed); look = do(mixed, "update", "--all", "--preview"); a = do(mixed, "update", "--all"); why = {k: next((l["why"] for l in (a["data"] or {"left": []})["left"] if k in l["why"]), "") for k in ("drill", "hinge", "hook", "lamp")}
+    # When this fails: `may`, or `news_of`.
+    case("one edited, one gone from here, one that hides code only now and one whose source is gone are named, and stop none of the others", a["end"] == "Partial" and [u["name"] for u in a["data"]["updates"]] == ["jig", "plane", "saw", "vise"] and all(w in why[k] for k, w in (("drill", "you edited it here"), ("hinge", "folder is gone"), ("hook", "hook, run.py, line 2"), ("lamp", "no git repo at its address"))) and all(now(mixed)[f".agents/skills/{n}/SKILL.md"] == was[f".agents/skills/{n}/SKILL.md"] for n in ("drill", "hook", "lamp")) and ["update", "hook", "--trust"] in args_of(a), [why, a])
+    case("it says which skills inside another came and went, and who still needs one that went", all(w in x["said"] for x in (look, a) for w in ("clip", "bolt", "shed (")), [look["said"], a["said"]])
+    no = do(mixed, "update", "drill"); trusted = do(mixed, "update", "hook", "--trust")
+    case("asked for by name, an edited one is a failure, and --trust brings the one that hides code", (no["end"], trusted["end"]) == ("Failed", "Done") and hashes(mixed)["hook"] == tree(last, "hook"), [no, trusted])
+
+    was = now(pinned); stays = do(pinned, "update", "saw"); quiet = do(pinned, "update", "--all"); held = now(pinned) == was; news = do(pinned, "outdated"); moved = do(pinned, "update", "saw", "--pin", "v2"); at_two = wants(pinned); on = do(pinned, "update", "saw", "--newest"); at_none = wants(pinned); lost = do(pinned, "update", "saw", "--pin", "v9")
+    # When this fails: `Named` in fetch/fetch.blood, or `may`.
+    case("a tag stays until --pin names another or --newest none, and every answer says how", held and (stays["end"], quiet["end"], moved["end"], on["end"], lost["end"]) == ("Failed", "Done", "Done", "Done", "Failed") and "v1" in stays["said"] and args_of(stays)[0] == ["update", "saw", "--newest"] and ["update", "saw", "--pin", "v2"] in args_of(news) and 'pin = "v2"' in at_two and "pin" not in at_none and hashes(pinned)["saw"] == tree(last, "saw") and "no commit, branch or tag v9" in lost["said"], [stays, quiet, args_of(news), moved, on, lost])
+
+    a = do(branched, "update", "saw")
+    case("a skill pinned to a branch goes to the newest commit of it and keeps the pin", a["end"] == "Done" and [(u["from"], u["to"], u["pin"]) for u in a["data"]["updates"]] == [(first, last, branch)] and f'pin = "{branch}"' in wants(branched) and f'at = "{last}"' in wants(branched), [a, wants(branched)])
+
+    server = socket.create_server(("127.0.0.1", 0)); server.settimeout(20); file = silent / ".agents/wants.toml"; file.write_text(wants(silent).replace('"acme/shelf"', f'"http://127.0.0.1:{server.getsockname()[1]}/kit"')); was = now(silent); waits = subprocess.Popen([PROGRAM, "update", "saw"], cwd=silent, env={"HOME": str(silent), "PATH": PATH, "TMPDIR": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
+    # When this fails: `main` watches for a stop before git is done.
+    try: server.accept(); waits.send_signal(2); ended = waits.wait(5)
+    except (TimeoutError, subprocess.TimeoutExpired): ended = waits.kill()
+    case("Ctrl-C while a source does not answer ends it at once and changes nothing", ended == -2 and now(silent) == was, ended)
+
+
+def left_alone():
+    """`update`: what a person did by hand in a skill or chose for it is never lost, and what they are told to do then works."""
+    rack = BASE / "acme/rack"; hers = "user-invocable: false\n"; asks = "disable-model-invocation: true\n"; hand, wards, moved = ("mark", "tie", "bits", "nest"), "ward", "clamp"; names = (*hand, wards, moved, "turn", "still", "bundle", "bundle/leaf")
+    def page(name, line="", more=""): return text_of(name.rpartition("/")[2], more).replace("---\nUse", f"{line}---\nUse")
+    commit(rack, {f"skills/{n}/SKILL.md": page(n, asks if n == wards else "") for n in names} | {"skills/bits/run.sh": "ls\n"}); (rack / "skills/tie/current").symlink_to("SKILL.md"); first = commit(rack, {"README.md": "Rack\n"}); git(rack, "tag", "stable")
+    def start(home, *args): return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300)
+    def do(home, *args): return json.loads(start(home, *args, "--json").stdout)
+    def new(name, *skills): home = BASE / "left" / name; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); [do(home, "add", "acme/rack", n, "--trust") for n in skills]; return home
+    def held(home): return {p: x for p, x in all_of(home / ".agents/skills").items()}
+    def why(a): return [l["why"] for l in (a["data"] or {"left": []})["left"]]
+    def stands(home, name): return {e["agent"]: e["state"] for k in do(home, "list")["data"]["skills"] if k["name"] == name for e in k["each"]}
+    edited, chose, away, many = new("edited", *hand, "bundle"), new("chose", wards, moved), new("away", moved), new("many", *hand, wards, moved, "turn"); do(many, "add", "acme/rack", "still", "--pin", "stable", "--trust"); at = edited / ".agents/skills"
+    write(at / "mark/SKILL.md", page("mark", hers)); (at / "tie/current").unlink(); write(at / "tie/current", "my only copy\n"); (at / "bits/run.sh").chmod(0o755); git(at / "nest", "init", "-q"); do(edited, "set", "leaf", "ask"); do(chose, "set", wards, "ask", "--agent", "claude")
+    last = commit(rack, {f"skills/{n}/SKILL.md": page(n, {wards: hers, "turn": asks}.get(n, ""), "Newer.\n") for n in names if n != "still"})
+
+    was = held(edited); a = do(edited, "update", "--all"); now = held(edited)
+    # When this fails: `changes` or `is_set` in fetch/compare.blood.
+    case("a line about who starts it, a file for a link, a file that may run now and a checkout are edits, and stay", a["end"] == "Partial" and sum("you edited it here" in w for w in why(a)) == 4 and all(any(w.startswith(f"{n} ") for w in why(a)) for n in hand) and {p: x for p, x in was.items() if not p.startswith("bundle")} == {p: x for p, x in now.items() if not p.startswith("bundle")}, [a["said"], a["data"]])
+    # When this fails: `settable`, or `kept_in`.
+    case("a skill inside another holds what was chosen for it, and that is no edit", [u["name"] for u in (a["data"] or {"updates": []}).get("updates", [])] == ["bundle"] and stands(edited, "leaf")["codex"] == "ask" and "Newer." in (at / "bundle/leaf/SKILL.md").read_text(), a["said"])
+    a = do(chose, "update", "--all"); text = (chose / ".agents/skills/ward/SKILL.md").read_text()
+    # When this fails: `unheld_by`.
+    case("a skill whose new version cannot hold what was chosen is left alone and named, and the others are not", a["end"] == "Partial" and any(w.startswith("ward was left alone, because its new version cannot hold what you chose for it. ") for w in why(a)) and "Newer." not in text and stands(chose, wards)["claude"] == "ask" and [u["name"] for u in a["data"]["updates"]] == [moved], a)
+    before = held(away); do(away, "update", moved); place = away / ".agents/skills" / moved; page_here = place / "SKILL.md"; page_here.write_text(page_here.read_text() + "Mine.\n"); no = do(away, "undo"); place.rename(away / "mine"); back = do(away, "undo"); again = held(away) == before; redo = do(away, "redo"); still = held(away) == before; anew = do(away, "update", moved)
+    # When this fails: `planned` in change/change.blood, for a `Put` with nothing at its place.
+    case("undo after the edited folder was moved away, as it says, brings the old version back, and then update the new one", no["end"] == "Failed" and "Move it to another place" in no["said"] and back["end"] == "Done" and again and redo["end"] == "Failed" and still and anew["end"] == "Done" and "Mine." in (away / "mine/SKILL.md").read_text(), [no, back, redo, anew])
+    text = start(many, "update", "turn", "--preview").stdout; of = do(many, "outdated", "acme/rack"); pin = do(many, "update", "still"); a = do(many, "update", "acme/rack"); turned = {t["agent"]: (t["was"], t["now"]) for u in (a["data"] or {"updates": []}).get("updates", []) if u["name"] == "turn" for t in u.get("turned", [])}
+    # When this fails: `stand_in` and where `update` calls it.
+    case("an agent that stands to a skill otherwise after an update is named with what was and what is, also in the preview", "Claude Code: automatic before, only when asked after it, since the new version of turn says so" in text and "Claude Code: automatic before, only when asked now, since the new version of turn says so" in a["said"] and turned["claude"] == ("auto", "ask"), [text, a["said"], turned])
+    # When this fails: `can_update` in app/outdated.blood, or `May.Newest`.
+    case("outdated of one source offers to update that source, and a pinned skill with nothing newer names its pin and the way out", ["update", "acme/rack"] in [n["args"] for n in of["next"]] and not any("--all" in n["args"] for n in of["next"]) and pin["end"] == "Done" and "stable" in pin["said"] and ["update", "still", "--newest"] in [n["args"] for n in pin["next"]], [of["next"], pin])
+
+
 # Prints the name in the header of each file given to it, as Ruby's own reader of YAML has it.
 RUBY = "require 'json'; puts ARGV.map { |f| h = (YAML.safe_load(File.read(f)[/\\A---\\s*\\n(.*?)^---/m, 1].to_s) rescue nil); h.is_a?(Hash) ? h['name'] : nil }.to_json"
 
@@ -274,7 +364,7 @@ def the_real_ones():
     copies = {name: BASE / name.replace("/", "_") for name in names}
     with concurrent.futures.ThreadPoolExecutor(3) as pool: list(pool.map(lambda name: git(BASE, "clone", "-q", "--depth=1", f"https://github.com/{name}", str(copies[name])), names))
     for name in names: one_real(home, name, copies[name], *asked[name])
-    real_adds(home, copies["vercel-labs/skills"])
+    real_adds(home, copies["vercel-labs/skills"]); real_update(home, copies["vercel-labs/skills"])
 
 
 def one_real(home, name, copy, a, took, size):
@@ -296,6 +386,13 @@ def real_adds(home, copy):
         case(f"{name}, {kind} {pin}: the placed files are {git(copy, 'rev-parse', f'{want}:{inside}')[:12]}, as in a clone at {want[:7]}", a["end"] == "Done" and seen == [git(copy, "rev-parse", f"{want}:{inside}")] and f'at = "{want}"' in rest and (f'pin = "{pin}"' in rest) == bool(pin), [a["said"], seen, rest])
 
 
+def real_update(home, copy):
+    """The same skill goes from its first commit to the newest one, with the files of a plain clone."""
+    inside, at = "skills/find-skills", home / "real3"; old = git(copy, "rev-list", "HEAD", "--", inside).split()[-1]; last = git(copy, "rev-parse", "HEAD"); file = at / ".agents/wants.toml"
+    a = json.loads(run(at, "update", "find-skills", "--newest", "--trust", "--json").stdout); seen = [x["hash"] for x in json.loads(run(at, "hashes", "--json").stdout)["data"]]
+    case(f"vercel-labs/skills, update from {old[:7]} to {last[:7]}: {git(copy, 'rev-parse', f'{old}:{inside}')[:12]} becomes {git(copy, 'rev-parse', f'{last}:{inside}')[:12]}, as in a clone", a["end"] == "Done" and [(u["from"], u["to"]) for u in a["data"]["updates"]] == [(old, last)] and seen == [git(copy, "rev-parse", f"{last}:{inside}")] and f'at = "{last}"' in file.read_text() and "pin" not in file.read_text(), [a, seen])
+
+
 def has_reason(path, there):
     """Whether another skill is above `path`, or a folder that is hidden or for tests above any `skills`."""
     above = re.split(r"(?:^|/)skills/", path)[0].split("/")
@@ -311,10 +408,12 @@ with tempfile.TemporaryDirectory() as made:
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
+            if "--update" in sys.argv: raise StopIteration((updated(), left_alone()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); added(repo, *commits[:2])
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); added(repo, *commits[:2])
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
+        except StopIteration: pass
         finally: daemon.terminate(); daemon.wait()
 
 print(f"{len(wrong)} wrong")

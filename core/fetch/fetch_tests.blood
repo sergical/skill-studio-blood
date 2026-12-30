@@ -10,11 +10,18 @@ test "whatever a switch leaves in a skill's files is no edit, and a word of its 
             for (place, to) in facts.hand_edits(now, b) { now = keys.set(now, place, to) ?? "<unfit>" }
             now = keys.set(now, plan.ask_key(), c) ?? was
             assert alike("SKILL.md", was, now)
+            for own in [now.clone(), keys.set(now, plan.opencode_key(), .Some("true")) ?? "<unfit>"] { assert is_set("SKILL.md", was, own) }
             assert !alike("SKILL.md", was, std.text.replace(now, "Use it", "Use it well"))
+            assert !is_set("SKILL.md", was, std.text.replace(now, "name: pdf", "name:  pdf"))
         } } }
     }
     // Codex's file: made by the switch, and one of the author's with a key more.
     let own = "interface:\n  display_name: \"PDF\"\n"
-    for was in ["", own.clone()] { assert alike(facts.SIDECAR, was, keys.set(was, plan.codex_key(), .Some("false")) ?? "<unfit>") }
+    for was in ["", own.clone()] {
+        let now = keys.set(was, plan.codex_key(), .Some("false")) ?? "<unfit>"
+        for then in [now.clone(), keys.set(now, plan.codex_key(), .Some("true")) ?? "<unfit>"] { assert alike(facts.SIDECAR, was, then) && is_set(facts.SIDECAR, was, then) }
+    }
+    // What a person writes about starting it has no mark, and is an edit.
+    assert !is_set("SKILL.md", skills[0], keys.set(skills[0], facts.hand_key(), .Some("false")) ?? "")
     assert !alike(facts.SIDECAR, own, std.text.replace(own, "PDF", "Paper"))
 }

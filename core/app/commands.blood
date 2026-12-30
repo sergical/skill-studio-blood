@@ -1,7 +1,7 @@
 /// The one table of commands. Reading the words a person typed, the help, and what is said about wrong words all come from it.
 namespace app
 
-/// One command. Of its `words`, one in capitals stands for what a person fills in, one with dots after it for one or more, which the first or the last can be, `auto|ask|off` for a choice, and one in brackets may be left out.
+/// One command. Of its `words`, one in capitals stands for what a person fills in, one with dots after it for one or more, which the first or the last can be, also in brackets for any number, `auto|ask|off` for a choice, and one in brackets may be left out.
 /// `writes` says that it changes something about skills: such a command takes the lock, and ends between two edits when it is asked to stop.
 /// `for_checks` marks one that only the checks of this program use: the help for all commands leaves it out.
 @derive(std.Json)
@@ -27,8 +27,10 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
         Extra { name: "--sort", takes: "BY", about: "by name, or by uses with the most used first" }
         Extra { name: "--scope", takes: "SCOPE", about: "which install of a plugin, when it has more than one: user, project or local" }
-        Extra { name: "--pin", takes: "PIN", about: "the branch, the tag or the commit of a git source to read, and not its newest" }
-        Extra { name: "--trust", takes: "", about: "add it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
+        Extra { name: "--all", takes: "", about: "every skill that Skill Studio added from git" }
+        Extra { name: "--pin", takes: "PIN", about: "the branch, the tag or the commit of a git source to read, and not its newest. For update: what the skill follows from now on" }
+        Extra { name: "--newest", takes: "", about: "follow the newest again, and no pin" }
+        Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
@@ -77,8 +79,8 @@ fn commands() -> Vec<Command> {
             more: "NAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.", ..write.clone()
         }
         Command {
-            name: "update", words: ["NAME"], options: ["--scope", "--preview"], about: "bring a plugin of Claude Code to its newest version. There is no undo for it"
-            more: "NAME is the plugin with its marketplace, as in tools@shop. Claude Code's own program does it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
+            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--trust", "--here", "--scope", "--preview"], about: "bring skills that Skill Studio added from git to their newest version, or a plugin"
+            more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nA skill that you edited is left alone, and so is one that is pinned to a tag or a commit. --pin moves that one and its pin, and --newest lets it follow the newest again.\nIt takes --trust when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
         }
         Command {
             name: "remove", words: ["NAME"], options: ["--here", "--scope", "--preview"], about: "take a skill away for every agent, or one copy of it, or a plugin"
@@ -114,7 +116,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, trust: bool, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, all: bool, newest: bool, trust: bool, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -123,7 +125,7 @@ struct Period { days: u64, since: Option<std.time.Date>, until: Option<std.time.
 /// Reads the words after the program's name. A word or an option that is not in the table is wrong, and then nothing runs. `--help` and `--version` are the commands of
 /// those names, wherever they stand.
 fn read_words(given: Vec<str>) -> Asked {
-    let out = Asked { command: "look", words: [], agent: "", without: "", repo: "", all_repos: false, state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", pin: "", trust: false, period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, history: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
+    let out = Asked { command: "look", words: [], agent: "", without: "", repo: "", all_repos: false, state: "", not_used: false, problems: false, diff: false, source: "", sort: "name", scope: "", pin: "", all: false, newest: false, trust: false, period: Period { days: 30, since: .None, until: .None }, here: false, limit: .None, let_go: false, history: false, preview: false, json: given.contains("--json"), writes: false, wrong: "" }
     let (words, added): (Vec<str>, Vec<str>) = ([], [])
     let known = extras()
     let asks = ""
@@ -149,6 +151,8 @@ fn read_words(given: Vec<str>) -> Asked {
         out.problems = out.problems || word == "--problems"
         out.diff = out.diff || word == "--diff"
         out.trust = out.trust || word == "--trust"
+        out.all = out.all || word == "--all"
+        out.newest = out.newest || word == "--newest"
         if known[at].takes.is_empty() { continue }
         if i == given.len() || given[i].trim().is_empty() || given[i].starts_with("-") {
             out.wrong = "${word} needs ${known[at].takes}."
@@ -213,6 +217,9 @@ fn read_words(given: Vec<str>) -> Asked {
         if at >= out.words.len() { if !want.starts_with("[") && out.wrong.is_empty() { out.wrong = "${c.name} needs ${std.text.strip_suffix(want, "...") ?? want}." } } else if want.contains("|") && !std.text.replace(std.text.replace(want, "[", ""), "]", "").split("|").contains(out.words[at]) { out.wrong = "${out.words[at]} is not one of ${want}." }
     }
     if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
+    if c.name == "update" && out.wrong.is_empty() && out.all != out.words.is_empty() { out.wrong = if out.all { "Give names or --all, not both." } else { "update needs NAME or --all." } }
+    if out.newest && !out.pin.is_empty() { out.wrong = "Give --pin or --newest, not both." }
+    if out.all && (out.newest || !out.pin.is_empty()) { out.wrong = "--pin and --newest are for the skills you name." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
     if out.command == "agents" {

@@ -245,7 +245,7 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
     // Where Skill Studio got it goes from the wants file with the folder.
     let (gone, its): (Vec<str>, Option<str>) = if whole is .Some(_) { (names.clone(), if here { .Some(a.facts.root.clone()) } else { .None }) } else { ([], .None) }
     if whole is .None { for (s, k) in installed(a, from, found.filter { e => in_one(spots, behind(a, e)) }, true) { gone.append_cloned(k); its = s.repo.clone() } }
-    if !gone.is_empty() { match recorded(a, if its is .Some(top) { answer.short(r.home, top) } else { "" }, gone, .None)? { .Err(no) => return .Err(answer.refused(.Failed, no)), .Ok(edit) => edits.append_move(edit) } }
+    if !gone.is_empty() { match recorded(a, if its is .Some(top) { answer.short(r.home, top) } else { "" }, gone.map { n => (n.clone(), Option<wants.Came>.None) })? { .Err(no) => return .Err(answer.refused(.Failed, no)), .Ok(edit) => edits.append_move(edit) } }
     let c = change.new("remove ${if one { answer.short(r.home, typed_path(r.home, r.folder, word)) } else { sources.public(word) }}${if here { " --here" } else { "" }}", r.home, a.facts.folder, edits, [])
     c.counted = r.who.map { g => g.key.clone() }
     c.about.append_cloned(names.filter { name => !name.is_empty() })

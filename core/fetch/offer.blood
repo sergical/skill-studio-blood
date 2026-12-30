@@ -71,11 +71,20 @@ pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, instead:
     Shelf { repo: r, commit: found, pin: name, inside: at, twice, all, skills: skills.map { d => from_top(at, d) }, left_out: left_out.map { d => from_top(at, d) }, helpers: helpers.map { i => from_top(at, i.path) } }
 }
 
+/// The files of `commit` of the source at `address`, which `compare` fetched to `folder`.
+pub fn shelf(address: str, folder: str, commit: str) -> Shelf needs { tools.Tools } fails { Unknown } {
+    let r = Repo { address: address.clone(), folder: folder.clone() }
+    Shelf { all: r.items(commit)?, repo: r, commit: commit.clone(), pin: .None, inside: ".", twice: false, skills: [], left_out: [], helpers: [] }
+}
+
+/// The text of the file at `path`, which `compare` fetched when it is another one than that with the hash `has`, which is here: else `None`. Empty when the source has no such file.
+pub fn Shelf.text(s: Shelf, path: str, has: str) -> Option<str> needs { tools.Tools } fails { Unknown } { if s.all.find({ i => i.path == path }) is .Some(i) { if i.hash == has { .None } else { .Some(s.repo.text(i.hash)?) } } else if has.is_empty() { .None } else { .Some("") } }
+
 /// The most that is fetched to be looked at. Of 590 skills in nine public repos on 30 December the largest had 312 files, and the heaviest 5.6 MB.
 pub const MOST_FILES: u64 = 2000
 const MOST_MB: u64 = 50
 
-/// Puts `paths` of the source, files or whole folders of at most `most` files, below the folder `to` at their places, byte for byte as it has them. All of them are fetched in one request.
+/// Puts `paths` of the source, files or whole folders of at most `most` files, for several skills that many times as much, below the folder `to` at their places, byte for byte as it has them. All of them are fetched in one request.
 pub fn Shelf.put(s: Shelf, paths: Vec<str>, most: u64, to: str) needs { tools.Tools, std.sys.Fs } fails { Unknown, std.sys.IoError } {
     let (wants, met, count): (Vec<str>, Set<str>, u64) = ([], Set.new(), 0)
     for i in s.all {
@@ -93,7 +102,8 @@ pub fn Shelf.put(s: Shelf, paths: Vec<str>, most: u64, to: str) needs { tools.To
         let head = line.split("\t")[0].split(" ")
         bytes += std.num.parse_u64(head[head.len() - 1]) ?? 0
     }
-    if bytes > MOST_MB * 1024 * 1024 { fail Unknown { why: "That is ${bytes / 1024 / 1024} MB, and at most ${MOST_MB} MB are shown." } }
+    let limit = MOST_MB * std.num.max(1, most / MOST_FILES)
+    if bytes > limit * 1024 * 1024 { fail Unknown { why: "That is ${bytes / 1024 / 1024} MB, and at most ${limit} MB are shown." } }
     // The repo's own attributes may name a program to start for a file, and other line ends for it. These win over them.
     let info = std.path.join(s.repo.folder, "info")
     std.sys.Fs.make_dir_all(info)?
