@@ -1,7 +1,7 @@
 /// Where skills come from.
 namespace app
 
-fn installer(i: sources.Installer) -> str { match i { .Dotagents => "dotagents", .NpxSkills => "npx skills", .ClaudePlugin => "Claude Code's plugins", .CodexPlugin => "Codex's plugins", .ClaudeCode => "Claude Code itself" } }
+fn installer(i: sources.Installer) -> str { match i { .Dotagents => "dotagents", .NpxSkills => "npx skills", .ClaudePlugin => "Claude Code's plugins", .CodexPlugin => "Codex's plugins", .ClaudeCode => "Claude Code itself", .SkillStudio => "Skill Studio" } }
 
 /// A commit as people write it: its first seven signs.
 fn short_commit(c: str) -> str { if c.len() == 40 { c[0..7].clone() } else { c.clone() } }
@@ -70,7 +70,7 @@ fn plural(n: u64, one: str) -> str { "${n} ${one}${if n == 1 { "" } else { "s" }
 /// What `sources` answers: each source with its skills, by the record that names it, then what no record names.
 fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answer.Sources> {
     let totals: Vec<str> = []
-    for i in [sources.Installer.Dotagents, sources.Installer.NpxSkills, sources.Installer.ClaudePlugin, sources.Installer.CodexPlugin, sources.Installer.ClaudeCode] {
+    for i in [sources.Installer.SkillStudio, sources.Installer.Dotagents, sources.Installer.NpxSkills, sources.Installer.ClaudePlugin, sources.Installer.CodexPlugin, sources.Installer.ClaudeCode] {
         let of = from.sources.filter { s => s.installer == i }
         let (n, more): (u64, u64) = (0, 0)
         for s in of { n += (s.skills ?? []).len(); more += s.commands().len() }

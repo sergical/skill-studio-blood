@@ -1,0 +1,23 @@
+/// The record of Skill Studio itself: the lines of the wants file that say where a skill came from. The file is the person's own, and all of its lines for repos stand in it too.
+namespace sources
+
+/// What the wants file in the home folder of `f` says, or nothing when it cannot be read, which is then added to `lost`.
+fn studio_file(home: str, mut lost: Vec<facts.Unread>) -> wants.Choices needs { disk.Read } {
+    let path = std.path.join(home, agents.WANTS)
+    let out = wants.read(text_of(path, mut lost) ?? "")
+    // One line with a choice that is none says nothing against the other lines.
+    if !out.no.is_empty() && out.wishes.is_empty() && out.repos.is_empty() { lose(mut lost, damaged(path, "It ${std.text.strip_suffix(out.no, ".") ?? out.no}")) }
+    out
+}
+
+/// What `c` names for the folder `dir`: the home folder, or the top of a repo.
+fn studio_rows(c: wants.Choices, home: str, dir: str) -> Vec<Row> {
+    let wishes = if dir == home { c.wishes.clone() } else if c.repos.find({ r => r.folder == facts.short(home, dir) }) is .Some(r) { r.wishes.clone() } else { [] }
+    let out: Vec<Row> = []
+    for w in wishes {
+        let .Some(came) = w.came else { continue }
+        if came.from.is_empty() { continue }
+        out.push(Row { from: came.from.clone(), address: .Some(address_of(came.from, dir, "github.com")), skill: w.name.clone(), inside: some(came.path), at: At { pin: came.pin.clone(), commit: some(came.at), version: .None }, takes: .None, installed: .Some(true), tree: .None })
+    }
+    out
+}

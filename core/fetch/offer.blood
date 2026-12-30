@@ -98,3 +98,6 @@ pub fn Shelf.put(s: Shelf, paths: Vec<str>, most: u64, to: str) needs { tools.To
     let ran = s.repo.git(.PlainGit, args)?
     if ran.code != 0 { fail Unknown { why: reason(ran.err) } }
 }
+
+/// The hash git has for the folder `inside` of the source.
+pub fn Shelf.tree(s: Shelf, inside: str) -> str needs { tools.Tools } fails { Unknown } { s.repo.told(["rev-parse", "--verify", "${s.commit}:${if inside == "." { "" } else { inside }}"])?.trim().clone() }

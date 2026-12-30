@@ -22,20 +22,20 @@ fn flaw(s: facts.Skill) -> Option<(str, str)> {
     .None
 }
 
-/// The links in the folder `dir`, which lies `deep` folders down in a skill, that lead out of the skill: a copy of it would lack what is behind them, or go on using it where it is now.
-fn leading_out(dir: str, deep: u64) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
+/// The links in the folder `dir`, which lies `deep` folders down in the skill at the real place `root`, that lead out of the skill by their own words or by way of another link: a copy of it would lack what is behind them, or go on using it where it is now.
+fn leading_out(root: str, dir: str, deep: u64) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
     let out: Vec<str> = []
     for e in disk.Read.list(dir)? {
         let path = std.path.join(dir, e.name)
         if disk.litter().contains(e.name) { continue }
-        if e.kind is .Dir { out.append_move(leading_out(path, deep + 1)?) }
+        if e.kind is .Dir { out.append_move(leading_out(root, path, deep + 1)?) }
         if !(e.kind is .Symlink) { continue }
         let to = disk.Read.read_link(path)?
         let (at, left) = (deep, to.starts_with("/"))
         for part in to.split("/") {
             if part == ".." { if at == 0 { left = true } else { at -= 1 } } else if part != "." && !part.is_empty() { at += 1 }
         }
-        if left { out.push("${path} -> ${to}") }
+        if left || !sources.within(disk.Read.resolve(path) ?? disk.firm(std.path.join(dir, to)), root) { out.push("${path} -> ${to}") }
     }
     out
 }
@@ -54,7 +54,7 @@ fn add(r: Run, id: str, given: str, here: bool) -> answer.Answer<answer.Changed>
     let real = disk.Read.resolve(path) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { "" } else { fail std.sys.io(kind, path) } }
     if real.is_empty() || change.nothing(real) { return answer.refused(.Failed, "Nothing was changed. There is no folder ${path}.") }
     let from = std.text.strip_suffix(real, "/SKILL.md") ?? real
-    place(r, id, "add ${answer.short(r.home, from)}", from, here)?
+    place(r, id, "add ${answer.short(r.home, from)}", from, here, .None)?
 }
 
 /// The folder that is copied: the name in its header and what it holds, see `disk.whole`, or `no`, why it cannot be.
@@ -73,7 +73,7 @@ fn source_of(r: Run, base: str, from: str, what: str) -> Source needs { disk.Rea
     let shared = std.path.join(base, SHARED)
     // Asked before all of it is read: it may be the whole home folder.
     if change.under(disk.Read.resolve(shared) ?? disk.firm(shared), from, true) || change.under(r.root, from, true) { out.no = "${what} holds the folder the skill would be copied to. Put the skill in a folder of its own first."; return out }
-    let far = leading_out(from, 0)?
+    let far = leading_out(disk.Read.resolve(from)?, from, 0)?
     if !far.is_empty() { out.no = "links in ${what} lead out of it, and a copy would not have what is behind them. Put the files themselves there instead:\n${listed(far.map { l => answer.short(r.home, l) })}"; return out }
     out.holds = disk.whole(from, disk.litter()) catch { std.sys.IoError { kind, path } => if kind is .Invalid { out.no = "${answer.short(r.home, path)} is no file, folder or link, so it cannot be copied."; "" } else { fail std.sys.io(kind, path) } }
     out
@@ -153,8 +153,61 @@ fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.
     out
 }
 
-/// Puts the skill in the folder `from` in the shared folder of the home folder, or with `here` in that of the repo, under the name in its header, and links to it from the folder of each agent on this Mac that does not look there.
-fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+/// A skill of a git repo that was fetched and may be put in place: its name, where it came from, `doubts`, why a person has to say that they trust it, and `trusted`, that they said so. `warned` is what there is to say about its scripts, and
+/// `asked` the words for the same command.
+struct Brought { folder: str, name: str, address: str, came: wants.Came, doubts: Vec<answer.Doubt>, warned: str, trusted: bool, asked: Vec<str> }
+
+/// Why it takes a person's word to put a skill of the source at `address` on this Mac. A source is known once a skill of it is there by the person's own records: Skill Studio's, or an installer's in the home folder. What the records in a repo
+/// say was written by whoever made that repo. `scripts` is `None` when they are not looked at yet.
+fn doubts_of(a: Look, from: sources.Origins, address: str, bare: bool, scripts: Option<answer.Scripts>) -> Vec<answer.Doubt> needs { disk.Read } {
+    let key = sources.key_of(address)
+    let c = load_wishes(a.facts.home) catch { std.sys.IoError { .. } => wants.read("") }
+    let known = c.wishes.any({ w => put_here(w, key, a.facts.home) }) || c.repos.any({ r => r.wishes.any { w => put_here(w, key, facts.at_home(a.facts.home, r.folder)) } })
+        || from.sources.any({ s => s.repo is .None && !s.installer.has_plugins() && s.is_called(address) && (s.skills ?? []).any({ k => k.installed == .Some(true) && !(k.folders ?? []).is_empty() }) })
+    let out: Vec<answer.Doubt> = []
+    if !known { out.push(.NewSource) }
+    if bare { out.push(.BareCommit) }
+    if scripts is .Some(x) && !x.may_hide.is_empty() { out.push(.MayHideCode) }
+    out
+}
+
+/// Whether `w` says that a skill of the source `key` was put in the shared folder of `base`, and it is there.
+fn put_here(w: wants.Wish, key: str, base: str) -> bool needs { disk.Read } { w.came is .Some(c) && sources.key_of(c.from) == key && !change.nothing(std.path.join(base, "${SHARED}/${w.name}/SKILL.md")) }
+
+/// Each of `doubts` about the source `name` as a sentence.
+fn doubted(doubts: Vec<answer.Doubt>, name: str) -> str {
+    std.text.join(doubts.map { d => match d {
+        .NewSource => "No skill from ${name} is on this Mac yet.",
+        .BareCommit => "A commit that is named by its hash may be from anybody's copy of ${name}: GitHub gives those too.",
+        .MayHideCode => "It has a script that may hide the code it runs.",
+    } }, " ")
+}
+
+/// The refusal of a skill that takes a person's word.
+fn untrusted(b: Brought) -> answer.Answer<answer.Changed> {
+    let out = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because this takes your word that you trust it. ${doubted(b.doubts, b.came.from)} A skill tells your agents what to do, and its scripts run with all your rights.${b.warned}")
+    for (say, word) in [("Read it first", "--preview"), ("Add it, when you trust it", "--trust")] {
+        let args = b.asked.clone()
+        args.push(word.clone())
+        out.next.push(answer.Next { say: say.clone(), args })
+    }
+    out
+}
+
+/// The edit that writes into the wants file that each skill in `names` came from `to`, for the one repo at `repo` or with an empty one everywhere, or that takes out where they came from. None when it says so already, or why it cannot be written.
+fn recorded(a: Look, repo: str, names: Vec<str>, to: Option<wants.Came>) -> Result<Vec<change.Edit>, str> needs { disk.Read } fails { std.sys.IoError } {
+    let files: Vec<File> = []
+    let path = std.path.join(a.facts.home, WANTS)
+    let at = current(mut files, path)?
+    let text = files[at].old.clone() ?? ""
+    let no = wants.read(text).no
+    if !no.is_empty() { return .Err("~/${WANTS} ${no} Nothing was changed.") }
+    for name in names { for (place, value) in wants.record(text, repo, name, to) { want(mut files, path, name, place, value)? } }
+    match edits_of(a, files) { .Err(why) => .Err(why), .Ok(x) => .Ok(x.0.clone()) }
+}
+
+/// Puts the skill in the folder `from`, which came `by` a git repo or not, in the shared folder of the home folder, or with `here` in that of the repo, under the name in its header, and links to it from the folder of each agent on this Mac that does not look there.
+fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brought>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     // The skill is looked at from where it will be: the own skills of the repo a person stands in have no say in it.
     let base = if here { look(r.who, r.home, r.folder).facts.root } else { r.home.clone() }
     if here && (disk.Read.resolve(base) ?? base) == (disk.Read.resolve(r.home) ?? r.home) { return answer.refused(.Failed, "Nothing was changed. --here is for a repo, and ${if r.folder == r.home { "this" } else { "the top of this one" }} is your home folder. Without it the skill is there for every folder.") }
@@ -164,17 +217,28 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
     let a = look(r.who, r.home, base)
     if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
     // The folder of a text that `new` read is no one's to know.
-    let source = source_of(r, base, from, if r.made.is_empty() { answer.short(r.home, from) } else { "the new skill" })?
+    let source = source_of(r, base, from, if by is .Some(b) { b.name.clone() } else if r.made.is_empty() { answer.short(r.home, from) } else { "the new skill" })?
     if !source.no.is_empty() { return answer.refused(.Failed, "Nothing was changed, because ${source.no}") }
     let (name, holds) = (source.name, source.holds)
     let at = std.path.join(shared, name)
     let lies = disk.Read.resolve(at) ?? disk.firm(at)
     let edits: Vec<change.Edit> = []
     let there = !change.nothing(at)
-    if !there { edits.push(change.put_of(at, .Folder { from: from.clone(), holds })) } else if lies != from && (disk.whole(lies, disk.litter()) ?? "") != holds { return in_use(r, at, name) }
+    let same = there && (lies == from || (disk.whole(lies, disk.litter()) ?? "") == holds)
+    // What Skill Studio got from this source is known by its record too, whatever `set` wrote into its files since.
+    if by is .Some(b) && there && !same && sources.read(a.facts, a.agents, r.state).sources.find({ s => s.installer is .SkillStudio && (s.repo is .Some(_)) == here && s.is_called(b.address) }) is .Some(s) && (s.skills ?? []).find({ k => k.name == name }) is .Some(k) {
+        same = k.at.commit == .Some(b.came.at.clone()) && k.inside == .Some(b.came.path.clone())
+        if !same { return because("${name} is here already, from ${b.came.from} at commit ${short_commit(k.at.commit ?? "")}, and the one you ask for is at commit ${short_commit(b.came.at)}. Take away the one that is here first, and then add it again", [take("Take it away", name, here)]) }
+    }
+    if there && !same { return in_use(r, at, name) }
+    if !there { edits.push(change.put_of(at, .Folder { from: from.clone(), holds })) }
     let reach = reach_of(r, a, base, name)
     if reach.taken is .Some(path) { return in_use(r, path, name) }
     edits.append_move(reach.links.map { l => l.0.clone() })
+    if by is .Some(b) && !there {
+        if !b.trusted && !b.doubts.is_empty() { return untrusted(b) }
+        match recorded(a, if here { answer.short(r.home, base) } else { "" }, [name.clone()], .Some(b.came.clone()))? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) }
+    }
     let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
     c.about.push(name.clone())
     let vain = in_vain(a, a, c)
@@ -186,6 +250,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool) -> answer.Answer<
     let place = answer.short(r.home, at)
     let links = reach.links.map { l => answer.short(r.home, change.path_of(l.0)) }
     let more = if links.is_empty() { "" } else { " With a link at ${std.text.join(links, " and ")}." }
+    if by is .Some(b) && !there { more.push(" It is from ${b.came.from} (${b.came.path}), at commit ${short_commit(b.came.at)}, as ~/${WANTS} ${if r.preview { "would then say" } else { "now says" }}.${b.warned}") }
     let seen = from_here(r, a)
     if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_for(r, seen, a, [lies.clone()])}", unchanged(seen, [lies.clone()])))? }
     let was = before(r, seen)

@@ -10,8 +10,8 @@ const WAIT: i64 = 2
 @derive(std.Json)
 struct Version { version: str }
 
-/// Runs one command that changes the disk. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
-fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, tools.Tools } {
+/// Runs one command that changes the disk, with what it fetched before, `by`. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
+fn write(r: Run, asked: Asked, by: Option<Brought>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, tools.Tools } {
     // Letting go is about one change that did not finish, and settles no other.
     if asked.let_go { return let_go(r, asked.words[0]) catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed. ${path}: ${kind}.") } }
     // A preview writes nothing, so it also sends nothing back.
@@ -27,7 +27,7 @@ fn write(r: Run, asked: Asked) -> answer.Answer<answer.Changed> needs { disk.Rea
         let id: Option<str> = match turn { .Undo => if word.is_empty() { change.to_undo(change.entries(r.root)?) } else { .Some(word.clone()) }, .Redo => change.to_redo(r.root, change.entries(r.root)?)?, .Make => .Some(new.clone()) }
         let broke = ""
         let out = try {
-            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "add" { add(r, new, word, asked.here)? } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if !(turn is .Make) { again(r, id, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "add" { if by is .Some(b) { place(r, new, b.command(), b.folder, asked.here, by)? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if asked.command == "update" { update_plugin(r, word, asked.scope) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if !broke.is_empty() { out.said = if came.made is .Nothing { "Nothing was changed. ${broke}" } else { broke.clone() } }
@@ -82,12 +82,15 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         defer { let _ = disk.drop_scratch(room) }
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
-    if lists {
+    if lists || (name == "add" && is_from_git(asked.words[0])) {
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
         let files = std.path.join(std.sys.Fs.resolve(room)?, "files")
         std.sys.Fs.make_dir_all(files)?
-        return answer.print(from_git(r, asked, std.path.join(room, "git"), files)?, name, json)
+        let out = from_git(r, asked, std.path.join(room, "git"), files)?
+        if lists { return answer.print(out, name, json) }
+        if change.Stop.asked() { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because the command was asked to stop."), name, json) }
+        return match ready_of(asked, out, files) { .Err(no) => answer.print(no, name, json), .Ok(b) => locked(r, asked, .Some(b))? }
     }
     if name == "history" { return answer.print(history(r, asked.words, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
@@ -104,23 +107,23 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         defer { let _ = disk.drop_scratch(room) }
         r.made = std.path.join(std.sys.Fs.resolve(room)?, asked.words[0])
         disk.Change.stage(std.path.join(r.made, "SKILL.md"), std.bytes.of_str(text), "", 0o644u32)?
-        return locked(r, asked)?
+        return locked(r, asked, .None)?
     }
-    locked(r, asked)?
+    locked(r, asked, .None)?
 }
 
 /// Runs a command that writes, while no other run does.
-fn locked(r: Run, asked: Asked) -> answer.Printed needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, tools.Tools } fails { std.sys.IoError } {
+fn locked(r: Run, asked: Asked, by: Option<Brought>) -> answer.Printed needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, tools.Tools } fails { std.sys.IoError } {
     let (name, json) = (asked.command.clone(), asked.json)
-    if name == "add" && (asked.words.len() > 1 || !asked.pin.is_empty()) { return answer.print(answer.refused<answer.Changed>(.WrongUse, "NAME and --pin are for a git repo, and ${asked.words[0]} is a path on this Mac."), name, json) }
-    if r.preview { return answer.print(write(r, asked), name, json) }
+    if name == "add" && by is .None && (asked.words.len() > 1 || !asked.pin.is_empty() || asked.trust) { return answer.print(answer.refused<answer.Changed>(.WrongUse, "NAME, --pin and --trust are for a git repo, and ${asked.words[0]} is a path on this Mac."), name, json) }
+    if r.preview { return answer.print(write(r, asked, by), name, json) }
     // The lock is the file ~/.skill-studio-blood.lock.
     let held = lock_at(std.path.join(r.home, "skill-studio-blood"), WAIT * 10) catch {
         std.sys.IoError { kind, path } => if kind is .TimedOut { return answer.print(answer.refused<answer.Changed>(.Busy, "Nothing was changed, because another run of this program is still changing something. Try again in a moment."), name, json) } else { fail std.sys.io(kind, path) }
     }
     let .Some(lock) = held else { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because the command was asked to stop while it waited for another run."), name, json) }
     defer std.sys.Fs.Lock.release(move lock)
-    answer.print(write(r, asked), name, json)
+    answer.print(write(r, asked, by), name, json)
 }
 
 fn start(asked: Asked) -> answer.Printed
@@ -137,8 +140,8 @@ fn start(asked: Asked) -> answer.Printed
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Signals } {
     let asked = read_words(std.os.args())
-    // A repo's skills are only read: that takes no lock, and ends at once when it is asked to stop.
-    if asked.wrong.is_empty() && asked.command == "add" && is_from_git(asked.words[0]) { asked.writes = false }
+    // To list a repo's skills and to show one only reads: that takes no lock, and ends at once when it is asked to stop.
+    if asked.wrong.is_empty() && asked.command == "add" && (asked.words.len() < 2 || asked.preview) && is_from_git(asked.words[0]) { asked.writes = false }
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
     if asked.writes && !asked.preview {
         let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }

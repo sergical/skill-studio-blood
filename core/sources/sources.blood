@@ -4,7 +4,7 @@ namespace sources
 
 @derive(Eq, Show, Copy, std.Json)
 @std.Json(rename_all: "kebab-case")
-pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin, ClaudeCode }
+pub enum Installer { Dotagents, NpxSkills, ClaudePlugin, CodexPlugin, ClaudeCode, SkillStudio }
 
 /// The name of the one source of `ClaudeCode`: the skills it brings itself and keeps in the folder `synced` of its own skills. No record names them.
 const CLAUDE_CODE: str = "Claude Code"
@@ -273,11 +273,15 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
     let dirs = dirs_of(f)
     // The places where a record that cannot be read may name any skill.
     let open: Vec<u64> = []
+    let studio = studio_file(f.home, mut out.unread)
+    let closed = !out.unread.is_empty()
     for dir in dirs {
         let mac = dir == f.home
         let repo: Option<str> = if mac { .None } else { .Some(dir.clone()) }
         let (shared, all) = (places_at(f, who, dir, true), places_at(f, who, dir, false))
         let base = if mac { std.path.join(dir, ".agents") } else { dir.clone() }
+        gather(f, Record { installer: .SkillStudio, repo: repo.clone(), files: [std.path.join(f.home, agents.WANTS)], places: shared.clone() }, studio_rows(studio, f.home, dir), mut out.sources)
+        if closed { open.append_cloned(shared) }
         let before = out.unread.len()
         let rows = dotagents_rows(base, mut out.unread)
         let files: Vec<str> = []

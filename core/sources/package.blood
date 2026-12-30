@@ -7,5 +7,6 @@ Package {
         Dep { name: "facts" }
         Dep { name: "scan", caps: [.Fs, .Process] }
         Dep { name: "keys" }
+        Dep { name: "wants" }
     ]
 }
