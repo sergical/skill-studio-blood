@@ -165,6 +165,7 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - After an off entry was replaced by `!*`, or one of two was removed by hand, `undo` ends the change or refuses; rows put in another
   order by hand between `undo` and `redo` come back in the first order.
 - Two rows for the same skill in Codex's settings: `undo ID`, after other changes, brings back one of them. The skill is as it was before.
+- `fix` stopped just before its end, and then a person links the mended skill under another name: the next command puts the old header back. Nothing is lost, and `fix` can be run again.
 - Undo out of order can leave an empty list or object in a settings file that did not have one before. No agent reads anything into it.
 - It can leave an empty `metadata:` in a skill's header too. Claude Code, Codex and OpenCode load such a skill as any other. Pi and Grok Build were not asked.
 - A repo's `SKILL.md` that is itself a link to a global copy's.

@@ -714,7 +714,7 @@ section says what was rebuilt for that. Where it disagrees with the sections bel
 - When a change makes an agent's first settings file, undo takes the file away and leaves its empty folder. An
   object or list made for a key (`"skillOverrides": { }`, `disabled = []`) stays behind empty when other things
   were written into the file since; when nothing was, undo puts the very same file back.
-- A skill without a header is not edited. The answer gives the three lines to add by hand. (Design: "A header
+- A skill without a header is not edited. The answer gives the lines to add by hand. (Design: "A header
   the program cannot edit safely is refused, with the line to add by hand".)
 - OpenCode's own key `metadata["opencode/autoinvoke"]` is read, not written. `set ask` on such a skill is
   refused with OpenCode's row as the reason.

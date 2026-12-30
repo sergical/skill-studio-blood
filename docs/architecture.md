@@ -367,16 +367,22 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | No second `---` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | what to write |
 | `: ` in a text without quotes, on one line | loads | loads | refuses | loads | loads | yes |
-| The same, and a comment at the start of the next line | loads | loads | refuses | loads | loads | yes |
-| The same, and ` #` on the line, or an indented comment below it | loads | loads | refuses | loads | loads | what to write |
+| The same, and a comment on the line, after a space or a tab, or in the next line | loads | loads | refuses | loads | loads | what to write |
 | The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | refuses | loads | yes |
 | A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
 | `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
 | The same after a key with a hyphen, or with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
 | `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
 | A text that starts with `@` or a backquote | loads | loads | refuses | refuses | loads | yes |
-| A text that starts with `*`, `%`, `>`, `\|`, `,` or `& ` | loads | refuses | refuses | refuses | loads | yes |
+| A text that starts with `%`, `]` or `}` | loads | refuses | refuses | refuses | loads | yes |
+| A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | refuses | loads | what to write |
 | A text that starts with `- ` or `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A sign at the start and `: ` in the text too | loads | loads | refuses | loads | loads | as for the sign, and yes for `- ` |
+| The same with `? ` at the start | loads | loads | refuses | refuses | loads | yes |
+| The same with `\|` or `>` at the start | loads | refuses | refuses | loads | loads | what to write |
+| `: `, `@` or `[x] text` in a line below a key, such as `  note: when: needed` below `metadata:` | loads, deaf | loads | refuses | refuses | loads, deaf | what to write |
+| Another fault in a line below a key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A text folded over lines with `>` or `\|`, beside a fault in another line | loads, deaf | as for the fault | as for the fault | as for the fault | loads, deaf | what to write |
 | A text that starts with `!word` | loads | loads | loads | refuses | loads | what to write |
 | A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A tab as indentation | loads | refuses | refuses | loads | loads, deaf | what to write |
@@ -393,18 +399,21 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | A name of more than 64 characters | loads | refuses | loads | loads | loads | what to write |
 | `metadata:` with a text or a list | loads | refuses | loads | loads | loads | what to write |
 
-All of them load a header with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's or with capitals in it, with `allowed-tools` as a list, with any keys below `metadata`, and
+All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in it, with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's or with capitals in it, with `allowed-tools` as a list, with any keys below `metadata`, and
 with a description of more than 1024 characters. None of that is a problem here.
 
 The table is data: the faults are `Fault` in [agents.blood](../core/agents/agents.blood), and each agent's row there names those it `refuses`, `withholds` its model from, and `overlooks` the header with.
-[faults.blood](../core/facts/faults.blood) finds them, says each in words, and mends one kind alone: a text on one line, of any key but `name`, that needs quotes and nothing else. In quotes, each agent that loaded the
-skill has the same name and description as before, and the cases `headers` compare them. All else is for a person, because it has more than one reading:
+[faults.blood](../core/facts/faults.blood) finds them and says each in words. It reads the header as a whole first, and looks at single keys only when that is not YAML. `fix` mends a header only when all of this is so:
 
-- **Where the header ends.** `fences` in [keys.blood](../core/keys/keys.blood) says it for reading, `show`, the preview and writing alike: a fence is a whole line `---`, with only spaces after it. With an indented `---` or a `----`
-  above the next one, agents do not agree, so neither `fix` nor `set` writes in that file. No byte below the header changes.
-- **What the text is.** Agents that load the skill keep ` # note` on the line in the description, and a YAML reader takes it for a comment. Of a number, Claude Code shows `1` for `1.0`. Some leave out `!word`.
-- **What the skill is called.** For `name: 42`, Codex and Grok Build say 42, and Claude Code and pi go by the folder.
-- **An agent that is deaf there** has another description now than it would have after a repair.
+- Each line is blank, or `key: text` at its start. Below `metadata:` the same may stand behind spaces: 226 of the 1,639 different headers on the owner's Mac have such a block.
+- No text starts with `&`, `*`, `!`, `|`, `>` or `,`, and none has a `#` after a space or a tab.
+- Nothing is wrong but that a text needs quotes, and that text is not the name.
+
+Then each agent that loaded the skill has the same name and description after as before, and the cases `headers` compare them. In any other header they may not: Claude Code and Grok Build read one that is not YAML line by line, so
+they show `*name` as it stands, keep ` # note`, and miss a text that is folded over lines, until the header is mended. For `name: 42`, Codex and Grok Build say 42, and Claude Code and pi go by the folder. So a person mends those.
+
+Where the header ends is for `fences` in [keys.blood](../core/keys/keys.blood) to say, for reading, `show`, the preview and writing alike. A fence is a whole line `---`, with only spaces after it. With an indented `---` or a `----`
+above the next one, agents do not agree, so neither `fix` nor `set` writes in that file. No byte below the header changes.
 
 `list`, `show`, `look`, `set` and `fix` go by one plan, `repair` in [fix.blood](../core/app/fix.blood). They offer `fix` just when its preview would do it, and only a skill with a fault costs that time.
 
