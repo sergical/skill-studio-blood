@@ -127,6 +127,8 @@ Accepted for now, in the window:
 
 - A build or a download inside a skill's own folder is a change of that skill: one look after the other until it ends.
 - A disk that tells macOS nothing, such as some network disks, is read again only by Look Again, after sleep or with the next change elsewhere.
+- Git's own files in the folder of a skill that is a checkout cause a look, which changes nothing.
+- A link on the way to an agent's folder that is replaced in the tenth of a second between a look and the start of the watch is missed until the next look.
 - Uses are counted from logs, which are not watched. A new use shows with the next look.
 - A change made in the window is heard from the disk too, so one look follows it.
 - When the program still fails after the one try by itself, the next change on the disk or Try Again asks it again.

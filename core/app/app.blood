@@ -60,21 +60,13 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     // Where every agent looks and keeps its settings, worked out once for the whole run.
     let told: Map<str, str> = Map.new()
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
+    if name == "list" && json { return answer.print(list_to_follow(home, folder, asked, told)?, name, json) }
     let who = scan.here(home, told)
     if name == "look" {
         let a = look(who, home, folder)
         return answer.print(summary(a, home), name, json)
     }
-    if name == "list" {
-        let seen = disk.asked()
-        defer std.sync.Shared.release_mutex(move seen)
-        let out = provide { disk.Read.Noted(seen.share()) } { list(who, home, folder, asked)? }
-        // What agents and this program write all day changes no skill.
-        let but = who.map { a => a.logs.clone() }.filter { p => !p.is_empty() }
-        but.push(std.path.parent(std.path.join(home, USES)) ?? "")
-        if json && out.data is .Some(d) { out.data = .Some(answer.List { watch: disk.watch(seen, but), ..d.clone() }) }
-        return answer.print(out, name, json)
-    }
+    if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
     if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
     let r = Run { who: who.clone(), home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
     if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }

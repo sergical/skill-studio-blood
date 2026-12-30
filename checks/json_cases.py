@@ -1374,15 +1374,15 @@ def copies_repos_and_plugins():
 
 def what_to_watch():
     # A reader that follows the disk looks again only for a change at one of these paths or below. When this fails: `disk.watch`, or `app.run`, where it is told what to leave out.
-    home = new_home(); repo = home / "r"; (repo / "a").mkdir(parents=True); tool = home / ".claude/plugins/cache/shop/tools/1"; missed, still, seen = [], [], []
+    home = new_home(); repo = home / "r"; (repo / "a").mkdir(parents=True); tool = home / ".claude/plugins/cache/shop/tools/1"; missed, still, seen, more = [], [], [], {"HOME": str(home)}
     def look():
-        data = json.loads(program(repo / "a", home, "list").stdout)["data"]
+        data = json.loads(run(repo / "a", "list", "--json", more=more).stdout)["data"]
         return data["watch"], [[{**s, "record": s["record"]["sources"]} for s in data["skills"]], data["unread"]]
     def skill(name): return f"---\nname: {name}\ndescription: About {name}.\n---\n"
-    def after(what, change):
+    def after(what, change, link=""):
         (watch, was), had = look(), files(home); change(); now = files(home)
-        for name in {n for n in had | now if had.get(n) != now.get(n)} or {"r/.git/HEAD"}:
-            seen.append(name); real = os.path.realpath(home / name)
+        for name in {link} if link else {n for n in had | now if had.get(n) != now.get(n)} or {"r/.git/HEAD"}:
+            seen.append(name); real = str(home / link) if link else os.path.realpath(home / name)
             if not any(real == p or real.startswith(p + "/") for p in watch): missed.append([what, name])
         if look()[1] == was: still.append(what)
     def write(name, text): after(name, lambda: ((home / name).parent.mkdir(parents=True, exist_ok=True), (home / name).write_text(text)))
@@ -1401,8 +1401,13 @@ def what_to_watch():
     (home / ".agents/agents.toml").write_text('version = 1\n\n[[skills]]\nname = "pdf"\nsource = "acme/pdf"\n'); write(".agents/agents.lock", 'version = 1\n\n[skills.pdf]\nsource = "acme/pdf"\nresolved_url = "https://github.com/acme/pdf"\nresolved_path = "pdf"\n')
     skill_at(tool, "skills/lint", "lint"); write(".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); write(".claude/plugins/cache/shop/tools/1/skills/new/SKILL.md", skill("new"))
     write(".claude/settings.json", '{"enabledPlugins":{"tools@shop":true}}')
+    # In a plugin's folder of Codex, which is listed as a whole; behind a folder that is a link, which one move leads elsewhere; and a file that pi's settings name before it is there.
+    plugin = home / ".codex/plugins/cache/shop/tools/1"; (plugin / "skills").mkdir(parents=True); (plugin / "skills/deep").symlink_to(home / "work/deep"); write("work/deep/SKILL.md", skill("deep")); write("work/deep/SKILL.md", skill("deeper"))
+    write(".pi/agent/settings.json", json.dumps({"skills": [str(home / "work/late/SKILL.md")]})); write("work/late/SKILL.md", skill("late"))
+    for to in "ab": skill_at(home, f"moved/{to}/skills/in-{to}", f"in-{to}"); (home / f"now-{to}").symlink_to(f"moved/{to}")
+    more["CODEX_HOME"] = str(home / "now-a"); after("a link that leads elsewhere", lambda: (home / "now-b").replace(home / "now-a"), "now-a"); write("moved/b/config.toml", f'[[skills.config]]\npath = "{home}/now-a/skills/in-b/SKILL.md"\nenabled = false\n')
     case("every file that changes what list says lies at or below a path of its watch, for each agent, in a repo, through links and for plugins", not missed and not still and len(seen) > 40, [missed, still, len(seen)])
-    watch = look()[0]; case("and no agent's logs, none of what the program keeps for itself, and no folder of an agent as a whole", not [p for p in watch for log in (".claude/projects/x", ".codex/sessions/x", ".local/share/opencode/x", ".pi/agent/sessions/x", ".grok/sessions/x", ".agents/skill-studio-blood/uses", "r/.git/index", "Documents/x") if f"{home}/{log}".startswith(p + "/")], watch)
+    watch = look()[0]; case("and no agent's logs, none of what the program keeps for itself, and no folder of an agent as a whole", not [p for p in watch for log in (".claude/projects/x", ".codex/sessions/x", ".local/share/opencode/x", ".pi/agent/sessions/x", ".grok/sessions/x", ".agents/skill-studio-blood/uses", "r/.git/index", "Documents/x", "moved/b/sessions/x") if f"{home}/{log}".startswith(p + "/")], watch)
 
 
 def one_plugin_of_two_agents():

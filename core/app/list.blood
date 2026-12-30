@@ -152,3 +152,17 @@ fn table(a: Look, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
     }
     out
 }
+
+/// `list`, with the paths where a change can change its answer. All that is read for it is noted, also what says where the agents look.
+fn list_to_follow(home: str, folder: str, asked: Asked, told: Map<str, str>) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let seen = disk.notes()
+    defer std.sync.Shared.release_mutex(move seen)
+    let (out, but) = provide { disk.Read.Noted(seen.share()) } {
+        let who = scan.here(home, told)
+        // What agents and this program write all day changes no skill.
+        (list(who, home, folder, asked)?, who.map { a => a.logs.clone() }.filter { p => !p.is_empty() })
+    }
+    but.push(std.path.parent(std.path.join(home, USES)) ?? "")
+    if out.data is .Some(d) { out.data = .Some(answer.List { watch: disk.watch(seen, but), ..d.clone() }) }
+    out
+}

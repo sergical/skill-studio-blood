@@ -93,6 +93,8 @@ final class Library {
     private var asking: Task<Void, Never>?
     /// Tells of changes on the disk, once the window is open.
     private var watch: Watch?
+    /// Whether it does. Each look tries again.
+    private(set) var isFollowing = true
     /// Whether a look was called for that has to wait for the changes of this window.
     private var isDue = false
     /// Whether the change that runs needs the look itself.
@@ -216,7 +218,7 @@ final class Library {
             let reply = try await program.list()
             guard change == changes else { return false }
             take(reply.content)
-            watch?.follow(reply.content.watch, since: since)
+            if let watch { isFollowing = watch.follow(reply.content.watch, since: since) }
             (read, hasList, trouble, remark) = (.now, true, nil, reply.isPartial ? reply.said : nil)
             retry?.cancel()
             retry = nil

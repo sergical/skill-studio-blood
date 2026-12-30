@@ -50,6 +50,9 @@ struct SkillListColumn: View {
                     } else if let remark = library.remark {
                         TroubleBar(words: remark, browser: browser)
                     }
+                    if !library.isFollowing, library.trouble == nil {
+                        TroubleBar(words: "macOS does not tell Skill Studio of changes at the moment. What is changed elsewhere shows only after Try Again.", browser: browser)
+                    }
                 }
                 let blocked = library.unread.filter(\.privacy)
                 if let first = blocked.first {

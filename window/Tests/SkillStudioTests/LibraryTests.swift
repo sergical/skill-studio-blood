@@ -448,6 +448,21 @@ final class LibraryTests {
         #expect(try self.runs() == runs)
     }
 
+    @Test func `when macOS refuses to tell of changes the window knows it, and Try Again asks macOS again`() async throws {
+        await library.open()
+        #expect(library.isFollowing)
+        try steer("fault", "unwatched")
+        await library.look()
+        #expect(!library.isFollowing)
+        try steer("fault", "")
+        await library.open()
+        #expect(library.isFollowing)
+        // Not one of what happened before.
+        try await Task.sleep(for: .milliseconds(700))
+        try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Heard again.\n---\n")
+        try await until { library.skills.contains { $0.about == "Heard again." } }
+    }
+
     @Test func `a look waits for the change that runs, and one that failed is tried once more`() async throws {
         let library = Library(program: program, retryAfter: .milliseconds(300))
         await library.open()

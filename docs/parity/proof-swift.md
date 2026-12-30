@@ -3,7 +3,7 @@
 **Yes. Go on with it.** A real window in [window/](../../window) does everything the Blood window failed at: text is
 selected and copied across paragraphs with bold and links kept, each control tells its right name, role and state, and
 light and dark change while it is open. When the program crashes, hangs or prints half an answer, the window says so and
-shows no state as true until it has looked again. It is 2,410 lines of Swift and one package from Apple. Nothing found
+shows no state as true until it has looked again. It is 2,437 lines of Swift and one package from Apple. Nothing found
 speaks for going back to `explore/ui`.
 
 Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to 20), with a program that made its skills up.
@@ -26,7 +26,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 12 tests, 14 s (they wait for programs that hang or do not stop), no window
+window/run.sh test                # 13 tests, 14 s (they wait for programs that hang or do not stop), no window
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -52,7 +52,8 @@ window/run.sh test                # 12 tests, 14 s (they wait for programs that 
 ## Following the disk
 
 Step 29, on 30 December, on the same made-up home. `list` names the paths where a change can change its answer (`watch` in
-[json.md](../json.md)), 59 in this home. [Watch.swift](../../window/Sources/SkillStudio/State/Watch.swift) hears from macOS of changes there and nowhere else.
+[json.md](../json.md)), 60 in this home. [Watch.swift](../../window/Sources/SkillStudio/State/Watch.swift) hears from macOS of changes there and nowhere else.
+Where a path is a link macOS would follow the folder it leads to, so the link itself is kept open and tells when it is replaced.
 
 | Asked | Seen |
 |---|---|
