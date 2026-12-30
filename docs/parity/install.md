@@ -62,7 +62,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
 | Remove a skill or a whole source, with undo | keep | partly | M | `remove NAME`, `remove PATH` or `remove SOURCE`: see "What `remove` does" below. Missing: a skill that an installer put there, whose record must go too. The answer names the installer's own command until step 22 |
-| Limit on what is kept for undo | keep | missing | S | Rust keeps 20 removed folders and drops old ones. Blood deletes nothing, which is fine for settings but not for whole skills. A change of its own after `remove`: it would be the first code here that takes a kept copy away, so the history has to say so and every stop has to be safe |
+| Limit on what is kept for undo | keep | done | S | As in Rust, the newest 20 changes that keep a whole folder keep it. The folder of an older one goes to the Mac's Trash in a parcel with the skill's name, and `history`, `show` and `undo ID` say when, and how to have the skill again. Settings changes keep everything. How: "More rules" in [architecture.md](../architecture.md#one-function-to-settle-them) |
 
 ### Sources (packs), sharing, repos
 
@@ -101,6 +101,17 @@ What `remove` leaves as it is, because it is rare:
 - Two copies that differ only in whether a folder inside may be written: they count as the same. `undo` brings both back as they were.
 - `remove .` from inside the skill: it is refused, and the folder it names is not a clear one.
 - A plugin that its marketplace withdrew: `update` asks the marketplace, Claude Code then refuses, and the answer says that nothing was changed, though what the marketplace says of other plugins may be newer now. Its `data` is null, so a reader asks again.
+
+What the limit on kept folders leaves as it is:
+
+- "Put Back" in the Trash returns the parcel to the change's folder, and not the skill to its place. `undo ID` then does that.
+- A command that is killed while macOS moves its parcel to the Trash, and an `undo` of that same removal in the same moment: one copy may stay and another be in the Trash. Both are whole.
+- A clock that was set back: what was removed before may count as the newest, and what came after goes first, but never the change just made.
+- A kept folder that someone moved out of the change's folder by hand counts among the 20, until its turn to go.
+- A change that the Trash did not take is not sent again, so its folder stays for good.
+- `undo` without an ID stops at a choice for a skill whose folder is gone, and says why. The changes before it can be taken back by their IDs.
+- An empty folder `skill-studio-trash` stays in the change's folder.
+- An `add` that `redo` had to copy anew, since the folder above it was made again meanwhile, keeps the first copy in the change's folder. It is not counted.
 
 What `redo` leaves as it is:
 

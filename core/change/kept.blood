@@ -1,0 +1,78 @@
+/// The folders that changes keep: those of the newest stay, so that undo and redo can put them back, and older ones go to the Mac's Trash. Nothing here deletes.
+namespace change
+
+/// How many changes keep their folders: those whose last turn is the newest.
+pub const MOST: u64 = 20
+
+/// What a change says of its folders that are in the Trash: the day they were sent, the name of the parcel there, and `from`, the folder it was in. `undone` is whether the change was taken back.
+@derive(Eq, Show)
+pub struct Gone { day: str, name: str, from: str, undone: bool }
+
+/// The change `c` in the folder `name` that keeps folders: what its last turn was called, and for each of them the exchange that took it from its spot.
+struct Keeper { name: str, when: str, c: Change, flips: Vec<Flip> }
+
+/// The one folder in which all that change `c` keeps goes to the Trash, so all of it is here or none. A person knows it there by its name, and the ID in it makes it the only one of that name. It lies in a folder of its own, where no name of a skill can be taken for one of the records.
+fn parcel(dir: str, c: Change) -> str {
+    let name = if c.edits.find({ e => !(e is .Keys { .. }) }) is .Some(e) { std.path.file_name(path_of(e)) ?? "" } else { "" }
+    std.path.join(std.path.join(dir, "skill-studio-trash"), "${name} (kept by Skill Studio, ${id_in(std.path.file_name(dir) ?? "")})")
+}
+/// The note that the parcel was sent, with the day. It is sent once: what the Trash did not take, and what a person put back, stays from then on.
+fn sent_file(dir: str) -> str { std.path.join(dir, "skill-studio-sent-to-trash") }
+/// Where what flip `f` put aside lies in the parcel, under the name it had at its spot.
+fn packed(dir: str, c: Change, f: Flip) -> str { std.path.join(std.path.join(parcel(dir, c), f.spare), std.path.file_name(at_of(c, f)) ?? "") }
+/// Where what flip `f` put aside is: at its place in the change's folder `dir`, or in the parcel while that is still there.
+fn spare_of(dir: str, c: Change, f: Flip) -> str needs { disk.Read } {
+    let place = std.path.join(dir, f.spare)
+    if nothing(place) && !nothing(packed(dir, c, f)) { packed(dir, c, f) } else { place }
+}
+
+/// The change in the folder `name` when it keeps folders, no turn of it is on its way and it was not let go of. For each edit that moves one, the newest exchange tells what the change has now.
+fn keeper(root: str, name: str) -> Option<Keeper> needs { disk.Read } {
+    if name != id_in(name) && !name.ends_with(".undone") { return .None }
+    let .Is { c } = read(root, name) else { return .None }
+    let turns = ((past(std.path.join(root, name), c) ?? .None)?).kept
+    turns.reverse()
+    let flips: Vec<Flip> = []
+    for i in 0..c.edits.len() {
+        if c.edits[i] is .Keys { .. } | .Put { what: .Link { .. }, .. } { continue }
+        for s in turns { if s.flips.find({ f => f.edit == i }) is .Some(f) { if f.live.is is .Folder { .. } { flips.push(f) }; break } }
+    }
+    if flips.is_empty() { .None } else { .Some(Keeper { name: name.clone(), when: turns[0].when.clone(), c, flips }) }
+}
+
+/// What the change in the folder `name` says of its folders when they are in the Trash: neither at their places nor in the parcel. Then neither undo nor redo can make it whole.
+pub fn in_trash(root: str, name: str) -> Option<Gone> needs { disk.Read } {
+    let dir = std.path.join(root, name)
+    let day = (text_at(sent_file(dir)) ?? .None)?
+    let k = keeper(root, name)?
+    if k.flips.any({ f => !nothing(spare_of(dir, k.c, f)) }) { return .None }
+    let at = parcel(dir, k.c)
+    .Some(Gone { day, name: std.path.file_name(at) ?? "", from: std.path.parent(at) ?? "", undone: name.ends_with(".undone") })
+}
+
+/// Puts what is in the parcel of the change in the folder `name` back at its places. Undo and redo do this first.
+pub fn unpack(root: str, name: str) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
+    let (.Some(k), dir) = (keeper(root, name), std.path.join(root, name)) else { return }
+    for f in k.flips { if spare_of(dir, k.c, f) != std.path.join(dir, f.spare) { disk.Change.swap(packed(dir, k.c, f), std.path.join(dir, f.spare))? } }
+}
+
+/// After the turn `now` of change `id` was kept: when that change keeps a folder, sends the folders of all but the newest `MOST` that do to the Trash, on the day `day`. The change just made stays, whatever the clock said before. One that did not finish is neither counted nor touched.
+/// Whether the parcel went is asked of the disk whenever it matters, not of the tool. A home folder without a Trash of its own keeps all: macOS would put them in that of the account.
+pub fn trim(root: str, home: str, id: str, now: str, day: str) needs { disk.Read, disk.Change, tools.Tools, Stop } fails { std.sys.IoError } {
+    let made = keeper(root, id) ?? keeper(root, "${id}.undone") ?? { return }
+    if made.when != now || nothing(std.path.join(home, ".Trash")) { return }
+    let have: Vec<Keeper> = []
+    for name in folders(root)? { if name != made.name && in_trash(root, name) is .None && keeper(root, name) is .Some(k) { have.push(k) } }
+    have.sort_by { a, b => std.text.cmp(a.when, b.when) }
+    for i in 0..have.len() {
+        let (k, dir) = (have[i].clone(), std.path.join(root, have[i].name))
+        if i + MOST > have.len() || !nothing(sent_file(dir)) || Stop.asked() { continue }
+        for f in k.flips {
+            if spare_of(dir, k.c, f) != std.path.join(dir, f.spare) { continue }
+            disk.Change.private_folder(std.path.parent(packed(dir, k.c, f)) ?? dir)?
+            disk.Change.swap(std.path.join(dir, f.spare), packed(dir, k.c, f))?
+        }
+        disk.Change.keep(sent_file(dir), day, "", 0o600u32)?
+        let _ = tools.Tools.run(.Trash, [parcel(dir, k.c)], dir, 60) catch { std.sys.IoError { .. } => continue }
+    }
+}

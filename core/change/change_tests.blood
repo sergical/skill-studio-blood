@@ -188,7 +188,7 @@ fn rests(made: bool, fresh: bool) -> bool needs { std.sys.Fs, disk.Read, disk.Da
     let now = names()
     if made { return now == ["1"] && undo(ROOT, "1")?.ok() && names() == ["1.undone"] }
     if now == ["1.undone"] { return redo(ROOT, "1")?.ok() && names() == ["1"] }
-    fresh && to_undo(entries(ROOT)?) is .None && next_redo()? is .None
+    fresh && to_undo(ROOT, entries(ROOT)?) is .None && next_redo()? is .None
 }
 
 /// One command of a sweep, on change `1` or, for `Middle`, on the second of the three that `Three` makes.
@@ -470,7 +470,7 @@ test "a change stays open while its outcome is looked at, and is then kept or ta
         assert next_redo()? == .Some("1")
         assert begin(usual(), ROOT, "6", pdf_off())?.ok()
         keep(ROOT, "6", .Make)?
-        assert next_redo()? == .None && to_undo(entries(ROOT)?) == .Some("6")
+        assert next_redo()? == .None && to_undo(ROOT, entries(ROOT)?) == .Some("6")
         // A crash in the middle of a redo: the change is taken back and is still there to redo.
         assert undo(ROOT, "6")?.ok() && go(usual(), ROOT, "6", .Redo, moment())?.ok() && is_off()
         assert recover(usual(), ROOT)?.none() && !is_off() && next_redo()? == .Some("6")
@@ -563,10 +563,12 @@ test "undo takes back the newest change in effect" {
     assert id_at(1798182364009000000).ends_with("04-009")
     assert id_at(1798182364047000000).ends_with("04-047")
     assert id_at(1798182364120000000).ends_with("04-120")
-    assert to_undo(called(["T-009", "T-047", "T-120"])) == .Some("T-120")
-    assert to_undo(called(["T-009", "T-047.undone", "T-120.undone"])) == .Some("T-009")
-    // A change that was only being written down when the command stopped was never made.
-    assert to_undo(called(["T-009", "T-120.draft"])) == .Some("T-009")
+    provide { std.sys.MemFs, disk.Read.Live } {
+        assert to_undo(ROOT, called(["T-009", "T-047", "T-120"])) == .Some("T-120")
+        assert to_undo(ROOT, called(["T-009", "T-047.undone", "T-120.undone"])) == .Some("T-009")
+        // A change that was only being written down when the command stopped was never made.
+        assert to_undo(ROOT, called(["T-009", "T-120.draft"])) == .Some("T-009")
+    }
 }
 
 /// Three changes that write the same two files. Each has a key of its own there.
