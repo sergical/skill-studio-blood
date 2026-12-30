@@ -80,6 +80,7 @@ struct SkillListColumn: View {
         case .all: "Skills"
         case .want(let want): want.title
         case .agent(let id): library.agents.first { $0.id == id }?.name ?? id
+        case .activity: ""
         }
     }
 
@@ -184,11 +185,13 @@ private struct FilterField: View {
 }
 
 /// Says why the list is an old one, or not a whole one.
-private struct TroubleBar: View {
+struct TroubleBar: View {
     let words: String
     let browser: Browser
     /// A place that macOS keeps closed.
     var blocked: String?
+    /// What to try again, if not the look at the skills.
+    var again: (() async -> Void)?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -203,7 +206,7 @@ private struct TroubleBar: View {
                 HStack {
                     if let blocked { Button("Open System Settings") { openURL(settings(for: blocked)) } }
                     Group {
-                        Button("Try Again") { Task { await browser.start() } }
+                        Button("Try Again") { Task { if let again { await again() } else { await browser.start() } } }
                         if browser.library.isShellSilent { Button("Use the Usual Folders") { browser.library.useUsualFolders() } }
                     }
                     .disabled(browser.library.isLooking)

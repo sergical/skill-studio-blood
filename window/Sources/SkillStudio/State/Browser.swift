@@ -10,9 +10,12 @@ final class Browser {
         case want(Want)
         /// Copies of skills this agent loads.
         case agent(Agent.ID)
+        /// No skills, but how often they were used.
+        case activity
     }
 
     let library: Library
+    let activity: Activity
     var shelf: Shelf = .all { didSet { keepChoiceInSight() } }
     var filter = "" { didSet { keepChoiceInSight() } }
     var chosen: Skill.ID?
@@ -21,6 +24,7 @@ final class Browser {
 
     init(library: Library) {
         self.library = library
+        activity = Activity(library: library)
     }
 
     var shown: [Skill] {
@@ -50,6 +54,28 @@ final class Browser {
     func start() async {
         await library.open()
         if chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
+        await recount()
+    }
+
+    /// Counts uses while they are shown, and until an agent has a history. Not at other times: it reads logs.
+    func recount() async {
+        guard library.hasList, shelf == .activity || !activity.hasSomething else { return }
+        let isFirst = library.heard.isEmpty
+        await activity.count()
+        // The page of a skill tells its uses too, and until now nobody knew any.
+        if isFirst, activity.trouble == nil { await library.look() }
+    }
+
+    /// Goes to the page of a skill, from wherever the person is.
+    func open(_ skill: Skill.ID) {
+        if shelf == .activity { (shelf, filter) = (.all, "") }
+        chosen = skill
+    }
+
+    /// The copy a use is shown at: the one for the whole Mac before that of a repo. Nothing when no skill here has the name.
+    func copy(named name: String) -> Skill.ID? {
+        let copies = library.skills.filter { $0.name == name }
+        return (copies.first { $0.repo == nil } ?? copies.first)?.id
     }
 
     /// Whether something that could not be read may hide more of this shelf.
@@ -71,7 +97,7 @@ final class Browser {
 
     /// Whether the chosen skill can be set to this for all agents.
     func canPress(_ want: Want) -> Bool {
-        library.canChange && chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
+        shelf != .activity && library.canChange && chosen.flatMap(library.skill)?.all.can.contains(want) ?? false
     }
 
     func press(_ want: Want) {
@@ -80,17 +106,17 @@ final class Browser {
 
     /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.
     func undo() {
-        library.undo { self.chosen = $0.skill }
+        library.undo { self.open($0.skill) }
     }
 
     /// Makes it again, and goes there too.
     func redo() {
-        library.redo { self.chosen = $0.skill }
+        library.redo { self.open($0.skill) }
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
         switch shelf {
-        case .all: true
+        case .all, .activity: true
         case .want(let want): skill.each.contains { library.shown($0, of: skill.id).want == want }
         case .agent(let agent): skill.each.contains { $0.agent == agent && $0.loads }
         }

@@ -8,10 +8,14 @@ struct MainWindow: View {
             Sidebar(browser: browser)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
         } content: {
-            SkillListColumn(browser: browser)
-                .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
+            Group {
+                if browser.shelf == .activity { ActivityColumn(browser: browser) } else { SkillListColumn(browser: browser) }
+            }
+            .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
         } detail: {
-            if let id = browser.chosen, let skill = browser.library.skill(id) {
+            if browser.shelf == .activity {
+                ActivityPage(browser: browser)
+            } else if let id = browser.chosen, let skill = browser.library.skill(id) {
                 SkillPage(skill: skill, library: browser.library) { browser.chosen = $0 }
             } else if browser.library.hasList {
                 ContentUnavailableView("No skill chosen", systemImage: "square.stack.3d.up").background(Color("Page"))
@@ -24,6 +28,13 @@ struct MainWindow: View {
         // Nobody hears of a change while the Mac sleeps.
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             Task { await browser.library.look() }
+        }
+        // New uses are made in another window, so they are counted when the person comes back from it.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await browser.recount() }
+        }
+        .onChange(of: browser.shelf == .activity) { _, isOpen in
+            if isOpen { Task { await browser.recount() } }
         }
         .task {
             await browser.start()

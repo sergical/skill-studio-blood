@@ -39,6 +39,16 @@ nonisolated struct Program: Sendable {
         return pages
     }
 
+    /// Reads what is new in the agents' logs, all of them the first time, and that can be gigabytes. It writes only its own record, in one move at the end, so it
+    /// can be killed at any moment.
+    func uses() async throws(Trouble) -> Uses {
+        var command = reading("uses")
+        command.patience = .seconds(600)
+        let reply: Reply<Uses?> = try await ask(command)
+        guard let uses = reply.content else { throw .unreadable }
+        return uses
+    }
+
     /// Answers also when only a part was done. Without content it is done, and only a new list tells what holds now.
     /// When this returns, the program has ended, so nothing can come late.
     func set(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?) async throws(Trouble) -> Reply<Change?> {

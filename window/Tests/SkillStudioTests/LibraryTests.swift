@@ -8,9 +8,9 @@ import Testing
 /// The switches, the list and the page against the real program on a made-up home, without a window. What the real one
 /// cannot be made to do, `Tests/standin.sh` does to its answers. `window/run.sh test` builds the program first.
 final class LibraryTests {
-    private let home: URL
-    private let program: Program
-    private let library: Library
+    let home: URL
+    let program: Program
+    let library: Library
 
     init() async throws {
         let real = try #require(ProcessInfo.processInfo.environment["REAL_PROGRAM"], "run window/run.sh test")
@@ -532,7 +532,7 @@ final class LibraryTests {
     nonisolated private final class Told: @unchecked Sendable { var isTold = false }
 
     /// How often the program was started.
-    private func runs() throws -> Int {
+    func runs() throws -> Int {
         try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).count { $0 == "\n" }
     }
 
@@ -542,13 +542,13 @@ final class LibraryTests {
         #expect(isSo(), sourceLocation: place)
     }
 
-    private func write(_ path: String, _ words: String) throws {
+    func write(_ path: String, _ words: String) throws {
         let file = home.appending(path: path)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try words.write(to: file, atomically: true, encoding: .utf8)
     }
 
-    private func steer(_ name: String, _ words: String) throws {
+    func steer(_ name: String, _ words: String) throws {
         // Of the run that comes, not of one before it.
         try? FileManager.default.removeItem(at: home.appending(path: "standin/pid"))
         try write("standin/\(name)", words)

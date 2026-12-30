@@ -20,9 +20,15 @@ struct SkillStudioApp: App {
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }
                     .keyboardShortcut("f")
+                    .disabled(browser.shelf == .activity)
             }
             CommandGroup(before: .sidebar) {
-                Button("Look Again") { Task { await browser.library.look() } }
+                Button("Look Again") {
+                    Task {
+                        await browser.library.look()
+                        await browser.recount()
+                    }
+                }
                     .keyboardShortcut("r")
                 Divider()
             }
