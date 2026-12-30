@@ -108,7 +108,7 @@ in its signature.
 | `scan` | Fills those tables from the disk, and names what cannot be read. Finds scripts that may hide code | `Read` |
 | `uses` | Session logs to counts | `Read`, its own index |
 | `sources` | The installers' records, and what the wants file says Skill Studio got: each source with its skills, and what no record names. One reader for each installer | `Read` |
-| `tools` | Starts the person's own programs, `git` and `claude`: no question, no input, always a time limit | processes |
+| `tools` | Starts the person's own programs, `git` and `claude`, and `trash` of macOS: no question, no input, always a time limit | processes |
 | `fetch` | What a source has, by git: where a pin leads now, the files of a commit, which skills it offers, and how an installed skill stands to them | `Read`, `Tools`, the folder for temporary files |
 | `view` | What each agent sees, why, and what is wrong | nothing |
 | `wants` | What the wants file says, and the keys that make it say something else | nothing |
@@ -792,6 +792,9 @@ changes/20261225T073102-114.let-go/   did not finish, and was closed as it was
     change.json                       who asked, for what, and the edits
     turn.0.kept turn.1.kept           one record for each time it was made, undone or redone, with when
     0.0 1.0                           what was put aside
+    skill-studio-trash/pdf (kept by Skill Studio, 20261225T073102-114)/0.0/pdf
+                                      the same, on its way to the Trash
+    skill-studio-sent-to-trash        that it was sent there once, and on which day
 ```
 
 A turn is over once its record has its ending, `.kept` or `.back`. A command killed between that and the folder's new name
@@ -853,6 +856,16 @@ More rules:
   that needs that record says so.
 - The program has no code that deletes. Change folders are plain folders. Remove them when you like. You lose
   the undo for those changes and nothing else.
+- **The newest 20 changes that keep a whole folder keep it, and older ones hand theirs to the Mac's Trash** (`trim` in `core/change/kept.blood`). Settings changes keep everything. A removal keeps a folder while it is in effect, and an `add` once it is taken back.
+  The newest is the one that was turned last, so what `redo` is about does not go. It runs when a turn that keeps a folder has ended, under the same lock, and never in a preview.
+  - All folders of a change go in one parcel, by one move: a folder in the change's folder whose name begins with that of the skill, so a person knows it in the Trash, and ends with the ID of the change, so two versions of one skill have two names. Each one keeps its own name in it.
+  - Where the folders are is asked of the disk each time (`spare_of`). While they are at their places or in the parcel the change is kept in every way: `history` offers its undo, and it holds older ones back. Undo and redo put them back at their places first (`unpack`).
+    So a stop at any point, a refusal and "Put Back" in the Finder need nothing of their own.
+  - Only when they are in neither, `history`, `show` and `undo ID` say on which day they went and how to have the skill again: one line that moves the parcel back and `undo ID`, which then brings back every copy, link and place. An `add` that was taken back has no such undo: its folder passes `add` again. Then the change holds nothing back, and `undo` and `redo` without an ID step over it.
+  - Before the tool is called the day is noted in `skill-studio-sent-to-trash`, and a change with that note is never sent again. So a Trash that refuses costs one try for each change, and what a person put back stays.
+  - A change that did not finish, or was let go of, is not touched and not counted, and the one just made stays whatever the clock says. No other change needs a folder that goes: each keeps what it needs in its own folder.
+  - `/usr/bin/trash` does it, which macOS has since version 15, and no other program of that name. The variable `SKILL_STUDIO_TRASH` names another one in its place. It is there for the checks: they must never reach the Trash of the person who runs them.
+  - A home folder without a `.Trash` keeps everything. The tool goes by the account and not by `HOME`, as far as its manual tells, so a check in a temporary home would else fill the person's own Trash.
 
 ### When the answer is no
 

@@ -82,7 +82,7 @@ fn commands() -> Vec<Command> {
             more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
-        Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
+        Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
         Command { name: "redo", about: "make the change again that was taken back last", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }

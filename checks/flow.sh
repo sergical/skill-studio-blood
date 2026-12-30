@@ -5,8 +5,8 @@
 # Usage: checks/flow.sh [path to the built program]. Exits non-zero on the first thing that is wrong.
 set -eu
 bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/skill-studio}")"
-home="$(cd "$(mktemp -d)" && pwd -P)"
-[ -n "${KEEP:-}" ] || trap 'chmod -R u+rwx "$home"; rm -rf "$home"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
+all="$(cd "$(mktemp -d)" && pwd -P)"; home="$all/home"; mkdir "$home"
+[ -n "${KEEP:-}" ] || trap 'chmod -R u+rwx "$all"; rm -rf "$all"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
 # Every command runs from a folder of the throwaway home, so the folder it is started in is never a real one.
 # A refusal goes to stderr. These helpers give both, as a person sees them in a terminal; json_cases.py checks which is which.
 run() { ( cd "$home" && HOME="$home" "$bin" "$@" 2>&1 ); }
@@ -1679,7 +1679,8 @@ echo "ok: moved folders, OpenCode's two files, and Cursor's folder for Grok Buil
 
 # Every writing command stopped at every call that changes the disk, and the commands that follow: see cuts.py. It fails when no stop happens.
 cc -dynamiclib -o "$home/cut.dylib" "$(dirname "$0")/cut.c" || fail "the cut library must build: the stops at every call need a C compiler"
-mkdir "$home/cuts"; python3 "$(dirname "$0")/cuts.py" "$bin" "$home/cut.dylib" "$home/cuts" || fail "a command stopped at one of its calls did not end as it must"
+# Beside the home folder and not in it: OpenCode also reads the skills of every folder above the one it runs in.
+mkdir "$all/cuts"; python3 "$(dirname "$0")/cuts.py" "$bin" "$home/cut.dylib" "$all/cuts" || fail "a command stopped at one of its calls did not end as it must"
 echo "ok: what the twenty-second review found stays fixed: a stop at any call is taken back to the very files and folders that were there, what a person adds meanwhile stays, failed tries leave the history usable, and the folder a command runs in changes nothing"
 
 # What the twenty-third review of 28 December found. What a person put into a folder is theirs, also into one a stopped setup made: no cleanup moves it. The owner's right to
