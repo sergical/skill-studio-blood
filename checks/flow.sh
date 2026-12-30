@@ -14,7 +14,7 @@ run_in() { ( cd "$1" && shift && HOME="$home" "$bin" "$@" 2>&1 ); }
 fail() { echo "FAILED: $1"; exit 1; }
 
 # pdf lives in the shared folder, Claude Code reaches it through a link, and pi has its own different copy.
-mkdir -p "$home/.agents/skills/pdf/scripts" "$home/.agents/skills/notes" "$home/.claude/skills" "$home/.pi/agent/skills/pdf"
+mkdir -p "$home/.agents/skills/pdf/scripts" "$home/.agents/skills/notes" "$home/.claude/skills" "$home/.pi/agent/skills/pdf" "$home/.config/opencode"
 printf -- '---\nname: pdf\ndescription: Read PDF files.\n---\nUse pdftotext.\n' > "$home/.agents/skills/pdf/SKILL.md"
 printf 'pdftotext "$1" -\n' > "$home/.agents/skills/pdf/scripts/extract.sh"
 chmod +x "$home/.agents/skills/pdf/scripts/extract.sh"
@@ -375,7 +375,8 @@ echo "ok: each agent's off setting, set auto taking them out, a setting through 
 
 # What a review found. Each case has a small home of its own inside the throwaway home.
 h=""
-new_home() { h="$home/case-$1"; mkdir -p "$h"; }
+# The folder of every agent is there: one whose folder is not does not count, so nothing is shown or written for it.
+new_home() { h="$home/case-$1"; mkdir -p "$h/.claude" "$h/.codex" "$h/.config/opencode" "$h/.pi/agent" "$h/.cursor" "$h/.grok"; }
 r() { ( cd "$h" && HOME="$h" "$bin" "$@" 2>&1 ); }
 skill() { mkdir -p "$h/$1"; printf -- '---\nname: %s\ndescription: About %s.\n---\n' "$2" "$2" > "$h/$1/SKILL.md"; }
 
@@ -1098,7 +1099,8 @@ ln -s "$h" "$home/alias-halfback"
 ( cd "$home/alias-halfback" && HOME="$home/alias-halfback" "$bin" set pdf auto 2>&1 ) | grep -q 'another change did not finish' || fail "an open change holds its files also when the home folder is reached through a link"
 
 # A file the change made, made private since, comes back private when the change is made again.
-new_home keepmode; skill .agents/skills/pdf pdf
+# No agent is on this Mac yet, so all count, and the change makes the folder of Codex.
+new_home keepmode; rm -rf "$h"; mkdir "$h"; skill .agents/skills/pdf pdf
 r set pdf off --agent codex >/dev/null; chmod 600 "$h/.codex/config.toml" "$h/.agents/wants.toml"
 r undo >/dev/null; [ ! -e "$h/.codex/config.toml" ] || fail "undo takes the file the change made away"
 r redo >/dev/null || fail "redo should work"
@@ -1650,7 +1652,7 @@ r set pdf ask >/dev/null || fail "set beside a note this program did not write s
 new_home setup; skill .agents/skills/pdf pdf; skill moved/skills/own own; skill .cursor/skills/cur cur; mkdir -p "$h/.grok" "$h/.config/opencode"
 CODEX_HOME="$h/moved" r show own | grep -q '^Codex: on its own' || fail "CODEX_HOME moves the folder Codex reads"
 CODEX_HOME="$h/moved" r set pdf off --agent codex >/dev/null || fail "set off should work with a moved folder"
-grep -q 'name = "pdf"' "$h/moved/config.toml" && [ ! -e "$h/.codex" ] || fail "off is written where CODEX_HOME says, and nowhere else"
+grep -q 'name = "pdf"' "$h/moved/config.toml" && [ ! -e "$h/.codex/config.toml" ] || fail "off is written where CODEX_HOME says, and nowhere else"
 CODEX_HOME="$h/moved" r undo >/dev/null && [ ! -s "$h/moved/config.toml" ] || fail "undo takes it out of the moved file"
 # The list changed by hand since, and Claude Code's settings closed, which are nothing to Codex's: only pdf is taken back, and what the person wrote stays.
 skill .agents/skills/notes notes; skill .agents/skills/lint lint; mkdir -p "$h/.claude"; echo '{}' > "$h/.claude/settings.json"; chmod 000 "$h/.claude/settings.json"

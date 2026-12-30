@@ -24,7 +24,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **See why an agent has it, or not**: which setting, folder or header decides | keep | partly: OpenCode patterns, its newer rule list and `opencode.jsonc` are not read; "only the agent may start it" is not a state | S |
 | **See the skills that plugins bring**, read only | keep, from the agents' own lists | partly: listed; the file cannot be opened | S |
 | **See skills of agents installed elsewhere** (`CODEX_HOME`, `CLAUDE_CONFIG_DIR` and so on) | keep | missing: folders are fixed under the home | S |
-| **Know which agents are here, and choose which count** (`harnesses`, first run, Settings) | keep: show an agent only if it is found or chosen | missing: all six are always printed | S |
+| **Know which agents are here, and choose which count** (`harnesses`, first run, Settings) | keep: show an agent only if it is found and not hidden | done: `agents`, `agents hide KEY`, with `--history` its history alone, `agents show KEY` | S |
 | **Read `SKILL.md` as formatted text, open it in my editor** | keep: *screen* and an `open` command | missing | S |
 | **Edit `SKILL.md` inside the app** | merge into "open in my editor" | missing | S |
 | **Ask what an agent supports** (`capabilities`) | merge into the reason lines of `show`; the table of agents is the source | partly | S |
@@ -85,6 +85,14 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 - A repo whose only skills are a plugin's, or lie where only pi's settings lead, its own or the person's, is not a repo here: `repo add` leaves it out too. In a repo with others, `list --all-repos` has those as well, and the number in `repo` does not.
 - When a list of repos was changed by hand since, undo puts its own entry back once, at the front of the list, and not beside its old neighbours or comment. The order says nothing there.
 - The day of the last session goes by the time of its log file.
+- An agent is found by its own folder in the home folder. One that was taken away and left that folder behind still counts until it is hidden.
+- With no agent on this Mac, `agents --json` has the same ones in `agents` and in `absent`: they count because none was found. The text says so in one line.
+- A skill that is called like an agent, such as `cursor`: undo of a choice for it that was made before `agents hide cursor` takes that for a later change of the skill, and asks to take it back first.
+- `can_fix` in `list` and `show` asks only the agents that count. With a hidden one whose folder cannot be read the offer is there, and `fix` and its preview refuse it and say why.
+- `redo` of an update that was made before pi was found here, with pi hidden since: it puts back a version that pi cannot load. `show` and `agents show pi` say so.
+- An agent hidden or installed while `add`, `new` or `update` reads its source: the version is judged by the agents that counted at the start. Asking again gives the right answer.
+- `redo` of `agents hide` after the only other agent was taken off this Mac: hiding every agent hides none, so nothing breaks.
+- A repo that only a hidden agent worked in stays among the repos: the record keeps folders without the agent. `repo hide` takes it out.
 - `--source ADDRESS` goes by the name of the source that has it. Two hosts with a repo of one name are both meant.
 - Only this Mac's record counts. The sessions of another Mac, whose record may lie beside it, name folders that are not here.
 

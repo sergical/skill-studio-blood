@@ -63,9 +63,6 @@ pub struct Origins { sources: Vec<Source>, by_hand: Vec<Found>, not_known: Vec<F
 /// asked for, whatever lies under its name, and `None` when the record that would tell cannot be read.
 struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool>, tree: Option<str> }
 
-/// The folder that every installer puts skills in, below the home folder or a repo.
-const SHARED: str = ".agents/skills"
-
 fn some(s: str) -> Option<str> { if s.is_empty() { .None } else { .Some(s.clone()) } }
 
 /// What stands before the first `mark` in `s`, and what after it: nothing when `s` has none.
@@ -169,11 +166,12 @@ fn version_in(v: std.json.Value) -> u64 { if v.get_view("version") is .Some(n) {
 
 /// The places in which the agents look for skills right below `dir`, the home folder or a repo's, or only the shared one. No installer knows what else an agent's own settings name.
 fn places_at(f: facts.Facts, who: Vec<agents.Agent>, dir: str, shared: bool) -> Vec<u64> {
-    let out: Vec<u64> = []
+    let out = f.shared.filter { w => w.path == std.path.join(dir, scan.SHARED) }.map { w => w.place }
+    if shared { return out }
     for w in f.ways {
         let rel = std.text.strip_prefix(w.path, "${dir}/") ?? ""
         let reads = if dir == f.home { who[w.agent].reads.contains(w.path) } else { who[w.agent].project_reads.contains(rel) }
-        if reads && (!shared || rel == SHARED) && !out.contains(w.place) { out.push(w.place) }
+        if reads && !out.contains(w.place) { out.push(w.place) }
     }
     out
 }

@@ -1,0 +1,11 @@
+/// The answer of `agents`.
+namespace answer
+
+/// An agent that counts. `skills` is how many it has from the folder asked about: it loads them, and they are not off. `last` is the day it last used a skill, `None` when none is known. `why` says why its history is not
+/// known, and `history` whether it is read at all.
+@derive(Eq, Show, std.Json)
+pub struct Counting { id: str, name: str, skills: u64, last: Option<str>, history: bool, why: Option<str> }
+
+/// `hidden` are the agents a person hid, and `absent` those not found on this Mac. `counted` is when uses were last counted here.
+@derive(Eq, Show, std.Json)
+pub struct Agents { agents: Vec<Counting>, hidden: Vec<Agent>, absent: Vec<Agent>, unread: Vec<Unread>, counted: Option<str> }

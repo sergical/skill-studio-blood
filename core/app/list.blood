@@ -10,7 +10,7 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
     for s in from.sources {
         let .Some(p) = s.plugin else { continue }
         let .Some(of) = s.installer.agent() else { continue }
-        let whose = a.agents.find_index { g => g.id == of } ?? 0
+        let .Some(whose) = a.agents.find_index { g => g.id == of } else { continue }
         for k in s.skills ?? [] {
             for folder in k.folders ?? [] {
                 // Two installs may read one folder: then the one for the whole Mac counts everywhere. And an agent may look into it as into any other.
@@ -96,7 +96,7 @@ fn part_of_repo(q: Asker, top: str) -> Result<Part, Option<facts.Unread>> needs 
 fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     let only = who.find_index { g => g.key == asked.agent }
     let q = Asker { who: who.clone(), home: home.clone(), asked: asked.clone(), counted: [], lost: [], machine: this_machine(), state: std.sys.Env.var("XDG_STATE_HOME") ?? "" }
-    q.counted = uses.load(std.path.join(home, USES), mut q.lost)
+    q.counted = records(home, who, mut q.lost)
     let known = if asked.all_repos { known_repos(who, home, q.counted) } else { Known { repos: [], empty: [], hidden: [], lost: [], sure: true } }
     let parts: Vec<Part> = [part_of(q, if asked.all_repos { home } else { folder }, false)?]
     let found = std.tasks.par_map(known.repos) { k => part_of_repo(q, k.path) }
@@ -155,8 +155,9 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
         ""
     }
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
-    for u in lost { out.push("${closed(u, home)}\n") }
+    for u in lost { out.push("${closed(u, parts[0].a.agents, home)}\n") }
     if !rows.is_empty() { out.push("${said}${table(home, parts, from, rows, only)}") }
+    if rows.find({ s => for_none(parts[0].a, s) is .Some(_) }) is .Some(s) { next.push(answer.Next { say: "How to give an agent one that no agent loads", args: ["show", s.name.clone()] }) }
     if only is .Some(i) && off > 0 { out.push("${off} more ${if off == 1 { "is" } else { "are" }} off for ${who[i].name}. To see them, add --state off.\n") }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {
@@ -218,9 +219,9 @@ fn list_to_follow(home: str, folder: str, asked: Asked, told: Map<str, str>) -> 
     let seen = disk.notes()
     defer std.sync.Shared.release_mutex(move seen)
     let (out, but) = provide { disk.Read.Noted(seen.share()) } {
-        let who = scan.here(home, told)
+        let g = counting(home, scan.here(home, told))
         // What agents and this program write all day changes no skill.
-        (list(who, home, folder, asked)?, who.map { a => a.logs.clone() }.filter { p => !p.is_empty() })
+        (if not_counted<answer.List>(g, asked) is .Some(no) { no } else { list(g.who, home, folder, asked)? }, g.all.map { a => a.logs.clone() }.filter { p => !p.is_empty() })
     }
     but.push(std.path.parent(std.path.join(home, USES)) ?? "")
     if out.data is .Some(d) { out.data = .Some(answer.List { watch: disk.watch(seen, but), ..d.clone() }) }

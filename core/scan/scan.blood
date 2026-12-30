@@ -126,6 +126,9 @@ pub fn here(home: str, variables: Map<str, str>) -> Vec<agents.Agent> needs { di
     out
 }
 
+/// Whether agent `a` is on this Mac: the folder it keeps its settings in is there, or its history.
+pub fn is_found(a: agents.Agent) -> bool needs { disk.Read } { (!a.logs.is_empty() && changed(a.logs) != 0) || changed(std.path.parent(if a.switch_file.is_empty() { a.reads[0].clone() } else { a.switch_file.clone() }) ?? "") != 0 }
+
 /// The folder that `path`, an entry of pi's list, stands for: itself, or, for a skill's file, the folder of that one skill. A file that is not there names nothing, whatever else its folder holds.
 fn named_folder(path: str) -> Option<str> needs { disk.Read } {
     if !path.ends_with("/SKILL.md") { return .Some(path.clone()) }
@@ -384,7 +387,7 @@ fn settle(who: Vec<agents.Agent>, w: Walk, mut out: facts.Facts) {
     for (place, nested, u) in w.missed {
         let whom: Vec<u64> = []
         for i in 0..who.len() { if out.reads[i].contains(place) && facts.looks(who[i], nested) { whom.push(i) } }
-        if whom.is_empty() { continue }
+        if whom.is_empty() && !out.shared.any({ x => x.place == place }) { continue }
         add(mut out.unread, .Some(facts.Unread { agents: whom, ..u.clone() }))
     }
     let all = out.unread.clone()
@@ -403,6 +406,7 @@ pub fn own(home: str, top: str, who: Vec<agents.Agent>) -> (u64, Vec<facts.Unrea
         for rel in a.project_reads { if place_at(std.path.join(top, rel), true, false, mut w, mut out) is .Some(at) { mine.push(at) } }
         out.reads.push(mine)
     }
+    share(top, true, mut w, mut out)
     settle(who, w, mut out)
     if out.skills.is_empty() { return (0, out.unread) }
     // What the home folder leads to as well is global.
@@ -423,11 +427,21 @@ pub fn read(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts needs
 pub fn add_lists(who: Vec<agents.Agent>, mut out: facts.Facts) needs { disk.Read, disk.Database } {
     let folder = out.folder.clone()
     for a in 0..who.len() {
+        if !who[a].no_history.is_empty() { continue }
         if who[a].id is .Claude { read_claude_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .Codex { read_codex_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .OpenCode { read_opencode_list(a, who[a].logs, folder, mut out) }
         if who[a].id is .Pi { read_pi_list(a, who[a].logs, folder, mut out) }
     }
+}
+
+/// The folder of skills that agents share, in the home folder or in a repo.
+pub const SHARED: str = ".agents/skills"
+
+/// Looks at the shared folder of `base` for no agent in particular.
+fn share(base: str, project: bool, mut w: Walk, mut out: facts.Facts) needs { disk.Read } {
+    let path = std.path.join(base, SHARED)
+    if place_at(path, project, false, mut w, mut out) is .Some(place) { out.shared.push(facts.Way { agent: out.reads.len(), place, path, project, named: "", entry: "" }) }
 }
 
 /// Everything that decides which agent sees which skill from `folder`, without a look at any log: the global skills under `home`, the skills of `folder` itself, and each agent's settings.
@@ -493,8 +507,10 @@ pub fn read_now(home: str, folder: str, who: Vec<agents.Agent>) -> facts.Facts n
             read_switches(a, who[a], s, mut out)
         }
         out.switch_changed.push(last)
-        out.here.push(changed(std.path.parent(if who[a].switch_file.is_empty() { who[a].reads[0].clone() } else { who[a].switch_file.clone() }) ?? "") != 0)
+        out.here.push(is_found(who[a]))
     }
+    for dir in above.slice(0, if folder == home { 0 } else if repo < above.len() { repo + 1 } else { 1 }) { if dir != home { share(dir, true, mut w, mut out) } }
+    share(home, false, mut w, mut out)
     settle(who, w, mut out)
     // Codex looks beside each skill it finds.
     for k in 0..out.skills.len() {

@@ -57,8 +57,9 @@ pub enum Edit {
 
 /// `from` is the folder the command was run in, under the home folder `home`: every turn is looked at from both. `about` are the names of the skills it was asked for,
 /// also of one that stood so already, or that lay in what it moved, and `who` is for whom, an agent or `all`. See `same`.
+/// `counted` are the agents that counted when it was made, or empty in a record from before there was a choice: then all did.
 @derive(Eq, Show, std.Json)
-pub struct Change { form: u64, asked: str, home: str, from: str, who: str, about: Vec<str>, edits: Vec<Edit>, hopes: Vec<Hope> }
+pub struct Change { form: u64, asked: str, home: str, from: str, who: str, about: Vec<str>, edits: Vec<Edit>, hopes: Vec<Hope>, counted: Vec<str> = [] }
 
 /// A change for every agent. The one who makes it names what it is about.
 pub fn new(asked: str, home: str, from: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change {
@@ -184,7 +185,7 @@ fn led_to(path: str, place: str, at: str, hops: u64) -> str needs { disk.Read } 
 }
 
 fn spot_of(e: Edit) -> Spot { match e { .Swap { at, .. } | .Put { at, .. } | .Keys { at, .. } => at.clone() } }
-fn path_of(e: Edit) -> str { spot_of(e).asked }
+pub fn path_of(e: Edit) -> str { spot_of(e).asked }
 
 /// Whether the spot of `e` is still the change's own: its path leads to its real place. The last name of something put aside may itself be a link.
 pub fn own(e: Edit) -> bool needs { disk.Read } { (if e is .Keys { .. } { disk.Read.resolve(path_of(e)) ?? disk.firm(path_of(e)) } else { disk.firm(path_of(e)) }) == spot_of(e).real }
@@ -323,7 +324,7 @@ pub fn whose(sets: Vec<Set>) -> Option<agents.Id> {
 /// The agents of `who`, by their number, that change `c` may make stand otherwise to a skill: what cannot be read stops it only when it hides something from one of them. An agent's
 /// settings are read by that agent alone, the file beside a `SKILL.md` by Codex, and the wants file by none. All may read a `SKILL.md`, but for the key under `metadata` that OpenCode alone goes by, and all lean on
 /// what is moved. A plugin's key is about no skill of a folder: what counts for it, `planned` asks of its own file, and `overruled` in the package `app` of the others.
-fn touched(who: Vec<agents.Agent>, c: Change) -> Vec<u64> {
+pub fn touched(who: Vec<agents.Agent>, c: Change) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..who.len() {
         let hit = c.edits.any { e => match e {
@@ -432,6 +433,17 @@ fn only_moves(c: Change) -> bool { c.hopes.is_empty() && !puts(c) }
 /// Whether `c` mends the header of a skill, as `fix` does.
 pub fn mends(c: Change) -> bool { c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => s.place is .Head } } }
 pub fn puts(c: Change) -> bool { c.edits.any { e => e is .Put { .. } } }
+/// Whether `c` puts something where nothing was, or only a link, as `add` does and `update` does not.
+pub fn adds(c: Change) -> bool { c.edits.any { e => e is .Put { .. } && !exchanges(e) } }
+/// Whether `e` puts another version of a folder in its place, in one move: at no moment is there none.
+pub fn exchanges(e: Edit) -> bool { e is .Put { was: .Folder { .. }, what: .Folder { .. }, .. } }
+
+/// Change `c` as a turn made it by its exchanges `flips`: where the undo of an exchange found nothing, since the person had moved the new version away, that turn put the old one there as `add` does.
+fn as_turned(c: Change, flips: Vec<Flip>) -> Change {
+    let out = c.clone()
+    for f in flips { if f.live.is is .Nothing && exchanges(c.edits[f.edit]) && c.edits[f.edit] is .Put { at, what, .. } { out.edits[f.edit] = .Put { at: at.clone(), was: .Nothing, what: what.clone() } } }
+    out
+}
 
 /// Whether following `path`, link by link, comes by one of `reals` on the way: where it ends does not matter, nor whether anything is there. `known` keeps the answers of one look:
 /// the paths of all skills in a folder go by the same folders above it.
@@ -454,10 +466,10 @@ fn by_name(c: Change) -> bool {
     c.edits.any { e => e is .Keys { sets, .. } && sets.any { s => match s.place { .Json { .. } | .Rule { .. } | .NameRow { .. } => true, .TomlItem { at, .. } => at == ["skills"], .JsonItem { item, .. } => item.starts_with("!"), _ => false } } }
 }
 
-/// Whether row `t` is of a skill that `c` gave to its agent: at a place where it put something and no skill was, or one whose header it mended, for an agent that it was mended for. An agent that came to read that one later is not one of those.
+/// Whether row `t` is of a skill that `c` gave to its agent: at a place where it put something and no skill was, by whichever path the agent reads it, inside a folder that it exchanges, or one whose header it mended, for an agent that it was mended for. An agent that came to read that one later is not one of those.
 fn brought(c: Change, t: Stand) -> bool {
     let mended = mends(c) && c.hopes.any { h => h.agent == t.agent && t.skill.starts_with("${h.folder}\n") }
-    mended || c.edits.any { e => e is .Put { at, was, .. } && !(was is .Folder { .. }) && within(t.at, at.real) }
+    mended || c.edits.any { e => e is .Put { at, was, .. } && if exchanges(e) { t.skill.starts_with("${at.real}/") } else { !(was is .Folder { .. }) && (within(t.at, at.real) || t.skill.starts_with("${at.real}\n")) } }
 }
 
 /// What of look `s` is not the change's own to change, and, after a `+`, that an agent has each skill at all, each as a short hash, for a turn's record to keep and for two looks of one run to be compared by. Of what is seen from this folder alone, after a `*`, only that an agent has each skill.
@@ -474,13 +486,16 @@ fn rest(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } {
 fn short(line: str) -> str { "${line[0..1]}${std.enc.hex_str(disk.file_hash(line))[0..12]}" }
 
 /// Why the exchanges of the paths `reals` may not be made, by look `s`: what could not be read, each file outside the change that is really at or below one of `reals`, and each place outside the change
-/// where an agent reads a skill that comes by one of `reals` on its way. Nothing that another leans on is moved, and a look after a pass is asked the same of the paths the pass left empty, so it finds what came to lean on one meanwhile.
-fn leans(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } { provide { disk.Read.Look(disk.found()) } { leans_once(c, reals, s) } }
-fn leans_once(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read } {
+/// where an agent reads a skill that comes by one of `reals` on its way. A link to a folder that is exchanged leads to a skill before and after, and does not count. Nothing that another leans on is moved, and a look after a pass is asked the same of the paths the pass left empty, so it finds what came to lean on one meanwhile.
+/// Nor does a link that is in `seen`, the look in a turn's record from before it: that led to nothing the turn brought.
+fn leans(c: Change, reals: Vec<str>, s: Seen, seen: Vec<str>) -> Vec<str> needs { disk.Read } { provide { disk.Read.Look(disk.found()) } { leans_once(c, reals, s, seen) } }
+fn leans_once(c: Change, reals: Vec<str>, s: Seen, seen: Vec<str>) -> Vec<str> needs { disk.Read } {
     let out = s.missed.clone()
     let known: Map<str, bool> = Map.new()
+    let old = s.reads.filter { r => r.2.starts_with("@") && seen.contains(short("${r.0}\t${r.2}")) }.map { r => r.0.clone() }
     for (path, real, file) in s.reads {
         let words = "${path}, which leads to what would be moved"
+        if c.edits.any({ e => exchanges(e) && spot_of(e).real == real }) || below(old, path) { continue }
         if !owns(c, reals, path, real) && ((reals.any { r => within(real, r) }) || (file.starts_with("@") && through(reals, path, 0, mut known))) && !out.contains(words) { out.push(words) }
     }
     out
@@ -488,7 +503,7 @@ fn leans_once(c: Change, reals: Vec<str>, s: Seen) -> Vec<str> needs { disk.Read
 
 /// `leans`, for a turn to be taken back whose record holds the look `seen` from before it: a folder where an agent reads skills that is a link to where one of `reals` lies, and was not then, leans on it too.
 fn leans_since(c: Change, reals: Vec<str>, s: Seen, seen: Vec<str>) -> Vec<str> needs { disk.Read } {
-    let out = leans(c, reals, s)
+    let out = leans(c, reals, s, seen)
     for (path, real, file) in s.reads {
         let words = "${path}, which leads to what would be moved"
         if only_moves(c) && !real.is_empty() && !owns(c, reals, path, real) && (reals.any { r => within(r, real) && !within(r, path) }) && !seen.contains(short("${path}\t${file}")) && !out.contains(words) { out.push(words) }
@@ -501,7 +516,7 @@ fn leans_since(c: Change, reals: Vec<str>, s: Seen, seen: Vec<str>) -> Vec<str> 
 fn differs(c: Change, reals: Vec<str>, was: Seen, now: Seen, hold: bool) -> Vec<str> needs { disk.Read } {
     // A moved folder or link that is in its place leads to the skills it was recorded to lead to: see `leads`.
     let out = c.edits.filter { e => e is .Swap { at, led, .. } && asks_led(e) && reals.contains(at.real) && id_of(at.real) is .Some(_) && leads(e, at.real) != led }.map { e => "${path_of(e)} would not lead to the skills it led to" }
-    for words in leans(c, spots(reals, true), now) { if !out.contains(words) { out.push(words.clone()) } }
+    for words in leans(c, spots(reals, true), now, []) { if !out.contains(words) { out.push(words.clone()) } }
     // Every file both looks read for what it holds, a skill's own or an agent's settings, is the same file in both, but for what the change writes. One path can be both a skill, which has an `@`, and a folder
     // an agent reads: pi's settings can name one skill's own folder.
     for (path, real, file) in was.reads {
@@ -776,11 +791,13 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             }
             // It is what was put there, by every byte and bit. That Finder looked at it is no edit.
             let same = match what { .Folder { holds, .. } => live.is is .Folder { .. } && disk.whole(at.real, [".DS_Store"])? == holds, .Link { target } => live.is == .Link { target: target.clone() } }
+            // After such an undo there is no new version left to put back.
+            if side is .After && !(held is .Nothing) && f.live.is is .Nothing { out.against.push("${at.asked}: what this change had put there was moved away before it was undone, so it is not here to put back. Give the command again to have it"); return .None }
             if turned is .Some(_) && (same || side is .After) { return turned }
             // What was put where nothing was, and is gone since, is taken back already.
             if side is .Before && whole && f.live.is is .Nothing && live.is is .Nothing { return .None }
-            // Someone put more into the folder made for it, or Finder looked at it: it goes alone, and that folder stays.
-            if side is .Before && whole && same && mark(spare_of(dir, c, f)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
+            // It goes alone when someone put more into the folder made for it, or Finder looked at it, and that folder stays. What an update took the place of comes back alone when the person moved the new one away.
+            if side is .Before && whole && (same || (live.is is .Nothing && !(held is .Nothing))) && mark(spare_of(dir, c, f)) == f.live { return .Some(Flip { edit: i, live, new: f.live.clone(), spare: f.spare.clone(), top: "", bits: 0u16 }) }
             if side is .Before && whole { out.against.push("${at.asked}: it was changed since it was put there, and taking it back would take that along. Move it to another place to keep it, or delete it, and then undo again") } else { out.changed_since.push(at.asked.clone()) }
             .None
         }
@@ -999,7 +1016,7 @@ pub fn go(who: Vec<agents.Agent>, root: str, id: str, t: Turn, when: str) -> Set
     let was = if out.ok() && !flips.is_empty() { look(who, c) } else { Seen { rows: [], named: [], reads: [], missed: [] } }
     // Where nothing is, there is nothing to lean on yet: a dead link that leads there comes to life.
     let empty = flips.filter { f => !(c.edits[f.edit] is .Keys { .. }) && f.live.is is .Nothing }.map { f => at_of(c, f) }
-    out.against.append_move(leans(c, reals.filter { r => !empty.contains(r) }, was))
+    out.against.append_move(leans(c, reals.filter { r => !empty.contains(r) }, was, []))
     if !out.ok() {
         if t is .Make { disk.Change.swap(from, at(root, id, t.back()))? }
         return out
@@ -1094,6 +1111,7 @@ fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option
     let .Some(p) = past(dir, c)? else { return .None }
     let s = p.last?
     if s.turn != t { return .None }
+    let c = as_turned(c, s.flips)
     if !p.ending.is_empty() { close(root, id, t, p.ending == ".kept")?; return .Some(Left { changed_since: [], stuck: [], unread: [], against: [] }) }
     let closed = shut(c)
     if !closed.is_empty() { return .Some(Left { changed_since: [], stuck: [], unread: [], against: closed.map { u => "${u.path} cannot be read: ${u.why}" } }) }
@@ -1205,7 +1223,7 @@ pub fn foreseen(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn
         let at = spot_of(e).real
         if e is .Keys { sets, .. } && closed(at) && !holds(text_at(at)? ?? "", sets, t.side()) { failed.push(at) }
     }
-    Settled { failed, held: held(stuck, name, c), against: leans(c, c.edits.filter { e => e is .Keys { .. } || !nothing(spot_of(e).real) }.map { e => spot_of(e).real }, look(who, c)), ..CLEAN }
+    Settled { failed, held: held(stuck, name, c), against: leans(c, c.edits.filter { e => e is .Keys { .. } || !nothing(spot_of(e).real) }.map { e => spot_of(e).real }, look(who, c), []), ..CLEAN }
 }
 
 /// Whether the turn that made the change in the folder `name`, which was taken back at once, had begun: before that nothing was written.

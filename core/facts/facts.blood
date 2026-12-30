@@ -140,6 +140,8 @@ pub struct Facts {
     /// For each agent, the places it reads, most important first.
     reads: Vec<Vec<u64>>
     ways: Vec<Way>
+    /// The ways to the folder that agents share, in the home folder and in the repo. They are of no agent, so that a skill there is found also when no agent of these looks there.
+    shared: Vec<Way>
     /// For each agent, why it leaves out all that the current folder has for it, such as a repo that the person does not trust there yet. Empty when it does not.
     shut: Vec<str>
     entries: Vec<Entry>
@@ -160,7 +162,7 @@ pub struct Facts {
 
 /// What is known before anything is read.
 pub fn none() -> Facts {
-    Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], shut: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [] }
+    Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], shared: [], shut: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], budget: "", told: [], listed: [], unread: [] }
 }
 
 /// `path` as a person writes it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.

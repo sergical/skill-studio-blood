@@ -138,6 +138,8 @@ pub struct Agent {
     trust: str
     /// Where it writes down its sessions. Empty if that is not known.
     logs: str
+    /// Why its history is not read, as what stands after "its history is not read: ". Empty when it is.
+    no_history: str = ""
     /// It calls a skill by its folder's name, not by the name in the header.
     names_by_folder: bool
     /// The faults in a header for which it does not load the skill.

@@ -2,7 +2,7 @@
 
 What a person can do today in the Rust Skill Studio to get, update, keep and remove skills, and what the Blood version should do about each. Read from the Rust code at `parity-ref` on 28 December 2026.
 
-**In one line:** Blood adds and removes skills, and cannot update one yet. 48 abilities become about a dozen commands and 3 screens (Browse, Add, Sources). One new part does most of the work: `fetch`, which reads a git repo with the Mac's own `git`.
+**In one line:** Blood adds, updates and removes skills. What `npx skills` or dotagents installed it does not update yet. 48 abilities become about a dozen commands and 3 screens (Browse, Add, Sources). One new part does most of the work: `fetch`, which reads a git repo with the Mac's own `git`.
 
 Words used here:
 
@@ -44,13 +44,13 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 
 | Ability | Decision | Blood today | Size | Why, and the shape in Blood |
 |---|---|---|---|---|
-| See which skills have a newer version | keep | partly | M | `outdated`. Blood can already work out the hash git gives a folder (`hashes`). Compare folders with `git`, not with GitHub's API: it uses the login that installed the skill, needs no `gh`, and works on any host. In Rust, one source that refused `gh` put an error in 51 of 53 logged checks |
-| See that a pinned source has moved on | keep | missing | S | New, see above. One line per source, not one per skill |
+| See which skills have a newer version | keep | done | M | `outdated`. Blood can already work out the hash git gives a folder (`hashes`). Compare folders with `git`, not with GitHub's API: it uses the login that installed the skill, needs no `gh`, and works on any host. In Rust, one source that refused `gh` put an error in 51 of 53 logged checks |
+| See that a pinned source has moved on | keep | done | S | New, see above. One line per source, not one per skill |
 | Check on a timer, show a count | keep | missing | S | The app runs `outdated --json` every 6 hours and saves the answer with its time. The terminal says how old it is |
-| Update one skill, a source, or all | keep | missing | L | `update [NAME or SOURCE]`, `--all`. Look first and leave alone what has nothing new. One command is one undo |
+| Update one skill, a source, or all | keep | done | L | `update NAME...`, `update SOURCE`, `update --all`, for what Skill Studio added, see [below](#what-update-does). One command is one undo. Step 22 does those of an installer |
 | See the plan first | keep | done | S | `--preview` exists for every change. Rust needs a simulated disk for it. Blood prints the edits |
-| Warning before an update replaces your edits | keep | missing | M | Skip an edited skill and say why. The key that `set ask` writes inside the skill must not count as an edit |
-| Update without losing the choice | keep | done | S | `apply` puts it back. `update` must run it at the end |
+| Warning before an update replaces your edits | keep | done | M | Skip an edited skill and say why. The key that `set ask` writes inside the skill must not count as an edit |
+| Update without losing the choice | keep | done | S | `update` does in the same change what `apply` would do after it |
 | Update copies that were split per agent | drop | missing | S | There are no split copies any more |
 | Keep your own version of a skill (fork) | keep | missing | M | `own NAME`. It stops updates from replacing your edits and saves the version it started from |
 | Take the newest changes into your own version | merge | missing | M | Into `update`. Blood's `diff` package has three-way merges. An overlap waits in a draft, and the live skill stays as it was |
@@ -89,6 +89,16 @@ What `sources` leaves as it is, because it is rare:
 - `known_marketplaces.json` of Claude Code that is closed while its other records are open: an agent's link to a skill in a marketplace on this Mac is called made by hand. The file is named.
 - An entry of a marketplace's top folder that names several folders with skills in them: `takes` shows the first one.
 - Two repos on one server that differ only in the user of the ssh address: they are one source.
+
+What `update` leaves as it is, because it is rare:
+
+- A repo's skill on `ask` without `--here` whose author first writes the same setting and later drops it: it is automatic again, since that choice stands only in its files. The answer and the preview say so.
+- `--pin` that changes no file asks neither for `--trust` nor for an unedited folder, since nothing on the disk is written over.
+- A skill whose folder in `.agents/skills` is a link: it is left alone and named, since what is behind it is not Skill Studio's.
+- A skill on `ask` for every agent whose author wrote the same for Codex and later drops it, updated while Codex is hidden: Codex has it automatic when it is shown again. `agents show codex` offers `apply`, which sets it to `ask`.
+- An empty folder in a skill: git keeps none, so it is gone after an update.
+- `redo` of an update does not ask again whether a choice for one repo holds, or one of an agent that was hidden when the update was made. `list` and `show` say how it stands then, and `undo` takes it back.
+- `redo` gives a script back its executable bit when a person changed only that bit after `undo`. Another `undo` recovers it.
 
 What `remove` leaves as it is, because it is rare:
 
@@ -136,6 +146,7 @@ What `outdated` leaves as it is:
 
 What `add` and `new` leave as it is, because it is rare:
 
+- Two skills whose headers have one name, one of them in `.agents/skills` where Claude Code does not look: `show` offers `add` for that one. `add` refuses and says why.
 - A folder closed to its owner's writes is open to them in the copy. Every other bit of a file or a folder stays, also others' right to write, whatever this Mac takes from new folders.
 - The person deletes the added skill and puts an own copy there with the same files and bits: `undo` takes that one. It goes into the change's folder and is not lost.
 - A disk without a move that refuses a taken place, such as a USB stick's: a file that comes to a new link's place in the last moment before the move is written over. The home folder's own disk has that move.
@@ -180,7 +191,7 @@ What the commands for plugins leave as they are:
 - A plugin installed both for the person and for a project, whose key in the person's settings was missing when `set` wrote it: once `remove` took the person's install away, `redo` still writes that key, since it asks only whether the
   plugin is installed at all. Claude Code then installs it for the person again. After a `set` that found the key there, `redo` is refused, because the key it changed is gone.
 - `undo` of a plugin's switch puts the old line back in the settings also when the plugin was removed since, and Claude Code may then load it again: undo restores what was there.
-- While `update` runs, which may take minutes, every other command that writes ends as `Busy`.
+- While `update` of a plugin runs, which may take minutes, every other command that writes ends as `Busy`.
 
 ### What `add` and `new` do
 
@@ -244,10 +255,41 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | The hash that git gives the folder here is not the one it has in the repo | It cannot be added | Two names that differ only in capital letters are one file here, and a repo inside the skill is not fetched |
 | A link leads out of the skill, also by way of another link in it | It cannot be added | What is behind it would not come along, or would be a file of this Mac |
 | The same skill is here from the same source and commit, or with the same files | `Done`, nothing to change, also after `set` wrote into its header | Asked twice is no fault. A copy made by hand or by an installer stays that one's: no line is written |
-| Another commit of it is here | Refused, with both commits and the command that takes the old one away | Changing the version is the job of `update` |
+| Another commit of it is here | Refused, with both commits and the `update` command for it | Changing the version is the job of `update` |
 | `remove NAME`, `remove SOURCE` | The line that says where it is from goes in the same change. A choice on it stays | Else `sources` would name a skill that is gone |
 | The folder was deleted by hand | `sources` says that it is in no folder, and `remove SOURCE` takes out the line | The file is the person's own, so nothing else touches it |
 | ... and then `add PATH` or `new` puts a skill of that name there | The line goes in the same change, and `undo` brings it back | `remove SOURCE` must never take the person's own folder |
+
+### What `update` does
+
+`update NAME...`, `update SOURCE` and `update --all` exchange the folder of each skill that Skill Studio added from git for the one in the newest commit of what it follows, all in one change with one `undo`. `--here` is for a repo's own skills.
+Everything is fetched and judged before anything is written, so Ctrl-C until then changes nothing. Whether a skill may be updated is worked out in one place, `may` in `core/app/update.blood`, for the command, its preview and what `outdated` offers. Decided on 30 December:
+
+| When | Then | Why |
+|---|---|---|
+| The pin is a branch, or there is none | The newest commit of that branch, or of the default one | A branch moves, and that is what the person follows |
+| The pin is a tag or a commit | The skill stays, and the answer has the commands to move it. Asked for by name that is a failure, and with `--all` or by its source a remark | A pin is a wish. `v1` too: only `outdated` says that there is a `v1.3` |
+| `update NAME --pin NEW` | The pin and the files change together. A commit takes `--trust`, as with `add` | |
+| `update NAME --newest` | The pin goes, and the skill follows the default branch again | A flag cannot be the name of a branch |
+| The source moved on, and the skill's own folder is the same | "The newest already", and nothing is written. Of a pinned one that was asked for by name it also names the pin and the way out | A repo moves for other reasons |
+| The person edited the skill, or whether they did is not known | It is left alone and named, with the commands to give up the one here | See below |
+| The new version cannot hold what the person chose, such as `ask` for Claude Code beside `user-invocable: false` | Left alone and named, with the skill, the agent, the repo if it is for one, and the reason | See below |
+| An agent would stand to the skill otherwise after the update | The answer and the preview have a line for it, such as "Claude Code: only when asked before, automatic now" | It must never be silent |
+| A script that is new or another one may hide the code it runs | That skill waits for `--trust`, and the others go on. `--preview` shows the lines | The same rule as `add`. A script that is byte for byte the one here was agreed to before |
+| The source cannot be reached, or has no such skill any more; the folder here is gone; dotagents or `npx skills` put it there | Named, with the command that helps: the skill's new folder, the `add` that brings it back, the installer's own | |
+| The new version has another name in its header, or cannot be added | Left alone and named | Choices go by the name |
+| Choices: ask, off, for one agent, for one repo | They hold, also where the new version's author says something else. `set`'s own keys are written into the new files before they are put in place | |
+| A skill inside the skill came or went | Named, with the skills here that still need one that went | |
+| Something wrote into the folder, or changed where the skill is from or its pin, between the look and the change | Nothing at all is changed | Both are held against what was judged |
+| `--here`, and the repo's skills folder leads out of the repo | Refused | As with `add` |
+| `undo`, and the person moved the new folder away | The old version goes back to its place. `redo` then refuses, since the new version is not kept here | `undo` tells them to move an edited folder away |
+
+A saved choice that holds before an update holds after it, or that skill is not updated. This goes for every choice in the choices file, for every folder or for one repo, about a skill that is or lies in a folder that is exchanged. What it needs is written into the new version, or into the repo's own settings as part of the same change, and then the answer and the preview name that file and its line. This is asked of the agents that count; a hidden agent's choice holds where it stands in the skill's own files.
+A skill is unedited only when what is on the disk is the installed version by path, kind, link, the bit that lets a file run, and every byte, once what `set` writes is evened out on both sides. That goes for a skill inside it too. A `.git` in the folder is an edit.
+A line about the person starting the skill, `user-invocable`, is `set`'s only under its mark. `outdated` says "edited" by the same function. For `npx skills` and dotagents links are left out, since the first puts a file there and the second a link to elsewhere, and so are the quotes and lines that the Skill Studio before this one wrote.
+What comes by itself is no edit: `.DS_Store` and `__pycache__`.
+
+The command ends as `Done` when all that was asked for by name is done or is the newest already, as `Partial` when only some is, and as `Failed` when none is.
 
 ### What `remove` does
 

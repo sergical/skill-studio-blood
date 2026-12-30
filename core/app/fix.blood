@@ -56,7 +56,7 @@ fn repair(a: Look, k: u64, asked: str) -> Result<Plan, No> needs { disk.Read, di
         let no = match plan_of(a, after, asked, "all", [facts.name_of(s)], edits, shown, hopes) {
             .No { why } => why,
             .Same => "Its header is mended already.",
-            .Is { plan } => { let no = foreseen(a, plan)?; if no.is_empty() { return .Ok(plan) }; no }
+            .Is { plan } => { let no = foreseen(a.agents, a, plan)?; if no.is_empty() { return .Ok(plan) }; no }
         }
         .Err(refusing(no))
     } catch { std.sys.IoError { kind, path } => .Err(No { why: "${answer.short(a.facts.home, path)}: ${kind}.", next: [] }) }
@@ -115,7 +115,6 @@ fn fix(r: Run, id: str, typed: str) -> answer.Answer<answer.Changed> needs { dis
     let plan = match repair(a, broken[0], "fix ${if one is .Some(_) { answer.short(r.home, folders[0]) } else { name }}") { .Err(no) => return declined([no]), .Ok(plan) => plan }
     let found = a.facts.entries.filter { e => behind(a, e) == folders[0] }
     let note = std.text.join(installed(a, from, found).map { x => "It came by ${installer(x.0.installer)}, from ${answer.short(r.home, x.0.name)}: its next update may bring the fault back, until its author mends it there.\n" }, "")
-    if r.preview { return answer.done("${plan.would()}${note}", unchanged(a, folders)) }
     let whom = a.agents.filter { g => plan.c.hopes.any { h => h.agent == g.key } }.map { g => g.name.clone() }
     let was = before(r, a)
     let shown = plan.shown.clone()
@@ -124,6 +123,7 @@ fn fix(r: Run, id: str, typed: str) -> answer.Answer<answer.Changed> needs { dis
             change.keep(r.root, id, .Make)?
             answer.Answer { next: [take_back(id)], undo: .Some(id.clone()), ..answer.done("Mended the header of ${name}, for ${spoken(whom)}.\n${shown}${note}${standing(now, folders)}", changed(was, now, folders)) }
         }
+        .Shown { would, .. } => answer.done("${would}${note}", unchanged(a, folders)),
         .Refused { why } => answer.refused(.Failed, why),
         _ => answer.done("Nothing to change.", unchanged(a, folders)),
     }

@@ -56,11 +56,13 @@ skill-studio add owner/repo pdf   put that skill on this Mac, and write down whe
 skill-studio new pdf              the same for a new skill, from the text on standard input
 skill-studio set pdf off --here   off in this repo alone, for the agents that can do that. The others are named (also: ask, auto)
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
+skill-studio update pdf           bring a skill that `add` took from git to the newest commit (also: a source, --all, --pin, --newest, --here)
 skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
 skill-studio remove pdf           take a skill away for every agent, with its links (also: --here, for this repo's)
 skill-studio remove <path>        the same for one copy, one link or a dead link
 skill-studio remove tools@shop    take a plugin away (also: --scope). There is no undo
 skill-studio apply                make the disk match your wants file
+skill-studio agents               the agents on this Mac (also: agents hide grok, with --history only its history, agents show grok)
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
 skill-studio undo                 take back the last command, or any one: undo ID (also: redo)
 ```
@@ -167,10 +169,20 @@ but for where its skills come from: `sources` says that Claude Code brings them 
 | Cursor | Nothing |
 
 Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. A run reads the variables once, and `scan.here(home, variables)`
-works out from them, and from what the agents' own settings say about where they look, how every agent is set up. That one list is passed on as `who`: the look, a change, its undo and
-the history all go by it. So a file is an agent's settings when it is one of its `settings`, moved or not, and undo asks what all of them say together. When a change wrote a file that is no agent's in
+works out from them, and from what the agents' own settings say about where they look, how every agent is set up. A change, its undo and the history go by that whole list, `Run.all`; what is shown, counted and newly
+written goes by those of it that count, `Run.who`: see below. So a file is an agent's settings when it is one of its `settings`, moved or not, and undo asks what all of them say together. When a change wrote a file that is no agent's in
 this run and it was edited since, `undo`, `redo` and `history` say which variable to set, with its value, or which one to leave out. The program knows the variables of the terminal it
 is started in. The window gets none from a shell's settings, so it has to ask for them (step 27).
+
+**Which agents count.** `counting` in `core/app/agents.blood` is the one place that decides it: those whose settings folder is there, such as `~/.cursor`, or whose history, without the ones the person hid with `agents hide`. No command asks for itself.
+An agent that comes later counts from then on, and `look` then names the choices it does not have yet. The hidden ones are taken out first: when none of the others is found, all the others count, and a hidden one stays hidden. While the lists of hidden agents in the choices file cannot be read, or the file is of a later version, nobody is hidden and no history is read.
+When those lists can be read they hold, whatever else in the file is wrong, such as a line about a skill: that keeps more private.
+A command that writes, and a count, work it out once they hold their lock and what did not finish was sent back (`counted_now`), since either may have changed it.
+Reading and writing are two things: a change is made, checked and taken back by all agents, so an older one that wrote for a hidden agent can still be undone, and `remove` takes a link in its folder with what the link leads to.
+Where a change touches a file or a folder that a hidden agent uses too, one sentence at the end of the answer says so (`also_hidden`). The words of an older change in `history` stay as they were typed. A preview asks what its command asks, and of every agent: both go through `begun`.
+A change also keeps which agents counted when it was made (`counted`). `redo` asks of those and of the ones that count now whether the change still does what it did. It does not ask that of every agent, since `add` takes a skill also when a hidden agent has another one of that name, and `redo` would then refuse it.
+`update` asks its sources before it holds the lock, and works out once more under it who counts. The keys that a person's choices stand in inside a skill's own files go into the new version by the files (`kept_in`), so a hidden agent's choice there holds. A new version that a hidden agent would not load any more is left out, as for one that counts. What an agent stands to otherwise, and what is asked for again from the choices file, is of those that count.
+**The shared folder**, `~/.agents/skills` and that of a repo, belongs to no agent: it is always looked at (`Facts.shared`), also when no agent that counts looks there, as on a Mac with Claude Code alone. A skill there that no agent loads is in `list` and `show`, and `show` offers the `add` that makes the missing link.
 
 **Claude Code's settings** count as a whole file or not at all. One value it does not know under `skillOverrides` (it knows `on`, `name-only`, `user-invocable-only` and `off`) or under `enabledPlugins`
 (`true`, `false` and lists of texts) makes it skip that file: every other choice for a skill or a plugin in it, and its model too. The next settings file still counts. This was asked of Claude Code 2.1.358.
@@ -256,7 +268,7 @@ entry stands (`plan.stays_by`), and `set` and `redo` refuse before they write an
 | Claude Code | `~/.claude/plugins/installed_plugins.json`, or the same beside its settings where `CLAUDE_CONFIG_DIR` moved them, with `known_marketplaces.json` and each marketplace's own list for the address | The plugin's own folder. In a marketplace that is a folder on this Mac, Claude Code reads the plugin there and not its copy. |
 | Codex | `plugins/cache/MARKETPLACE/NAME/VERSION` in `~/.codex`, or where `CODEX_HOME` says, and `[plugins."name@marketplace"]` in its `config.toml` | The plugin's own folder |
 
-**The network** is used by `outdated` and by `add` for a git repo, through the person's own `git`, and by `update` for a plugin, through `claude`. For `outdated`: one request for each source brings the newest commit and the installed one without the files in them; a second one brings
+**The network** is used by `outdated`, and by `add` and `update` for a git repo, through the person's own `git`, and by `update` for a plugin, through `claude`. For `outdated`: one request for each source brings the newest commit and the installed one without the files in them; a second one brings
 the text of the few files in which a setting may stand. Nothing is kept: what was fetched lies in a folder of the system's for temporary files and is deleted at the end. On the owner's Mac a run over 23
 addresses takes 2.3 s and brings 0.7 MB, so a cache would cost more care than it saves. For `add owner/repo`: one request for the names of all files, and one for every SKILL.md. Measured on 30 December: 9 skills
 took 1.2 s and 64 KB, 216 took 1.6 s and 1.3 MB. git itself then writes the files into the folder for temporary files, without the person's git settings and with the repo's own attributes off: no filter such as Git LFS is started, and each file has the hash it has in the repo.
@@ -607,6 +619,8 @@ tax = { from = "owner/repo", path = "skills/tax", at = "3f2c9e1…", pin = "v1" 
 [options]
 added_repos = ["~/src/new"]
 hidden_repos = ["~/src/old"]
+hidden_agents = ["grok"]
+agents_without_history = ["cursor"]
 ```
 
 One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
@@ -630,7 +644,7 @@ that was asked for. They are never agents. `add` and `remove` write them, in the
 - `[skills]` covers global skills. In a repo, `set` without `--here` edits that repo's copy and stores no wish, because git remembers it.
 - **For one repo alone**, `set --here` writes a table with the same kind of lines, under the folder of the checkout: `[repos."~/src/shop"]` and `pdf = "off"`. It goes before `[skills]` there. `apply` puts back every repo's lines, from whatever folder it runs in. A repo that is not there now
   is named, its lines stay, and the rest is done. A program from before step 7b reads the file and leaves these tables alone.
-- **`[options]`** has the repos that `repo add` and `repo hide` wrote, by their main folders. `apply` does nothing for them: they say what is listed, and change no skill.
+- **`[options]`** has the repos that `repo add` and `repo hide` wrote, by their main folders. `apply` does nothing for them: they say what is listed, and change no skill. And the agents that `agents hide` wrote, by their short names: those that do not count, and those whose history alone is not read. A choice for one of them under `[skills]` stays there, and waits.
 
 `set` writes the line and makes the edits, as one change. `apply` compares every line with the disk and makes the
 edits that are missing. It is repeatable: a second run does nothing. It also carries an author's "only when I
@@ -696,8 +710,8 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 
 - The by-name agents are Claude Code, Codex, OpenCode, pi and Grok Build. Cursor has no such setting: it gets two lines
   in the header of the skill itself, so a reinstall takes them away and `apply` puts them back.
-- An agent is on this Mac when its settings folder exists. One without it still gets its setting when it would load a
-  copy that is there.
+- An agent is on this Mac when its settings folder or its history exists. One that is not, or that is hidden, gets no
+  setting: `apply` gives it one once it counts.
 - Two skills that one agent knows by the same name cannot be told apart in its settings. Then `set` changes nothing and
   names both. When the agent has only the other one of the two, `ask` and `auto` leave its setting alone, and `off`
   is refused.

@@ -40,7 +40,7 @@ compared with what the agent offers, before a change, after it, and after `undo`
 
 Four are about `add`, where the agent has another skill already and this one lies in a folder of the person's:
   added    `add` gives it to the agent, to the model and by hand, and `undo` takes it away again without a trace
-  added-git   the same from a git repo, served on 127.0.0.1, for Claude Code and Codex
+  added-git   the same from a git repo, served on 127.0.0.1, for Claude Code and Codex, and `update` to a newer version, where a choice of `ask` holds
   added-here  the same with `--here`, for the repo the agent is started in, for Claude Code and Codex
   added-moved  the same for Claude Code with `CLAUDE_CONFIG_DIR` set: the link goes where it looks then
 
@@ -545,6 +545,12 @@ def added(name, kind):
             put(h / ".gitconfig", settings_of_git)
             do("add", "x/src", "ztest", "--trust")
             if "from = " not in (h / ".agents/wants.toml").read_text(): wrong.append("no line says where it is from")
+            # A newer version comes, and the agent is still to start it only when asked.
+            expect("added", True); do("set", "ztest", "ask"); page = h / "src/ztest-main/SKILL.md"; page.write_text(page.read_text() + "Newer.\n")
+            subprocess.run(["git", "-C", str(h / "src"), "-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qam", "y"], check=True); do("update", "ztest")
+            got = seen["updated"] = look(name, h, tag, "updated", "ztest")
+            if not got["other skills listed"] or got["listed"] or not got["menu"] or not got["by hand"] or "Newer." not in (h / ".agents/skills/ztest/SKILL.md").read_text(): wrong.append(f"updated: {got}")
+            do("undo"); do("undo")
     else: do("add", "../src/ztest-main", *(["--here"] if kind == "added-here" else []))
     expect("after", True)
     do("undo")

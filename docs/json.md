@@ -96,6 +96,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - **`why`** is a sentence when something needs one: why the agent does not load it, such as a repo that the person does not trust in it yet, why a choice is missing in `can`, or which of OpenCode's own agents alone load it.
 - **A plugin's skill** is in `list` and `show` as `tools:lint`, one row for each folder. Its own agent stands to it as the plugin and the skill's header say, and for every other `loads` is false. Its `can` is empty: `set tools@shop` switches the plugin as a
   whole. A plugin's commands are in [Sources](#sources), and those that Codex and Claude Code have built in are in no answer.
+- **`agents`** has the agents that count: found on this Mac, and not hidden with `agents hide`. With none of them found, all that are not hidden count. No other one is in an answer, but for one sentence in `said` when a change touches files that a hidden agent uses too. `--agent` with another one is `Failed`, and for a hidden one `next` holds `agents show`.
 - **Order.** `skills` go by name, without regard to upper and lower case, then by path. `agents` and `each` keep one fixed order.
 - **`unread`** holds what could not be read and may hide a skill or a state. **What the answer says of skills and their states is complete exactly when it is empty.** What was not looked at in a skill's scripts is in [`not_looked_at`](#scripts-that-may-hide-code) alone. A reader does not
   count a skill that lies there as gone. `path` is the real place: a folder that holds skills, a skill's folder, or a file in one such as its SKILL.md. So an entry is about a
@@ -119,9 +120,12 @@ What each command adds:
 | `add SOURCE` for a git repo | The skills it has, see [Skills of a git repo](#skills-of-a-git-repo). Nothing is written, so `undo` is null |
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
 | `redo`, `update`, `remove` | The same as `undo`, see [Remove](#remove) |
+| `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. And `unread` |
 | `uses` | See [Uses](#uses) |
 | `repo` | See [Repos](#repos) |
+| `agents` | `agents`: those that count, as in every other answer, each with `skills`, how many `list --agent` has, `last`, the day it last used one, or null, `history`, whether its history is read, and `why` its uses are not known, or null, in the words `uses` has for it. `hidden` and `absent`: those a person hid, and those not found on this Mac, each with `id` and `name`. `counted`: when uses were last counted, or null. And `unread` |
+| `agents hide`, `agents show` | `show` takes an agent out of both lists, the hidden ones and those whose history is not read, so `--history` is for `hide` alone: with `show` it is `WrongUse`, and `next` has the `show` without it. Else the same as `set`, with the agents that count from now on in `agents`. Every row has another `each` then, so `skills` holds them all, and `gone` those that only a hidden agent has. After it, and after `undo` or `redo` of one, a reader asks `list` again: the uses in every `record` and what `list` says of plugins go by the agents that count, and no answer of a command that writes has those |
 | `repo add`, `repo hide` | The same as `set`, with every list empty: no skill changed. A reader asks `repo` and `list --all-repos` again |
 | `history` | See [History](#history) |
 | `help`, `version` | Their own rows, as the structs in [core/app](../core/app) name them. The steps that need them settle them here. `hashes` and `paths` are for our own checks alone, and not in `--help` |
@@ -349,7 +353,7 @@ name it asks only for that skill or that source.
 
 - **One entry of `sources`** is a source of [Sources](#sources) at one pin and one commit. A source whose skills are held at different ones has an entry for each. A skill that is only asked for is in none.
 - **`newest`** is where the source is now: the newest commit of the branch or tag that `pin` names, of the default branch when `pin` is a commit or null, and for a version such as `v1.2.0` the
-  highest version tag of that kind, named in `tag`. It is null when that is not known.
+  highest version tag of that kind. `tag` is the tag it was found by, and null for a branch, a commit or the default branch. `newest` is null when it is not known.
 - **`moved`** is whether `newest` is another commit than the one installed. It is null when either is not known. It says nothing about a skill: a source moves for many reasons.
 - **`state`** of a skill compares its own folder in `newest` with the one that was installed: `same`, `newer` when any file in it differs, `gone` when the source has no such skill there any more, and null
   when it is not known. **`inside_now`** is its folder in `newest`: another one when it moved there, and null when it is gone for good or not known. A folder that already
@@ -361,6 +365,25 @@ name it asks only for that skill or that source.
 - **Which addresses are asked:** those with `https`, `http`, `ssh` and `git`. A path and a `file:` address are a folder on this Mac, and nothing is fetched from them. One of another kind is not known.
 - **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. When that is the installed one, `moved` is null and `why` says that the list may be old: `update` asks for it
   again. This tells what the source has, not whether Claude Code would update the plugin: that goes by the plugin's version and needs `claude`. Codex's plugins are in none of the entries, because Codex does not write down their commit.
+
+- **`next`** has the `update` commands for the skills that Skill Studio added and may update, and for a pinned one those that move it.
+
+## Updates
+
+```json
+"updates": [{
+  "id": "/Users/me/.agents/skills/pdf", "name": "pdf", "source": "acme/kit",
+  "from": "3f2c9e1…", "to": "77ab012…", "pin": null,
+  "files": [{ "path": "SKILL.md", "state": "changed" }],
+  "scripts": { "may_hide": [], "not_looked_at": [] }, "trust": [], "came": [], "went": [],
+  "turned": [{ "name": "pdf", "agent": "claude", "was": "ask", "now": "auto" }]
+}]
+```
+
+- **`from` and `to`** are whole commits, and **`pin`** is what the skill follows after it. **`files`** are as in [Copies](#copies), the old version first. It is empty when only the pin changed.
+- **`scripts`** has only what is new in this version, and **`trust`** why it takes `--trust`, both as in [Skills of a git repo](#skills-of-a-git-repo).
+- **`came` and `went`** name the skills inside this one that the new version has and the old one had not, and the other way round.
+- **`turned`** has each agent that counts and stands to the skill, or to the one inside it that `name` says, otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.
 
 ## Skills of a git repo
 

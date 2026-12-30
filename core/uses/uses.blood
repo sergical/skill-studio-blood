@@ -1070,27 +1070,47 @@ const LOST_PART: str = "some of its history cannot be read"
 /// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
 const KEPT: i64 = 30 * 86400 * 1000000000
 
+/// Whether the history of the agent called `name` is one to read: it is among `who`, and nothing there says not to.
+fn is_read(who: Vec<agents.Agent>, name: str) -> bool { who.any { a => a.name == name && a.no_history.is_empty() } }
+
+/// What `index` holds of the agents `who` alone. Of one whose history is not read it holds no use.
+pub fn only(index: Index, who: Vec<agents.Agent>) -> Index {
+    let out = index.clone()
+    out.seen.retain { s => is_read(who, s.agent) }
+    out.known.retain { k => is_read(who, k.agent) }
+    out.unknown.retain { u => is_read(who, u.agent) }
+    out.since = 0
+    for s in out.seen { for h in s.hits { if h.at > 0 && (out.since == 0 || h.at < out.since) { out.since = h.at } } }
+    out
+}
+
 /// Brings `index` up to date for the agents `who`, as they are set up now: reads every log that is new or changed, keeps what is known about the others, and keeps the uses of logs that are gone. `lost` gets the history that
-/// could not be read.
+/// could not be read. Of an agent whose history is not to be read, or that is not among `who`, all that was saved stays as it is, and the next count that reads it goes on from there.
 pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
     let out = Index {
         reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(), met: [],
     }
     // How each agent is set up now, and how it is without any variable: the app has none, and the terminal can have some.
-    let usual = places_of(agents.here(home, Map.new()))
-    for set_up in [places_of(who), usual.clone()] {
+    let usual = places_of(agents.here(home, Map.new())).filter { p => is_read(who, p.agent) }
+    let aside = out.places.filter { p => !is_read(who, p.agent) }
+    let before = out.places.len()
+    out.places.retain { p => is_read(who, p.agent) }
+    for set_up in [places_of(who).filter { p => is_read(who, p.agent) }, usual.clone()] {
         for p in set_up { if !out.places.any({ o => o.agent == p.agent && o.logs == p.logs && o.reads == p.reads }) { out.places.push(p.clone()) } }
     }
     // The reader before this one kept no places. It read the usual ones, and what it knew of an agent still holds.
     if old.places.is_empty() { for p in mut out.places { p.counted = usual.contains(p) && old.known.any({ k => k.agent == p.agent }) } }
-    if old.reader != READER || out.places.len() > old.places.len() {
+    if old.reader != READER || out.places.len() + aside.len() > before {
         // Without a time, each log and the whole database is read again: by a new reader, or once for a new folder of skills, which a log that was read before can name.
         for i in 0..old.seen.len() { old.seen[i].modified = 0 }
     }
     let rows = out.places.map { p => agents.Agent { logs: p.logs.clone(), reads: p.reads.clone(), ..who[number_of(p, who)].clone() } }
-    let roots = who.map { a => roots_of(rows.filter { row => row.id == a.id }, rows, home) }
-    let places = sites(out.places, if old.places.is_empty() { usual } else { old.places.filter { p => p.counted } }, who, home)
+    // A log also tells of a skill in a folder that only an agent reads whose own history is not read.
+    let every = rows.clone()
+    every.append_move(agents.here(home, Map.new()).filter { a => !is_read(who, a.name) })
+    let roots = who.map { a => roots_of(every.filter { row => row.id == a.id }, every, home) }
+    let places = sites(out.places, if old.places.is_empty() { usual } else { old.places.filter { p => p.counted && is_read(who, p.agent) } }, who, home)
     let logs: Vec<Log> = []
     let parents: Map<str, str> = Map.new()
     for j in 0..places.len() {
@@ -1130,7 +1150,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     }
     let here: Map<str, u64> = Map.new()
     let todo: Vec<Log> = []
-    let opened = cursor_opened(home, who.find_index { a => a.id is .Cursor } ?? 0, mut lost)
+    let opened = if who.find_index({ a => a.id is .Cursor && a.no_history.is_empty() }) is .Some(i) { cursor_opened(home, i, mut lost) } else { [] }
     let folders: Map<str, str> = Map.new()
     for log in logs {
         let name = "${log.agent}\t${log_name(log.agent, log.path)}"
@@ -1187,6 +1207,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     places.retain { at => at.first > 0 }
     for at in mut places { at.first = std.num.min(at.first, now.ns - KEPT) }
     for i in 0..who.len() {
+        if !who[i].no_history.is_empty() { continue }
         let mine = places.filter { at => at.who == i }
         // While some of its history is closed, a use may be missed, so this count covers nothing.
         // It is kept, since who shows the counts later does not look at the logs.
@@ -1212,6 +1233,11 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
         for at in mine { if at.before { since = std.num.max(since, if earlier > 0 { std.num.min(at.first, earlier) } else { at.first }) } }
         if since > 0 && !closed { out.known.push(Known { agent: who[i].name.clone(), since, until: now.ns }) }
     }
+    out.places.append_move(aside)
+    // Each agent that is here, or was known, and was passed over is not known until a count reads it.
+    let passed = who.filter { a => !a.no_history.is_empty() && scan.is_found(a) }.map { a => a.name.clone() }
+    for k in old.known { if !is_read(who, k.agent) { out.known.push(k.clone()); passed.push(k.agent.clone()) } }
+    for name in passed { if !out.unknown.any({ u => u.agent == name }) { out.unknown.push(Unknown { agent: name.clone(), why: "its history was not read at the last count", part: true }) } }
     out
 }
 

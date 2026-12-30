@@ -152,12 +152,17 @@ def skill(p, name):
     return p
 
 
+def every_agent(h):
+    """The folder of every agent: one whose folder is not there does not count, so nothing is written for it."""
+    for folder in (".claude", ".codex", ".config/opencode", ".pi/agent", ".cursor", ".grok"): (h / folder).mkdir(parents=True)
+
+
 def home(h):
     """pdf and notes, and rules that turn notes off for OpenCode once its settings file leads to them."""
     pdf = skill(h / ".agents/skills/pdf", "pdf")
     skill(h / ".agents/skills/notes", "notes")
     (pdf / "rules").write_text('{"permission":{"skill":{"notes":"deny"}}}')
-    (h / ".config/opencode").mkdir(parents=True)
+    every_agent(h)
     (h / "elsewhere").mkdir()
     return pdf, h / ".config/opencode/opencode.json"
 
@@ -281,6 +286,7 @@ def private_folder(h):
 
 # No `.agents` folder yet: only Claude Code has the two skills, and the first writing command makes the folder.
 def no_shared(h):
+    every_agent(h)
     skill(h / ".claude/skills/pdf", "pdf")
     skill(h / ".claude/skills/notes", "notes")
     (h / "elsewhere").mkdir()
@@ -291,7 +297,6 @@ def no_shared(h):
 def no_shared_link(h):
     no_shared(h)
     (h / ".claude/skills/pdf/rules").write_text('{"permission":{"skill":{"notes":"deny"}}}')
-    (h / ".config/opencode").mkdir(parents=True)
     (h / ".config/opencode/opencode.json").symlink_to(f"{h}/.agents/../.claude/skills/pdf/rules")
     return "set pdf ask"
 
@@ -319,7 +324,6 @@ def middle_undo(h):
 # A skill from a folder, with a script, a link and a folder of its own, for Claude Code by a link in a new folder too.
 def plain_add(h):
     home(h)
-    (h / ".claude").mkdir()
     (skill(h / "src/csv", "csv") / "scripts/more").mkdir(parents=True)
     (h / "src/csv/SKILL.md").write_text(CSV)
     (h / "src/csv/scripts/run.sh").write_text("cut -d, -f1\n")
@@ -334,11 +338,11 @@ def undo_add(h):
 
 
 def served():
-    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, once, and gives the settings by which git finds it there as acme/kit on GitHub."""
+    """Has git's own server give out a repo with the skill of `plain_add` on 127.0.0.1, which has another version since the tag v1, once, and gives the settings by which git finds it there as acme/kit on GitHub."""
     if "at" not in GIT:
         plain_add(BASE / "acme/kit")
         clean = dict(PATH="/bin:/usr/bin", HOME=str(BASE), GIT_CONFIG_GLOBAL="/dev/null")
-        for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x"): subprocess.run(["git", "-C", str(BASE / "acme/kit"), *args.split()], env=clean, check=True)
+        for args in ("init -q -b main", "add src", "-c user.name=a -c user.email=a@example.org commit -qm x", "tag v1", "rm -q src/csv/run", "-c user.name=a -c user.email=a@example.org commit -qm y"): subprocess.run(["git", "-C", str(BASE / "acme/kit"), *args.split()], env=clean, check=True)
         with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
         server = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env=clean, stderr=subprocess.DEVNULL)
         atexit.register(server.terminate)
@@ -353,13 +357,27 @@ GIT = {}
 # The same skill from a git repo, with the line that says so in the wants file, which is new too.
 def git_add(h):
     home(h)
-    (h / ".claude").mkdir()
     (h / ".gitconfig").write_text(served())
     return "add acme/kit csv --trust"
 
 
 def undo_git(h):
     done(h, git_add(h))
+    return "undo"
+
+
+# Its next version, with what `set` wrote into the one that is there and the line that says which it is.
+def git_update(h):
+    git_add(h)
+    done(h, "add acme/kit csv --pin v1 --trust")
+    done(h, "set csv ask")
+    return "update csv --newest"
+
+
+# The old version goes back to where nothing is, after a person moved the new one away.
+def undo_moved(h):
+    done(h, git_update(h))
+    (h / ".agents/skills/csv").rename(h / "mine")
     return "undo"
 
 
@@ -384,7 +402,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.
@@ -745,7 +763,6 @@ def twice(case, whole, k, j=0):
 def stuck(h, way):
     """A change that no command can settle by itself: `set pdf off --agent codex` killed right before its record got its ending, and Codex's settings written again since. Gives its ID and the way out of it."""
     home(h)
-    (h / ".codex").mkdir()
     (h / ".codex/config.toml").write_text('model = "x"\n')
     trial = Path(tempfile.mkdtemp(dir=BASE)).resolve()
     shutil.copytree(h, trial, symlinks=True, dirs_exist_ok=True)
