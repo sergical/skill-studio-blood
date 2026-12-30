@@ -2,8 +2,8 @@
 /// nothing around a part is touched, a comment between its first line and its last goes and comes with it, and any other one stays.
 namespace keys
 
-/// Whether `p` is a part of another installer's record, which goes and comes back whole.
-pub fn whole(p: Place) -> bool { p is .Object { .. } || p is .Table { .. } || p is .SkillRow { .. } || p is .But { .. } || p is .Line { .. } }
+/// Whether `p` is a part of another installer's record.
+pub fn whole(p: Place) -> bool { p is .Object { .. } || p is .Table { .. } || p is .SkillRow { .. } || p is .Line { .. } || is_seated(p) }
 
 /// Whether the row that `row` leads to says `what` for `key`.
 fn says(items: Vec<Item>, row: Vec<str>, key: str, what: str) -> bool { items.any { it => it.kind is .Key && it.path == joined(row, key) && bare(it.text) == what } }
@@ -20,11 +20,15 @@ pub fn taken(text: str, p: Place) -> bool {
     name != "*" && get(text, p) is .None && items.any { it => it.kind is .Rows && it.path.len() == 2 && it.path[0] == "skills" && says(items, it.path, "name", name) }
 }
 
-/// The entry in the `exclude` of the one row that `But` is about. `None` when there is not one such row.
-fn but_at(text: str, source: str, name: str) -> Option<Place> {
-    let rows = skill_rows(toml(text)?, "*", source)
-    if rows.len() == 1 { .Some(.TomlItem { at: rows[0].clone(), key: "exclude", item: name.clone() }) } else { .None }
+/// The place, by the number of its row, that one of the three is about which are no whole part: `But`, `RowKey` and `Field`. None in a file without that row, and `None` when the file cannot be read, or has the row twice.
+fn seats(text: str, p: Place) -> Option<Vec<Place>> {
+    if p is .Field { at, key } { return .Some([.Json { at: at.clone(), key: key.clone() }]) }
+    let (name, source) = match p { .But { source, .. } => ("*", source.clone()), .RowKey { name, source, .. } => (name.clone(), source.clone()), _ => return .None }
+    let rows = skill_rows(toml(text)?, name, source)
+    if rows.len() > 1 { return .None }
+    .Some(rows.map { at => match p { .RowKey { key, .. } => Place.Toml { at: at.clone(), key: key.clone() }, .But { name, .. } => Place.TomlItem { at: at.clone(), key: "exclude", item: name.clone() }, _ => p.clone() } })
 }
+fn is_seated(p: Place) -> bool { p is .But { .. } || p is .RowKey { .. } || p is .Field { .. } }
 
 /// From where to where the lines of the table or the row with a heading of its own at `path` are, when nothing else stands between them.
 fn lines_of(text: str, items: Vec<Item>, path: Vec<str>) -> Option<(u64, u64)> {
@@ -86,16 +90,16 @@ fn around(text: str, p: Place) -> Option<Vec<str>> {
 }
 
 fn whole_get(text: str, p: Place) -> Option<str> {
-    if p is .But { source, name } { return get(text, but_at(text, source, name)?) }
+    if is_seated(p) { let all = seats(text, p)?; return if all.is_empty() { .None } else { get(text, all[0]) } }
     let there = part(text, p)?
     let (from, to) = there?
     .Some(if p is .Line { .. } { "" } else { text[from..to].trim_end().clone() })
 }
 
-fn whole_reads(text: str, p: Place) -> bool { if p is .But { source, name } { but_at(text, source, name) is .Some(_) } else { part(text, p) is .Some(_) } }
+fn whole_reads(text: str, p: Place) -> bool { if is_seated(p) { seats(text, p) is .Some(all) && all.all { x => reads(text, x) } } else { part(text, p) is .Some(_) } }
 
 fn whole_set(text: str, p: Place, to: Option<str>) -> Option<str> {
-    if p is .But { source, name } { return set(text, but_at(text, source, name)?, to) }
+    if is_seated(p) { let all = seats(text, p)?; return if all.is_empty() { if to is .None { .Some(text.clone()) } else { .None } } else { set(text, all[0], to) } }
     let there = part(text, p)?
     if whole_get(text, p) == to { return .Some(text.clone()) }
     // What stands there now says something else, and is not written over.

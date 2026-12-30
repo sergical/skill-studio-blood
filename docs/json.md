@@ -366,7 +366,7 @@ name it asks only for that skill or that source.
 - **A plugin** follows its marketplace. When the marketplace names a commit for it, `newest` is that commit, as the list on this Mac has it. When that is the installed one, `moved` is null and `why` says that the list may be old: `update` asks for it
   again. This tells what the source has, not whether Claude Code would update the plugin: that goes by the plugin's version and needs `claude`. Codex's plugins are in none of the entries, because Codex does not write down their commit.
 
-- **`next`** has the `update` commands for the skills that Skill Studio added and may update, and for a pinned one those that move it.
+- **`next`** has the `update` commands for the skills that may be updated, whoever installed them, and for a pinned one those that move it. A commit in dotagents' `ref` is no pin: dotagents writes one for nearly every source.
 
 ## Updates
 
@@ -380,7 +380,8 @@ name it asks only for that skill or that source.
 }]
 ```
 
-- **`from` and `to`** are whole commits, and **`pin`** is what the skill follows after it. **`files`** are as in [Copies](#copies), the old version first. It is empty when only the pin changed.
+- **`updates`** has one entry for each folder, so a skill that `npx skills` copied into two folders has two.
+- **`from` and `to`** are whole commits, `from` is empty when the record of `npx skills` has only a hash of the files, and **`pin`** is what the skill follows after it, for dotagents also a commit. **`files`** are as in [Copies](#copies), the old version first. It is empty when only the pin changed.
 - **`scripts`** has only what is new in this version, and **`trust`** why it takes `--trust`, both as in [Skills of a git repo](#skills-of-a-git-repo).
 - **`came` and `went`** name the skills inside this one that the new version has and the old one had not, and the other way round.
 - **`turned`** has each agent that counts and stands to the skill, or to the one inside it that `name` says, otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.

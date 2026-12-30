@@ -253,7 +253,8 @@ fn compared(address: str, held: Vec<Held>, folder: str) -> Vec<Now> needs { tool
                 let (base, same): (Option<Vec<Item>>, Option<bool>) = (if old is .Some(all) { .Some(below(all, s.inside ?? ".")) } else { .None }, .None)
                 if held[i].commit is .None && s.tree is .Some(t) {
                     base = known.lookup_str(t)
-                    if s.inside is .Some(at) && skills_in(new).contains(at) { same = .Some(r.told(["rev-parse", "--verify", "${n.commit}:${if at == "." { "" } else { at }}"])?.trim() == t) }
+                    // Of the top folder the record of `npx skills` has the commit, and not the hash.
+                    if s.inside is .Some(at) && at != "." && skills_in(new).contains(at) { same = .Some(r.told(["rev-parse", "--verify", "${n.commit}:${at}"])?.trim() == t) }
                     if same == .Some(true) { base = .Some(below(new, s.inside ?? ".")) }
                 }
                 of.push(half(s, if base is .Some(b) && !b.is_empty() { base } else { .None }, old, new, same, held[i].left_out, held[i].exact))

@@ -84,7 +84,8 @@ pub fn Repo.get(r: Repo, wants: Vec<str>) -> Vec<str> needs { tools.Tools } fail
 /// The branch or tag in a want.
 fn asked(want: str) -> str { (std.text.strip_prefix(want, "+") ?? want.clone()).split(":")[0].clone() }
 
-fn is_hex(s: str) -> bool { s.len() >= 7 && s.len() <= 40 && std.bytes.of_str(s).all({ b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') }) }
+/// Whether `s` is a commit, or the first letters of one.
+pub fn is_hex(s: str) -> bool { s.len() >= 7 && s.len() <= 40 && std.bytes.of_str(s).all({ b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') }) }
 
 /// A tag as a version: what stands before its number, and the number's parts. `None` when it does not end in one.
 fn version(tag: str) -> Option<(str, Vec<u64>)> {
