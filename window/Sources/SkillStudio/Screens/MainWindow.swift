@@ -16,6 +16,7 @@ struct MainWindow: View {
                 default: SkillListColumn(browser: browser)
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Unseen(browser: browser) }
             .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
         } detail: {
             Group {
@@ -62,21 +63,42 @@ struct MainWindow: View {
         .onChange(of: browser.library.moment) { Task { await browser.reread() } }
         // The system may tell this on any thread.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
-            if browser.page == nil { Task { await browser.recount(again: true) } }
             // Today is another day.
-            Task { await browser.reread(counting: true) }
+            Task { await browser.readAnew() }
         }
         .onChange(of: browser.shelf) { _, shelf in
-            if shelf == .activity { Task { await browser.recount() } }
+            if shelf == .activity { Task { await browser.count() } }
         }
         .onChange(of: browser.page) { _, page in
-            if page != nil { Task { await browser.home.read(counting: true) } }
+            if page != nil { Task { await browser.readAnew() } }
         }
         .task {
             await browser.start()
             #if MEASURE
                 await Measure.run(browser)
             #endif
+        }
+    }
+}
+
+/// What an undo or a redo did where the person does not look, and the way there.
+private struct Unseen: View {
+    let browser: Browser
+
+    var body: some View {
+        if let words = browser.unseen {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(words).lineLimit(7).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Show") { browser.showUnseen() }.controlSize(.small)
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color("Page"))
+            .onChange(of: words, initial: true) { AccessibilityNotification.Announcement(words).post() }
         }
     }
 }

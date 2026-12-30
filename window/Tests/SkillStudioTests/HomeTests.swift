@@ -119,6 +119,8 @@ extension LibraryTests {
         browser.undo()
         try await settle()
         #expect(try Data(contentsOf: settings) == before)
+        #expect(browser.shelf == .all && browser.unseen == "Taken back: Turned off expense-report")
+        browser.showUnseen()
         #expect(browser.shelf == .home)
         await browser.reread()
         #expect(browser.home.advice.contains { $0.id == advice.id })
@@ -160,30 +162,32 @@ extension LibraryTests {
         }
     }
 
-    @Test func `leaving Home stops what runs for it, and starts nothing`() async throws {
+    @Test func `leaving Home stops what runs for it alone, and starts nothing`() async throws {
         try await addNeeds()
         let browser = Browser(library: library)
         await browser.start()
         let home = browser.home!
-        for (command, next) in [("look", "uses"), ("uses", "advice")] {
+        for (command, delay) in [("look", "20"), ("uses", "5")] {
             browser.shelf = .changes
             try steer("only", command)
-            try steer("delay", "20")
-            let (ran, after) = (try runs(command), try runs(next))
+            try steer("delay", delay)
+            let (ran, after) = (try runs(command), try runs("advice"))
             browser.shelf = .home
-            let reading = Task { await home.read(counting: true) }
-            _ = try await pid()
+            async let count: Void = command == "uses" ? browser.count() : ()
+            let reading = Task { await home.read() }
+            let asked = try await pid()
             #expect(try runs(command) == ran + 1)
-            let left = ContinuousClock.now
             browser.shelf = .changes
             await reading.value
-            #expect(left.duration(to: .now) < .seconds(5))
-            #expect(try runs(next) == after)
+            // The count goes on, as others need it too.
+            #expect((kill(asked, 0) == 0) == (command == "uses"))
+            await count
+            #expect(try runs("advice") == after)
             #expect(home.trouble == nil && browser.activity.trouble == nil)
         }
         try steer("delay", "")
         browser.shelf = .home
-        await home.read(counting: true)
+        await browser.readAnew()
         #expect(!home.isAdviceResting && !home.needs.isEmpty)
     }
 
@@ -198,7 +202,7 @@ extension LibraryTests {
         for agent in ["claude", "codex", "pi", "cursor"] {
             browser.shelf = .agent(agent)
             #expect(browser.chosen == nil && home.room(of: agent) == nil)
-            await browser.reread(counting: true)
+            await browser.reread()
             let answer = try await answer(["limit", agent])
             let room = try #require(home.room(of: agent))
             #expect(room.said == answer["said"] as? String)
@@ -226,12 +230,12 @@ extension LibraryTests {
         browser.open(try #require(browser.shown.first).id)
         let ran = (try runs("look"), try runs("limit"), try runs("uses"))
         #expect(browser.page == nil && browser.wayBack?.id == "cursor")
-        await browser.reread(counting: true)
+        await browser.reread()
         #expect(try (runs("look"), runs("limit"), runs("uses")) == ran)
         browser.goBack()
         #expect(browser.page == .agent("cursor") && browser.wayBack == nil)
     }
-    @Test func `a change made on the page of an agent is said there, and Undo and Redo go back to that page`() async throws {
+    @Test func `a change made on the page of an agent is said there, and from elsewhere Undo and Redo lead back to that page`() async throws {
         try await addNeeds()
         let settings = home.appending(path: ".claude/settings.json")
         let before = try Data(contentsOf: settings)
@@ -252,13 +256,17 @@ extension LibraryTests {
         browser.undo()
         try await settle()
         #expect(try Data(contentsOf: settings) == before)
+        #expect(browser.page == .agent("pi") && browser.unseen != nil)
+        browser.showUnseen()
         #expect(browser.page == .agent("claude") && library.note?.place == .offer(way.args, "claude"))
 
-        // Beside the page of a skill too, also of one of this agent.
+        // From the page of a skill too, also of one of this agent.
         browser.open(try #require(browser.shown.first).id)
         browser.redo()
         try await settle()
         #expect(try Data(contentsOf: settings) == after)
+        #expect(browser.page == nil && browser.unseen != nil)
+        browser.showUnseen()
         #expect(browser.page == .agent("claude"))
 
         // Its page is gone once a terminal hides the agent. Then Home says it.
@@ -268,6 +276,7 @@ extension LibraryTests {
         browser.undo()
         try await settle()
         #expect(try Data(contentsOf: settings) == before)
+        browser.showUnseen()
         #expect(browser.page == .all && library.note != nil)
     }
 

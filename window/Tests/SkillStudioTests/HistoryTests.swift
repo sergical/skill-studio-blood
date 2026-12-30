@@ -54,7 +54,7 @@ extension LibraryTests {
         await browser.reread()
         #expect(try row(browser, "remove audit-fonts").state == .takenBack)
 
-        // The one made at a switch goes back there with Shift+Cmd+Z.
+        // The one made at a switch is made again there with Shift+Cmd+Z, and Show goes to it.
         let off = try row(browser, "set api-docs off --agent codex")
         browser.history.take(off.next[0], of: off)
         try await settle()
@@ -62,6 +62,7 @@ extension LibraryTests {
         browser.redo()
         try await settle()
         #expect(state(codex) == .off)
+        browser.showUnseen()
         #expect(browser.chosen == codex.skill)
     }
 

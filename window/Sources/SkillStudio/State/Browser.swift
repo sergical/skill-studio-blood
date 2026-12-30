@@ -39,16 +39,16 @@ final class Browser {
                 if change == nil { change = (history.unfinished.first ?? history.changes.first)?.id }
                 turnPage()
             }
-            turnHome()
+            home.page = page
             // The page of an agent counts by itself.
-            if shelf.hasSkills, !oldValue.hasSkills, page == nil { countAnew() }
+            if shelf.hasSkills, !oldValue.hasSkills, page == nil { Task { await count() } }
         }
     }
     var filters = Filters() {
         didSet {
             keepChoiceInSight()
             if filters.hasProblem, !oldValue.hasProblem { Task { await askProblems() } }
-            if filters.isUnused, !oldValue.isUnused { countAnew() }
+            if filters.isUnused, !oldValue.isUnused { Task { await count() } }
         }
     }
     /// The words of the search.
@@ -56,7 +56,7 @@ final class Browser {
         get { filters.words }
         set { filters.words = newValue }
     }
-    var order = Order.name { didSet { if order != oldValue, order != .name { countAnew() } } }
+    var order = Order.name { didSet { if order != oldValue, order != .name { Task { await count() } } } }
     /// The agent whose skills and uses are looked at, or nothing for all.
     var agent: Agent.ID? { shelf.agent ?? filters.agent }
     /// The skills with a problem, once the program told them for the filter.
@@ -74,9 +74,9 @@ final class Browser {
     private var lastColumn: Agent.ID?
     /// When the person last came back to the window.
     private var cameBack: ContinuousClock.Instant?
-    /// Whether uses were counted that the list has not told yet.
-    private var hasNewUses = false
-    var chosen: Skill.ID? { didSet { if chosen != oldValue { turnHome() } } }
+    /// Where an undo or a redo did something that the person did not see.
+    private var outOfSight: Library.Place?
+    var chosen: Skill.ID? { didSet { if chosen != oldValue { home.page = page } } }
     /// The row in the history. Its first skill is then the chosen one.
     var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
     var row: Past? { history.changes.first { $0.id == change } }
@@ -89,7 +89,7 @@ final class Browser {
         self.library = library
         activity = Activity(library: library)
         history = History(library: library)
-        home = Home(library: library, history: history) { [weak self] in await self?.count(forHome: true) }
+        home = Home(library: library, history: history) { [activity] in await activity.counted() }
     }
 
     /// What of Home the window shows: all of it, or the page of an agent.
@@ -99,14 +99,6 @@ final class Browser {
         case .agent(let agent): chosen == nil ? .agent(agent) : nil
         default: nil
         }
-    }
-
-    /// Stops what ran for the page that is left.
-    private func turnHome() {
-        guard page != home.page else { return }
-        home.page = page
-        // Activity needs the same count, so does a skill of the agent that was left, and so does the sidebar until it knows of a history.
-        if page == nil, shelf != .activity, shelf.agent == nil, activity.hasSomething { activity.leaveHome() }
     }
 
     /// The agent whose page the person came from to the page of a skill, and can go back to.
@@ -163,13 +155,6 @@ final class Browser {
         }
     }
 
-    /// The list tells the uses of the last count, so it is read again after a new one, while skills are shown.
-    private func learnUses() async {
-        guard hasNewUses else { return }
-        hasNewUses = false
-        await library.look()
-    }
-
     /// Without those that were only seen before. Nothing before the first list, and while nothing is known.
     func count(on shelf: Shelf) -> Int? {
         !library.hasList || library.knowsNothing ? nil : library.skills.count { library.isKnown($0.id) && holds(shelf, $0) }
@@ -197,18 +182,22 @@ final class Browser {
     func start() async {
         await library.open()
         if page == nil, chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
-        await reread(counting: true)
-        if page == nil { await recount() }
+        await readAnew()
     }
 
-    /// Counts uses while they are shown, or may be asked for by a filter or the order, and until an agent has a history. With `again` a count that runs already is not enough.
-    func recount(again: Bool = false) async {
-        guard library.hasList, shelf == .activity || shelf.hasSkills || !activity.hasSomething else { return }
-        await count(again: again)
+    /// Brings the uses from after this call, also into the list. Home and Activity show nothing of the list, and who goes on from there to the skills counts again.
+    func count() async {
+        guard library.hasList else { return }
+        await activity.count()
+        if shelf != .home, shelf != .activity { await library.look() }
     }
 
-    /// The uses that a filter or the order goes by are those of now.
-    private func countAnew() { Task { await recount(again: true) } }
+    /// Reads all that is shown, and counts the uses, which the advice on Home waits for.
+    func readAnew() async {
+        async let counted: Void = count()
+        await reread()
+        await counted
+    }
 
     /// The person comes back from another app, where skills are used and edited, and macOS does not tell of every edit. So all is read again, but not for each of a few quick turns.
     /// The look waits for a change that runs. Equal rows are not drawn again, and the choice stays.
@@ -216,42 +205,25 @@ final class Browser {
         let now = ContinuousClock.now
         guard library.hasList, cameBack.map({ now - $0 > .seconds(3) }) ?? true else { return }
         cameBack = now
-        // Home reads all of it after the look, and counts then.
-        if page != nil { home.isCountDue = true }
         async let look: Void = library.look()
-        if page == nil { await count() }
+        await count()
         await look
     }
 
-    /// Look Again: all is read again, and the uses are counted wherever the person is, as the page of a skill tells them too.
+    /// Look Again: all is read again, and the uses are counted.
     func lookAgain() async {
         await library.look()
-        guard library.hasList else { return }
-        if page != nil {
-            activity.askAgain()
-            await reread(counting: true)
-        } else { await count(again: true) }
-        // The page of a skill is read again after a look.
-        await learnUses()
+        await readAnew()
     }
 
-    private func count(again: Bool = false, forHome: Bool = false) async {
-        let (isFirst, before) = (library.heard.isEmpty, activity.told?.uses)
-        await activity.count(again: again, forHome: forHome)
-        // The page of a skill tells its uses too, and until now nobody knew any.
-        if activity.trouble == nil, isFirst || activity.told?.uses != before { hasNewUses = true }
-        if isFirst || shelf.hasSkills { await learnUses() }
-    }
-
-    /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish. After it what needs the person, while that is shown,
-    /// and with `counting` after a count of the uses.
-    func reread(counting: Bool = false) async {
+    /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish. After it what needs the person, while that is shown.
+    func reread() async {
         guard library.hasList else { return }
         if filters.hasProblem { Task { await askProblems() } }
         await history.read()
         // The skill of the chosen row may be there again.
         if shelf == .changes, chosen.flatMap(library.skill) == nil { turnPage() }
-        if page != nil { await home.read(counting: counting) }
+        if page != nil { await home.read() }
     }
 
     /// Goes to the page of the first skill of the chosen row.
@@ -261,17 +233,13 @@ final class Browser {
 
     /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows, and no row is chosen there that is not about it.
     func open(_ skill: Skill.ID) {
-        if shelf == .activity || shelf == .home { (shelf, filters, wantsGrid) = (.all, Filters(), false) }
+        if shelf == .activity || shelf == .home { (shelf, wantsGrid) = (.all, false) }
         if shelf == .changes, let row, let name = library.skill(skill)?.name, !row.words(library.name).skills.contains(name) { change = nil }
-        chosen = skill
-        reveal(skill)
-    }
-
-    /// Clears what hides the skill that the person was brought to: the filters, and the shelf of a state that it is not in.
-    private func reveal(_ skill: Skill.ID) {
-        guard chosen == skill, shelf.hasSkills, let row = library.skill(skill), !passing(filters)(row) else { return }
-        filters = Filters()
-        if shelf.want != nil, !passing(filters)(row) { shelf = .all }
+        // What hides it is cleared: a shelf that it is not on, and the filters.
+        if shelf.hasSkills, let row = library.skill(skill) {
+            if !passing(Filters())(row) { shelf = .all }
+            if !passing(filters)(row) { filters = Filters() }
+        }
         chosen = skill
     }
 
@@ -360,28 +328,55 @@ final class Browser {
         return skill.each.first { $0.agent == column }.map { (Library.Place(skill: skill.id, agent: $0.agent), $0) }
     }
 
-    /// Whether the person sees the skill that a key would change: its page, or its row in the grid.
-    private var isInSight: Bool { !showsGrid || chosen.flatMap(library.skill).map(passing(filters)) == true }
+    /// Whether the person sees where something is pressed: the page of a skill or its row, the history, or the page that offers it.
+    private func sees(_ place: Library.Place) -> Bool {
+        switch place {
+        case .one(let skill, _):
+            if shelf == .home || shelf == .activity { false }
+            else if !showsGrid, chosen == skill { true }
+            else { shelf.hasSkills && library.skill(skill).map(passing(filters)) == true }
+        case .change: shelf == .changes
+        case .offer(_, let agent): page == (library.page(of: agent).map(Home.Page.agent) ?? .all)
+        }
+    }
 
-    func canPress(_ want: Want) -> Bool { library.canChange && isInSight && target?.stand.can.contains(want) == true }
+    func canPress(_ want: Want) -> Bool { library.canChange && target.map { sees($0.place) && $0.stand.can.contains(want) } == true }
 
     func press(_ want: Want) {
         if let target, canPress(want) { library.press(want, at: target.place) }
     }
 
-    /// Takes the newest change back, and goes to the skill it was made on, so that the person sees what happened.
-    func undo() {
-        library.undo(found: open, ended: seeAgain)
+    /// Takes the newest change back.
+    func undo() { library.undo(ended: turn) }
+
+    /// Makes it again.
+    func redo() { library.redo(ended: turn) }
+
+    /// Goes to what was taken back or made again, if the person sees it there. If not they stay where they are, with all their filters, and `unseen` tells it.
+    private func turn(to place: Library.Place) {
+        outOfSight = sees(place) ? nil : place
+        guard outOfSight == nil else { return }
+        switch place {
+        case .one(let skill, let agent):
+            chosen = skill
+            if let agent { column = agent }
+        case .change(let id): change = id
+        case .offer: break
+        }
     }
 
-    /// Makes it again, and goes there too.
-    func redo() {
-        library.redo(found: open, ended: seeAgain)
+    /// What the last undo or redo did, or why it did not, while the person does not see where.
+    var unseen: String? {
+        guard let place = outOfSight, !sees(place) else { return nil }
+        if let complaint = library.complaints[place] { return complaint.said }
+        guard let note = library.note, note.place == place else { return nil }
+        guard case .one(let skill, let agent) = place, let name = library.skill(skill)?.name else { return note.words }
+        return note.words(for: " for \(name)" + (agent.map { " in \(library.name(of: $0))" } ?? ""))
     }
 
-    /// What was taken back or made again can have another state now, which the filters hide.
-    private func seeAgain(_ place: Library.Place) {
-        if case .one(let skill, _) = place { reveal(skill) }
+    func showUnseen() {
+        if let place = outOfSight { open(place) }
+        outOfSight = nil
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {

@@ -102,7 +102,7 @@
             turns = []
             let start = ContinuousClock.now
             browser.shelf = .home
-            await browser.home.read(counting: true)
+            await browser.readAnew()
             let read = (ContinuousClock.now - start) / .milliseconds(1)
             try? await Task.sleep(for: .milliseconds(150))
             print("Home: \(browser.home.needs.count) problems and \(browser.home.advice.count) advices read in \(read) ms, longest turn with drawing \(turns.max() ?? 0) ms")

@@ -487,7 +487,8 @@ final class LibraryTests {
         }
     }
 
-    /// The one test in which macOS itself has to tell. It loses events while many programs write, so the edit is made anew each second until it is seen.
+    /// The one test in which macOS itself has to tell. It loses events while many programs write, so the edit is made anew each second until one of them is heard:
+    /// it shows that macOS reaches us, and does not prove that no edit is missed. That our side drops none is in the test above, and coming back to the window reads all again.
     @Test func `an edit is shown through the real events of macOS, also after macOS had refused to tell`() async throws {
         await library.open()
         #expect(library.isFollowing)
