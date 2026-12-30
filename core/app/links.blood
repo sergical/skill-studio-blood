@@ -41,10 +41,20 @@ fn words_of(all: Vec<Copy>, name: str) -> Vec<str> {
     out
 }
 
-/// Every link in the files of copy `c` and on the disk below it, or why they are not known. With `words`, only a file that has one of them is looked at.
+/// The skill that `path` lies in: the innermost, since one may lie in another.
+fn innermost(all: Vec<Copy>, path: str) -> Option<Copy> {
+    let out: Option<Copy> = .None
+    for o in all { if within(path, o.folder) && (if out is .Some(x) { o.folder.len() > x.folder.len() } else { true }) { out = .Some(o.clone()) } }
+    out
+}
+/// Where the path `x` of a link leads from the skill's folder `at`. What is beside that is beside its name, also when `at` is a link.
+fn from_skill(at: str, x: str) -> str { if x.starts_with("../") { std.path.join(std.path.parent(at) ?? "/", x[3..x.len()].clone()) } else { std.path.join(at, x) } }
+
+/// Every link in the files of copy `c` and on the disk below it, or why they are not known. What lies in a skill inside it is that one's. With `words`, only a file that has one of them is looked at.
 fn links_of(all: Vec<Copy>, names: links.Names, c: Copy, words: Vec<str>) -> Result<Vec<links.Link>, str> needs { disk.Read } {
     let (found, data): (Vec<links.Link>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
     let (dirs, next, met): (Vec<(str, u64)>, u64, u64) = ([("", 0)], 0, 0)
+    let inside = all.filter { o => o.folder != c.folder && within(o.folder, c.folder) }.map { o => o.folder.clone() }
     while next < dirs.len() {
         let (under, deep) = dirs[next].clone()
         next += 1
@@ -57,17 +67,16 @@ fn links_of(all: Vec<Copy>, names: links.Names, c: Copy, words: Vec<str>) -> Res
             let (at, kind) = (std.path.join(c.folder, path), e.kind)
             if e.kind is .Symlink {
                 let to = disk.Read.resolve(at) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Err("${path} cannot be read: ${kind}") } }
+                let other = innermost(all, to)
                 // What is in the skill is met there.
-                if within(to, c.folder) { continue }
-                // The innermost, since a skill may lie in another one.
-                let other: Option<Copy> = .None
-                for o in all { if within(to, o.folder) && (if other is .Some(x) { o.folder.len() > x.folder.len() } else { true }) { other = .Some(o.clone()) } }
+                if within(to, c.folder) && (if other is .Some(o) { o.folder == c.folder } else { true }) { continue }
                 if other is .Some(o) && o.name != c.name { found.push(links.Link { to: o.name.clone(), how: .Reads, path: "", file: path.clone(), line: 0, text: "" }) }
                 kind = (disk.Read.stat(to) catch { std.sys.IoError { kind, .. } => return .Err("${path} cannot be read: ${kind}") }).kind
                 if kind is .Dir && other is .Some(_) { continue }
                 if kind is .Dir { return .Err("${path} is a link to a folder outside the skill, which is not read") }
             }
             if kind is .Dir {
+                if inside.contains(at) { continue }
                 if deep == LEVELS { return .Err("it has folders more than ${LEVELS} deep") }
                 dirs.push((path, deep + 1))
                 continue
@@ -79,7 +88,16 @@ fn links_of(all: Vec<Copy>, names: links.Names, c: Copy, words: Vec<str>) -> Res
             data.clear()
             disk.Read.read_start(at, facts.LONGEST + 1, mut data) catch { std.sys.IoError { kind, .. } => return .Err("${path} cannot be read: ${kind}") }
             if data.len() > facts.LONGEST { return .Err("${path} has more than ${sized(facts.LONGEST)}") }
-            if words.is_empty() || words.any({ w => std.bytes.find(data, 0, data.len(), w) < data.len() }) { found.append_move(links.read(names, c.name, path, std.text.from_utf8_lossy(data))) }
+            if words.is_empty() || words.any({ w => std.bytes.find(data, 0, data.len(), w) < data.len() }) {
+                for x in links.read(names, c.name, path, std.text.from_utf8_lossy(data)) {
+                    let to = x.to.clone()
+                    if !x.path.is_empty() {
+                        if inside.is_empty() && !x.path.starts_with("../") { continue }
+                        if innermost(all, disk.Read.resolve(from_skill(c.folder, x.path)) ?? "") is .Some(o) { if o.folder == c.folder { continue }; to = o.name.clone() }
+                    }
+                    if !to.is_empty() && to != c.name { found.push(links.Link { to, ..x.clone() }) }
+                }
+            }
         }
     }
     .Ok(found)
@@ -148,7 +166,7 @@ fn link_lines(home: str, copies: Vec<answer.Skill>) -> str {
 fn leads(a: Look, i: u64, c: Copy, x: links.Link, gone: Vec<str>) -> bool needs { disk.Read } {
     let from: Vec<str> = [c.folder.clone()]
     for e in a.facts.entries { if e.skill is .Some(k) && a.facts.skills[k].folder == c.folder && a.facts.reads[i].contains(e.place) { from.push(e.path.clone()) } }
-    let ways = from.map { p => if x.line == 0 { std.path.join(p, x.file) } else { std.path.join(std.path.parent(p) ?? "/", x.path) } }
+    let ways = from.map { p => if x.line == 0 { std.path.join(p, x.file) } else { from_skill(p, x.path) } }
     ways.any { p => try { let _ = disk.Read.stat(disk.Read.resolve(p)?)?; !by_way_of(gone, p) } catch { std.sys.IoError { .. } => false } }
 }
 /// Whether `path`, which leads to something, goes through one of the real places `gone`, a folder or a link, on its way there.

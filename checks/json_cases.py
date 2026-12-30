@@ -1378,6 +1378,12 @@ def what_worked_before():
     says(real, "bundle", "Has cards."); says(real / "bundle", "cards", "In a bundle."); says(real, "reader", "Read cards.md."); (real / "reader/cards.md").symlink_to("../bundle/cards/SKILL.md"); shown = ask(home, "show", "cards")["data"]["skills"][0]["links"]["from"]
     # When this fails: the innermost folder in `links_of`.
     case("a link into a skill that lies in another one is about the inner one", [x["skill"] for x in shown] == ["reader"], shown)
+    # When this fails: `innermost` in `links_of`. Only the disk tells which skill lies at a path: tools groups skills, and bundle is one itself.
+    says(real / "tools", "dice", "Read `more.md`."); (real / "tools/dice/more.md").write_text("More.\n"); says(real, "roller", "Read `../tools/dice/more.md`."); says(real, "gamer", "Read `../tools/dice/SKILL.md`."); says(real, "bundle", "Read `cards/SKILL.md`."); (real / "bundle/short.md").symlink_to("cards/SKILL.md")
+    says(real, "box", "Read short.md."); says(real / "box", "chips", "In a box."); (real / "box/short.md").symlink_to("chips/SKILL.md")
+    def by(name): return [x["skill"] for x in ask(home, "show", name)["data"]["skills"][0]["links"]["from"]]
+    seen = {name: (by(name), [n for n in ("roller", "gamer", "reader", "bundle", "box", "dice", "cards") if f" {n} (" in ask(home, "remove", name, "--preview")["said"]]) for name in ("dice", "cards", "chips")}
+    case("a path to a skill in a folder of skills, or inside another skill, is about that one, for show and for remove", seen == {"dice": (["gamer", "roller"], ["roller", "gamer"]), "cards": (["bundle", "reader"], ["reader", "bundle"]), "chips": (["box"], ["box"])} and [x["skill"] for x in ask(home, "show", "gamer")["data"]["skills"][0]["links"]["to"]] == ["dice"], seen)
     (home / ".claude/skills").unlink(); own = home / ".claude/skills"; says(own, "pdf", "Of Claude."); (own / "pdf/template.md").write_text("Dear\n"); (own / "letters").symlink_to(real / "letters")
     gone = ask(home, "remove", str(own / "pdf"), "--preview")["said"]
     case("a file that is reached by the link in one folder alone is named for the agents that look there", "1 skill still tells Claude Code, OpenCode and Grok Build to read its files, which then does not work: letters (SKILL.md, line 5)." in gone, gone)

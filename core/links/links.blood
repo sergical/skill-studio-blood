@@ -6,7 +6,8 @@ namespace links
 @std.Json(rename_all: "kebab-case")
 pub enum How { Mentions, Reads, Starts }
 
-/// Line `line` of `file` names the skill `to`. `path` is where a path leads, from the folder that the skill's own lies in, and else empty. A link on the disk has no line, and is `file` itself.
+/// Line `line` of `file` names the skill `to`. For a path, `path` is where it leads from the skill's own folder, as `../docx/SKILL.md`, and else empty. Which skill lies there only the disk tells: `to` is then the one that
+/// the folder is called after, or empty when it is called after none. A link on the disk has no line, and is `file` itself.
 @derive(Eq, Show)
 pub struct Link { to: str, how: How, path: str, file: str, line: u64, text: str }
 
@@ -54,7 +55,7 @@ pub fn read(all: Names, me: str, file: str, text: str) -> Vec<Link> {
         let line = raw.trim()
         if line.starts_with("```") || line.starts_with("~~~") { code = !code; continue }
         if code || line.is_empty() { continue }
-        for x in in_line(all, me, file, line) { if x.0 != me { out.push(Link { to: x.0.clone(), how: x.1, path: x.2.clone(), file: file.clone(), line: n, text: first(line, SHOWN) }) } }
+        for x in in_line(all, me, file, line) { if x.0 != me || !x.2.is_empty() { out.push(Link { to: x.0.clone(), how: x.1, path: x.2.clone(), file: file.clone(), line: n, text: first(line, SHOWN) }) } }
     }
     out
 }
@@ -78,11 +79,12 @@ fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
     for (from, to) in paths(line) {
         rest = "${rest[0..from]}${std.text.repeat(" ", to - from)}${rest[to..rest.len()]}"
         let .Some(path) = beside(file, line[from..to]) else { continue }
-        let folder = path.split("/")[0].clone()
-        let (known, how): (Option<str>, How) = (all.meant(me, folder), if maybe(line, from, to) { .Mentions } else { .Reads })
+        if refused(line, from) { continue }
+        let how: How = if maybe(line, from, to) { .Mentions } else { .Reads }
+        let folder = if path.starts_with("../") { path.split("/")[1].clone() } else { "" }
         // A skill that is not there is shown only when it is needed.
-        if refused(line, from) || (known is .None && (how is .Mentions || !path.ends_with("/SKILL.md"))) { continue }
-        out.push((known ?? folder, how, path))
+        let absent = if how is .Reads && path.ends_with("/SKILL.md") { folder.clone() } else { "" }
+        out.push((all.meant(me, folder) ?? absent, how, path))
     }
     for (at, end, name) in started(rest) {
         let known = all.meant(me, name)
@@ -112,28 +114,36 @@ fn in_line(all: Names, me: str, file: str, line: str) -> Vec<(str, How, str)> {
     out
 }
 
-/// Where each path stands in `line` that leaves the folder of its file, as `../pdf/SKILL.md`.
+/// Where each path stands in `line` that starts at the folder of its file: `../pdf/scripts/fill.py`, or down from there a Markdown file, `cards/SKILL.md`.
 fn paths(line: str) -> Vec<(u64, u64)> {
     let (b, out, at): ([u8], Vec<(u64, u64)>, u64) = (std.bytes.of_str(line), [], 0)
-    while at + 3 <= b.len() {
-        if !(b[at] == '.' && b[at + 1] == '.' && b[at + 2] == '/') || (at > 0 && (is_letter(b[at - 1]) || b[at - 1] == '.' || b[at - 1] == '_')) { at += 1; continue }
+    while at < b.len() {
+        if !in_path(b[at]) { at += 1; continue }
+        let (start, slash) = (at, false)
+        while at < b.len() && in_path(b[at]) { slash = slash || b[at] == '/'; at += 1 }
         let end = at
-        while end < b.len() && (in_word(b[end]) || b[end] == '.' || b[end] == '/' || b[end] == '@') { end += 1 }
-        let next = end
         // The end of a sentence is no part of it.
-        while b[end - 1] == '.' { end -= 1 }
-        out.push((at, end))
-        at = next
+        while end > start && b[end - 1] == '.' { end -= 1 }
+        // One from the top of the disk or the home folder, and an address, start elsewhere.
+        if !slash || b[start] == '/' || (start > 0 && (b[start - 1] == ':' || b[start - 1] == '~')) { continue }
+        let path = line[start..end]
+        if path.starts_with("../") || path.ends_with(".md") { out.push((start, end)) }
     }
     out
 }
+fn in_path(c: u8) -> bool { in_word(c) || c == '.' || c == '/' || c == '@' || c == '_' }
 
-/// Where `path` in the file `file` of a skill leads, from the folder that the skill's own lies in, or `None` when it stays inside, goes further up, or names no file there.
+/// Where `path` in the file `file` of a skill leads, from the skill's own folder, or `None` when it goes further up than to the skills beside it, or names no file in a folder.
 fn beside(file: str, path: str) -> Option<str> {
-    let (parts, ups) = (path.split("/"), file.split("/").len())
-    if parts.len() < ups + 2 { return .None }
-    for i in 0..parts.len() { if (parts[i] == "..") != (i < ups) || parts[i].is_empty() || parts[i] == "." { return .None } }
-    .Some(std.text.join(parts.slice(ups, parts.len()), "/"))
+    let (at, up): (Vec<str>, u64) = (file.split("/"), 0)
+    at.truncate(at.len() - 1)
+    for part in path.split("/") {
+        if part.is_empty() { return .None }
+        if part == "." { continue }
+        if part != ".." { at.push(part.clone()) } else if at.is_empty() { up += 1 } else { at.truncate(at.len() - 1) }
+    }
+    if up > 1 || at.len() < 2 { return .None }
+    .Some("${std.text.repeat("../", up)}${std.text.join(at, "/")}")
 }
 
 /// What `line` has the agent start, as in `call the Skill tool with "pdf"`, and `twice, for "pdf" and "docx"`: where that begins, and where each name ends.
