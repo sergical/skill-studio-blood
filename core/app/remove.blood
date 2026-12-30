@@ -98,10 +98,10 @@ fn unread_record(r: Run, lost: Vec<facts.Unread>, names: Vec<str>, sides: Vec<bo
     .Some(out)
 }
 
-/// The edits that take the skills `held` out of the records of the installers they came by, all of each source marked so. A record that cannot be changed safely stops it.
-fn struck(r: Run, a: Look, held: Vec<Held>) -> Result<Vec<change.Edit>, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
+/// The edits that take the skills `held` out of the records of the installers they came by, all of each source marked so. `known` has the source of each that Skill Studio's record names. A record that cannot be changed safely stops it.
+fn struck(r: Run, a: Look, held: Vec<Held>, known: Vec<(str, str, str)>) -> Result<Vec<change.Edit>, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
     let says: Vec<Vec<sources.Say>> = []
-    for h in held { says.push(h.source.without(h.names, h.all) ?? { return .Err(not_ours(r, h.source, h.names)) }) }
+    for h in held { says.push(h.source.without(h.names, h.all, known) ?? { return .Err(not_ours(r, h.source, h.names)) }) }
     match edits_for(a, says)? { .Ok(edits) => .Ok(edits), .Err(i) => .Err(not_ours(r, held[i].source, held[i].names)) }
 }
 
@@ -118,9 +118,12 @@ fn edits_for(a: Look, says: Vec<Vec<sources.Say>>) -> Result<Vec<change.Edit>, u
     .Ok(out)
 }
 
-/// The record that `edits` write though it lies outside the repo of look `a`, as a sentence without its end, or `None`. `repo` is what the reader knows the repo by.
+/// What `edits` write though it lies outside the repo of look `a`, a record or what stands for a copy, as a sentence without its end, or `None`. `repo` is what the reader knows the repo by.
 fn outside(r: Run, a: Look, edits: Vec<change.Edit>, repo: str) -> Option<str> needs { disk.Read } {
-    for e in edits { if e is .Keys { at, .. } && !change.under(at.real, a.facts.root, false) { return .Some("${answer.short(r.home, at.asked)} leads out of ${repo}, to ${answer.short(r.home, at.real)}") } }
+    for e in edits {
+        let at = match e { .Keys { at, .. } | .Put { at, .. } | .Swap { at, .. } => at.clone() }
+        if !change.under(at.real, a.facts.root, false) { return .Some(if at.asked == at.real { "${answer.short(r.home, at.real)} is outside ${repo}: a link in the repo leads there" } else { "${answer.short(r.home, at.asked)} leads out of ${repo}, to ${answer.short(r.home, at.real)}" }) }
+    }
     .None
 }
 
@@ -314,7 +317,13 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
         if !left.is_empty() && !(h.source.installer is .SkillStudio) { back.push("${spoken(h.source.records.map { f => answer.short(r.home, f) })} still ${if h.source.records.len() == 1 { "names" } else { "name" }} ${spoken(left)}, so ${installer(h.source.installer)} may put back what goes here.\n") }
         if !goes.is_empty() || h.all { lost.push(Held { source: h.source.clone(), names: goes.map { k => k.name.clone() }, all: h.all && left.is_empty() }) }
     }
-    match struck(r, a, lost.filter { h => !(h.source.installer is .SkillStudio) })? { .Err(no) => return .Err(no), .Ok(all) => edits.append_move(all) }
+    // A row for every skill of a source brings one that is the person's own by our record too.
+    let known: Vec<(str, str, str)> = []
+    for h in lost.clone() { if h.source.installer is .SkillStudio { for k in h.skills() {
+        known.push((k.name.clone(), h.source.name.clone(), k.inside.clone() ?? ""))
+        for f in k.folders ?? [] { for (s, _) in holders(from.sources, k.name, f, .Some(h.source.clone()), .Some(k.clone()), h.source.repo is .Some(_)) { if !(lost.any { l => l.source.records == s.records && (l.all || l.names.contains(k.name)) }) { lost.push(Held { source: s.clone(), names: [k.name.clone()], all: false }) } } }
+    } } }
+    match struck(r, a, lost.filter { h => !(h.source.installer is .SkillStudio) }, known)? { .Err(no) => return .Err(no), .Ok(all) => edits.append_move(all) }
     if here && outside(r, a, edits, repo) is .Some(why) { return .Err(because("${why}, and names ${spoken(names)} there", [])) }
     let records = edits.filter { e => e is .Keys { .. } }.map { e => answer.short(r.home, change.path_of(e)) }
     let (gone, its): (Vec<str>, Option<str>) = ([], .None)

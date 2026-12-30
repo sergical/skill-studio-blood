@@ -182,7 +182,7 @@ pub fn Source.asks_for(s: Source, name: str, source: str, inside: str, folder: s
     b.asked.any { w => w.takes(name, source, inside) }
 }
 
-/// Where the records of dotagents' source `s` name the skills `names`, of which `known` has the source and the folder there of those that only another record names. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too.
+/// Where the records of dotagents' source `s` name the skills `names`, of which `known` has the source and the folder there of those that another record names: the lock may have no more than where `sync` found one. A row for every skill of a source would bring one again, so it gets a place in its `exclude`, and with `all` that row goes too.
 /// In a repo dotagents also keeps git from its folders, by lines that would hide a later skill of the same name. `None` when a record is not one it writes.
 fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, str)>) -> Option<Vec<Say>> needs { disk.Read } {
     let Both { list_at, list, asked, lock_at, has } = both_of(s)?
@@ -195,8 +195,8 @@ fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, s
         if w.name != "*" { if names.contains(w.name) && (!all || s.is_called(w.source)) { out.push(Say { file: list_at.clone(), skill: w.name.clone(), place: row, to: .None }) }; continue }
         if all && s.is_called(w.source) { out.push(Say { file: list_at.clone(), skill: "", place: row, to: .None }); continue }
         for name in names {
-            let (from, inside): (str, str) = if has.lookup_str(name) is .Some(is) { (no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") } else if known.find({ k => k.0 == name }) is .Some(k) { (k.1.clone(), k.2.clone()) } else { ("", "") }
-            if w.takes(name, from, inside) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
+            let is = has.lookup_str(name) ?? Map.new()
+            if w.takes(name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") || known.any({ k => k.0 == name && w.takes(name, k.1, k.2) }) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
         }
     }
     for name in names {

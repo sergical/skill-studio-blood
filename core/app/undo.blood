@@ -9,13 +9,14 @@ fn unmet(home: str, a: Look) -> Unmet needs { disk.Read } fails { std.sys.IoErro
 
 /// Why change `c` should not be made again, by a look now, and what can be done about it. `redo`, its preview and every offer of it in the history ask this one question before anything is written:
 /// whether what was asked for then would come about with the settings as they are now, as when it was made first, and whether each of its skills would stand as the wants file, with the change's own keys in it, asks now. A change is made again as it was made, so all of it is asked for the folder it was made in: see `otherwise` for the one the command runs in.
-/// Of a removal it is what `remove` itself asks, and the removal comes back. Of a mended header it is what `fix` asks.
+/// Of a removal it is what `remove` itself asks, and the removal comes back. Of an `own` it is what `own` itself would do. Of a mended header it is what `fix` asks.
 /// It is asked of the agents that counted when it was made and of those that count now, so that hiding one since does not stand in the way. What the wants file asks now is a question about those that count now alone.
 fn unwelcome(all: Run, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let r = Run { who: all.all.filter { g => c.counted.is_empty() || c.counted.contains(g.key) || all.who.any { w => w.id == g.id } }, ..all.clone() }
     let a = look(r.who, c.home, c.from)
     let x = match same_removal(r, a, c)? { .Ok(x) => x, .Err(no) => return .Err(no) }
     if x is .Some(_) { return .Ok(x) }
+    if other_own(r, a, c)? is .Some(no) { return .Err(no) }
     if change.mends(c) {
         let .Some(k) = a.at.lookup_str(c.hopes[0].folder) else { return .Err(because("no agent looks in ${answer.short(c.home, c.hopes[0].folder)} now", [])) }
         // Only the agents it is recorded for may lose the skill again when it is stopped halfway.

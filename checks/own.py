@@ -151,6 +151,27 @@ def taken_back():
     case("when another program brings back the old agents.toml, look, show and outdated say that the next install writes over the skill, and own mends it", all_done(seen) and ["own" in offers(a)[0] and "ask for it too" in a["said"] for a in seen] == [True] * 3 and "for it too" not in quiet["said"] + after["said"] and "Mine." in (home / ".agents/skills/pdf/SKILL.md").read_text(), [quiet, seen, after])
 
 
+def reviewed():
+    """What the first review found."""
+    home = new("second", "npx"); (home / ".claude/skills").unlink(); shutil.copytree(home / ".agents/skills/pdf", home / ".claude/skills/backup"); edit(home); was = now(home); a = do(home, "own", "pdf"); held = now(home) == was; do(home, "remove", "~/.claude/skills/backup"); b = do(home, "own", "pdf")
+    # When this fails: `foremost` or `held` in `owned`.
+    case("a second folder with a skill of that name does not hide the installer's: both are named, and without it own works", a["end"] == "Failed" and held and ["remove", "~/.claude/skills/backup"] in offers(a) and ["remove", "~/.agents/skills/pdf"] in offers(a) and b["end"] == "Done" and "pdf" not in (home / ".agents/.skill-lock.json").read_text(), [a, b])
+
+    home = new("gone", "dot"); do(home, "own", "pdf"); (home / ".agents/skills/pdf/guide.txt").unlink(); was = now(home); a = do(home, "outdated", "pdf"); b = do(home, "update", "pdf")
+    # When this fails: `exact` in `changes` in fetch/compare.blood.
+    case("a link that a person took out of their skill is an edit", a["data"]["sources"][0]["skills"][0]["edited"] is True and b["end"] == "Failed" and now(home) == was, [a, b])
+
+    home = new("old-lock", "npx", at="p"); top = home / "p"; lock = top / "skills-lock.json"; has = json.loads(lock.read_text()); has["version"] = 1
+    for k in has["skills"].values(): del k["commit"], k["skillFolderHash"]
+    lock.write_text(json.dumps(has, indent=2)); a = do(home, "own", "pdf", "--here", at=top)
+    # When this fails: `Owned.told`.
+    case("the command that own names for a repo's skill is about the repo's", a["end"] == "Done" and "skill-studio update pdf --original --here " in a["said"], a)
+
+    home = new("outside", "npx", at="p"); top = home / "p"; (top / ".claude/skills").unlink(); shutil.copytree(top / ".agents/skills/csv", home / "mine/csv"); (top / ".claude/skills").symlink_to("../../mine"); was = now(home); a = do(home, "own", "csv", "--here", at=top)
+    # When this fails: `outside` in app/remove.blood.
+    case("own --here writes nothing where a link leads out of the repo", a["end"] == "Failed" and "outside this repo" in a["said"] and now(home) == was, a)
+
+
 def real():
     """What the installers themselves do next. `npm` puts them into a folder of their own, and they get the source from the daemon."""
     tools = BASE / "tools"; tools.mkdir(); start(tools, BASE, "npm", "install", "--prefix", tools, "--cache", BASE / "npm", "--no-audit", "--no-fund", "skills@1.13.1", "@sentry/dotagents@3.5.0"); bins = tools / "node_modules/.bin"
@@ -161,6 +182,20 @@ def real():
     case("dotagents: install, sync and install leave the edited skill alone, and bring the newest of the others", a["end"] == "Done" and [r.returncode for r in runs] == [0] * 3 and "Mine." in text and "Newer." in (d / "skills/csv/SKILL.md").read_text(), [a, [r.stdout + r.stderr for r in runs], text])
     b = do(home, "outdated", "pdf"), do(home, "look"); case("... and pdf is still ours alone after sync", [s["installer"] for s in b[0]["data"]["sources"]] == ["skill-studio"] and "for it too" not in b[1]["said"], b)
     home = new("real-none", "dot"); edit(home); start(home, home, *dot, "install"); case("... and without own it writes over the edit", "Mine." not in (home / ".agents/skills/pdf/SKILL.md").read_text())
+
+    # When one of these three fails: `dotagents_says`, `held_still` or `other_own`.
+    home = new("real-back", "dot"); d = home / ".agents"; start(home, home, *dot, "install"); old = (d / "agents.toml").read_text(); edit(home); do(home, "own", "pdf"); start(home, home, *dot, "sync"); (d / "agents.toml").write_text(old); a = do(home, "own", "pdf"); run = start(home, home, *dot, "install")
+    case("when the old agents.toml comes back after sync, own again keeps the edit from the next install", a["end"] == "Done" and run.returncode == 0 and "Mine." in (d / "skills/pdf/SKILL.md").read_text(), [a, run.stdout + run.stderr])
+    home = new("real-remove", "dot"); d = home / ".agents"; start(home, home, *dot, "install"); old = (d / "agents.toml").read_text(); do(home, "own", "pdf"); (d / "agents.toml").write_text(old); a = do(home, "remove", "pdf"); run = start(home, home, *dot, "install"); case("... and remove keeps the next install from bringing the skill back", a["end"] == "Done" and run.returncode == 0 and not (d / "skills/pdf").exists(), [a, run.stdout + run.stderr])
+
+    home = new("real-redo", "dot"); d = home / ".agents"; start(home, home, *dot, "install"); do(home, "own", "pdf"); do(home, "undo")
+    with open(d / "skills/pdf/guide.txt", "a") as f: f.write("Mine.\n")
+    was = now(home); a = do(home, "redo"); held = now(home) == was; b = do(home, "own", "pdf"); start(home, home, *dot, "install")
+    case("redo of own does not put the old text over an edit made after undo, and the own that it offers keeps it", a["end"] == "Failed" and held and ["own", "pdf"] in offers(a) and b["end"] == "Done" and "Mine." in (d / "skills/pdf/guide.txt").read_text(), [a, b])
+
+    home = new("real-row", "dot"); d = home / ".agents"; row = '[[skills]]\nname = "*"\nsource = "acme/kit"\n'; (d / "agents.toml").write_text((d / "agents.toml").read_text().replace('"*"', '"csv"')); start(home, home, *dot, "install"); do(home, "own", "csv"); do(home, "undo"); write(d / "agents.toml", (d / "agents.toml").read_text() + "\n" + row)
+    a = do(home, "redo"); b = do(home, "own", "csv"); at = d / "skills/csv/SKILL.md"; at.write_text(at.read_text() + "Mine.\n"); start(home, home, *dot, "install")
+    case("redo of own sees a row that came since, and the own that it offers keeps the edit", a["end"] == "Failed" and ["own", "csv"] in offers(a) and b["end"] == "Done" and "Mine." in at.read_text(), [a, b])
 
     home = BASE / "homes/real-npx"; (home / ".claude").mkdir(parents=True); start(home, home, *npx, "add", "acme/kit", "--global", "--yes", "--agent", "claude-code", "cursor", "--skill", "pdf", "csv"); lock = home / ".agents/.skill-lock.json"; there = lock.exists() and set(json.loads(lock.read_text())["skills"])
     commit({"skills/pdf/steps.txt": "three\n", "skills/csv/SKILL.md": text_of("csv", "Third.\n")}); edit(home); a = do(home, "own", "pdf"); run = start(home, home, *npx, "update", "--global", "--yes")
@@ -181,6 +216,6 @@ if __name__ == "__main__":
     daemon = subprocess.Popen(["git", "daemon", "--export-all", "--reuseaddr", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE / 'srv'}"], env=env(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.5)
     try:
         if "--real" in sys.argv: real()
-        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); taken_back()
+        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); taken_back(); reviewed()
     finally: daemon.terminate(); daemon.wait(); shutil.rmtree(BASE)
     print(f"{len(wrong)} wrong"); sys.exit(1 if wrong else 0)

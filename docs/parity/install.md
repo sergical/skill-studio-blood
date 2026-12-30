@@ -98,7 +98,7 @@ What `update` leaves as it is, because it is rare:
 - `--pin` that changes no file asks neither for `--trust` nor for an unedited folder, since nothing on the disk is written over.
 - A skill whose folder is a link: it is left alone and named, since what is behind it is not the installer's.
 - A file that the person set to mode 600 comes back as 644: git keeps only the bit that lets a file run.
-- A file that a person deleted, of those that an installer put for a link of the source, comes back with the new version. Any other deleted file counts as an edit.
+- A file that a person deleted, of those that an installer put for a link of the source, comes back with the new version. Any other deleted file counts as an edit, and in a skill that is the person's own by our record each one does.
 - A link of the source that leads to another link: what it leads to counts as not known, so the skill stays unless Skill Studio installed it.
 - A skill of `npx skills` whose copies that agents here load were all deleted by hand, while one for an agent this program does not know is still there: `update` says that its folder is gone, and has `npx skills`' own command.
 - A copy that `npx skills` put into a folder `skills` at the top of a repo, for OpenClaw: `update` leaves it as it is, since authors keep the skills they write there.
@@ -125,6 +125,7 @@ What `own` leaves as it is:
 - `own` takes one skill or several, and no whole source.
 - A skill of a plugin, of an npm package or from a website stays with what brought it.
 - `update --from` still refuses a skill that the person edited.
+- A file that is saved through a link into dotagents' own copy in the very moment that `own` runs: the skill may keep the text from before it.
 - Another program that brings back the old `agents.toml`, with an `install` before anyone looks, writes over the edit. So does `skills add` of the same skill by hand.
 - A source with links that lead out of the skill, which `update` refuses: `own` works, and `--original` does not.
 
@@ -361,10 +362,14 @@ An installer writes over what a person edited in a skill it put here: the next `
 | The record has neither, or two records name different versions | The skill is the person's, and the answer says that what they edited cannot be told from the source's text: `update NAME --original` works, and an update that keeps edits does not | The same |
 | The skill was copied from a folder on this Mac | No source is written down, as for one made by hand | There is nothing to ask for a newer version |
 | `npx skills` has several copies of it that hold the same | One stays, and the others become links to it | An edit in one would not be in the next |
-| Those copies differ | Refused, with a `remove PATH` for each | Only a person knows which one is right |
+| Those copies differ, or another folder has a skill of that name with other files | Refused, with a `remove PATH` for each | Only a person knows which one is right |
+| Several folders have a skill of that name | It is the one that an installer put there, whichever is found first. A folder of another name that holds the same stays as it is | A backup is no installer's copy |
+| `--here`, and a link in the repo leads a copy or a record out of it | Refused, and nothing is written there | That place is not the repo's |
 | `--here`: the skill is the repo's | The records in the repo let go of it, and the line in `.agents/.gitignore` goes too. The answer says that the others get it as a skill made by hand once its folder is committed, and that no installer brings it to them before that | The choices file is one person's alone, and a repo has no record of ours |
 | `agents.toml` is a link, or chezmoi has a file for it | The answer names the other file, which has to say the same. chezmoi's is found by its name, and chezmoi is not run. Without either, a sentence says that a program which writes `agents.toml` needs it too | Else that program brings the old list back |
-| An installer's list asks for a skill of the person's all the same | `look`, `show` and `outdated` say so, with `own NAME`, which mends it | |
+| An installer's list asks for a skill of the person's all the same | `look`, `show` and `outdated` say so, with `own NAME`, which mends it. `remove` takes the skill out of that list too | Else the next install writes over it, or brings it back |
+| A record would still ask for the skill after the change | Refused, with the record. `own` reads the records as they would be, by the same `holders`, before it writes | It must not promise what does not hold |
+| `redo` | It works out `own` as things are now, and goes on only when that is what was done then. Else nothing changes, and it offers `own NAME` | An edit made since, or a new row in `agents.toml`, was not known then |
 | `own` twice, or of a skill made by hand or got by `add` | `Done`, one sentence, and nothing is written | It is so already |
 | A plugin's skill, Claude Code's own, a skill inside another one, a whole source | Refused, with the reason | A plugin comes whole |
 | `undo`, and the skill was edited since `own` | The records are as before, byte for byte, and the edit stays. The answer says that the installer writes over it again | `own` changes no folder as a whole |

@@ -65,7 +65,8 @@ fn is_link(i: Item) -> bool { i.mode == "120000" || i.mode == "160000" }
 
 /// THE RULE of what a person has in `folder` that another version would take from them: how its files differ from those the source has, `base`, and the first one there of which that is not known. A file called as one of `left_out` may be missing here, and so may what
 /// an installer put for one of `links`. A link there may also be the source's own, or lead to the same place in a copy of the source.
-fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>) -> (Vec<Change>, Option<str>) needs { disk.Read } fails { std.sys.IoError } {
+/// With `exact`, for a skill that is the person's own, no installer may have left out what a link stands for: when it is missing, the person took it away.
+fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>, exact: bool) -> (Vec<Change>, Option<str>) needs { disk.Read } fails { std.sys.IoError } {
     let (here, doubt): (Vec<Item>, Option<str>) = ([], .None)
     files(folder, "", mut here)?
     let has: Map<str, Item> = Map.new()
@@ -82,7 +83,9 @@ fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>) ->
         let as_before = if was is .Some(w) { w == i } else { by_itself(i.path) }
         if !as_before { out.push(Change { path: i.path.clone(), was: if was is .Some(w) { w.hash.clone() } else { "" }, at: std.path.join(folder, i.path), text: i.mode.starts_with("100") && i.mode == (if was is .Some(w) { w.mode.clone() } else { "100644" }) }) }
     }
-    for i in base { if !seen.contains(i.path) && !by_itself(i.path) && !left_out.contains(std.path.file_name(i.path) ?? "") && !(links.any { l => l.path == i.path || i.path.starts_with("${l.path}/") }) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "", text: false }) } }
+    for i in base { if !seen.contains(i.path) && !by_itself(i.path) && !left_out.contains(std.path.file_name(i.path) ?? "") && !(links.any { l => (l.path == i.path || i.path.starts_with("${l.path}/")) && (!exact || seen.contains(l.path)) }) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "", text: false }) } }
+    // Of a link to what is not known the source has nothing in `base`.
+    if exact { for l in links { if l.to.is_empty() && !left_out.contains(std.path.file_name(l.path) ?? "") && !(here.any { i => i.path == l.path || i.path.starts_with("${l.path}/") }) { out.push(Change { path: l.path.clone(), was: l.hash.clone(), at: "", text: false }) } } }
     (out, doubt)
 }
 
@@ -208,7 +211,7 @@ fn settable(base: Vec<Item>, path: str) -> Option<str> {
 pub fn Shelf.edited(s: Shelf, inside: str, folder: str, left_out: Vec<str>, exact: bool) -> Vec<str> needs { disk.Read, tools.Tools } fails { std.sys.IoError, Unknown } {
     let (base, links) = s.repo.copied(s.all, inside, [])
     let (out, now): (Vec<str>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
-    for c in changes(folder, base, links, left_out)?.0 {
+    for c in changes(folder, base, links, left_out, exact)?.0 {
         if c.text && settable(base, c.path) is .Some(name) {
             now.clear()
             disk.Read.read_into(c.at, mut now)?
@@ -251,8 +254,8 @@ struct Half { stand: Stand, base: Vec<Item>, all: Vec<Change>, sure: bool }
 
 fn nothing(why: str) -> Stand { Stand { state: .None, inside_now: .None, edited: .None, why: .Some(why.clone()) } }
 
-/// `from` is what the source has of the installed version, and the folder of the skill in that, `old` and `new` are those of `place`, `lost` the links whose text the source did not give, and `left_out` that of `Held`. `same` is whether the folder's hash is still the recorded one, `None` when the record has none.
-fn half(r: Repo, s: Installed, from: Option<(Vec<Item>, str)>, old: Option<Vec<Item>>, new: Vec<Item>, same: Option<bool>, lost: Vec<str>, left_out: Vec<str>) -> Half needs { disk.Read, tools.Tools } {
+/// `from` is what the source has of the installed version, and the folder of the skill in that, `old` and `new` are those of `place`, `lost` the links whose text the source did not give, and `left_out` and `exact` those of `Held`. `same` is whether the folder's hash is still the recorded one, `None` when the record has none.
+fn half(r: Repo, s: Installed, from: Option<(Vec<Item>, str)>, old: Option<Vec<Item>>, new: Vec<Item>, same: Option<bool>, lost: Vec<str>, left_out: Vec<str>, exact: bool) -> Half needs { disk.Read, tools.Tools } {
     let .Some(inside) = s.inside else { return Half { stand: nothing("The record does not say in which folder of the source it is."), base: [], all: [], sure: false } }
     let base: Option<Vec<Item>> = if from is .Some((all, at)) { let own = below(all, at); if own.is_empty() { .None } else { .Some(own) } } else { .None }
     let out = Half { stand: Stand { state: .None, inside_now: place(s, inside, base, old, new), edited: .None, why: .None }, base: base.clone() ?? [], all: [], sure: base is .Some(_) }
@@ -266,7 +269,7 @@ fn half(r: Repo, s: Installed, from: Option<(Vec<Item>, str)>, old: Option<Vec<I
     out.base = own
     let doubt: Option<str> = .None
     for f in folders {
-        let (all, not_known) = changes(f, out.base, links, left_out) catch { std.sys.IoError { kind, path } => { out.stand.why = .Some("${path} could not be read: ${kind}."); return out } }
+        let (all, not_known) = changes(f, out.base, links, left_out, exact) catch { std.sys.IoError { kind, path } => { out.stand.why = .Some("${path} could not be read: ${kind}."); return out } }
         out.all.append_move(all)
         if not_known is .Some(p) { doubt = .Some(std.path.join(f, p)) }
     }
@@ -313,7 +316,7 @@ fn compared(address: str, held: Vec<Held>, folder: str) -> Vec<Now> needs { tool
                     if s.inside is .Some(at) && at != "." && skills_in(new).contains(at) { same = .Some(r.told(["rev-parse", "--verify", "${n.commit}:${at}"])?.trim() == t) }
                     if same == .Some(true) { from = .Some((new.clone(), s.inside.clone() ?? ".")) }
                 }
-                of.push(half(r, s, from, old, new, same, unread, held[i].left_out))
+                of.push(half(r, s, from, old, new, same, unread, held[i].left_out, held[i].exact))
             }
         }
         halves.push(of)
