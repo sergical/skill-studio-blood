@@ -1019,6 +1019,46 @@ def which_agents_count():
     case("while the choices file does not tell, every agent counts, no history is read, and each answer says why", all(a["end"] == "Done" and len(a["data"]["agents"]) == 6 and str(wants) in [u["path"] for u in a["data"]["unread"]] for a in seen) and not (home / "own/asked").exists(), [[a["end"], a["said"][:200], a["data"] and a["data"].get("unread")] for a in seen])
 
 
+def skills_no_agent_loads():
+    """When these fail: `scan.own`, which looks at the shared folder for no agent, `add.for_none`, or `remove.may_go`."""
+    home = new_home(("pdf", "tax"), (".claude",)); (home / ".claude/skills").unlink(); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/pdf", "pdf", "license: MIT\n")
+    listed = {s["name"]: s for s in json.loads(program(repo, home, "list").stdout)["data"]["skills"]}; shown = ask(home, "show", "pdf"); there = json.loads(program(repo, home, "show", "own").stdout)
+    case("a skill in the shared folder that no agent here loads is in list and show, of home and of a repo, and show says so", set(listed) == {"pdf", "tax", "own"} and not any(e["loads"] for s in listed.values() for e in s["each"]) and all("No agent on this Mac loads it" in a["said"] for a in (shown, there)), [list(listed), shown, there])
+    other = ask(home, "add", "src/pdf"); ways = [next((n["args"] for n in a["next"] if n["args"][0] == "add"), None) for a in (shown, there)]
+    made = [json.loads(program(at, home, *args).stdout)["end"] if args else None for at, args in zip((home, repo), ways)]
+    case("add of another one of that name names the one that is there, and the way show gives makes it load", other["end"] == "Failed" and ".agents/skills/pdf" in other["said"] and made == ["Done", "Done"] and (home / ".claude/skills/pdf/SKILL.md").is_file() and (repo / ".claude/skills/own/SKILL.md").is_file(), [other, ways, made])
+    gone = [ask(home, "remove", name)["end"] for name in ("pdf", "tax")]
+    case("remove takes such a skill, with and without a link to it", gone == ["Done", "Done"] and not any(os.path.lexists(home / at) for at in (".agents/skills/pdf", ".claude/skills/pdf", ".agents/skills/tax")), gone)
+
+
+def hiding_an_agent_later():
+    """What was chosen, changed or counted before an agent was hidden. When these fail: `can.waits`, `unwelcome`, `begun`, `counting`, or `uses.refresh`."""
+    home = new_home(("pdf",)); repo = home / "r"; (repo / ".git").mkdir(parents=True)
+    here = lambda *args: json.loads(program(repo, home, *args).stdout)
+    here("set", "pdf", "ask", "--here", "--agent", "claude"); ask(home, "agents", "hide", "claude"); off = here("set", "pdf", "off", "--here"); stands = tomllib.loads((home / ".agents/wants.toml").read_text())
+    case("set --here for all others leaves a hidden agent's choice for that repo", off["end"] in ("Done", "Partial") and stands["repos"] == {"~/r": {"pdf": {"all": "off", "claude": "ask"}}}, [off["said"], stands])
+
+    home = new_home(("pdf",)); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
+    fixed = ask(home, "fix", "odd")["undo"]; ask(home, "agents", "hide", "pi"); back = [ask(home, *args)["end"] for args in (["undo", fixed], ["redo"])]
+    case("a change made before an agent was hidden is taken back and made again as before", back == ["Done", "Done"], back)
+    at = home / ".claude/plugins/cache/shop/tools/1"; skill_at(at, "skills/lint", "lint")
+    for file, text in ((at / ".claude-plugin/plugin.json", '{"name":"tools","version":"1"}'), (home / ".claude/settings.json", '{"enabledPlugins":{"tools@shop":true}}'), (home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(at), "version": "1"}]}}))): file.parent.mkdir(parents=True, exist_ok=True); file.write_text(text)
+    off = ask(home, "set", "tools@shop", "off")["undo"]; ask(home, "agents", "hide", "claude"); back = [ask(home, *args) for args in (["undo", off], ["redo"])]
+    case("so is one of a plugin, and both say that they touch the hidden agent", all(a["end"] == "Done" and "Claude Code, which is hidden" in a["said"] for a in back), back)
+    ask(home, "undo", fixed); ask(home, "agents", "show", "pi", "claude"); (home / ".cursor/skills").mkdir(); ask(home, "agents", "hide", "cursor"); plan = ask(home, "fix", "odd", "--preview"); (home / ".cursor/skills").chmod(0); both = [ask(home, "fix", "odd", *more) for more in (["--preview"], [])]; (home / ".cursor/skills").chmod(0o755)
+    case("the preview of fix names a hidden agent it touches, and refuses what fix refuses", "Cursor, which is hidden" in plan["said"] and [a["end"] for a in both] == ["Failed", "Failed"], [plan, both])
+
+    home = new_home(("pdf",), (".claude", ".cursor")); ask(home, "agents", "hide", "cursor"); (home / ".claude").rename(home / "away"); rows = ask(home, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
+    case("a hidden agent stays hidden when no other is found any more", ids(rows["hidden"]) == ["cursor"] and "cursor" not in ids(rows["agents"]) and "Cursor" not in run(home, "uses", "pdf").stdout, rows)
+
+    home = new_home(("pdf", "tax"), (".claude", ".cursor")); at = lambda name: str(home / f".agents/skills/{name}/SKILL.md"); say = lambda name, **more: json.dumps({**more, "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": at(name), "path": at(name)}}]}}, separators=(",", ":")) + "\n"
+    for name, line in ((".claude/projects/-r/c1.jsonl", say("tax", type="assistant", cwd=str(home), sessionId="c1", timestamp=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()))), (".cursor/projects/r/agent-transcripts/u1/u1.jsonl", say("pdf", role="assistant"))): (home / name).parent.mkdir(parents=True); (home / name).write_text(line)
+    ask(home, "agents", "hide", "cursor", "--history"); ask(home, "uses"); rows, told = ask(home, "agents")["data"]["agents"], ask(home, "uses")["data"]["agents"]; ask(home, "agents", "show", "cursor")
+    unused = [s["name"] for s in ask(home, "list", "--not-used")["data"]["skills"]]; known = {g["id"]: g["why"] for g in ask(home, "agents")["data"]["agents"]}; found = ask(home, "uses", "pdf")["data"]["skills"][0]["used"]
+    case("the uses of an agent that no count has read are not known, so no skill is called not used, and the next count finds them", "pdf" not in unused and known["cursor"] and found["agents"] == ["cursor"], [unused, known, found])
+    case("agents gives the same reason as uses why nothing is known of an agent", [g["why"] for g in rows] == [g["why"] for g in told], [rows, told])
+
+
 def removing():
     # A skill with a script, a link and a private file, and Claude Code's link to it. When these fail: `removal` in the package `app`, then `change.differs` or `change.planned`.
     home = new_home(); own, at = home / ".claude/skills", home / ".agents/skills/pdf"; own.unlink(); own.mkdir(); (own / "pdf").symlink_to("../../.agents/skills/pdf")
@@ -1799,6 +1839,8 @@ with tempfile.TemporaryDirectory() as BASE:
     add_and_new()
     keeping_the_newest()
     which_agents_count()
+    skills_no_agent_loads()
+    hiding_an_agent_later()
     removing()
     removing_by_id()
     removing_from_a_repo()

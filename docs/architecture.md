@@ -174,9 +174,13 @@ this run and it was edited since, `undo`, `redo` and `history` say which variabl
 is started in. The window gets none from a shell's settings, so it has to ask for them (step 27).
 
 **Which agents count.** `counting` in `core/app/agents.blood` is the one place that decides it: those whose settings folder is there, such as `~/.cursor`, or whose history, without the ones the person hid with `agents hide`. No command asks for itself.
-An agent that comes later counts from then on, and `look` then names the choices it does not have yet. With none found all six count. While the choices file cannot be read or is of a later version, nobody is hidden and no history is read.
+An agent that comes later counts from then on, and `look` then names the choices it does not have yet. The hidden ones are taken out first: when none of the others is found, all the others count, and a hidden one stays hidden. While the lists of hidden agents in the choices file cannot be read, or the file is of a later version, nobody is hidden and no history is read.
+When those lists can be read they hold, whatever else in the file is wrong, such as a line about a skill: that keeps more private.
+A command that writes, and a count, work it out once they hold their lock and what did not finish was sent back (`counted_now`), since either may have changed it.
 Reading and writing are two things: a change is made, checked and taken back by all agents, so an older one that wrote for a hidden agent can still be undone, and `remove` takes a link in its folder with what the link leads to.
-Where a change touches a file or a folder that a hidden agent uses too, one sentence at the end of the answer says so (`also_hidden`). The words of an older change in `history` stay as they were typed.
+Where a change touches a file or a folder that a hidden agent uses too, one sentence at the end of the answer says so (`also_hidden`). The words of an older change in `history` stay as they were typed. A preview asks what its command asks, and of every agent: both go through `begun`.
+A change also keeps which agents counted when it was made (`counted`). `redo` asks of those and of the ones that count now whether the change still does what it did. It does not ask that of every agent, since `add` takes a skill also when a hidden agent has another one of that name, and `redo` would then refuse it.
+**The shared folder**, `~/.agents/skills` and that of a repo, belongs to no agent: it is always looked at (`Facts.shared`), also when no agent that counts looks there, as on a Mac with Claude Code alone. A skill there that no agent loads is in `list` and `show`, and `show` offers the `add` that makes the missing link.
 
 **Claude Code's settings** count as a whole file or not at all. One value it does not know under `skillOverrides` (it knows `on`, `name-only`, `user-invocable-only` and `off`) or under `enabledPlugins`
 (`true`, `false` and lists of texts) makes it skip that file: every other choice for a skill or a plugin in it, and its model too. The next settings file still counts. This was asked of Claude Code 2.1.358.

@@ -214,7 +214,7 @@ def other_records():
     write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"pdf": row("pdf", skillFolderHash=tree("pdf")), "tax": row("tax", skillFolderHash=tree("tax"), commit=first), "ink": row("ink", skillFolderHash=tree("ink")), "nib": row("nib", skillFolderHash="1" * 40)}}))
     for n in ("pdf", "tax", "ink", "nib"): install(home, n, kit, f"skills/{n}", first)
     (home / ".agents/skills/tax/metadata.json").unlink(); write(home / ".agents/skills/nib/SKILL.md", text_of("nib", "As it was long ago.\n"))
-    root = home / "moved/plugins"; here = root / "cache/market/shop/1.0.0"; (home / ".codex").mkdir()
+    root = home / "moved/plugins"; here = root / "cache/market/shop/1.0.0"
     for n in ("drill", "saw"): write(here / f"skills/{n}/SKILL.md", text_of(n))
     write(root / "marketplaces/market/.claude-plugin/marketplace.json", json.dumps({"name": "market", "plugins": [{"name": "shop", "source": "./plugins/shop"}]}))
     write(root / "known_marketplaces.json", json.dumps({"market": {"source": {"source": "git", "url": served("papers")}, "installLocation": str(root / "marketplaces/market")}}))

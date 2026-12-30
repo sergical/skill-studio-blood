@@ -31,9 +31,6 @@ def run(home, *args, more={}):
 def ask(home, *args, **more): return json.loads(run(home, "add", *args, "--json", **more).stdout)
 def write(path, text): path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
 def text_of(name, more=""): return f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n{more}"
-def agents_of(home):
-    """Claude Code and Codex are on this Mac: Claude Code alone does not look in the folder that agents share."""
-    for folder in (".claude", ".codex"): (home / folder).mkdir(parents=True)
 def all_of(home): return {str(p.relative_to(home)): (p.lstat().st_mode, os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "") for p in home.rglob("*")}
 def led(a): return a["data"] and (a["data"]["source"]["commit"], folders(a))
 def folders(a): return [k["inside"] for k in (a["data"] or {"skills": []})["skills"]]
@@ -59,7 +56,7 @@ def kit():
 
 def the_list(repo, first, last, side):
     home = BASE / "home"; log = BASE / "git.log"
-    write(home / ".agents/skills/hammer/SKILL.md", text_of("hammer")); write(home / ".agents/skills/saw/SKILL.md", text_of("saw")); agents_of(home)
+    write(home / ".agents/skills/hammer/SKILL.md", text_of("hammer")); write(home / ".agents/skills/saw/SKILL.md", text_of("saw")); (home / ".claude").mkdir()
     write(home / ".agents/skills/nail/SKILL.md", text_of("nail")); past = home / ".agents/skill-studio-blood/changes"; past.mkdir(parents=True); past.chmod(0o755)
     write(home / ".agents/agents.toml", "version = 1\n" + "".join(f'[[skills]]\nname = "{n}"\nsource = "{s}"\n' for n, s in (("hammer", "acme/kit"), ("nail", "acme/iron"))))
     write(home / ".agents/agents.lock", "version = 1\n" + "".join(f'[skills.{n}]\nsource = "{s}"\nresolved_url = "https://github.com/{s}.git"\nresolved_path = "skills/{n}"\nresolved_commit = "{first}"\n' for n, s in (("hammer", "acme/kit"), ("nail", "acme/iron"))))
@@ -127,7 +124,7 @@ def one_skill(home, repo):
 
 def added(repo, first, last):
     """The skills are put on this Mac: `saw` has no script, `hammer` has one that may hide code, and nothing of the repo is here at first."""
-    home = BASE / "own"; agents_of(home); wants = home / ".agents/wants.toml"; mine = 'form = 1\n\n# mine\n[skills]\nzed = { claude-code = "ask" } # why\n'; write(wants, mine); write(home / ".agents/skills/zed/SKILL.md", text_of("zed"))
+    home = BASE / "own"; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); wants = home / ".agents/wants.toml"; mine = 'form = 1\n\n# mine\n[skills]\nzed = { claude-code = "ask" } # why\n'; write(wants, mine); write(home / ".agents/skills/zed/SKILL.md", text_of("zed"))
     def now(): return {p: x for p, x in all_of(home).items() if "skill-studio-blood" not in p}
     def do(*args, at=home): r = subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig")}, capture_output=True, text=True, timeout=300); return json.loads(r.stdout)
     def line(name, path, at, pin="", more=""): return f'{name} = {{ {more}from = "acme/kit", path = "{path}", at = "{at}"{pin and f', pin = "{pin}"'} }}\n'
@@ -167,7 +164,7 @@ def added(repo, first, last):
 
 def whose(repo, first, last):
     """Whose word counts for a source, and whose skill a line in wants.toml is about. Each case has a home of its own."""
-    def new(name): home = BASE / "whose" / name; agents_of(home); return home
+    def new(name): home = BASE / "whose" / name; (home / ".claude").mkdir(parents=True); return home
     def do(home, *args, at=None, text=None): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=at or home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig")}, input=text, stdin=None if text else subprocess.DEVNULL, capture_output=True, text=True, timeout=300).stdout)
     def args_of(a): return [n["args"] for n in a["next"]]
     home = new("pins"); git(repo, "update-ref", "refs/pull/5/head", first); git(repo, "tag", "both", first); git(repo, "update-ref", "refs/heads/both", last); git(repo, "update-ref", f"refs/heads/{first}", last)
