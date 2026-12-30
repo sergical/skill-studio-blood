@@ -907,7 +907,7 @@ pub struct Entry { name: str, ending: str, kept: Kept }
 /// Whether the change did not finish.
 pub fn Entry.open(x: Entry) -> bool { is_open(x.ending) }
 /// The ending once the turn it stopped in is taken back, which the next command that writes does first. `to_undo` and `to_redo` go by this one, so they pick the same change before that and after it.
-fn Entry.settled(x: Entry) -> str { if turning(x.ending) is .Some(t) { t.back() } else { x.ending.clone() } }
+pub fn Entry.settled(x: Entry) -> str { if turning(x.ending) is .Some(t) { t.back() } else { x.ending.clone() } }
 
 /// Whether `id` is made of what `id_at` makes one of: digits, `T` and `-`.
 fn is_id(id: str) -> bool {

@@ -145,7 +145,7 @@ ask("set", "tools@shop", "auto"); back = ask("undo")
 write(HOME / ".claude/plugins/data/tools-shop/kept", "mine"); gone = start(PROGRAM, "remove", "tools@shop"); left = installs(REPO)
 case("remove takes that install away, keeps its data, and says before and after that there is no undo", gone.returncode == 0 and "no undo" in gone.stderr and "no undo" in gone.stdout and (HOME / ".claude/plugins/data/tools-shop/kept").exists() and ("tools@shop", "user") not in left and ("tools@shop", "project") in left, (gone, list(left)))
 kept = SETTINGS.read_text(); past = ask("history")["data"]["changes"][0]; no = ask("redo")
-case("redo does not bring back a plugin that was taken away since, and is offered only until then", [n["args"] for n in back["next"]] == [["redo"]] and past["next"] == [] and no["end"] == "Failed" and "not installed" in no["said"] and SETTINGS.read_text() == kept, (back, past, no))
+case("redo does not bring back a plugin that was taken away since, and is offered only until then", [n["args"] for n in back["next"]] == [["redo", past["id"]]] and past["next"] == [] and no["end"] == "Failed" and "not installed" in no["said"] and SETTINGS.read_text() == kept, (back, past, no))
 case("the next session has nothing of it", [c for c in session() if c.startswith("tools:")] == [])
 
 print(f"\n{len(wrong)} wrong" if wrong else "\nall right")

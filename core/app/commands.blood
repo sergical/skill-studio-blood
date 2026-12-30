@@ -32,7 +32,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--from", takes: "SOURCE", about: "the git source that the skill comes from, from now on" }
         Extra { name: "--newest", takes: "", about: "follow the newest again, and no pin" }
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
-        Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest" }
+        Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
         Extra { name: "--repo", takes: "PATH", about: "the same as running it in the folder PATH" }
@@ -105,7 +105,7 @@ fn commands() -> Vec<Command> {
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
-        Command { name: "redo", about: "make the change again that was taken back last", ..write.clone() }
+        Command { name: "redo", words: ["[ID]"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }

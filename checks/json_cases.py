@@ -368,7 +368,7 @@ def faults_in_a_header():
     # The same question before `redo`: the settings named the folder itself when it was mended, and name a link to it now.
     home = new_home(()); file = home / "mine/leaf/SKILL.md"; file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", "leaf")); (home / "lib").symlink_to("mine"); named = home / ".pi/agent/settings.json"
     named.write_text('{"skills":["~/mine"]}'); ends = [ask(home, w, *n)["end"] for w, *n in (("fix", "leaf"), ("undo",))]; named.write_text('{"skills":["~/lib"]}'); no = [ask(home, *w) for w in (("fix", "leaf"), ("redo", "--preview"), ("redo",))]
-    case("redo of fix leaves alone what fix would leave alone now, for the same reason", ends == ["Done"] * 2 and all(a["end"] == "Failed" and "a link leads there" in a["said"] for a in no) and '"' not in file.read_text() and not any(["redo"] in [n["args"] for n in c["next"]] for c in ask(home, "history")["data"]["changes"]), [ends, no])
+    case("redo of fix leaves alone what fix would leave alone now, for the same reason", ends == ["Done"] * 2 and all(a["end"] == "Failed" and "a link leads there" in a["said"] for a in no) and '"' not in file.read_text() and not any("redo" in [n["args"][0] for n in c["next"]] for c in ask(home, "history")["data"]["changes"]), [ends, no])
     # A repo that the person does not trust in pi yet, which alone would refuse the skill: trust decides, and fix is offered after that. And one whose settings for pi cannot be read.
     home = new_home(()); repo = home / "r"; (repo / ".git").mkdir(parents=True); file = repo / ".agents/skills/leaf/SKILL.md"; file.parent.mkdir(parents=True); file.write_text(bad.replace("NAME", "leaf"))
     here = lambda *a: json.loads(program(repo, home, *a).stdout); offers = lambda: ["fix leaf" in here("look")["said"], ["fix", "leaf"] in [x["args"] for x in here("show", "leaf")["next"]], ["fix", "leaf"] in [x["args"] for x in here("set", "leaf", "ask")["next"]]]
@@ -548,18 +548,18 @@ def settings_of_a_repo():
     home = new_home(); repo = home / "r/a"; repo.mkdir(parents=True); (home / "r/.git").mkdir(); (home / "r/opencode.json").write_text('{"permission":{"skill":{"pdf":"allow"}}}')
     def there(*args): return json.loads(program(repo, home, *args).stdout)
     row = there("show", "pdf")["data"]["skills"][0]; was = files(home); no = [there("set", "pdf", "off", *more) for more in ([], ["--preview"], ["--agent", "opencode"])]; kept = files(home) == was
-    ask(home, "set", "pdf", "off"); ask(home, "undo"); offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]; no.append(there("apply"))
+    made = ask(home, "set", "pdf", "off")["undo"]; ask(home, "undo"); offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]; no.append(there("apply"))
     def left(answer): return [(l["id"] and l["id"].replace(str(home), "~"), l["agent"]) for l in (answer["data"] or {"left": []})["left"]]
-    case("where a repo's own settings keep a skill on, off is not offered below its top, set and apply name the file and do nothing, and redo names it and is Partial, as its preview", kept and "off" not in row["all"]["can"] and all(a["end"] == "Failed" and "~/r/opencode.json" in a["said"] for a in no) and offered == [["redo"]]
+    case("where a repo's own settings keep a skill on, off is not offered below its top, set and apply name the file and do nothing, and redo names it and is Partial, as its preview", kept and "off" not in row["all"]["can"] and all(a["end"] == "Failed" and "~/r/opencode.json" in a["said"] for a in no) and offered == [["redo", made]]
          and all((a["end"], left(a)) == ("Partial", [("~/.agents/skills/pdf", "opencode")]) and "~/r/opencode.json" in a["said"] for a in again), [row["all"], no, offered, again])
     # A change is made again as it was made, wherever `redo` runs. What a repo's own copy is there is told. When these fail: `otherwise` in the package `app`.
     seen = []
     for agent, first, to in (("pi", None, "off"), ("codex", None, "ask"), ("opencode", None, "ask"), ("codex", "ask", "auto"), ("claude", "ask", "auto"), ("codex", None, "off")):
         home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); own = skill_at(home, "r/.agents/skills/pdf", "pdf", more="disable-model-invocation: true\n" if first else ""); (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
         if first: (own.parent / "agents").mkdir(); (own.parent / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: false\n"); (repo / ".claude/skills").mkdir(parents=True); (repo / ".claude/skills/pdf").symlink_to("../../.agents/skills/pdf"); ask(home, "set", "pdf", first, "--agent", agent)
-        ask(home, "set", "pdf", to, "--agent", agent); ask(home, "undo"); offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]
+        made = ask(home, "set", "pdf", to, "--agent", agent)["undo"]; ask(home, "undo"); offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]
         want = ("Done", []) if (agent, to) == ("codex", "off") or agent == "claude" else ("Partial", [("~/r/.agents/skills/pdf", agent)])
-        if offered != [["redo"]] or any((a["end"], left(a)) != want or (want[1] and "~/r/.agents/skills/pdf" not in a["said"]) for a in again): seen.append([agent, to, offered, again])
+        if offered != [["redo", made]] or any((a["end"], left(a)) != want or (want[1] and "~/r/.agents/skills/pdf" not in a["said"]) for a in again): seen.append([agent, to, offered, again])
     case("off, ask and auto are made again from a repo that has its own copy, and the answer and its preview name each copy that stands otherwise there", not seen, seen)
     home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); at = home / ".claude/plugins/cache/shop/tools/1.0.0"; skill_at(at, "skills/lint", "lint"); on = '{"enabledPlugins":{"tools@shop":true}}'
     for file, text in ((at / ".claude-plugin/plugin.json", '{"name":"tools","version":"1.0.0"}'), (home / ".claude/settings.json", on), (repo / ".claude/settings.json", on), (home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(at), "version": "1.0.0"}]}}))): file.parent.mkdir(parents=True, exist_ok=True); file.write_text(text)
@@ -568,7 +568,7 @@ def settings_of_a_repo():
     case("undo and redo say of a plugin what is so in the folder they ran in, and not two things", all(re.findall("  tools@shop, .*", a["said"]) == ["  tools@shop, on, by ~/r/.claude/settings.json"] for a in (back, again[1])), [back, again])
     home = new_home(); repo = home / "b"; (repo / ".git").mkdir(parents=True); skill_at(home, "b/.agents/skills/mine", "mine"); skill_at(home, "work/mine", "mine"); (home / "a/.git").mkdir(parents=True)
     made = [json.loads(program(home / "a", home, *args).stdout)["end"] for args in (("add", "~/work/mine", "--here"), ("undo",))]; offered = [n["args"] for n in there("history")["data"]["changes"][0]["next"]]; again = [there("redo", "--preview"), there("redo")]
-    case("what add --here put in one repo comes back by a redo from another that has a skill of that name", (made[1], offered, [left(a) for a in again]) == ("Done", [["redo"]], [[], []]) and [a["end"] for a in again] == [made[0]] * 2 and (home / "a/.agents/skills/mine/SKILL.md").exists(), [made, offered, again])
+    case("what add --here put in one repo comes back by a redo from another that has a skill of that name", (made[1], [o[0] for o in offered], [left(a) for a in again]) == ("Done", ["redo"], [[], []]) and [a["end"] for a in again] == [made[0]] * 2 and (home / "a/.agents/skills/mine/SKILL.md").exists(), [made, offered, again])
     home = new_home(); repo = home / "r"; (repo / ".git").mkdir(parents=True); (repo / ".claude").mkdir(); (repo / ".claude/settings.local.json").write_text('{"skillOverrides":{"pdf":"off"}}')
     def in_claude(answer): return [e["state"] for s in answer["data"]["skills"] if s["name"] == "pdf" for e in s["each"] if e["agent"] == "claude"]
     ask(home, "set", "pdf", "off"); back = there("undo"); lines = [l for l in back["said"].splitlines() if "Claude Code:" in l]
@@ -732,7 +732,7 @@ def past(home, *args):
         ways = [n["args"] for n in row["next"]]
         if row["state"] in ("in-effect", "unfinished") and (["undo", row["id"]] in ways) != (ask(home, "undo", row["id"], "--preview")["end"] == "Done") or not (row["next"] or row["why"]): case("each row of history has its way back, or why not", False, row)
     # The same for redo, which is about one change.
-    offers = [row["id"] for row in rows if ["redo"] in [n["args"] for n in row["next"]]]; again = ask(home, "redo", "--preview")
+    offers = [row["id"] for row in rows if ["redo", row["id"]] in [n["args"] for n in row["next"]]]; again = ask(home, "redo", "--preview")
     if not args and (len(offers) != (again["end"] == "Done") or any(id not in again["said"] for id in offers)): case("history offers redo just when redo would work, and for the change it is about", False, [offers, again])
     return rows
 
@@ -920,7 +920,18 @@ def what_undo_goes_by():
     case("a second copy that was removed does not come back under a later choice for a skill of its name", no["end"] == "Failed" and [n["args"] for n in no["next"]] == [["undo", last]] and not copy.exists() and past(home)[1]["skills"] == ["pdf"], no)
     # What `redo` would make was chosen otherwise by hand since. When this fails: `refusal_of` in the package `app`.
     home = new_home(("pdf",)); ask(home, "set", "pdf", "ask"); ask(home, "undo"); offered = past(home)[0]; (home / ".agents/wants.toml").write_text('[skills]\npdf = "off"\n'); row = past(home)[0]
-    case("history offers redo while it works, and says why once it would not", [n["args"] for n in offered["next"]] == [["redo"]] and (row["state"], row["next"]) == ("taken-back", []) and "wants.toml" in row["why"] and "wants.toml" in run(home, "history").stdout, [offered, row])
+    case("history offers redo while it works, and says why once it would not", [n["args"] for n in offered["next"]] == [["redo", offered["id"]]] and (row["state"], row["next"]) == ("taken-back", []) and "wants.toml" in row["why"] and "wants.toml" in run(home, "history").stdout, [offered, row])
+    # `redo ID` makes that change again or none. When this fails: `again` in the package `app`.
+    home = new_home(("pdf", "notes")); pdf, notes = (ask(home, "set", name, "ask")["undo"] for name in ("pdf", "notes")); ask(home, "undo", pdf); back = ask(home, "undo", notes); was = files(home)
+    no = [ask(home, "redo", pdf, *more) for more in (["--preview"], [])]; why = past(home)[1]["why"]; same = files(home) == was
+    case("redo of a change by its ID is refused while another one is next, with the words of the history, and undo names the one that is", same and [n["args"] for n in back["next"]] == [["redo", notes]] and all((a["end"], a["said"]) == ("Failed", f"Nothing was changed. {why}") for a in no), [no, back])
+    did = [ask(home, "redo", id) for id in (notes, pdf)]; no = ask(home, "redo", pdf)
+    case("redo by ID makes each again in its turn, and none that is in effect", [(a["end"], a["undo"]) for a in did] == [("Done", notes), ("Done", pdf)] and no["end"] == "Failed" and "is not taken back" in no["said"] and [row["state"] for row in past(home)] == ["in-effect"] * 2, [did, no])
+    ask(home, "undo", pdf); ask(home, "set", "pdf", "off"); was = files(home); no = ask(home, "redo", pdf); why = past(home)[2]["why"]
+    case("redo of a change by its ID is refused once a later change was made", (no["end"], no["said"]) == ("Failed", f"Nothing was changed. {why}") and files(home) == was, [no, why])
+    # One that did not finish is told of however old it is. When this fails: `history_once` in the package `app`.
+    root = home / ".agents/skill-studio-blood/changes"; (root / notes / "turn.0.kept").rename(root / notes / "turn.0"); (root / notes).rename(root / f"{notes}.making"); rows = ask(home, "history", "--limit", "1")["data"]["changes"]
+    case("history with a limit has the newest and every older one that did not finish", [row["state"] for row in rows] == ["in-effect", "unfinished"] and rows[1]["id"] == notes, rows)
     # A long history of one skill. Seconds are a loaded Mac's: what this is about took minutes. When this fails: `change.later`.
     home = new_home(("pdf",)); made = [ask(home, "set", "pdf", ("off", "auto")[n % 2])["undo"] for n in range(200)]; took = []
     for args in (["history", "--limit", "200"], ["undo", made[0]], ["undo"]): since = time.monotonic(); done = ask(home, *args); took.append((args[0], done["end"], round(time.monotonic() - since, 2)))

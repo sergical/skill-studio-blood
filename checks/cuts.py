@@ -509,7 +509,7 @@ def picks(h):
     """The change that history offers to redo, and those that `redo` and `undo` name in a preview."""
     rows = json.loads(run(h, ["history", "--json"]).said)["data"]["changes"]
     named = [re.findall(r"change (\d{8}T\d{6}-\d{3})", run(h, [word, "--preview"]).said)[:1] for word in ("redo", "undo")]
-    return [[row["id"] for row in rows if ["redo"] in [n["args"] for n in row["next"]]], *named]
+    return [[row["id"] for row in rows if ["redo", row["id"]] in [n["args"] for n in row["next"]]], *named]
 
 
 def stop(case, whole, k, how):
