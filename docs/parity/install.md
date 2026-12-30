@@ -137,6 +137,7 @@ What `add` and `new` leave as it is, because it is rare:
 
 What `add` for a git repo leaves as it is:
 
+- The window asks `add SOURCE NAME` to stop while git fetches: it ends once git has answered, 30 seconds at most, and changes nothing. Ctrl-C in a terminal reaches git too, so it ends at once.
 - A repo that the person has in two places: the line in the wants file is for the folder where `add --here` ran, and `sources` knows the skill only there.
 - A person writes a line with `from` by hand: it counts as one of `add` when the folder is there, since the file is the person's own.
 - What a source sends within the 30 seconds of a request is not limited, as with `git clone`: git tells the size of a file only once it has it. It lies in the folder for temporary files and is deleted at the end. What is shown of it is limited to 2,000 files and 50 MB.
