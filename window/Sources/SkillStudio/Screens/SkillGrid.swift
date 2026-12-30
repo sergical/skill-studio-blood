@@ -40,11 +40,13 @@ struct SkillGrid: View {
             .onChange(of: browser.order) { show(browser.shown.first?.id, scroll) }
         }
         .overlay { if shown.isEmpty { NoSkills(browser: browser) } }
+        // Without it the rows go on above their header, behind the toolbar, which has no background.
+        .padding(.top, 1)
     }
 
-    /// Brings a row in sight. An optional is not the same ID to `scrollTo`.
+    /// Brings a row in sight, once the rows are those of now: before that it would go to where the row was. An optional is not the same ID to `scrollTo`.
     private func show(_ skill: Skill.ID?, _ scroll: ScrollViewProxy) {
-        if let skill { scroll.scrollTo(skill) }
+        if let skill { Task { scroll.scrollTo(skill) } }
     }
 
     private func step(_ by: Int) -> KeyPress.Result {

@@ -111,9 +111,9 @@ struct SkillListColumn: View {
         if browser.showsGrid { browser.callRows() } else { focus = .list }
     }
 
-    /// Brings a row in sight. An optional is not the same ID to `scrollTo`.
+    /// Brings a row in sight, once the rows are those of now: before that it would go to where the row was. An optional is not the same ID to `scrollTo`.
     private func show(_ skill: Skill.ID?, _ scroll: ScrollViewProxy) {
-        if let skill { scroll.scrollTo(skill) }
+        if let skill { Task { scroll.scrollTo(skill) } }
     }
 
     private var title: String {
