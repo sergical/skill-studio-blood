@@ -153,7 +153,8 @@ pub fn Repo.items(r: Repo, hash: str) -> Vec<Item> needs { tools.Tools } fails {
         let tab = line.find("\t") ?? { continue }
         let front = line[0..tab].clone()
         let head = front.split(" ")
-        out.push(Item { path: line[tab + 1..line.len()].clone(), mode: head[0].clone(), hash: head[2].clone() })
+        // Very old commits also have 100664, which git writes as any other file.
+        out.push(Item { path: line[tab + 1..line.len()].clone(), mode: if head[0] == "100664" { "100644" } else { head[0].clone() }, hash: head[2].clone() })
     }
     out
 }

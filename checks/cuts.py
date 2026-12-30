@@ -364,6 +364,13 @@ def git_update(h):
     return "update csv --newest"
 
 
+# The old version goes back to where nothing is, after a person moved the new one away.
+def undo_moved(h):
+    done(h, git_update(h))
+    (h / ".agents/skills/csv").rename(h / "mine")
+    return "undo"
+
+
 # The first skill in the shared folder, which is not there yet.
 def first_new(h):
     no_shared(h)
@@ -385,7 +392,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, repo_apply, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

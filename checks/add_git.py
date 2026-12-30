@@ -316,6 +316,39 @@ def updated():
     case("Ctrl-C while a source does not answer ends it at once and changes nothing", ended == -2 and now(silent) == was, ended)
 
 
+def left_alone():
+    """`update`: what a person did by hand in a skill or chose for it is never lost, and what they are told to do then works."""
+    rack = BASE / "acme/rack"; hers = "user-invocable: false\n"; asks = "disable-model-invocation: true\n"; hand, wards, moved = ("mark", "tie", "bits", "nest"), "ward", "clamp"; names = (*hand, wards, moved, "turn", "still", "bundle", "bundle/leaf")
+    def page(name, line="", more=""): return text_of(name.rpartition("/")[2], more).replace("---\nUse", f"{line}---\nUse")
+    commit(rack, {f"skills/{n}/SKILL.md": page(n, asks if n == wards else "") for n in names} | {"skills/bits/run.sh": "ls\n"}); (rack / "skills/tie/current").symlink_to("SKILL.md"); first = commit(rack, {"README.md": "Rack\n"}); git(rack, "tag", "stable")
+    def start(home, *args): return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300)
+    def do(home, *args): return json.loads(start(home, *args, "--json").stdout)
+    def new(name, *skills): home = BASE / "left" / name; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); [do(home, "add", "acme/rack", n, "--trust") for n in skills]; return home
+    def held(home): return {p: x for p, x in all_of(home / ".agents/skills").items()}
+    def why(a): return [l["why"] for l in (a["data"] or {"left": []})["left"]]
+    def stands(home, name): return {e["agent"]: e["state"] for k in do(home, "list")["data"]["skills"] if k["name"] == name for e in k["each"]}
+    edited, chose, away, many = new("edited", *hand, "bundle"), new("chose", wards, moved), new("away", moved), new("many", *hand, wards, moved, "turn"); do(many, "add", "acme/rack", "still", "--pin", "stable", "--trust"); at = edited / ".agents/skills"
+    write(at / "mark/SKILL.md", page("mark", hers)); (at / "tie/current").unlink(); write(at / "tie/current", "my only copy\n"); (at / "bits/run.sh").chmod(0o755); git(at / "nest", "init", "-q"); do(edited, "set", "leaf", "ask"); do(chose, "set", wards, "ask", "--agent", "claude")
+    last = commit(rack, {f"skills/{n}/SKILL.md": page(n, {wards: hers, "turn": asks}.get(n, ""), "Newer.\n") for n in names if n != "still"})
+
+    was = held(edited); a = do(edited, "update", "--all"); now = held(edited)
+    # When this fails: `changes` or `is_set` in fetch/compare.blood.
+    case("a line about who starts it, a file for a link, a file that may run now and a checkout are edits, and stay", a["end"] == "Partial" and sum("you edited it here" in w for w in why(a)) == 4 and all(any(w.startswith(f"{n} ") for w in why(a)) for n in hand) and {p: x for p, x in was.items() if not p.startswith("bundle")} == {p: x for p, x in now.items() if not p.startswith("bundle")}, [a["said"], a["data"]])
+    # When this fails: `settable`, or `kept_in`.
+    case("a skill inside another holds what was chosen for it, and that is no edit", [u["name"] for u in (a["data"] or {"updates": []}).get("updates", [])] == ["bundle"] and stands(edited, "leaf")["codex"] == "ask" and "Newer." in (at / "bundle/leaf/SKILL.md").read_text(), a["said"])
+    a = do(chose, "update", "--all"); text = (chose / ".agents/skills/ward/SKILL.md").read_text()
+    # When this fails: `unheld_by`.
+    case("a skill whose new version cannot hold what was chosen is left alone and named, and the others are not", a["end"] == "Partial" and any(w.startswith("ward was left alone, because its new version cannot hold what you chose for it. ") for w in why(a)) and "Newer." not in text and stands(chose, wards)["claude"] == "ask" and [u["name"] for u in a["data"]["updates"]] == [moved], a)
+    before = held(away); do(away, "update", moved); place = away / ".agents/skills" / moved; page_here = place / "SKILL.md"; page_here.write_text(page_here.read_text() + "Mine.\n"); no = do(away, "undo"); place.rename(away / "mine"); back = do(away, "undo"); again = held(away) == before; redo = do(away, "redo"); still = held(away) == before; anew = do(away, "update", moved)
+    # When this fails: `planned` in change/change.blood, for a `Put` with nothing at its place.
+    case("undo after the edited folder was moved away, as it says, brings the old version back, and then update the new one", no["end"] == "Failed" and "Move it to another place" in no["said"] and back["end"] == "Done" and again and redo["end"] == "Failed" and still and anew["end"] == "Done" and "Mine." in (away / "mine/SKILL.md").read_text(), [no, back, redo, anew])
+    text = start(many, "update", "turn", "--preview").stdout; of = do(many, "outdated", "acme/rack"); pin = do(many, "update", "still"); a = do(many, "update", "acme/rack"); turned = {t["agent"]: (t["was"], t["now"]) for u in (a["data"] or {"updates": []}).get("updates", []) if u["name"] == "turn" for t in u.get("turned", [])}
+    # When this fails: `stand_in` and where `update` calls it.
+    case("an agent that stands to a skill otherwise after an update is named with what was and what is, also in the preview", "Claude Code: automatic before, only when asked after it, since the new version of turn says so" in text and "Claude Code: automatic before, only when asked now, since the new version of turn says so" in a["said"] and turned["claude"] == ("auto", "ask"), [text, a["said"], turned])
+    # When this fails: `can_update` in app/outdated.blood, or `May.Newest`.
+    case("outdated of one source offers to update that source, and a pinned skill with nothing newer names its pin and the way out", ["update", "acme/rack"] in [n["args"] for n in of["next"]] and not any("--all" in n["args"] for n in of["next"]) and pin["end"] == "Done" and "stable" in pin["said"] and ["update", "still", "--newest"] in [n["args"] for n in pin["next"]], [of["next"], pin])
+
+
 # Prints the name in the header of each file given to it, as Ruby's own reader of YAML has it.
 RUBY = "require 'json'; puts ARGV.map { |f| h = (YAML.safe_load(File.read(f)[/\\A---\\s*\\n(.*?)^---/m, 1].to_s) rescue nil); h.is_a?(Hash) ? h['name'] : nil }.to_json"
 
@@ -375,9 +408,9 @@ with tempfile.TemporaryDirectory() as made:
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
-            if "--update" in sys.argv: raise StopIteration(updated())
+            if "--update" in sys.argv: raise StopIteration((updated(), left_alone()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); added(repo, *commits[:2])
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); added(repo, *commits[:2])
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass

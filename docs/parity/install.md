@@ -92,6 +92,8 @@ What `sources` leaves as it is, because it is rare:
 
 What `update` leaves as it is, because it is rare:
 
+- A repo's skill on `ask` whose author first writes the same setting and later drops it: it is automatic again, since a repo's choice stands only in its files. The answer and the preview say so.
+- `--pin` that changes no file asks neither for `--trust` nor for an unedited folder, since nothing on the disk is written over.
 - A skill whose folder in `.agents/skills` is a link: it is left alone and named, since what is behind it is not Skill Studio's.
 - An empty folder in a skill: git keeps none, so it is gone after an update.
 
@@ -265,14 +267,22 @@ Everything is fetched and judged before anything is written, so Ctrl-C until the
 | The pin is a tag or a commit | The skill stays, and the answer has the commands to move it. Asked for by name that is a failure, and with `--all` or by its source a remark | A pin is a wish. `v1` too: only `outdated` says that there is a `v1.3` |
 | `update NAME --pin NEW` | The pin and the files change together. A commit takes `--trust`, as with `add` | |
 | `update NAME --newest` | The pin goes, and the skill follows the default branch again | A flag cannot be the name of a branch |
-| The source moved on, and the skill's own folder is the same | "The newest already", and nothing is written | A repo moves for other reasons |
-| The person edited the skill, or whether they did is not known | It is left alone and named, with the commands to give up the one here | What `set` wrote into a skill is no edit |
+| The source moved on, and the skill's own folder is the same | "The newest already", and nothing is written. Of a pinned one that was asked for by name it also names the pin and the way out | A repo moves for other reasons |
+| The person edited the skill, or whether they did is not known | It is left alone and named, with the commands to give up the one here | See below |
+| The new version cannot hold what the person chose, such as `ask` for Claude Code beside `user-invocable: false` | Left alone and named, with the reason | A recorded choice is a wish |
+| An agent would stand to the skill otherwise after the update | The answer and the preview have a line for it, such as "Claude Code: only when asked before, automatic now" | It must never be silent |
 | A script that is new or another one may hide the code it runs | That skill waits for `--trust`, and the others go on. `--preview` shows the lines | The same rule as `add`. A script that is byte for byte the one here was agreed to before |
 | The source cannot be reached, or has no such skill any more; the folder here is gone; dotagents or `npx skills` put it there | Named, with the command that helps: the skill's new folder, the `add` that brings it back, the installer's own | |
 | The new version has another name in its header, or cannot be added | Left alone and named | Choices go by the name |
 | Choices: ask, off, for one agent, for one repo | They hold, also where the new version's author says something else. `set`'s own keys are written into the new files before they are put in place | |
 | A skill inside the skill came or went | Named, with the skills here that still need one that went | |
-| Something wrote into the folder between the look and the change | Nothing at all is changed | The folder is held against what was judged |
+| Something wrote into the folder, or changed where the skill is from or its pin, between the look and the change | Nothing at all is changed | Both are held against what was judged |
+| `--here`, and the repo's skills folder leads out of the repo | Refused | As with `add` |
+| `undo`, and the person moved the new folder away | The old version goes back to its place. `redo` then refuses, since the new version is not kept here | `undo` tells them to move an edited folder away |
+
+A skill is unedited only when what is on the disk is the installed version by path, kind, link, the bit that lets a file run, and every byte, once what `set` writes is evened out on both sides. That goes for a skill inside it too. A `.git` in the folder is an edit.
+A line about the person starting the skill, `user-invocable`, is `set`'s only under its mark. `outdated` says "edited" by the same function. For `npx skills` and dotagents links are left out, since the first puts a file there and the second a link to elsewhere, and so are the quotes and lines that the Skill Studio before this one wrote.
+What comes by itself is no edit: `.DS_Store` and `__pycache__`.
 
 The command ends as `Done` when all that was asked for by name is done or is the newest already, as `Partial` when only some is, and as `Failed` when none is.
 
