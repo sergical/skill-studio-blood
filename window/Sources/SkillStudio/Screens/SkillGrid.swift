@@ -27,7 +27,8 @@ struct SkillGrid: View {
             }
             .onAppear {
                 isFocused = true
-                show(browser.chosen, scroll)
+                // The rows are new, so this needs no second layout.
+                if let chosen = browser.chosen { scroll.scrollTo(chosen) }
             }
             .onChange(of: browser.rowCalls) { isFocused = true }
             .onChange(of: browser.chosen) { _, chosen in
