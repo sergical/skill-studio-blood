@@ -88,6 +88,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 - An agent is found by its own folder in the home folder. One that was taken away and left that folder behind still counts until it is hidden.
 - With no agent on this Mac, `agents --json` has the same ones in `agents` and in `absent`: they count because none was found. The text says so in one line.
 - A skill that is called like an agent, such as `cursor`: undo of a choice for it that was made before `agents hide cursor` takes that for a later change of the skill, and asks to take it back first.
+- `can_fix` in `list` and `show` asks only the agents that count. With a hidden one whose folder cannot be read the offer is there, and `fix` and its preview refuse it and say why.
 - A repo that only a hidden agent worked in stays among the repos: the record keeps folders without the agent. `repo hide` takes it out.
 - `--source ADDRESS` goes by the name of the source that has it. Two hosts with a repo of one name are both meant.
 - Only this Mac's record counts. The sessions of another Mac, whose record may lie beside it, name folders that are not here.

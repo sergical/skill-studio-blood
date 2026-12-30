@@ -95,6 +95,7 @@ What `update` leaves as it is, because it is rare:
 - A repo's skill on `ask` whose author first writes the same setting and later drops it: it is automatic again, since a repo's choice stands only in its files. The answer and the preview say so.
 - `--pin` that changes no file asks neither for `--trust` nor for an unedited folder, since nothing on the disk is written over.
 - A skill whose folder in `.agents/skills` is a link: it is left alone and named, since what is behind it is not Skill Studio's.
+- A skill on `ask` for every agent whose author wrote the same for Codex and later drops it, updated while Codex is hidden: Codex has it automatic when it is shown again. `agents show codex` offers `apply`, which sets it to `ask`.
 - An empty folder in a skill: git keeps none, so it is gone after an update.
 
 What `remove` leaves as it is, because it is rare:

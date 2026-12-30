@@ -353,6 +353,25 @@ def left_alone():
 RUBY = "require 'json'; puts ARGV.map { |f| h = (YAML.safe_load(File.read(f)[/\\A---\\s*\\n(.*?)^---/m, 1].to_s) rescue nil); h.is_a?(Hash) ? h['name'] : nil }.to_json"
 
 
+def whoever_counts():
+    """`update` beside an agent that is hidden, and of a skill that no agent loads."""
+    pack = BASE / "acme/pack"; first = commit(pack, {f"skills/{n}/SKILL.md": text_of(n) for n in ("lens", "wick", "burr")})
+    def do(home, *args): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
+    def new(name, *agents): home = BASE / "counts" / name; [(home / a).mkdir(parents=True) for a in agents]; do(home, "add", "acme/pack", name, "--trust"); return home
+    def stands(home, name): return {e["agent"]: e["state"] for k in do(home, "list")["data"]["skills"] if k["name"] == name for e in k["each"]}
+    lens, wick = new("lens", ".claude", ".codex", ".config/opencode"), new("wick", ".claude"); (wick / ".claude/skills/wick").unlink(); burr = new("burr", ".claude", ".pi/agent"); do(burr, "agents", "hide", "pi")
+    do(lens, "set", "lens", "ask"); chose = stands(lens, "lens"); do(lens, "agents", "hide", "codex", "claude"); last = commit(pack, {f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in ("lens", "wick")} | {"skills/burr/SKILL.md": text_of("burr").replace("About", "Use when:"), "skills/lens/agents/openai.yaml": "interface:\n  display_name: Lens\n"})
+    plan, a = do(lens, "update", "lens", "--preview"), do(lens, "update", "lens"); own = (lens / ".agents/skills/lens/SKILL.md").read_text(); do(lens, "agents", "show", "codex", "claude")
+    # When this fails: `kept_in`, which goes by the files and not by the agents, or `also_hidden` in the preview.
+    case("what was chosen for an agent holds in the new version also while it is hidden, and the answer and the preview name it", a["end"] == "Done" and "Newer." in own and chose["codex"] == chose["claude"] == "ask" and stands(lens, "lens") == chose and all("Claude Code and Codex, which are hidden" in x["said"] for x in (plan, a)) and [x["id"] for x in a["data"]["agents"]] == ["opencode"], [chose, stands(lens, "lens"), plan, a])
+    both = [do(burr, "update", "burr", *more) for more in (["--preview"], [])]
+    # When this fails: `unseen` in `read_new`.
+    case("a new version that a hidden agent would not load any more is not put in place", all(x["end"] == "Failed" and "would not be loaded by pi, which is hidden" in x["said"] for x in both), both)
+    news, a = do(wick, "outdated"), do(wick, "update", "wick"); has = (wick / ".agents/skills/wick/SKILL.md").read_text(); back = do(wick, "undo")
+    # When this fails: `sources.places_at`, or what `update` takes from the look `a`.
+    case("a skill that no agent here loads is in outdated, and is updated and taken back as any other", ["update", "wick"] in [n["args"] for n in news["next"]] and a["end"] == "Done" and [(u["from"], u["to"]) for u in a["data"]["updates"]] == [(first, last)] and "Newer." in has and back["end"] == "Done" and "Newer." not in (wick / ".agents/skills/wick/SKILL.md").read_text(), [news, a, back])
+
+
 def the_real_ones():
     home = BASE / "home"; home.mkdir(); log = BASE / "size.log"; real = subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()
     # After each run of git, how much lies in the folder for what was fetched.
@@ -408,9 +427,9 @@ with tempfile.TemporaryDirectory() as made:
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
-            if "--update" in sys.argv: raise StopIteration((updated(), left_alone()))
+            if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), whoever_counts()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); added(repo, *commits[:2])
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); whoever_counts(); added(repo, *commits[:2])
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass

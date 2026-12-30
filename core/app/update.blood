@@ -134,6 +134,8 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
     let (folder, files) = (repo_in(room, address), std.path.join(room, "new.${std.enc.hex_str(disk.file_hash("${address} ${was} ${o.pin ?? ""}"))}"))
     let (new, old) = (fetch.shelf(address, folder, to)?, fetch.shelf(address, folder, was)?)
     let moved = which.filter { w => w.0.state != .Some(.Same) }
+    // A hidden agent that loads the skill now must still load the new version. One that does not has no say.
+    let unseen = look(r.hidden.map { g => agents.Agent { name: "${g.name}, which is hidden", ..g.clone() } }, r.home, a.facts.folder)
     std.sys.Fs.make_dir_all(files)?
     if !moved.is_empty() { new.put(moved.map { w => w.0.inside.clone() ?? "." }, moved.len() * fetch.MOST_FILES, files)? }
     for (k, spot) in which {
@@ -144,7 +146,9 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
         let its = if inside == "." { files.clone() } else { std.path.join(files, inside) }
         let left = answer.Left { id: .Some(shown.id.clone()), agent: .None, why: "" }
         let x = answer.Offered { name: k.name.clone(), about: "", inside: inside.clone(), can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
-        let _ = whole(r, sources.Typed { name: o.name.clone(), address: address.clone(), pin: .None, inside: ".", skill: "", open: false }, new, mut x, files, "")?
+        let whom = r.who.clone()
+        for i in 0..unseen.agents.len() { if state_of(unseen, i, shown.id) is .Some(_) { whom.push(unseen.agents[i].clone()) } }
+        let _ = whole(Run { who: whom, ..r.clone() }, sources.Typed { name: o.name.clone(), address: address.clone(), pin: .None, inside: ".", skill: "", open: false }, new, mut x, files, "")?
         let called = scan.name_in(its) ?? ""
         let no = if !x.can_add { "its new version cannot be used: ${std.text.strip_suffix(x.why ?? "", ".") ?? x.why ?? ""}" } else if called != k.name { "its new version is called ${called}" } else if !kept_in(shown.id, its, old, inside, room)? { "what you chose for it cannot be written into its new version" } else { "" }
         if !no.is_empty() { out.left.push(answer.Left { why: "${k.name} was left alone, because ${no}", ..left.clone() }); continue }
@@ -337,6 +341,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let hold: Vec<change.Hope> = []
     for i in 0..a.agents.len() { for u in all { if state_of(a, i, u.id) is .Some(_) && state_of(after, i, u.id) is .Some(_) { hold.push(change.Hope { agent: a.agents[i].key.clone(), folder: u.id.clone(), named: u.name.clone(), want: .None, vias: [], spelled: [], repo: "", line: "" }) } } }
     let c = change.new(asked, r.home, news.base, edits, hold)
+    c.counted = r.who.map { g => g.key.clone() }
     c.about.append_cloned(names)
     let vain = in_vain(a, after, c)
     if !vain.is_empty() { return because(vain, []) }
@@ -344,7 +349,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     for u in all { gone.append_cloned(u.went) }
     let stops = if lost.is_empty() { "" } else { stops_working(seen, there, lost, gone, "Without ${spoken(gone)}") }
     let was = before(r, seen)
-    let no = if r.preview { change.foreseen(r.who, r.root, "", c, .Make)? } else { change.begin(r.who, r.root, id, c)? }
+    let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     let folders = all.map { u => u.id.clone() }
     let said = "${std.text.join(all.map { u => told_of(r, u, r.preview && all.len() == 1) }, "")}${told}${if stops.is_empty() { "" } else { "${stops}\n" }}${rest}"
@@ -353,7 +358,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
         let ask = all.filter { u => !u.trust.is_empty() }
         if !ask.is_empty() { args.push("--trust") }
         for u in ask { said.push("${u.name} would take --trust. ${doubted(u.trust, u.source)}\n") }
-        let out = answer.done("${asked} would update ${plural(all.len(), "skill")}. Nothing was changed.\n${said}", answer.Changed { updates: .Some(all), ..unchanged(seen, []) })
+        let out = answer.done("${asked} would update ${plural(all.len(), "skill")}. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}\n", answer.Changed { updates: .Some(all), ..unchanged(seen, []) })
         out.next.push(answer.Next { say: "To do that${if ask.is_empty() { "" } else { ", when you trust it" }}", args })
         out.next.append_cloned(n.next)
         return partly(out, n.left)

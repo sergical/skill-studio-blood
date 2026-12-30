@@ -383,7 +383,7 @@ name it asks only for that skill or that source.
 - **`from` and `to`** are whole commits, and **`pin`** is what the skill follows after it. **`files`** are as in [Copies](#copies), the old version first. It is empty when only the pin changed.
 - **`scripts`** has only what is new in this version, and **`trust`** why it takes `--trust`, both as in [Skills of a git repo](#skills-of-a-git-repo).
 - **`came` and `went`** name the skills inside this one that the new version has and the old one had not, and the other way round.
-- **`turned`** has each agent that stands to the skill otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.
+- **`turned`** has each agent that counts and stands to the skill otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.
 
 ## Skills of a git repo
 
