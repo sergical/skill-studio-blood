@@ -126,6 +126,8 @@ fn read_words(given: Vec<str>) -> Asked {
     while i < given.len() {
         let word = given[i].clone()
         i += 1
+        // One that a script left empty is never taken for one that was not given.
+        if word.is_empty() { if out.wrong.is_empty() { out.wrong = "A word of the command is empty." }; continue }
         if word == "--json" { continue }
         if word == "--help" || word == "--version" { asks = word[2..].clone(); continue }
         if !word.starts_with("-") { words.push(word); continue }
@@ -144,7 +146,7 @@ fn read_words(given: Vec<str>) -> Asked {
         out.diff = out.diff || word == "--diff"
         out.trust = out.trust || word == "--trust"
         if known[at].takes.is_empty() { continue }
-        if i == given.len() || given[i].starts_with("-") {
+        if i == given.len() || given[i].trim().is_empty() || given[i].starts_with("-") {
             out.wrong = "${word} needs ${known[at].takes}."
             continue
         }
@@ -207,7 +209,6 @@ fn read_words(given: Vec<str>) -> Asked {
     if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
-    if out.all_repos && !out.repo.is_empty() { out.wrong = "Give --repo or --all-repos, not both." }
     if out.command == "repo" && out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "repo ${out.words[0]} needs PATH." }
     // Without a word, `repo` only looks.
     out.writes = c.writes && !(out.command == "repo" && out.words.is_empty())

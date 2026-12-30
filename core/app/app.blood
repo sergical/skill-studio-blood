@@ -162,7 +162,8 @@ fn start(asked: Asked) -> answer.Printed
     let here = std.sys.Fs.resolve(".") ?? home.clone()
     let folder = if here == (std.sys.Fs.resolve(home) ?? home.clone()) { home.clone() } else { here }
     let out = try { run(home, folder, asked)? } catch { e => answer.print(answer.refused<bool>(.Failed, "${e.path}: ${e.kind}."), asked.command, asked.json) }
-    if asked.repo.is_empty() || asked.json { out } else { from_there(out, answer.short(home, folder)) }
+    // What --all-repos answers holds in every folder, and names the repo in each command itself.
+    if asked.repo.is_empty() || asked.json || asked.all_repos { out } else { from_there(out, answer.short(home, folder)) }
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Signals } {
