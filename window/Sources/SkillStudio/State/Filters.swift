@@ -52,12 +52,12 @@ enum Order: CaseIterable {
         }
     }
 
-    /// `rows` come by name, and those that are equal stay so.
-    func sorted(_ rows: [Skill]) -> [Skill] {
+    /// `rows` come by name, and those that are equal stay so. The uses are those by this agent, or by all.
+    func sorted(_ rows: [Skill], by agent: Agent.ID?) -> [Skill] {
         switch self {
         case .name: rows
-        case .lastUse: ranked(rows) { $0.record?.used.map { $0.last ?? "0" } ?? "" }
-        case .uses: ranked(rows) { $0.record?.used?.sessions ?? -1 }
+        case .lastUse: ranked(rows) { $0.record?.used(by: agent).map { $0.last ?? "0" } ?? "" }
+        case .uses: ranked(rows) { $0.record?.used(by: agent)?.sessions ?? -1 }
         }
     }
 
@@ -66,9 +66,9 @@ enum Order: CaseIterable {
     }
 
     /// What a row tells of it, or nothing for its name.
-    func words(_ skill: Skill) -> String? {
+    func words(_ skill: Skill, by agent: Agent.ID?) -> String? {
         guard self != .name else { return nil }
-        guard let used = skill.record?.used else { return "Not known" }
+        guard let used = skill.record?.used(by: agent) else { return "Not known" }
         return self == .uses ? used.sessions.formatted() : used.last.map { Self.day($0) } ?? "Not used"
     }
 

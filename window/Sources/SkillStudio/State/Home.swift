@@ -140,7 +140,7 @@ final class Home {
     private var now: [Int] { [library.moment.changes, library.moment.looks, calls] }
     private var calls = 0
     /// Whether uses are to be counted, or a count was asked for whose end was not waited for.
-    private var isCountDue = false
+    var isCountDue = false
     private var reading: Task<Void, Never>?
     /// Gives up the question that has no answer yet.
     private var giveUp: () -> Void = {}

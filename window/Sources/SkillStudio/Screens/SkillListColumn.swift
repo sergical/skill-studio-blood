@@ -22,7 +22,7 @@ struct SkillListColumn: View {
                     List(shown, selection: $browser.chosen) { skill in
                         SkillRow(
                             skill: skill, shown: library.shown(skill.all, of: skill.id), loads: skill.each.map(library.loads), hasTwin: counts[skill.name] != 1,
-                            used: browser.order.words(skill))
+                            used: browser.order.words(skill, by: browser.agent))
                             .listRowSeparator(.hidden)
                     }
                     .scrollContentBackground(.hidden)
@@ -69,6 +69,10 @@ struct SkillListColumn: View {
                     }
                 }
                 if browser.filters.hasMore { FiltersOn(browser: browser) }
+                if browser.filters.hasProblem, browser.problems != nil, let trouble = browser.problemTrouble {
+                    TroubleBar(words: "\(trouble.words) This is what was known before.", browser: browser) { await browser.askProblems() }
+                }
+                if browser.order != .name || browser.filters.isUnused, let said = browser.activity.said { TroubleBar(words: said, browser: browser) { await browser.lookAgain() } }
                 ListTrouble(browser: browser)
                 let blocked = library.unread.filter(\.privacy)
                 if let first = blocked.first {

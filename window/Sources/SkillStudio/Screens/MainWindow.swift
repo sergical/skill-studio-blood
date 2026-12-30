@@ -55,16 +55,14 @@ struct MainWindow: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             Task { await browser.library.look() }
         }
-        // New uses are made in another window, so they are counted when the person comes back from it.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if browser.page == nil { Task { await browser.recount() } }
-            Task { await browser.reread(counting: true) }
+            Task { await browser.comeBack() }
         }
-        // A look comes after a change that somebody else made.
+        // A look comes after a change that somebody else made, and when the person comes back.
         .onChange(of: browser.library.moment) { Task { await browser.reread() } }
         // The system may tell this on any thread.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
-            if browser.shelf == .activity { Task { await browser.recount(again: true) } }
+            if browser.page == nil { Task { await browser.recount(again: true) } }
             // Today is another day.
             Task { await browser.reread(counting: true) }
         }

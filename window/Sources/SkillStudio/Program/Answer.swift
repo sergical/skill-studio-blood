@@ -191,6 +191,21 @@ nonisolated struct Page: Decodable, Hashable, Sendable {
         var sources: [String]?
         /// Nothing when that is not known, which is never the same as not used.
         var used: Used?
+        /// The same of each agent alone, from `list`.
+        var byAgent: [By]?
+
+        private enum CodingKeys: String, CodingKey { case sources, used, byAgent = "by_agent" }
+
+        /// The uses by this agent, or by all.
+        func used(by agent: Agent.ID?) -> Used? {
+            guard let agent else { return used }
+            return byAgent?.first { $0.agent == agent }?.used
+        }
+    }
+
+    struct By: Decodable, Hashable, Sendable {
+        var agent: Agent.ID
+        var used: Used?
     }
 
     struct Used: Decodable, Hashable, Sendable {

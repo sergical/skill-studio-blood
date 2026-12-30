@@ -130,6 +130,7 @@ extension LibraryTests {
         let browser = Browser(library: library)
         browser.shelf = .all
         await browser.start()
+        await browser.reread()
         let row = try #require(browser.history.changes.first { $0.id == made })
         browser.history.take(row.next[0], of: row)
         try await settle(library)

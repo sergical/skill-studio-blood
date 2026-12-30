@@ -71,8 +71,30 @@
             var other: [Double] = []
             for change in [{ browser.order = .uses }, { browser.filters.isUnused = true }, { browser.filters.agent = "codex" }, { browser.order = .name }, { browser.filters = Filters() }] { other.append(await busy(250, change)) }
             report("each filter and order in the grid", other)
+            await comeBack(browser)
             browser.wantsGrid = false
             try? await Task.sleep(for: .milliseconds(300))
+        }
+
+        /// The person comes back from another app, with the grid scrolled down and sorted by uses: all is read again.
+        private static func comeBack(_ browser: Browser) async {
+            browser.order = .uses
+            _ = await scroll()
+            let list = scrollViews(NSApp.windows.first?.contentView).max(by: { height($0) < height($1) })
+            let before = (browser.chosen, list?.contentView.bounds.origin)
+            var (all, busy): ([Double], [Double]) = ([], [])
+            for _ in 0..<3 {
+                // Not again within three seconds.
+                try? await Task.sleep(for: .milliseconds(3100))
+                turns = []
+                let start = ContinuousClock.now
+                await browser.comeBack()
+                all.append((ContinuousClock.now - start) / .milliseconds(1))
+                try? await Task.sleep(for: .milliseconds(300))
+                busy.append(turns.max() ?? 0)
+            }
+            print("come back to the grid: all read again in \(all.map { Int($0) }) ms, choice and rows in place: \(before == (browser.chosen, list?.contentView.bounds.origin))")
+            report("come back to the grid", busy)
         }
 
         /// From the press in the sidebar until advice and problems are those of now.

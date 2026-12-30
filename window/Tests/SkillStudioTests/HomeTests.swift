@@ -142,6 +142,11 @@ extension LibraryTests {
         #expect(browser.isEmpty)
     }
 
+    /// A session of Claude Code in which the agent used the skill.
+    func use(_ skill: String, in session: String) throws {
+        try write(".claude/projects/new/\(session).jsonl", #"{"type":"assistant","sessionId":"\#(session)","cwd":"\#(home.path)","timestamp":"\#(Date.now.ISO8601Format())","message":{"content":[{"type":"tool_use","id":"t","name":"Skill","input":{"skill":"\#(skill)"}}]}}"# + "\n")
+    }
+
     @Test func `Look Again counts a new session, on Home and at a skill`() async throws {
         try await addNeeds()
         let browser = Browser(library: library)
@@ -149,7 +154,7 @@ extension LibraryTests {
         for (n, shelf) in [Browser.Shelf.home, .all].enumerated() {
             browser.shelf = shelf
             let before = try #require(browser.activity.whole.skills.first { $0.id == "pdf" }).found
-            try write(".claude/projects/new/\(n).jsonl", #"{"type":"assistant","sessionId":"new\#(n)","cwd":"\#(home.path)","timestamp":"\#(Date.now.ISO8601Format())","message":{"content":[{"type":"tool_use","id":"t","name":"Skill","input":{"skill":"pdf"}}]}}"# + "\n")
+            try use("pdf", in: "new\(n)")
             await browser.lookAgain()
             #expect(browser.activity.whole.skills.first { $0.id == "pdf" }?.found == before + 1)
         }
@@ -161,7 +166,7 @@ extension LibraryTests {
         await browser.start()
         let home = browser.home!
         for (command, next) in [("look", "uses"), ("uses", "advice")] {
-            browser.shelf = .all
+            browser.shelf = .changes
             try steer("only", command)
             try steer("delay", "20")
             let (ran, after) = (try runs(command), try runs(next))
@@ -170,7 +175,7 @@ extension LibraryTests {
             _ = try await pid()
             #expect(try runs(command) == ran + 1)
             let left = ContinuousClock.now
-            browser.shelf = .all
+            browser.shelf = .changes
             await reading.value
             #expect(left.duration(to: .now) < .seconds(5))
             #expect(try runs(next) == after)

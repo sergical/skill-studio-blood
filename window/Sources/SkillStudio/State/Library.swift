@@ -76,6 +76,8 @@ final class Library {
         var place: Place
         /// Hears where an undo or a redo works, as soon as that is known.
         var found: (Place) -> Void = { _ in }
+        /// Hears the same when it has an answer.
+        var ended: (Place) -> Void = { _ in }
 
         /// Whether it makes a change of its own, and neither takes one back nor makes it again.
         var isNew: Bool {
@@ -122,7 +124,7 @@ final class Library {
     /// The question to the shell that has no answer yet.
     private var asking: Task<Void, Never>?
     /// Tells of changes on the disk, once the window is open.
-    private var watch: Watch?
+    private(set) var watch: Watch?
     /// Whether it does. Each look tries again.
     private(set) var isFollowing = true
     /// Whether a look was called for that has to wait for the changes of this window.
@@ -382,15 +384,15 @@ final class Library {
 
     /// Takes back this change, or else the newest one, with those that still wait. Which one that is, is known only when its
     /// turn comes.
-    func undo(_ change: Done? = nil, found: @escaping (Place) -> Void = { _ in }) {
+    func undo(_ change: Done? = nil, found: @escaping (Place) -> Void = { _ in }, ended: @escaping (Place) -> Void = { _ in }) {
         guard let place = change?.place ?? presses.last?.place ?? made.last?.place else { return }
-        begin(Press(what: .undo(change), place: place, found: found))
+        begin(Press(what: .undo(change), place: place, found: found, ended: ended))
     }
 
     /// Makes the change again that was taken back last.
-    func redo(found: @escaping (Place) -> Void = { _ in }) {
+    func redo(found: @escaping (Place) -> Void = { _ in }, ended: @escaping (Place) -> Void = { _ in }) {
         guard canRedo, let place = presses.last?.place ?? undone.last?.place else { return }
-        begin(Press(what: .redo, place: place, found: found))
+        begin(Press(what: .redo, place: place, found: found, ended: ended))
     }
 
     /// Does what the history offers for a change. A second press on the same one while the first has no answer is none.
@@ -432,7 +434,8 @@ final class Library {
                 // The bar over the list says why. The states in it are from before the change.
                 if trouble != nil { forget() }
             }
-            presses.removeFirst()
+            let place = presses.removeFirst().place
+            press.ended(place)
         }
         if isDue {
             isDue = false

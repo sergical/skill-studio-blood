@@ -10,9 +10,9 @@ struct SkillGrid: View {
         let counts = Dictionary(shown.map { ($0.name, 1) }, uniquingKeysWith: +)
         ScrollViewReader { scroll in
             Table(shown, selection: $browser.chosen) {
-                TableColumn("Skill") { NameCell(skill: $0, hasTwin: counts[$0.name] != 1, used: browser.order.words($0)) }.width(min: 110, ideal: 170)
+                TableColumn("Skill") { NameCell(skill: $0, hasTwin: counts[$0.name] != 1, used: browser.order.words($0, by: browser.agent)) }.width(min: 110, ideal: 170)
                 TableColumnForEach(browser.library.agents) { agent in
-                    TableColumn(agent.name) { StateCell(skill: $0, agent: agent, browser: browser) }.width(min: 64, ideal: 70, max: 130)
+                    TableColumn(agent.name) { StateCell(skill: $0, agent: agent, hasTwin: counts[$0.name] != 1, browser: browser) }.width(min: 64, ideal: 70, max: 130)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -77,6 +77,7 @@ private struct NameCell: View {
 private struct StateCell: View {
     let skill: Skill
     let agent: Agent
+    let hasTwin: Bool
     let browser: Browser
 
     var body: some View {
@@ -84,7 +85,7 @@ private struct StateCell: View {
         if let stand = skill.each.first(where: { $0.agent == agent.id }) {
             let place = Library.Place(skill: skill.id, agent: agent.id)
             let (words, taken) = (library.words(stand, of: skill.id), library.shown(stand, of: skill.id).want)
-            let spoken = "\(skill.name), \(agent.name): \(words)"
+            let spoken = "\(skill.name)\(hasTwin ? ", \(skill.folder)" : ""), \(agent.name): \(words)"
             let isChosen = browser.chosen == skill.id && browser.column == agent.id
             Group {
                 if stand.can.isEmpty {

@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import Observation
 import Subprocess
@@ -10,7 +11,7 @@ import Testing
 final class LibraryTests {
     let home: URL
     let program: Program
-    let library: Library
+    private(set) var library: Library
 
     init() async throws {
         let real = try #require(ProcessInfo.processInfo.environment["REAL_PROGRAM"], "run window/run.sh test")
@@ -24,8 +25,15 @@ final class LibraryTests {
         try FileManager.default.createDirectory(at: home.appending(path: "standin"), withIntermediateDirectories: true)
         program = Program(
             file: window.appending(path: "Tests/standin.sh"), environment: .custom(["HOME": home.path, "PATH": "/usr/bin:/bin", "REAL_PROGRAM": real]),
-            folder: home.path, patience: .seconds(3), grace: .seconds(1))
+            folder: home.path, patience: .seconds(60), grace: .seconds(1))
         library = Library(program: program)
+    }
+
+    /// For a program that does not answer. All other tests wait long, as an answer can take seconds while other programs keep the Mac busy.
+    private func impatient() -> Library {
+        var program = program
+        program.patience = .seconds(6)
+        return Library(program: program)
     }
 
     deinit { try? FileManager.default.removeItem(at: home) }
@@ -139,6 +147,7 @@ final class LibraryTests {
     /// `exit` is a whole answer that says Done, from a program that then crashed.
     @Test(arguments: [("crash", Trouble.crashed), ("hang", .silent), ("bad", .unreadable), ("exit", .crashed), ("newer", .newer)])
     func `after the program broke no state counts, and the next press and look bring the truth back`(fault: String, trouble: Trouble) async throws {
+        library = impatient()
         await library.look()
         let count = library.skills.count
         let codex = try place("pdf", "codex")
@@ -291,6 +300,7 @@ final class LibraryTests {
     }
 
     @Test func `a page's program ends with the page, and a change that does not end is ended before the next one`() async throws {
+        library = impatient()
         await library.look()
         let codex = try place("api-docs", "codex")
         // A program it left behind still holds its output.
@@ -403,53 +413,82 @@ final class LibraryTests {
         #expect(unheard.skills.contains { $0.name == "elsewhere" })
     }
 
-    @Test func `what an editor or a terminal changes on the disk is shown without a word, and an agent's log is nothing to look at`() async throws {
+    /// macOS tells a watch of each path once here, and nothing else does: so what our side drops is missing.
+    private func tell(_ library: Library, of path: String) throws {
+        try #require(library.watch).hear([(home.appending(path: path).path, FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified))])
+    }
+
+    @Test func `each path that macOS names once brings what is there now, and an agent's log is nothing to look at`() async throws {
         await library.open()
-        let pdf = try place("pdf", "codex")
-        func about() -> String? { library.skill(pdf.skill)?.about }
-        try await until { about() == "Renamed over the old one." } again: {
-            try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Renamed over the old one.\n---\n")
+        #expect(library.isFollowing)
+        // What we ask macOS to watch: all that `list` names, which holds each place below.
+        func isWatched(_ path: String) async throws -> Bool {
+            let at = home.appending(path: path).path
+            return try await program.list().content.watch.contains { at == $0 || at.hasPrefix($0 + "/") }
         }
-        try await until { about()?.hasPrefix("Written in its place.") == true } again: {
-            let file = try FileHandle(forWritingTo: home.appending(path: ".agents/skills/pdf/SKILL.md"))
-            try file.write(contentsOf: Data("---\nname: pdf\ndescription: Written in its place.\n---\n".utf8))
-            try file.close()
-        }
-        _ = try await program.set(pdf.skill, to: .off, for: "codex")
-        let settings = try String(contentsOf: home.appending(path: ".codex/config.toml"), encoding: .utf8)
-        try await until { state(pdf) == .off } again: { try write(".codex/config.toml", settings) }
-        // Grok Build has no folder here yet, and this one is a link to a skill elsewhere.
-        try write("work/far/SKILL.md", "---\nname: far\ndescription: Far away.\n---\n")
-        let link = home.appending(path: ".grok/skills/far")
-        try await until { library.skills.contains { $0.name == "far" } } again: {
-            try? FileManager.default.removeItem(at: link)
-            try FileManager.default.createDirectory(at: home.appending(path: ".grok/skills"), withIntermediateDirectories: true)
-            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: home.appending(path: "work/far"))
-        }
-        try await until { library.skills.contains { $0.about == "Edited there." } } again: { try write("work/far/SKILL.md", "---\nname: far\ndescription: Edited there.\n---\n") }
-        try await until { !library.skills.contains { $0.name == "far" } } again: {
-            try write("work/far/SKILL.md", "---\nname: far\ndescription: Edited there.\n---\n")
-            try FileManager.default.removeItem(at: home.appending(path: "work/far"))
+        let asked = try await program.list().content.watch
+        #expect(library.watch?.paths == asked)
+        for path in [".agents/skills/pdf/SKILL.md", ".codex/config.toml", ".grok/skills/far"] { #expect(try await isWatched(path), "\(path)") }
+        for log in [".codex/sessions/2026/new.jsonl", ".claude/projects/x/new.jsonl", ".pi/agent/sessions/x/new.jsonl", ".local/share/opencode/x.db-wal"] {
+            try write(log, "{}\n")
+            #expect(try await !isWatched(log), "\(log)")
         }
 
+        // From here on macOS itself is not asked.
+        try steer("fault", "unwatched")
+        await library.look()
+        #expect(!library.isFollowing)
+        let pdf = try place("pdf", "codex")
+        func looksOnce(after ran: Int) async throws -> Bool {
+            try await until { !library.isLooking && (try? runs("list")) != ran }
+            return try runs("list") == ran + 1
+        }
+        /// One change on the disk, one event, and then one look.
+        func once(_ path: String, _ change: () throws -> Void) async throws {
+            let ran = try runs("list")
+            try change()
+            try tell(library, of: path)
+            #expect(try await looksOnce(after: ran), "\(path)")
+        }
+        try await once(".agents/skills/pdf/SKILL.md") { try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Renamed over the old one.\n---\n") }
+        #expect(library.skill(pdf.skill)?.about == "Renamed over the old one.")
+        _ = try await program.set(pdf.skill, to: .off, for: "codex")
+        try await once(".codex/config.toml") {}
+        #expect(state(pdf) == .off)
+        // Grok Build has no folder here yet, and this one is a link to a skill elsewhere.
+        try write("work/far/SKILL.md", "---\nname: far\ndescription: Far away.\n---\n")
+        try await once(".grok/skills/far") {
+            try FileManager.default.createDirectory(at: home.appending(path: ".grok/skills"), withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: home.appending(path: ".grok/skills/far"), withDestinationURL: home.appending(path: "work/far"))
+        }
+        #expect(library.skills.contains { $0.name == "far" })
+        try await once("work/far/SKILL.md") { try FileManager.default.removeItem(at: home.appending(path: "work/far")) }
+        #expect(!library.skills.contains { $0.name == "far" })
+        try steer("fault", "")
+        #expect(try await isWatched("work/far/SKILL.md"))
+        try steer("fault", "unwatched")
+
         // The same answer is told to nobody.
-        let (before, told) = (library.read, Told())
+        let told = Told()
         withObservationTracking {
             _ = (library.skills, library.agents, library.unread, library.hasList, library.trouble, library.remark, library.knowsNothing, library.isKnown(pdf.skill))
         } onChange: { told.isTold = true }
-        try await until { library.read != before } again: { try write(".agents/skills/pdf/notes.txt", "x") }
+        try await once(".agents/skills/pdf/notes.txt") { try write(".agents/skills/pdf/notes.txt", "x") }
         #expect(!told.isTold)
 
-        let logs = [".codex/sessions/2026/new.jsonl", ".claude/projects/x/new.jsonl", ".pi/agent/sessions/x/new.jsonl", ".local/share/opencode/x.db-wal"]
-        let heard = try await listen(program)
-        try await until { heard.paths.contains { $0.hasSuffix("/skills/pdf/after.txt") } } again: {
-            for log in logs { try write(log, "{}\n") }
-            try write(".agents/skills/pdf/after.txt", "x")
+        // The end of the history is no change, but an event beside it is, and so is one that names nothing because macOS lost some.
+        let watch = try #require(library.watch)
+        watch.hear([("", FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone))])
+        #expect(!library.isLooking)
+        for lost in [kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped, kFSEventStreamEventFlagRootChanged] {
+            let ran = try runs("list")
+            watch.hear([("", FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone)), ("/", FSEventStreamEventFlags(lost))])
+            #expect(try await looksOnce(after: ran))
         }
-        #expect(!heard.paths.contains { path in logs.contains { path.hasPrefix(home.appending(path: $0).deletingLastPathComponent().path) } })
     }
 
-    @Test func `when macOS refuses to tell of changes the window knows it, and Try Again asks macOS again`() async throws {
+    /// The one test in which macOS itself has to tell. It loses events while many programs write, so the edit is made anew each second until it is seen.
+    @Test func `an edit is shown through the real events of macOS, also after macOS had refused to tell`() async throws {
         await library.open()
         #expect(library.isFollowing)
         try steer("fault", "unwatched")
@@ -477,7 +516,9 @@ final class LibraryTests {
         if how == "replaced twice" {
             try link("new/now", to: "a")
             move("new/now", over: "way/now")
-            try await until { library.skills.contains { $0.about == "Edited between." } } again: { try write("moved/a/skills/in-a/SKILL.md", "---\nname: in-a\ndescription: Edited between.\n---\n") }
+            try write("moved/a/skills/in-a/SKILL.md", "---\nname: in-a\ndescription: Edited between.\n---\n")
+            try tell(library, of: "moved/a/skills/in-a/SKILL.md")
+            try await until { library.skills.contains { $0.about == "Edited between." } }
             try link("new/now", to: "b")
             move("new/now", over: "way/now")
         } else {
@@ -500,9 +541,7 @@ final class LibraryTests {
     }
 
     @Test func `a look waits for the change that runs, and one that failed is tried once more`() async throws {
-        var patient = program
-        patient.patience = .seconds(60)
-        let library = Library(program: patient, retryAfter: .milliseconds(300))
+        let library = Library(program: program, retryAfter: .milliseconds(300))
         // macOS tells nothing yet, so no look comes by itself while the runs are counted.
         try steer("fault", "unwatched")
         await library.open()
@@ -587,7 +626,7 @@ final class LibraryTests {
     /// The process number of the run that waits now.
     func pid() async throws -> pid_t {
         let file = home.appending(path: "standin/pid")
-        for _ in 0..<500 {
+        for _ in 0..<6000 {
             if let number = try? pid_t(String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) { return number }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -613,7 +652,7 @@ final class LibraryTests {
     /// Waits until every press is answered.
     func settle(_ library: Library? = nil) async throws {
         let library = library ?? self.library
-        for _ in 0..<2000 where library.isBusy { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<9000 where library.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     }
 }
 
