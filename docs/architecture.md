@@ -427,12 +427,16 @@ All of this was found out on 30 December 2026. "Asked" means in a throwaway home
 
 OpenCode 2.6.7 and pi 1.12.0 have no limit: each gave 300 descriptions of 1,000 characters whole (asked). Cursor and Grok Build write no list down, and whether they have a limit is not known.
 
-- **The value for `all`** goes by the list the agent wrote down. For Claude Code the share grows by the same factor as the list would, and 2% more. The model's context is not in the list, so the value holds for a model with as much
-  of it as in that session. For Codex it is the tokens of every line with its description, and 2% more. It is written only when the limit there is does not do.
-- A cut description is read from the skill's own file. Where that is not found, as for a skill built into Claude Code, the answer says "at least", and that it may take a second time.
-- When the limit changed after the list was written, the list says nothing of the new one. `limit claude all` then asks for a new session first, so a second click does not double the value.
+- **A limit is a ceiling, not a cost**: a higher one only lets through what is there. So `all` needs no exact value. It takes what every skill's own file has, and from the last list only the skills without a file here, and adds a
+  quarter. When the limit that counts in this folder holds that, there is nothing to change. When, where and under which limit the last list was written is not asked.
+- **Claude Code** then gets the share that holds it on the smallest context its models have, 200,000 tokens, in whole hundredths. So it holds on a larger one too.
+- **Codex** gets descriptions, and the most tokens it takes, 10,000. That is left out only where the list needs more and the default may give more: a list it wrote was larger, or `model_context_window` is above 500,000. Such a
+  context counts only up to the most the model can have, which is 272,000 for some, so a list that fits into 10,000 gets that. Of a list that needs more, Codex shortens some descriptions, and the answer says so.
+- Whether everything came whole is what the next list shows. The report says of a list only what is in it. A name without a description in a list that was far from full is not the limit's doing, nor is one the person's settings ask for.
+- Codex leaves whole skills out when not even the names fit. Which ones it loads is known by its rules, unless its settings changed after the list was written: then it is not known how many are missing.
 - **What goes before the person's own file is named, and nothing is written**, since it would not count.
-- The cost is the difference of the two lists, in tokens. Claude Code itself takes 3 characters for one.
+- The cost is about what the whole list takes more than the last one in this folder, in tokens. Claude Code itself takes 3 characters for one.
+- Accepted: with `skills.config = []` as a dotted key in Codex's settings the edit is refused, with its reason.
 
 ### How the rules are checked
 

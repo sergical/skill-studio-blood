@@ -484,17 +484,18 @@ name it asks only for that skill or that source.
 {
   "agent": { "id": "claude", "name": "Claude Code" },
   "value": "0.005", "unit": "fraction", "set_by": "/Users/me/.claude/settings.json", "descriptions": true,
-  "list": { "at": "2026-12-30T16:01:12.840Z", "version": "2.1.358", "in_folder": true, "skills": 75, "unit": "characters", "size": 14974, "needs": 31214, "at_least": true, "cut": 0, "by_name": 41, "missing": 0, "capped": 0 },
-  "all": "0.011", "costs": 5414, "why": null
+  "list": { "at": "2026-12-30T16:01:12.840Z", "version": "2.1.358", "in_folder": true, "skills": 75, "size": 14974, "cut": 0, "capped": 0, "by_name": 41, "not_by_limit": 0, "missing": 0 },
+  "takes": 31273, "all": "0.08", "costs": 5434, "why": null
 }
 ```
 
 - **`value`** is the limit that counts now, as text, and null for the agent's default. `unit` is `fraction` (of the model's context), `characters` or `tokens`. **`set_by`** is the file, or the variable, that sets it, and null for the default.
 - **`descriptions`** is false when Codex leaves every description out, as it does by itself.
-- **`list`** is the newest list the agent wrote down, in this folder, or with `in_folder` false in another one. It is null when there is none. `size` is what it took and `needs` what it takes with every description, both in its own `unit`. With `at_least` it may need more.
-  `cut` descriptions were shortened, `by_name` skills came without one, and `missing` ones were not in the list. `capped` descriptions are longer than the agent gives of any, and no limit helps them.
-- **`all`** is the limit that holds the whole list, and null when nothing has to change, when no value does, or when the person's own would not count. **`costs`** is about how many tokens more each session then begins with. **`why`** says why a new value cannot be told or would not count.
-- **`next`** has the button: `limit claude all`, and `limit claude default` when the person's own file has a value.
+- **`list`** is the newest list the agent wrote down, in this folder, or with `in_folder` false in another one. It is null when there is none. `size` is what it took, in characters, and for Codex in tokens.
+  `cut` descriptions were shortened, and `capped` ones are longer than the agent gives of any, whatever the limit. `by_name` skills came without one, `not_by_limit` of them for another reason than the limit. `missing` ones were not in the list, and null means that this is not known.
+- **`takes`** is about what the list takes with every description, in the same measure as `size`.
+- **`all`** is the value that `limit claude all` sets, null when that changes nothing or would not count. When Codex's limit stays and only its descriptions come, it is that limit, or `default`. **`costs`** is about how many tokens more each session then begins with, null when that is not known. **`why`** says why a value of the person's own would not count.
+- **`next`** has the button: `limit claude all` while the last list shows that something was left out, or when there is none for this folder, and `limit claude default` when the person's own file has a value.
 
 ## History
 
