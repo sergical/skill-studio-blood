@@ -106,7 +106,7 @@ controls counted. All are in `core/uses/uses.blood`.
 A saved use stays, also when its log is deleted, moved, cut or written again. A later version may read logs in a new way.
 It then reads every log and OpenCode's whole database again and adds what is new. It takes nothing away. If a version has to correct
 a count that was too high, it brings a step for that. An index from a trial before the first release counts as not there, and is
-counted afresh from the logs. When OpenCode's database is there but cannot be reached, its saved uses stay and `uses` says why.
+counted afresh from the logs. Reader 22 began to keep every folder that sessions were started in, so the first count by it reads all logs once more; of logs that are gone, the folders of the saved uses are taken. When OpenCode's database is there but cannot be reached, its saved uses stay and `uses` says why.
 
 ### Still not counted right
 

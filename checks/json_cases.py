@@ -3,7 +3,7 @@
 Usage: json_cases.py PROGRAM [HOME]. It works in temporary homes. HOME is a copy of a real home, never the real one: every command runs there too, and `set` is undone.
 Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, contextlib, fcntl, hashlib, itertools, json, os, random, re, shlex, shutil, subprocess, sys, tempfile, time, tomllib
+import concurrent.futures, contextlib, fcntl, hashlib, itertools, json, os, random, re, shlex, shutil, signal, subprocess, sys, tempfile, time, tomllib
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -1498,6 +1498,113 @@ def what_to_watch():
     watch = look()[0]; case("and no agent's logs, none of what the program keeps for itself, and no folder of an agent as a whole", not [p for p in watch for log in (".claude/projects/x", ".codex/sessions/x", ".local/share/opencode/x", ".pi/agent/sessions/x", ".grok/sessions/x", ".agents/skill-studio-blood/uses", "r/.git/index", "Documents/x", "moved/b/sessions/x") if f"{home}/{log}".startswith(p + "/")], watch)
 
 
+def all_my_repos():
+    # When these fail: `known_repos`, `list_repos` or `track` in core/app/repo.blood, `list` with `--all-repos`, or `met_in` in the package `uses`. checks/uses/repos.py has the logs of every agent.
+    home = new_home(); src, wants = home / "src", home / ".agents/wants.toml"; today = time.strftime("%Y-%m-%d")
+    for name, own in (("shop", ["lint", "pdf"]), ("old", ["old"]), ("new", ["ship"]), ("none", []), ("gone", ["lost"])):
+        (src / name / ".git").mkdir(parents=True)
+        for skill in own: skill_at(src / name, f".claude/skills/{skill}", skill)
+    (src / "README.md").write_text("Mine.\n"); (src / "shop/web").mkdir(); tree = home / "trees/shop-2"; tree.mkdir(parents=True); (src / "shop/.git/worktrees/shop-2").mkdir(parents=True)
+    (tree / ".git").write_text(f"gitdir: {src}/shop/.git/worktrees/shop-2\n"); skill_at(tree, ".claude/skills/lint", "lint")
+    def session(id, folder, skill=None):
+        """A session of Claude Code, as it writes one, that calls a skill or none."""
+        log = home / f".claude/projects/-p/{id}.jsonl"; log.parent.mkdir(parents=True, exist_ok=True); base = {"cwd": str(folder), "sessionId": id, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}
+        said = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t", "name": "Skill", "input": {"skill": skill}}]}} if skill else {"type": "user", "message": {"content": "hello"}}
+        log.write_text(json.dumps({**said, **base}, separators=(",", ":")) + "\n"); return log
+    def known(): return {r["folder"]: (r["skills"], r["added"], r["last"]) for r in ask(home, "repo")["data"]["repos"]}
+    def every(*args): return ask(home, "list", "--all-repos", *args)
+    def rows(answer): return sorted((s["name"], s["folder"], s["repo"], str(s["each"]), str(s["record"])) for s in answer["data"]["skills"])
+    first = [ask(home, "repo"), every()]
+    case("before uses ran, repo and list --all-repos say that no session was looked for, and offer uses", known() == {} and all(["uses"] in [n["args"] for n in a["next"]] and "not looked for" in a["said"] for a in first), first)
+    for n, folder in enumerate((src / "shop/web", tree, src / "old", src / "none", src / "gone", home)): session(f"s{n}", folder, ["pdf", "lint", "pdf"][n] if n < 3 else None)
+    shutil.rmtree(src / "gone"); ask(home, "uses")
+    case("a repo is known by a session below it, or in its worktree; one that is gone or without skills, the worktree and the home folder are not there", known() == {"~/src/shop": (2, False, today), "~/src/old": (1, False, today)}, known())
+    whole = every(); parts = [ask(home, "list"), *(ask(home, "list", "--here", "--repo", str(src / n)) for n in ("shop", "old"))]
+    case("list --all-repos has what list has in the home folder, and list --here in each repo", rows(whole) == sorted(r for p in parts for r in rows(p)) and len(whole["data"]["skills"]) == whole["data"]["found"] == 5, [rows(whole), parts])
+    case("a filter and a limit work on the rows of all repos", [s["folder"] for s in every("pdf", "--limit", "2")["data"]["skills"]] == ["~/.agents/skills/pdf", "~/src/shop/.claude/skills/pdf"] and [s["name"] for s in every("--here")["data"]["skills"]] == ["lint", "old", "pdf"])
+    watch = whole["data"]["watch"]; seen = {f: any(f"{src}/{f}".startswith(p + "/") for p in watch) for f in ("shop/.claude/skills/x/SKILL.md", "old/.claude/skills/x/SKILL.md", "none/.claude/skills/x/SKILL.md", "shop/web/x")}
+    case("its watch has the places of every repo where a skill can come, and no other", list(seen.values()) == [True, True, True, False], [seen, watch])
+    was = files(home); shown = ask(home, "repo", "hide", str(src / "old"), "--preview"); same = files(home) == was; hid = ask(home, "repo", "hide", str(src / "old")); session("s7", src / "old/web"); ask(home, "uses")
+    case("repo hide keeps one out after a new session, and its preview writes nothing", same and shown["end"] == hid["end"] == "Done" and list(known()) == ["~/src/shop"] and tomllib.loads(wants.read_text())["options"] == {"hidden_repos": ["~/src/old"]} and not [r for r in rows(every()) if r[0] == "old"], [shown, hid])
+    # As a shell writes out `~/src/*`.
+    more = ask(home, "repo", "add", *sorted(map(str, src.iterdir()))); left = more["said"].split("Left out: ")[-1].split(". ")[0]
+    case("repo add takes several, brings back a hidden one, and names those without a skill", more["end"] == "Done" and left == "~/src/README.md, ~/src/none" and known() == {"~/src/new": (1, True, None), "~/src/old": (1, True, today), "~/src/shop": (2, True, today)} and tomllib.loads(wants.read_text())["options"]["hidden_repos"] == [], [more, known()])
+    back = [ask(home, "undo")["end"], list(known()), ask(home, "undo", hid["undo"])["end"], sorted(known()), {k: v for k, v in files(home).items() if "s7" not in str(k)} == was]
+    case("undo takes back an add, and then the hide", back == ["Done", ["~/src/shop"], "Done", ["~/src/old", "~/src/shop"], True], back)
+    # Everything of an answer, but the time of a count and the ID of a change.
+    plain = lambda ran: re.sub(r"\d{8}T\d{6}-\d+|\d\d:\d\d(:\d\d)?", "", ran.stdout); place = src / "shop/web"; (place / "mine").mkdir(); (place / "mine/SKILL.md").write_text("---\nname: mine\ndescription: Mine.\n---\nHi.\n"); unlike = []
+    for args in (["look"], ["list"], ["list", "--here"], ["show", "lint"], ["sources"], ["uses", "--here"], ["set", "lint", "ask", "--here", "--preview"], ["remove", "lint", "--here", "--preview"], ["set", "pdf", "off", "--here"], ["add", "./mine", "--here"]):
+        there = program(place, home, *args); json.loads(there.stdout)["undo"] and ask(home, "undo"); here = program(home, home, *args, "--repo", str(place)); json.loads(here.stdout)["undo"] and ask(home, "undo", "--repo", str(place))
+        if plain(there) != plain(here) or here.returncode not in (0, 4): unlike.append([args, there.stdout, here.stdout])
+    case("every command with --repo PATH answers what it does in that folder", not unlike and ask(home, "list", "--repo", str(src / "nix"))["end"] == "WrongUse", unlike)
+    case("and a worktree can be asked for", [s["repo"] for s in ask(home, "list", "--here", "--repo", str(tree))["data"]["skills"]] == [str(tree)])
+    with closed(src / "old"):
+        shut = every(); case("one closed repo is named once, and hides no other", [u["path"] for u in shut["data"]["unread"]] == [str(src / "old")] and sum(s["repo"] == str(src / "shop") for s in shut["data"]["skills"]) == 2 and [u["path"] for u in ask(home, "repo")["data"]["unread"]] == [str(src / "old")], shut)
+    # The record as reader 21 wrote it knew the folder of a use, and nothing of other sessions. A log that is gone is only known by that.
+    log = session("s8", src / "new", "ship"); ask(home, "uses"); record = next((home / ".agents/skill-studio-blood/uses").glob("*.json")); saved = json.loads(record.read_text()); del saved["met"]; saved["reader"] = 21; record.write_text(json.dumps(saved)); log.unlink()
+    asked = ask(home, "repo"); ask(home, "uses")
+    case("a record of the version before asks for uses first, and then a repo of a saved use is known without its log", ["uses"] in [n["args"] for n in asked["next"]] and asked["data"]["counted"] is None and known().get("~/src/new") == (1, False, today), [asked, known()])
+
+
+def uses_of_a_closed_history():
+    """What `uses` does not know, since a folder of an agent's logs is closed, `list` and `show` do not know either, until a count reads it again. When this fails: `part` in `uses.refresh`, or `last_count`."""
+    home = new_home(); (home / "r/.git").mkdir(parents=True); skill_at(home / "r", ".agents/skills/own", "own"); ask(home, "repo", "add", str(home / "r")); logs = home / ".codex/sessions"
+    for name in ("open", "closed"): (logs / name).mkdir(parents=True); (logs / name / f"{name}.jsonl").write_text(json.dumps({"type": "session_meta", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "payload": {"id": name, "cwd": str(home / "r")}}, separators=(",", ":")) + "\n")
+    codex = ["--agent", "codex", "--days", "all"]
+    def told():
+        """What each command says of the uses of the skills pdf and own by Codex, and which it says are not used."""
+        rows = lambda *more: {s["name"]: s["record"]["used"] and s["record"]["used"]["sessions"] for s in ask(home, "list", *more, *codex)["data"]["skills"] if s["name"] in ("pdf", "own")}
+        counted = {s["name"]: s["used"] and s["used"]["sessions"] for s in json.loads(program(home / "r", home, "uses", *codex).stdout)["data"]["skills"] if s["name"] in ("pdf", "own")}
+        shown = json.loads(program(home / "r", home, "show", "pdf").stdout)["data"]["skills"][0]["record"]["used"]
+        return counted, rows("--repo", str(home / "r")), rows("--all-repos"), rows("--all-repos", "--not-used"), "    ?  " in next(l for l in run(home, "list", "pdf", *codex).stdout.splitlines() if l.startswith("  pdf ")), shown and shown["sessions"]
+    known = {"pdf": 0, "own": 0}; nothing = {"pdf": None, "own": None}; first = told()
+    with closed(logs / "closed"): shut = told()
+    # A folder that is closed after the count takes nothing from what it found.
+    again = told()
+    with closed(logs / "closed"): later = ask(home, "show", "pdf")["data"]["skills"][0]["record"]["used"]
+    case("while a folder of an agent's logs is closed no command says that a skill was not used, and once it was read again each does", first[:5] == again[:5] == (known, known, known, known, False) and shut == (nothing, nothing, nothing, {}, True, None), [first, shut, again])
+    case("a history that is closed after the count changes nothing in what it found", later == ask(home, "show", "pdf")["data"]["skills"][0]["record"]["used"], later)
+
+
+def what_a_repo_goes_by():
+    # When these fail: `known_repos` or `track` in core/app/repo.blood, `scan.own`, `row_key`, or `change.taken_back`.
+    home = new_home(); src, wants = home / "src", home / ".agents/wants.toml"; mine = '[options]\nadded_repos = [\n  "~/src/c", # mine\n  "~/src/c",\n]\n'
+    for name in "abc": (src / name / ".git").mkdir(parents=True); skill_at(src / name, f".claude/skills/{name}", name)
+    def lists(): return tomllib.loads(wants.read_text())["options"]
+    def folders(): return [r["folder"] for r in ask(home, "repo")["data"]["repos"]]
+    wants.write_text(mine); once = folders(); hid = ask(home, "repo", "hide", str(src / "c")); left = lists() if hid["end"] == "Done" else {}
+    case("a repo that is listed twice, over several lines, is one repo, and repo hide takes it out", once == ["~/src/c"] and left == {"added_repos": [], "hidden_repos": ["~/src/c"]} and "# mine" in wants.read_text(), [once, hid])
+    for do, to in (("add", "added_repos"), ("hide", "hidden_repos")):
+        wants.write_text(mine.replace("added_repos", to)); first = ask(home, "repo", do, str(src / "a")); ask(home, "repo", do, str(src / "b")); own = ["~/src/c"] * 2
+        back = ask(home, "undo", first["undo"]); less = lists(); again = ask(home, "redo")
+        case(f"undo and redo of one repo {do} leave the entries beside it", (back["end"], less, again["end"], lists()) == ("Done", {to: ["~/src/b", *own]}, "Done", {to: ["~/src/b", "~/src/a", *own]}) and "# mine" in wants.read_text(), [back, less, again])
+
+    wants.write_text('[options]\nadded_repos = ["~/src/a", "~/src/b", "~/src/p", "~/src/q"]\n'); lint = skill_at(home, ".claude/plugins/cache/shop/tools/1.0.0/skills/lint", "lint"); top = lint.parents[2]; (src / "p/.git").mkdir(parents=True)
+    (top / ".claude-plugin").mkdir(); (top / ".claude-plugin/plugin.json").write_text('{"name":"tools","version":"1.0.0"}')
+    (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "project", "projectPath": str(src / n), "installPath": str(top), "version": "1.0.0"} for n in "abp"]}}))
+    for name, on in (("a", "true"), ("b", "false"), ("p", "true")): (src / name / ".claude").mkdir(exist_ok=True); (src / name / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":%s}}' % on)
+    (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["~/src/q/skills"]}'); (src / "q/.git").mkdir(parents=True); skill_at(src / "q", "skills/quiz", "quiz")
+    every = lambda *args: [(s["name"], s["repo"]) for s in ask(home, "list", "--all-repos", *args)["data"]["skills"] if s["repo"]]
+    case("a plugin that is on in one repo and off in another has a row for each", every("--state", "off", "--agent", "claude") == [("tools:lint", str(src / "b"))] and every("tools:lint") == [("tools:lint", str(src / n)) for n in "ab"], every())
+    no = ask(home, "repo", "add", str(src / "p"), str(src / "q")); case("repo, repo add and list --all-repos agree that a repo with no skill in a usual folder of its own is none", no["end"] == "Failed" and folders() == ["~/src/a", "~/src/b"] and {r for _, r in every()} == {str(src / "a"), str(src / "b")}, [no, folders(), every()])
+    # OpenCode's history is read by sqlite3, and this one says when it is asked. To say how a header can be mended, or to change one, no history is needed either.
+    skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n"); assert "fix" in str(ask(home, "list", "odd"))
+    db = home / ".local/share/opencode/opencode.db"; db.parent.mkdir(parents=True); db.write_text(""); (home / "own").mkdir(); (home / "own/sqlite3").write_text('#!/bin/sh\ntouch "$HOME/own/asked"\necho "[]"\n'); (home / "own/sqlite3").chmod(0o755)
+    for args in (["repo"], ["list", "--all-repos"], ["fix", "odd", "--preview"], ["set", "pdf", "off"], ["undo"]): ask(home, *args, path=f"{home}/own:/usr/bin:/bin"); case(f"{' '.join(args)} asks for no history of an agent", not (home / "own/asked").exists()); (home / "own/asked").unlink(missing_ok=True)
+
+    was = files(home); no = [ask(home, *args) for args in (["remove", "pdf", "--repo", ""], ["set", "pdf", "off", "--agent", ""], ["list", "--source", ""], ["add", "./pdf", "--pin", " "], ["repo", "hide", ""], ["remove", ""], ["undo", ""])]
+    case("an empty word or value is wrong, and nothing runs", {a["end"] for a in no} == {"WrongUse"} and files(home) == was, no)
+    case("a list that looks for no text has every skill", [s["id"] for s in ask(home, "list", "")["data"]["skills"]] == [s["id"] for s in ask(home, "list")["data"]["skills"]] != [])
+    case("list --all-repos is the same with --repo", ask(home, "list", "--all-repos", "--repo", str(src / "a")) == ask(home, "list", "--all-repos"))
+
+    (home / "shut/x/.git").mkdir(parents=True); skill_at(home / "shut/x", ".claude/skills/x", "x"); wants.write_text('[options]\nadded_repos = ["~/shut/x", "~/src/a"]\n')
+    with closed(home / "shut"): shut = ask(home, "repo"); case("an added repo in a closed folder is one that cannot be read, not one without skills", shut["data"]["empty"] == [] and [u["path"] for u in shut["data"]["unread"]] == [str(home / "shut/x")] and folders() == ["~/src/a"], shut)
+    (home / ".claude/projects/-p").mkdir(parents=True); (home / ".claude/projects/-p/s.jsonl").write_text(json.dumps({"type": "user", "message": {"content": "hello"}, "cwd": str(src / "b"), "sessionId": "s", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}, separators=(",", ":")) + "\n")
+    ask(home, "uses"); found = folders(); wants.write_text('form = 2\n[options]\nhidden_repos = ["~/src/b"]\n'); later = ask(home, "repo")
+    with closed(wants): shut = ask(home, "repo")
+    case("while the choices file does not tell which repos are hidden none is looked at, and the answer says why", found == ["~/shut/x", "~/src/a", "~/src/b"] and all(a["data"]["repos"] == [] and [u["path"] for u in a["data"]["unread"]] == [str(wants)] and "hidden" in a["said"] for a in (later, shut)), [found, later, shut])
+
+
 def one_plugin_of_two_agents():
     """Claude Code and Codex each have a plugin of the same name. What is asked of one is never done to, or told of, the other."""
     home = new_home(("pdf",)); lints = {}
@@ -1630,6 +1737,9 @@ def keeping_the_newest():
 
 
 with tempfile.TemporaryDirectory() as BASE:
+    all_my_repos()
+    what_a_repo_goes_by()
+    uses_of_a_closed_history()
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
@@ -1684,13 +1794,16 @@ with tempfile.TemporaryDirectory() as BASE:
     with open(home / ".skill-studio-blood.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         start = time.time(); busy = ask(home, "set", "pdf", "off"); waited = time.time() - start
-        # When this fails: the wait for the lock looks for a stop.
-        began = time.time()
-        waiting = subprocess.Popen([PROGRAM, "set", "pdf", "off", "--json"], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, text=True)
-        time.sleep(0.5); waiting.terminate(); stopped = json.loads(waiting.communicate()[0]); took = time.time() - began
+        # A person presses Ctrl-C, or the window sends SIGTERM. When this fails: the wait for the lock looks for a stop, or the watch in `main`. A stop before the first edit, and between two, is a test of the package `change`.
+        stops, before = {}, files(home)
+        for how in (signal.SIGTERM, signal.SIGINT):
+            began = time.time()
+            waiting = subprocess.Popen([PROGRAM, "set", "pdf", "off", "--json"], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, text=True)
+            time.sleep(0.5); waiting.send_signal(how); said = json.loads(waiting.communicate()[0])
+            stops[how.name] = (said["end"], "stop" in said["said"], waiting.returncode, time.time() - began < 1.5, files(home) == before)
     case("a second run waits 2 s and is Busy", busy["end"] == "Busy" and 1.9 < waited < 4, [waited, busy])
 
-    case("a run that is stopped while it waits says so at once", stopped["end"] == "Failed" and waiting.returncode == 1 and took < 1.5, [took, stopped])
+    case("a run that gets SIGTERM or SIGINT while it waits says so at once, and nothing is changed", all(s == ("Failed", True, 1, True, True) for s in stops.values()), stops)
 
     # A person develops a skill in a repo and installs it for the whole Mac by a link; the repo has a skill of its own beside it, whose SKILL.md is a link. When these fail: `mark`, or `facts.in_repo`.
     home = new_home(); repo = home / "work"
@@ -1713,16 +1826,6 @@ with tempfile.TemporaryDirectory() as BASE:
     (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["~/work/.agents/skills"]}')
     ran = subprocess.run([PROGRAM, "set", "both", "ask"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
     case("set in a repo whose folder pi's own settings name changes the repo's copy alone, and stores no wish", ran.returncode == 0 and ["disable-model-invocation: true" in file.read_text() for file in copies] == [False, True] and not (home / ".agents/wants.toml").exists(), ran.stdout)
-
-    # A person presses Ctrl-C, or the window sends SIGTERM, while `set` looks at the disk before its first edit: the stand-in for sqlite3 sends it. When this fails: `change.go`, or the watch in `main`. A stop between two edits is a test of the package `change`.
-    for signal in ("TERM", "INT"):
-        home = new_home()
-        (home / ".local/share/opencode").mkdir(parents=True); (home / ".local/share/opencode/opencode.db").write_text("")
-        (home / "slow").mkdir(); (home / "slow/sqlite3").write_text(f'#!/bin/sh\n[ -e "$HOME/slow/sent" ] || {{ touch "$HOME/slow/sent"; kill -{signal} $PPID; }}\necho "[]"\n')
-        (home / "slow/sqlite3").chmod(0o755)
-        before = files(home)
-        stopped = ask(home, "set", "pdf", "off", path=f"{home}/slow:/usr/bin:/bin")
-        case(f"a set that gets SIG{signal} before its edits still answers, and nothing is changed", (home / "slow/sent").exists() and stopped["end"] == "Failed" and "stop" in stopped["said"] and files(home) == before, stopped)
 
     # When this fails: `answer.tame`.
     home = new_home()

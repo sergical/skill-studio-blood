@@ -127,7 +127,8 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
     if top == home { return answer.refused(.Failed, "Nothing was changed. --here is for one repo, and ${if r.folder == home { "this is your home folder" } else { "the repo of this folder is your whole home folder" }}. Run it in a repo, or without --here for every folder.") }
     let h = here_of(if top == r.folder { from.clone() } else { look(r.who, home, top) })
     let a = h.a.clone()
-    let choices = load_wishes(home)?
+    let files: Vec<File> = []
+    let choices = choices_in(mut files, home)?
     if !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
     // A path is one from the folder the command runs in.
     let (ids, names) = called_by(a, typed.map { word => if word.contains("/") || word.starts_with(".") { typed_path(home, r.folder, word) } else { word.clone() } })
@@ -141,7 +142,7 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
         no.said = "Nothing was changed. ${no.said}"
         return no
     }
-    let (files, hopes, left, said, folders): (Vec<File>, Vec<change.Hope>, Vec<answer.Left>, Vec<str>, Vec<str>) = ([], [], [], [], [])
+    let (hopes, left, said, folders): (Vec<change.Hope>, Vec<answer.Left>, Vec<str>, Vec<str>) = ([], [], [], [])
     let (written, notes): (Vec<Asks>, Vec<str>) = ([], [])
     for m in all {
         folders.append_cloned(m.folders)
@@ -232,7 +233,7 @@ fn whys_once(all: Vec<str>) -> Vec<str> {
 }
 
 /// The same `set` with `--here`, as what can be done after a refusal in a repo, when agent `i`, or for `None` one of all, can do it there.
-fn offer_here(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.Next> needs { disk.Read, disk.Database } {
+fn offer_here(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.Next> needs { disk.Read } {
     if a.facts.root == a.facts.home { return [] }
     let h = here_of(if a.facts.root == a.facts.folder { a.clone() } else { look(a.agents, a.facts.home, a.facts.root) })
     for j in 0..a.agents.len() {
@@ -255,7 +256,7 @@ fn not_here(a: Look, choices: wants.Choices, mut hopes: Vec<change.Hope>) needs 
 struct Repos { left: Vec<answer.Left>, gone: Vec<str>, missing: Vec<str>, names: Vec<str> }
 
 /// Asks for every key that makes the disk match what `choices` has for one repo alone, each looked at from the top of that repo, or from the worktree of it where the skill is found. One that cannot be followed stops no other.
-fn wanted_repos(r: Run, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Repos needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn wanted_repos(r: Run, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<change.Hope>) -> Repos needs { disk.Read } fails { std.sys.IoError } {
     let out = Repos { left: [], gone: [], missing: [], names: [] }
     for repo in choices.repos {
         if repo.wishes.is_empty() { continue }
@@ -302,7 +303,7 @@ fn meant_here(h: Here, name: str) -> Meant {
 }
 
 /// What `set --here` accepts for each row of `skills`, in the repo of look `a`: under `all` what at least one agent can do. Nothing in the home folder.
-fn with_here(a: Look, mut skills: Vec<answer.Skill>) needs { disk.Read, disk.Database } {
+fn with_here(a: Look, mut skills: Vec<answer.Skill>) needs { disk.Read } {
     for s in mut skills { s.all.can_here = .Some([]); for e in mut s.each { e.can_here = .Some([]) } }
     let choices = load_wishes(a.facts.home) catch { std.sys.IoError { .. } => return }
     if a.facts.root == a.facts.home || !choices.no.is_empty() { return }

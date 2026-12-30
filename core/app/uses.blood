@@ -55,7 +55,7 @@ fn histories(a: Look, fresh: uses.Index, lost: Vec<facts.Unread>, from: Option<s
         // Of several machines, the one whose history starts last.
         let at: i64 = 0
         for index in a.counted {
-            if index.unknown.any({ u => u.agent == name }) { continue }
+            if index.unknown.any({ u => u.agent == name && !u.part }) { continue }
             // The last stretch that began by then. On this Mac it has to hold that day whole, or up to this count.
             let (since, reached): (i64, bool) = (0, false)
             for k in index.known {
@@ -214,14 +214,13 @@ fn counted(a: Look, all: Vec<uses.Use>, q: Question, mut about: Vec<Candidate>, 
 /// What kept the record of uses, of this Mac or another one, from being read.
 fn uses_lost(a: Look) -> Vec<facts.Unread> { a.facts.unread.filter { u => u.of is .History && u.agents.is_empty() } }
 
-/// What the last `uses` on this Mac counted for each skill that agents see from here, by its name, with those that plugins `brought` and without reading a log: the uses in the `days` up to the day of that count, 0 for all known time, by every agent or by `only` one. `None` when it never ran here, or its record cannot be read.
-fn last_count(a: Look, all: Vec<uses.Use>, days: u64, only: Option<u64>, brought: Vec<answer.Skill>) -> Option<(answer.Counted, Map<str, Option<answer.Count>>)> needs { std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
-    let machine = this_machine()
+/// What the last `uses` on this Mac, `machine`, counted for each skill that agents see from here, by its name, with those that plugins `brought` and without reading a log: the uses in the `days` up to the day of that count, 0 for all known time, by every agent or by `only` one. `None` when it never ran here, or its record cannot be read.
+fn last_count(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option<u64>, brought: Vec<answer.Skill>) -> Option<(answer.Counted, Map<str, Option<answer.Count>>)> needs { std.sys.Clock } fails { std.sys.IoError } {
     let .Some(fresh) = a.counted.find { index => index.machine == machine } else { return .None }
     let ran = try { std.time.parse_rfc3339(fresh.ran)?.ns } catch { std.Malformed { .. } => return .None }
     let to = date_of(ran)?
     let from: Option<std.time.Date> = if days == 0 { .None } else { .Some(std.time.add_days(to, 1 - days.to_i64())) }
-    let lost = a.facts.unread.filter { u => u.of is .History }
+    let lost = uses_lost(a)
     add_untold(a, fresh, "It could not be read when uses were counted", mut lost)
     let known = histories(a, fresh, lost, from, to, to)?
     let q = Question { from, to, name: "", meant: [], only, here: false, repo: "", root: "" }

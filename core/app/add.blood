@@ -200,9 +200,8 @@ fn untrusted(b: Brought) -> answer.Answer<answer.Changed> {
 fn recorded(a: Look, repo: str, all: Vec<(str, Option<wants.Came>)>) -> Result<Vec<change.Edit>, str> needs { disk.Read } fails { std.sys.IoError } {
     let files: Vec<File> = []
     let path = std.path.join(a.facts.home, WANTS)
-    let at = current(mut files, path)?
-    let text = files[at].old.clone() ?? ""
-    let no = wants.read(text).no
+    let no = choices_in(mut files, a.facts.home)?.no
+    let text = files[0].old.clone() ?? ""
     if !no.is_empty() { return .Err("~/${WANTS} ${no} Nothing was changed.") }
     for (name, to) in all { for (place, value) in wants.record(text, repo, name, to) { want(mut files, path, name, place, value)? } }
     match edits_of(a, files) { .Err(why) => .Err(why), .Ok(x) => .Ok(x.0.clone()) }

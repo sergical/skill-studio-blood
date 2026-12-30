@@ -19,9 +19,9 @@ pub struct Hit { skill: str, session: str, folder: str, at: i64, kind: Kind, sou
 @derive(Eq, Show, std.Json)
 pub struct Seen { agent: str, path: str, len: u64, modified: i64, hits: Vec<Hit>, undecoded: u64 }
 
-/// An agent whose history is there and could not be read, and why.
+/// An agent whose history is there and could not be read, and why. With `part` the rest of it was read, and what was known of the agent before still holds. No record from before had that.
 @derive(Eq, Show, std.Json)
-pub struct Unknown { agent: str, why: str }
+pub struct Unknown { agent: str, why: str, part: bool = false }
 
 /// A stretch of time from which all uses by an agent are in the record. One agent can have several, the oldest first. The day of `since` itself is not whole.
 @derive(Eq, Show, std.Json)
@@ -31,6 +31,10 @@ pub struct Known { agent: str, since: i64, until: i64 }
 /// when no variable names them any more. `counted` says that a count found sessions there and could read all of the agent's history.
 @derive(Eq, Show, std.Json)
 pub struct Place { agent: str, logs: str, reads: Vec<str>, counted: bool }
+
+/// A folder that sessions were started in, also those that used no skill, and when the last one was, in nanoseconds. It is the main folder of a repo, as in `Hit.repo`, or outside git the folder itself, with every link followed.
+@derive(Eq, Show, std.Json)
+pub struct Met { folder: str, last: i64 }
 
 /// Everything one machine knows about uses. `since` is the time of the first use found, in nanoseconds, or 0 when none was.
 @derive(Eq, Show, std.Json)
@@ -46,6 +50,8 @@ pub struct Index {
     known: Vec<Known>
     /// Empty in what reader 19 wrote. It read only the usual places.
     places: Vec<Place> = []
+    /// What sessions were started in, by path. They stay when their logs are gone. Empty in what a reader before `MEETS` wrote.
+    met: Vec<Met> = []
 }
 
 /// One use that counts, under the name the skill is known by. `at` is in nanoseconds, and `folder` and `repo` are empty when they are not known.
@@ -58,13 +64,16 @@ pub struct Count { skill: str, typed: u64, called: u64, read: u64, sessions: u64
 
 /// Raised when the way logs are read changes. Then every log and every row of a database is read again, and what is found is added to what is saved. No saved use goes: a
 /// version that has to correct a count brings the step for that itself.
-const READER: u64 = 21
+const READER: u64 = 22
+
+/// The first reader that keeps where sessions were started.
+pub const MEETS: u64 = 22
 
 /// The first reader whose index is kept. What the trials before it wrote counts as not there.
 const FIRST: u64 = 19
 
 pub fn empty(machine: str) -> Index {
-    Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [], known: [], places: [] }
+    Index { reader: READER, machine: machine.clone(), ran: "", since: 0, seen: [], unread: [], unknown: [], known: [], places: [], met: [] }
 }
 
 @derive(Copy, std.Json)
@@ -633,8 +642,8 @@ fn sites(all: Vec<Place>, counted: Vec<Place>, who: Vec<agents.Agent>, home: str
 /// A log to read: which agent wrote it, its size and its time, and for Cursor the folder of its project. `site` is the number of the place it lies in, and `who` that of the agent.
 struct Log { site: u64, who: u64, id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots, folder: str }
 
-/// What one log gave: its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and which file the disk kept from being read, and why.
-struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, kept: Option<(str, std.sys.IoKind)> = .None }
+/// What one log gave: the folder its session was started in, empty when it does not say, its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and which file the disk kept from being read, and why.
+struct Scanned { hits: Vec<Hit>, ran: Vec<Typed>, undecoded: u64, read: bool, kept: Option<(str, std.sys.IoKind)> = .None, folder: str = "" }
 
 /// The bytes that can mean a use in an agent's log, and the bytes a line must also hold to be worth decoding.
 fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
@@ -817,6 +826,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.Io
         parent = Session { source: s.source.clone(), copied: true, ..first_session }
         s = Session { source: s.source.clone(), ..session_of(meta) }
     }
+    out.folder = s.folder.clone()
     let typed: Vec<Typed> = []
     let (calls, ran, loaded): (Vec<Typed>, Vec<str>, Vec<(str, str)>) = ([], [], [])
     let (marks, needs) = markers(log.id)
@@ -981,8 +991,8 @@ fn ask(db: str, sql: str) -> std.json.Value needs { disk.Database } fails { std.
     std.json.decode_value_bytes(answer, 8) catch { std.json.Bad { .. } => fail std.sys.io(.Invalid, db) }
 }
 
-/// What OpenCode's database holds: the calls in rows that changed since a time, the session that started each session, and when the first one began, in milliseconds.
-struct Asked { calls: std.json.Value, parents: Map<str, str>, began: i64 }
+/// What OpenCode's database holds: the calls in rows that changed since a time, the session that started each session, the folder each was started in and when, and when the first one began, in milliseconds.
+struct Asked { calls: std.json.Value, parents: Map<str, str>, met: Vec<Met>, began: i64 }
 
 /// Asks for all of it, or fails: half an answer would be saved as if it were whole.
 fn asked(db: str, since: i64) -> Asked needs { disk.Database } fails { std.sys.IoError } {
@@ -993,11 +1003,12 @@ fn asked(db: str, since: i64) -> Asked needs { disk.Database } fails { std.sys.I
     if ask(db, "select name from sqlite_master where name = 'session_part'")? is .List { .. } {
         sql.push(" union all ${calls_sql("m.data", "m.message_id", "session_part m join session_v2 s on s.id = m.session_id where m.time_updated >= ${since} and m.type = 'tool'")}")
     }
-    let out = Asked { calls: ask(db, sql)?, parents: Map.new(), began: 0 }
-    if ask(db, "select id, coalesce(parent_id, '') as parent, time_created as at from session_v2")? is .List { items } {
+    let out = Asked { calls: ask(db, sql)?, parents: Map.new(), met: [], began: 0 }
+    if ask(db, "select id, coalesce(parent_id, '') as parent, directory, time_created as at from session_v2")? is .List { items } {
         for i in 0..items.len() {
             out.parents.insert(text(items[i], "id"), text(items[i], "parent"))
             let at = match items[i].get_view("at") { .Some(ms) => ms.as_i64() ?? 0, .None => 0 }
+            out.met.push(Met { folder: text(items[i], "directory"), last: at * 1000000 })
             if at > 0 && (out.began == 0 || at < out.began) { out.began = at }
         }
     }
@@ -1047,12 +1058,14 @@ fn opencode(db: str, old: Index, now: i64, r: Roots, agent: u64, mut out: Index,
         }
     }
     place(mut found)
+    out.met.append_move(got.met)
     out.seen.push(Seen { len: st.len, modified: if r.whole { now } else { row.modified }, hits: joined(row.hits, found, [], false), ..row })
     got.began * 1000000
 }
 
 /// Why the uses of an agent are not known when its history is there and closed.
 const LOST: str = "its history cannot be read"
+const LOST_PART: str = "some of its history cannot be read"
 
 /// No agent deletes a log that changed in this time, in nanoseconds: Claude Code waits 30 days, and the others keep theirs.
 const KEPT: i64 = 30 * 86400 * 1000000000
@@ -1062,7 +1075,7 @@ const KEPT: i64 = 30 * 86400 * 1000000000
 pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
     let out = Index {
-        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(),
+        reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(), met: [],
     }
     // How each agent is set up now, and how it is without any variable: the app has none, and the terminal can have some.
     let usual = places_of(agents.here(home, Map.new()))
@@ -1141,6 +1154,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
         // A log that could not be read keeps what was counted in it, and gets no time, so it is read again as soon as it can be. So does one read while a folder of skills was closed.
         if !scanned[i].read { out.unread.push(todo[i].path.clone()) }
         if scanned[i].kept is .Some((path, kind)) { lose(mut lost, path, kind, todo[i].who) }
+        out.met.push(Met { folder: scanned[i].folder.clone(), last: todo[i].modified })
         let found = scanned[i].hits.clone()
         if todo[i].id is .Grok {
             // What a helper is told comes from the agent that started it, not from the person.
@@ -1160,6 +1174,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     for s in old.seen {
         if s.agent == "OpenCode" && !s.hits.is_empty() && !out.seen.any({ x => x.agent == s.agent && x.path == s.path }) { out.seen.push(s.clone()) }
     }
+    out.met = met_in(old.met, out, home)
     // The first use found. A log's own time is when it last changed, which says nothing about when it began.
     for s in out.seen {
         for h in s.hits {
@@ -1174,7 +1189,9 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     for i in 0..who.len() {
         let mine = places.filter { at => at.who == i }
         // While some of its history is closed, a use may be missed, so this count covers nothing.
-        let closed = out.unknown.any({ u => u.agent == who[i].name }) || (!mine.is_empty() && !roots[i].whole) || lost.any { u => u.agents.contains(i) }
+        // It is kept, since who shows the counts later does not look at the logs.
+        if (lost.any { u => u.agents.contains(i) }) && !out.unknown.any({ u => u.agent == who[i].name }) { out.unknown.push(Unknown { agent: who[i].name.clone(), why: LOST_PART, part: true }) }
+        let closed = out.unknown.any({ u => u.agent == who[i].name }) || (!mine.is_empty() && !roots[i].whole)
         for p in mut out.places { if !closed && p.agent == who[i].name && mine.any({ at => at.logs == p.logs }) { p.counted = true } }
         // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now. It says nothing of a place it did not read: that one is
         // known only by its own logs, and so are the agent's days before them.
@@ -1198,6 +1215,24 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     out
 }
 
+/// The folders `old`, and each in `index.met` or that a saved use names by its main folder now, once and with its last session. What runs in a folder for temporary files is a test run.
+fn met_in(old: Vec<Met>, index: Index, home: str) -> Vec<Met> needs { disk.Read } {
+    let all = index.met.clone()
+    for s in index.seen { for h in s.hits { all.push(Met { folder: if h.repo.is_empty() { h.folder.clone() } else { h.repo.clone() }, last: if passing(h.folder, home) { 0 } else { h.at } }) } }
+    let (mains, last): (Map<str, str>, Map<str, i64>) = (Map.new(), Map.new())
+    for m in old { last.insert(m.folder.clone(), m.last) }
+    for m in all {
+        if m.last == 0 || !m.folder.starts_with("/") || passing(m.folder, home) { continue }
+        if !mains.contains_str(m.folder) { let repo = disk.repo_of(m.folder); let main = if repo.is_empty() { m.folder.clone() } else { repo }; mains.insert(m.folder.clone(), disk.Read.resolve(main) ?? main) }
+        let main = mains.lookup_str(m.folder) ?? ""
+        last.insert(main.clone(), std.num.max(last.lookup_str(main) ?? 0, m.last))
+    }
+    let out: Vec<Met> = []
+    for folder in last.keys_view() { out.push(Met { folder: folder.clone(), last: last.lookup_str(folder) ?? 0 }) }
+    out.sort_by { a, b => std.text.cmp(a.folder, b.folder) }
+    out
+}
+
 /// Every machine's index in `dir`. `lost` gets those that could not be read.
 pub fn load(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Index> needs { disk.Read } {
     let out: Vec<Index> = []
@@ -1214,9 +1249,15 @@ pub fn load(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Index> needs { disk.Re
 }
 
 /// Whether `folder` is one the system clears, outside the home folder. What runs there is a test run, not a person's work.
-fn passing(folder: str, home: str) -> bool {
+pub fn passing(folder: str, home: str) -> bool {
     let within: Vec<str> = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
     folder != home && !folder.starts_with("${home}/") && within.any { dir => folder.starts_with(dir) }
+}
+
+/// `x` without the uses, which are long.
+pub fn without_hits(x: Index) -> Index {
+    let seen = x.seen.map { s => Seen { agent: s.agent.clone(), path: s.path.clone(), len: s.len, modified: s.modified, hits: [], undecoded: s.undecoded } }
+    Index { reader: x.reader, machine: x.machine.clone(), ran: x.ran.clone(), since: x.since, seen, unread: x.unread.clone(), unknown: x.unknown.clone(), known: x.known.clone(), places: x.places.clone(), met: x.met.clone() }
 }
 
 /// Every use that counts, over every index.

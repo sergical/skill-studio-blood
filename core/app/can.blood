@@ -128,7 +128,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
 fn at_home(a: Look, name: str, i: Option<u64>, to: agents.Want) -> str { "cd ~ && skill-studio set ${disk.typed(name)} ${wants.word_of(to)}${if i is .Some(j) { " --agent ${a.agents[j].key}" } else { "" }}" }
 
 /// The same `set` from the home folder, as what can be done after a refusal in the folder of look `a`, when it would be done there.
-fn from_home(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.Next> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+fn from_home(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Vec<answer.Next> needs { disk.Read } fails { std.sys.IoError } {
     let home = a.facts.home
     if a.facts.folder == home { return [] }
     let there = look(a.agents, home, home)

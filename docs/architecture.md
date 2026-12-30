@@ -43,6 +43,8 @@ Seven decisions carry the design:
 skill-studio                      what each agent sees from this folder, and what needs you
 skill-studio list                 every skill with its state, uses and source (also: --agent codex --state off, --agent codex --not claude, --not-used, --source, --here)
 skill-studio show pdf             one skill: what it is for, its size, each agent's state and why, uses, source, last changes (also: --diff, to compare its copies)
+skill-studio list --all-repos     the same for the home folder and every repo you work in
+skill-studio repo                 which repos those are, and why (also: repo add PATH..., repo hide PATH...)
 skill-studio sources              each source with its skills, and those made by hand
 skill-studio outdated             which skills have a newer version, and which sources moved on past your pin (also: a skill or a source)
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
@@ -66,6 +68,7 @@ skill-studio undo                 take back the last command, or any one: undo I
 
 - The text answer is for people and for agents. That of `look` stays under 2 KB however many skills there are: counts, and the
   lines that need you. `list` has a row for each skill, and `--json` prints every answer for programs. `--preview` prints a change without making it.
+- `--repo PATH` with any command is the same as running it in that folder. The program goes to the folder before it does anything else, so nothing else knows of it.
 - A word or option the program does not know is an error, and nothing runs. It never does more than was asked.
 - Agents use the same commands. All six can run a command and read a skill, so the program ships with one short
   skill that names the commands. There is no server to connect.
@@ -566,6 +569,9 @@ it cannot save an older result over a newer one. Showing the counts does not wai
 
 OpenCode keeps its history in SQLite. The system's own `sqlite3` reads it, read-only.
 
+**Every folder a session was started in** is kept too (`met`), with the time of its last session, also when that session used no skill: by the main folder of its repo as it was at the count, since worktrees go. `repo` and
+`list --all-repos` go by this and read no log. For a repo, only the uses of its own skills are looked up: 20 repos of 10 skills beside 200 global ones take about 0.13 s, and a plain `list` 0.04 s.
+
 **Agents whose folder moved.** The record keeps every way in which an agent was set up when it was counted (`places`): where its sessions
 are, and which folders of skills it reads. Each count adds how the agent is now, as `scan.here` says, and how it is without any variable. All of them are read, so sessions from before a move count, and so does a moved folder when the app is started without the terminal's variable. A session that lies in two places counts
 once, because a log goes by its session's name and not by its path. Places are compared folder by folder: two profiles of Codex can share their sessions by a link and have an archive each.
@@ -598,6 +604,10 @@ form = 1
 code-review = "ask"
 pdf = { all = "ask", codex = "off" }
 tax = { from = "owner/repo", path = "skills/tax", at = "3f2c9e1…", pin = "v1" }
+
+[options]
+added_repos = ["~/src/new"]
+hidden_repos = ["~/src/old"]
 ```
 
 One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
@@ -621,6 +631,7 @@ that was asked for. They are never agents. `add` and `remove` write them, in the
 - `[skills]` covers global skills. In a repo, `set` without `--here` edits that repo's copy and stores no wish, because git remembers it.
 - **For one repo alone**, `set --here` writes a table with the same kind of lines, under the folder of the checkout: `[repos."~/src/shop"]` and `pdf = "off"`. It goes before `[skills]` there. `apply` puts back every repo's lines, from whatever folder it runs in. A repo that is not there now
   is named, its lines stay, and the rest is done. A program from before step 7b reads the file and leaves these tables alone.
+- **`[options]`** has the repos that `repo add` and `repo hide` wrote, by their main folders. `apply` does nothing for them: they say what is listed, and change no skill.
 
 `set` writes the line and makes the edits, as one change. `apply` compares every line with the disk and makes the
 edits that are missing. It is repeatable: a second run does nothing. It also carries an author's "only when I

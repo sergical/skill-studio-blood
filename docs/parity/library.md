@@ -70,9 +70,23 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
 | **See the skills of the repo I am in** | keep | done: current folder and the home | S |
-| **Pick another repo; see all repos at once** (project menu, filter) | keep: `--repo PATH`, and `list --all-repos` over the remembered ones | missing | M |
-| **Repos appear by themselves** from agents' history | keep small: folders named in logs that `uses` reads anyway | missing | S |
-| **Add, stop tracking, remove a repo; `~/src/*`** | keep add and hide; merge the pattern into "add"; drop "remove" beside "stop tracking", and the history switch per agent | missing | S |
+| **Pick another repo; see all repos at once** (project menu, filter) | keep: `--repo PATH`, and `list --all-repos` over the remembered ones | done in the terminal; the window comes later | M |
+| **Repos appear by themselves** from agents' history | keep small: folders named in logs that `uses` reads anyway | done | S |
+| **Add, stop tracking, remove a repo; `~/src/*`** | keep add and hide; merge the pattern into "add"; drop "remove" beside "stop tracking", and the history switch per agent | done: `repo add PATH...` and `repo hide PATH...`. The shell writes out `~/src/*` | S |
+
+**Accepted for now:**
+
+- A skill in a folder below the repo's top, as in a package of a monorepo, is not in `list --all-repos`: an agent started at the top does not have it. `--repo PATH` with that folder shows it.
+- New sessions count from the next `uses` on. Nothing runs by itself in the terminal.
+- A repo that moved is known at its new place after the next session there. Its choice to hide it stays with the old place.
+- Outside git each folder counts for itself, also one below another. When both have skills both are listed, and no skill is there twice.
+- A worktree, or a path through a link, that a person writes into `added_repos` by hand counts as it is written. `repo add` writes the main folder.
+- A session that began in a repo which could not be read during the count is kept by the folder it names, and not by its repo.
+- A repo whose only skills are a plugin's, or lie where only pi's settings lead, its own or the person's, is not a repo here: `repo add` leaves it out too. In a repo with others, `list --all-repos` has those as well, and the number in `repo` does not.
+- When a list of repos was changed by hand since, undo puts its own entry back once, at the front of the list, and not beside its old neighbours or comment. The order says nothing there.
+- The day of the last session goes by the time of its log file.
+- `--source ADDRESS` goes by the name of the source that has it. Two hosts with a repo of one name are both meant.
+- Only this Mac's record counts. The sessions of another Mac, whose record may lie beside it, name folders that are not here.
 
 ### Screens (the app shows the program's JSON)
 

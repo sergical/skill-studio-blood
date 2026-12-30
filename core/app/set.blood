@@ -76,7 +76,8 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     // An ID can ask only what `can` has for that one copy.
     let (ids, names) = called_by(a, typed)
     // A repo's skill has no line in the choices file.
-    let choices = if names.all({ name => !plan.aim(a.facts, name, true).files.is_empty() }) { wants.read("") } else { load_wishes(r.home)? }
+    let files: Vec<File> = []
+    let choices = if names.all({ name => !plan.aim(a.facts, name, true).files.is_empty() }) { wants.read("") } else { choices_in(mut files, r.home)? }
     // Which skill is meant is known by the name in a header.
     let (all, gone, nos, guessed) = meant_in(a, typed, ids, names, choices.wishes)
     let by: Vec<u64> = []
@@ -115,7 +116,6 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
         return no
     }
     if !nos.is_empty() { return declined(nos) }
-    let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
     let own = all.filter { m => m.own }
     // A choices file that cannot be followed is not written into: what it meant could be lost.

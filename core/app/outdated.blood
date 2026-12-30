@@ -141,7 +141,7 @@ fn can_update(found: Vec<answer.Origin>, name: str) -> Vec<answer.Next> needs { 
 }
 
 /// What `outdated` answers. `room` is an empty folder for what is fetched.
-fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { std.sys.Fs, tools.Tools, disk.Read, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
+fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> answer.Answer<answer.Outdated> needs { std.sys.Fs, tools.Tools, disk.Read, disk.Database, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError } {
     let meant = plan.named(a.facts, name)
     let folders = a.facts.skills.filter { s => !name.is_empty() && meant.contains(facts.name_of(s)) }.map { s => s.folder.clone() }
     let all = entries(from, name, folders)

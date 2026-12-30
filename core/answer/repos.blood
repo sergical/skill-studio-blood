@@ -1,0 +1,10 @@
+/// What `repo` answers, as docs/json.md has it.
+namespace answer
+
+/// A repo with `skills` of its own. `last` is the day of the last session in it, `None` when none is known, and `added` says that the person put it there.
+@derive(Eq, Show, std.Json)
+pub struct Repo { repo: str, folder: str, skills: u64, added: bool, last: Option<str> }
+
+/// `empty` are added ones without a skill now, `hidden` those the person took out, and `counted` is when sessions were last looked for, `None` for never.
+@derive(Eq, Show, std.Json)
+pub struct Repos { repos: Vec<Repo>, empty: Vec<str>, hidden: Vec<str>, unread: Vec<Unread>, counted: Option<str> }
