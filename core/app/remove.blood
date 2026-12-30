@@ -235,16 +235,16 @@ fn removal(r: Run, now: Look, word: str, here: bool, reader: str) -> Result<Remo
         if s.installer is .Dotagents && (s.repo is .Some(_)) == here && !asked.is_empty() && !(held.any { h => h.source == s }) { held.push(Held { source: s.clone(), names: asked, all: false }) }
     } }
     if held.find({ h => h.source.installer is .ClaudeCode }) is .Some(h) { return .Err(because("${spoken(h.names)} is Claude Code's own: it brings it itself, and would put it back", [answer.Next { say: "Turn it off", args: ["set", h.names[0].clone(), "off"] }])) }
-    // What a record says that cannot be read is not known, also where another one names the skill. A dead link is no skill.
-    let sides = found.map { e => of_repo(a, e) }
-    for h in held { sides.push(h.source.repo is .Some(_)) }
-    if !dead && unread_record(r, from.unread, names, sides) is .Some(no) { return .Err(no) }
     // Links go first: at no moment does one lead to nothing.
     let (links, folders, stays): (Vec<str>, Vec<str>, Vec<facts.Entry>) = ([], [], [])
     for e in found {
         let spot = disk.firm(e.path)
         if !may_go(a, spot, e.kind is .Folder) { if !(stays.any { s => disk.firm(s.path) == spot }) { stays.push(e.clone()) } } else if e.kind is .Folder { if !folders.contains(spot) { folders.push(spot) } } else if !links.contains(spot) { links.push(spot) }
     }
+    // What a record says that cannot be read is not known, also where another one names the skill. One link that goes by its path leaves the skill, and so its record.
+    let sides = found.map { e => of_repo(a, e) }
+    for h in held { sides.push(h.source.repo is .Some(_)) }
+    if (!one || !folders.is_empty()) && unread_record(r, from.unread, names, sides) is .Some(no) { return .Err(no) }
     // A link of an agent that does not count goes too: it would lead to nothing.
     if r.all.len() > r.who.len() {
         let every = look(r.all, r.home, a.facts.folder)

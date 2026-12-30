@@ -1270,6 +1270,10 @@ def removing_beside_what_others_wrote():
     # The person asked for all skills of the source since. When this fails: `same_removal`.
     toml.write_text(first + '\n[[skills]]\nname = "*"\nsource = "acme/kit"\n'); was = all_of(home); no = of("redo"); same = all_of(home) == was; done = of("remove", "saw", "--here")
     case("redo is refused when the lists would now be changed in another way, and remove does it", no["end"] == "Failed" and same and [n["args"] for n in no["next"]] == [["remove", "saw", "--here"]] and done["end"] == "Done" and [(k["name"], k.get("exclude")) for k in tomllib.loads(toml.read_text())["skills"]] == [("*", ["saw"])], [no, done, toml.read_text()])
+    # The same beside a row for every skill of the first source, which only stops leaving it out.
+    of("undo"); toml.write_text('version = 1\n\n[[skills]]\nname = "*"\nsource = "acme/kit"\n'); of("remove", "saw", "--here"); rest = toml.read_text(); toml.write_text(rest + '\n[[skills]]\nname = "saw"\nsource = "other/kit"\n'); was = all_of(home); no = of("undo"); case("nor does it let a row for every skill bring it beside a newer one", no["end"] == "Failed" and "another row for skills" in no["said"] and all_of(home) == was, no); toml.write_text(rest); of("undo")
+    # One link goes by its path, and the skill and what is written of it stay. When this fails: the condition of `unread_record` in `removal`.
+    link = repo / ".claude/skills/saw"; link.parent.mkdir(parents=True, exist_ok=True); link.is_symlink() or link.symlink_to("../../.agents/skills/saw"); kept = npx.read_text(); npx.write_text("<<<<<<< HEAD\n"); done = of("remove", str(link), "--here"); case("one link can go while a record cannot be read", done["end"] == "Done" and not link.is_symlink() and (repo / ".agents/skills/saw").is_dir(), done); of("undo"); npx.write_text(kept)
 
 
 def removing_by_id():
