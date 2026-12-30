@@ -59,6 +59,8 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/grid-dark.png)
 ![Filters on: what Codex loads, with a problem](../../window/shots/grid-problem-light.png)
 ![The same in the dark](../../window/shots/grid-problem-dark.png)
+![Sorted by the uses of the chosen agent](../../window/shots/grid-uses-codex-light.png)
+![The same in the dark](../../window/shots/grid-uses-codex-dark.png)
 ![Filters that leave nothing](../../window/shots/grid-empty-light.png)
 ![The same in the dark](../../window/shots/grid-empty-dark.png)
 ![The list, sorted by uses](../../window/shots/list-uses-light.png)
@@ -70,7 +72,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 35 tests, a minute, no window. Four wait for macOS to tell of a file change, and take up to two minutes while `fseventsd` is overloaded, as by `checks/cuts.py`
+window/run.sh test                # 36 tests, one to two minutes, no window. One waits for macOS itself to tell of a file change; the others give the watcher the path
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -107,6 +109,8 @@ Where a path is a link macOS would follow the folder it leads to, so the folder 
 | Killed during a look, crashing, hanging | The old list stayed, with one line and Try Again. It tried once more by itself 5 s later and then no more. A hang shows after 10 s |
 | A folder that macOS keeps closed | With an answer made up by the stand-in: the line in the pictures. The button opened "Files & Folders" in System Settings for a folder in Documents. "Permission denied" keeps its own line, without that button |
 | Links | Each within about 0.1 s: a skill edited behind a link inside a plugin's folder of Codex; the link that `CODEX_HOME` goes through replaced in one move, and an edit where it leads then. 200 writes to a log there caused no look. The same link replaced by one to the same place and then by another one, and its folder moved aside with a new one put at its name: heard. 200 files made beside the link caused no look. 400 links in one folder take one open file |
+| macOS loses changes | While many programs write, `fseventsd` never tells of some: of 25 files written it named 8. So when the person comes back to the window all is read again, but not twice within three seconds, and after a change that runs: a test in which macOS tells nothing. With the grid of 444 skills scrolled down, the choice and the rows stayed in place; the times are in [The list, its filters and the grid](#the-list-its-filters-and-the-grid) |
+| Each path that macOS names | A test gives the watcher one event for one change: a file, a setting, a new link, a folder that is gone, and an event without a path. Each brings exactly one look |
 | macOS refuses to tell of changes | The window says so in one line. Try Again asks macOS again: the line went and the next edit was heard |
 | 400 skills linked from another folder | macOS opens a file for each folder over each path, 4,600 here. An app gets 256, and then nothing was watched and nothing said so. Now the app asks for more room when it starts |
 
@@ -183,13 +187,14 @@ Step 28c, on 30 December, on the same home. "As Grid" in the menu View, Option+C
 
 | Asked | Seen |
 |---|---|
-| Filters | Words, state, agent, source, repo, not used in 30 days and with a problem, the same for the list and the grid. The first six go by the fields of [`list`](../json.md), the last one asks `list --problems`, only while it is on. A test holds each filter, and the order by uses, against `list` with the same flags; the order by last use against the dates. One differs on purpose: `list --agent` leaves out what the agent has off, the window shows it, as the shelf of the agent does |
+| Filters | Words, state, agent, source, repo, not used in 30 days and with a problem, the same for the list and the grid. The first six go by the fields of [`list`](../json.md), the last one asks `list --problems`, only while it is on. A test holds 16 random mixes of them, with both orders and the number beside each name, against `list` with the same flags; the order by last use against the dates. With an agent chosen the uses are those of that agent, from `record.by_agent` of `list`. One differs on purpose: `list --agent` leaves out what the agent has off, the window shows it, as the shelf of the agent does |
 | What is on | "Only: Codex, not used in 30 days, with a problem" above the rows with Clear, and Shift+Cmd+F. No row at all: "No skill has all of this", which filters are on, and "Clear Filters" |
-| Sort | By name, last use and uses in 30 days, with the number beside the name. Skills whose uses are not known come last |
-| A cell | A native menu with the three choices of the switch on the page of the skill, and those that cannot be taken are closed there too. It goes into the one queue of changes. Beside the grid stands what is said about the chosen cell: the program's reason, a refusal, "Changed to: Off" with Undo. A test: `set` for that agent alone, then Undo goes back to that cell |
+| Sort | By name, last use and uses in 30 days, with the number beside the name. Skills whose uses are not known come last. Uses are counted anew when the person comes back to the window or to a shelf with skills, and when they sort or filter by uses: a test |
+| A cell | A native menu with the three choices of the switch on the page of the skill, and those that cannot be taken are closed there too. It goes into the one queue of changes. Beside the grid stands what is said about the chosen cell: the program's reason, a refusal, "Changed to: Off" with Undo. A test: `set` for that agent alone, then Undo goes back to that cell. A filter that hides it is cleared, so that the person sees what was taken back, and no key changes a skill whose row is not there: in the same test |
 | Keys | Arrows go through the cells, Cmd+1, 2, 3 press the switch of the chosen one, Return opens the page and the list has the keyboard then. Cmd+3 on a cell of Codex wrote `enabled = false`, and Cmd+Z brought the old bytes back |
-| VoiceOver | Read through the accessibility interface: a cell is a menu button named "api-docs, Codex: Automatic", and an arrow to the side speaks the agent and its state. VoiceOver itself was not listened to |
+| VoiceOver | Read through the accessibility interface: a cell is a menu button named "api-docs, Codex: Automatic", with the folder after the name where two skills have one, and an arrow to the side speaks the agent and its state. VoiceOver itself was not listened to |
 | 444 skills by 5 agents | Three runs with other work on the Mac. The window is busy for 0.23 to 0.26 s to open the grid, for 67 to 77 ms (half of them) for a key in the search and 0.24 s at most, for 20 ms (half of them) for an arrow and 36 at most, and for 0.25 s at most for a filter or an order. Scrolling: 52 ms at most in one go. Most of a key is the menus of the new rows. A key over the list takes 23 to 34 ms |
+| The same, coming back to the window | All is read again in 0.34 to 0.9 s beside the work, on a Mac with a load of 25 to 60, and the window is busy for 4 to 7 ms of it (half of them), once for 0.57 s. With a new use it was 46 ms. In that load the grid opens in 0.31 to 0.37 s, before and after this change alike: three runs of each in turns |
 | Not there | Skills of a repo are in the list only when the window was started in that repo, so the filter Repo shows only then. Choosing a repo is step 32. In a window under about 1,100 points the grid scrolls sideways, and the choice does not scroll it by itself |
 
 ## Evidence
