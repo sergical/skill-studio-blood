@@ -69,8 +69,8 @@ struct SkillListColumn: View {
                     }
                 }
                 if browser.filters.hasMore { FiltersOn(browser: browser) }
-                if browser.filters.hasProblem, browser.problems != nil, let trouble = browser.problemTrouble {
-                    TroubleBar(words: "\(trouble.words) This is what was known before.", browser: browser) { await browser.askProblems() }
+                if browser.filters.hasProblem, let trouble = browser.problemTrouble {
+                    TroubleBar(words: "\(trouble.words)\(browser.problems == nil ? "" : " This is what was known before.")", browser: browser) { await browser.askProblems() }
                 }
                 if browser.order != .name || browser.filters.isUnused, let said = browser.activity.said { TroubleBar(words: said, browser: browser) { await browser.lookAgain() } }
                 ListTrouble(browser: browser)

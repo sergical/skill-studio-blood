@@ -84,8 +84,9 @@ struct NoSkills: View {
         } else if case .want = browser.shelf, library.knowsNothing {
             ContentUnavailableView("Not known at the moment", systemImage: "questionmark")
         } else if browser.filters.hasProblem, browser.problems == nil {
-            if let trouble = browser.problemTrouble {
-                ContentUnavailableView("Problems could not be looked for", systemImage: "exclamationmark.triangle", description: Text(trouble.words))
+            // A bar over the rows, or beside the grid, says why.
+            if browser.problemTrouble != nil {
+                ContentUnavailableView("Problems could not be looked for", systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView("Looking for problems")
             }
