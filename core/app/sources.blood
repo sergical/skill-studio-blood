@@ -88,7 +88,9 @@ fn list_sources(a: Look, from: sources.Origins, home: str) -> answer.Answer<answ
         if s.records != last { out.push("From ${installer(s.installer)}${if s.records.is_empty() { "" } else { ", by ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}" }}\n") }
         last = s.records.clone()
         let there = (s.skills ?? []).filter { k => k.folders is .Some(f) && !f.is_empty() }.map { k => k.name.clone() }
-        out.push("  ${titled(s, home)}${if !there.is_empty() { ": ${std.text.join(there, ", ")}" } else if (s.skills ?? []).is_empty() { ": ${no_skill(s)}" } else { "" }}\n${without_folder(s)}")
+        // One file has the lines of every repo.
+        let whose = if s.installer is .SkillStudio && s.repo is .Some(p) { ", for ${answer.short(home, p)}" } else { "" }
+        out.push("  ${titled(s, home)}${whose}${if !there.is_empty() { ": ${std.text.join(there, ", ")}" } else if (s.skills ?? []).is_empty() { ": ${no_skill(s)}" } else { "" }}\n${without_folder(s)}")
         if !s.commands().is_empty() { out.push("    Commands: ${std.text.join(s.commands().map { c => c.name.clone() }, ", ")}\n") }
     }
     if !from.by_hand.is_empty() { out.push("By hand, named by no record\n  ${std.text.join(from.by_hand.map { x => x.name.clone() }, ", ")}\n") }

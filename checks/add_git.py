@@ -82,11 +82,12 @@ def the_list(repo, first, last, side):
     # When this fails: `is_from_git`.
     other = BASE / "other"; write(other / "acme/kit/SKILL.md", text_of("mine")); here = run(other, "add", "acme/kit", "--preview")
     case("a folder that is here goes before the repo of that name", "would put mine at ~/.agents/skills/mine" in here.stdout, here)
-    # When this fails: `words_for`, or where `from_git` asks for --preview. In `other` the short name of the repo is a folder.
-    asks = [(at, n["args"]) for at, args in ((home, ("acme/kit", "hammer", "--pin", "v1.0")), (home, ("https://github.com/acme/kit/tree/fix/it", "skills/hammer")), (other, ("https://github.com/acme/kit", "nail", "--pin", "v1.0", "--preview")), (other, ("https://github.com/acme/kit/tree/v1.0/skills/hammer", "hamer", "--preview"))) for n in ask(at, *args)["next"]]
+    # When this fails: `words_for`, or where `from_git` asks for --preview. In `other` the short name of the repo is a folder, and in `clean` there is nothing.
+    clean = BASE / "clean"; clean.mkdir()
+    asks = [(at, n["args"]) for at, args in ((clean, ("acme/kit", "hammer", "--pin", "v1.0")), (clean, ("https://github.com/acme/kit/tree/fix/it", "skills/hammer")), (other, ("https://github.com/acme/kit", "hammer", "--pin", "v1.0", "--preview")), (other, ("https://github.com/acme/kit", "nail", "--pin", "v1.0", "--preview")), (other, ("https://github.com/acme/kit/tree/v1.0/skills/hammer", "hamer", "--preview"))) for n in ask(at, *args)["next"]]
     line = run(other, "add", "https://github.com/acme/kit", "--pin", "v1.0").stdout.splitlines()[-1].split(": skill-studio ")[1].replace("NAME", "hammer"); asks.append((other, line.split()))
-    got = [led(json.loads(run(at, *args, "--json").stdout)) for at, args in asks]
-    case(f"each of {len(asks)} commands it offers leads to the same commit and folder", got == [(first, one), (side, one), (first, ["skills/nail"]), (first, ["tools/nail"]), (first, one), (first, one)], list(zip(asks, got)))
+    got = [led(json.loads(run(at, *args, *(() if "--preview" in args else ("--preview",)), "--json").stdout)) for at, args in asks]
+    case(f"each of {len(asks)} commands it offers leads to the same commit and folder", got == [(first, one)] * 2 + [(side, one)] * 2 + [(first, one), (first, ["skills/nail"]), (first, ["tools/nail"]), (first, one), (first, one)], list(zip(asks, got)))
     return home, was
 
 
@@ -121,14 +122,52 @@ def one_skill(home, repo):
     case("one that is not listed can be read by its folder, and a mistyped name gets the closest one", own["data"] and folders(own) == [".claude/skills/own"] and "Did you mean hammer?" in near["said"], [own, near])
 
 
+def added(repo, first, last):
+    """The skills are put on this Mac: `saw` has no script, `hammer` has one that may hide code, and nothing of the repo is here at first."""
+    home = BASE / "own"; (home / ".claude").mkdir(parents=True); wants = home / ".agents/wants.toml"; mine = 'form = 1\n\n# mine\n[skills]\nzed = { claude-code = "ask" } # why\n'; write(wants, mine)
+    def now(): return {p: x for p, x in all_of(home).items() if "skill-studio-blood" not in p}
+    def do(*args, at=home): r = subprocess.run([PROGRAM, *args, "--json"], cwd=at, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig")}, capture_output=True, text=True, timeout=300); return json.loads(r.stdout)
+    def line(name, path, at, pin="", more=""): return f'{name} = {{ {more}from = "acme/kit", path = "{path}", at = "{at}"{pin and f', pin = "{pin}"'} }}\n'
+    was = now(); no = do("add", "acme/kit", "saw"); look = do("add", "acme/kit", "hammer", "--preview")
+    # When these fail: `doubts_of` and `untrusted` in app/add.blood, or `offered`.
+    case("a skill of a source that is new here is refused, with the command to read it and the one to trust it, and the preview says why for the window", no["end"] == "Failed" and "No skill from acme/kit is on this Mac yet" in no["said"] and [n["args"] for n in no["next"]] == [["add", "acme/kit", "saw", x] for x in ("--preview", "--trust")] and (look["data"]["trust"], look["next"][0]["args"][-1]) == (["new-source", "may-hide-code"], "--trust") and now() == was, [no, look])
+    a = do(*no["next"][1]["args"]); inside = "skills/.curated/saw"; place = home / ".agents/skills/saw"
+    case("with --trust its files are those of the repo, Claude Code has a link to it, and one line in wants.toml says from where", a["end"] == "Done" and json.loads(run(home, "hashes", "--json").stdout)["data"][0]["hash"] == git(repo, "rev-parse", f"{last}:{inside}") and (home / ".claude/skills/saw").resolve() == place and wants.read_text() == mine + line("saw", inside, last), [a, wants.read_text()])
+    hides, bare = do("add", "acme/kit", "hammer"), do("add", "acme/kit", "tools/nail", "--pin", first)
+    case("a script that may hide code and a commit named by its hash take --trust also from a source that is known", [(x["end"], w in x["said"]) for x, w in ((hides, "hammer, run.py, line 2"), (bare, "anybody's copy"))] == [("Failed", True)] * 2, [hides, bare])
+    # When this fails: `record` in wants/wants.blood, `recorded`, or `removal`.
+    steps = [("set", "saw", "ask"), ("set", "saw", "off", "--agent", "codex"), ("add", "acme/kit", "skills/nail", "--pin", "v1.0"), ("set", "saw", "off"), ("remove", "saw"), ("add", "acme/kit", "saw"), ("set", "saw", "auto"), ("remove", "acme/kit"), ("add", "acme/kit", "hammer", "--trust")]
+    seen, texts, ends = [now()], [], []
+    for s in steps: ends.append(do(*s)["end"]); seen.append(now()); texts.append(wants.read_text())
+    back, again = [], []
+    for i in reversed(range(len(steps))): do("undo"); back.append(now() == seen[i])
+    for i in range(len(steps)): do("redo"); again.append(now() == seen[i + 1])
+    case(f"undo of each of {len(steps)} commands leaves every file byte for byte as before it, and redo as after it", ends == ["Done"] * len(steps) and all(back + again), [ends, back, again, texts])
+    case("a choice stands beside where the skill is from, and stays when that goes", texts[2] == mine + line("saw", inside, last, more='all = "ask", ').replace(" }", ', codex = "off" }') + line("nail", "skills/nail", first, "v1.0") and texts[7] == mine + 'saw = "auto"\n', texts)
+    # When these fail: core/sources/skill_studio.blood, or `at` in the comparison of app/outdated.blood.
+    for _ in steps: do("undo")
+    do("set", "saw", "ask"); same, twice = do("outdated"), do("add", "acme/kit", "saw"); app = home / "app"; app.mkdir(); git(app, "init", "-q"); there = do("add", "acme/kit", "skills/nail", "--here", at=app); new = commit(repo, {f"{inside}/SKILL.md": text_of("saw", "New.\n")}); other = do("add", "acme/kit", "saw")
+    known = do("sources", at=app)["data"]["sources"]; moved = do("outdated", at=app); text = run(home, "outdated").stdout
+    case("sources, show and list know it, the line for one repo stands under that repo, and what `set` wrote is no other version", [(s["installer"], s["name"], s["repo"], [k["name"] for k in s["skills"]]) for s in known] == [("skill-studio", "acme/kit", None, ["saw"]), ("skill-studio", "acme/kit", str(app), ["nail"])] and "by Skill Studio from acme/kit" in run(home, "show", "saw").stdout and "saw" in run(home, "list", "--source", "acme/kit").stdout and '[repos."~/app"]\nnail = { from' in wants.read_text() and there["end"] == "Done" and "The same: saw" in str(same["said"]) and "Newer: saw" in text, [known, there, same["said"], moved["said"], wants.read_text()])
+    # When this fails: where `place` looks for what is there.
+    case("the same version again changes nothing, and another one is refused with the commit that is here", twice["end"] == "Done" and "Nothing to change" in twice["said"] and other["end"] == "Failed" and f"at commit {last[:7]}, and the one you ask for is at commit {new[:7]}" in other["said"], [twice, other])
+    gone = do("remove", "acme/kit", "--here", at=app), do("remove", "acme/kit")
+    case("remove SOURCE takes what came from it here, and no line says it any more", [g["end"] for g in gone] == ["Done"] * 2 and "from =" not in wants.read_text() and not place.exists() and not (app / ".agents/skills/nail").exists(), [gone, wants.read_text()])
+    odd = BASE / "acme/ways"; commit(odd, {"skills/lead/SKILL.md": text_of("lead"), "skills/lead/a.txt": "a\n", "skills/two/SKILL.md": text_of("two")}); (odd / "skills/lead/up").symlink_to("."); (odd / "skills/lead/out").symlink_to("up/../../two")
+    blob = git(odd, "hash-object", "-w", "skills/lead/a.txt"); commit(odd, {}); git(odd, "update-index", "--add", "--cacheinfo", f"100644,{blob},skills/two/x.md", "--cacheinfo", f"100644,{git(odd, 'hash-object', '-w', 'skills/two/SKILL.md')},skills/two/X.md"); git(odd, "commit", "-qm", "x")
+    way, path, two = do("add", "acme/ways", "lead", "--trust"), do("add", str(odd / "skills/lead")), do("add", "acme/ways", "two", "--trust")
+    # When this fails: `leading_out`, or `Shelf.tree` and where `whole` asks it.
+    case("a link that leads out by way of another one is refused, from a repo and from a folder, and so is a skill with two names that are one file here", all(x["end"] == "Failed" and w in x["said"] for x, w in ((way, "out -> up/../../two"), (path, "out -> up/../../two"), (two, "are not those of the repo"))), [way, path, two])
+
+
 def refused(home, slow):
-    said = {args: run(home, "add", *args) for args in (("https://me:secret@github.com/acme/kit",), ("ssh://me:secret@example.org/kit",), ("acme/kit@-x",), ("https://github.com/acme/kit/tree/-x/a",), ("file:///tmp/kit",), ("https://github.com/acme/kit/issues/3",), ("acme/kit", "hammer"), ("acme/kit", "--pin", "-x"))}
+    clean = BASE / "clean"; said = {args: run(clean, "add", *args) for args in (("https://me:secret@github.com/acme/kit",), ("ssh://me:secret@example.org/kit",), ("acme/kit@-x",), ("https://github.com/acme/kit/tree/-x/a",), ("file:///tmp/kit",), ("https://github.com/acme/kit/issues/3",), ("acme/kit", "hammer"), ("acme/kit", "--pin", "-x"))}
     # When this fails: core/sources/typed.blood, or the first lines of `from_git`.
-    case("a login, a pin that begins with -, a file: address, another page, and adding for real are refused, each with a reason", [r.returncode for r in said.values()] == [1] * 7 + [2] and [w in r.stderr for w, r in zip(("logins that it has saved", "logins that it has saved", "-x cannot be", "-x cannot be", "Give its path", "no folder and no SKILL.md", "not put it on this Mac yet", "--pin needs PIN"), said.values())] == [True] * 8, said)
+    case("a login, a pin that begins with -, a file: address, another page, and a source that is new here are refused, each with a reason", [r.returncode for r in said.values()] == [1] * 7 + [2] and [w in r.stderr for w, r in zip(("logins that it has saved", "logins that it has saved", "-x cannot be", "-x cannot be", "Give its path", "no folder and no SKILL.md", "this takes your word that you trust it", "--pin needs PIN"), said.values())] == [True] * 8, said)
     # When this fails: `asked.words` is read before `asked.wrong`.
     bare = [("add",), ("add", "--json"), ("add", "--preview", "--json")] + [(c["name"],) for c in json.loads(run(home, "help", "--json").stdout)["data"] if c["words"] and not c["words"][0].startswith("[")]; none = {args: run(home, *args) for args in bare}
     case(f"each of {len(none)} commands without the word it needs says that", all(r.returncode == 2 and " needs " in r.stderr + r.stdout for r in none.values()), {args: (r.returncode, r.stderr) for args, r in none.items() if r.returncode != 2})
-    tab = ask(home, "https://github.com/acme/kit/tree/main?key=secret#use", "hammer")
+    tab = ask(clean, "https://github.com/acme/kit/tree/main?key=secret#use", "hammer")
     case("no login is repeated, nor what stands behind ? in a web address", "secret" not in str([(r.stdout, r.stderr) for r in said.values()] + [tab]) and tab["next"][0]["args"][1] == "https://github.com/acme/kit/tree/main", [said, tab])
 
     class Locked(http.server.BaseHTTPRequestHandler):
@@ -139,8 +178,9 @@ def refused(home, slow):
     tries = {"no repo": ("acme/lost",), "no access": (f"http://127.0.0.1:{locked.server_port}/kit",), "no network": ("https://nohost.invalid/kit",), "no pin": ("acme/kit", "--pin", "nobranch"), "short commit": ("acme/kit", "--pin", "3f2c9e1"), "no folder": ("acme/kit/nowhere",), "no skill": ("acme/none",), "no such address": ("https://github.com/acme/lost?tab=a",)}
     why = {k: ask(home, *args) for k, args in tries.items()} | {k: ask(home, "acme/kit", more={"PATH": path}) for k, path in (("no git", str(empty)), ("no tools", f"{BASE}/fake:/usr/bin:/bin"))} | ({"too slow": slow.result()} if slow else {})
     words = {"no repo": "no login that may read it. Nor is there a folder acme/lost", "no access": "no login that may read it", "no network": "Is there a network?", "too slow": "did not answer within 30 seconds", "no pin": "no commit, branch or tag nobranch", "short commit": "all of its 40 signs", "no folder": "no folder nowhere", "no skill": "has no skill", "no such address": "no login that may read it", "no git": "no git on this Mac", "no tools": "no git on this Mac"}
+    why["no git to add"] = json.loads(run(clean, "add", "acme/kit", "hammer", "--trust", "--json", more={"PATH": f"{BASE}/fake:/usr/bin:/bin"}).stdout); words["no git to add"] = "no git on this Mac"
     # When this fails: `reason` and `Repo.git` in fetch/fetch.blood, `offers`, or `from_git`.
-    case(f"each of {len(why)} ways it can fail is said for itself", all(a["end"] == "Failed" and a["data"] is None and words[k] in a["said"] for k, a in why.items()) and "Nor is" not in why["no such address"]["said"] and all("xcode-select --install" in str(why[k]["next"]) for k in ("no git", "no tools")), {k: a["said"] for k, a in why.items()})
+    case(f"each of {len(why)} ways it can fail is said for itself", all(a["end"] == "Failed" and a["data"] is None and words[k] in a["said"] for k, a in why.items()) and "Nor is" not in why["no such address"]["said"] and all("xcode-select --install" in str(why[k]["next"]) for k in ("no git", "no tools", "no git to add")), {k: a["said"] for k, a in why.items()})
     locked.shutdown()
 
 
@@ -159,6 +199,7 @@ def the_real_ones():
     copies = {name: BASE / name.replace("/", "_") for name in names}
     with concurrent.futures.ThreadPoolExecutor(3) as pool: list(pool.map(lambda name: git(BASE, "clone", "-q", "--depth=1", f"https://github.com/{name}", str(copies[name])), names))
     for name in names: one_real(home, name, copies[name], *asked[name])
+    real_adds(home, copies["vercel-labs/skills"])
 
 
 def one_real(home, name, copy, a, took, size):
@@ -169,6 +210,15 @@ def one_real(home, name, copy, a, took, size):
     case("  each one that is only named has a reason", all(has_reason(x, there) for x in d["left_out"]), d["left_out"])
     last = ours[-1]; [k] = ask(home, name, last if "/" in last else f"./{last}", "--preview")["data"]["skills"]; files = {l.split("\t")[1]: int(l.split()[3]) for l in git(copy, "ls-tree", "-r", "-l", f"HEAD:{last}").splitlines()}
     case(f"  a preview of {last} has its {len(files)} files with their sizes", {f["path"]: f["bytes"] for f in k["files"]} == files, [k["files"], files])
+
+
+def real_adds(home, copy):
+    """A skill of a public repo is put on this Mac by a branch, a tag and a whole commit, and its files are held against a plain clone."""
+    name, inside = "vercel-labs/skills", "skills/find-skills"; git(copy, "fetch", "-q", "--unshallow", "--tags"); tag = git(copy, "describe", "--tags", "--abbrev=0"); old = git(copy, "rev-list", "HEAD", "--", inside).split()[-1]
+    for i, (kind, pin) in enumerate((("no pin", ""), ("branch", "main"), ("tag", tag), ("commit", old))):
+        at = home / f"real{i}"; (at / ".claude").mkdir(parents=True); a = json.loads(run(at, "add", name, "find-skills", *(("--pin", pin) if pin else ()), "--trust", "--json").stdout); seen = [x["hash"] for x in json.loads(run(at, "hashes", "--json").stdout)["data"]]
+        want = git(copy, "rev-parse", f"{'origin/' if kind == 'branch' else ''}{pin or 'HEAD'}^{{commit}}"); rest = (at / ".agents/wants.toml").read_text() if a["end"] == "Done" else ""
+        case(f"{name}, {kind} {pin}: the placed files are {git(copy, 'rev-parse', f'{want}:{inside}')[:12]}, as in a clone at {want[:7]}", a["end"] == "Done" and seen == [git(copy, "rev-parse", f"{want}:{inside}")] and f'at = "{want}"' in rest and (f'pin = "{pin}"' in rest) == bool(pin), [a["said"], seen, rest])
 
 
 def has_reason(path, there):
@@ -187,7 +237,7 @@ with tempfile.TemporaryDirectory() as made:
         silent = socket.create_server(("127.0.0.1", 0))
         try:
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow)
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); added(repo, *commits[:2])
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         finally: daemon.terminate(); daemon.wait()
