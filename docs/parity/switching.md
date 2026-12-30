@@ -172,6 +172,7 @@ otherwise than the skill, and Codex and pi held no hand-written rule. No text is
 - `description: 0x1F`, a hexadecimal number alone: pi and OpenCode refuse it, and this program says that they load it.
 - A key with a dot and `: ` in its text, as `a.b: c: d`: Codex loads the skill, and this program says that it refuses it.
 - `?Read: it` as description, with no blank after the `?`: OpenCode loads the skill, and this program says that it refuses it.
+- A skill's folder that is closed for writing while its `SKILL.md` is open: `fix` is offered, then fails with the reason and changes nothing. The history has a line for it that says it was taken back.
 - A repo's `SKILL.md` that is itself a link to a global copy's.
 - A Codex rule by path that leads through a closed folder to a skill that lies elsewhere.
 - `agents/openai.yaml` that is closed beside one skill, with its `SKILL.md` open: every write that Codex would read is refused, also about another

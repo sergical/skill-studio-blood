@@ -449,7 +449,7 @@ A repair is worth making when at least one agent that refuses the skill has it a
 `redo` of a `fix` asks what `fix` would ask now, by the same `repair`, so it also mends one that is off by now, and refuses what is another's by now. It writes nothing when other agents
 would have the skill by it now than did then, since only those it is recorded for may lose it again when it is stopped halfway, and offers `fix` for how it is now. From a repo with a copy of its own `redo` is `Done` too, and tells how it stands there.
 
-One `fix` mends one header. Where an agent refuses more than one copy of a name, `fix NAME` writes nothing, names each copy, and offers `fix PATH` for each one that it would mend. After one is mended, the other is only when an agent gains it by that.
+One `fix` mends one header. In a repo a name means the repo's own copies, and the global ones only when it has none, as for `set`; `fix PATH` reaches each. Where an agent refuses more than one of those copies, `fix NAME` writes nothing, names each copy, and offers `fix PATH` for each one that it would mend. After one is mended, the other is only when an agent gains it by that.
 `fix` mends what lies in a folder where an agent looks, or that settings name, but nothing behind a link on the way there, also when they name the skill or its file itself: that is another's. The home folder, the repo and a folder at the top of the disk, as `/var` on macOS, may be links.
 
 With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code, Cursor and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.
@@ -831,7 +831,7 @@ More rules:
 | `fix` of a skill that a link leads to outside the agents' folders, or of a plugin | Who has to mend it. One that settings name, with no link on the way, is the person's own, so `fix` mends it there, though `remove` leaves it |
 | `fix` where only an agent that waits for the person's trust would refuse the header | That agent, and that the trust comes first. Nothing offers `fix` until then |
 | `fix` while a settings file cannot be read, also one of the repo it runs in | The file |
-| `fix` of a name whose header an agent refuses in more than one copy | Each copy by its folder, with `fix PATH` for each that it would mend, and why not the others |
+| `fix` of a name whose header an agent refuses in more than one copy, of the repo or else of the global ones | Each copy by its folder, with `fix PATH` for each that it would mend, and why not the others |
 | `fix` where the mended copy would hide another that the agent has now | Both copies. Take one away first |
 | Two disks | The swap needs both paths on one disk. The answer says which folder is on another |
 
