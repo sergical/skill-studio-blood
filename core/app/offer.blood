@@ -4,13 +4,14 @@ namespace app
 /// Whether `word` is a git source: it is spelled as one, and nothing here is at it.
 fn is_from_git(word: str) -> bool needs { std.sys.Fs } { sources.is_source(word) && !(std.sys.Fs.exists(word) ?? true) }
 
-/// The words that ask for the folder `inside` of the source `t`, or for the source itself with an empty one. When a path here has its short name, that would be meant, so then it is the address.
-fn words_for(t: sources.Typed, pin: Option<str>, inside: str) -> Vec<str> needs { std.sys.Fs } {
-    let out: Vec<str> = ["add", if is_from_git(t.name) { t.name.clone() } else { t.address.clone() }]
-    // With a slash in it, it is a folder and no name. A skill at the top is the only one there is.
-    if !inside.is_empty() && inside != "." { out.push(if inside.contains("/") { inside.clone() } else { "./${inside}" }) }
-    if pin is .Some(p) { out.append_move(["--pin", p.clone()]) }
-    if !inside.is_empty() { out.push("--preview") }
+/// The words that ask to read the folder `inside` of the source `s` for `here`, or that ask for the source itself with an empty one. With the name `to_add` they add the skill, which is called that. When a path here has the short name of `s`, that would be meant, so then it is the address.
+fn words_for(s: answer.ReadAt, inside: str, here: bool, to_add: str = "") -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = ["add", if is_from_git(s.name) { s.name.clone() } else { s.address.clone() }]
+    // With a slash in it, it is a folder and no name. A skill at the top is the only one there is, and is added by its name.
+    if !inside.is_empty() && inside != "." { out.push(if inside.contains("/") { inside.clone() } else { "./${inside}" }) } else if !to_add.is_empty() { out.push(to_add.clone()) }
+    if here { out.push("--here") }
+    if s.pin is .Some(p) { out.append_move(["--pin", p.clone()]) }
+    if !inside.is_empty() && to_add.is_empty() { out.push("--preview") }
     out
 }
 
@@ -18,8 +19,8 @@ fn words_for(t: sources.Typed, pin: Option<str>, inside: str) -> Vec<str> needs 
 fn twins(a: Look, from: sources.Origins, name: str, address: str) -> Vec<answer.Twin> {
     a.facts.skills.filter { s => facts.name_of(s) == name }.map { s => {
         let of = from.of_skill(s.folder, "")
-        let same = of.sources.any { x => sources.key_of(x.address ?? x.name) == sources.key_of(address) }
-        answer.Twin { folder: s.folder.clone(), same_source: if same { .Some(true) } else if of.sources.is_empty() { .None } else { .Some(false) } }
+        let same = of.sources.any { x => x.is_at(address) }
+        answer.Twin { folder: s.folder.clone(), same_source: if same { .Some(true) } else if of.sources.all({ x => x.address is .None }) { .None } else { .Some(false) } }
     } }
 }
 
@@ -43,18 +44,9 @@ fn notes(k: answer.Offered, home: str) -> str {
 }
 
 /// What `add` answers for a git source. `git` is where what is fetched goes, and `files` an empty folder for the files that are read.
-fn from_git(r: Run, asked: Asked, git: str, files: str) -> answer.Answer<answer.Offer> needs { std.sys.Fs, disk.Read, disk.Database, tools.Tools } fails { std.sys.IoError } {
+fn from_git(r: Run, asked: Asked, git: str, files: str) -> answer.Answer<answer.Offer> needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
     let (word, name) = (asked.words[0].clone(), if asked.words.len() > 1 { asked.words[1].clone() } else { "" })
     let t = match sources.typed(word, asked.pin) { .Err(why) => return answer.refused(.Failed, why), .Ok(x) => x }
-    if !name.is_empty() && !asked.preview {
-        let out = answer.refused<answer.Offer>(.Failed, "Nothing was changed. This version can show a skill of a git repo, and not put it on this Mac yet.")
-        // What was typed, since only the source knows where the pin in an address ends.
-        let args: Vec<str> = ["add", sources.without_tab(word), name]
-        if !asked.pin.is_empty() { args.append_move(["--pin", asked.pin.clone()]) }
-        args.push("--preview")
-        out.next.push(answer.Next { say: "To read it", args })
-        return out
-    }
     if !name.is_empty() { t.skill = if name.contains("/") { "" } else { name.clone() } }
     try { offered(r, asked, t, if name.contains("/") { name } else { "" }, git, files)? } catch {
         fetch.Unknown { why } => {
@@ -67,10 +59,13 @@ fn from_git(r: Run, asked: Asked, git: str, files: str) -> answer.Answer<answer.
     }
 }
 
-fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files: str) -> answer.Answer<answer.Offer> needs { std.sys.Fs, disk.Read, disk.Database, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
+fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files: str) -> answer.Answer<answer.Offer> needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
     let want = t.skill.clone()
     let s = fetch.offers(t.address, t.pin, t.inside, t.open, instead, git)?
-    let when = "at ${if s.pin is .Some(p) && p != s.commit { "${p}, " } else { "" }}commit ${short_commit(s.commit)}"
+    let source = answer.ReadAt { name: t.name.clone(), address: t.address.clone(), pin: s.pin.clone(), commit: s.commit.clone(), inside: s.inside.clone() }
+    // Whatever a branch or a tag is called, a whole hash is a commit, which may be a stranger's.
+    let bare = s.pin is .Some(p) && fetch.is_commit(p)
+    let when = "at ${if s.pin is .Some(p) && p != s.commit { "${p}, ${if s.twice { "the tag and not the branch of that name, " } else { "" }}" } else { "" }}commit ${short_commit(s.commit)}"
     let at = "${if s.inside == "." { "" } else { ", in ${s.inside}" }}, ${when}"
     if s.skills.is_empty() { return answer.refused(.Failed, "${t.name} has no skill${at}: no folder there holds a SKILL.md.") }
     s.put(s.skills.map { d => if d == "." { "SKILL.md" } else { "${d}/SKILL.md" } }, s.skills.len(), files)?
@@ -83,7 +78,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
         let skill = facts.skill_in(if d == "." { "/${t.name}" } else { "/${d}" }, text, mut yaml)
         let called = facts.name_of(skill)
         let why: Option<str> = if flaw(skill) is .Some((no, _)) { .Some("${called} ${no}") } else { .None }
-        all.push(answer.Offered { name: called.clone(), about: skill.description.clone(), inside: d.clone(), can_add: why is .None, why, here: twins(a, from, called, t.address), skill_md: .None, files: .None, scripts: .None })
+        all.push(answer.Offered { name: called.clone(), about: skill.description.clone(), inside: d.clone(), can_add: why is .None, why, here: twins(a, from, called, t.address), skill_md: .None, files: .None, scripts: .None, blocked: .None })
     }
     let count = all.len()
     let names = all.map { k => k.name.clone() }
@@ -92,30 +87,41 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
         all = if same.is_empty() { all.filter { k => (std.path.file_name(k.inside) ?? "") == want } } else { same }
         if all.is_empty() {
             let out = answer.refused<answer.Offer>(.Failed, "${t.name} has no skill called ${want}${at}.${if closest(names, want) is .Some(x) { " Did you mean ${x}?" } else { "" }}")
-            out.next.push(answer.Next { say: "To see all ${count}", args: words_for(t, s.pin, if s.inside == "." { "" } else { s.inside }) })
+            out.next.push(answer.Next { say: "To see all ${count}", args: words_for(source, if s.inside == "." { "" } else { s.inside }, asked.here) })
             return out
         }
     }
     let lost = hiding(a.facts.unread)
     lost.append_cloned(from.unread)
     let (out, next) = ("", answer.allow(lost))
-    if asked.preview && all.len() == 1 {
+    let full = asked.preview || !name_of(asked).is_empty()
+    let trust = doubts_of(a, from, t.address, bare, .None)
+    if full && all.len() == 1 {
         out = whole(r, t, s, mut all[0], files, when)?
-    } else if asked.preview && !want.is_empty() {
+        trust = doubts_of(a, from, t.address, bare, all[0].scripts)
+        if r.preview && all[0].can_add {
+            let b = brought(asked, source, all[0], trust, files)
+            let would = place(r, "", b.command(), b.folder, asked.here, .Some(Brought { trusted: true, warned: "", ..b.clone() }))?
+            if would.end is .Failed { all[0].blocked = .Some(would.said.clone()) }
+            // It is asked only when files come in, as `place` does: not for a link to what is here already.
+            if would.end is .Failed || !change.nothing(std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${all[0].name}")) { trust = [] }
+            out.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " It would take --trust. ${doubted(trust, t.name)}" }}\n")
+            next.append_cloned(would.next)
+        }
+    } else if full && !want.is_empty() {
         let out = answer.refused<answer.Offer>(.Failed, "${t.name} has ${all.len()} skills called ${want}${at}. Ask for one by its folder.")
-        for k in all { out.next.push(answer.Next { say: k.inside.clone(), args: words_for(t, s.pin, k.inside) }) }
+        for k in all { out.next.push(answer.Next { say: k.inside.clone(), args: words_for(source, k.inside, asked.here) }) }
         return out
     } else {
         out = "${t.name} has ${plural(count, "skill")}${at}.${if all.len() < count { " This is what is called ${want}." } else { "" }}\n"
         for k in all { out.push("  ${k.name} (${k.inside}): ${if k.about.is_empty() { "its header has no description" } else { begin(k.about) }}\n${notes(k, r.home)}") }
         if want.is_empty() && !s.left_out.is_empty() { out.push("Not listed: ${plural(s.left_out.len(), "skill")} inside another one, in a hidden folder, or in one for tests, examples or builds: ${some(s.left_out)}. To see one, give its folder as NAME.\n") }
         if want.is_empty() && !s.helpers.is_empty() { out.push("Helper agents, which Skill Studio does not install: ${some(s.helpers)}.\n") }
-        if all.len() == 1 { next.push(answer.Next { say: "To read it before you have it", args: words_for(t, s.pin, all[0].inside) }) } else { out.push("To read one before you have it: skill-studio ${std.text.join(words_for(t, s.pin, "").map { w => disk.typed(w) }, " ")} ${if s.inside == "." { "NAME" } else { "FOLDER" }} --preview\n") }
+        if all.len() == 1 { next.push(answer.Next { say: "To read it before you have it", args: words_for(source, all[0].inside, asked.here) }) } else { out.push("To read one before you have it: skill-studio ${std.text.join(words_for(source, "", asked.here).map { w => disk.typed(w) }, " ")} ${if s.inside == "." { "NAME" } else { "FOLDER" }} --preview\n") }
     }
     if !lost.is_empty() { out.push("What of it is on this Mac may not be all told.\n") }
     for u in lost { out.push("${closed(u, r.home)}\n") }
-    let source = answer.ReadAt { name: t.name.clone(), address: t.address.clone(), pin: s.pin.clone(), commit: s.commit.clone(), inside: s.inside.clone() }
-    answer.Answer { next, ..answer.done(out, answer.Offer { source, skills: all, left_out: s.left_out.clone(), helpers: s.helpers.clone(), unread: answer.unread(r.home, a.agents, lost) }) }
+    answer.Answer { next, ..answer.done(out, answer.Offer { source, skills: all, left_out: s.left_out.clone(), helpers: s.helpers.clone(), trust, unread: answer.unread(r.home, a.agents, lost) }) }
 }
 
 /// Whether the file at `path`, of `size` bytes, is what git has for one that is kept in Git LFS: a few lines on where that one is.
@@ -147,10 +153,34 @@ fn whole(r: Run, t: sources.Typed, s: fetch.Shelf, mut k: answer.Offered, files:
     }
     k.skill_md = .Some(std.text.from_utf8_lossy(text))
     if k.can_add && !far.is_empty() { k.can_add = false; k.why = .Some("these files are kept in Git LFS, and a copy would only have a note of where they are: ${some(far)}.") }
+    // Names that differ only in case, for one, are two files there and one here.
+    if k.can_add && (disk.folder_hash(folder, mut text)? is .Some(h) && std.enc.hex_str(h) == s.tree(k.inside)?) == false { k.can_add = false; k.why = .Some("its files here are not those of the repo. Two names that differ only in capital letters are one file on this Mac, and a repo inside the skill is not fetched.") }
     // What a link leads to outside the skill is no part of it, and is not touched.
-    if leading_out(folder, 0)?.is_empty() { k.scripts = .Some(scripts_of(folder)) }
+    if leading_out(disk.Read.resolve(folder)?, folder, 0)?.is_empty() { k.scripts = .Some(scripts_of(folder)) }
     k.files = .Some(list)
     let place = "${t.name}/${k.inside}"
     let warned = script_lines(r.home, k.name, place, k.scripts, true)
     "${k.name}, from ${t.name} (${k.inside}), ${when}. Reading it put nothing on this Mac.\n${notes(k, r.home)}${plural(sizes.len(), "file")}, ${sized(bytes)}:\n${lines}${if k.scripts is .None { "Its scripts were not looked at, because it has links that lead out of it. " } else if warned.is_empty() { "No script in it was found to hide the code it runs. " } else { "${std.text.join(warned, "\n")}\n" }}That there is no warning does not mean that it is safe: read what it tells your agent to do.\nIts SKILL.md${if long { ", of which only the first ${sized(facts.LONGEST)} were read" } else { "" }}:\n\n${k.skill_md ?? ""}\n"
+}
+
+/// The word after the source, or empty.
+fn name_of(asked: Asked) -> str { if asked.words.len() > 1 { asked.words[1].clone() } else { "" } }
+
+/// What `k` of the source `s`, whose files are below `files`, is to `place`.
+fn brought(asked: Asked, s: answer.ReadAt, k: answer.Offered, doubts: Vec<answer.Doubt>, files: str) -> Brought needs { std.sys.Fs } {
+    let came = wants.Came { from: s.name.clone(), path: k.inside.clone(), at: s.commit.clone(), pin: s.pin.clone() }
+    let warned = std.text.join(script_lines("", k.name, "${came.from}/${came.path}", k.scripts, true).map { l => "\n${l}" }, "")
+    Brought { folder: if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }, name: k.name.clone(), address: s.address.clone(), came, doubts: doubts.clone(), warned, trusted: asked.trust, asked: words_for(s, k.inside, asked.here, k.name) }
+}
+
+/// The command as the history has it.
+fn Brought.command(b: Brought) -> str { "add ${b.came.from} ${b.name}${if b.came.pin is .Some(p) { " --pin ${p}" } else { "" }}" }
+
+/// The one skill that `out`, the answer for a source and a name, has in full, ready to be put in place, or why there is none.
+fn ready_of(asked: Asked, out: answer.Answer<answer.Offer>, files: str) -> Result<Brought, answer.Answer<answer.Changed>> needs { std.sys.Fs } {
+    let .Some(d) = out.data else { return .Err(answer.Answer { next: out.next.clone(), ..answer.refused(out.end, "Nothing was changed. ${out.said}") }) }
+    if d.skills.len() != 1 { return .Err(because("${d.source.inside} holds ${plural(d.skills.len(), "skill")}: ${some(d.skills.map { k => k.inside.clone() })}. Give the folder of one as NAME", [])) }
+    let k = d.skills[0]
+    if !k.can_add { return .Err(answer.refused(.Failed, "Nothing was changed, because ${k.name} cannot be added: ${k.why ?? ""}")) }
+    .Ok(brought(asked, d.source, k, d.trust, files))
 }

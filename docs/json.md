@@ -258,7 +258,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 
 - **One entry of `sources`** is one source in the records of one installer, for the Mac or for one repo. A repo that is spelled in two ways is one source. A
   skill that two records name stands in both.
-- **`installer`** is `dotagents`, `npx-skills`, `claude-plugin`, `codex-plugin` or `claude-code`. The last one is for the skills that Claude Code brings itself and keeps in `synced` below its own skills: `records` is empty, and nothing but Claude Code renews them. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
+- **`installer`** is `dotagents`, `npx-skills`, `claude-plugin`, `codex-plugin`, `claude-code` or `skill-studio`. The last one is for the skills that `add` got from a git repo: `records` is the wants file, also for a repo. `claude-code` is for the skills that Claude Code brings itself and keeps in `synced` below its own skills: `records` is empty, and nothing but Claude Code renews them. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
 - **`name`** is the source as the record spells it, without an `@` in front of a short name, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
   when the record gives none, or when the list of a plugin's marketplace cannot be read. Nothing in the answer holds a password, a query or a fragment of an address, or a user other than the one ssh needs, as in `reader@host:repo.git`. A user with a `%` in it is dropped too.
 - **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for; one
@@ -274,7 +274,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 - **`tree`** of a skill is there only when its record has no commit: the hash git gave its folder in the source when it was installed, as older versions of `npx skills` wrote it.
 - **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
   installs for agents Skill Studio does not know. **`installed`** is false for a skill that
-  `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
+  `agents.toml` asks for and `agents.lock` does not have. Its `folders` are empty, and a folder of that name is in `by_hand`. For `skill-studio` it is false when the folder is gone: `remove` with the source then takes out its line. It is null when `agents.lock` cannot be read. It is null when a folder that could hold it, or the record that says it was installed, cannot be read. While `unread` is not empty, `folders` may lack a copy. **`folder`** of a source is that of a plugin's files, and null when they are gone, and for the other installers.
 - **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged, closed or newer than Skill Studio knows.
 - **`unread`** has the shape it has above, and also holds each such record. For a record, `agents` is empty: every agent sees the skills as before.
 
@@ -333,7 +333,7 @@ name it asks only for that skill or that source.
 
 ## Skills of a git repo
 
-`add SOURCE` lists what a repo has, and `add SOURCE NAME --preview` shows one skill whole, before it is on this Mac. Both only read. `--pin` names a branch, a tag or a whole commit. How a source can be spelled is in
+`add SOURCE` lists what a repo has, and `add SOURCE NAME --preview` shows one skill whole, before it is on this Mac. Both only read. `add SOURCE NAME` puts it on this Mac and answers as in the table above. `--pin` names a branch, a tag or a whole commit. How a source can be spelled is in
 [install.md](parity/install.md#what-add-does-with-a-git-repo). A word that is a path on this Mac is no source: `add` then answers as in the table above, which has `agents` and no `source`.
 
 ```json
@@ -343,16 +343,19 @@ name it asks only for that skill or that source.
     "name": "pdf", "about": "…", "inside": "skills/pdf", "can_add": true, "why": null, "here": [{ "folder": "/Users/me/.agents/skills/pdf", "same_source": true }],
     "skill_md": "---\nname: pdf\n…", "files": [{ "path": "SKILL.md", "bytes": 2048, "link": null }], "scripts": { "may_hide": [], "not_looked_at": [] }
   }],
+  "trust": ["new-source"],
   "left_out": [".claude/skills/release"], "helpers": ["agents/reviewer.md"],
   "unread": []
 }
 ```
 
-- **`source.name`** is what `add` takes for it: `owner/repo` on GitHub, else the address. Where a path here has that short name, take `address`: the commands in `next` do. `pin` is null for the default branch, `commit` is the one that was read, and `inside` the folder that was looked in, `.` for all of it. With `/tree/fix/it/skills` in an address, `pin` is `fix/it` when the repo has that branch.
+- **`source.name`** is what `add` takes for it: `owner/repo` on GitHub, else the address. Where a path here has that short name, take `address`: the commands in `next` do. `pin` is null for the default branch, and else a branch, a tag or a whole commit, `commit` is the one that was read, and `inside` the folder that was looked in, `.` for all of it. With `/tree/fix/it/skills` in an address, `pin` is `fix/it` when the repo has that branch.
 - **`skills`** go by their path. `name` is that of the header, or of the folder when the header has none. Two may have one name: `inside` tells them apart, always counted from the top of the repo, and `add` takes it as NAME, with `./` before it when it has no `/`.
 - **`can_add`** is about the skill's own files: it is false when `add` would refuse them wherever they go, and `why` then says why. A list goes by the header alone. A preview has all files, so it also knows of a link that leads out of the skill, and of a file kept in Git LFS, which is not fetched. What is in the way on this Mac is in `here`, and changes nothing about `can_add`.
 - **`here`** are the skills of that name on this Mac. It is empty when there is none, unless `unread` is not. `same_source` is false only when a record names another source for that one, and null when none names any, as for a copy made by hand.
 - **`skill_md`, `files` and `scripts`** are there only in a preview of one skill. `skill_md` is the whole file with its header, unlike `text` of `show`, but no more than its first 2 MB: `files` has its full size, and `said` tells it. `link` is where a link leads. `scripts` are those of [Scripts that may hide code](#scripts-that-may-hide-code), and both lists empty does not mean safe. It is left out when a link leads out of the skill: then no script was looked at.
+- **`trust`** says why `add` would take `--trust`, in a preview for that skill and in a list for the source alone: `new-source`, no skill from it is on this Mac by the person's own records; `bare-commit`, the pin is a commit by its hash, which GitHub also gives when it is from somebody's copy of the repo; `may-hide-code`, the lines are in `scripts.may_hide`; `not-looked-at`, the files are in `scripts.not_looked_at`. Empty means that it takes none, as when the files are here already and only a link is made, or when something is in the way. A window asks the person, and then sends `--trust`.
+- **`blocked`** is there only in a preview, when something on this Mac keeps `add` from putting the skill here, such as another skill of the name: the sentence for the person. `next` then has the way out, and else the command that adds it, with `--trust` when it takes that and `--here` when that was asked.
 - **`left_out`** are the folders of skills that are not meant to be picked, by the rule in install.md. Each can be read by its folder. **`helpers`** are files of helper agents, which Skill Studio does not install.
 - It is `Failed` when the source cannot be read, has no such pin, folder or skill, when a skill to preview has more than 2,000 files or 50 MB, or when several have that name: `next` then holds the preview of each. `said` has the reason and never a login.
 

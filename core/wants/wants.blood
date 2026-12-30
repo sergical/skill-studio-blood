@@ -14,9 +14,18 @@ pub struct Wish {
     only: Vec<(str, agents.Want)>
     /// Keys of its table that are given a choice as an agent is, and are none this program knows, so that it cannot follow them.
     strange: Vec<str>
+    /// Where Skill Studio got it, when it put it there.
+    came: Option<Came>
 }
 
-pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: [], strange: [] } }
+/// What Skill Studio writes down of a skill it got from a git repo: the source as `add` takes it, the skill's folder there, the whole commit, and the pin that was asked for.
+@derive(Eq, Show)
+pub struct Came { from: str, path: str, at: str, pin: Option<str> }
+
+/// The keys of a `Came`. They are never agents, whatever they hold.
+const CAME: [str; 4] = ["from", "path", "at", "pin"];
+
+pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: [], strange: [], came: .None } }
 
 /// What is wanted in one repo alone, as `[repos."~/r"]` says it, for the agents that have a setting for that: `folder` is the top of a checkout, as the file spells it.
 pub struct Repo { folder: str, wishes: Vec<Wish> }
@@ -68,11 +77,16 @@ fn wishes_in(found: Vec<(Vec<str>, str)>, mut bad: Vec<str>) -> Vec<Wish> {
     for (path, value) in found {
         let at = out.find_index { w => w.name == path[0] } ?? out.len()
         if at == out.len() { out.push(wish(path[0])) }
+        if path.len() == 2 && CAME.any({ k => k == path[1] }) {
+            let (c, said) = (out[at].came.clone() ?? Came { from: "", path: "", at: "", pin: .None }, keys.bare(value))
+            if path[1] == "from" { c.from = said } else if path[1] == "path" { c.path = said } else if path[1] == "at" { c.at = said } else { c.pin = .Some(said) }
+            out[at].came = .Some(c)
+            continue
+        }
         let want: Option<agents.Want> = if path.len() < 3 && (value.starts_with("\"") || value.starts_with("'")) { want_of(keys.bare(value)) } else { .None }
         let who = if path.len() == 1 { "all" } else { path[1].clone() }
         if who != "all" && !known.contains(who) {
-            // Where a skill comes from and its version are never agents, whatever they are called.
-            if want is .Some(_) && who != "from" && who != "at" { out[at].strange.push(who) }
+            if want is .Some(_) { out[at].strange.push(who) }
         } else if want is .None {
             if !bad.contains(path[0]) { bad.push(path[0].clone()) }
         } else if who == "all" {
@@ -107,5 +121,19 @@ pub fn edits(text: str, repo: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
     if text.trim().is_empty() && (w.all is .Some(_) || !w.only.is_empty()) { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
     out.push((place(repo, w.name, "all"), said(w.all)))
     for a in agents.all() { out.push((place(repo, w.name, a.key), said(if w.only.find({ x => x.0 == a.key }) is .Some(own) { .Some(own.1) } else { .None }))) }
+    out
+}
+
+/// The keys that make the file, which holds `text`, say that the skill `name` came from `to`, for the one repo at `repo` or with an empty one everywhere, or that take that out. A choice on the same line stays.
+/// They go in the other order than they came, because undo sets the last one first.
+pub fn record(text: str, repo: str, name: str, to: Option<Came>) -> Vec<(keys.Place, Option<str>)> {
+    let out: Vec<(keys.Place, Option<str>)> = []
+    let .Some(c) = to else {
+        for key in ["pin", "at", "path", "from"] { out.push((place(repo, name, key), .None)) }
+        return out
+    }
+    if text.trim().is_empty() { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
+    for (key, v) in [("from", c.from.clone()), ("path", c.path.clone()), ("at", c.at.clone())] { out.push((place(repo, name, key), .Some(keys.quoted(v)))) }
+    out.push((place(repo, name, "pin"), if c.pin is .Some(p) { .Some(keys.quoted(p)) } else { .None }))
     out
 }

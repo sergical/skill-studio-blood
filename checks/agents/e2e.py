@@ -38,8 +38,9 @@ compared with what the agent offers, before a change, after it, and after `undo`
   synced   the skill lies only where Claude Code keeps skills of its own, `~/.claude/skills/synced`; Claude Code does not offer it
   author   the skill's author wrote `user-invocable: false`, for the two that obey it here, and `set ask`
 
-Three are about `add`, where the agent has another skill already and this one lies in a folder of the person's:
+Four are about `add`, where the agent has another skill already and this one lies in a folder of the person's:
   added    `add` gives it to the agent, to the model and by hand, and `undo` takes it away again without a trace
+  added-git   the same from a git repo, served on 127.0.0.1, for Claude Code and Codex
   added-here  the same with `--here`, for the repo the agent is started in, for Claude Code and Codex
   added-moved  the same for Claude Code with `CLAUDE_CONFIG_DIR` set: the link goes where it looks then
 
@@ -66,7 +67,7 @@ One is about the header of a SKILL.md, for each of the five agents:
 
 The last ones, `pi-path NAME`, are the ways to name a skill by its path in pi's list, see PATHS. pi must offer the skill, to the model and in its menu, just when our program says so. Where our program cannot tell, it must say that, and never `off`.
 """
-import base64, concurrent.futures, html, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
+import base64, concurrent.futures, contextlib, html, json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 PROGRAM, PI, GROK, S = [str(Path(p).resolve()) for p in sys.argv[1:4]] + [Path(sys.argv[4]).resolve()]
@@ -510,6 +511,17 @@ def case(name, kind):
     return tag, wrong, seen
 
 
+@contextlib.contextmanager
+def served(folder):
+    """Makes `folder` a git repo, has git's own server give it out for a while, and gives the settings by which git finds it there as x/src on GitHub."""
+    for args in ("init -q", "add -A", "-c user.name=a -c user.email=a@example.org commit -qm x"): subprocess.run(["git", "-C", str(folder), *args.split()], check=True)
+    with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
+    server = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={folder.parent}", "--export-all", "--reuseaddr"], stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    try: yield f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/x/\n'
+    finally: server.terminate(); server.wait()
+
+
 def added(name, kind):
     tag, wrong, seen = f"{name}-{kind}", [], {}
     h = new_home(tag)
@@ -528,7 +540,12 @@ def added(name, kind):
         if code: wrong.append(f"{' '.join(command)}: {said}")
     expect("before", False)
     was = all_of()
-    do("add", "../src/ztest-main", *(["--here"] if kind == "added-here" else []))
+    if kind == "added-git":
+        with served(h / "src") as settings_of_git:
+            put(h / ".gitconfig", settings_of_git)
+            do("add", "x/src", "ztest", "--trust")
+            if "from = " not in (h / ".agents/wants.toml").read_text(): wrong.append("no line says where it is from")
+    else: do("add", "../src/ztest-main", *(["--here"] if kind == "added-here" else []))
     expect("after", True)
     do("undo")
     if all_of() != was: wrong.append("after undo something is not as it was")
@@ -749,7 +766,7 @@ def one(kind):
 
 if __name__ == "__main__":
     try:
-        jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
+        jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, a, "added-git") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
         jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (len(job) == 2) + list(job[1:])) in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
         missed = 0
         with concurrent.futures.ThreadPoolExecutor(8) as pool:

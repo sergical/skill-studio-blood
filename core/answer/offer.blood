@@ -9,11 +9,16 @@ pub struct ReadAt { name: str, address: str, pin: Option<str>, commit: str, insi
 @derive(Eq, Show, std.Json)
 pub struct Twin { folder: str, same_source: Option<bool> }
 
+/// Why `add` takes a person's word, `--trust`: no skill of the source is on this Mac yet, the pin is a commit by its hash, which may be from another's copy of the repo, a script may hide the code it runs, or a script was not looked at.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Doubt { NewSource, BareCommit, MayHideCode, NotLookedAt }
+
 /// A file of a skill, by its path from the skill's folder. `link` is where a link leads.
 @derive(Eq, Show, std.Json)
 pub struct Sized { path: str, bytes: u64, link: Option<str> }
 
-/// One skill of a source. `why` says why it cannot be added. The last three are there only in a preview of it.
+/// One skill of a source. `why` says why it cannot be added. The last four are there only in a preview of it, and `blocked` only when something on this Mac is in the way.
 @derive(Eq, Show, std.Json)
 pub struct Offered {
     name: str
@@ -28,8 +33,10 @@ pub struct Offered {
     files: Option<Vec<Sized>>
     @std.Json(omit_empty)
     scripts: Option<Scripts>
+    @std.Json(omit_empty)
+    blocked: Option<str>
 }
 
-/// `left_out` are the folders of skills that are not meant to be picked, and `helpers` the files of helper agents, which are not installed.
+/// `left_out` are the folders of skills that are not meant to be picked, and `helpers` the files of helper agents, which are not installed. `trust` is empty when `add` takes nobody's word.
 @derive(Eq, Show, std.Json)
-pub struct Offer { source: ReadAt, skills: Vec<Offered>, left_out: Vec<str>, helpers: Vec<str>, unread: Vec<Unread> }
+pub struct Offer { source: ReadAt, skills: Vec<Offered>, left_out: Vec<str>, helpers: Vec<str>, trust: Vec<Doubt>, unread: Vec<Unread> }
