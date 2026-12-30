@@ -6,7 +6,7 @@ pub const CLAUDE_ROOM: str = "SLASH_COMMAND_TOOL_CHAR_BUDGET"
 
 /// The keys that a person's own settings file has for it.
 pub fn claude_key() -> keys.Place { .Json { at: [], key: "skillListingBudgetFraction" } }
-pub fn codex_key() -> keys.Place { .Toml { at: ["skills"], key: "max_context_tokens" } }
+pub fn codex_key() -> keys.Place { .Toml { at: [facts.CODEX_LIMIT[0].clone()], key: facts.CODEX_LIMIT[1].clone() } }
 /// Whether Codex leaves every description out, which it does without this key since version 0.176.
 pub fn codex_omits() -> keys.Place { .Toml { at: ["features"], key: "omit_skill_descriptions" } }
 
@@ -15,9 +15,9 @@ pub fn codex_omits() -> keys.Place { .Toml { at: ["features"], key: "omit_skill_
 pub struct Ruled { value: Option<str>, by: str, above: bool }
 fn unruled() -> Ruled { Ruled { value: .None, by: "", above: false } }
 
-/// `size` is the limit itself, in characters when `in_characters` says so and else in the agent's own unit. `omits` is Codex's key for the descriptions. `idle` is why the agent takes nothing of the person's own file, and `lost`
+/// `size` is the limit itself, in characters when `in_characters` says so and else in the agent's own unit. `omits` is Codex's key for the descriptions, and `context` the size of the model's context that its settings ask for. `idle` is why the agent takes nothing of the person's own file, and `lost`
 /// has what cannot be read and may decide it.
-pub struct Limit { size: Ruled, in_characters: bool, omits: Ruled, idle: Option<str>, lost: Vec<facts.Unread> }
+pub struct Limit { size: Ruled, in_characters: bool, omits: Ruled, context: Option<u64>, idle: Option<str>, lost: Vec<facts.Unread> }
 
 /// The limit that counts in a session of agent `a` in the folder of `f`, `None` for one that has none that this program knows. `room` is `CLAUDE_ROOM` as this program was started with it.
 pub fn limit_of(f: facts.Facts, a: agents.Agent, room: str) -> Option<Limit> needs { disk.Read } {
@@ -25,7 +25,7 @@ pub fn limit_of(f: facts.Facts, a: agents.Agent, room: str) -> Option<Limit> nee
 }
 
 fn claude_limit(f: facts.Facts, user: str, room: str) -> Limit needs { disk.Read } {
-    let out = Limit { size: unruled(), in_characters: false, omits: unruled(), idle: .None, lost: [] }
+    let out = Limit { size: unruled(), in_characters: false, omits: unruled(), context: .None, idle: .None, lost: [] }
     let own = false
     for path in claude_files(f.folder, user) {
         own = own || path == user
@@ -55,14 +55,15 @@ const CODEX_MANAGED: str = "/etc/codex/managed_config.toml"
 const CODEX_REQUIRED: str = "/etc/codex/requirements.toml"
 
 fn codex_limit(f: facts.Facts, config: str) -> Limit needs { disk.Read } {
-    let out = Limit { size: unruled(), in_characters: false, omits: unruled(), idle: .None, lost: [] }
+    let out = Limit { size: unruled(), in_characters: false, omits: unruled(), context: .None, idle: .None, lost: [] }
     let layers: Vec<Layer> = [layer(CODEX_LOWEST, mut out.lost)]
     layers.append_move(codex_layers(f, config, mut out.lost))
     layers.push(layer(CODEX_MANAGED, mut out.lost))
     let own = false
     for l in layers {
         let .Some(text) = l.text else { if !(out.lost.any { u => u.path == l.path }) { lose(mut out.lost, damaged(l.path, "It is not TOML this program can read")) }; continue }
-        if keys.get(text, codex_key()) is .Some(v) && (std.num.parse_u64(std.text.replace(v, "_", "")) ?? 0) > 0 { out.size = Ruled { value: .Some(std.text.replace(v, "_", "")), by: l.path.clone(), above: own } }
+        if facts.number_at(text, facts.CODEX_LIMIT) > 0 { out.size = Ruled { value: .Some("${facts.number_at(text, facts.CODEX_LIMIT)}"), by: l.path.clone(), above: own } }
+        if facts.number_at(text, facts.CODEX_CONTEXT) > 0 { out.context = .Some(facts.number_at(text, facts.CODEX_CONTEXT)) }
         if keys.get(text, codex_omits()) is .Some(v) { out.omits = Ruled { value: .Some(v), by: l.path.clone(), above: own } }
         own = own || l.path == config
     }

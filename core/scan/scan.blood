@@ -359,6 +359,10 @@ fn read_switches(agent: u64, a: agents.Agent, from: Source, mut out: facts.Facts
         let most = std.num.parse_u64(v) ?? 0
         if most > 0 { out.longest = most }
     }
+    if a.id is .Codex {
+        let (most, context) = (facts.number_at(text, facts.CODEX_LIMIT), facts.number_at(text, facts.CODEX_CONTEXT))
+        if most + context > 0 { out.codex_room = if most > 0 { most } else { context / 50 } }
+    }
 }
 
 /// The index of the place at `path`, reading it the first time it is seen, or `None` when no folder is there. Two paths with one real path

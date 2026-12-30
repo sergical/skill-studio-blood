@@ -157,6 +157,8 @@ pub struct Facts {
     here: Vec<bool>
     /// How many characters Claude Code gives of one description in its list, whatever room there is: its `skillListingMaxDescChars`.
     longest: u64
+    /// How many tokens Codex has for its list by the person's own settings, and by itself with most of its models 5,440.
+    codex_room: u64
     told: Vec<Told>
     listed: Vec<Listed>
     unread: Vec<Unread>
@@ -164,7 +166,7 @@ pub struct Facts {
 
 /// What is known before anything is read.
 pub fn none() -> Facts {
-    Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], shared: [], shut: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], longest: 1536, told: [], listed: [], unread: [] }
+    Facts { home: "", folder: "", root: "", places: [], reads: [], ways: [], shared: [], shut: [], entries: [], skills: [], names: [], switches: [], switch_changed: [], here: [], longest: 1536, codex_room: 5440, told: [], listed: [], unread: [] }
 }
 
 /// `path` as a person writes it, with `~` for the home folder. For a sentence, where it is made: a finished text may hold a command, in which a quoted `~` means nothing.

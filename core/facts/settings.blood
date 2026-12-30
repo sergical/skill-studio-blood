@@ -27,6 +27,12 @@ fn strings(settings: std.json.Value, key: str) -> Vec<str> {
 
 fn said(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
+/// Codex's keys for the limit of its list in tokens, and for the size of the model's context, of which that limit is 2% by itself.
+pub const CODEX_LIMIT: [str; 2] = ["skills", "max_context_tokens"]
+pub const CODEX_CONTEXT: [str; 2] = ["", "model_context_window"]
+/// The number that the TOML `text` has for `key`, a table and a key in it, or 0.
+pub fn number_at(text: str, key: [str; 2]) -> u64 { std.num.parse_u64(std.text.replace(keys.get(text, .Toml { at: if key[0].is_empty() { [] } else { [key[0].clone()] }, key: key[1].clone() }) ?? "", "_", "")) ?? 0 }
+
 /// Why Claude Code 2.1.358 takes nothing at all of a file with these `settings`, or `None` when it reads it: one value under `skillOverrides` or `enabledPlugins` that it does not know is enough. Each of its settings
 /// files stands or falls alone. A write that mends the value would turn on all the rest of the file, so nothing is written there.
 pub fn skips(settings: std.json.Value) -> Option<str> {

@@ -1,13 +1,13 @@
 /// What `limit` answers, as docs/json.md has it.
 namespace answer
 
-/// The newest list that the agent wrote down, `in_folder` when that was in this folder and else in another one. `size` is what it takes, and `needs` what it would take with every description whole, both in `unit`. `at_least` says that it
-/// may need more. `cut` descriptions were shortened, `by_name` skills came without one, `missing` ones were left out of the list, and `capped` descriptions are longer than the agent gives of any, whatever the limit.
+/// What the newest list shows that the agent wrote down, `in_folder` when that was in this folder and else in another one. `size` is what it takes. `cut` descriptions were shortened, `capped` ones are longer than the agent gives of any, `by_name`
+/// skills came without one, of which `not_by_limit` for another reason than the limit, and `missing` were left out of the list, `None` when that is not known.
 @derive(Eq, Show, std.Json)
-pub struct Given { at: str, version: str, in_folder: bool, skills: u64, unit: view.Unit, size: u64, needs: u64, at_least: bool, cut: u64, by_name: u64, missing: u64, capped: u64 }
+pub struct Given { at: str, version: str, in_folder: bool, skills: u64, size: u64, cut: u64, capped: u64, by_name: u64, not_by_limit: u64, missing: Option<u64> }
 
 /// The limit of agent `agent`: `value` as it is set, `None` for the agent's own default, measured in `unit`, `fraction` of the model's context, `characters` or `tokens`. `set_by` is the file or variable that sets it, and `descriptions` whether the
-/// agent gives any at all. `list` is `None` when the agent wrote none down. `all` is the value that holds that whole list, `None` when nothing has to change or no value does, `costs` the tokens more
-/// that a session then begins with, and `why` says what keeps a new value from being written or from counting.
+/// agent gives any at all. `list` is `None` when the agent wrote none down. `takes` is about what a list with every description takes, in characters, and for Codex in tokens. `all` is the value that `limit AGENT all` sets, `None` when it changes nothing,
+/// `costs` about the tokens more that a session in this folder then begins with, `None` when that is not known, and `why` says what keeps a value of the person's own from counting.
 @derive(Eq, Show, std.Json)
-pub struct Limit { agent: Agent, value: Option<str>, unit: str, set_by: Option<str>, descriptions: bool, list: Option<Given>, all: Option<str>, costs: Option<u64>, why: Option<str> }
+pub struct Limit { agent: Agent, value: Option<str>, unit: str, set_by: Option<str>, descriptions: bool, list: Option<Given>, takes: u64, all: Option<str>, costs: Option<u64>, why: Option<str> }

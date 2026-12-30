@@ -46,11 +46,8 @@ fn differences(a: Look, agent: u64, room: Option<Room>) -> str {
     let changed: Vec<str> = []
     let stale: Vec<str> = []
     let long: Vec<str> = []
-    let described = false
-    for r in a.view.rows {
+    for r in if room is .Some(m) { m.a.view.rows.clone() } else { a.view.rows.clone() } {
         if r.agent != agent { continue }
-        if r.given is .Some(.Described) || r.given is .Some(.Shortened { .. }) { described = true }
-        if r.given is .Some(.NameOnly) && r.differs is .None { bare.push(r.name.clone()) }
         if r.given is .Some(.Shortened { .. }) && r.differs != .Some(.TooLong) { cut.push(r.name.clone()) }
         match r.differs {
             .Some(.ChangedSince) => if !changed.contains(r.name) { changed.push(r.name.clone()) },
@@ -61,14 +58,12 @@ fn differences(a: Look, agent: u64, room: Option<Room>) -> str {
         }
     }
     let out = ""
-    let (parts, own): (Vec<str>, Option<view.Budget>) = ([], if room is .Some(m) { m.budget.clone() } else { .None })
-    if !cut.is_empty() { parts.push("${cut.len()} descriptions were cut (${some(cut)})") }
-    if !bare.is_empty() { parts.push("${bare.len()} skills were given by name only (${some(bare)})") }
-    if own is .Some(b) && b.missing > 0 { parts.push("${b.missing} skills were left out") }
-    if own is .Some(b) && b.full {
-        out.push("  Did not fit for ${who}: ${std.text.join(parts, ", ")}. The list has ${b.listed} ${if b.unit is .Tokens { "tokens" } else { "characters" }} and needs ${if b.at_least { "at least " } else { "" }}${b.needed}.\n")
-    } else if !bare.is_empty() && !described {
-        out.push("  ${who} gave every skill by name only: its list holds no descriptions. Codex 0.176 and later do that.\n")
+    if room is .Some(m) && m.list is .Some(b) {
+        let parts: Vec<str> = []
+        if b.cut > 0 { parts.push("${b.cut} descriptions were cut (${some(cut)})") }
+        if b.lost > 0 { parts.push("${b.lost} skills were given by name only (${some(bare)})") }
+        if (b.missing ?? 0) > 0 { parts.push("${b.missing ?? 0} skills were left out") }
+        if b.full() { out.push("  Did not fit for ${who}: ${std.text.join(parts, ", ")}.\n") } else if !b.described && b.by_name > 0 { out.push("  ${who} gave every skill by name only: its list holds no descriptions. Codex 0.176 and later do that.\n") }
     }
     if !long.is_empty() { out.push("  Longer than ${who} gives of any description: ${some(long)}. It gives ${a.facts.longest} characters.\n") }
     if !changed.is_empty() { out.push("  Changed since ${who}'s session: ${some(changed)}. A new session will show the change.\n") }
