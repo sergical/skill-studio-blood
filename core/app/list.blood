@@ -111,7 +111,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     if only is .Some(i) && off > 0 { out.push("${off} more ${if off == 1 { "is" } else { "are" }} off for ${who[i].name}. To see them, add --state off.\n") }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {
-        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }
+        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: if count is .Some((c, _)) { .Some(c) } else { .None }, watch: []
     }) }
 }
 
@@ -150,5 +150,19 @@ fn table(a: Look, rows: Vec<answer.Skill>, only: Option<u64>) -> str {
         for line in fault_lines(a, s, true) { out.push("      ${line}\n") }
         for line in script_lines(a.facts.home, s.name, s.path, s.scripts, false) { out.push("      ${line}\n") }
     }
+    out
+}
+
+/// `list`, with the paths where a change can change its answer. All that is read for it is noted, also what says where the agents look.
+fn list_to_follow(home: str, folder: str, asked: Asked, told: Map<str, str>) -> answer.Answer<answer.List> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let seen = disk.notes()
+    defer std.sync.Shared.release_mutex(move seen)
+    let (out, but) = provide { disk.Read.Noted(seen.share()) } {
+        let who = scan.here(home, told)
+        // What agents and this program write all day changes no skill.
+        (list(who, home, folder, asked)?, who.map { a => a.logs.clone() }.filter { p => !p.is_empty() })
+    }
+    but.push(std.path.parent(std.path.join(home, USES)) ?? "")
+    if out.data is .Some(d) { out.data = .Some(answer.List { watch: disk.watch(seen, but), ..d.clone() }) }
     out
 }

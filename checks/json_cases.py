@@ -1372,6 +1372,44 @@ def copies_repos_and_plugins():
         case("a count that cannot be read is not known, and not called missing", rows["data"]["counted"] is None and all(s["record"]["used"] is None for s in rows["data"]["skills"]) and not rows["next"] and "not counted yet" not in rows["said"] + page["said"] + seen["said"], [rows["next"], page["said"]])
 
 
+def what_to_watch():
+    # A reader that follows the disk looks again only for a change at one of these paths or below. When this fails: `disk.watch`, or `app.run`, where it is told what to leave out.
+    home = new_home(); repo = home / "r"; (repo / "a").mkdir(parents=True); tool = home / ".claude/plugins/cache/shop/tools/1"; missed, still, seen, more = [], [], [], {"HOME": str(home)}
+    def look():
+        data = json.loads(run(repo / "a", "list", "--json", more=more).stdout)["data"]
+        return data["watch"], [[{**s, "record": s["record"]["sources"]} for s in data["skills"]], data["unread"]]
+    def skill(name): return f"---\nname: {name}\ndescription: About {name}.\n---\n"
+    def after(what, change, link=""):
+        (watch, was), had = look(), files(home); change(); now = files(home)
+        for name in {link} if link else {n for n in had | now if had.get(n) != now.get(n)} or {"r/.git/HEAD"}:
+            seen.append(name); real = str(home / link) if link else os.path.realpath(home / name)
+            if not any(real == p or real.startswith(p + "/") for p in watch): missed.append([what, name])
+        if look()[1] == was: still.append(what)
+    def write(name, text): after(name, lambda: ((home / name).parent.mkdir(parents=True, exist_ok=True), (home / name).write_text(text)))
+    for n, folder in enumerate((".claude", ".codex", ".config/opencode", ".pi/agent", ".cursor", ".grok")): write(f"{folder}/skills/own{n}/SKILL.md", skill(f"own{n}"))
+    skill_at(home, "r/.claude/skills/theirs7", "theirs7"); after("a new repo", lambda: (repo / ".git").mkdir())
+    for n, folder in enumerate((".claude", ".codex", ".opencode", ".agents", ".cursor", ".grok")): write(f"r/{folder}/skills/theirs{n}/SKILL.md", skill(f"theirs{n}"))
+    write("r/a/.pi/skills/theirs6/SKILL.md", skill("theirs6")); write(".pi/agent/trust.json", json.dumps({str(repo): True})); write(".grok/trusted_folders.toml", f'[folders."{repo}"]\ntrusted = true\ndecided_at = 1\n')
+    for agent, own in (("claude", 0), ("codex", 1), ("opencode", 2), ("pi", None), ("grok", 5)):
+        after(f"set for {agent}", lambda: ask(home, "set", "pdf", "off", "--agent", agent))
+        if own is not None: after(f"set for {agent} in a repo", lambda: program(repo / "a", home, "set", f"theirs{own}", "off", "--here", "--agent", agent))
+    # pi goes by the settings of the folder it is started in alone.
+    write("r/a/.pi/settings.json", '{"skills":["!theirs3"]}'); after("set for all", lambda: ask(home, "set", "own1", "ask")); write(".agents/skills/own0/agents/openai.yaml", "policy:\n  allow_implicit_invocation: false\n"); write(".agents/skills/own0/SKILL.md", skill("other"))
+    # What a link leads to, also when it is not there yet, and settings that are kept elsewhere.
+    (home / ".agents/skills/far").symlink_to(home / "work/far"); write("work/far/SKILL.md", skill("far")); write("work/far/SKILL.md", skill("farther"))
+    (home / "dots").mkdir(); (home / ".codex/config.toml").rename(home / "dots/codex.toml"); (home / ".codex/config.toml").symlink_to("../dots/codex.toml"); write("dots/codex.toml", "")
+    (home / ".agents/agents.toml").write_text('version = 1\n\n[[skills]]\nname = "pdf"\nsource = "acme/pdf"\n'); write(".agents/agents.lock", 'version = 1\n\n[skills.pdf]\nsource = "acme/pdf"\nresolved_url = "https://github.com/acme/pdf"\nresolved_path = "pdf"\n')
+    skill_at(tool, "skills/lint", "lint"); write(".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); write(".claude/plugins/cache/shop/tools/1/skills/new/SKILL.md", skill("new"))
+    write(".claude/settings.json", '{"enabledPlugins":{"tools@shop":true}}')
+    # In a plugin's folder of Codex, which is listed as a whole; behind a folder that is a link, which one move leads elsewhere; and a file that pi's settings name before it is there.
+    plugin = home / ".codex/plugins/cache/shop/tools/1"; (plugin / "skills").mkdir(parents=True); (plugin / "skills/deep").symlink_to(home / "work/deep"); write("work/deep/SKILL.md", skill("deep")); write("work/deep/SKILL.md", skill("deeper"))
+    write(".pi/agent/settings.json", json.dumps({"skills": [str(home / "work/late/SKILL.md")]})); write("work/late/SKILL.md", skill("late"))
+    for to in "ab": skill_at(home, f"moved/{to}/skills/in-{to}", f"in-{to}"); (home / f"now-{to}").symlink_to(f"moved/{to}")
+    more["CODEX_HOME"] = str(home / "now-a"); after("a link that leads elsewhere", lambda: (home / "now-b").replace(home / "now-a"), "now-a"); write("moved/b/config.toml", f'[[skills.config]]\npath = "{home}/now-a/skills/in-b/SKILL.md"\nenabled = false\n')
+    case("every file that changes what list says lies at or below a path of its watch, for each agent, in a repo, through links and for plugins", not missed and not still and len(seen) > 40, [missed, still, len(seen)])
+    watch = look()[0]; case("and no agent's logs, none of what the program keeps for itself, and no folder of an agent as a whole", not [p for p in watch for log in (".claude/projects/x", ".codex/sessions/x", ".local/share/opencode/x", ".pi/agent/sessions/x", ".grok/sessions/x", ".agents/skill-studio-blood/uses", "r/.git/index", "Documents/x", "moved/b/sessions/x") if f"{home}/{log}".startswith(p + "/")], watch)
+
+
 def one_plugin_of_two_agents():
     """Claude Code and Codex each have a plugin of the same name. What is asked of one is never done to, or told of, the other."""
     home = new_home(("pdf",)); lints = {}
@@ -1514,6 +1552,7 @@ with tempfile.TemporaryDirectory() as BASE:
     removing_from_a_repo()
     removing_what_leads_elsewhere()
     what_cannot_be_read()
+    what_to_watch()
     faults_in_a_header()
     scripts_that_hide_code()
     one_agent_and_many_skills()

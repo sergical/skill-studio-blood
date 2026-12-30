@@ -32,7 +32,7 @@ final class Browser {
 
     /// Without those that were only seen before. Nothing before the first list, and while nothing is known.
     func count(on shelf: Shelf) -> Int? {
-        library.read == nil || library.knowsNothing ? nil : library.skills.count { library.isKnown($0.id) && holds(shelf, $0) }
+        !library.hasList || library.knowsNothing ? nil : library.skills.count { library.isKnown($0.id) && holds(shelf, $0) }
     }
 
     /// A number of skills on a shelf as it is shown, with a plus when there may be more.

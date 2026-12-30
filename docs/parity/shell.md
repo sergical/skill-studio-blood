@@ -123,6 +123,20 @@ The number after each rule is the line in the Rust file named in its heading or 
 - Notice sleep by comparing the clock with uptime; check fully on focus (1769).
 - "Operation not permitted" is the macOS privacy block and can be fixed in System Settings. "Permission denied" is not that (3016).
 
+Accepted for now, in the window:
+
+- A build or a download inside a skill's own folder is a change of that skill: one look after the other until it ends.
+- A disk that tells macOS nothing, such as some network disks, is read again only by Look Again, after sleep or with the next change elsewhere.
+- Git's own files in the folder of a skill that is a checkout cause a look, which changes nothing.
+- A link on the way to an agent's folder that is replaced in the tenth of a second between a look and the start of the watch is missed until the next look.
+- A folder further above such a link that is moved aside, with another put in its place, is missed until the next look.
+- When the folder that holds such a link is closed to the person while the window is open, the old answer stays until the next look.
+- When that folder may be passed through but not read, the window follows nothing and says so in its line. Try Again helps once it can be read.
+- Where macOS gives an app only a few thousand open files, a link replaced among hundreds of them can bring the same line. Try Again helps.
+- Uses are counted from logs, which are not watched. A new use shows with the next look.
+- A change made in the window is heard from the disk too, so one look follows it.
+- When the program still fails after the one try by itself, the next change on the disk or Try Again asks it again.
+
 **Window**
 
 - Subscribe to changes before the first read; the newer result wins (`D/hooks/useSkillSnapshot.ts` 44).

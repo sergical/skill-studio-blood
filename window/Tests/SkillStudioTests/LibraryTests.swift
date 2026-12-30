@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Subprocess
 import Testing
 
@@ -407,6 +408,138 @@ final class LibraryTests {
         await telling
         #expect(unheard.canChange)
         #expect(unheard.skills.contains { $0.name == "elsewhere" })
+    }
+
+    @Test func `what an editor or a terminal changes on the disk is shown without a word, and an agent's log is nothing to look at`() async throws {
+        await library.open()
+        let pdf = try place("pdf", "codex")
+        func about() -> String? { library.skill(pdf.skill)?.about }
+        try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Renamed over the old one.\n---\n")
+        try await until { about() == "Renamed over the old one." }
+        let file = try FileHandle(forWritingTo: home.appending(path: ".agents/skills/pdf/SKILL.md"))
+        try file.write(contentsOf: Data("---\nname: pdf\ndescription: Written in its place.\n---\n".utf8))
+        try file.close()
+        try await until { about()?.hasPrefix("Written in its place.") == true }
+        _ = try await program.set(pdf.skill, to: .off, for: "codex")
+        try await until { state(pdf) == .off }
+        // Grok Build has no folder here yet, and this one is a link to a skill elsewhere.
+        try write("work/far/SKILL.md", "---\nname: far\ndescription: Far away.\n---\n")
+        try FileManager.default.createDirectory(at: home.appending(path: ".grok/skills"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: home.appending(path: ".grok/skills/far"), withDestinationURL: home.appending(path: "work/far"))
+        try await until { library.skills.contains { $0.name == "far" } }
+        try write("work/far/SKILL.md", "---\nname: far\ndescription: Edited there.\n---\n")
+        try await until { library.skills.contains { $0.about == "Edited there." } }
+        try FileManager.default.removeItem(at: home.appending(path: "work/far"))
+        try await until { !library.skills.contains { $0.name == "far" } }
+
+        // The same answer is told to nobody.
+        try await Task.sleep(for: .milliseconds(500))
+        let (before, told) = (library.read, Told())
+        withObservationTracking {
+            _ = (library.skills, library.agents, library.unread, library.hasList, library.trouble, library.remark, library.knowsNothing, library.isKnown(pdf.skill))
+        } onChange: { told.isTold = true }
+        try write(".agents/skills/pdf/notes.txt", "x")
+        try await until { library.read != before }
+        #expect(!told.isTold)
+
+        let runs = try runs()
+        for log in [".codex/sessions/2026/new.jsonl", ".claude/projects/x/new.jsonl", ".pi/agent/sessions/x/new.jsonl", ".local/share/opencode/x.db-wal"] { try write(log, "{}\n") }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(try self.runs() == runs)
+    }
+
+    @Test func `when macOS refuses to tell of changes the window knows it, and Try Again asks macOS again`() async throws {
+        await library.open()
+        #expect(library.isFollowing)
+        try steer("fault", "unwatched")
+        await library.look()
+        #expect(!library.isFollowing)
+        try steer("fault", "")
+        await library.open()
+        #expect(library.isFollowing)
+        // Not one of what happened before.
+        try await Task.sleep(for: .milliseconds(700))
+        try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Heard again.\n---\n")
+        try await until { library.skills.contains { $0.about == "Heard again." } }
+    }
+
+    @Test(arguments: ["replaced twice", "its folder replaced"])
+    func `the link that an agent's folder goes through may be replaced, and other files beside it are nothing to look at`(how: String) async throws {
+        let files = FileManager.default
+        func link(_ at: String, to name: String) throws { try files.createSymbolicLink(atPath: home.appending(path: at).path, withDestinationPath: "../moved/\(name)") }
+        func move(_ from: String, over to: String) { #expect(rename(home.appending(path: from).path, home.appending(path: to).path) == 0) }
+        for name in ["a", "b"] { try write("moved/\(name)/skills/in-\(name)/SKILL.md", "---\nname: in-\(name)\ndescription: Here.\n---\n") }
+        for folder in ["way", "new"] { try files.createDirectory(at: home.appending(path: folder), withIntermediateDirectories: false) }
+        try link("way/now", to: "a")
+        var moved = program
+        moved.environment = program.environment.updating(["CODEX_HOME": home.appending(path: "way/now").path])
+        let library = Library(program: moved)
+        await library.open()
+        #expect(library.skills.contains { $0.name == "in-a" })
+        // Not one of what happened before.
+        try await Task.sleep(for: .milliseconds(700))
+        if how == "replaced twice" {
+            try link("new/now", to: "a")
+            move("new/now", over: "way/now")
+            try await Task.sleep(for: .milliseconds(300))
+            try link("new/now", to: "b")
+            move("new/now", over: "way/now")
+        } else {
+            try link("new/now", to: "b")
+            move("way", over: "aside")
+            move("new", over: "way")
+        }
+        try await until { library.skills.contains { $0.name == "in-b" } }
+
+        try await Task.sleep(for: .milliseconds(700))
+        let runs = try runs()
+        for number in 0..<200 { try write("way/\(number).txt", "x") }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(try self.runs() == runs)
+    }
+
+    @Test func `a look waits for the change that runs, and one that failed is tried once more`() async throws {
+        let library = Library(program: program, retryAfter: .milliseconds(300))
+        await library.open()
+        let id = try #require(library.skills.first { $0.name == "pdf" }).id
+        try steer("delay", "0.6")
+        library.press(.off, at: Library.Place(skill: id))
+        _ = try await pid()
+        let ran = try runs()
+        try write(".agents/skills/bug-report/SKILL.md", "---\nname: bug-report\ndescription: Edited meanwhile.\n---\n")
+        await library.look()
+        #expect(library.isBusy)
+        #expect(try runs() == ran)
+        try steer("delay", "")
+        try await until { library.skills.contains { $0.about == "Edited meanwhile." } && library.skill(id)?.all.state == .off }
+
+        try await Task.sleep(for: .milliseconds(500))
+        let count = library.skills.count
+        try steer("fault", "crash")
+        try write(".agents/skills/new/SKILL.md", "---\nname: new\ndescription: New.\n---\n")
+        try await until { library.trouble == .crashed }
+        #expect(library.skills.count == count)
+        try steer("fault", "")
+        try await until { library.trouble == nil && library.skills.count == count + 1 }
+
+        try steer("fault", "crash")
+        let started = try runs()
+        await library.look()
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(try runs() == started + 2)
+    }
+
+    nonisolated private final class Told: @unchecked Sendable { var isTold = false }
+
+    /// How often the program was started.
+    private func runs() throws -> Int {
+        try String(contentsOf: home.appending(path: "standin/runs"), encoding: .utf8).count { $0 == "\n" }
+    }
+
+    /// Waits for what comes by itself, and not longer than a person should.
+    private func until(_ isSo: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<100 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(isSo(), sourceLocation: place)
     }
 
     private func write(_ path: String, _ words: String) throws {

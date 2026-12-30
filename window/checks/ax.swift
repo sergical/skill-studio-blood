@@ -10,6 +10,8 @@
 //                                   the clipboard got, and puts the old clipboard back
 //   ax PID keys                     arrows, Cmd+F, Cmd+1/2/3 while the filter has the keyboard, Escape, and the three again
 //   ax PID undo                     Undo and Redo after a press on Codex, and both while words are typed into the filter
+//   ax PID follow SKILL.md          edits the file of the chosen skill ten times, as editors save, and says when its row and
+//                                   its page had it, and whether scroll place, choice and keyboard stayed
 //   ax PID scroll                   how long the list takes to answer while it is scrolled
 import AppKit
 import ApplicationServices
@@ -246,6 +248,51 @@ case "undo":
     key(6, .maskCommand); usleep(600_000)
     print("Cmd+Z             ", line(group("Codex")), note())
     back()
+case "follow":
+    let file = args[3]
+    let list = get(skills!, kAXParentAttribute) as! AXUIElement
+    let bar = get(list, kAXVerticalScrollBarAttribute) as! AXUIElement
+    func chosen() -> AXUIElement { rows().first { get($0, kAXSelectedAttribute) as? Bool == true }! }
+    // The page is read from its middle.
+    func isBody(_ e: AXUIElement) -> Bool { text(e, kAXRoleAttribute) == "AXTextArea" }
+    let page = find(window) { text($0, kAXRoleAttribute) == "AXScrollArea" && find($0, isBody) != nil }!
+    AXUIElementSetAttributeValue(get(page, kAXVerticalScrollBarAttribute) as! AXUIElement, kAXValueAttribute as CFString, 0.5 as CFNumber)
+    usleep(500_000)
+    func top() -> Int {
+        var at = CGPoint()
+        AXValueGetValue(get(find(window, isBody)!, kAXPositionAttribute) as! AXValue, .cgPoint, &at)
+        return Int(at.y)
+    }
+    func place() -> String {
+        let focus = get(app, kAXFocusedUIElementAttribute).map { text($0 as! AXUIElement, kAXRoleAttribute) } ?? "none"
+        return "row \(rows().firstIndex(of: chosen()) ?? -1), scrolled to \(text(bar, kAXValueAttribute)), text of the page from \(top()), keyboard in \(focus)"
+    }
+    let old = try String(contentsOfFile: file, encoding: .utf8)
+    let was = place()
+    for turn in 1...10 {
+        let new = old.replacing(#/description: .*/#, with: "description: Edit \(turn).") + "\nEdit \(turn).\n"
+        if turn % 2 == 0 {
+            // Over the old one, by a new file with another name.
+            try new.write(toFile: file + "~", atomically: false, encoding: .utf8)
+            rename(file + "~", file)
+        } else {
+            let into = FileHandle(forWritingAtPath: file)!
+            try into.truncate(atOffset: 0)
+            try into.write(contentsOf: Data(new.utf8))
+            try into.close()
+        }
+        let start = ContinuousClock.now
+        func wait(_ isSo: () -> Bool) -> String {
+            while !isSo() { if ContinuousClock.now - start > .seconds(5) { return "never" }; usleep(3_000) }
+            return "\(Int((ContinuousClock.now - start) / .milliseconds(1))) ms"
+        }
+        let row = wait { words(chosen()).contains("Edit \(turn).") }
+        let page = wait { find(window) { text($0, kAXRoleAttribute) == "AXTextArea" && text($0, kAXValueAttribute).contains("Edit \(turn).") } != nil }
+        print(turn % 2 == 0 ? "renamed over" : "in its place", "row after \(row), page after \(page)", place() == was ? "" : "BUT now \(place())")
+        usleep(UInt32.random(in: 200_000...500_000))
+    }
+    try old.write(toFile: file, atomically: true, encoding: .utf8)
+    print("all the while: \(was)")
 case "scroll":
     let list = find(window) { text($0, kAXRoleAttribute) == "AXOutline" && kids($0).count > 100 || text($0, kAXRoleAttribute) == "AXTable" }!
     let area = get(list, kAXParentAttribute) as! AXUIElement
@@ -260,5 +307,5 @@ case "scroll":
     }
     times.sort()
     print("half under \(times[150]) ms, 99 of 100 under \(times[297]) ms, slowest \(times[300]) ms")
-default: print("tree, names, open, button, press, copy, keys, undo or scroll")
+default: print("tree, names, open, button, press, copy, keys, undo, follow or scroll")
 }
