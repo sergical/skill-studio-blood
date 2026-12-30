@@ -275,7 +275,7 @@ def updated():
     def wants(home): return (home / ".agents/wants.toml").read_text()
     def args_of(a): return [n["args"] for n in a["next"]]
     plain, chosen, mixed, pinned, silent = new("plain", "saw"), new("chosen", "saw", "plane", "vise"), new("mixed", *names), new("pinned"), new("silent", "saw")
-    do(mixed, "add", "acme/away", "lamp", "--trust"); do(pinned, "add", "acme/shelf", "saw", "--pin", "v1", "--trust"); app = chosen / "app"; app.mkdir(); git(app, "init", "-q")
+    do(mixed, "add", "acme/away", "lamp", "--trust"); do(pinned, "add", "acme/shelf", "saw", "--pin", "v1", "--trust"); branch, branched = git(shelf, "branch", "--show-current"), new("branched"); do(branched, "add", "acme/shelf", "saw", "--pin", branch, "--trust"); app = chosen / "app"; app.mkdir(); git(app, "init", "-q")
     for args in (("saw", "ask"), ("plane", "off", "--agent", "codex"), ("vise", "ask")): do(chosen, "set", *args)
     do(chosen, "set", "plane", "off", "--agent", "claude", "--here", at=app); do(chosen, "add", "acme/shelf", "drill", "--here", at=app); do(chosen, "set", "drill", "off", "--here", at=app)
     write(mixed / ".agents/skills/drill/SKILL.md", text_of("drill", "Mine.\n")); (mixed / ".claude/skills/hinge").unlink(); shutil.rmtree(mixed / ".agents/skills/hinge"); write(mixed / ".agents/skills/shed/SKILL.md", text_of("shed") + "\nUse the `bolt` skill.\n"); (BASE / "acme/away").rename(BASE / "acme/gone")
@@ -305,6 +305,9 @@ def updated():
     was = now(pinned); stays = do(pinned, "update", "saw"); quiet = do(pinned, "update", "--all"); held = now(pinned) == was; news = do(pinned, "outdated"); moved = do(pinned, "update", "saw", "--pin", "v2"); at_two = wants(pinned); on = do(pinned, "update", "saw", "--newest"); at_none = wants(pinned); lost = do(pinned, "update", "saw", "--pin", "v9")
     # When this fails: `Named` in fetch/fetch.blood, or `may`.
     case("a tag stays until --pin names another or --newest none, and every answer says how", held and (stays["end"], quiet["end"], moved["end"], on["end"], lost["end"]) == ("Failed", "Done", "Done", "Done", "Failed") and "v1" in stays["said"] and args_of(stays)[0] == ["update", "saw", "--newest"] and ["update", "saw", "--pin", "v2"] in args_of(news) and 'pin = "v2"' in at_two and "pin" not in at_none and hashes(pinned)["saw"] == tree(last, "saw") and "no commit, branch or tag v9" in lost["said"], [stays, quiet, args_of(news), moved, on, lost])
+
+    a = do(branched, "update", "saw")
+    case("a skill pinned to a branch goes to the newest commit of it and keeps the pin", a["end"] == "Done" and [(u["from"], u["to"], u["pin"]) for u in a["data"]["updates"]] == [(first, last, branch)] and f'pin = "{branch}"' in wants(branched) and f'at = "{last}"' in wants(branched), [a, wants(branched)])
 
     server = socket.create_server(("127.0.0.1", 0)); server.settimeout(20); file = silent / ".agents/wants.toml"; file.write_text(wants(silent).replace('"acme/shelf"', f'"http://127.0.0.1:{server.getsockname()[1]}/kit"')); was = now(silent); waits = subprocess.Popen([PROGRAM, "update", "saw"], cwd=silent, env={"HOME": str(silent), "PATH": PATH, "TMPDIR": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
     # When this fails: `main` watches for a stop before git is done.
