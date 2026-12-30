@@ -68,11 +68,10 @@ fn theirs(r: Run, held: Vec<(sources.Source, Vec<str>)>, all: bool) -> answer.An
     for (s, names) in held {
         out.push("${spoken(names)} came by ${installer(s.installer)}, from ${answer.short(r.home, s.name)}, and would come back with its next install or update. To take ${if names.len() == 1 { "it" } else { "them" }} away for good, run this:\n  ${its_remove(s, names, all)}\n")
         if !(s.installer is .NpxSkills) || s.repo is .None { continue }
-        // It cleans the folders of every agent it knows, and three of those are where a repo may keep what it writes itself.
-        for dir in ["skills", "agent/skills", "data/skills"] { for n in names {
-            let own = std.path.join(std.path.join(s.repo ?? "", dir), sources.npx_folder(n))
-            if !change.nothing(own) { out.push("That may delete ${answer.short(r.home, own)} too. Commit it first, or keep a copy.\n") }
-        } }
+        // It cleans the folders of every agent it knows, and three of those are where a repo may keep what it writes itself. What it calls a folder there is for it to say.
+        let dirs: Vec<str> = ["skills", "agent/skills", "data/skills"]
+        let own = dirs.map { d => std.path.join(s.repo ?? "", d) }.filter { d => (disk.items(d) ?? []).any { e => !(e.kind is .File) } }
+        if !own.is_empty() { out.push("That may delete a skill of ${if names.len() == 1 { "that name" } else { "those names" }} in ${spoken(own.map { d => answer.short(r.home, d) })} too, whatever its folder is called. Commit that first, or keep a copy.\n") }
     }
     because(out, [])
 }
@@ -186,15 +185,17 @@ fn removal(r: Run, now: Look, word: str, here: bool) -> Result<Removal, answer.A
     spots.retain { s => !(folders.any { f => f != s && sources.within(s, f) }) }
     let why = "is in a folder that is no agent's own: ${if stays.is_empty() { "" } else { answer.short(r.home, std.path.parent(disk.firm(stays[0].path)) ?? "") }}. That may be where it is written or kept for other computers, so nothing is taken from there"
     if spots.is_empty() { return .Err(because("${answer.short(r.home, stays[0].path)} ${why}. Delete it there yourself, or turn it off", [])) }
+    if here && spots.find({ s => !change.under(s, a.facts.root, false) }) is .Some(s) { return .Err(because("${answer.short(r.home, s)} is outside this repo: a link in the repo leads there", [])) }
     if !one {
         // Each version that a folder or a link of these gives: when they are not one and the same, down to the bits, the person says which one goes.
         let versions = found.filter { e => spots.contains(disk.firm(e.path)) && (e.kind is .Folder || !folders.contains(behind(a, e))) }
-        let held: Vec<(str, str)> = []
-        for e in versions { let at = behind(a, e); if !(held.any { h => h.0 == at }) { held.push((at.clone(), disk.whole(at, [".DS_Store"]) ?? "")) } }
-        if held.len() > 1 && held.any({ h => h.1.is_empty() || h.1 != held[0].1 }) {
+        let places: Vec<str> = []
+        for e in versions { if !places.contains(behind(a, e)) { places.push(behind(a, e)) } }
+        let held = if places.len() == 1 { [] } else { places.map { at => (at.clone(), disk.whole(at, [".DS_Store"]) ?? "") } }
+        if held.any({ h => h.1.is_empty() || h.1 != held[0].1 }) {
             let shut = held.filter { h => h.1.is_empty() }.map { h => answer.short(r.home, h.0) }
             let paths = versions.map { e => answer.short(r.home, e.path) }
-            return .Err(because("more than one skill is called ${name}, and ${if shut.is_empty() { "they do not hold the same" } else { "whether they hold the same is not known, since not all of ${spoken(shut)} can be read" }}:\n${listed(paths)}Take away the one you mean by its path", paths.map { p => take("Take away the one at ${p}", p, false) }))
+            return .Err(because("more than one skill is called ${name}, and ${if shut.is_empty() { "they do not hold the same" } else { "whether they hold the same is not known, since not all of ${spoken(shut)} can be read" }}:\n${listed(paths)}Take away the one you mean by its path", paths.map { p => take("Take away the one at ${p}", p, here) }))
         }
     }
     // A link that stays and comes by what goes would lead to nothing.
@@ -204,10 +205,10 @@ fn removal(r: Run, now: Look, word: str, here: bool) -> Result<Removal, answer.A
         for i in 1..way.len() {
             if !in_one(spots, way[i]) || in_one(spots, way[i - 1]) { continue }
             let link = answer.short(r.home, way[i - 1])
-            return .Err(because("${link} is a link to it, which this does not take away. Take that away first", if may_go(look, way[i - 1], false) { [take("Take that link away", link, false)] } else { [] }))
+            return .Err(because("${link} is a link to it, which this does not take away. Take that away first", if may_go(look, way[i - 1], false) { [take("Take that link away", link, here && change.under(way[i - 1], a.facts.root, false))] } else { [] }))
         }
     } }
-    let c = change.new("remove ${if one { answer.short(r.home, typed_path(r.home, r.folder, word)) } else { word }}${if here && !one { " --here" } else { "" }}", r.home, a.facts.folder, change.swaps_of(spots), [])
+    let c = change.new("remove ${if one { answer.short(r.home, typed_path(r.home, r.folder, word)) } else { word }}${if here { " --here" } else { "" }}", r.home, a.facts.folder, change.swaps_of(spots), [])
     if !name.is_empty() { c.about.push(name.clone()) }
     for e in a.facts.entries {
         if !in_one(spots, disk.firm(e.path)) { continue }

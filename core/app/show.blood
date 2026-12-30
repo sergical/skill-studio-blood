@@ -44,15 +44,15 @@ fn used_line(count: Option<(answer.Counted, Map<str, Option<answer.Count>>)>, us
     "Used in ${u.sessions} sessions on this Mac (typed in ${u.typed}, called in ${u.called}, read as a file in ${u.read}) by ${std.text.join(who.filter { a => u.agents.contains(a.key) }.map { a => a.name.clone() }, ", ")}, last on ${day(u.last ?? "")}. Counted ${day(c.at)}.\n"
 }
 
-/// The answer `no`, that there is no skill `name`, with the newest change in effect that took one away from an agent, and the way back.
-fn taken_away(r: Run, name: str, move no: answer.Answer<answer.Shown>) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database, std.sys.Clock } {
+/// The answer `no`, that there is no skill `name`, with the newest change in effect that took one from a place where agents look by look `a`, and the way back. One of another repo is not told of.
+fn taken_away(r: Run, a: Look, name: str, move no: answer.Answer<answer.Shown>) -> answer.Answer<answer.Shown> needs { disk.Read, disk.Database, std.sys.Clock } {
     if no.end is .Done { return no }
     let all = change.entries(r.root) catch { std.sys.IoError { .. } => return no }
     let looks: Map<str, facts.Facts> = Map.new()
     for k in 0..all.len() {
         let x = all[all.len() - 1 - k].clone()
         let .Is { c } = x.kept else { continue }
-        if x.ending == ".draft" || !change.takes(c) || !is_about(c, name) { continue }
+        if x.ending == ".draft" || !change.takes(c) || !is_about(c, name) || !(change.paths(c).any { p => a.facts.places.any { x => within(disk.firm(p), x.real) } }) { continue }
         let (state, why, next) = stands(r, x, all, .None, mut looks)
         if !(state is .InEffect) { continue }
         no.said = "${no.said.trim_end()}\nIt was taken away on ${day(made_at(change.id_in(x.name)) ?? "")}, by ${c.asked}.${if why.is_empty() { "" } else { " ${why}" }}"
@@ -94,7 +94,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     }
     // What the records alone know of that name: a plugin's command, or a skill without a folder. The other copies stand beside it.
     let named = if one is .Some(_) { [] } else { from.of_skill("", name).sources }
-    if out.is_empty() && named.is_empty() && meant.is_empty() { return taken_away(r, name, show_source(a, from, home, name)) }
+    if out.is_empty() && named.is_empty() && meant.is_empty() { return taken_away(r, a, name, show_source(a, from, home, name)) }
     if meant.is_empty() && blocked && named.is_empty() { return missing(a, home, [name.clone()]) }
     let lost = not_read(a, from)
     if !lost.is_empty() { out.push("This may not be the whole answer.\n") }

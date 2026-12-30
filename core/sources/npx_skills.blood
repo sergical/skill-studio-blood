@@ -2,20 +2,17 @@
 /// and does not write down which. It takes every folder with the skill's name in any of them for its own, also when it removes one, so that is what is said here.
 namespace sources
 
-/// The folder `npx skills` makes for a skill called `name`, and looks for when it removes one: small letters, digits, `.` and `_`, and `-` for each run of other signs, as `sanitizeName` of its 1.13.1. Only a name
-/// without a letter or a digit of ASCII keeps its letters.
-pub fn npx_folder(name: str) -> str {
+/// The folder `npx skills` makes for a skill called `name`: small letters, and `-` for each run of other signs. It is only the second way to know its skill, see `folders`: the name in the header is the first.
+fn npx_folder(name: str) -> str {
+    let out = ""
     let low = std.text.lower(name)
-    let plain = dashed(low, { b => is_ascii(b) || b == '.' || b == '_' })
-    if std.bytes.of_str(plain).any(is_ascii) { plain } else { dashed(low, { b => is_ascii(b) || b >= 128 }) }
-}
-fn is_ascii(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') }
-
-/// `text` with one `-` for each run of what is not to `keep`, and without a `-` or a `.` at either end.
-fn dashed(text: str, keep: fn(u8) -> bool) -> str {
-    let kept = std.bytes.Bytes.new()
-    for i in 0..text.len() { if keep(text.byte(i)) { kept.push_byte(text.byte(i)) } else if i > 0 && keep(text.byte(i - 1)) { kept.push_byte('-') } }
-    let out = std.text.from_utf8_lossy(kept)
+    for i in 0..low.len() {
+        let b = low.byte(i)
+        // A letter outside ASCII is kept: such a name is compared as it is.
+        if b >= 128 { return low }
+        let plain = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '.' || b == '_'
+        if plain { out.push(low[i..i + 1]) } else if !out.ends_with("-") { out.push("-") }
+    }
     while out.starts_with("-") || out.starts_with(".") { out = out[1..out.len()].clone() }
     while out.ends_with("-") || out.ends_with(".") { out = out[0..out.len() - 1].clone() }
     out

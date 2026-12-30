@@ -97,6 +97,9 @@ What `remove` leaves as it is, because it is rare:
 - Another skill that has a link into the removed one: the link leads to nothing until `undo`. Row 11 of [plan.md](plan.md) reads what skills need of each other.
 - Bits or empty folders that someone changed by hand in the saved copy, or in the skill between `undo` and `redo`: they are not noticed, and stay as they are.
 - A SKILL.md that is reached over two relative links: the preview says `Done`, and the real `remove` is rolled back. The files stay as they were.
+- A link in another repo to a skill of the home folder: neither `remove` nor a `redo` from elsewhere looks for it, only for those in the repo it runs in.
+- Two copies that differ only in whether a folder inside may be written: they count as the same. `undo` brings both back as they were.
+- `remove .` from inside the skill: it is refused, and the folder it names is not a clear one.
 
 What `redo` leaves as it is:
 
@@ -195,13 +198,14 @@ What goes is worked out in one place, `removal` in `core/app/remove.blood`, for 
 | Only the other of the two has it: a skill, a source or a plugin, or a path outside the repo with `--here` | Refused, with the command for that one | A person who says "for everywhere" may not mean this repo, and `--here` never reaches outside it |
 | `--here` in a folder below the repo's top | It is about what agents find in the repo from there: that folder's own skills and those above it, up to the top | An agent that runs there sees the same |
 | `--here`, and a link outside the repo leads to the repo's folder | Refused, and that link is named | It would be dead, and `--here` takes nothing outside the repo |
+| `--here`, and a link in the repo leads to a folder outside it, where the skill is | Refused, and what lies outside is named | The same |
 | `--here`, and the top of the repo is the home folder | Refused | As with `add` |
 | The skill lies in a repo's own `skills/` folder | It stays, by its name and with `--here`. A link that led to it goes, and the answer says where the original is | That is where a repo writes it. No agent looks there by itself |
 | The skill lies in a folder that pi's settings name, in a repo or not | The same, also by its path. pi still has it, so the answer is `Partial`, or refused when no link is there to take | A person names such a folder because the originals are in it |
 | A link in an agent's folder leads into a checkout, such as one of settings | The link goes, the checkout stays and is named | The checkout is what other computers get |
 | The agent's whole skills folder is a link to a checkout | The skill in it stays, the answer names it, and is `Partial` when an agent still has the skill from there. When nothing else is left to take, it is refused | The same |
 | `npx skills` or dotagents put the skill there | Refused, with the reason and that tool's own command. For a source, the command that takes the whole source | Its record would bring the skill back at the next `install`. Step 22 runs that command itself |
-| ... in a repo that has `skills/NAME`, `agent/skills/NAME` or `data/skills/NAME`, and the tool is `npx skills` | The answer warns about that folder. `NAME` is as the tool writes it: `tax-forms` for "Tax Forms", `caf-tool` for "Café Tool" | The tool may delete it, see below |
+| ... in a repo that has any folder in `skills/`, `agent/skills/` or `data/skills/`, and the tool is `npx skills` | The answer names those of the three, warns that the command may delete a skill of that name there, whatever its folder is called, and says to commit first | The tool may delete it, see below. It has its own rules for a folder's name, so none is guessed |
 | ... and the path is a link the person made to a skill of dotagents | The link goes | dotagents has no record of it |
 | An installer's record cannot be read | Refused, and named | The skill may be the installer's |
 | A skill of a plugin, by its name or its ID | Refused, with `remove tools@shop`, or for Codex with its own command | Claude Code would load it again |

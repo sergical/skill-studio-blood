@@ -677,10 +677,11 @@ def removing_from_a_repo():
     text = run(home, "remove", "Tax Forms").stderr; skill_at(home, "my shop/.agents/skills/my-tax", "My Tax"); lock(repo / "skills-lock.json", "acme/kit", "My Tax"); mine = of(repo, "remove", "My Tax", "--here")["said"]
     words = [shlex.split(line) for said in (text, mine) for line in said.split("\n") if line.startswith("  cd ")]; words = [w[w.index("remove") + 1] for w in words] + [words[-1][1]]
     case("names and folders with a space are quoted in the command to copy", words == ["Tax Forms", "My Tax", str(repo)], [text, mine])
-    # `npx skills` puts "Tax Forms" in tax-forms, and "Café Tool" in caf-tool. When this fails: `npx_folder` in the package `sources`.
-    for folder, name in ((".agents/skills/tax-forms", "Tax Forms"), ("data/skills/tax-forms", "Tax Forms"), (".agents/skills/caf-tool", "Café Tool")): skill_at(home, repo / folder, name)
-    lock(repo / "skills-lock.json", "acme/kit", "My Tax", "Tax Forms", "Café Tool"); no = [of(repo, "remove", name, "--here") for name in ("Tax Forms", "Café Tool")]
-    case("the repo's own folder that npx skills may delete is named, and a name with an accent is the installer's too", all(a["end"] == "Failed" and "skills remove" in a["said"] for a in no) and "~/my shop/data/skills/tax-forms" in no[0]["said"], no)
+    # `npx skills` names a skill's folder in its own way, so its record and the name in the header say whose it is. When these fail: `folders` in the package `sources`, or `theirs`.
+    odd = ("Cafe\u0301 Tool", "\u7a0e\u91d1 2026"); skill_at(home, repo / "data/skills/forms", "Tax Forms"); [skill_at(home, repo / ".agents/skills" / folder, name) for folder, name in zip(("caf-tool", "2026"), odd)]
+    lock(repo / "skills-lock.json", "acme/kit", "My Tax", *odd); no = [of(repo, "remove", name, "--here") for name in odd]
+    case("a skill is the installer's by its name, whatever its folder is called", all(a["end"] == "Failed" and "skills remove" in a["said"] for a in no), no)
+    case("the repo's own folders of skills, in which npx skills may delete, are named", all("in ~/my shop/data/skills too" in a["said"] for a in no) and "agent/skills" not in no[0]["said"], no)
     # Codex has the repo's copy by a link in the home folder. When this fails: the first lines of `removal`.
     skill_at(home, "my shop/.claude/skills/pdf", "pdf"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to(repo / ".agents/skills/pdf"); was = all_of(home); no = of(repo, "remove", str(repo / ".agents/skills/pdf"), "--here"); same = all_of(home) == was
     case("with --here a link in the home folder is not taken, and named when it would lead to nothing", no["end"] == "Failed" and "~/.codex/skills/pdf is a link to it" in no["said"] and same, no); (home / ".codex/skills/pdf").unlink(missing_ok=True); shutil.rmtree(repo / ".claude")
@@ -695,7 +696,18 @@ def removing_from_a_repo():
     case("the command in a refused redo, and in the history, can be pasted", [shlex.split(line)[1] for said in no for line in said.split("\n") if line.startswith("  cd ")] == [str(repo)] * 2, no)
     # A copy at the top of the repo and one below, which is another version. When these fail: `by_name`.
     skill_at(home, "my shop/web/.agents/skills/pdf", "pdf", "Below."); two = of(low, "remove", "pdf", "--here"); one = of(low, *two["next"][0]["args"]); rest = of(low, "remove", "pdf", "--here"); back = [of(low, "undo")["end"] for _ in range(2)]
+    case("what is offered for a command with --here has it too", [n["args"][2:] for n in two["next"]] == [["--here"]] * 2, two)
     case("--here from a folder below the top is about what agents find from there", (two["end"], len(two["next"]), one["end"], rest["end"], back) == ("Failed", 2, "Done", "Done", ["Done"] * 2) and "Codex" in rest["said"] and "~/.agents/skills/pdf" in rest["said"], [two, one, rest])
+    ends = [of(low, *args)["end"] for args in (("remove", str(low / ".agents/skills/pdf"), "--here"), ("undo",), ("redo", "--preview"), ("redo",), ("undo",))]; asked = of(low, "history")["data"]["changes"][0]["asked"]
+    case("a removal by path with --here can be taken back and made again", ends == ["Done"] * 5 and asked.endswith("/web/.agents/skills/pdf --here"), [ends, asked])
+    # Claude Code's folder in the repo is a link to one in the home folder that pi's settings name. When this fails: the check of `spots` in `removal`.
+    home = new_home(("pdf",)); repo = home / "shop"; (repo / ".git").mkdir(parents=True); (repo / ".claude").mkdir(); skill_at(home, "src/tax", "tax"); (home / "library").mkdir(); (home / "library/tax").symlink_to(home / "src/tax")
+    (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text('{"skills":["~/library"]}'); (repo / ".claude/skills").symlink_to(home / "library"); no = of(repo, "remove", "tax", "--here")
+    case("with --here nothing goes that lies outside the repo, behind a link in it", no["end"] == "Failed" and "~/library/tax is outside this repo" in no["said"] and (home / "library/tax").is_symlink(), no)
+    # Two checkouts, of which one had the skill. When this fails: `taken_away`.
+    for name in ("one", "two"): (home / name / ".git").mkdir(parents=True); (home / name / ".agents/skills").mkdir(parents=True)
+    skill_at(home, "one/.agents/skills/solo", "solo"); gone = [of(home / "one", "remove", "solo", "--here")["undo"], of(home / "one", "remove", "pdf")["undo"]]; seen = [[n["args"] for n in of(home / at, "show", name)["next"]] for at, name in (("one", "solo"), ("two", "solo"), ("two", "pdf"))]
+    case("show offers back what went from the home folder or from this repo, and not from another one", seen == [[["undo", gone[0]]], [], [["undo", gone[1]]]], [gone, seen])
     # pi's settings name the repo's own `skills/`, where its originals are. When this fails: `may_go`.
     home = new_home(()); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/skills/pdf", "pdf"); (repo / ".claude/skills").mkdir(parents=True); (home / ".pi/agent").mkdir(parents=True); (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [str(repo / "skills")]}))
     alone = of(repo, "remove", "pdf", "--here"); link = repo / ".claude/skills/pdf"; link.symlink_to("../../skills/pdf"); part = of(repo, "remove", "pdf", "--here"); left = [(l["agent"], l["id"] == str(repo / "skills/pdf") and (repo / "skills/pdf/SKILL.md").exists()) for l in part["data"]["left"]]
@@ -719,10 +731,10 @@ def removing_what_leads_elsewhere():
         if how == "closed file": (copy / "key").write_text("a"); (at / "key").write_text("b"); (copy / "key").chmod(0)
         no = ask(home, "remove", "pdf"); ends.append((how, same, no["end"], len(no["next"]), copy.exists() and at.exists(), how != "closed file" or "~/.codex/skills/pdf" in no["said"].split("can be read")[0]))
     case("versions that differ in bits, an empty folder, a closed file, or behind a link are a person's to choose from", all(e[1:] == ("Done", "Failed", 2, True, True) for e in ends), ends)
-    # A person's own link to a skill says nothing of what may go; the real folder of one that Codex has by a link does. When these fail: `by_path`.
+    # A person's own link to a skill says nothing of what may go; the real folder of one that Codex has by a link does. When these fail: `by_path`, or `typed_path`.
     home = new_home(("pdf",)); skill_at(home, "store/pdf", "pdf"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to("../../store/pdf"); (home / "short").symlink_to("store/pdf"); (home / "quick").symlink_to(".agents/skills/pdf"); was = all_of(home)
-    no = [ask(home, "remove", word) for word in ("~/short", "~/quick")]; same = all_of(home) == was; done = ask(home, "remove", str(home / "store/pdf"))
-    case("a path that only leads to a skill takes nothing, and the skill's folder is named", [a["end"] for a in no] == ["Failed"] * 2 and same and "It leads to ~/store/pdf" in no[0]["said"] and "It leads to ~/.agents/skills/pdf" in no[1]["said"] and done["end"] == "Done" and not (home / ".codex/skills/pdf").is_symlink() and (home / "store/pdf").exists(), [no, done])
+    no = [ask(home, "remove", word) for word in ("~/short", "~/quick", "~/short/.", "~/./quick//")]; same = all_of(home) == was; done = ask(home, "remove", str(home / "store/pdf"))
+    case("a path that only leads to a skill takes nothing, and the skill's folder is named", [a["end"] for a in no] == ["Failed"] * 4 and same and all("It leads to ~/store/pdf" in a["said"] for a in no[::2]) and all("It leads to ~/.agents/skills/pdf" in a["said"] for a in no[1::2]) and done["end"] == "Done" and not (home / ".codex/skills/pdf").is_symlink() and (home / "store/pdf").exists(), [no, done])
     # The skill's file is a link out of its folder. When this fails: `led_to` in the package `change`.
     home = new_home(("pdf",)); file = home / ".agents/skills/pdf/SKILL.md"; (home / "src").mkdir(); file.rename(home / "src/pdf.md"); file.symlink_to("../../../src/pdf.md"); was = all_of(home); ends = [ask(home, *args)["end"] for args in (("remove", "pdf", "--preview"), ("remove", "pdf"), ("undo",), ("redo",), ("undo",))]
     case("a skill whose file is a relative link out of it goes and comes back", ends == ["Done"] * 5 and all_of(home) == was, ends)
@@ -744,13 +756,31 @@ def removing_by_id():
     for name in ("lint", "drill"): skill_at(home, tool / "skills" / name, name)
     (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
     (home / ".agents/skills/lint").symlink_to(tool / "skills/lint"); pdf, lint = str(home / ".agents/skills/pdf"), str(tool / "skills/lint"); stale, all_done = [], []
+    # Claude Code has counted uses of lint under the plugin's name for it, and a plugin for this repo alone.
+    log = home / ".claude/projects/-p/c1.jsonl"; log.parent.mkdir(parents=True); log.write_text(json.dumps({"type": "assistant", "cwd": str(repo), "sessionId": "c1", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "tools:lint"}}]}}, separators=(",", ":")) + "\n"); ask(home, "uses")
+    till = home / ".claude/plugins/cache/shop/till/1"; skill_at(home, till / "skills/count", "count"); book = home / ".claude/plugins/installed_plugins.json"; book.write_text(json.dumps({"version": 2, "plugins": {**json.loads(book.read_text())["plugins"], "till@shop": [{"scope": "project", "projectPath": str(repo), "installPath": str(till), "version": "1"}]}}))
+    (repo / ".claude/settings.json").write_text('{"enabledPlugins":{"till@shop":true}}'); source = home / "src/draw"; skill_at(home, source, "draw"); low = repo / "web"; low.mkdir()
+    def plugged(at): return {(p["name"], p["scope"], p["repo"]): p for p in of(at, "sources")["data"]["sources"] if p["plugin"]}
     def step(at, args):
-        mine = listed(at); done = of(at, *args); all_done.append((args, done))
-        for i in done["data"]["gone"]: mine.pop(i, None)
-        for s in done["data"]["skills"]: mine[s["id"]] = {**s, **({"record": mine[s["id"]]["record"]} if s["id"] in mine else {})}
-        now = listed(at); new = [i for i, s in mine.items() if "record" not in s]
-        for i in new: mine[i]["record"] = now.get(i, {}).get("record")
-        if done["end"] != "Done" or mine != now: stale.append((at.name, args, done["said"], [(i, mine.get(i), now.get(i)) for i in mine.keys() | now.keys() if mine.get(i) != now.get(i)]))
+        mine, plugins = listed(at), plugged(at); done = of(at, *args); all_done.append((args, done)); data = done["data"]
+        # Uses are counted by name, so when an ID comes, goes or gets another name, the records of those names are asked again.
+        names = {mine[i]["name"] for i in data["gone"] if i in mine}
+        for i in data["gone"]: mine.pop(i, None)
+        for s in data["skills"]:
+            was = mine.get(s["id"], {}); mine[s["id"]] = {**s, "record": was.get("record")}
+            if was.get("name") != s["name"]: names |= {s["name"], was.get("name")}
+        for p in data["plugins"]:
+            key = tuple((p["after"] or p["before"])[k] for k in ("name", "scope", "repo")); plugins.pop(key, None)
+            if p["after"]: plugins[key] = p["after"]
+        now = listed(at)
+        for i, s in mine.items():
+            if s["name"] in names: s["record"] = now.get(i, {}).get("record")
+        if done["end"] not in ("Done", "Partial") or mine != now or plugins != plugged(at): stale.append((at.name, args, done["said"], [(i, mine.get(i), now.get(i)) for i in mine.keys() | now.keys() if mine.get(i) != now.get(i)], plugins == plugged(at)))
+    # From the home folder, the repo and below its top, with the command in one and its undo in another. When these fail: `from_here`, or `rows`.
+    for args in (("add", str(source)), ("add", str(source), "--here")):
+        for at, other in ((repo, home), (low, repo), (low, home)): step(at, args); step(other, ("undo",)); step(at, ("redo",)); step(at, ("undo",))
+    for other in (home, low): step(repo, ("set", "till@shop", "off")); step(other, ("undo",)); step(other, ("redo",)); step(repo, ("undo",))
+    case("so it is after add and for a repo's plugin, whichever folder the command runs in", not stale, [len(stale), *stale]); stale.clear()
     for at, other in ((home, repo), (repo, home)):
         for args in (("remove", "pdf"), ("undo",), ("redo",), ("undo",), ("remove", pdf), ("undo",), ("remove", "lint"), ("undo",)): step(at, args)
         for where, args in ((at, ("remove", "pdf")), (other, ("undo",)), (other, ("redo",)), (at, ("undo",)), (repo, ("remove", "pdf", "--here")), (at, ("undo",)), (at, ("redo",)), (other, ("undo",)), (repo, ("remove", "tax", "--here")), (at, ("undo",)), (at, ("redo",)), (at, ("undo",))): step(where, args)
