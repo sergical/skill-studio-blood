@@ -37,7 +37,7 @@ struct FilterPickers: View {
                 ForEach(repos, id: \.self) { Text(($0 as NSString).lastPathComponent).tag(Filters.Folder?.some(.repo($0))) }
             }
         }
-        Toggle("Not used in 30 days", isOn: $browser.filters.isUnused)
+        Toggle("Not used in 30 days", isOn: $browser.filters.isUnused).disabled(library.historyAgents.isEmpty)
         Toggle("With a problem", isOn: $browser.filters.hasProblem)
     }
 }

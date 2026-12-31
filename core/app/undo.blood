@@ -95,7 +95,7 @@ fn no_change(id: str) -> answer.Answer<answer.Changed> { answer.Answer { next: [
 /// `undo` and `redo`: sends change `picked` back, or forth again, at the moment `when`, and checks what came of it from the folder its command ran in. One that is taken back already has nothing left to
 /// take back, and one that did not finish and that `recover` left open is taken back, or made again, by its keys. Only the change that `to_redo` names is made again, whoever named it here: another one would go over what was changed since.
 fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answer<answer.Changed>
-    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Env } fails { std.sys.IoError } {
     let undo = t is .Undo
     let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
     let all = change.entries(r.root)?

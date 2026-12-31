@@ -5,9 +5,28 @@ struct MainWindow: View {
     let updates: Updates
 
     var body: some View {
+        @Bindable var setup = browser.setup
         VStack(spacing: 0) {
-            split
+            if setup.isOpen {
+                if let notice = setup.notice {
+                    HStack {
+                        Text(notice).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                        Button("Settings…") { setup.edit() }
+                    }
+                    .padding()
+                    .onAppear { AccessibilityNotification.Announcement(notice).post() }
+                }
+                split
+            } else {
+                AgentChoices(browser: browser)
+            }
             UpdateBar(updates: updates)
+        }
+        .frame(minWidth: 860, minHeight: 480)
+        .sheet(isPresented: $setup.editing) {
+            AgentChoices(browser: browser)
+                .frame(width: 504, height: 560)
+                .interactiveDismissDisabled(setup.busy)
         }
     }
 
@@ -59,7 +78,6 @@ struct MainWindow: View {
             }
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .frame(minWidth: 860, minHeight: 480)
         // Nobody hears of a change while the Mac sleeps.
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             Task { await browser.library.look() }
@@ -69,6 +87,9 @@ struct MainWindow: View {
         }
         // A look comes after a change that somebody else made, and when the person comes back.
         .onChange(of: browser.library.moment) { Task { await browser.reread() } }
+        .onChange(of: browser.library.access) { old, _ in
+            if old != nil { browser.agentsChanged() }
+        }
         // The system may tell this on any thread.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             // Today is another day.

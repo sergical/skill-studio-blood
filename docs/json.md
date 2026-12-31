@@ -130,6 +130,8 @@ What each command adds:
 | `limit AGENT VALUE` | The same as `set`, with every list empty: no skill changed. A reader asks `limit AGENT` again |
 | `repo` | See [Repos](#repos) |
 | `agents` | `agents`: those that count, as in every other answer, each with `skills`, how many `list --agent` has, `last`, the day it last used one, or null, `history`, whether its history is read, and `why` its uses are not known, or null, in the words `uses` has for it. `hidden` and `absent`: those a person hid, and those not found on this Mac, each with `id` and `name`. `counted`: when uses were last counted, or null. And `unread` |
+| `agents settings` | Detects agents without reading session logs or saved counts. `history` is true, false or null if unanswered. Each row of `agents` has `id`, `name`, `found` on this Mac, `shown` (not hidden) and `excluded` (history excluded by name even with the switch on). |
+| `agents settings on\|off\|keep [hide=AGENT…] [show=AGENT…]` | One change like `set`. Set or keep history permission and change only the named agents’ visibility. Per-agent history exclusions stay. Ask for a new list after saving or undoing. |
 | `agents hide`, `agents show` | `show` takes an agent out of both lists, the hidden ones and those whose history is not read, so `--history` is for `hide` alone: with `show` it is `WrongUse`, and `next` has the `show` without it. Else the same as `set`, with the agents that count from now on in `agents`. Every row has another `each` then, so `skills` holds them all, and `gone` those that only a hidden agent has. After it, and after `undo` or `redo` of one, a reader asks `list` again: the uses in every `record` and what `list` says of plugins go by the agents that count, and no answer of a command that writes has those |
 | `repo add`, `repo hide` | The same as `set`, with every list empty: no skill changed. A reader asks `repo` and `list --all-repos` again |
 | `history` | See [History](#history) |
@@ -166,6 +168,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 ```json
 {
   "found": 230,
+  "history": ["codex"],
   "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null, "may_have_more": false }] },
   "watch": ["/Users/me/.agents/skills", "/Users/me/.codex/config.toml", "/Users/me/.grok"]
 }
@@ -177,6 +180,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`record.sources`** are the names of the entries of [Sources](#sources) the copy comes from. It is empty for one made by hand, and null when that is not known.
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used"**: so it is too when a folder of an agent's logs was closed at the last count. With `--agent` only that agent's uses count.
 - **`record.by_agent`** is only in `list`, without `--agent`: `[{ "agent": "codex", "used": { "sessions": 1, … } }]`, one for each of `agents`. `used` is what `list --agent codex` has there, so null is not known. It is left out while `counted` is null. A reader that lets a person choose an agent needs no other question.
+- **`history`** names the agents whose logs may be read. When empty, the window clears Activity and skips `uses`. In this case `counted` is null even if there was a count before.
 - **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
   nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.

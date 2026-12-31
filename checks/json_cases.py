@@ -997,6 +997,20 @@ def which_agents_count():
     case("with half of the agents found, agents counts those and names the others", said.startswith("3 agents on this Mac.") and "Not found on this Mac: OpenCode, pi and Grok Build" in said, said)
     no = ask(half, "agents", "show", "cursor", "--history"); case("agents show takes no --history, and names the command without it", no["end"] == "WrongUse" and no["next"][0]["args"] == ["agents", "show", "cursor"], no)
 
+    # Before the window had one history switch, a person could have excluded some agents by name.
+    choices = half / ".agents/wants.toml"
+    old = '[options]\nhidden_agents = ["cursor"]\nagents_without_history = ["cursor"]\n'
+    choices.write_text(old)
+    window = {"SKILL_STUDIO_HISTORY": "ask"}
+    first = ask(half, "agents", "settings", more=window)["data"]
+    before = ask(half, "list", more=window)["data"]["history"]
+    saved = ask(half, "agents", "settings", "on", "show=cursor", "hide=codex", more=window)
+    after = ask(half, "list", more=window)["data"]
+    ask(half, "undo", saved["undo"], more=window)
+    case("first run waits for permission, showing an agent keeps its history exclusion and one undo restores both choices",
+         first["history"] is None and before == [] and ids(after["agents"]) == ["claude", "cursor"] and after["history"] == ["claude"]
+         and tomllib.loads(choices.read_text()) == tomllib.loads(old) and not ask(half, "list", more=window)["data"]["history"], [first, after["history"]])
+
     # One session of Claude Code and one of Cursor that read pdf. A skill of the repo, so that every command has something to do.
     home = new_home(("pdf", "notes")); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
     read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md"), "path": str(home / ".agents/skills/pdf/SKILL.md")}}

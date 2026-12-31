@@ -77,6 +77,7 @@ struct HomePage: View {
         let skills = browser.count(on: shelf).map { browser.words($0, on: shelf) } ?? "–"
         let automatic = browser.automatic(for: agent.id).map { browser.words($0, on: shelf) } ?? "–"
         let uses = browser.activity.byAgent[agent.id]
+        let allowed = browser.library.historyAgents.contains(agent.id)
         let isFull = browser.home.full.contains(agent.id)
         return GridRow(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -84,14 +85,14 @@ struct HomePage: View {
                     AgentLogo(agent: agent.id).foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
                     Button(agent.name) { browser.openPage(of: agent.id) }.buttonStyle(.link)
                         .help("Show its skills")
-                        .accessibilityLabel("\(agent.name), \(skills) skills, \(automatic) automatic, \(uses.map { "\($0) uses in 30 days" } ?? "uses not known")\(isFull ? ", its list is over its limit" : "")")
+                        .accessibilityLabel("\(agent.name), \(skills) skills, \(automatic) automatic, \(uses.map { "\($0) uses in 30 days" } ?? (allowed ? "uses not known" : "history off"))\(isFull ? ", its list is over its limit" : "")")
                 }
                 if isFull { Text("Its list is over its limit").font(.callout).foregroundStyle(.orange).padding(.leading, 24).accessibilityHidden(true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(skills).monospacedDigit().accessibilityHidden(true)
             Text(automatic).monospacedDigit().accessibilityHidden(true)
-            Text(uses ?? (browser.activity.told == nil ? "–" : "Not known")).monospacedDigit().foregroundStyle(uses == nil ? .secondary : .primary).accessibilityHidden(true)
+            Text(allowed ? uses ?? (browser.activity.told == nil ? "–" : "Not known") : "History off").monospacedDigit().foregroundStyle(uses == nil ? .secondary : .primary).accessibilityHidden(true)
         }
         .padding(.vertical, 8)
     }

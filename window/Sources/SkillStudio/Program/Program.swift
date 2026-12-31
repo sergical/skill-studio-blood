@@ -6,6 +6,8 @@ import Synchronization
 nonisolated struct Program: Sendable {
     var file: URL
     var environment: Environment = .inherit
+    /// The app requires permission on disk. A failed read or save can only narrow that further.
+    var historyMode: String?
     /// Where it is started. The answer is about the skills of the whole Mac and those of this folder.
     var folder: String = Program.start
     /// How long a command may take before it is asked to stop.
@@ -18,7 +20,7 @@ nonisolated struct Program: Sendable {
     /// The one inside this app, or the one a developer names.
     static var bundled: Program {
         let named = ProcessInfo.processInfo.environment["SKILL_STUDIO_PROGRAM"]
-        return Program(file: named.map { URL(filePath: $0) } ?? Bundle.main.bundleURL.appending(path: "Contents/Helpers/skill-studio"))
+        return Program(file: named.map { URL(filePath: $0) } ?? Bundle.main.bundleURL.appending(path: "Contents/Helpers/skill-studio"), historyMode: "ask")
     }
 
     /// The folder of the terminal that opened the app. The Dock opens it in `/`, which is nobody's: then it is the home.
@@ -86,6 +88,12 @@ nonisolated struct Program: Sendable {
         let reply: Reply<Limit?> = try await ask(reading("limit", agent))
         guard let limit = reply.content else { throw .unreadable }
         return Reply(said: reply.said, undo: nil, isPartial: reply.isPartial, next: reply.next, content: limit)
+    }
+
+    func settings() async throws(Trouble) -> AgentSettings {
+        let reply: Reply<AgentSettings?> = try await ask(reading("agents", "settings"))
+        guard let settings = reply.content else { throw .unreadable }
+        return settings
     }
 
     func agents() async throws(Trouble) -> [Agent] {
@@ -157,7 +165,9 @@ nonisolated struct Program: Sendable {
     private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {
         var command = asked
         command.words.append("--json")
-        let (output, number) = try await run(command)
+        var program = self
+        if let historyMode { program.environment = environment.updating(["SKILL_STUDIO_HISTORY": historyMode]) }
+        let (output, number) = try await program.run(command)
         guard let answer = try? JSONDecoder().decode(Answer<Content>.self, from: Data(output)) else { throw .unreadable }
         if answer.form > Answer<Content>.knownForm { throw .newer }
         guard answer.command == command.words[0], answer.end.exit == number else { throw .unreadable }

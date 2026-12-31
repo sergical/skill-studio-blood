@@ -39,9 +39,9 @@ use, and this repo has no git remote to release from.
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
 | Open a Mac app and see all skills in a window | **ask** (choice 1) | missing | L |
-| First run: see which agents were found, choose them, continue | keep, one screen, no artwork | missing | M |
+| First run: see which agents were found, choose them, continue | keep, one screen, no artwork | done in the Mac window, [first run check](../../window/checks/setup.py) | M |
 | First run: check Node, Git, GitHub sign-in and network, each with a one-line fix | merge into "Needs you"; check only when a feature needs the tool | missing | S |
-| First run: allow reading agent history (finds projects, counts uses) | keep as one switch | partly: `uses` reads history, no switch | S |
+| First run: allow reading agent history (finds projects, counts uses) | keep as one switch | off until allowed in the window. Settings can change it | S |
 | Sidebar: Home, Skills, Plugins, Packs, Agents, Activity | keep; an entry appears only if it has content | missing | M |
 | Sidebar: Parked | drop: nothing is moved any more; "off" is a filter in Skills | missing | S |
 | Search everything with Cmd-K: skills, places, actions, what needs attention | keep | missing | M |
@@ -62,7 +62,7 @@ use, and this repo has no git remote to release from.
 | A full look at the disk every 30 minutes, after sleep, and each new hour so that use counts stay right | merge: look on focus, plus one slow timer | missing | S |
 | Progress lines while scanning | merge: a look takes about 8 ms; keep one line for reading history | missing | S |
 | Told when macOS blocks Desktop, Documents or Downloads, and where to allow it | keep | missing | S |
-| Choose which agents are shown and searched for projects | keep | partly: agents are found, no choice | S |
+| Choose which agents are shown and searched for projects | keep | done, Settings uses `agents settings` | S |
 | Connect an agent to Skill Studio (MCP): button, copy command, copy a prompt | keep; one command does it for all agents | missing | M |
 | Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | done in the terminal: `repo`, `repo add`, `repo hide` | S |
 | Offer skills from other MCP servers (experimental) | drop | missing | L |

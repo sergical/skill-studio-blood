@@ -671,6 +671,7 @@ added_repos = ["~/src/new"]
 hidden_repos = ["~/src/old"]
 hidden_agents = ["grok"]
 agents_without_history = ["cursor"]
+read_agent_history = true
 ```
 
 One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
@@ -695,6 +696,7 @@ that was asked for. `before` is the source it came from before `update --from` m
 - **For one repo alone**, `set --here` writes a table with the same kind of lines, under the folder of the checkout: `[repos."~/src/shop"]` and `pdf = "off"`. It goes before `[skills]` there. `apply` puts back every repo's lines, from whatever folder it runs in. A repo that is not there now
   is named, its lines stay, and the rest is done. A program from before step 7b reads the file and leaves these tables alone.
 - **`[options]`** has the repos that `repo add` and `repo hide` wrote, by their main folders. `apply` does nothing for them: they say what is listed, and change no skill. And the agents that `agents hide` wrote, by their short names: those that do not count, and those whose history alone is not read. A choice for one of them under `[skills]` stays there, and waits.
+- **`read_agent_history`** is the one switch for searching session logs and counting uses. Off keeps earlier counts on disk. On still leaves out hidden agents and those in `agents_without_history`. A command in a terminal keeps its old behaviour until this choice is made. The window starts each command with `SKILL_STUDIO_HISTORY=ask`, so a missing choice means off even after Undo. With `off` after a failed first run, it reads no history even if the saved choice says yes. The window asks again at the next launch if no choice was saved.
 
 `set` writes the line and makes the edits, as one change. `apply` compares every line with the disk and makes the
 edits that are missing. It is repeatable: a second run does nothing. It also carries an author's "only when I

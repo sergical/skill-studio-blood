@@ -36,7 +36,7 @@ pub struct Repo { folder: str, wishes: Vec<Wish> }
 /// What the file asks for. `no` says why nothing may be done by it and nothing written into it, as words to put after its name, and is empty otherwise.
 /// `later` says that it is because a later version of this program wrote the file. `added` and `hidden` are repos to list, and not to, as the file spells their folders. `hidden` is `None` when the file does not tell.
 /// `hidden_agents` are the agents that do not count, by their short names, and `no_history` those whose history is not read.
-pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool, added: Vec<str> = [], hidden: Option<Vec<str>> = .None, hidden_agents: Vec<str> = [], no_history: Vec<str> = [] }
+pub struct Choices { wishes: Vec<Wish>, repos: Vec<Repo>, no: str, later: bool, added: Vec<str> = [], hidden: Option<Vec<str>> = .None, hidden_agents: Vec<str> = [], no_history: Vec<str> = [], history: Option<bool> = .None }
 
 /// What the file wants of the skill called `name` in the repo at `folder` alone.
 pub fn Choices.in_repo(c: Choices, folder: str, name: str) -> Wish {
@@ -63,6 +63,10 @@ pub fn read(text: str) -> Choices {
     let (.Some(added), .Some(hidden), .Some(agents_off), .Some(no_history)) = (keys.items(text, ["options"], ADDED), keys.items(text, ["options"], HIDDEN), keys.items(text, ["options"], HIDDEN_AGENTS), keys.items(text, ["options"], NO_HISTORY)) else {
         out.no = "has repos or agents under [options] in a way this program cannot read. Write a list, as in ${HIDDEN} = [\"~/src/old\"]."
         return out
+    }
+    if keys.get(text, history_key()) is .Some(value) {
+        if value != "true" && value != "false" { out.no = "needs true or false for read_agent_history under [options]."; return out }
+        out.history = .Some(value == "true")
     }
     out.added = added
     out.hidden = .Some(hidden)
@@ -139,6 +143,15 @@ pub fn edits(text: str, repo: str, w: Wish) -> Vec<(keys.Place, Option<str>)> {
 /// The lists of repos in `[options]`.
 pub const ADDED: str = "added_repos"
 pub const HIDDEN: str = "hidden_repos"
+
+/// No key until the person has answered the window. A yes still respects the exceptions below.
+fn history_key() -> keys.Place { .Toml { at: ["options"], key: "read_agent_history" } }
+
+pub fn reading_history(text: str, on: bool) -> Vec<(keys.Place, Option<str>)> {
+    let out: Vec<(keys.Place, Option<str>)> = if text.trim().is_empty() { [(.Toml { at: [], key: "form" }, .Some(FORM))] } else { [] }
+    out.push((history_key(), .Some(if on { "true" } else { "false" })))
+    out
+}
 
 /// The lists of agents there: those that do not count, and those whose history is not read.
 pub const HIDDEN_AGENTS: str = "hidden_agents"

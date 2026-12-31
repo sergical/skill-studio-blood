@@ -158,7 +158,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
         "Uses ${if only is .Some(i) { "by ${who[i].name} " } else { "" }}${if c.from is .Some(first) { "from ${first} to ${c.to}" } else { "in all known time" }}, as counted ${day(c.at)}. ? is not known.\n"
     } else {
         // What was counted and cannot be read is named above.
-        if known.sure && uses_lost(parts[0].a).is_empty() { next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] }) }
+        if known.sure && who.any({ a => a.no_history.is_empty() }) && uses_lost(parts[0].a).is_empty() { next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] }) }
         ""
     }
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
@@ -169,7 +169,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     if asked.not_used && found > 0 { next.push(answer.Next { say: "Which of them are worth changing", args: ["advice"] }) }
     if unsure > 0 { out.push("Left out, since it is not known whether they were used: ${unsure}. ${if count is .Some(_) { "An agent that can load them left no history of that time, or some of it could not be read." } else { "" }}\n") }
     answer.Answer { next, ..answer.done(out, answer.List {
-        agents: answer.agents_of(who), skills: rows, unread: answer.unread(home, who, lost), found, counted: count, watch: []
+        agents: answer.agents_of(who), history: who.filter { a => a.no_history.is_empty() }.map { a => a.key.clone() }, skills: rows, unread: answer.unread(home, who, lost), found, counted: count, watch: []
     }) }
 }
 

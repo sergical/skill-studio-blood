@@ -178,6 +178,8 @@ nonisolated struct SkillList: Decodable, Sendable {
 
     var agents: [Agent]
     var skills: [Skill]
+    /// Which agents' history the program may read.
+    var history: [Agent.ID]
     var counted: Counted?
     var unread: [Unread]
     /// Where a change, there or below, can change this answer.

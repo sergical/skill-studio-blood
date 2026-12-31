@@ -6,9 +6,12 @@ struct Agents { all: Vec<agents.Agent>, who: Vec<agents.Agent>, hidden: Vec<agen
 
 /// THE RULE for which of `all`, see `scan.here`, count: those found on this Mac that the person did not hide. With none of the others found all of them do, and hiding every one there is hides none.
 /// While the lists in the choices file cannot be read, none is hidden, and no history is read. A line about a skill there that cannot be read changes nothing of this.
-fn counting(home: str, all: Vec<agents.Agent>) -> Agents needs { disk.Read } {
+fn counting(home: str, all: Vec<agents.Agent>) -> Agents needs { disk.Read, std.sys.Env } {
     let c = choices_now(home)
-    let all = all.map { a => agents.Agent { no_history: if c.hidden is .None { "~/${WANTS} does not tell whether it may be" } else if c.no_history.contains(a.key) { "you turned that off" } else { "" }, ..a.clone() } }
+    // The window must have an explicit yes on disk for this home, even after an undo or a change of shell.
+    let mode = std.sys.Env.var("SKILL_STUDIO_HISTORY") ?? ""
+    let blocked = mode == "off" || c.history == .Some(false) || (mode == "ask" && c.history is .None)
+    let all = all.map { a => agents.Agent { no_history: if c.hidden is .None { "~/${WANTS} does not tell whether it may be" } else if blocked { "reading agent history is off" } else if c.no_history.contains(a.key) { "you turned that off" } else { "" }, ..a.clone() } }
     let (hidden, others): (Vec<agents.Agent>, Vec<agents.Agent>) = (all.filter { a => c.hidden_agents.contains(a.key) }, all.filter { a => !c.hidden_agents.contains(a.key) })
     if others.is_empty() { others = all.clone(); hidden.clear() }
     let found = others.filter { a => scan.is_found(a) }
@@ -22,6 +25,7 @@ fn choices_now(home: str) -> wants.Choices needs { disk.Read } { load_wishes(hom
 fn records(home: str, who: Vec<agents.Agent>, mut lost: Vec<facts.Unread>) -> Vec<uses.Index> needs { disk.Read } {
     let c = choices_now(home)
     if c.hidden is .None { lost.push(facts.Unread { path: std.path.join(home, WANTS), by: "", why: "It ${c.no} Until then it is not known which repos and agents are hidden, so no such repo is looked at, every agent counts, and no history is read", privacy: false, of: .History, agents: [] }) }
+    if who.all({ a => !a.no_history.is_empty() }) { return [] }
     uses.load(std.path.join(home, USES), mut lost).map { x => uses.only(x, who) }
 }
 
@@ -78,12 +82,12 @@ fn list_agents(g: Agents, home: str, folder: str) -> answer.Answer<answer.Agents
     if !g.absent.is_empty() && !none { out.push("Not found on this Mac: ${called_all(g.absent)}\n") }
     for u in not_read(a, from) { out.push("${closed(u, a.agents, home)}\n") }
     let next: Vec<answer.Next> = if g.hidden.is_empty() { [] } else { [show_again(g.hidden)] }
-    if count is .None { next.push(answer.Next { say: "To see when each was last used", args: ["uses"] }) }
+    if count is .None && g.who.any({ a => a.no_history.is_empty() }) { next.push(answer.Next { say: "To see when each was last used", args: ["uses"] }) }
     answer.Answer { next, ..answer.done(out, answer.Agents { agents: rows, hidden: answer.agents_of(g.hidden), absent: answer.agents_of(g.absent), unread: answer.unread(home, a.agents, not_read(a, from)), counted: if count is .Some(c) { .Some(c.at) } else { .None } }) }
 }
 
 /// `agents hide KEY...` and, with `show`, `agents show KEY...`: writes into the lists of the choices file which agents do not count, or with `history` whose history is not read. To show one takes it out of both.
-fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Env } fails { std.sys.IoError } {
     let files: Vec<File> = []
     let choices = choices_in(mut files, r.home)?
     if !choices.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${choices.no} Nothing was changed.") }
@@ -91,7 +95,7 @@ fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) ->
     // Of those that stand so already nothing is written.
     let these = r.all.filter { a => given.contains(a.key) && (if show { choices.hidden_agents.contains(a.key) || choices.no_history.contains(a.key) } else { !(if history { choices.no_history } else { choices.hidden_agents }).contains(a.key) }) }
     let a = look(r.who, r.home, r.folder)
-    if these.is_empty() { return answer.done("Nothing to change. ${std.text.join(r.all.filter { g => given.contains(g.key) }.map { g => "${g.name} ${if history { "has its history left out already" } else if !show { "is hidden already" } else if r.who.any({ w => w.id == g.id }) { "counts already, with its history" } else { "is not hidden: it was not found on this Mac" }}." }, " ")}", unchanged(a, [])) }
+    if these.is_empty() { return answer.done("Nothing to change. ${std.text.join(r.all.filter { g => given.contains(g.key) }.map { g => "${g.name} ${if history { "has its history left out already" } else if !show { "is hidden already" } else if r.who.any({ w => w.id == g.id }) { if g.no_history.is_empty() { "counts already, with its history" } else { "counts already, but reading agent history is off" } } else { "is not hidden: it was not found on this Mac" }}." }, " ")}", unchanged(a, [])) }
     let names = called_all(these)
     let lists: Vec<str> = if history { [wants.NO_HISTORY] } else if show { [wants.HIDDEN_AGENTS, wants.NO_HISTORY] } else { [wants.HIDDEN_AGENTS] }
     let text = files[0].old.clone() ?? ""
@@ -107,9 +111,10 @@ fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) ->
     let now = look(counting(r.home, r.all).who, r.home, r.folder)
     let (back, away) = (these.filter { a => now.agents.any { g => g.id == a.id } }, these.filter { a => !(now.agents.any { g => g.id == a.id }) })
     let next: Vec<answer.Next> = [take_back(id)]
-    if show { next.push(answer.Next { say: "To count what it did meanwhile", args: ["uses"] }) }
+    let reads = now.agents.any { a => given.contains(a.key) && a.no_history.is_empty() }
+    if show && reads { next.push(answer.Next { say: "To count what it did meanwhile", args: ["uses"] }) }
     if show && !unmet(r.home, now)?.names.is_empty() { next.push(answer.Next { say: "Make it stand as ~/${WANTS} says", args: ["apply"] }) }
-    let said = if show { "${if back.is_empty() { "" } else { "${called_all(back)} ${if back.len() == 1 { "counts" } else { "count" }} again, with ${if back.len() == 1 { "its" } else { "their" }} history. " }}${if away.is_empty() { "" } else { "${called_all(away)} ${if away.len() == 1 { "is" } else { "are" }} not hidden any more, and will count once found on this Mac." }}".trim_end().clone() }
+    let said = if show { "${if back.is_empty() { "" } else { "${called_all(back)} ${if back.len() == 1 { "counts" } else { "count" }} again, ${if reads { "with ${if back.len() == 1 { "its" } else { "their" }} history" } else { "but reading agent history is off" }}. " }}${if away.is_empty() { "" } else { "${called_all(away)} ${if away.len() == 1 { "is" } else { "are" }} not hidden any more, and will count once found on this Mac." }}".trim_end().clone() }
         else if history { "The history of ${names} is not read from now on, and what ${if these.len() == 1 { "it" } else { "they" }} used is not known. What was counted before is kept." }
         else { "Hidden: ${names}. No answer is about ${if these.len() == 1 { "it" } else { "them" }} from now on, and no choice is written there. What stands in ${if these.len() == 1 { "its" } else { "their" }} settings stays." }
     // A choice for one of these alone waits in the file.
@@ -119,4 +124,49 @@ fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) ->
     for w in mine { if w.only.any({ o => given.contains(o.0) }) && !kept.contains(w.name) { kept.push(w.name.clone()) } }
     if !show && !history && !kept.is_empty() { said.push(" What you chose for ${if these.len() == 1 { "it" } else { "them" }} alone stays in ~/${WANTS}, for ${spoken(kept)}.") }
     answer.Answer { undo: .Some(id.clone()), next, ..answer.done(said, changed(was, now, [])) }
+}
+
+/// First run and Settings ask the same question. Neither the logs nor the saved count are needed for detection.
+fn agent_settings(g: Agents, home: str) -> answer.Answer<answer.AgentSettings> needs { disk.Read } {
+    let c = choices_now(home)
+    if !c.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${c.no}") }
+    let rows = g.all.map { a => answer.AgentChoice { id: a.key.clone(), name: a.name.clone(), found: scan.is_found(a), shown: !g.hidden.any({ h => h.id == a.id }), excluded: c.no_history.contains(a.key) } }
+    let said = "Read agent history: ${if c.history is .Some(on) { if on { "on" } else { "off" } } else { "not chosen yet" }}.\n"
+    for a in rows { said.push("  ${a.name} (${a.id})${if a.found { "" } else { ", not found" }}${if a.shown { "" } else { ", hidden" }}${if a.excluded { ", history excluded" } else { "" }}\n") }
+    answer.done(said, answer.AgentSettings { agents: rows, history: c.history })
+}
+
+/// Apply only the switches the person touched, under the same lock as agents hide. Showing an agent here
+/// never takes it out of agents_without_history. One press is one edit and one undo.
+fn save_settings(r: Run, id: str, words: Vec<str>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Env } fails { std.sys.IoError } {
+    let files: Vec<File> = []
+    let c = choices_in(mut files, r.home)?
+    if !c.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${c.no} Nothing was changed.") }
+    let text = files[0].old.clone() ?? ""
+    let path = std.path.join(r.home, WANTS)
+    if words[1] != "keep" {
+        for (place, value) in wants.reading_history(text, words[1] == "on") { want(mut files, path, "", place, value)? }
+    }
+    let names: Vec<str> = []
+    for a in r.all {
+        let (show, hide) = (words.contains("show=${a.key}"), words.contains("hide=${a.key}"))
+        if show && hide { return answer.refused(.WrongUse, "Choose once whether to show ${a.name}.") }
+        if !show && !hide { continue }
+        names.push(a.key.clone())
+        for (place, value) in wants.listing_agent(text, wants.HIDDEN_AGENTS, a.key, show) { want(mut files, path, "", place, value)? }
+    }
+    let found = r.who.any { a => scan.is_found(a) }
+    if r.who.all({ a => words.contains("hide=${a.key}") }) && !r.hidden.any({ a => words.contains("show=${a.key}") && (!found || scan.is_found(a)) }) {
+        return answer.refused(.Failed, "Keep at least one agent selected. Nothing was changed.")
+    }
+    let a = look(r.who, r.home, r.folder)
+    let was = before(r, a)
+    match commit(r, id, a, "agents ${std.text.join(words, " ")}", "all", names, files, [])? {
+        .Refused { why } => return answer.refused(.Failed, why),
+        .Shown { would, .. } => return answer.done(would, unchanged(a, [])),
+        .Same => return answer.done("Your choices are already saved.", unchanged(a, [])),
+        .Open { .. } => change.keep(r.root, id, .Make)?,
+    }
+    let now = look(counting(r.home, r.all).who, r.home, r.folder)
+    answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Saved your agent settings.", changed(was, now, [])) }
 }

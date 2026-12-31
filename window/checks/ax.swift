@@ -4,6 +4,7 @@
 //   ax PID open NAME [N]            chooses the Nth row of this name, 1 without it
 //   ax PID shelf NAME               chooses a row of the sidebar
 //   ax PID button NAME              presses a button of the page
+//   ax PID toggle NAME              presses a checkbox or switch
 //   ax PID menu NAME                presses an item of the menu bar, such as Undo
 //   ax PID state "Codex"            prints a switch
 //   ax PID press "Codex" "Off"      presses one part of a switch, and prints the switch before and after
@@ -149,8 +150,12 @@ case "shelf":
     all(window) { e, _ in if row == nil, text(e, kAXRoleAttribute) == "AXRow", words(e).hasPrefix(args[3]) { row = e } }
     print(AXUIElementSetAttributeValue(row!, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success ? "chosen" : "not chosen")
     usleep(500_000)
-case "button":
-    print(AXUIElementPerformAction(find(window) { ["AXButton", "AXLink"].contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }!, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
+case "button", "toggle":
+    let roles = args[2] == "toggle" ? ["AXCheckBox", "AXSwitch"] : ["AXButton", "AXLink"]
+    guard let control = find(window, { roles.contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }) else {
+        print("No such control: \(args[3])"); exit(1)
+    }
+    print(AXUIElementPerformAction(control, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
 case "menu":
     let item = find(get(app, kAXMenuBarAttribute) as! AXUIElement) { text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] }!
