@@ -273,13 +273,13 @@ pub fn plan(at: Spot, old: Option<str>, wanted: Vec<Wanted>) -> Planned {
 }
 
 /// What is at a path, for every check of an exchange. A folder is each thing in it, down to the last, by which file or folder it is: an empty one is something. Bits inside are a person's.
-fn mark(path: str) -> Mark needs { disk.Read } {
+fn mark(path: str, skip_finder: bool = false) -> Mark needs { disk.Read } {
     // A look that failed for any reason but that nothing is there is not nothing: no record holds this mark.
     let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => return Mark { is: .Nothing, mode: 0u16, inode: if kind is .NotFound || kind is .NotDir { 0 } else { 1 }, time: 0 } }
     if !(st.kind is .Dir) { return Mark { is: disk.print(path) ?? .Nothing, mode: st.mode, inode: st.inode, time: if st.kind is .File { st.modified.ns } else { 0 } } }
-    let names = (disk.Read.list(path) catch { std.sys.IoError { .. } => return Mark { is: .Nothing, mode: st.mode, inode: 1, time: 0 } }).map { e => e.name.clone() }
+    let names = (disk.Read.list(path) catch { std.sys.IoError { .. } => return Mark { is: .Nothing, mode: st.mode, inode: 1, time: 0 } }).filter { e => !(skip_finder && e.kind is .File && e.name == ".DS_Store") }.map { e => e.name.clone() }
     names.sort_by { a, b => std.bytes.cmp(a, b) }
-    Mark { is: .Folder { hash: "${disk.print_of(std.text.join(names.map { n => "${n} ${Mark { mode: 0u16, ..mark(std.path.join(path, n)) }}" }, "\n"))}" }, mode: st.mode, inode: st.inode, time: 0 }
+    Mark { is: .Folder { hash: "${disk.print_of(std.text.join(names.map { n => "${n} ${Mark { mode: 0u16, ..mark(std.path.join(path, n), skip_finder) }}" }, "\n"))}" }, mode: st.mode, inode: st.inode, time: 0 }
 }
 
 /// Whether flip `f` of `c` sits made, or unmade: its path leads to its spot, what it moves to whom it led, and both sides hold what they hold then.
@@ -857,6 +857,12 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if safe && !(f.live.is is .Nothing) { before = text_at("${kept}${if f.top.is_empty() { "" } else { at.real[f.top.len()..at.real.len()].clone() }}")? ?? "" }
                 // The file holds what the last turn left in it, though someone wrote or marked it anew: it gets back every byte it had.
                 if safe && (if f.top.is_empty() { read == f.new.is } else { with_sets("", sets, if side is .After { .Before } else { .After }) == .Some(text.clone()) }) {
+                    // Finder may have visited a directory created for this file. Take the directory back
+                    // only if that is the sole difference. Guard the move with its full, current mark.
+                    if side is .Before && whole && f.live.is is .Nothing && !f.top.is_empty() && live.mode == f.bits {
+                        let now = mark(f.top)
+                        if mark(f.top, true) == f.new { return .Some(Flip { edit: i, spare: f.spare.clone(), live: now, new: f.live.clone(), top: f.top.clone(), bits: f.bits }) }
+                    }
                     if f.live.is is .Nothing { return if live.is is .Nothing { .None } else { .Some(Flip { edit: i, spare: free(dir, "${i}.${n}"), bits: live.mode, live, new: mark(""), top: "" }) } }
                     next = .Some(before.clone())
                 }
