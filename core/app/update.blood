@@ -260,7 +260,10 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
     let moved = which.filter { w => w.k.state != .Some(.Same) || moves || asked.original || o.installer is .NpxSkills }
     // A hidden agent that loads the skill now must still load the new version. One that does not has no say.
     let unseen = look(r.hidden.map { g => agents.Agent { name: "${g.name}, which is hidden", ..g.clone() } }, r.home, a.facts.folder)
-    if !moved.is_empty() { new.bring(moved.map { w => w.k.inside.clone() ?? "." }, moved.len() * fetch.MOST_FILES)? }
+    // Several copies of one skill are the same files of the source, and count once.
+    let wanted: Vec<str> = []
+    for w in moved { let p = w.k.inside.clone() ?? "."; if !wanted.contains(p) { wanted.push(p) } }
+    if !wanted.is_empty() { new.bring(wanted, wanted.len() * fetch.MOST_FILES)? }
     for g in which {
         let (k, spot) = (g.k.clone(), g.spot.clone())
         let (inside, at) = (k.inside.clone() ?? ".", change.path_of(spot))
