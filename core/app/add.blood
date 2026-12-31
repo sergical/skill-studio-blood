@@ -157,20 +157,22 @@ fn partly(move out: answer.Answer<answer.Changed>, left: Vec<answer.Left>) -> an
     out
 }
 
-/// The answer `out` of `add`, `new` or `redo`, or of a preview of one, by the look `a`: where the skill of change `c` is or will be in the shared folder, it is `Partial` with each agent that cannot get it, or whose link `c` does not have, as
-/// after a `redo` for an agent that came since. It offers `apply` while the choices file asks something else of the skill, as after any install.
+/// The answer `out` of `add`, `new` or `redo`, or of a preview of one, by the look `a`: where the skills of change `c` are or will be in the shared folder, it is `Partial` with each agent that cannot get one, or whose link `c` does not have, as
+/// after a `redo` for an agent that came since. It offers `apply` while the choices file asks something else of one, as after any install.
 fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> needs { disk.Read } fails { std.sys.IoError } {
-    let (base, name, made) = (c.from.clone(), c.about[0].clone(), change.paths(c))
-    let reach = reach_of(r, a, base, name)
-    let left = reach.left.clone()
-    for (link, lacks) in reach.links {
-        let path = change.path_of(link)
-        if !made.contains(path) && !made.contains(std.path.parent(path) ?? "") { left.push(lacks.clone()) }
+    let (base, made, left): (str, Vec<str>, Vec<answer.Left>) = (c.from.clone(), change.paths(c), [])
+    for name in c.about {
+        let reach = reach_of(r, a, base, name)
+        for l in reach.left { if !left.contains(l) { left.push(l.clone()) } }
+        for (link, lacks) in reach.links {
+            let path = change.path_of(link)
+            if !made.contains(path) && !made.contains(std.path.parent(path) ?? "") { left.push(lacks.clone()) }
+        }
     }
     out = partly(out, left)
     // Once the skill is there, how each agent stands to it says this.
-    if r.preview { for h in c.hopes { if a.agents.find_index({ x => x.key == h.agent }) is .Some(i) && !a.facts.shut[i].is_empty() { out.said = "${out.said.trim_end()}\n${a.agents[i].name} leaves it out ${a.facts.shut[i]}." } } }
-    if base == r.home && unmet(r.home, a)?.names.contains(name) { out.next.push(answer.Next { say: "Make it stand as ~/${WANTS} says", args: ["apply"] }) }
+    if r.preview { for i in 0..a.agents.len() { if c.hopes.any({ h => h.agent == a.agents[i].key }) && !a.facts.shut[i].is_empty() { out.said = "${out.said.trim_end()}\n${a.agents[i].name} leaves ${if c.about.len() == 1 { "it" } else { "them" }} out ${a.facts.shut[i]}." } } }
+    if base == r.home { let open = unmet(r.home, a)?.names; if c.about.any({ n => open.contains(n) }) { out.next.push(answer.Next { say: "Make ${if c.about.len() == 1 { "it" } else { "them" }} stand as ~/${WANTS} says", args: ["apply"] }) } }
     out
 }
 
@@ -207,9 +209,9 @@ fn doubted(doubts: Vec<answer.Doubt>, name: str) -> str {
 }
 
 /// The refusal of a skill that takes a person's word.
-fn untrusted(b: Brought) -> answer.Answer<answer.Changed> {
-    let out = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because this takes your word that you trust it. ${doubted(b.doubts, b.came.from)} A skill tells your agents what to do, and its scripts run with all your rights.${b.warned}")
-    for (say, word) in [("Read it first", "--preview"), ("Add it, when you trust it", "--trust")] {
+fn untrusted(b: Brought, it: str) -> answer.Answer<answer.Changed> {
+    let out = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because this takes your word that you trust ${it}. ${doubted(b.doubts, b.came.from)} A skill tells your agents what to do, and its scripts run with all your rights.${b.warned}")
+    for (say, word) in [("Read ${it} first", "--preview"), ("Add ${it}, when you trust ${it}", "--trust")] {
         let args = b.asked.clone()
         args.push(word.clone())
         out.next.push(answer.Next { say: say.clone(), args })
@@ -235,18 +237,15 @@ fn leads_out(r: Run, top: str) -> Option<str> needs { disk.Read } {
     if change.under(leads, disk.Read.resolve(top) ?? top, true) { .None } else { .Some(leads) }
 }
 
-/// Puts the skill in the folder `from`, which came `by` a git repo or not, in the shared folder of the home folder, or with `here` in that of the repo, under the name in its header, and links to it from the folder of each agent on this Mac that does not look there.
-fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brought>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
-    // The skill is looked at from where it will be: the own skills of the repo a person stands in have no say in it.
-    let base = if here { look(r.who, r.home, r.folder).facts.root } else { r.home.clone() }
-    if here && (disk.Read.resolve(base) ?? base) == (disk.Read.resolve(r.home) ?? r.home) { return answer.refused(.Failed, "Nothing was changed. --here is for a repo, and ${if r.folder == r.home { "this" } else { "the top of this one" }} is your home folder. Without it the skill is there for every folder.") }
+/// One skill on its way to the shared folder: its `name`, where it goes, `at`, where that `lies`, and whether it is `there` already. `old` is the source that the choices file has for one of that name which is gone.
+struct Placed { from: str, by: Option<Brought>, name: str, at: str, lies: str, there: bool, edits: Vec<change.Edit>, links: Vec<str>, hopes: Vec<change.Hope>, old: Option<wants.Came> }
+
+/// How the skill in the folder `from`, which came `by` a git repo or not, gets to the shared folder of `base`, where look `a` is from, or why it does not.
+fn placed(r: Run, a: Look, command: str, base: str, from: str, here: bool, by: Option<Brought>) -> Result<Placed, answer.Answer<answer.Changed>> needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let shared = std.path.join(base, SHARED)
-    if here && leads_out(r, base) is .Some(leads) { return answer.refused(.Failed, "Nothing was changed, because ${answer.short(r.home, shared)} leads out of this repo, to ${answer.short(r.home, leads)}. A skill put there would not be for this repo alone. Without --here it goes to ~/${SHARED}.") }
-    let a = look(r.who, r.home, base)
-    if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
     // The folder of a text that `new` read is no one's to know.
     let source = source_of(r, base, from, if by is .Some(b) { b.name.clone() } else if r.made.is_empty() { answer.short(r.home, from) } else { "the new skill" })?
-    if !source.no.is_empty() { return answer.refused(.Failed, "Nothing was changed, because ${source.no}") }
+    if !source.no.is_empty() { return .Err(answer.refused(.Failed, "Nothing was changed, because ${source.no}")) }
     let (name, holds) = (source.name, source.holds)
     let at = std.path.join(shared, name)
     let lies = disk.Read.resolve(at) ?? disk.firm(at)
@@ -258,28 +257,24 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
         same = k.at.commit == .Some(b.came.at.clone()) && k.inside == .Some(b.came.path.clone())
         if !same {
             let no = "${name} is here already, from ${b.came.from} at commit ${short_commit(k.at.commit ?? "")}, and the one you ask for is at commit ${short_commit(b.came.at)}"
-            if k.inside != .Some(b.came.path.clone()) { return because("${no}, in another folder. Take away the one that is here first, and then add it again", [take("Take it away", name, here)]) }
-            return because("${no}. update brings another version", [answer.Next { say: "Update it", args: to_update(name, if k.at.pin == b.came.pin { [] } else if b.came.pin is .Some(p) { ["--pin", p.clone()] } else { ["--newest"] }, here) }])
+            if k.inside != .Some(b.came.path.clone()) { return .Err(because("${no}, in another folder. Take away the one that is here first, and then add it again", [take("Take it away", name, here)])) }
+            return .Err(because("${no}. update brings another version", [answer.Next { say: "Update it", args: to_update(name, if k.at.pin == b.came.pin { [] } else if b.came.pin is .Some(p) { ["--pin", p.clone()] } else { ["--newest"] }, here) }]))
         }
     }
     if !same {
-        if there && command != "skill" { return in_use(r, at, name) }
+        if there && command != "skill" { return .Err(in_use(r, at, name)) }
         // Capture the original folder before comparison so a later edit stops the exchange.
         let edit = change.put_of(at, .Folder { from: from.clone(), holds })
         if !there {
-            if !(edit is .Put { was: .Nothing, .. }) { return in_use(r, at, name) }
+            if !(edit is .Put { was: .Nothing, .. }) { return .Err(in_use(r, at, name)) }
             edits.push(edit)
         } else if !refresh_guide(r.root, edit, mut edits)? {
-            return because("${answer.short(r.home, at)} has local changes or its installation cannot be verified. To replace it, save a copy first, then run `skill-studio remove skill-studio` and `skill-studio skill`", [answer.Next { say: "Inspect the existing skill", args: ["show", name.clone()] }])
+            return .Err(because("${answer.short(r.home, at)} has local changes or its installation cannot be verified. To replace it, save a copy first, then run `skill-studio remove skill-studio` and `skill-studio skill`", [answer.Next { say: "Inspect the existing skill", args: ["show", name.clone()] }]))
         }
     }
     let reach = reach_of(r, a, base, name)
-    if reach.taken is .Some(path) { return in_use(r, path, name) }
+    if reach.taken is .Some(path) { return .Err(in_use(r, path, name)) }
     edits.append_move(reach.links.map { l => l.0.clone() })
-    if by is .Some(b) && !there {
-        if !b.trusted && !b.doubts.is_empty() { return untrusted(b) }
-        match recorded(a, if here { answer.short(r.home, base) } else { "" }, [(name.clone(), .Some(b.came.clone()))])? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) }
-    }
     // A line of a skill that came from a git repo and is gone from here is not about this one.
     let old: Option<wants.Came> = .None
     if by is .None && !there {
@@ -287,41 +282,93 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
         let repo = if here { answer.short(r.home, base) } else { "" }
         let mine = if here { if c.repos.find({ x => x.folder == repo }) is .Some(x) { x.wishes.clone() } else { [] } } else { c.wishes.clone() }
         if mine.find({ w => w.name == name }) is .Some(w) { old = w.came.clone() }
-        if old is .Some(_) { match recorded(a, repo, [(name.clone(), .None)])? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) } }
     }
-    let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, reach.hopes)
+    .Ok(Placed { from: from.clone(), by: by.clone(), name: name.clone(), at: at.clone(), lies: lies.clone(), there, edits, links: reach.links.map { l => answer.short(r.home, change.path_of(l.0)) }, hopes: reach.hopes.clone(), old })
+}
+
+/// The words after the name and the place of `p`: its links, and where it is from.
+fn Placed.more(p: Placed, r: Run) -> str {
+    let more = if p.links.is_empty() { "" } else { " With a link at ${std.text.join(p.links, " and ")}." }
+    if p.by is .Some(b) && !p.there { more.push(" It is from ${b.came.from} (${b.came.path}), at commit ${short_commit(b.came.at)}, as ~/${WANTS} ${if r.preview { "would then say" } else { "now says" }}.${b.warned}") }
+    if p.old is .Some(o) { more.push(" ~/${WANTS} ${if r.preview { "would no longer say" } else { "no longer says" }} that it is from ${sources.public(o.from)}.") }
+    more
+}
+
+/// `all`, which one command brings from one source, as one to say yes to: the doubts and the warnings of each, and the words that add them all.
+fn together(all: Vec<Brought>) -> Brought {
+    let b = all[0].clone()
+    let names: Vec<str> = b.asked.slice(0, 3)
+    for x in all.slice(1, all.len()) {
+        // The third word is the skill, and what comes after it is the same for all.
+        names.push(x.asked[2].clone())
+        b.warned.push(x.warned)
+        for d in x.doubts { if !b.doubts.contains(d) { b.doubts.push(d.clone()) } }
+    }
+    names.append_cloned(b.asked.slice(3, b.asked.len()))
+    b.asked = names
+    b
+}
+
+/// Puts the skill in the folder `from`, which came `by` a git repo or not, where `place_all` puts it.
+fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brought>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } { place_all(r, id, command, [(from.clone(), by.clone())], here)? }
+
+/// Puts each skill of `sent`, a folder and what is known of it when it came by a git repo, in the shared folder of the home folder, or with `here` in that of the repo, under the name in its header, and links to it from the folder of each agent on
+/// this Mac that does not look there. It is one change: all of them, or none.
+fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, here: bool) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    // The skill is looked at from where it will be: the own skills of the repo a person stands in have no say in it.
+    let base = if here { look(r.who, r.home, r.folder).facts.root } else { r.home.clone() }
+    if here && (disk.Read.resolve(base) ?? base) == (disk.Read.resolve(r.home) ?? r.home) { return answer.refused(.Failed, "Nothing was changed. --here is for a repo, and ${if r.folder == r.home { "this" } else { "the top of this one" }} is your home folder. Without it the skill is there for every folder.") }
+    let shared = std.path.join(base, SHARED)
+    if here && leads_out(r, base) is .Some(leads) { return answer.refused(.Failed, "Nothing was changed, because ${answer.short(r.home, shared)} leads out of this repo, to ${answer.short(r.home, leads)}. A skill put there would not be for this repo alone. Without --here it goes to ~/${SHARED}.") }
+    let a = look(r.who, r.home, base)
+    if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
+    let (all, edits, hopes): (Vec<Placed>, Vec<change.Edit>, Vec<change.Hope>) = ([], [], [])
+    for (from, by) in sent {
+        let p = match placed(r, a, command, base, from, here, by)? { .Err(no) => return no, .Ok(p) => p }
+        if all.any({ x => x.name == p.name }) { return because("two of these are called ${p.name} in their headers. Add one of them", []) }
+        // Two skills can come by one link to the folder of all.
+        for e in p.edits { if !(edits.any { x => change.path_of(x) == change.path_of(e) }) { edits.push(e.clone()) } }
+        hopes.append_cloned(p.hopes)
+        all.push(p)
+    }
+    let names = all.map { p => p.name.clone() }
+    let fresh: Vec<Brought> = []
+    for p in all { if p.by is .Some(b) && !p.there { fresh.push(b.clone()) } }
+    if !fresh.is_empty() { let b = together(fresh); if !b.trusted && !b.doubts.is_empty() { return untrusted(b, if fresh.len() == 1 { "it" } else { "them" }) } }
+    let says: Vec<(str, Option<wants.Came>)> = []
+    for p in all { if p.by is .Some(b) && !p.there { says.push((p.name.clone(), .Some(b.came.clone()))) } else if p.old is .Some(_) { says.push((p.name.clone(), .None)) } }
+    if !says.is_empty() { match recorded(a, if here { answer.short(r.home, base) } else { "" }, says)? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) } }
+    let c = change.new("${command}${if here { " --here" } else { "" }}", r.home, base, edits, hopes)
     c.counted = r.who.map { g => g.key.clone() }
-    c.about.push(name.clone())
+    c.about.append_cloned(names)
     let vain = in_vain(a, a, c)
     if !vain.is_empty() {
         let no = answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${vain}.")
-        if (a.facts.skills.any { k => facts.name_of(k) == name }) { no.next.push(answer.Next { say: "See what is called ${name}", args: ["show", name.clone()] }) }
+        for name in names { if (a.facts.skills.any { k => facts.name_of(k) == name }) { no.next.push(answer.Next { say: "See what is called ${name}", args: ["show", name.clone()] }) } }
         return no
     }
-    let place = answer.short(r.home, at)
-    let links = reach.links.map { l => answer.short(r.home, change.path_of(l.0)) }
-    let more = if links.is_empty() { "" } else { " With a link at ${std.text.join(links, " and ")}." }
-    if by is .Some(b) && !there { more.push(" It is from ${b.came.from} (${b.came.path}), at commit ${short_commit(b.came.at)}, as ~/${WANTS} ${if r.preview { "would then say" } else { "now says" }}.${b.warned}") }
-    if old is .Some(o) { more.push(" ~/${WANTS} ${if r.preview { "would no longer say" } else { "no longer says" }} that it is from ${sources.public(o.from)}.") }
-    let seen = from_here(r, a)
-    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${name} is at ${place} already, with the same files.\n${standing_for(r, seen, a, [lies.clone()])}", unchanged(seen, [lies.clone()])))? }
+    let (seen, lies) = (from_here(r, a), all.map { p => p.lies.clone() })
+    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${std.text.join(all.map { p => "${p.name} is at ${answer.short(r.home, p.at)}" }, ", ")} already, with the same files.\n${standing_for(r, seen, a, lies)}", unchanged(seen, lies)))? }
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if r.preview {
-        let out = answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.${also_hidden(r, c)}", unchanged(seen, []))
-        if by is .Some(b) {
-            let (args, ask) = (b.asked.clone(), !there && !b.doubts.is_empty())
-            if ask && !b.shared { args.push("--trust") }
-            out.next.push(answer.Next { say: if there { "To make the link" } else { "To add it${if ask { ", when you trust it" } else { "" }}" }, args })
+        let would = all.map { p => "${p.name} at ${answer.short(r.home, p.at)}.${p.more(r)}" }
+        let out = answer.done("${command} would put ${if all.len() == 1 { "${would[0]} Nothing was changed." } else { "${all.len()} skills here. Nothing was changed.\n  ${std.text.join(would, "\n  ")}" }}${also_hidden(r, c)}", unchanged(seen, []))
+        let brought: Vec<Brought> = []
+        for p in all { if p.by is .Some(b) { brought.push(b.clone()) } }
+        if !brought.is_empty() {
+            let (args, ask) = (together(brought).asked.clone(), fresh.any { b => !b.doubts.is_empty() })
+            if ask && !brought[0].shared { args.push("--trust") }
+            out.next.push(answer.Next { say: if fresh.is_empty() { "To make the link" } else { "To add ${if all.len() == 1 { "it" } else { "them" }}${if ask { ", when you trust ${if all.len() == 1 { "it" } else { "them" }}" } else { "" }}" }, args })
         }
         return with_reach(r, a, c, out)?
     }
     change.keep(r.root, id, .Make)?
     let now = look(r.who, r.home, base)
     let seen = from_here(r, now)
-    let git = if there || change.nothing(std.path.join(from, ".git")) { "" } else { " Its .git was not copied." }
-    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_for(r, seen, now, [lies.clone()])}", changed(was, seen, [lies.clone()])) }
+    let told = all.map { p => "${p.name} is at ${answer.short(r.home, p.at)}.${if p.there || change.nothing(std.path.join(p.from, ".git")) { "" } else { " Its .git was not copied." }}${p.more(r)}" }
+    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${std.text.join(told, "\n")}\n${standing_for(r, seen, now, lies)}", changed(was, seen, lies)) }
     out.next.push(take_back(id))
     with_reach(r, now, c, out)?
 }

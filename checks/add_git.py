@@ -4,7 +4,7 @@ Usage: add_git.py PROGRAM [--quick | --update | --reported | --real]. It works i
 127.0.0.1, also under the names they would have on GitHub. One case waits the 30 seconds after which a source that does not answer is given up, beside all others, and --quick leaves it out. --update runs the cases of `update` alone. --reported runs the reported source flow alone.
 With --real it does another part instead: it asks public repos on GitHub without a login, and compares the list with a plain `git clone` that is counted here a second way. Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, hashlib, http.server, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+import concurrent.futures, hashlib, http.server, json, os, re, shutil, socket, ssl, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -160,6 +160,21 @@ def added(repo, first, last):
     way, path, two = do("add", "acme/ways", "lead", "--trust"), do("add", str(odd / "skills/lead")), do("add", "acme/ways", "two", "--trust")
     # When this fails: `leading_out`, or `Shelf.tree` and where `whole` asks it.
     case("a link that leads out by way of another one is refused, from a repo and from a folder, and so is a skill with two names that are one file here", all(x["end"] == "Failed" and w in x["said"] for x, w in ((way, "out -> up/../two"), (path, "out -> up/../two"), (two, "are not those of the repo"))), [way, path, two])
+
+
+def several():
+    """`add SOURCE a b c`, beside a home where each was added by itself."""
+    def new(name): home = BASE / "several" / name; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); return home
+    def do(home, *args): return json.loads(run(home, *args, "--json").stdout)
+    # An undo of several leaves the folder that `add` made for them all, empty.
+    def now(home): return {p: x for p, x in all_of(home).items() if "skill-studio-blood" not in p and not stat.S_ISDIR(x[0])}
+    alone, both = new("alone"), new("both"); was = now(both); names = ("saw", "skills/nail", "hammer")
+    for n in names: do(alone, "add", "acme/kit", n, "--trust")
+    wrong_one, no, look = do(both, "add", "acme/kit", "saw", "hamer", "--trust"), do(both, "add", "acme/kit", *names), do(both, "add", "acme/kit", *names, "--preview"); still = now(both) == was
+    # When these fail: `together` or `place_all` in app/add.blood, or `several` in `offered`.
+    case("several skills of a source go in together or not at all: a wrong name, or doubts that nobody trusted yet, leave every file as it was", [x["end"] for x in (wrong_one, no)] == ["Failed"] * 2 and "Did you mean hammer?" in wrong_one["said"] and look["data"]["trust"] == ["new-source", "may-hide-code"] and still, [wrong_one, no, look["said"], look["data"]["trust"]])
+    a = do(both, *look["next"][0]["args"]); after = now(both); do(both, "undo"); gone = now(both) == was; do(both, "redo")
+    case("what the preview offers leaves the same files as adding them one by one, one undo takes all away, and redo brings them back", a["end"] == "Done" and {"hammer", "nail", "saw"} <= {k["name"] for k in a["data"]["skills"]} and after == now(alone) and gone and now(both) == after, [look["next"], a, sorted(p for p in {**after, **now(alone)} if after.get(p) != now(alone).get(p)), gone])
 
 
 def whose(repo, first, last):
@@ -741,7 +756,7 @@ with tempfile.TemporaryDirectory() as made:
             if "--reported" in sys.argv: raise StopIteration(reported())
             if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others(), moved()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass

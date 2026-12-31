@@ -163,7 +163,7 @@ What each command adds:
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | How the copies differ, see [Copies](#copies) |
-| `add`, `new`, `skill` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
+| `add`, `new`, `skill` | The same as `set`. `skills` holds each skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `add SOURCE` for a git repo | The skills it has, see [Skills of a git repo](#skills-of-a-git-repo). Nothing is written, so `undo` is null |
 | `find` | See [Skills of skills.sh](#skills-of-skillssh) |
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |
@@ -533,7 +533,7 @@ name it asks only for that skill or that source.
 
 ## Skills of a git repo
 
-`add SOURCE` lists what a repo has, and `add SOURCE NAME --preview` shows one skill whole, before it is on this Mac. Both only read. `add SOURCE NAME` puts it on this Mac and answers as in the table above. `--pin` names a branch, a tag or a whole commit. How a source can be spelled is in
+`add SOURCE` lists what a repo has, and `add SOURCE NAME --preview` shows one skill whole, before it is on this Mac. Both only read. `add SOURCE NAME` puts it on this Mac and answers as in the table above. With several names all of them go in one change with one `undo`, or none does: `--trust` and `trust` are then for all of them together. `--pin` names a branch, a tag or a whole commit. How a source can be spelled is in
 [install.md](parity/install.md#what-add-does-with-a-git-repo). A word that is a path on this Mac is no source: `add` then answers as in the table above, which has `agents` and no `source`.
 
 ```json

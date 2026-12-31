@@ -144,7 +144,8 @@ fn new_source(r: Run, asked: Asked, all: Vec<Entry>, room: str) -> Result<(Asked
             let next = no.next.map { n => if n.args.len() > 2 && (n.args[2] == n.say || n.args[2] == "./${n.say}") && sources.typed("${t.name}/${n.say}", "") is .Ok(x) && x.inside == n.say { let pin: str = if n.args.find_index({ x => x == "--pin" }) is .Some(i) { n.args[i + 1].clone() } else { "" }; answer.Next { say: n.say.clone(), args: again_for(Asked { from: "${t.name}/${n.say}", pin, ..asked.clone() }, word, asked.here) } } else { n.clone() } }
             .Err(answer.Answer { next, ..no })
         }
-        .Ok(b) => {
+        .Ok(one) => {
+            let b = one[0].clone()
             let now = Asked { from: if t.inside == "." { b.came.from.clone() } else { "${b.came.from}/${b.came.path}" }, pin: b.came.pin.clone() ?? "", ..asked.clone() }
             if all.all({ e => e.of.is_at(b.address) && e.held.skills.all { k => k.inside == .Some(b.came.path.clone()) } }) { return .Err(because("${word} is from ${now.from} already", [answer.Next { say: "To have what is new there", args: again_for(Asked { from: "", ..now.clone() }, word, asked.here) }])) }
             .Ok((now, b))

@@ -33,7 +33,7 @@ struct Version { version: str }
 fn counted_now(r: Run) -> Run needs { disk.Read, std.sys.Env } { let g = counting(r.home, r.all); Run { who: g.who, all: g.all, hidden: g.hidden, ..r.clone() } }
 
 /// What a command fetched before it writes: nothing, the skill that `add` puts in place, or what `update` found, with the folder for temporary files where that lies.
-enum Got { Nothing, Restored { batch: Restore }, Skill { b: Brought }, Newer { n: News, room: str } }
+enum Got { Nothing, Restored { batch: Restore }, Skills { all: Vec<Brought> }, Newer { n: News, room: str } }
 
 /// Runs one command that changes the disk, with what it fetched before, `by`. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
 fn write(r: Run, asked: Asked, by: Got) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, std.sys.Env, tools.Tools } {
@@ -57,7 +57,7 @@ fn write(r: Run, asked: Asked, by: Got) -> answer.Answer<answer.Changed> needs {
         if picked != id { id = .None }
         let broke = ""
         let out = try {
-            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, picked, turn, new)? } else if by is .Restored { batch } { restore(r, new, batch, asked)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { if word == "settings" { save_settings(r, new, asked.words)? } else { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } } else if asked.command == "limit" { set_limit(r, new, word, asked.words[1])? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skill { b } { place(r, new, b.command(), b.folder, asked.here, .Some(b.clone()))? } else { add(r, new, word, asked.here)? } } else if !r.made.is_empty() { place(r, new, if asked.command == "new" { "new ${word}" } else { asked.command.clone() }, r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" && !r.as_previewed.is_empty() { no_hash(word) } else if asked.command == "update" { update_plugin(r, word, asked.scope, asked.allow_reported_source) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "own" { own(r, new, asked.words, asked.here)? } else if asked.command == "remove" { remove(r, new, asked.words, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, picked, turn, new)? } else if by is .Restored { batch } { restore(r, new, batch, asked)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { if word == "settings" { save_settings(r, new, asked.words)? } else { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } } else if asked.command == "limit" { set_limit(r, new, word, asked.words[1])? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skills { all } { place_all(r, new, command_of(all), all.map { b => (b.folder.clone(), .Some(b.clone())) }, asked.here)? } else { add(r, new, word, asked.here)? } } else if !r.made.is_empty() { place(r, new, if asked.command == "new" { "new ${word}" } else { asked.command.clone() }, r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" && !r.as_previewed.is_empty() { no_hash(word) } else if asked.command == "update" { update_plugin(r, word, asked.scope, asked.allow_reported_source) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "own" { own(r, new, asked.words, asked.here)? } else if asked.command == "remove" { remove(r, new, asked.words, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if id is .Some(x) && !r.preview { try { change.trim(r.root, r.home, x, new, local_time(std.sys.Clock.wall().ns)?[0..10])? } catch { std.sys.IoError { .. } => {} } }
@@ -137,18 +137,19 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
         return answer.print(outdated(a, from, home, if asked.words.is_empty() { "" } else { asked.words[0] }, room)?, name, json)
     }
     if of_repo {
+        if !asked.confirm_tree.is_empty() && asked.words.len() != 2 { return answer.print(answer.refused<bool>(.WrongUse, "--confirm-tree is for one skill."), name, json) }
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
         let files = std.path.join(std.sys.Fs.resolve(room)?, "files")
         std.sys.Fs.make_dir_all(files)?
         let out = from_git(r, asked, std.path.join(room, "git"), files)?
         if lists { return answer.print(out, name, json) }
-        let b = match ready_of(asked, out, files) { .Err(no) => return answer.print(no, name, json), .Ok(b) => b }
+        let all = match ready_of(asked, out, files) { .Err(no) => return answer.print(no, name, json), .Ok(all) => all }
         if !asked.confirm_tree.is_empty() {
-            if !confirm_shared(b, asked.json)? { return answer.print(answer.refused<bool>(.Failed, "Nothing was added. To install a shared skill, review it and type yes in the terminal."), name, json) }
-            b.trusted = true
+            if !confirm_shared(all[0], asked.json)? { return answer.print(answer.refused<bool>(.Failed, "Nothing was added. To install a shared skill, review it and type yes in the terminal."), name, json) }
+            all[0].trusted = true
         }
-        return heard(r, asked, .Skill { b })?
+        return heard(r, asked, .Skills { all })?
     }
     if name == "apply" && asked.here {
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
