@@ -112,7 +112,7 @@ def navigation(home):
         use("menu", "Back")
         assert "1 of 2 skills" in wait(common)
         use("menu", "Forward")
-        assert "2 skills" in wait("Project · " + other)
+        assert "2 skills" in wait("Project · " + other, gone="1 of 2 skills")
         print("Following the other copy cleared the folder filter. Back restored it and Forward reached the repo copy.")
 
         use("shelf", "Changes")
