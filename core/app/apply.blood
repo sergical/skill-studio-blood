@@ -23,7 +23,7 @@ fn carry(a: Look, wishes: Vec<wants.Wish>, mut files: Vec<File>, mut hopes: Vec<
 /// Makes the disk match the wants file, and carries an author's "only when I ask" to Codex. A second
 /// run finds nothing to do: a run after which that is not so is taken back.
 fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
-    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
     let choices = load_wishes(r.home)?
     let files: Vec<File> = []
     let hopes: Vec<change.Hope> = []
@@ -45,10 +45,13 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     absent.push(whys_of(left))
     if !left.is_empty() && hopes.is_empty() && pending(files) == 0 { return answer.refused(.Failed, "Nothing was changed, because no choice in ~/${WANTS} can be followed here.${absent}") }
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
+    let (edits, shown) = match edits_of(a, files) { .Err(why) => return answer.refused(.Failed, why), .Ok(x) => x }
+    let shared = shared_settings(r, edits)
+    if needs_consent(r, shared, ["apply"]) is .Some(no) { return no }
     let was = before(r, a)
-    let now = match commit(r, id, a, "apply", "all", [], files, hopes)? {
+    let now = match commit_edits(r, id, a, "apply", "all", [], edits, shown, hopes)? {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would, .. } => return answer.Answer { end, said: "${would}${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(a, []) }) },
+        .Shown { would, .. } => return with_warning(r, shared, answer.Answer { end, said: "${would}${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(a, []) }) }),
         .Same => return answer.Answer { end, said: "Everything ${if left.is_empty() { "" } else { "else " }}already matches ~/${WANTS}.${absent}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(a, []) }) },
         .Open { now } => now,
     }
@@ -71,5 +74,5 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     if !repos.names.is_empty() { told.push(" That is also for what you chose in ${spoken(repos.names)} alone.") }
     let data = answer.Changed { left, ..changed(was, now, []) }
     let said = "Applied ~/${WANTS}.${told}${absent}\n${standing(now, data.skills.map { s => s.path.clone() })}"
-    answer.Answer { end, said, next: [take_back(id)], undo: .Some(id.clone()), data: .Some(data) }
+    with_warning(r, shared, answer.Answer { end, said, next: [take_back(id)], undo: .Some(id.clone()), data: .Some(data) })
 }

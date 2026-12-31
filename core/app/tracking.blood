@@ -1,0 +1,64 @@
+/// A choice for one repo can change a file that other people get from Git.
+namespace app
+
+/// Ask the index of the checkout containing the file we would actually write.
+/// A deleted file may still be tracked, and a worktree has its own index.
+/// Outside a checkout there is no Git change. A failed lookup is not a no.
+fn tracked(path: str) -> Option<bool> needs { disk.Read, tools.Tools } {
+    let dir = std.path.parent(path) ?? ""
+    while dir.len() > 1 {
+        let _ = disk.Read.stat(std.path.join(dir, ".git")) catch { std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) { return .None }
+            dir = std.path.parent(dir) ?? ""
+            continue
+        } }
+        let args: Vec<str> = ["--git-dir=.git", "--work-tree=.", "-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files", "--cached", "--", path[dir.len() + 1..].clone()]
+        let git = tools.Tools.run(.PlainGit, args, dir, 5) catch { std.sys.IoError { .. } => return .None }
+        return if git.code == 0 { .Some(!git.out.is_empty()) } else { .None }
+    }
+    .Some(false)
+}
+
+/// Only actual settings edits count, including removal of an override. Codex
+/// and Grok Build keep a repo choice in the person's own settings, which can
+/// themselves be linked to a checkout.
+fn shared_settings(r: Run, edits: Vec<change.Edit>) -> Vec<answer.SharedSetting> needs { disk.Read, tools.Tools } {
+    let out: Vec<answer.SharedSetting> = []
+    for e in edits {
+        let .Keys { at, .. } = e else { continue }
+        if !(r.all.any { a => a.switch_file == at.asked || a.repo_switch.any { rel => at.asked.ends_with("/${rel}") } }) { continue }
+        if out.any({ s => s.path == at.real }) { continue }
+        let status = tracked(at.real)
+        if status != .Some(false) { out.push(answer.SharedSetting { path: at.real.clone(), tracked: status }) }
+    }
+    out
+}
+
+fn sharing(r: Run, shared: Vec<answer.SharedSetting>) -> str {
+    let lines: Vec<str> = []
+    for s in shared {
+        let file = answer.short(r.home, s.path)
+        lines.push(if s.tracked == .Some(true) { "Git tracks ${file}." } else { "Could not tell whether Git tracks ${file}." })
+    }
+    lines.push("If you commit and share this change, it can affect everyone who uses these settings.")
+    std.text.join(lines, "\n")
+}
+
+/// Consent is for this command alone. A preview remains a preview, even with consent.
+fn needs_consent(r: Run, shared: Vec<answer.SharedSetting>, move args: Vec<str>) -> Option<answer.Answer<answer.Changed>> {
+    if shared.is_empty() || r.preview || r.allow_shared { return .None }
+    args.push("--allow-shared")
+    .Some(answer.Answer {
+        error: .Some("shared_settings"), shared_settings: .Some(shared.clone())
+        next: [answer.Next { say: "To allow this change", args }]
+        ..answer.refused(.Failed, "Nothing was changed. ${sharing(r, shared)}")
+    })
+}
+
+fn with_warning(r: Run, shared: Vec<answer.SharedSetting>, move out: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> {
+    if shared.is_empty() { return out }
+    out.shared_settings = .Some(shared.clone())
+    out.said = "${out.said.trim_end()}\n${sharing(r, shared)}"
+    if r.preview { out.said.push(" Run again without --preview and with --allow-shared to allow this change.") }
+    out
+}

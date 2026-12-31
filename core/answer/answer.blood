@@ -15,9 +15,13 @@ pub struct Next { say: str, args: Vec<str> }
 /// The command behind what it says, as a person types it. Empty when a person has to act.
 pub fn Next.command(n: Next) -> str { if n.args.is_empty() { "" } else { ": skill-studio ${std.text.join(n.args.map { w => disk.typed(w) }, " ")}" } }
 
+/// A settings file the command would write. Git tracks it, or could not say.
+@derive(std.Json)
+pub struct SharedSetting { path: str, tracked: Option<bool> }
+
 /// `undo` is the ID of the change the command made. Only an answer that is `Done` or `Partial` has it, and `data`, which is
 /// `None` there when the command cannot name everything that changed.
-pub struct Answer<T> { error: Option<str> = .None, end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
+pub struct Answer<T> { shared_settings: Option<Vec<SharedSetting>> = .None, error: Option<str> = .None, end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
 
 pub fn done<T>(said: str, move data: T) -> Answer<T> { Answer { end: .Done, said: said.clone(), next: [], undo: .None, data: .Some(move data) } }
 
@@ -25,7 +29,7 @@ pub fn done<T>(said: str, move data: T) -> Answer<T> { Answer { end: .Done, said
 pub fn refused<T>(end: End, said: str) -> Answer<T> { Answer { end, said: said.clone(), next: [], undo: .None, data: .None } }
 
 @derive(std.Json)
-struct Frame<T> { @std.Json(omit_empty) error: Option<str>, form: u64, command: str, end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
+struct Frame<T> { @std.Json(omit_empty) shared_settings: Option<Vec<SharedSetting>>, @std.Json(omit_empty) error: Option<str>, form: u64, command: str, end: End, said: str, next: Vec<Next>, undo: Option<str>, data: Option<T> }
 
 /// What a run prints, and the number it exits with.
 @derive(Eq, Show)
@@ -35,7 +39,7 @@ pub struct Printed { out: str, err: str, exit: u8 }
 pub fn print<T: std.Json>(move a: Answer<T>, command: str, json: bool) -> Printed {
     let exit = a.end.exit()
     if json {
-        let whole = Frame { error: a.error, form: 1, command: command.clone(), end: a.end, said: a.said.trim_end().clone(), next: a.next, undo: a.undo, data: move a.data }
+        let whole = Frame { shared_settings: a.shared_settings, error: a.error, form: 1, command: command.clone(), end: a.end, said: a.said.trim_end().clone(), next: a.next, undo: a.undo, data: move a.data }
         return Printed { out: "${tame(std.json.encode(whole), true)}\n", err: "", exit }
     }
     let text = "${a.said.trim_end()}\n"

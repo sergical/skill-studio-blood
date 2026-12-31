@@ -218,13 +218,14 @@ Where `set` of a global skill would be done from the home folder, the refusal ha
 
 | Agent | Where it is written | A skill for every folder | A repo's own skill |
 |---|---|---|---|
-| Claude Code | `skillOverrides` in `.claude/settings.local.json` of the repo's main folder, which git leaves out | off, ask, auto | off, ask, auto |
-| OpenCode | `permission.skill` in `opencode.jsonc` at the top when that file is there, else in `opencode.json`. Shared through git, and the answer says so | off, auto | off, auto |
-| pi | `!name` in `.pi/settings.json` at the top. Shared through git too, and only for sessions that start at the top | - | off, auto |
+| Claude Code | `skillOverrides` in `.claude/settings.local.json` of the repo's main folder | off, ask, auto | off, ask, auto |
+| OpenCode | `permission.skill` in `opencode.jsonc` at the top when that file is there, else in `opencode.json` | off, auto | off, auto |
+| pi | `!name` in `.pi/settings.json` at the top, only for sessions that start there | - | off, auto |
 | Codex | A row by the path of the copy in the person's own `config.toml` | - | off, auto |
 | Grok Build | The folder of the copy under `[skills] ignore` in the person's own `config.toml` | - | off, auto |
 | Cursor | It has no such setting | - | - |
 
+- **Shared settings.** Before `set --here`, `apply`, `update` or `redo` writes an agent setting, [tracking.blood](../core/app/tracking.blood) asks `git ls-files` in the checkout that holds the actual file. This includes a tracked file missing from disk and the target of a link. A tracked file or a failed check stops the whole command until the person runs it with `--allow-shared`. Consent lasts for one command. Undo restores the old setting directly.
 - **Only as far as the skill lets it.** `ask` and `auto` go by the skill's header, for Codex by its `agents/openai.yaml`, and for OpenCode by its own key in the header first. These hold in every folder. So `auto` takes our line out, or writes `on` or `allow` where the person's setting for every folder says off, and `ask` is only for Claude Code. An agent that stands as asked already counts as done.
 - **An agent that cannot is named and left as it is**, and the answer is `Partial`. When none can it is `Failed`. The `set` for every folder is then offered, and never done instead.
 - **A worktree** has a folder of its own, but Claude Code lets the main folder's file win in each of them. So its choice is kept with the main folder and holds in every worktree, which the answer says. For the others it holds in the one checkout.

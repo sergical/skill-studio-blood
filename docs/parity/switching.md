@@ -117,8 +117,9 @@ Rules for all of them:
   knows two different skills by one name, change nothing and name both.
 - After planning the edit, work out the agent's state again from the new text.
   If another rule still decides, change nothing and name that rule.
-- A repo file shared through git (`.pi/settings.json`, `opencode.json`) changes
-  the choice for teammates. The answer and its preview say so.
+- Even a file called `.claude/settings.local.json` can be shared through Git.
+  The [CLI and its preview](../json.md#shared-settings) name the files Git tracks
+  or could not check. Writing them takes `--allow-shared` for that command.
 - A Codex or Grok repo choice holds a path. It does not follow a moved repo or
   a second worktree, so the choices file must know the repo and put it back.
 - Codex: also write `allow_implicit_invocation: false`. With both, an open

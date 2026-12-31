@@ -121,7 +121,7 @@ fn cannot_here(a: Look, m: Meant, to: agents.Want, nos: Vec<(u64, Cannot)>) -> V
 
 /// `set NAME... auto|ask|off --here`, for every agent or for one: the choice holds in the repo of the current folder, from its top down, and in no other folder. Only settings are written, never a skill. An agent that cannot do it is named and left as it is.
 fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
-    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
     let from = look(r.who, r.home, r.folder)
     let (top, home) = (from.facts.root.clone(), r.home.clone())
     if top == home { return answer.refused(.Failed, "Nothing was changed. --here is for one repo, and ${if r.folder == home { "this is your home folder" } else { "the repo of this folder is your whole home folder" }}. Run it in a repo, or without --here for every folder.") }
@@ -188,39 +188,43 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
     if !nos.is_empty() { return declined(nos) }
     let asked = "set ${std.text.join(all.map { m => m.name.clone() }, " ")} ${wants.word_of(to)}${if i is .Some(_) { " --agent ${key}" } else { "" }} --here, in ${answer.short(home, top)}"
     // What a person should know before it is written too, so the preview has it.
-    let shared: Vec<str> = []
     for j in by {
         let .Some(x) = written.find { x => x.agent == j } else { continue }
         let (agent, file) = (a.agents[j].clone(), answer.short(home, x.file))
         let main = h.kept[j].folder.clone()
         if main != top { notes.push("${agent.name} goes by the repo's main folder in every worktree: for it this holds in ${answer.short(home, main)} and all its worktrees.") }
         if !(x.keys.any { w => w.1 is .Some(_) }) { continue }
-        if agent.id is .OpenCode | .Pi { shared.push("for ${agent.name} it stands in ${file}") }
+        if agent.id is .OpenCode | .Pi { notes.push("${agent.name} reads ${file}.") }
         if agent.id is .Pi { notes.push("pi goes by it only in sessions that start in ${answer.short(home, top)} itself.") }
     }
-    if !shared.is_empty() { notes.push("Note: ${std.text.join(shared, ", and ")}. All who work in this repo share that once it is in git.") }
     // Below the top an agent may go by something else, which the preview, the change and the same again all say.
-    let edits: Vec<change.Edit> = if edits_of(a, files) is .Ok(x) { x.0 } else { [] }
+    let (edits, shown) = match edits_of(a, files) { .Err(why) => return answer.refused(.Failed, why), .Ok(x) => x }
+    let shared = shared_settings(r, edits)
+    let args: Vec<str> = ["set"]
+    args.append_cloned(typed)
+    args.append_move([wants.word_of(to), "--here"])
+    if !key.is_empty() { args.append_move(["--agent", key.clone()]) }
+    if needs_consent(r, shared, args) is .Some(no) { return no }
     let after = look_with(r.who, home, r.folder, edits)?
     let below = if top == r.folder { [] } else { otherwise(after, change.new(asked, home, top, [], hopes)) }
     let stops = stopped_by(from, after, all.map { m => m.name.clone() }, to)
     if !stops.is_empty() { notes.push(stops) }
     let was = before(r, from)
     let at_top = Run { folder: top.clone(), ..r.clone() }
-    let made = commit(at_top, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, files, hopes)?
+    let made = commit_edits(at_top, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, edits, shown, hopes)?
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
     let now = match made {
         .Refused { why } => return answer.refused(.Failed, why),
-        .Shown { would, .. } => return partly(answer.Answer { end, said: "${would.trim_end()}\n${"${std.text.join(notes, " ")}${whys_of(left)}".trim()}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) }, below),
+        .Shown { would, .. } => return with_warning(r, shared, partly(answer.Answer { end, said: "${would.trim_end()}\n${"${std.text.join(notes, " ")}${whys_of(left)}".trim()}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) }, below)),
         .Same => return partly(answer.Answer { end, said: "${"Nothing to change: ${spoken(all.map { m => m.name.clone() })} already ${if all.len() > 1 { "stand" } else { "stands" }} as asked in ${answer.short(home, top)}. ${std.text.join(notes, " ")}${whys_of(left)}".trim_end()}\n${standing(a, folders)}", next: [], undo: .None, data: .Some(answer.Changed { left, ..unchanged(from, folders) }) }, below),
         .Open { now } => { change.keep(r.root, id, .Make)?; now }
     }
-    said.push("In every other folder nothing changes.")
+    if shared.is_empty() { said.push("In every other folder nothing changes.") }
     said.append_move(notes)
-    partly(answer.Answer {
+    with_warning(r, shared, partly(answer.Answer {
         end, said: "${std.text.join(said, " ")}${whys_of(left)}\n${standing(now, folders)}", next: [take_back(id)], undo: .Some(id.clone())
         data: .Some(answer.Changed { left, ..changed(was, from_here(r, now), folders) })
-    }, below)
+    }, below))
 }
 
 /// How agent `i` stands to `m`, with what makes it so.

@@ -38,6 +38,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
+        Extra { name: "--allow-shared", takes: "", about: "allow this command to change settings that Git tracks or could not check" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
         Extra { name: "--repo", takes: "PATH", about: "the same as running it in the folder PATH" }
         Extra { name: "--json", takes: "", about: "answer as one JSON document, for programs" }
@@ -88,7 +89,7 @@ fn commands() -> Vec<Command> {
             more: "Each gives its model a list of your skills with their descriptions, and cuts what goes over the limit.\nVALUE is all, for what holds the whole list, default, for what the agent does by itself, or for claude a share of the model's context, such as 0.02, and for codex a number of tokens up to 10000. Codex then gives descriptions, which it leaves out by itself. none, for codex, keeps the descriptions and takes your own limit out.\nIt goes by the last list the agent wrote down, and counts from its next session on.", ..read.clone()
         }
         Command {
-            name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--here", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
+            name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--here", "--allow-shared", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
             more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo, for a skill of that repo: edits its copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, unless a repo's own settings or copy still have it, also after a reinstall\nSeveral skills are one change, which one undo takes back. When one name is wrong nothing is changed.\nWith --agent the choice is for that agent alone, where it has a setting that no other agent reads. Else the answer says who would change with it.\nWith --here the choice is for this repo alone, and every other folder stays as it is. Claude Code and OpenCode can do that for any skill, Codex, pi and Grok Build for a skill of the repo itself. An agent that cannot is named and left as it is. apply puts these choices back too.\nNAME may be a plugin of Claude Code with its marketplace, as in tools@shop. It is auto or off as a whole, and stands alone in the command.", ..write.clone()
         }
         Command {
@@ -96,7 +97,7 @@ fn commands() -> Vec<Command> {
             more: "NAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.", ..write.clone()
         }
         Command {
-            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--allow-reported-source", "--here", "--scope", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
+            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--allow-reported-source", "--here", "--scope", "--allow-shared", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
             more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nWhat you edited in a skill of your own stays, together with what is new. Where both changed the same lines nothing of it is changed, and the answer shows them: then --mine keeps yours there and takes the rest. An edited skill of an installer is left alone, see own.\nOne that is pinned to a tag or a commit is left alone too. --pin moves it and its pin, and --newest lets it follow the newest again.\n--original brings what the source has in the place of your edits. With --preview it names the files that would lose them, and undo brings them back. \n--from moves one skill to another source, such as your fork of its repo: update pdf --from me/skills. It is the skill of that name there, or the one in the folder that SOURCE names. An edited skill goes too when your files are those of the new source.\nUpdates skip sources reported for malware with --all and stop for a named skill or source. Only --allow-reported-source permits fetching from them.\nIt takes --trust for a source that no skill here is from yet, and when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
         }
         Command {
@@ -119,9 +120,9 @@ fn commands() -> Vec<Command> {
             name: "new", words: ["NAME"], options: ["--here", "--preview"], about: "write a new skill, from the text on standard input, where every agent on this Mac has it"
             more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
         }
-        Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
+        Command { name: "apply", options: ["--allow-shared", "--preview"], about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
-        Command { name: "redo", words: ["[ID]"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
+        Command { name: "redo", words: ["[ID]"], options: ["--allow-shared", "--preview"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
@@ -141,7 +142,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", allow_reported_source: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", allow_reported_source: bool = false, allow_shared: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -170,6 +171,7 @@ fn read_words(given: Vec<str>) -> Asked {
         out.preview = out.preview || word == "--preview"
         out.let_go = out.let_go || word == "--let-go"
         out.history = out.history || word == "--history"
+        out.allow_shared = out.allow_shared || word == "--allow-shared"
         out.here = out.here || word == "--here"
         out.all_repos = out.all_repos || word == "--all-repos"
         out.not_used = out.not_used || word == "--not-used"
@@ -251,6 +253,7 @@ fn read_words(given: Vec<str>) -> Asked {
     if !out.confirm_tree.is_empty() && (!fetch.is_commit(out.confirm_tree) || !fetch.is_commit(out.pin) || out.words.len() != 2 || out.trust || out.allow_reported_source) {
         out.wrong = "A shared skill needs its name, a full commit after --pin and a full folder hash after --confirm-tree. Leave out --trust and --allow-reported-source."
     }
+    if c.name == "set" && out.allow_shared && !out.here { out.wrong = "--allow-shared on set needs --here." }
     if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
     if c.name == "update" && out.wrong.is_empty() && out.all != out.words.is_empty() { out.wrong = if out.all { "Give names or --all, not both." } else { "update needs NAME or --all." } }
     if out.newest && !out.pin.is_empty() { out.wrong = "Give --pin or --newest, not both." }

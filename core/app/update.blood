@@ -611,7 +611,7 @@ fn unheld_by(a: Look, had: Vec<Chosen>, has: Vec<Chosen>) -> Vec<(str, str, str)
 }
 
 /// Exchanges the folder of each skill in `n` for its new one, and writes down the new commits, as change `id`. What a person chose is asked for once more with the new versions in place, as `apply` does, since their authors may have changed what they said themselves.
-fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
     let (a, n) = (look(r.who, r.home, news.base), news.all.settled(news.moves))
     // Another command may have written while the sources were asked.
     let (choices, from) = (load_wishes(r.home)?, sources.read(a.facts, a.agents, r.state))
@@ -749,6 +749,10 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let gone: Vec<str> = []
     for u in all { gone.append_cloned(u.went) }
     let stops = if lost.is_empty() { "" } else { stops_working(seen, there, lost, gone, "Without ${spoken(gone)}") }
+    let shared = shared_settings(r, edits)
+    let retry = news.args.clone()
+    retry.append_cloned(news.rest)
+    if needs_consent(r, shared, retry) is .Some(no) { return no }
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
@@ -759,11 +763,12 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
         let args = news.args.clone()
         let ask = all.filter { u => !u.trust.is_empty() }
         if !ask.is_empty() { args.push("--trust") }
+        if !shared.is_empty() { args.push("--allow-shared") }
         for u in ask { said.push("${u.name} would take --trust. ${doubted(u.trust, u.source)}\n") }
         let out = answer.done("${asked} would update ${plural(names.len(), "skill")}. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}\n", answer.Changed { skipped_reported: news.skipped.clone(), updates: .Some(all), ..unchanged(seen, []) })
         out.next.push(answer.Next { say: "To do that${if ask.is_empty() { "" } else { ", when you trust it" }}", args })
         out.next.append_cloned(n.next)
-        return partly(out, n.left)
+        return with_warning(r, shared, partly(out, n.left))
     }
     change.keep(r.root, id, .Make)?
     let now = look(r.who, r.home, news.base)
@@ -771,5 +776,5 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("Updated ${plural(names.len(), "skill")}.\n${said}${standing_for(r, here, now, folders)}", answer.Changed { skipped_reported: news.skipped.clone(), updates: .Some(all), ..changed(was, here, folders) }) }
     out.next.push(take_back(id))
     out.next.append_cloned(n.next)
-    partly(out, n.left)
+    with_warning(r, shared, partly(out, n.left))
 }

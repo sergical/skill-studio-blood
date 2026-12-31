@@ -37,7 +37,9 @@ pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.
         let path = std.path.join(dirs.split(":")[at], name)
         // Without Apple's tools, their `git` opens a window that offers to install them.
         if path == "/usr/bin/git" && ended("xcode-select", ["-p"], "", 10)?.code != 0 { fail std.sys.io(.NotFound, name) }
-        let all: Vec<str> = [q.clone() for q in QUIET]
+        // A caller inside a Git hook can have another checkout's index.
+        let all: Vec<str> = if tool is .PlainGit { ["-u", "GIT_INDEX_FILE", "-u", "GIT_COMMON_DIR"] } else { [] }
+        for q in QUIET { all.push(q.clone()) }
         if tool is .Git | .PlainGit {
             for q in OUR_GIT { all.push(q.clone()) }
             all.push("GIT_ALLOW_PROTOCOL=https:ssh:git${if args.any({ a => std.text.lower(a).starts_with("http://") }) { ":http" } else { "" }}")
