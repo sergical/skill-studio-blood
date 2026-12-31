@@ -1,4 +1,4 @@
-/// A skill or plugin switch can change a file that other people get from Git.
+/// An agent setting can live in a file that other people get from Git.
 namespace app
 
 /// Ask the index of the checkout containing the file we would actually write.
@@ -19,6 +19,12 @@ fn tracked(path: str) -> Option<bool> needs { disk.Read, tools.Tools } {
     .Some(false)
 }
 
+fn check_setting(mut out: Vec<answer.SharedSetting>, path: str) needs { disk.Read, tools.Tools } {
+    if out.any({ s => s.path == path }) { return }
+    let status = tracked(path)
+    if status != .Some(false) { out.push(answer.SharedSetting { path: path.clone(), tracked: status }) }
+}
+
 /// Only actual settings edits count, including removal of an override. Codex
 /// and Grok Build keep a repo choice in the person's own settings, which can
 /// themselves be linked to a checkout.
@@ -29,28 +35,29 @@ fn shared_settings(edits: Vec<change.Edit>) -> Vec<answer.SharedSetting> needs {
         // The keys identify the setting even when a plugin or an environment
         // variable selects a different file from the agent's usual one.
         if change.whose(sets) is .None { continue }
-        if out.any({ s => s.path == at.real }) { continue }
-        let status = tracked(at.real)
-        if status != .Some(false) { out.push(answer.SharedSetting { path: at.real.clone(), tracked: status }) }
+        check_setting(mut out, at.real)
     }
     out
 }
 
-/// Every form of set checks the exact edits it will commit. Keep the original
-/// names or paths and agent in the command offered for confirmation.
-fn set_edits(r: Run, a: Look, files: Vec<File>, typed: Vec<str>, to: agents.Want, key: str, here: bool)
+/// Check the exact edits the command will commit, including a limit set in a linked file.
+fn checked_edits(r: Run, a: Look, files: Vec<File>, move args: Vec<str>)
     -> Result<(Vec<change.Edit>, str, Vec<answer.SharedSetting>), answer.Answer<answer.Changed>> needs { disk.Read, tools.Tools } {
     let (edits, shown) = match edits_of(a, files) { .Err(why) => return .Err(answer.refused(.Failed, why)), .Ok(x) => x }
     let shared = shared_settings(edits)
-    if !shared.is_empty() {
-        let args: Vec<str> = ["set"]
-        args.append_cloned(typed)
-        args.push(wants.word_of(to))
-        if here { args.push("--here") }
-        if !key.is_empty() { args.append_move(["--agent", key.clone()]) }
-        if needs_consent(r, shared, args) is .Some(no) { return .Err(no) }
-    }
+    if needs_consent(r, shared, args) is .Some(no) { return .Err(no) }
     .Ok((edits, shown, shared))
+}
+
+/// Keep the original names or paths and agent in the command offered for confirmation.
+fn set_edits(r: Run, a: Look, files: Vec<File>, typed: Vec<str>, to: agents.Want, key: str, here: bool)
+    -> Result<(Vec<change.Edit>, str, Vec<answer.SharedSetting>), answer.Answer<answer.Changed>> needs { disk.Read, tools.Tools } {
+    let args: Vec<str> = ["set"]
+    args.append_cloned(typed)
+    args.push(wants.word_of(to))
+    if here { args.push("--here") }
+    if !key.is_empty() { args.append_move(["--agent", key.clone()]) }
+    checked_edits(r, a, files, args)
 }
 
 fn sharing(r: Run, shared: Vec<answer.SharedSetting>) -> str {

@@ -338,16 +338,31 @@ fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let s = match install_of(r, a, from, "remove", name, scope) { .Ok(s) => s, .Err(no) => return no }
     let typed = typed_for(s, "uninstall --keep-data")
     let brings = "${plural((s.skills ?? []).len(), "skill")} and ${plural(s.commands().len(), "command")}"
-    let shared = if s.scope == .Some("project") { " This also takes it out of ${sources.SHARED_SETTINGS} there, which all who work in that repo share." } else { "" }
+    // Uninstall removes the key for this scope, even when another file overrides it.
+    let file = s.own_switch(claude_settings(a.agents))
+    let settings = sources.settings_at(file)
+    let shared: Vec<answer.SharedSetting> = []
+    if settings.says(name) is .Some(_) || !settings.why.is_empty() {
+        try { check_setting(mut shared, disk.Read.resolve(file)?) } catch {
+            std.sys.IoError { .. } => shared.push(answer.SharedSetting { path: file.clone(), tracked: .None })
+        }
+    }
+    if needs_consent(r, shared, ["remove", name.clone(), "--scope", s.scope.clone() ?? "user"]) is .Some(no) {
+        no.said.push(" ${NO_UNDO}")
+        return no
+    }
     let back = "To install it again: ${typed_for(s, "install")}"
-    if r.preview { return answer.done("remove ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  ${typed}\n${at_now(s)} would go, with ${brings}.${shared} ${NO_UNDO} ${back}\nNothing was changed.", unchanged(a, [])) }
+    if r.preview {
+        let key = if settings.says(name) is .Some(_) { " Claude Code would remove its entry from ${answer.short(r.home, file)}." } else { "" }
+        return with_warning(r, shared, answer.done("remove ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  ${typed}\n${at_now(s)} would go, with ${brings}.${key} ${NO_UNDO} ${back}\nNothing was changed.", unchanged(a, [])))
+    }
     warn(r, "Taking ${name} away, for ${whom(s, r.home)}.")
     let (was, mine) = (switches(s, a), before(r, a))
     let did = claude_plugin(["uninstall", s.name.clone(), "--scope", s.scope.clone() ?? "user", "--keep-data"], s.repo.clone() ?? r.home, FETCHING)
     let x = after(r, mine, s, was)
-    if !did.ok { return not_done(x, s, "remove", its_words(did, typed)) }
-    if x.install is .Some(_) { return not_done(x, s, "remove", "Claude Code says: ${did.said} But its record still names the plugin.") }
-    let out = answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}.${shared} What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", x.data)
+    if !did.ok { return with_warning(r, shared, not_done(x, s, "remove", its_words(did, typed))) }
+    if x.install is .Some(_) { return with_warning(r, shared, not_done(x, s, "remove", "Claude Code says: ${did.said} But its record still names the plugin.")) }
+    let out = answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}. What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", x.data)
     only_known(x.now, mut out)
-    out
+    with_warning(r, shared, out)
 }

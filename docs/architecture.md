@@ -225,7 +225,7 @@ Where `set` of a global skill would be done from the home folder, the refusal ha
 | Grok Build | The folder of the copy under `[skills] ignore` in the person's own `config.toml` | - | off, auto |
 | Cursor | It has no such setting | - | - |
 
-- **Shared settings.** Before `set`, `apply`, `update` or `redo` writes an agent setting, [tracking.blood](../core/app/tracking.blood) asks `git ls-files` in the checkout that holds the actual file. This includes a tracked file missing from disk and the target of a link. A tracked file or a failed check stops the whole command until the person runs it with `--allow-shared`. Consent lasts for one command. Undo restores the old setting directly.
+- **Shared settings.** Before `set`, `limit`, `apply`, `update`, `remove` or `redo` writes an agent setting, [tracking.blood](../core/app/tracking.blood) asks `git ls-files` in the checkout that holds the actual file. This includes a tracked file missing from disk and the target of a link. A tracked file or a failed check stops the whole command until the person runs it with `--allow-shared`. Consent lasts for one command. Undo restores the old setting directly.
 - **Only as far as the skill lets it.** `ask` and `auto` go by the skill's header, for Codex by its `agents/openai.yaml`, and for OpenCode by its own key in the header first. These hold in every folder. So `auto` takes our line out, or writes `on` or `allow` where the person's setting for every folder says off, and `ask` is only for Claude Code. An agent that stands as asked already counts as done.
 - **An agent that cannot is named and left as it is**, and the answer is `Partial`. When none can it is `Failed`. The `set` for every folder is then offered, and never done instead.
 - **A worktree** has a folder of its own, but Claude Code lets the main folder's file win in each of them. So its choice is kept with the main folder and holds in every worktree, which the answer says. For the others it holds in the one checkout.
@@ -327,6 +327,9 @@ A plugin is meant by its full name, `tools@shop`, which no skill has. Its short 
   of the change? If another one does, that one is named and nothing is changed, also when it says the same already: the key would do nothing there and turn the plugin on or off in every other folder.
 - **`update` and `remove`** run `claude plugin`, in the folder and for the scope of that one install: elsewhere it takes another one. `update` first asks the marketplace again. If that fails, nothing is called up to date. What came of it is
   read from Claude Code's record and its settings, both before and after, and not from what the program said: it writes the settings first and may stop before the record. `remove` keeps the plugin's data, `~/.claude/plugins/data/tools-shop`.
+- Before starting Claude Code, `remove` checks the file that holds the plugin entry for that install, even if another setting overrides it.
+  For user scope this is the person's own settings file, for project scope the installed folder's `.claude/settings.json`, and for local scope
+  the main checkout's `.claude/settings.local.json`, even from a worktree or subfolder. The shared settings check follows links and asks for consent before uninstalling.
 - A marketplace may want to run a command on this Mac to make a plugin. `claude plugin` runs it again by itself while it is the one the person agreed to. A new or changed one it refuses, and this program never agrees: the answer shows it and what to type in a terminal,
   where Claude Code asks.
 

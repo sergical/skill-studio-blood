@@ -280,7 +280,7 @@ fn show_limit(r: Run, key: str) -> answer.Answer<answer.Limit> needs { disk.Read
 }
 
 /// `limit AGENT all|VALUE|none|default`: writes the limit into the person's own settings of that agent, or takes it out. For Codex every word but `default` turns the descriptions on.
-fn set_limit(r: Run, id: str, key: str, word: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+fn set_limit(r: Run, id: str, key: str, word: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
     let .Some(m) = room_of(r, key) else { return answer.refused(.Failed, "Nothing was changed. ${no_limit(r.who[r.who.find_index({ g => g.key == key }) ?? 0])}") }
     let (who, codex, asks) = (m.who(), m.is_codex(), answer.Next { say: "How it stands", args: ["limit", key.clone()] })
     let (n, clears) = (m.need(), word == "default" || word == "none")
@@ -292,7 +292,8 @@ fn set_limit(r: Run, id: str, key: str, word: str) -> answer.Answer<answer.Chang
     let files: Vec<File> = []
     if n.size is .Some(_) || clears { want(mut files, who.switch_file, "", if codex { sources.codex_key() } else { sources.claude_key() }, n.size)? }
     if codex && (n.names || word == "default") { want(mut files, who.switch_file, "", sources.codex_omits(), if n.names { .Some("false") } else { .None })? }
-    match commit(r, id, m.a, "limit ${key} ${word}", key, ["limit ${key}"], files, [])? {
+    let (edits, shown, shared) = match checked_edits(r, m.a, files, ["limit", key.clone(), word.clone()]) { .Err(no) => return no, .Ok(x) => x }
+    let result = match commit_edits(r, id, m.a, "limit ${key} ${word}", key, ["limit ${key}"], edits, shown, [])? {
         .Refused { why } => answer.refused(.Failed, why),
         .Shown { would, .. } => answer.done("${would.trim_end()}\n${after}", unchanged(m.a, [])),
         .Same => answer.done("Nothing to change: ${answer.short(r.home, who.switch_file)} ${if word == "default" { "sets no limit" } else { "has it so already" }}.", unchanged(m.a, [])),
@@ -302,4 +303,5 @@ fn set_limit(r: Run, id: str, key: str, word: str) -> answer.Answer<answer.Chang
             answer.Answer { undo: .Some(id.clone()), next: [take_back(id), asks], ..answer.done("${who.name} ${said}.${if after.is_empty() { "" } else { " ${after}" }} A session that is open keeps the list it has. The next one shows whether everything came whole.", unchanged(now, [])) }
         }
     }
+    with_warning(r, shared, result)
 }

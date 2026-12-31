@@ -148,6 +148,27 @@ kept = SETTINGS.read_text(); past = ask("history")["data"]["changes"][0]; no = a
 case("redo does not bring back a plugin that was taken away since, and is offered only until then", [n["args"] for n in back["next"]] == [["redo", past["id"]]] and past["next"] == [] and no["end"] == "Failed" and "not installed" in no["said"] and SETTINGS.read_text() == kept, (back, past, no))
 case("the next session has nothing of it", [c for c in session() if c.startswith("tools:")] == [])
 
+# A project uninstall writes the project's file even when a local override decides
+# which plugins run. A local install below the top writes the main repo's file.
+project, local = REPO / ".claude/settings.json", REPO / ".claude/settings.local.json"
+write(local, '{"enabledPlugins":{"tools@shop":false}}')
+for scope, folder, file in (("project", REPO, project), ("local", REPO / "sub", local)):
+    if scope == "local": must("claude", "plugin", "install", "tools@shop", "--scope", scope, at=folder)
+    must("git", "add", "-f", file, at=REPO)
+    original = [p.read_bytes() for p in (project, local)]
+    args = ["remove", "tools@shop", "--scope", scope]
+    preview, no = ask(*args, "--preview", at=folder), ask(*args, at=folder)
+    expected = [{"path": str(file), "tracked": True}]
+    case(f"removing the {scope} plugin waits before changing tracked settings or the install",
+         preview["end"] == "Done" and no.get("error") == "shared_settings"
+         and all(a.get("shared_settings") == expected and a["undo"] is None for a in (preview, no))
+         and original == [p.read_bytes() for p in (project, local)] and ("tools@shop", scope) in installs(folder), (preview, no))
+    gone = ask(*no["next"][0]["args"], at=folder)
+    case(f"consent removes only the {scope} install and its key, without undo",
+         gone["end"] == "Done" and gone["undo"] is None and gone.get("shared_settings") == expected
+         and ("tools@shop", scope) not in installs(folder) and "tools@shop" not in file.read_text()
+         and all(p.read_bytes() == was for p, was in zip((project, local), original) if p != file), gone)
+
 print(f"\n{len(wrong)} wrong" if wrong else "\nall right")
 if not wrong: subprocess.run(["rm", "-rf", str(BASE)])
 else: print("kept:", BASE)

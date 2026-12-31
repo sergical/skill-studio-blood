@@ -59,10 +59,12 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 ### Shared settings
 
-`set`, `apply`, `update` and `redo` check the agent settings they would edit, including when removing a rule.
+`set`, `limit AGENT VALUE`, `apply`, `update` and `redo` check the agent settings they would edit, including when removing a rule.
 This includes `set --here` and switching a Claude Code plugin with `set tools@shop off` or `auto`.
+Before removing a Claude Code plugin, `remove` checks the settings of the selected install. Its confirmation command
+includes `--scope` so it keeps that choice. Show the warning that plugin removal has no undo even after consent.
 Their preview, refusal and completed change include `shared_settings` when a file needs consent.
-Each entry has an absolute `path` and `tracked`, either `true` if the path is in the Git index or `null` if the check failed.
+Each entry has an absolute `path` (the target for a link) and `tracked`, either `true` if the path is in the Git index or `null` if the check failed.
 Untracked files and files outside Git need no consent. With no such warning the field is absent.
 
 A preview still returns the planned result and names the edits in `said`. Without consent a write returns

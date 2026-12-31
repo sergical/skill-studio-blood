@@ -865,6 +865,20 @@ def any_one_change():
     home = new_home(); settings = home / ".claude/settings.json"; old, new = home / "dots/a.json", home / "dots/b.json"; old.parent.mkdir(); old.write_text("{}\n"); settings.symlink_to(old)
     git_in(old.parent, "init", "-q")
     git_in(old.parent, "add", old.name)
+    # Limit writes the same file as set. Consent follows the link and lasts for one change.
+    was = files(home)
+    args = ["limit", "claude", "0.02"]
+    preview, no = ask(home, *args, "--preview"), ask(home, *args)
+    case("a limit names the linked setting and waits for consent",
+         preview["end"] == "Done" and no.get("error") == "shared_settings" and files(home) == was
+         and all(a.get("shared_settings") == [{"path": str(old), "tracked": True}] for a in (preview, no)), (preview, no))
+    yes = ask(home, *no["next"][0]["args"])
+    changed = json.loads(old.read_text()).get("skillListingBudgetFraction")
+    same = ask(home, *args)
+    back = ask(home, "undo")
+    case("a confirmed limit changes the linked file once and undo restores it",
+         yes["end"] == same["end"] == back["end"] == "Done" and yes["undo"] and same["undo"] is None
+         and changed == 0.02 and settings.is_symlink() and files(home) == was, (yes, same, back))
     was = files(home)
     no = ask(home, "set", "pdf", "off", "--agent", "claude")
     case("a personal setting linked to a tracked file waits for consent before saving the choice",
