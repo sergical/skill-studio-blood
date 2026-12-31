@@ -85,10 +85,14 @@ final class Browser {
     }
     /// The rows that are chosen together in the list, when they are more than one. `chosen` is then one of them.
     private var picked: Set<Skill.ID> = []
-    /// Those of them that are here, for one switch or one command.
+    /// Those of them that are here, for one switch or one command. A row that is out of sight is none of them, whatever took it away. When all are, as after a switch
+    /// that took them off their shelf, their page stays as that of one does.
     var picks: [Skill] {
-        let here = picked.isEmpty || !shelf.hasSkills || showsGrid ? [] : library.skills.filter { picked.contains($0.id) }
-        return here.count > 1 ? here : []
+        guard !picked.isEmpty, shelf.hasSkills, !showsGrid else { return [] }
+        let here = library.skills.filter { picked.contains($0.id) }
+        let seen = here.filter(passing(filters))
+        let rows = seen.isEmpty ? here : seen
+        return rows.count > 1 ? rows : []
     }
     /// What the list has chosen.
     var selection: Set<Skill.ID> {
@@ -105,6 +109,12 @@ final class Browser {
         guard !picked.isEmpty else { return }
         let left = picked.intersection(rows.map(\.id))
         if left.isEmpty { picked = [] } else if left != picked { selection = left }
+    }
+
+    /// The same for the rows of now, when something else than the person's own filters may have changed them. When all went, those that are still on this Mac stay.
+    func keepPickedInSight() {
+        let rows = shown
+        keepPicked(rows.contains { picked.contains($0.id) } ? rows : library.skills)
     }
     /// The row in the history. Its first skill is then the chosen one.
     var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
@@ -192,7 +202,7 @@ final class Browser {
                 problemTrouble = error
             }
             // An answer that comes again moves no choice that there is.
-            if chosen == nil { keepChoiceInSight() }
+            if chosen == nil { keepChoiceInSight() } else { keepPickedInSight() }
             return
         }
     }
@@ -278,9 +288,7 @@ final class Browser {
     /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish. After it what needs the person, while that is shown.
     func reread() async {
         guard library.hasList else { return }
-        // A row that another app took off the shelf is no longer among those a press changes. When all of them went, as a switch takes them, their page stays as that of one does.
-        let rows = shown
-        keepPicked(rows.contains { picked.contains($0.id) } ? rows : library.skills)
+        keepPickedInSight()
         if filters.hasProblem { Task { await askProblems() } }
         await history.read()
         // The skill of the chosen row may be there again.
