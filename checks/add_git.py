@@ -255,7 +255,7 @@ def exact():
     def asks(at): return tomllib.loads((at / "agents.toml").read_text()).get("skills", [])
     def new(name): home = BASE / "exact" / name; (home / ".codex").mkdir(parents=True); return home
     def records(at, rows, locks): write(at / "agents.toml", "version = 1\n" + rows); write(at / "agents.lock", "version = 1\n" + locks)
-    def do(home, *args, at=None): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=at or home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
+    def do(home, *args, at=None): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=at or home, env={"HOME": str(home), "PATH": f"{home}/bin:{PATH}", "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
     def ids(home, at=None): return {tuple(k["name"] for k in s["skills"]): s["id"] for s in do(home, "sources", at=at)["data"]["sources"]}
     def here(home): return {p.parent.name: "Newer." in p.read_text() for p in sorted(home.rglob("skills/?/SKILL.md")) if "skill-studio-blood" not in str(p)}
     home = new("unknown"); [write(home / f".agents/skills/{n}/SKILL.md", text_of(n)) for n in "ab"]; records(home / ".agents", row("a", "pair/kit") + row("b", "pair/kit"), held("a", "pair/kit") + held("b", "pair/kit", url)); its = ids(home); lists = {n: [s["name"] for s in do(home, "list", "--source", its.get((n,), "?"))["data"]["skills"]] for n in "ab"}
@@ -268,14 +268,25 @@ def exact():
     # Two mirrors at one commit, so that nothing but the address tells them apart.
     home = new("moved"); mirror = commit(BASE / "mirror/kit", {"skills/a/SKILL.md": text_of("a")}); commit(BASE / "mirror/kit", {"skills/a/SKILL.md": text_of("a", "Newer.\n")}); shutil.copytree(BASE / "mirror/kit", BASE / "gitlab/mirror/kit"); write(home / ".agents/skills/a/SKILL.md", text_of("a")); ends = []
     lock = lambda host: records(home / ".agents", row("a", "mirror/kit"), held("a", "mirror/kit", f"https://{host}/mirror/kit").replace(first, mirror))
-    for word in ("ID", "mirror/kit"):
-        lock("gitlab.com"); told = do(home, "update", ids(home).get(("a",), "?") if word == "ID" else word, "--trust", "--preview"); lock("github.com"); was = all_of(home / ".agents"); a = do(home, *told.get("confirm", ["look"])); now = all_of(home / ".agents"); ends.append((bool(told.get("confirm")), a["end"], {p for p in {*was, *now} if was.get(p) != now.get(p) and not p.startswith("skill-studio-blood")} == set(), a["said"], sorted({*now} ^ {*was})))
+    for word in ("ID", "mirror/kit", "late"):
+        # The last one is changed by another program while the update is under way: as soon as its git is asked.
+        lock("gitlab.com"); told = do(home, "update", ids(home).get(("a",), "?") if word == "ID" else "mirror/kit", "--trust", "--preview"); lock("github.com"); other = (home / ".agents/agents.lock").read_bytes()
+        if word == "late": lock("gitlab.com"); wait = home / "bin"; write(wait / "git", f'#!/bin/sh\ncp {home}/other.lock {home}/.agents/agents.lock\nexec /usr/bin/git "$@"\n'); (wait / "git").chmod(0o755); (home / "other.lock").write_bytes(other)
+        was = all_of(home / ".agents"); a = do(home, *told.get("confirm", ["look"])); now = all_of(home / ".agents"); was["agents.lock"] = (was["agents.lock"][0], other); ends.append((bool(told.get("confirm")), a["end"], {p for p in {*was, *now} if was.get(p) != now.get(p) and not p.startswith("skill-studio-blood")} == set(), a["said"], sorted({*now} ^ {*was})))
     # When this fails: `args` in `news_of` or `read` in `update`, app/update.blood.
-    case("an update that was previewed from one host is refused once the record names another one, also at the same commits", [e[:3] for e in ends] == [(True, "Failed", True)] * 2, ends)
+    case("an update that was previewed from one host is refused once the record names another one, also at the same commits", [e[:3] for e in ends] == [(True, "Failed", True)] * 3, ends)
     home = new("below"); app = home / "app"; sub = app / "sub"; sub.mkdir(parents=True); git(app, "init", "-q"); write(app / ".agents/skills/a/SKILL.md", text_of("a")); records(app, row("a", "pair/kit"), held("a", "pair/kit", url)); records(sub, 'defaultRepositorySource = "gitlab"\n' + row("a", "pair/kit"), "")
     was, low = all_of(app), all_of(sub); its = {s["address"]: s["id"] for s in do(home, "sources", at=sub)["data"]["sources"]}; a = do(home, "remove", its.get(url, "?"), "--here", at=sub); after, same = asks(app), all_of(sub) == low; do(home, "undo", at=sub)
     # When this fails: `gone` in `removal`, app/remove.blood.
     case("removing a source by its ID leaves what a lower folder asks for from another host, and undo brings back both", (a["end"], after, same, all_of(app) == was) == ("Done", [], True, True), [its, a["said"], after, same])
+    write(sub / ".agents/skills/a/SKILL.md", text_of("a", "Below.\n")); records(sub, row("a", "pair/kit"), held("a", "pair/kit", "https://gitlab.com/pair/kit")); do(home, "own", "a", "--here", at=app); low = all_of(sub); its = {s["installer"]: s["id"] for s in do(home, "sources", at=sub)["data"]["sources"]}; a = do(home, "remove", its.get("skill-studio", "?"), "--here", at=sub)
+    # When this fails: `holders` in app/own.blood.
+    case("the same for a skill that became the person's own first", (a["end"], (app / ".agents/skills/a").exists(), all_of(sub) == low) == ("Done", False, True), [its, a["said"]])
+    home = new("shop"); at = home / ".claude/plugins"; write(at / "installed_plugins.json", json.dumps({"version": 2, "plugins": {f"{n}@shop": [{"scope": "user", "installPath": str(at / n), "version": "1", "installedAt": "2026-01-01T00:00:00Z", "lastUpdated": "2026-01-01T00:00:00Z"}] for n in ("tools", "paint")}}))
+    write(at / "known_marketplaces.json", json.dumps({"shop": {"source": {"source": "github", "repo": "acme/shop"}, "installLocation": str(at / "shop"), "lastUpdated": "2026-01-01T00:00:00Z"}})); write(at / "shop/.claude-plugin/marketplace.json", json.dumps({"name": "shop", "plugins": [{"name": n, "source": f"./{n}"} for n in ("tools", "paint")]}))
+    its = {s["name"]: s["id"] for s in do(home, "sources")["data"]["sources"]}; ends = [do(home, "remove", its.get(f"{n}@shop", "?"), "--preview")["said"] for n in ("tools", "paint")]
+    # When this fails: `id_of` in sources/sources.blood.
+    case("two plugins of one marketplace have an ID each", len({i.split(":")[0] for i in its.values()}) == 2 and "uninstall --keep-data tools@shop" in ends[0] and "uninstall --keep-data paint@shop" in ends[1], [its, ends])
     home = new("two"); [write(home / f".agents/skills/{n}/SKILL.md", text_of(n)) for n in "ab"]; records(home / ".agents", row("a", "pair/kit"), held("a", "pair/kit", url))
     write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"b": {"source": "pair/kit", "sourceType": "github", "sourceUrl": f"{url}.git", "skillPath": "skills/b/SKILL.md", "installedAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z"}}}))
     its = ids(home); a = do(home, "remove", its.get(("a",), "?"), "--preview"); b = do(home, *a.get("confirm", ["look"])); after = here(home); do(home, "undo"); c = do(home, "redo"); again = here(home); do(home, "undo")

@@ -13,10 +13,10 @@ fn to_own(say: str, names: Vec<str>, here: bool) -> answer.Next {
 }
 
 /// Each record of an installer among `from`, those of a repo or those for the Mac, that writes over the skill `name` in `folder` at its next run, with what it says of it: `None` for a list that only asks for one of the name. `is` is the skill by the record of another source, `of`.
-/// What `sync` of dotagents only wrote down where it lay is not copied, see `only_lies`.
+/// What `sync` of dotagents only wrote down where it lay is not copied, see `only_lies`. A list in another folder of the repo brings its skills there.
 fn holders(from: Vec<sources.Source>, name: str, folder: str, of: Option<sources.Source>, is: Option<sources.Skill>, here: bool) -> Vec<(sources.Source, Option<sources.Skill>)> needs { disk.Read } {
     let out: Vec<(sources.Source, Option<sources.Skill>)> = put_there(from, folder, here).map { x => (x.0.clone(), .Some(x.1.clone())) }
-    let all = from.filter { s => s.installer is .Dotagents | .NpxSkills && (s.repo is .Some(_)) == here }
+    let all = from.filter { s => s.installer is .Dotagents | .NpxSkills && (s.repo is .Some(_)) == here && (of is .None || of is .Some(o) && o.repo == s.repo) }
     let (source, inside) = (if of is .Some(s) { s.whence() } else { "" }, if is is .Some(k) { k.inside.clone() ?? "" } else { "" })
     for s in all { if !(out.any { x => x.0.records == s.records }) && s.asks_for(name, source, inside, folder) { out.push((s.clone(), .None)) } }
     out
