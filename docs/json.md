@@ -95,10 +95,10 @@ Declining takes no command. Permission lasts for one run. Undo needs no extra op
 `skill-studio mcp` offers the commands to an agent as tools, over MCP on standard input and output. There is one tool for each command but `help`, `version` and `mcp`, from the same table as the help. A tool's answer is the document of its command with `--json`, as an object and as text.
 
 - **Arguments:** a word of the command goes by its name in small letters, with an `s` when it takes several: `set` takes `names` and `state`. An option goes by its name with `_` for `-`: `allow_shared`. `new` takes the skill in `text`. Every tool takes `repo`, and without it answers from the folder the
-  server was started in, or from the home folder when that is `/`. An argument a tool does not have is refused, and nothing runs. `--confirm-tree` asks in a terminal, so no tool has it.
-- **A long answer** of over 40,000 characters has null for `data`, and `cut` says how to ask for less. `said` still has it in words.
+  server was started in, or from the home folder when that is `/`. An argument a tool does not have is refused, and nothing runs. So is a value of another kind, null and an empty list too, as taking it for left out could make a change wider. `--confirm-tree` asks in a terminal, so no tool has it.
+- **A long answer** of over 40,000 characters has null for `data`, and `cut` says how to ask for less. `said` still has it in words, or its beginning where that is too long as well, and `next` then has only its first entries: `cut` says both.
 - **An error** (`isError`) is an answer whose `end` is not `Done` or `Partial`.
-- **Started from the Dock,** an agent lacks what the person's shell sets. The first call asks that shell once, for at most 10 seconds, in a session of its own. Variables that move an agent's folder are taken from it only where they are not set, and an empty one counts as set. The folders of its `PATH` come after those that are there.
+- **Started from the Dock,** an agent lacks what the person's shell sets. The first call asks that shell once, for at most 10 seconds, in a session of its own. When the shell does not tell, the call is an error, nothing runs, and the next call asks again. A server started with `SHELL=/bin/sh` asks that one. Variables that move an agent's folder are taken from it only where they are not set, and an empty one counts as set. The folders of its `PATH` come after those that are there.
 
 ## Skills
 

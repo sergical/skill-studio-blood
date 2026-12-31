@@ -53,7 +53,7 @@ def what_an_agent_does(base):
     commands = {c["name"] for c in run(home, env, "help")["data"]} - {"help", "version", "mcp"}
     # When this fails: `as_tools` and `tool_of`.
     case(f"each of the {len(commands)} commands is a tool", set(tools) == commands, set(tools) ^ commands)
-    case("a tool that only looks says so", tools["look"]["annotations"]["readOnlyHint"] is True and tools["set"]["annotations"]["readOnlyHint"] is False, tools["set"])
+    case("a tool that only looks says so", tools["look"]["annotations"]["readOnlyHint"] is True and tools["set"]["annotations"] == {"readOnlyHint": False, "destructiveHint": True}, tools["set"])
     before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
     # When this fails: `as_typed` or `answered`.
     for tool, given, words in (("look", {}, ["look"]), ("list", {"text": "pdf", "agent": "codex", "limit": 1}, ["list", "pdf", "--agent", "codex", "--limit", "1"]), ("show", {"name": "pdf"}, ["show", "pdf"]), ("uses", {"days": 7}, ["uses", "--days", "7"])):
@@ -69,8 +69,8 @@ def what_an_agent_does(base):
     no = agent.call("show", name="nothere")
     case("a command that fails is an error with its answer", no["isError"] is True and no["structuredContent"]["end"] == "Failed", no)
     # A tool that ignored what it does not know would do more than was asked for.
-    odd = [agent.call("remove", name="pdf", only_claude=True), agent.call("set", names=["pdf"]), agent.call("remove", name="--here")]
-    case("an argument that is not known, one that is missing and an option in the place of a name change nothing", all(o["isError"] for o in odd) and (home / ".agents/skills/pdf").exists(), odd)
+    odd = [agent.call("remove", name="pdf", only_claude=True), agent.call("set", names=["pdf"]), agent.call("remove", name="--here"), agent.call("remove", name="pdf", here=None), agent.call("undo", id=None), agent.call("update", names=[])]
+    case("an argument that is not known, missing, null or an empty list, and an option in the place of a name, change nothing", all(o["isError"] for o in odd) and all((home / ".agents/skills" / n).exists() for n in ("pdf", "poem")), odd)
     case("the server ends when its agent goes", agent.end() == 0)
 
 
@@ -79,6 +79,15 @@ def a_long_list(base):
     got = agent.call("list")["structuredContent"]
     # When this fails: `shortened`.
     case("a list too long for an agent has its words and says how to ask for less", got["data"] is None and "skill-59" in got["said"] and "limit" in got["cut"] and len(json.dumps(got)) < 40000, str(got)[:300])
+    agent.end()
+    # Three that are too long in words as well: many names, many offers, and a text of quotes, each two characters in JSON.
+    names = [f"{'long-' * 11}{i}" for i in range(600)]; home, env = home_with(base, [*names, "table"]); repo = home / "shop"
+    subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
+    write(repo / ".agents/skills/table/SKILL.md", text_of("table") + "".join(json.dumps({"id": f"{i}", "name": f"row {i}", "of": "table"}) + "\n" for i in range(1800)))
+    agent = Agent(repo, env)
+    for tool, given in (("list", {}), ("set", {"names": names, "state": "off", "agent": "codex", "here": True, "preview": True}), ("show", {"name": "table", "diff": True})):
+        got = agent.call(tool, **given)["structuredContent"]; size = len(json.dumps(got, ensure_ascii=False, separators=(",", ":")))
+        case(f"{tool}: an answer too long in words as well keeps the beginning of them, and says so", len(got["said"]) > 5000 and "beginning" in got["cut"] and 38000 < size <= 40000, (size, len(got["said"]), len(got["next"]), got["cut"]))
     agent.end()
 
 
@@ -93,6 +102,16 @@ def from_the_dock(base):
     agent.end()
 
 
+def a_shell_that_does_not_tell(base):
+    """Its files take longer than the server waits, here by ending it before it says a word."""
+    home, env = home_with(base, ("pdf",)); write(home / ".zshrc", "exit 0\n"); agent = Agent(home, env)
+    no = agent.call("set", names=["pdf"], state="off"); untouched = not (home / ".codex/config.toml").exists()
+    write(home / ".zshrc", ""); yes = agent.call("set", names=["pdf"], state="off")
+    # When this fails: `serve`.
+    case("while the person's shell does not say where the folders are nothing changes, and the next call asks it again", no["isError"] and untouched and yes["structuredContent"]["end"] == "Done", (no, yes))
+    agent.end()
+
+
 def in_a_terminal(base):
     """The person types to the agent in a terminal, which their interactive shell would take, and be stopped for."""
     home, env = home_with(base, ("pdf",)); child, _ = pty.fork()
@@ -104,6 +123,6 @@ def in_a_terminal(base):
 
 
 with tempfile.TemporaryDirectory() as BASE:
-    for part in (what_an_agent_does, a_long_list, from_the_dock, in_a_terminal): part(os.path.realpath(BASE))
+    for part in (what_an_agent_does, a_long_list, from_the_dock, a_shell_that_does_not_tell, in_a_terminal): part(os.path.realpath(BASE))
 print(f"{len(wrong)} wrong")
 sys.exit(1 if wrong else 0)
