@@ -225,7 +225,7 @@ Where `set` of a global skill would be done from the home folder, the refusal ha
 | Grok Build | The folder of the copy under `[skills] ignore` in the person's own `config.toml` | - | off, auto |
 | Cursor | It has no such setting | - | - |
 
-- **Shared settings.** Before `set --here`, `apply`, `update` or `redo` writes an agent setting, [tracking.blood](../core/app/tracking.blood) asks `git ls-files` in the checkout that holds the actual file. This includes a tracked file missing from disk and the target of a link. A tracked file or a failed check stops the whole command until the person runs it with `--allow-shared`. Consent lasts for one command. Undo restores the old setting directly.
+- **Shared settings.** Before `set`, `apply`, `update` or `redo` writes an agent setting, [tracking.blood](../core/app/tracking.blood) asks `git ls-files` in the checkout that holds the actual file. This includes a tracked file missing from disk and the target of a link. A tracked file or a failed check stops the whole command until the person runs it with `--allow-shared`. Consent lasts for one command. Undo restores the old setting directly.
 - **Only as far as the skill lets it.** `ask` and `auto` go by the skill's header, for Codex by its `agents/openai.yaml`, and for OpenCode by its own key in the header first. These hold in every folder. So `auto` takes our line out, or writes `on` or `allow` where the person's setting for every folder says off, and `ask` is only for Claude Code. An agent that stands as asked already counts as done.
 - **An agent that cannot is named and left as it is**, and the answer is `Partial`. When none can it is `Failed`. The `set` for every folder is then offered, and never done instead.
 - **A worktree** has a folder of its own, but Claude Code lets the main folder's file win in each of them. So its choice is kept with the main folder and holds in every worktree, which the answer says. For the others it holds in the one checkout.
@@ -321,7 +321,7 @@ command that turns a plugin on or off, so this program names what to do: `/plugi
 
 A plugin is meant by its full name, `tools@shop`, which no skill has. Its short name, or a skill or command of it, changes nothing, and the answer has the command for the whole plugin.
 
-- **On or off** is an edit like any other, of the file that decides it now, as `claude plugin` does it too. When no file has the key, it is the one of the plugin's scope. In a repo that may be the file all who work in it share, and the answer says so.
+- **On or off** is an edit like any other, of the file that decides it now, as `claude plugin` does it too. When no file has the key, it is the one of the plugin's scope. Both the project and local settings can be tracked by Git. Like a skill switch, a plugin switch needs `--allow-shared` when Git tracks the file or cannot check it.
   No wish is stored for it, so `apply` does not put it back. One `set` takes one plugin and no skill with it: each has an undo of its own.
 - **`set`, `redo` and the offer of `redo`** ask the same before anything is written. Is the plugin installed in Claude Code? The key of one that was taken away would make Claude Code install it again. And is the file with the key the one that decides in the folder
   of the change? If another one does, that one is named and nothing is changed, also when it says the same already: the key would do nothing there and turn the plugin on or off in every other folder.

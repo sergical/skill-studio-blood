@@ -208,7 +208,12 @@ def how_a_plugin_stands():
     home = new_home(); root = home / ".claude/plugins"; plugin = root / "cache/shop/tools/1"; repo, side = home / "shop", home / "side"
     write(plugin / ".claude-plugin/plugin.json", '{"name":"tools"}')
     write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(plugin), "version": "1"}]}}))
-    (repo / ".git/worktrees/side").mkdir(parents=True); (repo / "web").mkdir(); write(side / ".git", f"gitdir: {repo}/.git/worktrees/side\n")
+    (repo / "web").mkdir(parents=True)
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, check=True)
+    git("init", "-q")
+    git("-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "--allow-empty", "-qm", "start")
+    git("worktree", "add", "-q", str(side))
     def key(value): return json.dumps({"enabledPlugins": {"tools@shop": value}})
     user, shared, local = home / ".claude/settings.json", repo / ".claude/settings.json", repo / ".claude/settings.local.json"
     rows = [({}, home, "off", None), ({user: key(True)}, repo, "auto", user), ({user: key(["1.x"])}, home, "off", user), ({user: key(True), shared: key(False)}, repo, "off", shared), ({user: key(True), shared: key(False)}, repo / "web", "auto", user),
@@ -227,6 +232,33 @@ def how_a_plugin_stands():
     # The repo's file is no moved folder of Claude Code. When this fails: `elsewhere` in the package `change`.
     write(shared, key(True)); ends = [ask(home, *args, at=repo)["end"] for args in (["set", "tools@shop", "off"], ["undo"], ["redo"])]
     case("a plugin that a repo's own settings turn on goes off there, back on, and off again by redo", ends == ["Done"] * 3 and json.loads(shared.read_text()) == json.loads(key(False)), [ends, shared.read_text()]); shared.unlink()
+    # Switch the plugin through the deciding file, including the main checkout's
+    # local setting when Claude Code starts in a worktree.
+    for file, folder in ((shared, repo), (local, side)):
+        write(file, key(True))
+        git("add", str(file))
+        def switch(*args): return json.loads(run(home, *args, "--json", at=folder).stdout)
+        args = ["set", "tools@shop", "off"]
+        preview = switch(*args, "--preview")
+        refused = switch(*args)
+        held = file.read_text() == key(True)
+        expected = [{"path": str(file), "tracked": True}]
+        case(f"a plugin change needs consent for tracked {file.name}",
+             held and preview["end"] == "Done" and refused.get("error") == "shared_settings"
+             and all(a.get("shared_settings") == expected and a["undo"] is None for a in (preview, refused)), [preview, refused])
+        if not held:
+            file.unlink()
+            continue
+        made = switch(*refused["next"][0]["args"])
+        off = file.read_text()
+        back = switch("undo", made["undo"])
+        no = switch("redo")
+        restored = file.read_text() == key(True)
+        again = switch(*no["next"][0]["args"])
+        case(f"undo restores {file.name} and redo asks again before writing",
+             back["end"] == again["end"] == "Done" and restored and no.get("shared_settings") == expected
+             and no.get("error") == "shared_settings" and file.read_text() == off and json.loads(off) == json.loads(key(False)), [made, back, no, again])
+        file.unlink()
     # When this fails: `plugin_commands`. Each has the folder `commands` with a file, a file in a folder, a command that is a folder, and what is none.
     for file in ("abc.md", "sub/deep.md", "whole/SKILL.md", "whole/more.md", "two words.md", "notes.txt"): write(plugin / "commands" / file, "Say it.\n")
     write(plugin / "extra/one.md", "One.\n"); normal = ["abc", "sub:deep", "whole"]; layouts = [({}, {}, normal), ({"commands": "./extra"}, {}, ["one"]), ({"commands": {"named": {"source": "./extra/one.md"}}}, {}, ["named"]), ({}, {"commands": ["./extra/one.md"]}, ["abc", "one", "sub:deep", "whole"])]; seen = []

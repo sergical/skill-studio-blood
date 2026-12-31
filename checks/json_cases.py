@@ -1142,7 +1142,7 @@ def which_agents_count():
          and tomllib.loads(choices.read_text()) == tomllib.loads(old) and not ask(half, "list", more=window)["data"]["history"], [first, after["history"]])
 
     # One session of Claude Code and one of Cursor that read pdf. A skill of the repo, so that every command has something to do.
-    home = new_home(("pdf", "notes")); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
+    home = new_home(("pdf", "notes")); repo = home / "r"; repo.mkdir(); git_in(repo, "init", "-q"); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
     read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md"), "path": str(home / ".agents/skills/pdf/SKILL.md")}}
     def session(agent, name):
         """A session of Claude Code or Cursor that read the skill pdf."""
@@ -1441,7 +1441,7 @@ def removing_by_id():
     # In the repo Claude Code has the repo's pdf only once the global one is gone, and Codex has the global tax with or without the repo's: only what can be chosen for it differs. lint is a plugin's skill with a link of the person's own to it. When these fail: `changed` in the package `app`, or the look from the reader's folder in `again`.
     def of(at, *args): return json.loads(program(at, home, *args).stdout)
     def listed(at): return {s["id"]: s for s in of(at, "list")["data"]["skills"]}
-    home = new_home(("pdf", "notes")); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/.claude/skills/pdf", "pdf"); skill_at(home, "shop/.opencode/skills/tax", "tax"); skill_at(home, ".codex/skills/tax", "tax"); skill_at(home, ".codex/skills/pdf", "pdf"); tool = home / ".claude/plugins/cache/shop/tools/1"
+    home = new_home(("pdf", "notes")); repo = home / "shop"; repo.mkdir(); git_in(repo, "init", "-q"); skill_at(home, "shop/.claude/skills/pdf", "pdf"); skill_at(home, "shop/.opencode/skills/tax", "tax"); skill_at(home, ".codex/skills/tax", "tax"); skill_at(home, ".codex/skills/pdf", "pdf"); tool = home / ".claude/plugins/cache/shop/tools/1"
     for name in ("lint", "drill"): skill_at(home, tool / "skills" / name, name)
     (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
     (home / ".agents/skills/lint").symlink_to(tool / "skills/lint"); pdf, lint = str(home / ".agents/skills/pdf"), str(tool / "skills/lint"); stale, all_done = [], []

@@ -198,13 +198,7 @@ fn set_here(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answ
         if agent.id is .Pi { notes.push("pi goes by it only in sessions that start in ${answer.short(home, top)} itself.") }
     }
     // Below the top an agent may go by something else, which the preview, the change and the same again all say.
-    let (edits, shown) = match edits_of(a, files) { .Err(why) => return answer.refused(.Failed, why), .Ok(x) => x }
-    let shared = shared_settings(r, edits)
-    let args: Vec<str> = ["set"]
-    args.append_cloned(typed)
-    args.append_move([wants.word_of(to), "--here"])
-    if !key.is_empty() { args.append_move(["--agent", key.clone()]) }
-    if needs_consent(r, shared, args) is .Some(no) { return no }
+    let (edits, shown, shared) = match set_edits(r, a, files, typed, to, key, true) { .Err(no) => return no, .Ok(x) => x }
     let after = look_with(r.who, home, r.folder, edits)?
     let below = if top == r.folder { [] } else { otherwise(after, change.new(asked, home, top, [], hopes)) }
     let stops = stopped_by(from, after, all.map { m => m.name.clone() }, to)

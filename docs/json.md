@@ -59,7 +59,8 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 
 ### Shared settings
 
-`set --here`, `apply`, `update` and `redo` check the agent settings they would edit, including when removing a rule.
+`set`, `apply`, `update` and `redo` check the agent settings they would edit, including when removing a rule.
+This includes `set --here` and switching a Claude Code plugin with `set tools@shop off` or `auto`.
 Their preview, refusal and completed change include `shared_settings` when a file needs consent.
 Each entry has an absolute `path` and `tracked`, either `true` if the path is in the Git index or `null` if the check failed.
 Untracked files and files outside Git need no consent. With no such warning the field is absent.

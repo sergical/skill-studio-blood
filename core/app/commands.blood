@@ -253,7 +253,6 @@ fn read_words(given: Vec<str>) -> Asked {
     if !out.confirm_tree.is_empty() && (!fetch.is_commit(out.confirm_tree) || !fetch.is_commit(out.pin) || out.words.len() != 2 || out.trust || out.allow_reported_source) {
         out.wrong = "A shared skill needs its name, a full commit after --pin and a full folder hash after --confirm-tree. Leave out --trust and --allow-reported-source."
     }
-    if c.name == "set" && out.allow_shared && !out.here { out.wrong = "--allow-shared on set needs --here." }
     if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
     if c.name == "update" && out.wrong.is_empty() && out.all != out.words.is_empty() { out.wrong = if out.all { "Give names or --all, not both." } else { "update needs NAME or --all." } }
     if out.newest && !out.pin.is_empty() { out.wrong = "Give --pin or --newest, not both." }

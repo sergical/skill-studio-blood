@@ -749,7 +749,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let gone: Vec<str> = []
     for u in all { gone.append_cloned(u.went) }
     let stops = if lost.is_empty() { "" } else { stops_working(seen, there, lost, gone, "Without ${spoken(gone)}") }
-    let shared = shared_settings(r, edits)
+    let shared = shared_settings(edits)
     let retry = news.args.clone()
     retry.append_cloned(news.rest)
     if needs_consent(r, shared, retry) is .Some(no) { return no }

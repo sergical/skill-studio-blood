@@ -277,7 +277,7 @@ def dotagents_remove(h):
 # A choice for one repo alone, whose lines are gone: apply makes a file, and a folder for one, in the repo.
 def repo_apply(h):
     home(h)
-    (h / "r/.git").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", "--template=", str(h / "r")], env={"HOME": str(h), "PATH": "/bin:/usr/bin"}, check=True)
     (h / ".agents/wants.toml").write_text('form = 1\n\n[repos."~/r"]\npdf = "off"\n')
     return "apply"
 

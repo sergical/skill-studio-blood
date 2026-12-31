@@ -46,7 +46,7 @@ fn apply_wants(r: Run, id: str) -> answer.Answer<answer.Changed>
     if !left.is_empty() && hopes.is_empty() && pending(files) == 0 { return answer.refused(.Failed, "Nothing was changed, because no choice in ~/${WANTS} can be followed here.${absent}") }
     let end: answer.End = if left.is_empty() { .Done } else { .Partial }
     let (edits, shown) = match edits_of(a, files) { .Err(why) => return answer.refused(.Failed, why), .Ok(x) => x }
-    let shared = shared_settings(r, edits)
+    let shared = shared_settings(edits)
     if needs_consent(r, shared, ["apply"]) is .Some(no) { return no }
     let was = before(r, a)
     let now = match commit_edits(r, id, a, "apply", "all", [], edits, shown, hopes)? {
