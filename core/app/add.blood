@@ -264,7 +264,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
             if !(edit is .Put { was: .Nothing, .. }) { return in_use(r, at, name) }
             edits.push(edit)
         } else if !refresh_guide(r.root, edit, mut edits)? {
-            return because("${answer.short(r.home, at)} has local changes or its installation cannot be verified", [answer.Next { say: "Inspect the existing skill", args: ["show", name.clone()] }])
+            return because("${answer.short(r.home, at)} has local changes or its installation cannot be verified. To replace it, save a copy first, then run `skill-studio remove skill-studio` and `skill-studio skill`", [answer.Next { say: "Inspect the existing skill", args: ["show", name.clone()] }])
         }
     }
     let reach = reach_of(r, a, base, name)

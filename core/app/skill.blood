@@ -40,7 +40,8 @@ fn our_guide(root: str, at: change.Spot, page: str, policy: str) -> bool needs {
             // Codex's settings folder may have been made by the first choice.
             if yaml.is_empty() && !policy.is_empty() { skip.push("agents") }
             let was = provide { Over([(file.clone(), text.clone()), (side.clone(), yaml.clone())]) } { disk.whole(at.real, skip)? }
-            return was == holds
+            // A setting may itself have put a hand-edited file back as installed.
+            return was == holds || disk.whole(at.real, [".DS_Store"])? == holds
         }
     }
     false
