@@ -67,18 +67,27 @@ def make_lists():
     version = out(ship / "skill-studio", "--version").split()[-1]
 
     # The last release of the old app, 0.5.7, as `lists.py fetch` leaves it. The newest release here offered 0.0.0, so that the version of this build is above it.
-    last, url = top / "last", f"{lists.OUR_FILES[0]}download/v0.5.7/old.tar.gz"
-    file = lists.kept(last, url)
-    file.parent.mkdir(parents=True)
-    file.write_text("the old app")
-    out(lists.SIGNER, "signer", "sign", "--app-version", "0.5.7", file, env={**ENV, "TAURI_SIGNING_PRIVATE_KEY": old_key, "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "x"})
-    one = {"signature": Path(f"{file}.sig").read_text(), "url": url}
+    last = top / "last"
+    (last / "files").mkdir(parents=True)
+    (top / "six.c").write_text('#include <stdio.h>\nint main(void) { puts("skill-studio 0.6.0"); }\n')
+
+    def old_app(chip):
+        app = top / f"old-{chip}/Skill Studio.app"
+        (app / "Contents/MacOS").mkdir(parents=True)
+        out("clang", "-arch", chip, "-o", app / "Contents/MacOS/old", top / "six.c")
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": lists.ID, "CFBundleShortVersionString": "0.5.7", "CFBundleExecutable": "old"}))
+        url = f"{lists.OUR_FILES[0]}download/v0.5.7/old-{chip}.tar.gz"
+        file = lists.kept(last, url)
+        out("tar", "-czf", file, "-C", app.parent, app.name)
+        out(lists.SIGNER, "signer", "sign", "--app-version", "0.5.7", file, env={**ENV, "TAURI_SIGNING_PRIVATE_KEY": old_key, "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "x"})
+        return {"signature": Path(f"{file}.sig").read_text(), "url": url}
 
     def old_list(name, version="0.5.7", **platforms):
         (top / name).write_text(json.dumps({"version": version, "platforms": platforms}))
         return top / name
 
-    both = {"darwin-aarch64": one, "darwin-x86_64": one}
+    apple, intel = old_app("arm64"), old_app("x86_64")
+    both = {"darwin-aarch64": apple, "darwin-x86_64": intel}
     good = old_list("latest.json", **both)
     shutil.copy(good, last / "latest.json")
 
@@ -129,11 +138,11 @@ def make_lists():
                 break
         return code, said, folder
 
-    (top / "six.c").write_text('#include <stdio.h>\nint main(void) { puts("skill-studio 0.6.0"); }\n')
     out("clang", "-o", top / "six", top / "six.c")
-    changed = old_list("changed.json", **both, extra=one)
-    half, early = old_list("half.json", **{"darwin-aarch64": one}), old_list("early.json", version="0.5.6", **both)
+    changed = old_list("changed.json", **both, **{"darwin-x86_64-app": intel})
+    half, early = old_list("half.json", **{"darwin-aarch64": apple}), old_list("early.json", version="0.5.6", **both)
     wrong = old_list("wrong.json", version="0.5.8", **both)  # The signature is for 0.5.7.
+    crossed = old_list("crossed.json", **both, **{"darwin-x86_64-app": apple})
     no_key = "made-up-words-in-the-place-of-a-key"
     stops = {
         "another bundle id": ("bundle id", dict(folder=app_with("id", stamp("CFBundleIdentifier", "com.example.app")))),
@@ -150,6 +159,7 @@ def make_lists():
         "a latest.json without Intel Macs": ("nothing for darwin-x86_64", dict(old=half, last=last_with(latest=half))),
         "a latest.json with an app before 0.5.7": ("has to be 0.5.7", dict(old=early, last=last_with(latest=early))),
         "a latest.json with an older file than it says": ("wrong signature", dict(old=wrong, last=last_with(latest=wrong))),
+        "a latest.json that leads Intel Macs to the app for Apple chips": ("darwin-x86_64-app in latest.json has the chip arm64", dict(old=crossed, last=last_with(latest=crossed))),
         "another key of Sparkle than the app knows": ("SPARKLE_PRIVATE_KEY does not belong", dict(new_key=(top / "other.key").read_text())),
         "another key than 0.5.6 knows": ("TAURI_SIGNING_PRIVATE_KEY does not belong", dict(old_key=(top / "other-old").read_text())),
         "a key that is not set": ("is not set", dict(new_key="")),
@@ -169,7 +179,7 @@ def make_lists():
     code, said, folder = attempt()
     check("goes on after a release with the same key of Sparkle", code == 0, said)
     if code:
-        raise SystemExit(said)
+        raise SystemExit("Everything after this looks at the lists, and there are none")
     for name in "latest.json", "latest-macos15.json", "appcast.xml", "skill-studio.rb":
         shutil.copy(folder / name, ship)
     return good, (top / "old.pub").read_text()
@@ -296,7 +306,8 @@ def opens(app):
                 while not read and it.poll() is None and time.monotonic() < end:
                     time.sleep(0.3)
                     read = f"n{skill}\n" in run("/usr/sbin/lsof", "-a", "-p", it.pid, "-Fn")[1] + "\n"
-                check(f"the app opens and reads the list with the skill of its home, {chip}", read and it.poll() is None, f"ended with {it.poll()}: {(top / f'said-{chip}').read_text()[-600:]}")
+                time.sleep(3)
+                check(f"the app opens, reads the list with the skill of its home, and still runs three seconds later, {chip}", read and it.poll() is None, f"ended with {it.poll()}: {(top / f'said-{chip}').read_text()[-600:]}")
             finally:
                 it.kill()
                 it.wait()
@@ -314,8 +325,8 @@ try:
     if a.release:
         app = look(root / "ship/latest.json", (root / "ship/tauri.pub").read_text())
     else:
-        app = look(*make_lists())
         may_be_newest()
+        app = look(*make_lists())
     if a.open:
         opens(app)
 finally:

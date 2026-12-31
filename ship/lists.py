@@ -26,6 +26,8 @@ SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 ARCHIVE = "Skill-Studio.app.tar.gz"
 FOR_SPARKLE = ARCHIVE  # Skill-Studio.dmg after the key of Sparkle was lost: ship/README.md
 SIGNER = root / "out/signer/node_modules/.bin/tauri"
+# The names in latest.json, and the chip of each. The old updater takes the one with "-app" first when it is there.
+OLD_NAMES = {"darwin-aarch64": "arm64", "darwin-aarch64-app": "arm64", "darwin-x86_64": "x86_64", "darwin-x86_64-app": "x86_64"}
 OUR_FILES = "https://github.com/sergical/skill-studio/releases/", "https://api.github.com/repos/sergical/skill-studio/releases/"
 
 
@@ -132,9 +134,11 @@ def frozen(old_list):
         stop(f"latest.json offers {version}. It has to be 0.5.7, or a later 0.5")
     if missing := {"darwin-aarch64", "darwin-x86_64"} - set(offers):
         stop(f"latest.json offers nothing for {' and '.join(sorted(missing))}")
+    if unknown := set(offers) - set(OLD_NAMES):
+        stop(f"latest.json has an entry that no Mac asks for: {min(unknown)}")
     if strange := [one["url"] for one in offers.values() if not one["url"].startswith(OUR_FILES)]:
         stop(f"latest.json names a file that is not of our releases: {strange[0]}")
-    return version, list(offers.values())
+    return version, offers
 
 
 def kept(last, url):
@@ -144,7 +148,7 @@ def kept(last, url):
 
 def fetch(a):
     (a.last / "files").mkdir(exist_ok=True)
-    for url in {one["url"] for one in frozen(a.old_list)[1]}:
+    for url in {one["url"] for one in frozen(a.old_list)[1].values()}:
         # curl reads the token from its input, and drops it when GitHub sends it on to where the files are.
         token = os.environ.get("GH_TOKEN") if url.startswith(OUR_FILES[1]) else None
         must(f"latest.json names a file that does not load, {url}", "curl", "-fsSL", "--retry", "3", "-H", "Accept: application/octet-stream", "-H", "@-",
@@ -152,17 +156,32 @@ def fetch(a):
         print(f"Loaded {url}")
 
 
+def look_at_old_app(name, archive, version):
+    """An entry that leads to an app of the other chip would give a Mac an app that does not start, and the list is never written again."""
+    with tempfile.TemporaryDirectory() as t:
+        must(f"The archive of {name} in latest.json does not open", "tar", "-xzf", archive, "-C", t)
+        apps = list(Path(t).glob("*.app"))
+        if len(apps) != 1:
+            stop(f"The archive of {name} in latest.json holds {len(apps)} apps")
+        info = plistlib.loads((apps[0] / "Contents/Info.plist").read_bytes())
+        chips = must(f"The app of {name} in latest.json has no program", "lipo", "-archs", apps[0] / "Contents/MacOS" / info["CFBundleExecutable"]).split()
+        for what, is_so, should in ("chip", " ".join(chips), OLD_NAMES[name]), ("bundle id", info["CFBundleIdentifier"], ID), ("version", info["CFBundleShortVersionString"], version):
+            if should not in (chips if what == "chip" else [is_so]):
+                stop(f"The app of {name} in latest.json has the {what} {is_so}, not {should}")
+
+
 def last_version(last, old_list, old_key):
     """The newest version people were offered so far. Stops when the list of the old app is not the one it has to stay, or not a good one."""
     oldest, offers = frozen(old_list)
     if (last / "latest.json").read_bytes() != old_list.read_bytes():
         stop("latest.json of the newest release is not the one in ship/. It must never change: Macs with macOS 13 and 14 read it")
-    for one in offers:
+    for name, one in offers.items():
         file = kept(last, one["url"])
         if not file.exists():
             stop(f"latest.json names a file that was not loaded: {one['url']}")
         if not minisign_right(old_key.read_text(), one.get("signature", ""), file, oldest):
             stop(f"latest.json has a wrong signature for {one['url']}")
+        look_at_old_app(name, file, oldest)
     offered = json.loads((last / "latest-macos15.json").read_text())["version"]
     # Only the last release of the old app has none.
     if not (last / "appcast.xml").exists() and offered != oldest:

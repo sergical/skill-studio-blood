@@ -64,8 +64,10 @@ If the Apple team changes at the same time, no app can update itself any more: e
 **The old key** (`TAURI_SIGNING_PRIVATE_KEY`). Only 0.5.6 and 0.5.7 need it, and they know no other.
 
 - Before the first release of the new app: Macs that still have the old app need the disk image from the website.
-- After it: carry the last `latest-macos15.json` on unchanged, as `latest.json` is, in the place of the part `sign-old`. Macs with 0.5.7
-  then go to the version in that list, and from there on with Sparkle.
+- After it: the last `latest-macos15.json` has to be carried on unchanged. Macs with 0.5.7 then go to the version in it, and from there on
+  with Sparkle. Nothing does that yet, and it is untried. In `lists.py`, `finish` has to copy that list and no longer ask for a signature
+  of `sign-old`, and `last_version` has to read the newest version from `appcast.xml`. In `checks/app.py`, `look` must no longer hold that
+  list against the new version and archive. `release.yml` leaves the step for `sign-old` out.
 
 ## Before the first release
 
