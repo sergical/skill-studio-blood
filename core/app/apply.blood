@@ -11,7 +11,7 @@ fn carry(a: Look, wishes: Vec<wants.Wish>, mut files: Vec<File>, mut hopes: Vec<
     let carried: u64 = 0
     for s in a.facts.skills {
         let file = std.path.join(s.folder, "SKILL.md")
-        if wished.contains(file) || !s.ask_only || keys.get(change.text_at(std.path.join(s.folder, facts.SIDECAR))? ?? "", plan.codex_key()) is .Some(_) || !plan.targets(a.facts, facts.name_of(s), false).contains(file) { continue }
+        if wished.contains(file) || s.asks.is_empty() || keys.get(change.text_at(std.path.join(s.folder, facts.SIDECAR))? ?? "", plan.codex_key()) is .Some(_) || !plan.targets(a.facts, facts.name_of(s), false).contains(file) { continue }
         if codex == a.agents.len() || state_of(a, codex, s.folder) != .Some(.Auto) { continue }
         let each: Vec<Option<agents.Want>> = []
         for i in 0..a.agents.len() { each.push(if i == codex { .Some(.Ask) } else { .None }) }

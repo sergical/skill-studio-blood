@@ -187,18 +187,10 @@ fn own_rules(name: str, entry: std.json.Value, at: str, newer: bool) -> Vec<Swit
 /// What a setting says that takes one of OpenCode's own agents out.
 const GONE: str = "gone"
 
-/// The settings about skills in `text`, the Markdown file of OpenCode's own agent that its path calls `name`. `None` when its header cannot be read. It is read as OpenCode reads it, which goes by less than `keys.fences`:
-/// the header ends above the first line that starts with ---, whatever follows in that line, or with the file. A text with a colon in it needs no quotes.
-pub fn own_agent_in(a: agents.Agent, name: str, text: str) -> Option<Vec<Switch>> {
+/// The settings about skills in `text`, the Markdown file of OpenCode's own agent that its path calls `name`. `None` when its header cannot be read. OpenCode reads it as it reads a SKILL.md.
+pub fn own_agent_in(name: str, text: str) -> Option<Vec<Switch>> {
     let y = Yaml.new()
-    let plain = std.text.strip_prefix(text, MARK) ?? text.clone()
-    let below = if plain.starts_with("---") && !plain.starts_with("----") { plain[plain.find("\n") ?? plain.len()..plain.len()].clone() } else { "" }
-    let inner = "${below[0..below.find("\n---") ?? below.len()]}\n"
-    if strict(std.bytes.of_str(inner), mut y) is .Some(_) {
-        let m = mend("---${inner}---\n", mut y)
-        if m.flaws.any({ x => refuses(a, x) }) { return .None }
-        inner = m.yaml
-    }
+    let inner = if between(.OpenCode, text) is .Some((lines, mends)) { read_by(.OpenCode, lines, mends, mut y)? } else { "" }
     let head = std.bytes.of_str(inner)
     yaml.Doc.parse_bytes_view_into(head, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return .None }
     let entry = keys.parsed(if y.doc.root_id() is .Some(root) { json_of(y.doc, head, root) } else { "{}" }, false)?

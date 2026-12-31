@@ -1,20 +1,22 @@
-/// What is wrong with the header of a `SKILL.md`, which agents mind it, and the smallest edit that mends it.
+/// What is wrong with the header of a `SKILL.md`, in words, and the smallest edit that mends it. Which agents mind it is what their readers say, see readers.blood.
 namespace facts
 
 /// One fault in a header: the `line` it is in, counted from the top of the file, the `key` it is about, what is wrong, in words for someone who does not know YAML, and `to_do`, what a person writes instead, as whole sentences.
+/// `by` are the agents that do not load the skill for it, and `holds` those that load it and never offer it to their model. `quotes` says that the text only needs quotes.
 @derive(Eq, Show, std.Json)
-pub struct Flaw { fault: agents.Fault, line: u64, key: str, why: str, to_do: str }
+pub struct Flaw { line: u64, key: str, why: str, to_do: str, by: Vec<agents.Id>, holds: Vec<agents.Id>, quotes: bool }
 
-/// The `flaws` of a header, and its `yaml` with each text that is at fault in quotes, for reading what it says. `head` is the whole header as `fix` writes it, see `keys.Place.Head`, or empty when it has more than one reading and a person has to do it.
+/// The lines `from..to` of the file, counted from 0, without the flaw: `line` stands in the first of them, and nothing in the others.
+struct Cure { from: u64, to: u64, line: str }
+
+/// The `flaws` of a header, and its `yaml` with each text that is at fault in quotes, for reading what it says. `head` is the whole header as `fix` writes it, see `keys.Place.Head`, or empty when a person has to do it.
 pub struct Mended { flaws: Vec<Flaw>, yaml: str, head: str }
 
 /// The flaw of skill `s` for which agent `a` does not load it.
 pub fn refused(a: agents.Agent, s: Skill) -> Option<Flaw> { s.flaws.find { x => refuses(a, x) } }
-pub fn refuses(a: agents.Agent, x: Flaw) -> bool { a.refuses.contains(x.fault) }
+pub fn refuses(a: agents.Agent, x: Flaw) -> bool { x.by.contains(a.id) }
 /// The flaw for which agent `a` keeps skill `s` from its model, and has it only for the person.
-pub fn withheld(a: agents.Agent, s: Skill) -> Option<Flaw> { s.flaws.find { x => a.withholds.contains(x.fault) } }
-/// Whether agent `a` loads skill `s` and goes by nothing its header says.
-pub fn overlooked(a: agents.Agent, s: Skill) -> bool { s.flaws.any { x => a.overlooks.contains(x.fault) } }
+pub fn withheld(a: agents.Agent, s: Skill) -> Option<Flaw> { s.flaws.find { x => x.holds.contains(a.id) } }
 
 /// The keys that agents know at the top of a header.
 const KEYS: Vec<str> = ["name", "description", "license", "compatibility", "metadata", "allowed-tools", "argument-hint", "disable-model-invocation", "user-invocable", "model"]
@@ -27,36 +29,16 @@ fn key_in(line: str) -> str {
     if plain { key } else { "" }
 }
 
-/// Whether `line` is blank, or `key: text` with nothing in the text that agents read in more than one way: a sign at its start that YAML gives a meaning, or a comment. Asked of them, see docs/architecture.md.
-fn plain_line(line: str) -> bool {
-    let key = key_in(line)
-    let after = line[if key.is_empty() { 0 } else { key.len() + 1 }..line.len()].clone()
-    after.is_empty() || (!key.is_empty() && after.starts_with(" ") && !after.contains(" #") && !after.contains("\t#") && !(["&", "*", "!", "|", ">", ","].any { s => after.trim_start().starts_with(s) }))
-}
-
 /// `text` in quotes, the kind that needs nothing in it changed if there is one.
 fn in_quotes(text: str) -> str { if text.contains("\"") || text.contains("\\") { "'${std.text.replace(text, "'", "''")}'" } else { "\"${text}\"" } }
 
-/// Reads `src` into `y` as the strictest agent does, or says what is in the way. `None` when it is a mapping, as a header has to be.
-fn strict(src: [u8], mut y: Yaml) -> Option<yaml.Error> {
-    yaml.Doc.parse_view_into_with(src, yaml.Options { allow_duplicate_keys: false, validate_aliases: true, ..yaml.Options.default() }, mut y.scratch, mut y.doc) catch { e => return .Some(e) }
-    if y.doc.root_id() is .Some(root) && !(y.doc.kind(root) is .Map) && !y.doc.is_null_with(src, root) { .Some(yaml.Error { kind: .Syntax, line: 1, col: 1, offset: 0, msg: "" }) } else { .None }
-}
+/// What `strict` says of YAML that is a text or a list.
+const NOT_KEYS: str = "no keys"
 
-/// What is wrong with the values in the header `src`, which `y` has read: each fault with its key.
-fn values(src: [u8], y: Yaml) -> Vec<(agents.Fault, str)> {
-    let out: Vec<(agents.Fault, str)> = []
-    let .Some(root) = y.doc.root_id() else { return [(.NoDescription, "description")] }
-    for key in ["description", "name"] {
-        let about = key == "description"
-        let .Some(id) = value(y.doc, src, root, key) else { if about { out.push((.NoDescription, key.clone())) }; continue }
-        let plain = y.doc.kind(id) is .Scalar && y.doc.scalar_style(id) is .Plain
-        let text = y.doc.as_str_with(src, id) ?? ""
-        let fault: Option<agents.Fault> = if !(y.doc.kind(id) is .Scalar) { .Some(.ListDescription) } else if y.doc.tag_with(src, id) is .Some(tag) && !std.bytes.starts_with(tag, "tag:yaml.org") { .Some(.Tag) } else if y.doc.is_null_with(src, id) { .Some(.EmptyDescription) } else if plain && (y.doc.as_f64_with(src, id) is .Some(_) || y.doc.as_bool_with(src, id) is .Some(_)) { .Some(.NumberDescription) } else if about && text.trim().is_empty() { .Some(.BlankDescription) } else if !about && chars(text) > 64 { .Some(.LongName) } else { .None }
-        if fault is .Some(f) { out.push((if about || f is .Tag | .LongName { f } else { .NameNotText }, key.clone())) }
-    }
-    if value(y.doc, src, root, "metadata") is .Some(id) && !(y.doc.kind(id) is .Map) && !y.doc.is_null_with(src, id) { out.push((.Metadata, "metadata")) }
-    out
+/// Reads `src` into `y` as YAML, or says what is in the way. `None` when it is a mapping, as a header has to be, or empty. With `once` no key may stand there twice.
+fn strict(src: [u8], once: bool, mut y: Yaml) -> Option<yaml.Error> {
+    yaml.Doc.parse_view_into_with(src, yaml.Options { allow_duplicate_keys: !once, validate_aliases: true, ..yaml.Options.default() }, mut y.scratch, mut y.doc) catch { e => return .Some(e) }
+    if y.doc.root_id() is .Some(root) && !(y.doc.kind(root) is .Map) && !y.doc.is_null_with(src, root) { .Some(yaml.Error { kind: .Syntax, line: 1, col: 1, offset: 0, msg: NOT_KEYS }) } else { .None }
 }
 
 /// `text` from its first line with something in it, without the byte order mark and the spaces before that, and how many lines are above.
@@ -66,149 +48,164 @@ fn began(text: str) -> (str, u64) {
     let above = plain[0..plain.len() - rest.len()].clone()
     (rest, above.split("\n").len() - 1)
 }
-const MARK: str = "\u{FEFF}"
-
 /// The line that ends the header of `src`, with the fences `f`. One that only looks like the second `---` is that, unless it is text and the header goes on behind it as YAML.
 fn ending(src: [u8], f: keys.Fences, mut y: Yaml) -> Option<keys.Fence> {
-    if f.like is .Some(_) && !(f.open is .Some(open) && f.close is .Some(c) && strict(src[open.to..c.from], mut y) is .None) { f.like } else { f.close }
+    if f.like is .Some(_) && !(f.open is .Some(open) && f.close is .Some(c) && strict(src[open.to..c.from], true, mut y) is .None) { f.like } else { f.close }
+}
+
+/// `lines` with every cure of `cures` but number `but`.
+fn cured(lines: Vec<str>, cures: Vec<Cure>, but: Option<u64>) -> Vec<str> {
+    let out = lines.clone()
+    for k in 0..cures.len() { if but != .Some(k) { for i in cures[k].from..cures[k].to { out[i] = if i == cures[k].from { cures[k].line.clone() } else { "" } } } }
+    out
+}
+
+/// The most flaws that are looked for one by one. Beyond them nobody reads on, and each costs a look at the whole header.
+const MOST: u64 = 20
+
+/// Tells of each flaw which agents mind it: those that mind the header still when everything else in it is mended. Where there are too many, all of them are each agent's that minds the header.
+fn blame(text: str, lines: Vec<str>, cures: Vec<Cure>, mut flaws: Vec<Flaw>, mut y: Yaml) {
+    for id in READERS {
+        let whole = reading(id, text, mut y)
+        if whole.no is .None && !whole.held { continue }
+        let found = false
+        for k in 0..flaws.len() {
+            let r = if flaws.len() == 1 || flaws.len() >= MOST { reading(id, text, mut y) } else { reading(id, std.text.join(cured(lines, cures, .Some(k)), "\n"), mut y) }
+            if r.no is .Some(_) { flaws[k].by.push(id) } else if r.held { flaws[k].holds.push(id) }
+            found = found || r.no is .Some(_) || r.held
+        }
+        // Two that are none alone.
+        if !found && !flaws.is_empty() { if whole.held { flaws[0].holds.push(id) } else { flaws[0].by.push(id) } }
+    }
 }
 
 /// The header of `text`: every flaw in it, and all of it mended. As a whole first, and key by key only when it cannot be read so.
-/// It is mended when each line is a `plain_line`, also those of a block below `metadata:`, and nothing is wrong but that a text needs quotes: then every agent that loads it reads the same after. Never the name, which some agents call the skill by.
+/// `head` is there when nothing is wrong but that a text needs quotes, every agent loads the skill then, and each that loads it now calls it and says of it the same after. Never for the name, which some agents call the skill by.
 pub fn mend(text: str, mut y: Yaml) -> Mended {
     let out = Mended { flaws: [], yaml: "", head: "" }
     let (rest, above) = began(text)
     let src = std.bytes.of_str(rest)
     let f = keys.fences(src)
     let .Some(open) = f.open else {
-        out.flaws.push(by_hand(.NoHeader, 1, "it has no header: line 1 of its SKILL.md is not ---", "Begin SKILL.md with these lines, each with words of your own:\n---\nname: pdf\n${DESCRIPTION}\n---"))
+        out.flaws.push(flaw(1, "", "it has no header: line 1 of its SKILL.md is not ---", "Begin SKILL.md with these lines, each with words of your own:\n---\nname: pdf\n${DESCRIPTION}\n---"))
+        blame(text, [], [], mut out.flaws, mut y)
         return out
     }
     let .Some(end) = ending(src, f, mut y) else {
         let last = text.trim_end().split("\n").len()
-        out.flaws.push(by_hand(.NoEnd, last, "its header has no end: up to line ${last}, the last of its SKILL.md, no line is ---", "Write a line with only --- below the last line of the header, above the text of the skill."))
+        out.flaws.push(flaw(last, "", "its header has no end: up to line ${last}, the last of its SKILL.md, no line is ---", "Write a line with only --- below the last line of the header, above the text of the skill."))
+        blame(text, [], [], mut out.flaws, mut y)
         return out
     }
-    if text.starts_with(MARK) { out.flaws.push(by_hand(.Mark, 1, "line 1 of its SKILL.md starts with a sign that no editor shows, a byte order mark", "Save SKILL.md as plain UTF-8, without a byte order mark.")) }
-    if above > 0 { out.flaws.push(by_hand(.LateStart, above + 1, "its header starts in line ${above + 1} of its SKILL.md, below empty lines", "Take out the empty lines above the first ---.")) } else if text.starts_with(" ") || text.starts_with("\t") { out.flaws.push(by_hand(.IndentedStart, 1, "line 1 of its SKILL.md has a space before ---", "Take out the space before it.")) }
-    let first = above + 2
+    // Below its end no agent looks for more of it, but where that end is in doubt.
+    let (moved, text) = (rest.len() < text.len(), if f.like is .None { text[0..text.len() - (rest.len() - end.to)].clone() } else { text.clone() })
+    // The header is in the lines `first..last` of the file, counted from 0.
+    let (first, last, cures): (u64, u64, Vec<Cure>) = (above + 1, above + end.line, [])
+    if moved {
+        let (why, to_do) = if text.starts_with(MARK) { ("line 1 of its SKILL.md starts with a sign that no editor shows, a byte order mark", "Save SKILL.md as plain UTF-8, without a byte order mark.") } else if above > 0 { ("its header starts in line ${above + 1} of its SKILL.md, below empty lines", "Take out the empty lines above the first ---.") } else { ("line 1 of its SKILL.md has a space before ---", "Take out the space before it.") }
+        out.flaws.push(flaw(above + 1, "", why, to_do))
+        cures.push(Cure { from: 0, to: first, line: "---" })
+    }
     if f.like is .Some(l) && l.from == end.from {
-        let n = above + l.line + 1
-        out.flaws.push(if src[l.from] == '-' { by_hand(.LongEnd, n, "line ${n} of its SKILL.md, where its header ends, has more in it than ---", "Leave only --- in that line.") } else { by_hand(.IndentedEnd, n, "line ${n} of its SKILL.md has a space before ---, so agents do not agree where its header ends", "Take out the space before it.") })
+        let line = "line ${last + 1} of its SKILL.md"
+        out.flaws.push(if src[l.from] == '-' { flaw(last + 1, "", "${line}, where its header ends, has more in it than ---", "Leave only --- in that line.") } else { flaw(last + 1, "", "${line} has a space before ---, so agents do not agree where its header ends", "Take out the space before it.") })
+        cures.push(Cure { from: last, to: last + 1, line: "---" })
     }
-
     let inner = rest[open.to..std.num.max(end.from - 1, open.to)].clone()
-    let lines = inner.split("\n")
-    let whole = strict(std.bytes.of_str(inner), mut y) is .None
-    let (starts, flat, folded, above_it): (Vec<u64>, bool, bool, str) = ([0], true, false, "")
-    for i in 0..lines.len() {
-        let (line, inside) = (lines[i].trim_end().clone(), lines[i].starts_with(" "))
-        flat = flat && plain_line(if inside && above_it == "metadata:" { line.trim_start().clone() } else { line.clone() })
-        folded = folded || [": |", ": >", ": |-", ": >-", ": |+", ": >+"].any { s => line.ends_with(s) }
-        if !inside { above_it = line.clone() }
-        // Below a key without a text each key is looked at by itself too.
-        if i > 0 && !key_in(if inside && above_it.ends_with(":") { line.trim_start().clone() } else { line.clone() }).is_empty() { starts.push(i) }
-    }
-    for k in 0..if whole { 0 } else { starts.len() } {
-        let (from, to) = (starts[k], if k + 1 < starts.len() { starts[k + 1] } else { lines.len() })
-        let .Some(e) = strict(std.bytes.of_str(std.text.join(lines.slice(from, to), "\n")), mut y) else { continue }
-        // Another line gives `*name` its text.
-        if e.kind is .UndefinedAlias && inner.contains(": &") { continue }
-        let (inside, x) = (lines[from].starts_with(" "), flaw_in(mut lines, from, to, first))
-        let known = x.key == "name" || x.key == "description"
-        let fault: agents.Fault = if inside { match x.fault { .Pair => .BelowPair, .Colon | .Bracket | .Sign | .Open => .Below, _ => .Quote } } else if known { x.fault } else { match x.fault { .Pair => .Bracket, .Question => .Dash, f => f } }
-        out.flaws.push(Flaw { fault, ..x })
-    }
-    // Those that read a header line by line when it is not YAML stop at a text that is folded over lines.
-    if !whole && folded { out.flaws.push(by_hand(.Folded, first, "", "")) }
-    out.yaml = "${std.text.join(lines, "\n")}\n"
-    let read = std.bytes.of_str(out.yaml)
-    if strict(read, mut y) is .Some(e) {
-        let at = std.num.min(std.num.max(e.line, 1), lines.len()) - 1
-        let key = key_in(lines[at])
-        out.flaws.push(if e.kind is .DuplicateKey { Flaw { key: key.clone(), ..by_hand(if key == "name" || key == "description" || key == "metadata" { .Twice } else { .TwiceOther }, first + at, "line ${first + at} of its SKILL.md has ${key}: a second time", "Keep one of the two lines with ${key}: and take the other one out.") } } else { junk(first + at, key) })
-        yaml.Doc.parse_bytes_view_into(read, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return out }
-    }
-    for (fault, key) in values(read, y) {
-        if out.flaws.any({ x => x.key == key }) { continue }
-        let at = lines.find_index { l => key_in(l) == key } ?? 0
-        let line = if fault is .NoDescription { above + 1 } else { first + at }
-        let there = "line ${line} of its SKILL.md"
-        let write = "Write it as in this line, with words of your own:\n${DESCRIPTION}"
-        let (why, to_do) = match fault {
-            .NoDescription => ("its header, from ${there}, has no description", "Add one below the name, as in this line, with words of your own:\n${DESCRIPTION}"),
-            .EmptyDescription | .BlankDescription => ("${there} has no text after description:, so it has no description", write),
-            .ListDescription => ("${there} has a list after description: and not a text", write),
-            .NumberDescription => ("${there} has a number, or true or false, after description: and not a text", write),
-            .NameNotText => ("${there} has nothing after name:, or a number and not a text", "Write the name after it, as in this line: name: pdf"),
-            .LongName => ("the name in ${there} has more than 64 characters", "Give it a shorter name."),
-            .Metadata => ("${there} has a text or a list after metadata:, where only keys of their own may stand", "Take the line out, or write each thing on a line of its own below metadata:, as in \"  author: me\"."),
-            _ => ("${there} has ! at the start of the text after ${key}:, and no quotes around it", "Put the text in quotes. Some agents leave its first word out now."),
+    if out.flaws.is_empty() && strict(std.bytes.of_str(inner), true, mut y) is .None && wrong(std.bytes.of_str(inner), y).is_empty() { out.yaml = "${inner}\n"; return out }
+
+    let lines = text.split("\n")
+    if strict(std.bytes.of_str(inner), true, mut y) is .Some(_) {
+        let (starts, over): (Vec<u64>, str) = ([first], "")
+        for i in first..last {
+            let inside = lines[i].starts_with(" ")
+            if !inside { over = lines[i].trim_end().clone() }
+            // Below a key without a text each key is looked at by itself too.
+            if i > first && !key_in(if inside && over.ends_with(":") { lines[i].trim_start().clone() } else { lines[i].clone() }).is_empty() { starts.push(i) }
         }
-        out.flaws.push(Flaw { key: key.clone(), ..by_hand(fault, line, why, to_do) })
+        starts.push(last)
+        for k in 0..starts.len() - 1 {
+            if out.flaws.len() == MOST { break }
+            let (from, to) = (starts[k], starts[k + 1])
+            let .Some(e) = strict(std.bytes.of_str(std.text.join(lines.slice(from, to), "\n")), true, mut y) else { continue }
+            // Another line gives `*name` its text.
+            if e.kind is .UndefinedAlias && inner.contains(": &") { continue }
+            let (x, line) = flaw_in(lines, from, to)
+            // Comments below a text stay.
+            cures.push(Cure { from, to: if x.quotes { from + 1 } else { to }, line })
+            out.flaws.push(x)
+        }
     }
-    let close = rest[end.from..end.to].clone()
-    if flat && out.flaws.all({ x => quoted(x.fault) && x.key != "name" }) { out.head = "${rest[0..open.to]}${out.yaml}${std.text.strip_suffix(close, "\n") ?? close}" }
+    out.yaml = "${std.text.join(cured(lines, cures, .None).slice(first, last), "\n")}\n"
+    let read = std.bytes.of_str(out.yaml)
+    if strict(read, true, mut y) is .Some(e) {
+        let at = first + std.num.min(std.num.max(e.line, 1), last - first) - 1
+        let key = key_in(lines[at])
+        out.flaws.push(if e.kind is .DuplicateKey { flaw(at + 1, key, "line ${at + 1} of its SKILL.md has ${key}: a second time", "Keep one of the two lines with ${key}: and take the other one out.") } else { junk(at + 1, key) })
+        cures.push(Cure { from: at, to: at + 1, line: "" })
+        yaml.Doc.parse_bytes_view_into(read, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => { blame(text, lines, cures, mut out.flaws, mut y); return out } }
+    }
+    for (key, why, to_do) in wrong(read, y) {
+        let at = lines.slice(first, last).find_index { l => key_in(l) == key }
+        let line = first + (at ?? 0) + (if at is .None { 0 } else { 1 })
+        let x = flaw(line, key, std.text.replace(why, "THERE", "line ${line} of its SKILL.md"), to_do)
+        let cure = if at is .None { "${key}: x\n---" } else if key == "metadata" { "" } else { "${key}: x" }
+        // What a text is comes before how it is written.
+        if out.flaws.find_index({ x => x.key == key }) is .Some(k) { out.flaws[k] = x; cures[k].line = cure } else {
+            out.flaws.push(x)
+            cures.push(Cure { from: line - (if at is .None { 0 } else { 1 }), to: line + (if at is .None { 1 } else { 0 }), line: cure })
+        }
+    }
+    blame(text, lines, cures, mut out.flaws, mut y)
+    if out.flaws.all({ x => x.quotes && x.key != "name" }) {
+        let new = std.text.join(cured(lines, cures, .None), "\n")
+        let same = READERS.all { id =>
+            let (was, now) = (reading(id, text, mut y), reading(id, new, mut y))
+            now.no is .None && !now.held && (was.no is .Some(_) || (was.name, was.about) == (now.name, now.about))
+        }
+        if same { out.head = std.text.join(cured(lines, cures, .None).slice(0, last + 1), "\n") }
+    }
     out
 }
 
-fn by_hand(fault: agents.Fault, line: u64, why: str, to_do: str) -> Flaw { Flaw { fault, line, key: "", why: why.clone(), to_do: to_do.clone() } }
-/// Whether a text with this fault only needs quotes.
-fn quoted(fault: agents.Fault) -> bool { fault is .Colon | .Bracket | .Sign | .Pair | .Open | .Special }
-fn junk(line: u64, key: str) -> Flaw { Flaw { fault: .Junk, line, key: key.clone(), why: "line ${line} of its SKILL.md is not of the kind \"key: text\", and does not go on from the line above it", to_do: "Take that line out of the header, or put two spaces before it when it belongs to the line above. When the text of the skill starts there, write a line with only --- above it." } }
-
-/// What stands behind the bracket that `text` starts with and all that is in it, or `None` when that is not closed. A bracket in quotes is none.
-fn closed(text: str) -> Option<str> {
-    let (all, open, quote): ([u8], Vec<u8>, u8) = (std.bytes.of_str(text), [], 0)
-    let i = 0
-    while i < all.len() {
-        let c = all[i]
-        i += 1
-        if quote != 0 { if c == '\\' && quote == '"' { i += 1 } else if c == quote { quote = 0 }; continue }
-        if c == '"' || c == '\'' { if i > 1 && (all[i - 2] == ' ' || all[i - 2] == '[' || all[i - 2] == '{' || all[i - 2] == ',' || all[i - 2] == ':') { quote = c }; continue }
-        if c == '[' { open.push(']') } else if c == '{' { open.push('}') } else if c == ']' || c == '}' {
-            if (open.pop() ?? 0) != c { return .None }
-            if open.is_empty() { return .Some(text[i..text.len()].clone()) }
-        }
-    }
-    .None
+/// What is wrong with the values in the header `src`, which `y` has read: each key with why, where THERE stands for its line, and what to do.
+fn wrong(src: [u8], y: Yaml) -> Vec<(str, str, str)> {
+    let (out, write): (Vec<(str, str, str)>, str) = ([], "Write it as in this line, with words of your own:\n${DESCRIPTION}")
+    let (about, name) = (kind_of(src, y, "description"), kind_of(src, y, "name"))
+    if about is .Gone { out.push(("description", "its header, from THERE, has no description", "Add one below the name, as in this line, with words of your own:\n${DESCRIPTION}")) }
+    if about is .Null | .Blank { out.push(("description", "THERE has no text after description:, so it has no description", write.clone())) }
+    if about is .List { out.push(("description", "THERE has a list after description: and not a text", write.clone())) }
+    if about is .Number { out.push(("description", "THERE has a number, or true or false, after description: and not a text", write)) }
+    if name is .Null | .Number | .List { out.push(("name", "THERE has nothing after name:, or a number and not a text", "Write the name after it, as in this line: name: pdf")) }
+    if y.doc.root_id() is .Some(root) && chars(text_at(y.doc, src, root, "name")) > 64 { out.push(("name", "the name in THERE has more than 64 characters", "Give it a shorter name.")) }
+    if no_keys_in(src, y, "metadata") { out.push(("metadata", "THERE has a text or a list after metadata:, where only keys of their own may stand", "Take the line out, or write each thing on a line of its own below metadata:, as in \"  author: me\".")) }
+    out
 }
 
-/// The flaw of the key whose lines are `from..to`. In `lines` its text is put in quotes, as it is mended and as it is read. `first` is the number of `lines[0]` in the file.
-fn flaw_in(mut lines: Vec<str>, from: u64, to: u64, first: u64) -> Flaw {
+fn flaw(line: u64, key: str, why: str, to_do: str) -> Flaw { Flaw { line, key: key.clone(), why: why.clone(), to_do: to_do.clone(), by: [], holds: [], quotes: false } }
+fn junk(line: u64, key: str) -> Flaw { flaw(line, key, "line ${line} of its SKILL.md is not of the kind \"key: text\", and does not go on from the line above it", "Take that line out of the header, or put two spaces before it when it belongs to the line above. When the text of the skill starts there, write a line with only --- above it.") }
+
+/// The flaw of the key whose lines are `from..to` of the file, and its first line with the text in quotes.
+fn flaw_in(lines: Vec<str>, from: u64, to: u64) -> (Flaw, str) {
     let line = lines[from].trim().clone()
     let key = key_in(line)
     let after = line[if key.is_empty() { 0 } else { key.len() + 1 }..line.len()].clone()
-    let (text, there) = (after.trim().clone(), "line ${first + from} of its SKILL.md")
+    let (text, there) = (after.trim().clone(), "line ${from + 1} of its SKILL.md")
     // Lines that the text goes on in. A comment is none, though some agents take an indented one into the text.
-    let (more, said): (Vec<u64>, Vec<str>) = ([], [text.clone()])
-    for i in from + 1..to { if !lines[i].trim().is_empty() && !lines[i].trim_start().starts_with("#") { more.push(i); said.push(lines[i].clone()) } }
-    let whole = std.text.join(said, "\n")
-    let colon = whole.contains(": ") || whole.contains(":\n") || whole.ends_with(":")
-    let sign = text[0..if text.is_empty() { 0 } else if text.byte(0) < 0x80 { 1 } else { text.len() }].clone()
-    let flaw = Flaw { fault: .Special, line: first + from, key: key.clone(), why: "${there} has ${sign} at the start of the text after ${key}:, and no quotes around it", to_do: "Write the text after ${key}: on one line, and in quotes." }
+    let more: Vec<u64> = []
+    for i in from + 1..to { if !lines[i].trim().is_empty() && !lines[i].trim_start().starts_with("#") { more.push(i) } }
+    let whole = "${text}\n${std.text.join(lines.slice(from + 1, to), "\n")}".trim_end().clone()
+    let (whole_line, end, sign) = (lines[from].clone(), lines[from].trim_end().len(), first_of(text))
+    let spaced = after.is_empty() || after.starts_with(" ") || after.starts_with("\t")
+    let cure = if key.is_empty() || text.is_empty() { "" } else { "${whole_line[0..end - text.len()]}${if spaced { "" } else { " " }}${in_quotes(text)}${whole_line[end..whole_line.len()]}" }
     let odd = more.find { i => lines[i].starts_with("\t") || !lines[i].starts_with(" ") || (!text.is_empty() && KEYS.contains(key_in(lines[i].trim_start()))) }
-    if key.is_empty() { flaw = junk(first + from, key) } else if !after.is_empty() && !after.starts_with(" ") && !after.starts_with("\t") {
-        flaw = Flaw { fault: .NoSpace, why: "${there} has no space after ${key}:", to_do: "Put a space after ${key}:.", ..flaw }
-    } else if odd is .Some(i) {
-        let (n, own) = (first + i, key_in(lines[i].trim_start()))
-        flaw = if lines[i].starts_with("\t") { Flaw { fault: if text.is_empty() { .Tab } else { .Junk }, line: n, why: "line ${n} of its SKILL.md starts with a tab, and only spaces may stand there", to_do: "Put two spaces in the place of the tab.", ..flaw } } else if lines[i].starts_with(" ") { Flaw { fault: .Indented, line: n, key: own.clone(), why: "line ${n} of its SKILL.md has spaces before ${own}:", to_do: "Take out the spaces before it.", ..flaw } } else { junk(n, "") }
-    } else if text.is_empty() { flaw = junk(first + from, key) } else if sign == "\"" || sign == "'" {
-        flaw.fault = .Quote
-        flaw.why = "the text after ${key}: in ${there} starts with a quote, ${sign}, and does not end with it, or has something in it that ends it too early"
-        flaw.to_do = "Put the whole text in one pair of quotes, of a kind that is not in the text."
-    } else if sign == "[" || sign == "{" {
-        let behind = closed(whole)
-        flaw.fault = if behind is .Some(b) { if b.contains(": ") || b.contains(":\n") || b.ends_with(":") { .Pair } else { .Bracket } } else { .Open }
-    } else if colon && (sign == "|" || sign == ">") { flaw.fault = .Block } else if colon && sign == "?" { flaw.fault = .Pair } else if !colon && (sign == "@" || sign == "`") { flaw.fault = .Sign } else if colon {
-        // OpenCode mends a line that is not valid by itself, and none that goes on from it.
-        flaw.fault = if more.is_empty() && whole.contains(": ") { .Colon } else if text.contains(": ") || text.ends_with(":") || ["@", "`", "%", "*", "!", ",", "]", "}", "-"].any({ s => s == sign }) { .ColonLast } else { .ColonBelow }
-        flaw.why = "the text after ${key}: in ${there} has a colon in it, and no quotes around it"
-    } else if sign == "-" { flaw.fault = .Dash } else if sign == "?" { flaw.fault = .Question }
-    // The blanks before and behind the text stay as they are.
-    let (whole_line, end) = (lines[from].clone(), lines[from].trim_end().len())
-    if key.is_empty() { lines[from] = "" } else if !text.is_empty() { lines[from] = "${whole_line[0..end - text.len()]}${if flaw.fault is .NoSpace { " " } else { "" }}${in_quotes(text)}${whole_line[end..whole_line.len()]}" }
-    for i in more { lines[i] = "" }
-    if text.contains(" #") || text.contains("\t#") { flaw.to_do.push(" Whether what stands behind the # belongs to it is yours to say.") } else if quoted(flaw.fault) && more.is_empty() { flaw.to_do = "Write line ${flaw.line} so:\n${lines[from].trim_end()}" }
-    flaw
+    let out = if key.is_empty() { junk(from + 1, key) } else if !spaced { flaw(from + 1, key, "${there} has no space after ${key}:", "Put a space after ${key}:.") } else if odd is .Some(i) {
+        let own = key_in(lines[i].trim_start())
+        if lines[i].starts_with("\t") { flaw(i + 1, key, "line ${i + 1} of its SKILL.md starts with a tab, and only spaces may stand there", "Put two spaces in the place of the tab.") } else if lines[i].starts_with(" ") { flaw(i + 1, own, "line ${i + 1} of its SKILL.md has spaces before ${own}:", "Take out the spaces before it.") } else { junk(i + 1, "") }
+    } else if text.is_empty() { junk(from + 1, key) } else if sign == "\"" || sign == "'" { flaw(from + 1, key, "the text after ${key}: in ${there} starts with a quote, ${sign}, and does not end with it, or has something in it that ends it too early", "Put the whole text in one pair of quotes, of a kind that is not in the text.") } else {
+        let colon = whole.contains(": ") || whole.contains(":\n") || whole.ends_with(":")
+        Flaw { quotes: more.is_empty(), ..flaw(from + 1, key, if colon { "the text after ${key}: in ${there} has a colon in it, and no quotes around it" } else { "${there} has ${sign} at the start of the text after ${key}:, and no quotes around it" }, "Write the text after ${key}: on one line, and in quotes.") }
+    }
+    if text.contains(" #") || text.contains("\t#") { out.to_do.push(" Whether what stands behind the # belongs to it is yours to say.") } else if out.quotes { out.to_do = "Write line ${out.line} so:\n${cure.trim_end()}" }
+    (out, cure)
 }

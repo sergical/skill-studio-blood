@@ -462,9 +462,12 @@ def one_agent_and_many_skills():
     # `ask` over an author's `false`, and then a person's own word below the mark, or another program's between: the word counts, and the mark goes.
     file.write_text(edition("user-invocable: false\n")); ask(home, "set", "pdf", "ask"); asked = file.read_text()
     if asked.replace(asks, "") != edition(mark + "false\nuser-invocable: true\n") or ("claude", True, "ask") not in stands(home, "pdf")[0][1]: lost.append(["ask", asked, stands(home, "pdf")])
-    for before, by_hand, after in (("off", ("user-invocable: false", "user-invocable: true"), "user-invocable: true\n"), ("off", ("user-invocable: false\n", ""), ""), ("off", (asks, asks + "license: MIT\n"), "license: MIT\n"), ("off", ("user-invocable: false", "# Mine.\nuser-invocable: false # mine"), "# Mine.\n# mine\n")):
-        file.write_text(edition("")); ask(home, "set", "pdf", before); file.write_text(file.read_text().replace(*by_hand)); ask(home, "set", "pdf", "auto")
+    for author, before, by_hand, after in (("user-invocable: no\n", "ask", ("user-invocable: true", "user-invocable: false"), "user-invocable: false\n"), ("", "off", ("user-invocable: false", "user-invocable: true"), "user-invocable: true\n"), ("", "off", ("user-invocable: false\n", ""), ""), ("", "off", (asks, asks + "license: MIT\n"), "license: MIT\n"), ("", "off", ("user-invocable: false", "# Mine.\nuser-invocable: false # mine"), "# Mine.\n# mine\n")):
+        file.write_text(edition(author)); ask(home, "set", "pdf", before); file.write_text(file.read_text().replace(*by_hand)); ask(home, "set", "pdf", "auto")
         if file.read_text() != edition(after): lost.append([by_hand, file.read_text()])
+    # A word that every agent takes for yes is left as it is, without a mark.
+    file.write_text(edition("user-invocable: True\n")); ask(home, "set", "pdf", "ask")
+    if file.read_text().replace(asks, "") != edition("user-invocable: True\n"): lost.append(["True", file.read_text()])
     # OpenCode's own flag, which a person turned between.
     file.write_text(edition("user-invocable: false\nmetadata:\n  opencode/autoinvoke: false\n")); ask(home, "set", "pdf", "off"); file.write_text(file.read_text().replace("autoinvoke: false", "autoinvoke: true")); ask(home, "set", "pdf", "auto")
     if file.read_text() != edition("user-invocable: false\nmetadata:\n  opencode/autoinvoke: true\n"): lost.append(["OpenCode", file.read_text()])

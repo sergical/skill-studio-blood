@@ -52,7 +52,7 @@ test "a skill is off for OpenCode only when none of its own agents loads it" {
     ]
     for (settings, file, loads) in cases {
         let ws = switches_in(a, "opencode.json", settings) ?? []
-        if !file.is_empty() { ws.append_move(own_agent_in(a, "mine", file) ?? []) }
+        if !file.is_empty() { ws.append_move(own_agent_in("mine", file) ?? []) }
         assert std.text.join(own_agents(ws, "pdf").filter { x => !(x.1 is .Some(w) && w.value == "off") }.map { x => x.0.clone() }, " ") == loads
     }
 }
