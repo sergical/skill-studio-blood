@@ -863,7 +863,15 @@ def any_one_change():
 
     # Settings kept elsewhere behind a link, and moved. When this fails: `change.planned`, where a file is gone.
     home = new_home(); settings = home / ".claude/settings.json"; old, new = home / "dots/a.json", home / "dots/b.json"; old.parent.mkdir(); old.write_text("{}\n"); settings.symlink_to(old)
-    id = ask(home, "set", "pdf", "off", "--agent", "claude")["undo"]; old.rename(new); settings.unlink(); settings.symlink_to(new); was = files(home); no = ask(home, "undo", id)
+    git_in(old.parent, "init", "-q")
+    git_in(old.parent, "add", old.name)
+    was = files(home)
+    no = ask(home, "set", "pdf", "off", "--agent", "claude")
+    case("a personal setting linked to a tracked file waits for consent before saving the choice",
+         no.get("error") == "shared_settings" and not no["undo"] and files(home) == was, no)
+    yes = ask(home, *no["next"][0]["args"])
+    case("consent changes the linked file", yes["end"] == "Done" and json.loads(old.read_text())["skillOverrides"]["pdf"] == "off", yes)
+    id = yes["undo"]; old.rename(new); settings.unlink(); settings.symlink_to(new); was = files(home); no = ask(home, "undo", id)
     case("undo of a setting whose file was moved says where it is now, and changes nothing", no["end"] == "Failed" and "dots/b.json" in no["said"] and files(home) == was and not past(home)[0]["next"], no)
 
     # A command that stores every choice, but writes only one. When these fail: `skill` of `change.Set`, which `fulfil` in the package `app` gives, or `back` in `change.ready`.
