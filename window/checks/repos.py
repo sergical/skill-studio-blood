@@ -1,8 +1,22 @@
 """After window/run.sh build, run python3 window/checks/repos.py with Accessibility access."""
-import json, subprocess, tempfile
+import json, subprocess, tempfile, time
 from pathlib import Path
 
 from setup import ax, opened, program, root
+
+
+def wait_for_write(path, before):
+    # Apply and Undo return while Blood is still writing.
+    until = time.monotonic() + 20
+    while time.monotonic() < until:
+        try:
+            now = path.read_bytes()
+        except FileNotFoundError:
+            now = None
+        if now != before:
+            return now
+        time.sleep(0.1)
+    raise AssertionError(f"No change to {path.name}")
 
 
 def check(home):
@@ -47,6 +61,7 @@ def check(home):
         wait("opencode.json")
         assert state(one, "paper") == "auto"
         use("button", "Apply")
+        tracked = wait_for_write(one / "opencode.json", b"{}\n")
         assert state(one, "paper") == "off" and state(two, "paper") == "auto"
         before = float(use("page-scroll", "middle"))
         assert 0.45 < before < 0.55
@@ -61,6 +76,7 @@ def check(home):
         use("menu", "Forward")
         compare(two, "receipt")
         use("menu", "Undo")
+        wait_for_write(one / "opencode.json", tracked)
         assert state(one, "paper") == state(two, "paper") == "auto"
         assert all((repo / "opencode.json").read_text() == "{}\n" for repo in [one, two])
         compare(two, "receipt")
@@ -70,9 +86,11 @@ def check(home):
         use("choose", "Codex in this repo", "Off")
         wait("config.toml")
         use("button", "Apply")
-        assert str(two) in (home / ".codex/config.toml").read_text()
+        personal = home / ".codex/config.toml"
+        changed = wait_for_write(personal, None)
+        assert str(two) in changed.decode()
         use("menu", "Undo")
-        assert not (home / ".codex/config.toml").exists()
+        assert wait_for_write(personal, changed) is None
         print("The repo skill changed only personal Codex settings and Undo restored them.")
         use("menu", "Manage Repos…")
         wait("Exclude ~/Second")
@@ -140,9 +158,48 @@ def navigation(home):
         print("After hiding the filtered agent and going Back:", use("names", str(answer)).strip())
 
 
+def reading(home):
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "SKILL_STUDIO_HISTORY": "ask"}
+    repo = home / "Shop"
+    (home / ".codex").mkdir()
+    for folder, name in [(home, "alpha"), (home, "paper"), (home, "zeta"), (repo, "invoice")]:
+        at = folder / ".agents/skills" / name
+        at.mkdir(parents=True)
+        body = "A paragraph.\n\n" * 150
+        (at / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Read {name}.\n---\n{body}")
+    for args in [["agents", "settings", "off"], ["set", "paper", "zeta", "ask"]]:
+        subprocess.run([program, *args], cwd=home, env=env, check=True, capture_output=True)
+
+    with opened(home, repo) as (wait, use):
+        wait("Skills, 4")
+        use("menu", "Home folder")
+        wait("Skills, 3")
+        use("menu", "~/Shop")
+        wait("invoice")
+        print("With history off, the starting repo stayed in the picker after Home.")
+        use("menu", "Home folder")
+        wait("Global · ~/.agents/skills/alpha")
+
+        for control, expected in [("menu", 0), ("shelf", 0.5)]:
+            assert 0.45 < float(use("page-scroll", "middle")) < 0.55
+            use(control, "Only when I ask")
+            wait("Global · ~/.agents/skills/paper")
+            before = float(use("page-scroll", "read"))
+            assert abs(before - expected) < 0.02, (control, before)
+            use("open", "zeta")
+            wait("Global · ~/.agents/skills/zeta")
+            use("menu", "Back")
+            wait("Global · ~/.agents/skills/paper")
+            after = float(use("page-scroll", "read"))
+            assert abs(after - before) < 0.02, (control, before, after)
+            print(f"Reading position after {control} choice {before:.3f}, after Back {after:.3f}")
+
+
 if __name__ == "__main__":
     subprocess.run(["swiftc", root / "window/checks/ax.swift", "-o", ax], check=True)
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder).resolve())
     with tempfile.TemporaryDirectory() as folder:
         navigation(Path(folder).resolve())
+    with tempfile.TemporaryDirectory() as folder:
+        reading(Path(folder).resolve())

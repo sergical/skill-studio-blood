@@ -11,10 +11,10 @@ program = app / "Helpers/skill-studio"
 
 
 @contextlib.contextmanager
-def opened(home):
+def opened(home, cwd="/"):
     env = dict(HOME=str(home), CFFIXED_USER_HOME=str(home), ZDOTDIR=str(home), SHELL="/bin/zsh",
                PATH="/usr/bin:/bin:/usr/sbin:/sbin", USER=os.environ["USER"], TMPDIR=os.environ["TMPDIR"])
-    window = subprocess.Popen([app / "MacOS/SkillStudio"], cwd="/", env=env)
+    window = subprocess.Popen([app / "MacOS/SkillStudio"], cwd=cwd, env=env)
     try:
         def press(*args):
             return subprocess.run([ax, str(window.pid), *args], capture_output=True, text=True, timeout=8)
@@ -61,7 +61,16 @@ def check(home):
     own = repo / ".agents/skills/invoice"
     own.mkdir(parents=True)
     (own / "SKILL.md").write_text("---\nname: invoice\ndescription: Process invoices.\n---\n")
-    subprocess.run(["git", "init", "-q"], cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, check=True)
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=test@example.invalid", *args],
+                       cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, check=True, capture_output=True)
+
+    git("init", "-b", "empty")
+    git("commit", "--allow-empty", "-m", "Empty")
+    git("switch", "-c", "project")
+    git("add", ".agents")
+    git("commit", "-m", "Add a skill")
     log = home / "moved/sessions/one.jsonl"
     log.write_text("".join(json.dumps({"type": kind, "timestamp": at, "payload": payload}, separators=(",", ":")) + "\n"
                            for kind, payload in [("session_meta", {"id": "one", "cwd": str(repo)}), ("response_item", call)]))
@@ -88,6 +97,18 @@ def check(home):
         use("button", "Done")
         use("menu", "~/Shop")
         wait("invoice")
+        git("switch", "empty")
+        wait("Skills, 1", gone="invoice")
+        use("menu", "Manage Repos…")
+        wait("No repos with skills to show.")
+        use("button", "Done")
+        wait('AXMenuButton "~/Shop"', gone="Done")
+        use("menu", "Home folder")
+        wait('AXMenuButton "Home folder"')
+        git("switch", "project")
+        use("menu", "Back")
+        wait("invoice")
+        print("A branch without skills kept the session repo open. Back found its skill after switching back.")
         use("menu", "Settings…")
         wait("Save")
         use("toggle", "Read agent history")

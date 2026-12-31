@@ -7,6 +7,7 @@ nonisolated struct Repos: Decodable, Sendable {
         var id: String { repo }
     }
 
+    var counted: String?
     var repos: [Row]
     var empty, hidden: [String]
     var unread: [SkillList.Unread]

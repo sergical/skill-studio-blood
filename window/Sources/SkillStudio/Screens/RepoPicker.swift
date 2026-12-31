@@ -28,7 +28,11 @@ struct RepoMenu: View {
             ForEach(navigation.repos?.repos ?? []) { row in
                 Text(row.folder).tag(Optional(row.repo))
             }
-            if let repo = browser.library.repo, navigation.repos?.repos.contains(where: { $0.repo == repo }) != true {
+            if let repo = navigation.startingRepo, repo != browser.library.repo, let repos = navigation.repos,
+               navigation.offers(repo), !repos.repos.contains(where: { $0.repo == repo }) {
+                Text(browser.library.label(repo)).tag(Optional(repo))
+            }
+            if let repo = browser.library.repo, navigation.offers(repo), navigation.repos?.repos.contains(where: { $0.repo == repo }) != true {
                 Text(browser.library.label(repo)).tag(Optional(repo))
             }
         }
