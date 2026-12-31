@@ -1,7 +1,7 @@
 """After window/run.sh build, run python3 window/checks/acts.py with Accessibility access.
 Each button on the page of a skill is pressed in the real app. The files then equal those that the command makes in a second home.
 """
-import os, shutil, socket, subprocess, tempfile, time
+import http.server, json, os, shutil, socket, subprocess, tempfile, threading, time
 from pathlib import Path
 
 from setup import opened, program
@@ -38,6 +38,15 @@ def files(home):
     return {str(p.relative_to(home)): (p.read_bytes().replace(str(home).encode(), b"~"), p.stat().st_mode) for folder in (".agents", ".codex", ".pi") for p in (home / folder).rglob("*") if p.is_file() and "skill-studio-blood" not in str(p)}
 
 
+class Store(http.server.BaseHTTPRequestHandler):
+    """Stands in for Skill Studio's server, which asks skills.sh."""
+    asked = []
+    def do_GET(self):
+        self.asked.append(self.path); self.send_response(200); self.end_headers()
+        self.wfile.write(json.dumps({"data": [{"name": n, "source": s, "installs": 1234, "sourceType": k} for n, s, k in (("fresh", "acme/pack", "github"), ("charts", "docs.example.org", "well-known"))]}).encode())
+    def log_message(self, *_): pass
+
+
 def check(base):
     pack = base / "pack"
     for n in ("plain", "edited"): write(pack / f"skills/{n}/SKILL.md", text_of(n))
@@ -53,6 +62,9 @@ def check(base):
 
         ruler = base / "ruler"; write(ruler / "SKILL.md", text_of("ruler")); write(ruler / "run.py", "import zlib\nexec(zlib.decompress(DATA))\n")
         for home in (one, two): write(home / ".gitconfig", f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/acme/\n')
+
+        store = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Store); threading.Thread(target=store.serve_forever, daemon=True).start()
+        write(one / ".zprofile", f"export SKILL_STUDIO_SERVER=http://127.0.0.1:{store.server_port}\n")
 
         def same(*command):
             # 4 is for a change that left something as it was, such as an update of a source with a skill that was edited here.
@@ -115,6 +127,9 @@ def check(base):
             use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", str(ruler)); press("Continue", "Add ruler?"); told = wait("Use ruler.")
             assert "A script may hide the code it runs" in told and "run.py" in told, told
             press("Trust and Add"); same("add", str(ruler)); undone("an added folder")
+            # One that skills.sh has: the words go out only by that button, and the skill is read before it is added.
+            use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", "fresh paint"); wait("Search skills.sh"); assert not Store.asked; press("Search skills.sh", "On skills.sh for fresh paint"); wait("Not in a repo on GitHub")
+            press("Read fresh from acme/pack"); wait("Use fresh."); press("Trust and Add"); same("add", "acme/pack", "fresh", "--trust"); undone("a skill found on skills.sh"); assert len(Store.asked) == 1 and "q=fresh%20paint" in Store.asked[0], Store.asked
             # All that a source brought, together.
             write(base / "pack/skills/plain/SKILL.md", text_of("plain", "Newest.\n")); git(base / "pack", "commit", "-qam", "z")
             use("shelf", "Sources"); wait("Every folder"); press("Look Now"); wait("Sources, 1 newer")

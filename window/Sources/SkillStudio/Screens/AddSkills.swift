@@ -1,10 +1,13 @@
 import SwiftUI
 
 /// Skills are added in three steps: where from, which ones, and what they hold. Nothing is written before the last button.
+/// Instead of a source the person can type words, and gets what skills.sh has for them. One of those is read next.
 struct AddSkills: View {
     let browser: Browser
 
     @State private var typed = ""
+    /// What skills.sh has for the words that were typed.
+    @State private var finds: Finds?
     /// The skills of the source, to choose from.
     @State private var list: Offer?
     @State private var chosen: Set<Offer.Skill.ID> = []
@@ -15,14 +18,18 @@ struct AddSkills: View {
     /// What is asked for now. Cancel ends it.
     @State private var asking: Task<Void, Never>?
     @State private var isAdding = false
+    @State private var isFinding = false
     @FocusState private var isTyping: Bool
 
     private var isBusy: Bool { asking != nil || isAdding }
+    private var source: String { typed.trimmingCharacters(in: .whitespaces) }
+    /// A source is a repo, an address or a folder, and each has one of these signs. Anything else is words to look for.
+    private var isWords: Bool { !source.contains("/") && !source.contains(":") && !source.hasPrefix("~") && !source.hasPrefix(".") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.title2).bold()
-            if let told { reading(told) } else if let list { choosing(list) } else { source }
+            if let told { reading(told) } else if let list { choosing(list) } else { start }
             if let problem {
                 Text(problem).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .onAppear { AccessibilityNotification.Announcement(problem).post() }
@@ -31,7 +38,7 @@ struct AddSkills: View {
                 if list != nil || told != nil { Button("Back") { back() }.disabled(isBusy) }
                 if isBusy {
                     ProgressView().controlSize(.small)
-                    Text(isAdding ? "Adding" : "Reading the source").foregroundStyle(.secondary)
+                    Text(isAdding ? "Adding" : isFinding ? "Asking skills.sh" : "Reading the source").foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Cancel") {
@@ -57,19 +64,49 @@ struct AddSkills: View {
 
     // MARK: Where from
 
-    private var source: some View {
+    private var start: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Source", text: $typed, prompt: Text("owner/repo"))
+            TextField("Source", text: $typed, prompt: Text("owner/repo, or words to look for"))
                 .accessibilityLabel("Source")
                 .textFieldStyle(.roundedBorder)
                 .focused($isTyping)
                 .onAppear { isTyping = true }
                 .disabled(isBusy)
-            Text("A repo on GitHub as owner/repo, a folder in one, an https or ssh address of git, or a folder on this Mac. You see what is in it before anything is added.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer()
+            if let finds { found(finds) } else {
+                Text("A repo on GitHub as owner/repo, a folder in one, an https or ssh address of git, or a folder on this Mac. Or words, to search skills.sh. You see what is in a skill before it is added.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func found(_ finds: Finds) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(finds.skills.isEmpty ? "skills.sh has no skill for \(finds.words)." : finds.words.isEmpty ? "Most installed on skills.sh" : "On skills.sh for \(finds.words)")
+                .font(.callout).foregroundStyle(.secondary)
+            List(finds.skills) { skill in
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(skill.name)
+                        Text(([skill.source, skill.installs.map { "\($0.formatted()) \($0 == 1 ? "install" : "installs")" }] as [String?]).compactMap(\.self).joined(separator: " · "))
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        if let note = note(skill.here) { Text(note).font(.callout).foregroundStyle(.orange) }
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer()
+                    if let address = skill.address {
+                        Button("Read…") { read(address, [skill.name]) }.accessibilityLabel("Read \(skill.name) from \(skill.source)")
+                    } else {
+                        Text("Not in a repo on GitHub").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .listRowSeparator(.hidden)
+            }
+            .scrollContentBackground(.hidden)
+            .accessibilityLabel("Skills on skills.sh")
+        }
+        .disabled(isBusy)
     }
 
     // MARK: Which ones
@@ -98,7 +135,11 @@ struct AddSkills: View {
 
     private func note(_ skill: Offer.Skill) -> String? {
         if skill.canAdd == false { return skill.why ?? "It cannot be added." }
-        guard let here = skill.here, !here.isEmpty else { return nil }
+        return note(skill.here ?? [])
+    }
+
+    private func note(_ here: [Offer.Skill.Here]) -> String? {
+        if here.isEmpty { return nil }
         return here.contains { $0.isSameSource == true } ? "On this Mac already" : "Another skill of this name is on this Mac"
     }
 
@@ -134,13 +175,13 @@ struct AddSkills: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(told.confirm == nil || isBusy || !browser.library.canChange)
         } else if let list {
-            Button("Continue") { read(list.skills.filter { chosen.contains($0.id) }.map(\.asked)) }
+            Button("Continue") { read(source, list.skills.filter { chosen.contains($0.id) }.map(\.asked)) }
                 .keyboardShortcut(.defaultAction)
                 .disabled(chosen.isEmpty || isBusy)
         } else {
-            Button("Continue") { read([]) }
+            Button(source.isEmpty ? "Show the Most Installed" : isWords ? "Search skills.sh" : "Continue") { if isWords { find() } else { read(source, []) } }
                 .keyboardShortcut(.defaultAction)
-                .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || isBusy)
+                .disabled(isBusy)
         }
     }
 
@@ -149,9 +190,19 @@ struct AddSkills: View {
         if told != nil, list != nil { told = nil } else { (told, list, chosen, words) = (nil, nil, [], "") }
     }
 
-    private func read(_ names: [String]) {
+    private func find() {
+        (problem, isFinding) = (nil, true)
+        asking = Task {
+            defer { (asking, isFinding) = (nil, false) }
+            do throws(Trouble) {
+                let answer = try await browser.library.find(source)
+                if !Task.isCancelled { finds = answer }
+            } catch { if !Task.isCancelled { problem = error.words } }
+        }
+    }
+
+    private func read(_ source: String, _ names: [String]) {
         problem = nil
-        let source = typed.trimmingCharacters(in: .whitespaces)
         asking = Task {
             defer { asking = nil }
             do throws(Trouble) {

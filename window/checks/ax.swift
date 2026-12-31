@@ -167,8 +167,8 @@ case "type":
 case "button", "toggle":
     let roles = args[2] == "toggle" ? ["AXCheckBox", "AXSwitch"] : ["AXButton", "AXLink"]
     var inList: AXUIElement?
-    // A list of choices names each by all its words.
-    if args[2] == "toggle" { all(window) { e, _ in if inList == nil, roles.contains(text(e, kAXRoleAttribute)), name(e).hasPrefix(args[3] + ",") { inList = e } } }
+    // A list of choices names each by all its words. A button can stand in the row of a list too.
+    all(window) { e, _ in if inList == nil, roles.contains(text(e, kAXRoleAttribute)), args[2] == "toggle" ? name(e).hasPrefix(args[3] + ",") : name(e) == args[3] { inList = e } }
     guard let control = inList ?? find(window, { roles.contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }) else {
         print("No such control: \(args[3])"); exit(1)
     }

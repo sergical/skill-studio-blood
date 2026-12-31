@@ -630,6 +630,11 @@ final class Library {
         return try await program.inRepo(nil).offer(source, names)
     }
 
+    func find(_ words: String) async throws(Trouble) -> Finds {
+        await asking?.value
+        return try await program.inRepo(nil).find(words)
+    }
+
     /// Adds what the person has read, in the words the program gave for it.
     func add(_ args: [String], _ names: [String], ended: @escaping (Place) -> Void) {
         begin(Press(what: .offered(args, words(args, about: names), names), place: .offer(args, nil), ended: ended))

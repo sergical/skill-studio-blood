@@ -108,6 +108,15 @@ nonisolated struct Program: Sendable {
         return Offered(said: answer.said, offer: offer, confirm: answer.confirm)
     }
 
+    /// What skills.sh has for these words, or without any its most installed skills. Only the words go there, and only when a person asks.
+    func find(_ words: String) async throws(Trouble) -> Finds {
+        // A word that starts with `-` would be an option.
+        let words = words.split(separator: " ").map { String($0.drop { $0 == "-" }) }.filter { !$0.isEmpty }
+        let reply: Reply<Finds?> = try await ask(reading(["find"] + words + ["--limit", "50"]))
+        guard let finds = reply.content else { throw .unreadable }
+        return finds
+    }
+
     /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
     func take(_ args: [String]) async throws(Trouble) -> Reply<Change?> {
         try await ask(changing(args))
@@ -226,7 +235,7 @@ nonisolated struct Program: Sendable {
     }
 
     /// Those that ask a source first wait for the network and for git.
-    private func time(for words: [String]) -> Duration { ["add", "update", "outdated"].contains(words[0]) ? max(patience, .seconds(180)) : patience }
+    private func time(for words: [String]) -> Duration { ["add", "update", "outdated", "find"].contains(words[0]) ? max(patience, .seconds(180)) : patience }
 
     @concurrent
     private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {
