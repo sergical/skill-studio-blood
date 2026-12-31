@@ -1467,6 +1467,11 @@ def list_and_show():
     rows = ask(home, "list")["data"]; mine = {s["name"]: s["record"]["used"] and s["record"]["used"]["sessions"] for s in rows["skills"]}
     case("list has the uses that uses counted, and --not-used leaves out what is not known", (first["skills"], first["counted"]) == ([], None) and mine == counted and mine["tools:lint"] == 0 and None in counted.values() and set(names("--not-used")) == {n for n in mine if mine[n] == 0} and "pdf" not in names("--not-used"), [counted, mine, names("--not-used")])
 
+    # The window shows the uses of a chosen agent from this field. When this fails: `by_agent` in `part_of`.
+    alone = {a["id"]: {s["id"]: s["record"] for s in ask(home, "list", "--agent", a["id"])["data"]["skills"]} for a in rows["agents"]}
+    each = {a: {s["id"]: next(b["used"] for b in s["record"]["by_agent"] if b["agent"] == a) for s in rows["skills"]} for a in alone}
+    case("each row of list has the uses by each agent, as list --agent has them, which leaves the field out", all(each[a][i] == r["used"] and "by_agent" not in r for a, of in alone.items() for i, r in of.items()) and len({str(x) for x in each.values()}) > 1, [each, alone])
+
     # When this fails: `id` in `answer.skills`, or `by_id`. The page of a skill, its buttons and the list are about the same copy.
     row = next(s for s in rows["skills"] if s["path"] == str(home / ".claude/skills/pdf")); page = ask(home, "show", row["id"])["data"]["skills"]
     # What `set --here` accepts is in `show` alone.

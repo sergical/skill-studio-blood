@@ -33,6 +33,13 @@ nonisolated struct Program: Sendable {
         return Reply(said: reply.said, undo: nil, isPartial: reply.isPartial, content: list)
     }
 
+    /// The skills that have a problem, by the program's own rule. It reads their scripts for it, so it is asked only for this.
+    func withProblem() async throws(Trouble) -> Set<Skill.ID> {
+        let reply: Reply<SkillList?> = try await ask(reading("list", "--problems"))
+        guard let list = reply.content else { throw .unreadable }
+        return Set(list.skills.map(\.id))
+    }
+
     func show(_ skill: Skill.ID) async throws(Trouble) -> Pages {
         let reply: Reply<Pages?> = try await ask(reading("show", skill))
         guard let pages = reply.content else { throw .unreadable }

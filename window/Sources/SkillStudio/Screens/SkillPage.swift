@@ -170,7 +170,7 @@ private struct SwitchRow: View {
                 if !stand.can.isEmpty {
                     WantSwitch(
                         label: name, can: library.canChange ? stand.can : [],
-                        why: library.canChange ? stand.why : "Nothing can be changed until the folders of your agents are known and read.", taken: shown.want
+                        why: library.why(stand), taken: shown.want
                     ) { library.press($0, at: place) }
                 } else if let state = shown.want {
                     Text(state.title)
@@ -182,12 +182,7 @@ private struct SwitchRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, logo == nil ? 0 : 24)
             }
-            if let note = library.note, note.place == place {
-                Text(note.words).font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
-                    .padding(.leading, logo == nil ? 0 : 24)
-                    .onAppear { AccessibilityNotification.Announcement(note.words).post() }
-            }
-            if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library, history: history).fontWeight(.regular) }
+            SaidAtSwitch(place: place, library: library, history: history).padding(.leading, logo == nil ? 0 : 24)
         }
         .padding(.vertical, 5)
         // Most answers come within a few frames. A spinner that only flashes would be noise.
@@ -203,11 +198,40 @@ private struct SwitchRow: View {
     private func words(_ progress: Library.Progress?) -> String? {
         if let progress { return progress == .working ? "Still working" : "Waiting" }
         return switch shown {
-        case .unknown: "Not known at the moment"
         case .told(.agentOnly) where !stand.can.isEmpty: "Only the agent may start it"
-        case .told(nil): (stand as? Skill.One).map { library.loads($0) == false ? "Not loaded" : "Not known" }
-        default: nil
+        case .told(.some): nil
+        case .told(nil) where !(stand is Skill.One): nil
+        default: library.words(stand, of: skill)
         }
+    }
+}
+
+extension Library {
+    /// Why a choice of a switch is closed.
+    func why(_ stand: any Stand) -> String? { canChange ? stand.why : "Nothing can be changed until the folders of your agents are known and read." }
+
+    /// How one agent stands to a skill.
+    func words(_ stand: any Stand, of skill: Skill.ID) -> String {
+        switch shown(stand, of: skill) {
+        case .unknown: "Not known at the moment"
+        case .told(let want?): want.title
+        case .told(nil): (stand as? Skill.One).map(loads) == false ? "Not loaded" : "Not known"
+        }
+    }
+}
+
+/// What came of the last press at one switch, on the page of a skill and beside the grid.
+struct SaidAtSwitch: View {
+    let place: Library.Place
+    let library: Library
+    let history: History
+
+    var body: some View {
+        if let note = library.note, note.place == place {
+            Text(note.words).font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
+                .onAppear { AccessibilityNotification.Announcement(note.words).post() }
+        }
+        if let complaint = library.complaints[place] { Complained(complaint: complaint, library: library, history: history).fontWeight(.regular) }
     }
 }
 

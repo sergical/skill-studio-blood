@@ -23,12 +23,11 @@ extension LibraryTests {
     @Test func `each day of the calendar has the number that uses tells, for all and for each agent and start, and an agent without history has none`() async throws {
         try await addHistory()
         let browser = Browser(library: library)
-        browser.shelf = .all
+        browser.shelf = .changes
         await browser.start()
-        #expect(browser.activity.told == nil)
         let activity = browser.activity
         browser.shelf = .activity
-        await browser.recount()
+        await browser.count()
 
         let rows = try await rows()
         #expect(rows.count > 200)
@@ -62,41 +61,38 @@ extension LibraryTests {
     @Test func `the first start counts by itself, a count that fails keeps the numbers, and a day before the known history is not empty`() async throws {
         try FileManager.default.removeItem(at: home.appending(path: ".agents/skill-studio-blood/uses"))
         let browser = Browser(library: library)
-        browser.shelf = .all
+        browser.shelf = .changes
         let activity = browser.activity
         await browser.library.look()
         #expect(!activity.isOffered)
         try steer("fault", "crash")
-        await browser.recount()
+        await browser.count()
         #expect(activity.isOffered && activity.trouble == .crashed)
         try steer("fault", "")
         await browser.start()
         #expect(activity.hasSomething && activity.trouble == nil)
         let month = activity.month
         #expect(month.tally(of: nil).found == 3)
-        // Nothing is counted while nobody sees it.
-        let ran = try runs("uses")
-        await browser.recount()
-        #expect(try runs("uses") == ran)
 
         browser.shelf = .activity
+        let ran = try runs("uses")
         // Look Again, twice while a count runs, starts one more after it.
         try steer("delay", "0.5")
-        async let first: Void = browser.recount()
+        async let first: Void = browser.count()
         try await Task.sleep(for: .milliseconds(100))
-        async let second: Void = browser.recount(again: true)
-        async let third: Void = browser.recount(again: true)
+        async let second: Void = browser.count()
+        async let third: Void = browser.count()
         _ = await (first, second, third)
         #expect(try runs("uses") == ran + 2)
         try steer("delay", "")
 
         try steer("fault", "crash")
-        await browser.recount()
+        await browser.count()
         #expect(activity.trouble == .crashed)
         #expect(activity.month == month)
 
         try steer("fault", "later")
-        await browser.recount()
+        await browser.count()
         #expect(activity.trouble == nil)
         #expect(activity.month.days.map { $0.isWhole } == [Bool](repeating: false, count: 24) + [Bool](repeating: true, count: 6))
         #expect(activity.month.days[0].words == nil)

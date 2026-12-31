@@ -3,16 +3,17 @@ import Foundation
 
 /// Hears from macOS of every change at some paths or below them, also at those where nothing is yet.
 final class Watch {
-    private var paths: [String] = []
+    private(set) var paths: [String] = []
     private var stream: FSEventStreamRef?
     /// Those that hold the links on the way.
     private var folders: [any DispatchSourceFileSystemObject] = []
-    private let changed: () -> Void
+    /// Gets the paths that macOS names, and for a link that leads elsewhere the link.
+    private let changed: ([String]) -> Void
 
     /// The number of the newest change on this Mac. What `follow` gets from before a look, so that nothing after that is missed.
     static var now: FSEventStreamEventId { FSEventsGetCurrentEventId() }
 
-    init(changed: @escaping () -> Void) {
+    init(changed: @escaping ([String]) -> Void) {
         self.changed = changed
         // macOS opens a file for every folder over each path. It gives an app 256, and watches nothing when they do not do.
         var room = rlimit()
@@ -35,10 +36,11 @@ final class Watch {
         }
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        // The end of what happened before is told as an event too. All others count, also those that name no path because macOS lost some.
-        let heard: FSEventStreamCallback = { _, info, count, _, flags, _ in
-            guard let info, (0..<count).contains(where: { flags[$0] & UInt32(kFSEventStreamEventFlagHistoryDone) == 0 }) else { return }
-            MainActor.assumeIsolated { Unmanaged<Watch>.fromOpaque(info).takeUnretainedValue().changed() }
+        let heard: FSEventStreamCallback = { _, info, count, paths, flags, _ in
+            let names = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
+            let events = (0..<count).map { (path: String(cString: names[$0]), flags: flags[$0]) }
+            guard let info else { return }
+            MainActor.assumeIsolated { Unmanaged<Watch>.fromOpaque(info).takeUnretainedValue().hear(events) }
         }
         // The root of each path is watched, because a folder above it that is moved away is no change below it.
         let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot
@@ -48,6 +50,12 @@ final class Watch {
         guard FSEventStreamStart(stream) else { return refused() }
         paths = new
         return true
+    }
+
+    /// All that macOS tells of the paths comes in here. The end of what happened before is told as an event too. All others count, also those that name no path because macOS lost some.
+    func hear(_ events: [(path: String, flags: FSEventStreamEventFlags)]) {
+        let heard = events.filter { $0.flags & UInt32(kFSEventStreamEventFlagHistoryDone) == 0 }.map(\.path)
+        if !heard.isEmpty { changed(heard) }
     }
 
     /// Hears when one of these links leads elsewhere, or their folder is another one. The folder is kept open and not the links, since it stays when they are replaced.
@@ -63,7 +71,7 @@ final class Watch {
             before = now
             // The next look has all of it watched anew, also when its paths are the same.
             self?.paths = []
-            self?.changed()
+            self?.changed(links)
         }
         source.setCancelHandler { close(file) }
         source.resume()

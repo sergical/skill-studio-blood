@@ -55,6 +55,16 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/agent-cursor-dark.png)
 ![A skill of an agent, with the way back above the list](../../window/shots/agent-skill-light.png)
 ![The same in the dark](../../window/shots/agent-skill-dark.png)
+![All skills by agents, with one cell just turned off and its Undo](../../window/shots/grid-light.png)
+![The same in the dark](../../window/shots/grid-dark.png)
+![Filters on: what Codex loads, with a problem](../../window/shots/grid-problem-light.png)
+![The same in the dark](../../window/shots/grid-problem-dark.png)
+![Sorted by the uses of the chosen agent](../../window/shots/grid-uses-codex-light.png)
+![The same in the dark](../../window/shots/grid-uses-codex-dark.png)
+![Filters that leave nothing](../../window/shots/grid-empty-light.png)
+![The same in the dark](../../window/shots/grid-empty-dark.png)
+![The list, sorted by uses](../../window/shots/list-uses-light.png)
+![The same in the dark](../../window/shots/list-uses-dark.png)
 ![No skill at all](../../window/shots/home-empty-light.png)
 ![The same in the dark](../../window/shots/home-empty-dark.png)
 ![First start without any history: no Activity in the sidebar](../../window/shots/activity-first-start-light.png)
@@ -62,7 +72,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 33 tests, half a minute, no window. Four wait for macOS to tell of a file change: they can fail while `fseventsd` is overloaded, as by `checks/cuts.py`
+window/run.sh test                # 43 tests, one to two minutes, no window. One waits for macOS itself to tell of a file change, which shows that it reaches us and not that no edit is missed; the others give the watcher the path
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -99,6 +109,8 @@ Where a path is a link macOS would follow the folder it leads to, so the folder 
 | Killed during a look, crashing, hanging | The old list stayed, with one line and Try Again. It tried once more by itself 5 s later and then no more. A hang shows after 10 s |
 | A folder that macOS keeps closed | With an answer made up by the stand-in: the line in the pictures. The button opened "Files & Folders" in System Settings for a folder in Documents. "Permission denied" keeps its own line, without that button |
 | Links | Each within about 0.1 s: a skill edited behind a link inside a plugin's folder of Codex; the link that `CODEX_HOME` goes through replaced in one move, and an edit where it leads then. 200 writes to a log there caused no look. The same link replaced by one to the same place and then by another one, and its folder moved aside with a new one put at its name: heard. 200 files made beside the link caused no look. 400 links in one folder take one open file |
+| macOS loses changes | While many programs write, `fseventsd` never tells of some: of 25 files written it named 8, and in a worse hour 28 of 600, to a small program with none of our code. So when the person comes back to the window all is read again, but not twice within three seconds, and after a change that runs: a test in which macOS tells nothing. With the grid of 444 skills scrolled down, the choice and the rows stayed in place; the times are in [The list, its filters and the grid](#the-list-its-filters-and-the-grid) |
+| Each path that macOS names | A test gives the watcher one event for one change: a file, a setting, a new link, a folder that is gone, and an event without a path. Each brings exactly one look |
 | macOS refuses to tell of changes | The window says so in one line. Try Again asks macOS again: the line went and the next edit was heard |
 | 400 skills linked from another folder | macOS opens a file for each folder over each path, 4,600 here. An app gets 256, and then nothing was watched and nothing said so. Now the app asks for more room when it starts |
 
@@ -116,7 +128,7 @@ day, hour, skill and repo, in [Month.swift](../../window/Sources/SkillStudio/Sta
 | Not known | An agent without a known history shows "–" on each day, never 0, and its `why`. So does a day before `since`; when other agents had uses on it, their number has a "+". An agent that left no history takes nothing from the others; one whose history cannot be read (`may_have_more`) makes no day whole, seen with the logs of Claude Code closed. Also a test |
 | A skill's link | Opens the copy that the agent which used it loads, of the repo it was used in before one for the whole Mac. No link when there is no such copy here. Also a test |
 | Without any history | No Activity in the sidebar. When the first count failed it is there, and says why |
-| When it counts | At the start as long as no agent is known to have a history, when Activity is opened, when the person comes back to the window with Activity open, when a new day begins, and with Look Again there. One count at a time, and the old numbers stay. Look Again during a count starts one more after it. The time shown is that of the program. Not at every look, because counting reads logs. The system's notice of a new day was posted by hand, and one more count ran |
+| When it counts | At the start, when Home, an agent, Activity or the skills are opened, when the person comes back to the window, when a new day begins, with Look Again, and when skills are sorted or filtered by uses. One place counts, one count at a time, and the old numbers stay. Who asks gets the numbers from after that moment: a count that began before is followed by one more. None is stopped because the person goes elsewhere: three tests. The time shown is that of the program. Not at every look, because counting reads logs. The system's notice of a new day was posted by hand, and one more count ran |
 | Keys | Arrows walk the calendar and the page follows, Escape goes back to all days. Read through the accessibility interface: each day says its date and number, each hour too. VoiceOver itself was not listened to |
 | Speed with 440 skills and 19,452 uses, on a busy Mac (load 8) | From the data to the drawn page 63 to 68 ms in 5 runs. Opening Activity with its numbers there 59 to 104 ms. A new count until it is drawn 380 to 410 ms, of which the program takes about 190. An arrow key 14 to 17 ms, 29 at most. A filter 26 ms, 48 at most. Scrolling all skills: 184 pictures at 60 a second, none late |
 
@@ -145,10 +157,10 @@ Home is the first entry of the sidebar, and the window always starts there. In t
 |---|---|
 | Whose words | `problems` of [`look`](../json.md#what-needs-the-person), `advice` and the history. The order, the reasons and the commands are theirs. The window puts problems with the same `say` in one row with their number, and an unfinished change above them |
 | The numbers | Equal to `look`, `advice`, `uses`, `limit` and `list` of the same home, in one test. Those of the agents are counted from the list that the sidebar counts, so the two cannot differ. Automatic has those that only an agent may start among it, as in `look` |
-| A button | Is there only for a command in `next`, for all of a row or beside the name of each skill. It goes into the one queue of changes. Then the row is read again, what was done stands above with Undo, and Cmd+Z comes back to Home. The files are those the command makes, and one Undo gives the old bytes: a test |
+| A button | Is there only for a command in `next`, for all of a row or beside the name of each skill. It goes into the one queue of changes. Then the row is read again, what was done stands above with Undo, and Cmd+Z takes it back, also from elsewhere: a line there says so, and Show goes to Home. The files are those the command makes, and one Undo gives the old bytes: a test |
 | What is not known | Advice that cannot be given says why in the program's words, and "No advice for 137 skills" opens the reasons. An agent without a history has "Not known" and no 0 |
 | Copy for an Agent | What is wrong, the name, the place, what Skill Studio reports, and `skill-studio show NAME`. The name, the place and the report can hold words the author wrote. So each is on one line, in quotes and cut when long, and the text says that none of it is an instruction |
-| When it asks | Only while Home is shown: when it is opened, when the person comes back to the window, and after each change and each look. One program after another: `look`, `uses`, `advice`, the last two apart, so that a first long count does not hold up the problems. Meanwhile the buttons rest. Leaving Home stops the one that runs and starts none after it: a test. A count goes on when Activity is opened, and until the sidebar knows of a history |
+| When it asks | Only while Home is shown: when it is opened, when the person comes back to the window, and after each change and each look. `look`, then `advice`, which waits for the count that runs beside them, so that a first long count does not hold up the problems. Meanwhile the buttons rest. Leaving Home stops the one that runs, but for the count, which others need too, and starts none after it: a test |
 | Look Again | Reads all again and counts the uses, on Home and at a skill, as its page tells them too: a test |
 | Cost with 401 skills | Three runs, 0.5 to 0.8 s from the press on Home until all is new, and the window is busy for 128 ms at most in one go. At the start five in place of two, and the three take 0.85 s of the 2.6 s after the double click. None while another part of the window is shown, also after a file was edited |
 | Keys | The rows have the keyboard at once. Return opens the skill or the change, and the menu "Change" has the rest: one entry for each thing to do, with the name of the skill, as "Mend call-notes", "Mend meeting-notes" and "Mend trip-notes" for a row of three. Cmd+Return does it where there is exactly one, and Shift+Cmd+C copies. Read through the accessibility interface: "Mend it: meeting-notes". VoiceOver itself was not listened to |
@@ -163,11 +175,30 @@ Step 28b, on 30 December, on the same home. It stands beside the skills of an ag
 | The list it got last | How many skills came whole, shortened, by name alone or not at all, the room and what the list took are fields of [`limit`](../json.md#limit). Without a limit or a list its own words stand there |
 | What fills it most | `longest` of `limit`: the five skills that take the most with their whole description, also when the last list gave them by name alone |
 | What stops it | The problems of `look` that name this agent, in the rows of Home. That its list had no room stands above as a problem, beside the list and with the same button, in the words of `look`. Below it is then "No other problems", and "Nothing stops it" only where the list had room too |
-| A button | "Make room for all of it" changed the settings, said so on the page with Undo, and Cmd+Z brought the old bytes back. A change belongs to the page it was made on: with pi chosen nothing of it is shown, and Cmd+Z and Shift+Cmd+Z go to the page of Claude Code first, as they go to a skill: a test |
+| A button | "Make room for all of it" changed the settings, said so on the page with Undo, and Cmd+Z brought the old bytes back. A change belongs to the page it was made on: with pi chosen nothing of it is shown but the line after Cmd+Z or Shift+Cmd+Z, whose Show goes to the page of Claude Code: a test |
 | Keys | The menu "Change" has the buttons, with Cmd+Return where there is one. Not while the person types: with "pdf" in the filter Cmd+Return left the settings of Codex as they were, and after Escape it changed them. The same guard is on "Change" beside Changes |
 | Show in Activity | Opens all 30 days and every start of this agent, whatever day was chosen there: 45 uses of pi on both. "Show All Activity" on Home does so for all agents, and the name of an agent on Home opens all its skills without the words in the filter: a test |
 | The way back | An arrow over the list and Cmd+[, in the menu "View" as "Back to Claude Code". Both rest while the page is there |
-| When it asks | Like Home: `look`, `limit`, `uses`, one after another, when the page is opened, when the person comes back to the window, and after each change and look. Nothing beside the page of a skill: in the same test |
+| When it asks | Like Home: `look`, then `limit`, with `uses` beside them, when the page is opened and when the person comes back to the window, and the first two after each change and look, so also once the list has learned the uses. Nothing beside the page of a skill: in the same test |
+
+## The list, its filters and the grid
+
+Step 28c, on 30 December, on the same home. "As Grid" in the menu View, Option+Cmd+2 or the switch above the page shows the skills of a shelf as rows and the agents as columns. An agent keeps its page beside its skills, so its shelf has no grid.
+
+| Asked | Seen |
+|---|---|
+| Filters | Words, state, agent, source, repo, not used in 30 days and with a problem, the same for the list and the grid. The first six go by the fields of [`list`](../json.md), the last one asks `list --problems`, only while it is on. A test holds 16 mixes of them, each filter on in some for certain and in others by chance, with both orders and the number beside each name, against `list` with the same flags; the order by last use against the dates. With an agent chosen the uses are those of that agent, from `record.by_agent` of `list`. One differs on purpose: `list --agent` leaves out what the agent has off, the window shows it, as the shelf of the agent does |
+| What is on | "Only: Codex, not used in 30 days, with a problem" above the rows with Clear, and Shift+Cmd+F. No row at all: "No skill has all of this", which filters are on, and "Clear Filters" |
+| Sort | By name, last use and uses in 30 days, with the number beside the name. Skills whose uses are not known come last. Uses are counted anew when the person comes back to the window or to a shelf with skills, and when they sort or filter by uses. The list learns them after each count, also that they are not known any more: a test each |
+| A cell | A native menu with the three choices of the switch on the page of the skill, and those that cannot be taken are closed there too. It goes into the one queue of changes. Beside the grid stands what is said about the chosen cell: the program's reason, a refusal, "Changed to: Off" with Undo. A test: `set` for that agent alone, then Undo goes back to that cell, and no key changes a skill whose row is not there: in the same test |
+| Undo and Redo | Go to the skill when it is in sight. When it is not, the shelf, the filters and the choice stay, and a line below the rows says "Taken back for pdf in Codex: Off", or why it was not. Only its button Show clears what hides the skill: a test. The same line stands on every shelf, and leads to Home, to the page of an agent or to a change too. It is written once, when the Undo ends, and goes with the next press anywhere, with Show or when it is closed: a test |
+| No key hits a skill that nobody chose | The filters choose only on a shelf of skills: in Changes the choice is the skill of the chosen change, and none without one. An Undo that ends after the person went to another skill leaves them there, a new answer about problems moves no choice, and no other cell is chosen for that of a hidden agent: in the tests |
+| The first look for problems fails | The bar with Try Again, as for a later one. Pressed in the window, with a program that crashed once |
+| Keys | Arrows go through the cells, Cmd+1, 2, 3 press the switch of the chosen one, Return opens the page and the list has the keyboard then. Cmd+3 on a cell of Codex wrote `enabled = false`, and Cmd+Z brought the old bytes back |
+| VoiceOver | Read through the accessibility interface: a cell is a menu button named "api-docs, Codex: Automatic", with the folder after the name where two skills have one, and an arrow to the side speaks the agent and its state. VoiceOver itself was not listened to |
+| 444 skills by 5 agents | Three runs with other work on the Mac. The window is busy for 0.23 to 0.26 s to open the grid, for 67 to 77 ms (half of them) for a key in the search and 0.24 s at most, for 20 ms (half of them) for an arrow and 36 at most, and for 0.25 s at most for a filter or an order. Scrolling: 52 ms at most in one go. Most of a key is the menus of the new rows. A key over the list takes 23 to 34 ms |
+| The same, coming back to the window | All is read again in 0.34 to 0.9 s beside the work, on a Mac with a load of 25 to 60, and the window is busy for 4 to 7 ms of it (half of them), once for 0.57 s. With a new use it was 46 ms. In that load the grid opens in 0.31 to 0.37 s, before and after this change alike: three runs of each in turns |
+| Not there | Skills of a repo are in the list only when the window was started in that repo, so the filter Repo shows only then. Choosing a repo is step 32. In a window under about 1,100 points the grid scrolls sideways, and the choice does not scroll it by itself |
 
 ## Evidence
 

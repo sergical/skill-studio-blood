@@ -10,6 +10,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/out/window"
 mkdir -p "$out"
+. "$root/window/bundle.sh"
 
 program() {
     (. "$root/env.sh" && cd "$root" && blood build app.main --release -o "$out/skill-studio")
@@ -19,31 +20,23 @@ home() {
     [ -d "$out/home" ] || python3 "$root/window/checks/home.py" "$out/home" "$out/skill-studio"
 }
 
-# app NAME [swift build options]
+# app NAME FOLDER [swift build options]   Swift builds it in FOLDER
 app() {
-    local to="$out/$1.app/Contents"
-    shift
+    local app="$out/$1.app" folder=$2
+    shift 2
     program
-    swift build --package-path "$root/window" -c release --product SkillStudio "$@"
-    rm -rf "$to"
-    mkdir -p "$to/MacOS" "$to/Helpers" "$to/Resources"
-    cp "$(swift build --package-path "$root/window" -c release --show-bin-path "$@")/SkillStudio" "$to/MacOS/"
-    strip -x "$to/MacOS/SkillStudio"
-    cp "$out/skill-studio" "$to/Helpers/"
-    cp "$root/window/Resources/Info.plist" "$to/"
-    cp "$root/window/Resources/AppIcon.icns" "$to/Resources/"
-    xcrun actool "$root/window/Resources/Assets.xcassets" --compile "$to/Resources" --platform macosx \
-        --minimum-deployment-target 15.0 --accent-color AccentColor --output-partial-info-plist "$out/assets.plist" > /dev/null
-    codesign --force --sign - "$to/Helpers/skill-studio"
-    codesign --force --sign - "$(dirname "$to")"
+    sign "$out/skill-studio"
+    rm -rf "$app"
+    bundle "$app" "$out/skill-studio" "$("$out/skill-studio" --version | sed 's/.* //')" 1 "$folder" "$@"
+    sign_bundle "$app"
 }
 
 case "${1:-build}" in
     program) program ;;
-    build) app "Skill Studio" ;;
+    build) app "Skill Studio" "$window/.build" ;;
     home) program; home ;;
     open)
-        app "Skill Studio"
+        app "Skill Studio" "$window/.build"
         home
         case "${2:-}" in
             light) set -- -NSRequiresAquaSystemAppearance YES ;;
@@ -54,10 +47,10 @@ case "${1:-build}" in
         cd /
         exec env -i HOME="$out/home" CFFIXED_USER_HOME="$out/home" USER="$USER" SHELL="${SHELL:-/bin/zsh}" TMPDIR="$TMPDIR" \
             PATH=/usr/bin:/bin:/usr/sbin:/sbin "$out/Skill Studio.app/Contents/MacOS/SkillStudio" "$@" ;;
-    measure) app Measure --scratch-path "$root/window/.build/measure" -Xswiftc -DMEASURE ;;
+    measure) app Measure "$window/.build/measure" -Xswiftc -DMEASURE ;;
     test)
         program
         # Four at a time: each test watches a home of its own, for which macOS opens some hundred files, and one process has 10,240.
-        REAL_PROGRAM="$out/skill-studio" SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=4 swift test --package-path "$root/window" ;;
+        REAL_PROGRAM="$out/skill-studio" SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=4 swift test "${swift_quiet[@]}" ;;
     *) echo "run.sh program, build, home, open, test or measure" >&2; exit 2 ;;
 esac

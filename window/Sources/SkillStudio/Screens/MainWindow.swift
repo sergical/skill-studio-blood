@@ -16,6 +16,7 @@ struct MainWindow: View {
                 default: SkillListColumn(browser: browser)
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Unseen(browser: browser) }
             .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
         } detail: {
             Group {
@@ -25,6 +26,8 @@ struct MainWindow: View {
                     AgentPage(agent: agent, browser: browser).id(id)
                 } else if browser.shelf == .activity {
                     ActivityPage(browser: browser)
+                } else if browser.showsGrid {
+                    SkillGrid(browser: browser)
                 } else if let id = browser.chosen, let skill = browser.library.skill(id) {
                     SkillPage(skill: skill, library: browser.library, history: browser.history, open: browser.open, copy: browser.copy)
                 } else if browser.shelf == .changes, browser.change != nil {
@@ -53,30 +56,54 @@ struct MainWindow: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             Task { await browser.library.look() }
         }
-        // New uses are made in another window, so they are counted when the person comes back from it.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if browser.page == nil { Task { await browser.recount() } }
-            Task { await browser.reread(counting: true) }
+            Task { await browser.comeBack() }
         }
-        // A look comes after a change that somebody else made.
+        // A look comes after a change that somebody else made, and when the person comes back.
         .onChange(of: browser.library.moment) { Task { await browser.reread() } }
         // The system may tell this on any thread.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
-            if browser.shelf == .activity { Task { await browser.recount(again: true) } }
             // Today is another day.
-            Task { await browser.reread(counting: true) }
+            Task { await browser.readAnew() }
         }
         .onChange(of: browser.shelf) { _, shelf in
-            if shelf == .activity { Task { await browser.recount() } }
+            if shelf == .activity { Task { await browser.count() } }
         }
         .onChange(of: browser.page) { _, page in
-            if page != nil { Task { await browser.home.read(counting: true) } }
+            if page != nil { Task { await browser.readAnew() } }
         }
         .task {
             await browser.start()
             #if MEASURE
                 await Measure.run(browser)
             #endif
+        }
+    }
+}
+
+/// What an undo or a redo did where the person did not look, and the way there.
+private struct Unseen: View {
+    let browser: Browser
+
+    var body: some View {
+        if let words = browser.library.unseen?.words {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(words).lineLimit(7).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Show") { browser.showUnseen() }.controlSize(.small)
+                Button("Close", systemImage: "xmark") { browser.library.unseen = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Close")
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color("Page"))
+            .onChange(of: words, initial: true) { AccessibilityNotification.Announcement(words).post() }
         }
     }
 }

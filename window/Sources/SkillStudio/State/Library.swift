@@ -58,6 +58,18 @@ final class Library {
     /// How far a press is that has no answer yet.
     enum Progress { case working, waiting }
 
+    /// What a press did, where its place does not show it.
+    struct Note {
+        var place: Place
+        /// "Taken back" or "Made again", if either.
+        var did: String?
+        /// The change, where that is not clear from the place.
+        var what: String?
+
+        var words: String { words() }
+        func words(for skill: String = "") -> String { [did.map { $0 + skill }, what].compactMap(\.self).joined(separator: ": ") }
+    }
+
     private struct Press {
         enum What {
             case set(Skill.ID, Want, Agent.ID?)
@@ -74,8 +86,8 @@ final class Library {
         var what: What
         /// The switch that shows how it goes.
         var place: Place
-        /// Hears where an undo or a redo works, as soon as that is known.
-        var found: (Place) -> Void = { _ in }
+        /// Hears where an undo or a redo worked, once it has its answer.
+        var ended: (Place) -> Void = { _ in }
 
         /// Whether it makes a change of its own, and neither takes one back nor makes it again.
         var isNew: Bool {
@@ -108,7 +120,9 @@ final class Library {
     /// One for each switch, until it is pressed again.
     private(set) var complaints: [Place: Complaint] = [:]
     /// What the last press took back or made again, until the next one.
-    private(set) var note: (place: Place, words: String)?
+    private(set) var note: Note?
+    /// What is said about an undo or a redo whose place the person did not see when it ended. A finished sentence, until the next press.
+    var unseen: (place: Place, words: String)?
     /// The changes made in this window and not taken back, the newest last. None after the program broke in a change,
     /// because nobody knows then which one is the newest.
     private var made: [Done] = []
@@ -122,7 +136,7 @@ final class Library {
     /// The question to the shell that has no answer yet.
     private var asking: Task<Void, Never>?
     /// Tells of changes on the disk, once the window is open.
-    private var watch: Watch?
+    private(set) var watch: Watch?
     /// Whether it does. Each look tries again.
     private(set) var isFollowing = true
     /// Whether a look was called for that has to wait for the changes of this window.
@@ -159,6 +173,8 @@ final class Library {
     var canRedo: Bool { presses.last.map { !$0.isNew } ?? !undone.isEmpty }
     /// Where the change was made that Undo takes back now.
     var newest: Place? { made.last?.place }
+    /// What it did, in a few words.
+    var newestWords: String? { made.last?.words }
 
     init(program: Program, shell: String? = nil, shellPatience: Duration = .seconds(15), retryAfter: Duration = .seconds(5)) {
         self.program = program
@@ -207,7 +223,7 @@ final class Library {
     /// is over: a list from the usual places would be a wrong one for a person who moved an agent's folder.
     /// From then on every change on the disk calls for a look.
     func open() async {
-        watch = watch ?? Watch { [weak self] in Task { await self?.look() } }
+        watch = watch ?? Watch { [weak self] _ in Task { await self?.look() } }
         if let shell, asking == nil {
             asking = Task {
                 let told = await program.inTerminal(of: shell, patience: shellPatience)
@@ -261,6 +277,11 @@ final class Library {
         return try await program.problems()
     }
 
+    func withProblem() async throws(Trouble) -> Set<Skill.ID> {
+        await asking?.value
+        return try await program.withProblem()
+    }
+
     func advice() async throws(Trouble) -> Reply<Advised> {
         await asking?.value
         return try await program.advice()
@@ -287,7 +308,8 @@ final class Library {
         defer { looks += 1 }
         do {
             let reply = try await program.list()
-            guard change == changes else { return false }
+            // One from before the shell has told may be from other folders.
+            guard change == changes, isTold == (shell == nil) else { return false }
             take(reply.content)
             if let watch { isFollowing = watch.follow(reply.content.watch, since: since) }
             (read, hasList, trouble, remark) = (.now, true, nil, reply.isPartial ? reply.said : nil)
@@ -375,15 +397,15 @@ final class Library {
 
     /// Takes back this change, or else the newest one, with those that still wait. Which one that is, is known only when its
     /// turn comes.
-    func undo(_ change: Done? = nil, found: @escaping (Place) -> Void = { _ in }) {
+    func undo(_ change: Done? = nil, ended: @escaping (Place) -> Void = { _ in }) {
         guard let place = change?.place ?? presses.last?.place ?? made.last?.place else { return }
-        begin(Press(what: .undo(change), place: place, found: found))
+        begin(Press(what: .undo(change), place: place, ended: ended))
     }
 
     /// Makes the change again that was taken back last.
-    func redo(found: @escaping (Place) -> Void = { _ in }) {
+    func redo(ended: @escaping (Place) -> Void = { _ in }) {
         guard canRedo, let place = presses.last?.place ?? undone.last?.place else { return }
-        begin(Press(what: .redo, place: place, found: found))
+        begin(Press(what: .redo, place: place, ended: ended))
     }
 
     /// Does what the history offers for a change. A second press on the same one while the first has no answer is none.
@@ -409,7 +431,7 @@ final class Library {
     private func begin(_ press: Press) {
         guard canChange else { return }
         for place in complaints.keys where place.isSame(as: press.place) { complaints[place] = nil }
-        note = nil
+        (note, unseen) = (nil, nil)
         presses.append(press)
         if presses.count == 1 { Task { await work() } }
     }
@@ -425,7 +447,8 @@ final class Library {
                 // The bar over the list says why. The states in it are from before the change.
                 if trouble != nil { forget() }
             }
-            presses.removeFirst()
+            let place = presses.removeFirst().place
+            press.ended(place)
         }
         if isDue {
             isDue = false
@@ -440,11 +463,9 @@ final class Library {
         func turn(to change: Done) {
             place = change.place
             presses[0].place = place
-            press.found(place)
         }
         /// There is no such change.
         func say(_ words: String) -> Bool {
-            press.found(place)
             // After what the press before it said, which tells why.
             complaints[place] = Complaint(said: [complaints[place]?.said, words].compactMap(\.self).joined(separator: " "))
             return false
@@ -455,7 +476,9 @@ final class Library {
             /// The change that is taken back or made again, and what the program is asked to do with it.
             var target: Done?
             var way: [String] = []
-            var note: String?
+            /// Whether it says beside the place what it did, and how that is called.
+            var did: String?
+            var new: Note?
             switch press.what {
             case .set(let skill, let want, let agent):
                 words = want.title
@@ -465,11 +488,11 @@ final class Library {
             case .offered(let args, let said):
                 words = said
                 reply = try await program.take(args)
-                if reply.undo != nil { (undone, note) = ([], said) }
+                if reply.undo != nil { (undone, new) = ([], Note(place: place, what: said)) }
             case .undo(let named):
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
                 turn(to: change)
-                (target, way, words, note) = (change, ["undo", change.id], change.words, "Taken back")
+                (target, way, words, did) = (change, ["undo", change.id], change.words, "Taken back")
                 reply = try await program.take(way)
             case .take(let offered, let row):
                 // Cmd+Z goes back to the switch it was made at, if that was in this window.
@@ -479,7 +502,7 @@ final class Library {
             case .redo:
                 guard let change = undone.last else { return say("Nothing was made again, because no change is known to have been taken back.") }
                 turn(to: change)
-                (target, way, words, note) = (change, ["redo", change.id], change.words, "Made again")
+                (target, way, words, did) = (change, ["redo", change.id], change.words, "Made again")
                 reply = try await program.take(way)
             }
             let done = reply.undo.map { Done(id: $0, place: place, words: words) }
@@ -488,10 +511,14 @@ final class Library {
                 undone.removeAll { $0.id == target.id }
                 if done == nil { made.removeAll { $0.id == target.id } }
                 if done == nil, way == ["undo", target.id] { undone.append(target) }
+                // It may have been pressed in the history, after the switch had refused.
+                complaints[target.place] = nil
             }
             if let done, !made.contains(where: { $0.id == done.id }) { made.append(target ?? done) }
             complaints[place] = reply.isPartial ? Complaint(said: reply.said, left: reply.content?.left ?? [], undo: done) : nil
-            if let note, done == nil || way.first == "redo" { self.note = (place, "\(note): \(words)") } else if let note { self.note = (place, note) }
+            if let did { new = Note(place: place, did: did, what: done == nil || way.first == "redo" ? words : nil) }
+            // What was pressed since may have changed it again.
+            if presses.count == 1, let new { note = new }
             guard let change = reply.content else {
                 // It is done, and only a new list tells what changed.
                 forget()
@@ -515,9 +542,10 @@ final class Library {
     /// Whether a skill came, went or has another name now. Only a list tells where it belongs.
     private func take(_ rows: [Skill], gone: [Skill.ID] = []) -> Bool {
         let known = Dictionary(uniqueKeysWithValues: skills.map { ($0.id, $0.name) })
-        for skill in rows {
+        for var skill in rows {
             // Only what is another one is written, because all that shows it is drawn again.
             if let row = skills.firstIndex(where: { $0.id == skill.id }) {
+                skill.record = skills[row].record
                 if skills[row] != skill { skills[row] = skill }
             } else {
                 skills.append(skill)

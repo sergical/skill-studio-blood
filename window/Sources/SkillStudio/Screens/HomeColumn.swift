@@ -93,7 +93,7 @@ struct Said: View {
     private func isHere(_ place: Library.Place) -> Bool {
         if case .offer(_, let pressed) = place { browser.library.page(of: pressed) == agent } else { false }
     }
-    private var note: (place: Library.Place, words: String)? {
+    private var note: Library.Note? {
         if let note = browser.library.note, isHere(note.place) { note } else { nil }
     }
     private var gone: [Library.Place] {
