@@ -21,7 +21,7 @@ struct SkillStudioApp: App {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { browser.setup.edit() }
                     .keyboardShortcut(",")
-                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.library.isBusy)
+                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || !browser.library.canMove)
             }
             CommandGroup(replacing: .newItem) {}
             ChangeCommands(browser: browser)
@@ -48,9 +48,6 @@ struct SkillStudioApp: App {
                 }
                 .disabled(!browser.shelf.hasSkills)
                 Divider()
-                Button("Back\(browser.wayBack.map { " to \($0.name)" } ?? "")") { browser.goBack() }
-                    .keyboardShortcut("[")
-                    .disabled(browser.wayBack == nil)
                 Button("Look Again") {
                     Task { await browser.lookAgain() }
                 }
@@ -67,7 +64,17 @@ private final class Delegate: NSObject, NSApplicationDelegate {
     let browser = Browser(library: Library(program: .bundled, shell: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"))
     let updates = Updates()
 
-    func applicationDidFinishLaunching(_ note: Notification) { updates.start() }
+    func applicationDidFinishLaunching(_ note: Notification) {
+        updates.start()
+        NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [browser] event in
+            guard [3, 4].contains(event.buttonNumber), event.window?.isKeyWindow == true,
+                  event.window?.sheetParent == nil, event.window?.attachedSheet == nil else { return event }
+            let back = event.buttonNumber == 3
+            guard back ? browser.canBack : browser.canForward else { return event }
+            Task { await browser.travel(back: back) }
+            return nil
+        }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
@@ -107,6 +114,14 @@ private struct ChangeCommands: Commands {
             }
             .keyboardShortcut("z", modifiers: [.command, .shift])
             .disabled(isTyping != true && !browser.library.canRedo)
+        }
+        CommandMenu("Go") {
+            Button("Back") { Task { await browser.travel(back: true) } }
+                .keyboardShortcut("[").disabled(isTyping == true || !browser.canBack)
+            Button("Forward") { Task { await browser.travel(back: false) } }
+                .keyboardShortcut("]").disabled(isTyping == true || !browser.canForward)
+            Divider()
+            RepoMenu(browser: browser).disabled(!browser.canNavigate)
         }
         CommandMenu("Skill") {
             ForEach(Array(Want.choices.enumerated()), id: \.element) { at, want in

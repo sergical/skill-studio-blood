@@ -4,6 +4,7 @@ struct SkillPage: View {
     let skill: Skill
     let library: Library
     let history: History
+    let navigation: Navigation
     /// Goes to another copy of this skill.
     let open: (Skill.ID) -> Void
     /// The skill that the history means by a name.
@@ -38,6 +39,7 @@ struct SkillPage: View {
 
     private static let top = "top"
 
+    @State private var position = ScrollPosition()
     @State private var opened: Opened?
     @State private var trouble: (skill: Skill.ID, words: String)?
     @State private var tries = 0
@@ -55,6 +57,9 @@ struct SkillPage: View {
                     header.id(Self.top)
                     if let faults = skill.header?.faults, !faults.isEmpty { FaultsCard(faults: faults, library: library) }
                     if isTold, let hiding = opened?.page.scripts.mayHide, !hiding.isEmpty { HidingCard(scripts: hiding) }
+                    if library.repo != nil, isTold, let page = opened?.page {
+                        repoSwitches(page)
+                    }
                     switches
                     SkillFacts(
                         skill: skill, page: isTold ? opened?.page : nil, missing: trouble?.skill == skill.id ? "Not known" : " ", library: library, open: open)
@@ -68,7 +73,18 @@ struct SkillPage: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color("Page"))
-            // Not `scrollPosition`: selecting text scrolls the page without its knowing, and then it would stay where it is.
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                if isTold { navigation.pageY = y }
+            }
+            // Only restore once the text has its height. A later file change leaves the reader in place.
+            .onChange(of: opened?.page.id) {
+                if isTold, let y = navigation.returningTo {
+                    navigation.returningTo = nil
+                    position.scrollTo(y: y)
+                }
+            }
+            // Selecting text can scroll without updating the binding, so always use the reader to reset.
             .onChange(of: skill.id) { scroll.scrollTo(Self.top, anchor: .bottom) }
         }
         .modifier(Asking(skill: skill, library: library, tries: tries, ask: ask))
@@ -121,8 +137,38 @@ struct SkillPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func repoSwitches(_ page: Page) -> some View {
+        let options = ([page.all] + page.each).filter { $0.here?.isEmpty == false }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Only in this repo").font(.headline)
+            if options.isEmpty {
+                Text("No agent offers a separate choice here.").foregroundStyle(.secondary)
+            }
+            ForEach(options, id: \.agent) { option in
+                let name = option.agent.map(library.name) ?? "All agents"
+                let place = Library.Place(skill: skill.id, agent: option.agent)
+                let stand: any Stand = option.agent.flatMap { id in skill.each.first { $0.agent == id } as (any Stand)? } ?? skill.all
+                HStack {
+                    Text(name).accessibilityHidden(true)
+                    Spacer()
+                    WantSwitch(label: "\(name) in this repo", can: library.canChange ? option.here ?? [] : [],
+                               why: nil, taken: library.shown(stand, of: skill.id).want) {
+                        library.press($0, at: place, here: true)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .card()
+    }
+
     private var switches: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            if library.repo != nil {
+                Text("Default choices").font(.headline).padding(.vertical, 8)
+                Text("These can affect other folders. The switches show the current state in this repo.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             SwitchRow(name: "All agents", logo: nil, stand: skill.all, skill: skill.id, place: Library.Place(skill: skill.id), library: library, history: history)
                 .fontWeight(.semibold)
             Divider().padding(.vertical, 4)

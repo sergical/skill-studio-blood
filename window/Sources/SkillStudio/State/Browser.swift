@@ -24,6 +24,7 @@ final class Browser {
     }
 
     let setup = Setup()
+    let navigation: Navigation
     let library: Library
     let activity: Activity
     let history: History
@@ -86,9 +87,16 @@ final class Browser {
 
     init(library: Library) {
         self.library = library
+        navigation = Navigation(startingRepo: library.repo)
         activity = Activity(library: library)
         history = History(library: library)
         home = Home(library: library, history: history) { [activity] in await activity.counted() }
+    }
+
+    func resetPages() {
+        home.page = nil
+        home = Home(library: library, history: history) { [activity] in await activity.counted() }
+        (problems, problemTrouble, change) = (nil, nil, nil)
     }
 
     /// What of Home the window shows: all of it, or the page of an agent.
@@ -148,10 +156,13 @@ final class Browser {
             let now = library.moment
             do throws(Trouble) {
                 let told = try await library.withProblem()
+                guard now == library.moment else { continue }
                 (problems, problemTrouble) = (told, nil)
-            } catch { problemTrouble = error }
+            } catch {
+                guard now == library.moment else { continue }
+                problemTrouble = error
+            }
             // An answer that comes again moves no choice that there is.
-            guard now == library.moment else { continue }
             if chosen == nil { keepChoiceInSight() }
             return
         }

@@ -46,7 +46,7 @@ use, and this repo has no git remote to release from.
 | Sidebar: Parked | drop: nothing is moved any more; "off" is a filter in Skills | missing | S |
 | Search everything with Cmd-K: skills, places, actions, what needs attention | keep | missing | M |
 | Shortcuts: Cmd-K, Cmd-N, Cmd-comma, Cmd-[ and ], `/`; j, k, Enter, Space, Shift-arrows, Esc in lists | keep | missing | S |
-| Back and forward, also with mouse side buttons | keep | missing | S |
+| Back and forward, also with mouse side buttons | keep | Toolbar, Go menu, Cmd-[ and Cmd-], and mouse side buttons. [Window check](../../window/checks/repos.py) | S |
 | Light, dark, or same as the Mac; a Mac menu at the top (Rust has only the default one) | keep | missing | S |
 | Learn page that explains the words | merge into short help next to each word | missing | S |
 | Error screen with Reload | keep; the window must survive the Blood program ending badly | missing | S |
@@ -64,7 +64,7 @@ use, and this repo has no git remote to release from.
 | Told when macOS blocks Desktop, Documents or Downloads, and where to allow it | keep | missing | S |
 | Choose which agents are shown and searched for projects | keep | done, Settings uses `agents settings` | S |
 | Connect an agent to Skill Studio (MCP): button, copy command, copy a prompt | keep; one command does it for all agents | missing | M |
-| Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | done in the terminal: `repo`, `repo add`, `repo hide` | S |
+| Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | Settings → Manage Repos uses `repo`, `repo add` and `repo hide`. The picker opens a repo with `--repo` | S |
 | Offer skills from other MCP servers (experimental) | drop | missing | L |
 | Choose the editor that opens a skill | keep: Mac default, one chosen app, or `$EDITOR` | missing | S |
 | Privacy switch, and `telemetry on, off, status` | **ask** (choice 2) | missing; nothing is sent | S |
@@ -135,7 +135,7 @@ Accepted for now, in the window:
 - Where macOS gives an app only a few thousand open files, a link replaced among hundreds of them can bring the same line. Try Again helps.
 - Uses are counted from logs, which are not watched. A new use shows after the next count: when Activity is opened, on coming back to it, or with Look Again there.
 - A row of the history has names of skills and not their folders. With several copies of one name it opens the one for the whole Mac.
-- In Activity a skill that is not in the window's list, such as one of a repo the window was not started in, has its numbers but no link.
+- In Activity a skill that is not in the window's list, such as one of a different repo than the one selected, has its numbers but no link.
 - When the count at midnight fails, the calendar keeps yesterday as its last day, and calls it today, beside the message that says why. The next count that works puts it right.
 - A change made in the window is heard from the disk too, so one look follows it.
 - When the program still fails after the one try by itself, the next change on the disk or Try Again asks it again.

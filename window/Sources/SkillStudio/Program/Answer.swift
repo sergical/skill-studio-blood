@@ -235,6 +235,15 @@ nonisolated struct Page: Decodable, Hashable, Sendable {
     }
 
     var id: Skill.ID
+    /// The same switches for this repo alone, only known after asking for the page.
+    struct Options: Decodable, Hashable {
+        var agent: Agent.ID?
+        var here: [Want]?
+        private enum CodingKeys: String, CodingKey { case agent, here = "can_here" }
+    }
+
+    var all: Options
+    var each: [Options]
     /// SKILL.md without its header.
     var text: String
     var record: Record
@@ -244,7 +253,7 @@ nonisolated struct Page: Decodable, Hashable, Sendable {
     /// The last changes to a skill of this name or to its plugin, which `show` tells once for all copies. Nothing when they cannot be read.
     var changes: [Past]?
 
-    private enum CodingKeys: String, CodingKey { case id, text, record, size, scripts }
+    private enum CodingKeys: String, CodingKey { case id, text, record, size, scripts, all, each }
 }
 
 /// What `show` answers: a page for each copy that was asked for, and its row as `list` has it.
