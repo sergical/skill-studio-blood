@@ -278,7 +278,9 @@ final class Browser {
     /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish. After it what needs the person, while that is shown.
     func reread() async {
         guard library.hasList else { return }
-        keepPicked(library.skills)
+        // A row that another app took off the shelf is no longer among those a press changes. When all of them went, as a switch takes them, their page stays as that of one does.
+        let rows = shown
+        keepPicked(rows.contains { picked.contains($0.id) } ? rows : library.skills)
         if filters.hasProblem { Task { await askProblems() } }
         await history.read()
         // The skill of the chosen row may be there again.
@@ -480,7 +482,7 @@ final class Browser {
         case .change, .offer: []
         }
         let isGone = !ids.isEmpty && ids.allSatisfy { library.skill($0) == nil }
-        let there = isGone ? library.newestChange.map(Library.Place.change) ?? place : place
+        let there = isGone ? library.turned.map(Library.Place.change) ?? place : place
         if let words = library.complaints[place]?.said ?? library.note?.words(for: name) { library.unseen = (there, words) }
     }
 

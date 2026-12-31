@@ -170,6 +170,9 @@ nonisolated struct Skill: Decodable, Identifiable, Hashable, Sendable {
     var header: Header?
     /// Its sources, and its uses in the last 30 days. Only `list` tells it so.
     var record: Page.Record?
+
+    /// Whether a plugin brings it: `tools:pdf` is `pdf` of the plugin `tools`.
+    var isOfPlugin: Bool { name.contains(":") }
 }
 
 /// What `list` answers.
@@ -309,7 +312,7 @@ nonisolated struct Pages: Decodable, Sendable {
         for at in pages.indices {
             pages[at].changes = changes
             let from = pages[at].record.sources ?? []
-            pages[at].plugin = plugins.first { from.contains($0.name) }.map { Page.Plugin(name: $0.name, isOff: $0.plugin?.state == .off, canTurn: $0.plugin?.can.isEmpty == false) }
+            pages[at].plugin = plugins.first { from.contains($0.name) }.map { Page.Plugin(name: $0.name, isOff: $0.plugin?.state == .off, canTurn: $0.plugin?.can.contains($0.plugin?.state == .off ? .automatic : .off) == true) }
         }
         rows = try fields.decode([Skill].self, forKey: .skills)
         // That of a page is for all known time.

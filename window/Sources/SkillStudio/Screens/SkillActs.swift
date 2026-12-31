@@ -19,17 +19,21 @@ struct SkillActs: View {
         // Of several only those that came from somewhere have a newer version or an original.
         let installed = skills.count == 1 ? skills : skills.filter { $0.record?.sources?.isEmpty == false }
         let other = library.hasOther(skills)
+        let twin = other ?? library.twinned(skills)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if let plugin, plugin.canTurn { Button("Turn \(plugin.isOff ? "On" : "Off") \(plugin.name)") { library.turn(plugin, at: place) } }
                 // The agent itself updates and removes what a plugin brings, with no way back.
                 if plugin == nil, sources?.isEmpty == false {
-                    Button("Update…") { library.plan(.update, for: installed, at: place) }
-                    Button("Keep as My Own…") { library.plan(.own, for: installed, at: place) }
-                    Button("Back to the Original…") { library.plan(.original, for: installed, at: place) }
+                    Group {
+                        Button("Update…") { library.plan(.update, for: installed, at: place) }
+                        Button("Keep as My Own…") { library.plan(.own, for: installed, at: place) }
+                        Button("Back to the Original…") { library.plan(.original, for: installed, at: place) }
+                    }
+                    .disabled(other != nil)
                 }
                 if plugin == nil {
-                    Button("Export…") { export() }.disabled(other != nil)
+                    Button("Export…") { export() }.disabled(twin != nil)
                     Button("Remove…") { library.plan(.remove, for: skills, at: place) }.disabled(skills.count > 1 && other != nil)
                 }
                 if let progress = library.progress(at: place) {
@@ -38,8 +42,9 @@ struct SkillActs: View {
                 }
             }
             .disabled(!library.canChange || library.progress(at: place) != nil)
-            if let other {
-                Text("There is another copy of \(other.name). \(skills.count == 1 ? "Export goes" : "Export and Remove go") by name and would not keep to the one chosen here.").font(.callout).foregroundStyle(.secondary)
+            if plugin == nil, let twin {
+                Text(other == nil || sources?.isEmpty != false && skills.count == 1 ? "There are several copies of \(twin.name). Export goes by name and would take only one of them." : "There is another copy of \(twin.name), and what is gray here would change it too. Choose all its copies in the list to go on. Export takes only one of them.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             // For several the switch above says it.
             if case .page = place { SaidAtSwitch(place: place, library: library, history: history) }
@@ -85,7 +90,7 @@ struct ReviewAct: View {
     var body: some View {
         let plan = shown ?? plan
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.title2).bold()
+            Text(title(told?.confirm ?? plan.args)).font(.title2).bold()
             ScrollView {
                 if let text = told?.said ?? problem {
                     Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -121,13 +126,13 @@ struct ReviewAct: View {
         }
     }
 
-    private var title: String {
-        switch plan.act {
-        case .mend: "Mend \(plan.name)?"
-        case .update: "Update \(plan.name)?"
-        case .original: plan.names.count == 1 ? "Take \(plan.name) as its source has it?" : "Take \(plan.name) as their sources have them?"
-        case .own: "Keep \(plan.name) as your own?"
-        case .remove: "Remove \(plan.name)?"
+    /// The title says what is asked now. That can be a way out, which is another command than the one that was pressed.
+    private func title(_ args: [String]) -> String {
+        switch args.first {
+        case "fix": "Mend \(plan.name)?"
+        case "own": "Keep \(plan.name) as your own?"
+        case "remove": "Remove \(plan.name)?"
+        default: !args.contains("--original") ? "Update \(plan.name)?" : plan.names.count == 1 ? "Take \(plan.name) as its source has it?" : "Take \(plan.name) as their sources have them?"
         }
     }
 

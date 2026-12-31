@@ -85,8 +85,8 @@ final class Library {
             case redo(Done?)
             /// What the history offers for this change.
             case take(Past.Way, Done)
-            /// Another command that the program offered, and what it does in a few words.
-            case offered([String], String)
+            /// Another command that the program offered, what it does in a few words, and the skills it names, when those words are only true of the ones it changes.
+            case offered([String], String, [String] = [])
         }
 
         var what: What
@@ -198,7 +198,8 @@ final class Library {
     /// Where the change was made that Undo takes back now.
     var newest: Place? { made.last?.repo == repo ? made.last?.place : nil }
     /// The change itself.
-    var newestChange: Past.ID? { made.last?.id }
+    /// The change that was last taken back or made again, or was to be.
+    private(set) var turned: Past.ID?
     /// What it did, in a few words.
     var newestWords: String? { made.last?.words }
 
@@ -239,6 +240,9 @@ final class Library {
     func hasOther(_ skills: [Skill]) -> Skill? {
         skills.first { skill in twins(of: skill).contains { twin in twin.repo == skill.repo && !skills.contains { $0.id == twin.id } } }
     }
+
+    /// One of these with another copy under its name in the same place, chosen or not. An export has room for one.
+    func twinned(_ skills: [Skill]) -> Skill? { skills.first { skill in twins(of: skill).contains { $0.repo == skill.repo } } }
 
     /// The agent on whose page something is said that was pressed on the page of `agent`, or nothing for Home. Home stands in for an agent that is hidden since.
     func page(of agent: Agent.ID?) -> Agent.ID? { agents.contains { $0.id == agent } ? agent : nil }
@@ -573,6 +577,9 @@ final class Library {
     /// For several skills they are all of this repo or all for every folder: one command is about one of the two.
     func plan(_ act: Act, for skills: [Skill], at place: Place) {
         guard canChange, let skill = skills.first else { return }
+        // Those that go by names would change a copy that nobody chose.
+        let isByID = act == .mend || (act == .remove && skills.count == 1)
+        guard isByID || hasOther(skills) == nil else { return }
         let (here, names) = (skill.repo == nil ? [] : ["--here"], once(skills.map(\.name)))
         let args = switch act {
         case .mend: ["fix", skill.id]
@@ -603,7 +610,12 @@ final class Library {
         self.plan = nil
         // The person may have gone on to a way out that is about fewer.
         let names = args.dropFirst().prefix { !$0.hasPrefix("--") }.map { skill($0)?.name ?? $0 }
-        begin(Press(what: .offered(args, Past.words(([args[0]] + names + args.dropFirst(1 + names.count)).joined(separator: " "), skills: names, name).whole), place: plan.place, isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
+        begin(Press(what: .offered(args, words(args, about: names), names), place: plan.place, isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
+    }
+
+    /// What a command does, in a few words, when it is about these.
+    private func words(_ args: [String], about names: [String]) -> String {
+        Past.words(([args[0]] + names + args.dropFirst().drop { !$0.hasPrefix("--") }).joined(separator: " "), skills: names, name).whole
     }
 
     /// What the first press would do to settings that other people get from Git. It and those behind it wait for the person's answer,
@@ -703,6 +715,7 @@ final class Library {
         /// Goes to the switch of a change that was made before.
         func turn(to change: Done) {
             place = change.repo == repo ? change.place : .change(change.id)
+            turned = change.id
             presses[0].place = place
         }
         /// There is no such change.
@@ -727,9 +740,13 @@ final class Library {
                 reply = try await program.take(args + allowed)
                 // One that changed nothing leaves the way back open.
                 if reply.undo != nil { undone = [] }
-            case .offered(let args, let said):
-                words = said
+            case .offered(let args, let asked, let names):
                 reply = try await program.take(args + allowed)
+                // An update leaves out what the person edited.
+                let changed = Set((reply.content?.skills ?? []).map(\.name) + (reply.content?.gone ?? []).compactMap { skill($0)?.name })
+                let those = names.filter(changed.contains)
+                let said = those.isEmpty || those.count == names.count ? asked : self.words(args, about: those)
+                words = said
                 if let id = reply.undo {
                     (undone, new) = ([], Note(place: place, what: said))
                     // The page it was pressed on goes with the skill.

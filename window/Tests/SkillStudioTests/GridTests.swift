@@ -107,7 +107,7 @@ extension LibraryTests {
     }
 
     @Test func `rows chosen together are the ones that a press changes, also once a filter or another app took some away`() async throws {
-        for name in ["alpha", "beta", "gamma"] { try write(".agents/skills/\(name)/SKILL.md", "---\nname: \(name)\ndescription: About \(name).\n---\n") }
+        for name in ["alpha", "beta", "gamma", "delta"] { try write(".agents/skills/\(name)/SKILL.md", "---\nname: \(name)\ndescription: About \(name).\n---\n") }
         for folder in [".agents", ".codex"] { try write("\(folder)/skills/twin/SKILL.md", "---\nname: twin\ndescription: Two of it.\n---\n") }
         let browser = Browser(library: library)
         await browser.start()
@@ -130,9 +130,23 @@ extension LibraryTests {
         await browser.reread()
         #expect(browser.selection == ids("beta") && target() == ids("beta"))
 
+        // Another app edits one, so that the filter has it no more.
+        (browser.filter, browser.selection) = ("about", ids("alpha", "beta", "delta"))
+        #expect(target() == ids("alpha", "beta", "delta"))
+        try write(".agents/skills/delta/SKILL.md", "---\nname: delta\ndescription: Otherwise.\n---\n")
+        await library.look()
+        await browser.reread()
+        #expect(browser.selection == ids("alpha", "beta") && target() == ids("alpha", "beta"))
+
         // One of two copies. A removal by name would take the other one too.
         let twins = library.skills.filter { $0.name == "twin" }
         #expect(twins.count == 2 && library.hasOther([twins[0]])?.name == "twin" && library.hasOther(twins) == nil)
+        for act in [Library.Act.update, .original, .own] {
+            library.plan(act, for: [twins[0]], at: .page(twins[0].id))
+            #expect(library.plan == nil)
+        }
+        library.plan(.original, for: twins, at: .many(twins.map(\.id)))
+        #expect(library.plan?.args == ["update", "twin", "--original"])
     }
 
     @Test func `a cell of the grid makes the change of set for that agent, and Undo goes back to the cell`() async throws {

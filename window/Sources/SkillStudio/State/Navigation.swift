@@ -89,7 +89,9 @@ final class Navigation {
         // A filter can change the page without adding a visit. A shelf can do the reverse.
         let saved = leaving(old, for: new)
         guard old.repo != new.repo || old.shelf != new.shelf ||
-                (old.skill != new.skill && (old.filters == new.filters || link == new.skill && link != nil)) || old.change != new.change else { return }
+                (old.skill != new.skill && (old.filters == new.filters || link == new.skill && link != nil)) ||
+                // From several to the first of them, where the chosen one stays the same.
+                (!old.skills.isEmpty && new.skills.isEmpty && old.filters == new.filters) || old.change != new.change else { return }
         if offers(old.repo) { back.append(saved) }
         forward = []
     }

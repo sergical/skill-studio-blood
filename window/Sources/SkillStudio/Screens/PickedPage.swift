@@ -10,6 +10,7 @@ struct PickedPage: View {
         let place = Library.Place.many(skills.map(\.id))
         // One command is about this repo's skills or about those for every folder.
         let isMixed = Set(skills.map { $0.repo == nil }).count > 1
+        let brought = skills.first(where: \.isOfPlugin)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -24,7 +25,9 @@ struct PickedPage: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .card()
-                if isMixed {
+                if let brought {
+                    Text("\(brought.name) comes with a plugin, which only its agent updates and removes. To update, remove or export the others, choose them without it.").foregroundStyle(.secondary)
+                } else if isMixed {
                     Text("Some of these are for every folder and some are only in this repo. To update or remove them, choose those of one kind.").foregroundStyle(.secondary)
                 } else {
                     SkillActs(skills: skills, place: place, sources: skills.flatMap { $0.record?.sources ?? [] }, library: library, history: history)
