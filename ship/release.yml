@@ -17,6 +17,8 @@ concurrency:
 
 env:
   TAG: ${{ github.ref_name }}
+  # The window needs Swift 6.2 or later, and macos-15 starts with an older Xcode. Not tried yet: see ship/README.md.
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
 jobs:
   # Builds, signs, asks Apple, and puts the files in a draft that nobody else sees.
@@ -76,39 +78,72 @@ jobs:
       - name: Build and sign
         env:
           SIGN_AS: Developer ID Application
-        run: ship/build.sh
+        run: ship/build.sh build
       - name: The program names the version of the tag
         run: |
           [ "$(out/ship/skill-studio --version)" = "skill-studio ${TAG#v}" ] || { echo "::error::VERSION in core/app/app.blood is not ${TAG#v}."; exit 1; }
 
-      # Apple keeps its answer and a Mac asks for it online: a program that is one file cannot carry it.
-      - name: Apple's check
+      # The app and the disk image carry Apple's answer with them, so they open without a network. A program that is one file
+      # cannot: a Mac asks for its answer online.
+      - name: Apple's check, then the disk image and the archive
         env:
+          SIGN_AS: Developer ID Application
           APPLE_ID: ${{ secrets.APPLE_ID }} # ACCOUNT
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }} # ACCOUNT
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }} # ACCOUNT
         run: |
           who=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
-          ditto -c -k out/ship/skill-studio "$RUNNER_TEMP/check.zip"
-          # The answer counts, not the exit number, which is 0 for a refusal too.
-          answer=$(xcrun notarytool submit "$RUNNER_TEMP/check.zip" "${who[@]}" --wait --output-format json) || true
-          if [ "$(jq -r .status <<< "$answer")" != Accepted ]; then
-            echo "::error::Apple did not accept the program: $answer"
-            xcrun notarytool log "$(jq -r .id <<< "$answer")" "${who[@]}" || true
-            exit 1
-          fi
+          ask_apple() {
+            # The answer counts, not the exit number, which is 0 for a refusal too.
+            answer=$(xcrun notarytool submit "$1" "${who[@]}" --wait --output-format json) || true
+            if [ "$(jq -r .status <<< "$answer")" != Accepted ]; then
+              echo "::error::Apple did not accept $1: $answer"
+              xcrun notarytool log "$(jq -r .id <<< "$answer")" "${who[@]}" || true
+              exit 1
+            fi
+          }
+          ditto -c -k out/ship/skill-studio "$RUNNER_TEMP/program.zip"
+          ditto -c -k --keepParent "out/ship/Skill Studio.app" "$RUNNER_TEMP/app.zip"
+          ask_apple "$RUNNER_TEMP/program.zip"
+          ask_apple "$RUNNER_TEMP/app.zip"
+          xcrun stapler staple "out/ship/Skill Studio.app"
+          ship/build.sh pack
+          ask_apple out/ship/Skill-Studio.dmg
+          xcrun stapler staple out/ship/Skill-Studio.dmg
+
+      # Stops before it signs anything when people must not be offered this app. The tool of the old signature is fetched first,
+      # in a step that has no key.
+      - name: Fetch the tool of the old signature
+        run: |
+          mkdir -p out/signer
+          cp ship/signer/package.json ship/signer/package-lock.json out/signer/
+          npm ci --ignore-scripts --prefix out/signer
+      - name: Make the lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }} # ACCOUNT
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }} # ACCOUNT
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }} # ACCOUNT
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }} # ACCOUNT
+        run: |
+          gh release download --dir "$RUNNER_TEMP/last" --pattern latest.json --pattern latest-macos15.json --pattern appcast.xml
+          ship/lists.py "$RUNNER_TEMP/last" --team "$APPLE_TEAM_ID"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ship
           path: |
             out/ship/*.tgz
-            out/ship/skill-studio-macos.tar.gz*
+            out/ship/*.tar.gz*
+            out/ship/*.dmg
+            out/ship/*.json
+            out/ship/*.xml
+            out/ship/*.rb
           if-no-files-found: error
           overwrite: true
 
-      # Until step 34 the app is still the old one. It reads latest.json from the newest release, and the website links to the
-      # disk images there, so each release carries them on.
+      # The website and the README of the old app link to the two other names of the disk image. Leave them out once they do not.
       - name: Make the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,8 +151,10 @@ jobs:
         run: |
           kind=(); case $TAG in *-*) kind=(--prerelease) ;; esac
           gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --generate-notes --title "Skill Studio $TAG" "${kind[@]}"
-          gh release download --dir "$RUNNER_TEMP/app" --pattern latest.json --pattern "Skill-Studio-*.dmg"
-          gh release upload "$TAG" out/ship/skill-studio-macos.tar.gz* "$RUNNER_TEMP"/app/* --clobber
+          cp out/ship/Skill-Studio.dmg "$RUNNER_TEMP/Skill-Studio-arm64.dmg"
+          cp out/ship/Skill-Studio.dmg "$RUNNER_TEMP/Skill-Studio-intel.dmg"
+          cd out/ship
+          gh release upload "$TAG" *.tar.gz* *.dmg *.json *.xml *.rb "$RUNNER_TEMP"/Skill-Studio-*.dmg --clobber
 
   # Installs the very files that will be published, on both kinds of Mac.
   verify:
@@ -139,10 +176,16 @@ jobs:
           name: ship
           path: files
       - run: python3 checks/install.py files
-      - name: Apple's answer is there
+      # Opens the app too, which is what shows that it runs on macOS 15 and on an Intel Mac.
+      - run: python3 checks/app.py --release files --open
+      - name: Apple's answer is there, and macOS would open the app
         run: |
           tar -xzf files/skill-studio-macos.tar.gz -C "$RUNNER_TEMP"
+          tar -xzf files/Skill-Studio.app.tar.gz -C "$RUNNER_TEMP"
           codesign --verify --strict --check-notarization -R=notarized "$RUNNER_TEMP/skill-studio"
+          xcrun stapler validate "$RUNNER_TEMP/Skill Studio.app"
+          xcrun stapler validate files/Skill-Studio.dmg
+          spctl --assess --type execute "$RUNNER_TEMP/Skill Studio.app"
 
   publish:
     needs: verify
@@ -160,8 +203,10 @@ jobs:
       - name: The draft holds the files that were verified
         run: |
           gh release download "$TAG" --dir draft
-          cmp files/skill-studio-macos.tar.gz draft/skill-studio-macos.tar.gz
-          (cd draft && sha256sum -c skill-studio-macos.tar.gz.sha256 && ls latest.json Skill-Studio-arm64.dmg Skill-Studio-intel.dmg)
+          rm files/*.tgz # for npm alone
+          for file in files/*; do cmp "$file" "draft/${file#files/}"; done
+          for name in arm64 intel; do cmp files/Skill-Studio.dmg "draft/Skill-Studio-$name.dmg"; done
+          ls files/{latest.json,latest-macos15.json,appcast.xml,Skill-Studio.app.tar.gz,skill-studio.rb}
       - name: Publish the release
         run: |
           kind=--latest; case $TAG in *-*) kind=--prerelease ;; esac
