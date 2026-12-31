@@ -332,9 +332,13 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
         all.push(p)
     }
     let names = all.map { p => p.name.clone() }
-    let fresh: Vec<Brought> = []
-    for p in all { if p.by is .Some(b) && !p.there { fresh.push(b.clone()) } }
-    if !fresh.is_empty() { let b = together(fresh); if !b.trusted && !b.doubts.is_empty() { return untrusted(b, if fresh.len() == 1 { "it" } else { "them" }) } }
+    let (every, fresh): (Vec<Brought>, Vec<Brought>) = ([], [])
+    for p in all { if p.by is .Some(b) { every.push(b.clone()); if !p.there { fresh.push(b.clone()) } } }
+    if !fresh.is_empty() {
+        let b = together(fresh)
+        // The way on is the whole command, also with those that are here and only get a link.
+        if !b.trusted && !b.doubts.is_empty() { return untrusted(Brought { asked: together(every).asked.clone(), ..b }, if fresh.len() == 1 { "it" } else { "them" }) }
+    }
     let says: Vec<(str, Option<wants.Came>)> = []
     for p in all { if p.by is .Some(b) && !p.there { says.push((p.name.clone(), .Some(b.came.clone()))) } else if p.old is .Some(_) { says.push((p.name.clone(), .None)) } }
     if !says.is_empty() { match recorded(a, if here { answer.short(r.home, base) } else { "" }, says)? { .Err(no) => return answer.refused(.Failed, no), .Ok(edit) => edits.append_move(edit) } }
@@ -355,11 +359,9 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
     if r.preview {
         let would = all.map { p => "${p.name} at ${answer.short(r.home, p.at)}.${p.more(r)}" }
         let out = answer.done("${command} would put ${if all.len() == 1 { "${would[0]} Nothing was changed." } else { "${all.len()} skills here. Nothing was changed.\n  ${std.text.join(would, "\n  ")}" }}${also_hidden(r, c)}", unchanged(seen, []))
-        let brought: Vec<Brought> = []
-        for p in all { if p.by is .Some(b) { brought.push(b.clone()) } }
-        if !brought.is_empty() {
-            let (args, ask) = (together(brought).asked.clone(), fresh.any { b => !b.doubts.is_empty() })
-            if ask && !brought[0].shared { args.push("--trust") }
+        if !every.is_empty() {
+            let (args, ask) = (together(every).asked.clone(), fresh.any { b => !b.doubts.is_empty() })
+            if ask && !every[0].shared { args.push("--trust") }
             out.next.push(answer.Next { say: if fresh.is_empty() { "To make the link" } else { "To add ${if all.len() == 1 { "it" } else { "them" }}${if ask { ", when you trust ${if all.len() == 1 { "it" } else { "them" }}" } else { "" }}" }, args })
         }
         return with_reach(r, a, c, out)?
