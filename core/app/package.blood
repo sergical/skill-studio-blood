@@ -21,5 +21,12 @@ Package {
         Dep { name: "tools", caps: [.Fs, .Process] }
         Dep { name: "fetch", caps: [.Fs, .Process] }
         Dep { name: "store", caps: [.Fs, .Process] }
+        // All of it is Blood. What is approved are the names it offers to programs in C, which nothing here calls.
+        Dep {
+            name: "diff", source: .Blood, allow_ffi: true
+            allow_callbacks: [
+                "blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace",
+            ]
+        }
     ]
 }

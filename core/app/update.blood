@@ -68,9 +68,12 @@ fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>, shares: bool,
     let runs = o.installer is .Dotagents | .NpxSkills
     let keep: Vec<answer.Next> = if runs && k.edited != .Some(false) { [to_own("To keep ${k.name} as it is here, since ${its_run(o.installer)} writes over it", [k.name.clone()], here)] } else { [] }
     if k.state == .Some(.Gone) { return .No { why: "${k.name} was not updated, because ${o.name} has no skill at ${k.inside ?? "its place"} any more${if k.inside_now is .Some(p) { ". It is in ${p} now" } else { "" }}", next: { if k.inside_now is .Some(_) { keep.append_move(anew_by(k.name, brings, here)) }; keep }, pinned: false } }
+    // THE RULE of whose edits are merged: those in a skill that no installer writes over, when the version it came from is known.
+    let mends = !runs && !moves && k.edited == .Some(true)
+    if mends && o.commit is .Some(_) { return .Yes }
     let more: Vec<str> = match to { .None => ["--original"], .Some(.Named { name }) => ["--pin", name.clone(), "--original"], .Some(_) => ["--newest", "--original"] }
     let anew: Vec<answer.Next> = if moves { anew_by(k.name, brings, here) } else { [answer.Next { say: "To have ${k.name} as ${o.name} has it, and give up what you edited", args: to_update(k.name, more, here) }] }
-    if k.edited == .Some(true) { keep.append_move(anew); return .No { why: "${k.name} was left alone, because you edited it here, and an update would write over that${if runs { ". So does ${its_run(o.installer)}, until you make it yours with own" } else { "" }}", next: keep, pinned: false } }
+    if k.edited == .Some(true) { keep.append_move(anew); return .No { why: "${k.name} was left alone, because you edited it here, and ${if mends { "the record does not say which commit it came from, so what is new cannot be put together with that" } else { "an update would write over that" }}${if runs { ". So does ${its_run(o.installer)}, until you make it yours with own" } else { "" }}", next: keep, pinned: false } }
     // The records that `npx skills` wrote in a repo before version 1.13 do not say which commit is installed, and this program does not write into them.
     if here && k.edited is .None && o.commit is .None && !how.is_empty() { anew = [answer.Next { say: "To have ${installer(o.installer)} bring the newest and write down its version, over what you may have edited: ${how}", args: [] }] }
     if k.state is .None || k.edited is .None { return .No { why: "${k.name} was left alone, because it is not known whether you edited it here. ${why}", next: { keep.append_move(anew); keep }, pinned: false } }
@@ -86,6 +89,7 @@ fn follows(asked: Asked) -> Vec<str> {
     if !asked.pin.is_empty() { out.append_move(["--pin", asked.pin.clone()]) }
     if asked.newest { out.push("--newest") }
     if asked.original { out.push("--original") }
+    if asked.mine { out.push("--mine") }
     out
 }
 /// The other options of `update` that go into each command it offers in the place of the one that was asked.
@@ -158,8 +162,8 @@ fn led_to(b: Brought, all: Vec<Entry>, found: Vec<answer.Origin>, room: str) -> 
 }
 
 /// A skill to bring to another commit. `spot` is its folder with what that held before anything was asked, and `files` where the new ones lie, or empty when they are the same. `of` is the source whose record names it as `skill`, and `says` what
-/// that record has to say then. `with` are the skills that move with it, see `Source.together`, and `asked` is false for one that came by that alone. `copies` is how many folders have the skill, and `owners` how many records name this one. `unsure` is why it stays after all when `files` turn out to be others than those here, and what to do then.
-struct Fresh { spot: change.Edit, files: str, of: sources.Source, skill: sources.Skill, says: Vec<sources.Say>, with: Vec<str>, asked: bool, copies: u64, owners: u64, shown: answer.Update, unsure: Option<(answer.Left, Vec<answer.Next>)> = .None }
+/// that record has to say then. `with` are the skills that move with it, see `Source.together`, and `asked` is false for one that came by that alone. `copies` is how many folders have the skill, and `owners` how many records name this one. `unsure` is why it stays after all when `files` turn out to be others than those here, and what to do then. `ways` are what a person can do when no agent can load the merged one.
+struct Fresh { spot: change.Edit, files: str, of: sources.Source, skill: sources.Skill, says: Vec<sources.Say>, with: Vec<str>, asked: bool, copies: u64, owners: u64, shown: answer.Update, unsure: Option<(answer.Left, Vec<answer.Next>)> = .None, ways: Vec<answer.Next> = [] }
 
 /// One folder of a skill that may be updated, before it is read: see `Fresh`.
 struct Go { k: answer.Aged, spot: change.Edit, skill: sources.Skill, with: Vec<str>, asked: bool, copies: u64 }
@@ -209,9 +213,7 @@ fn is_of_plugin(r: Run, asked: Asked, a: Look) -> bool needs { disk.Read } {
 /// Puts `text` in the file at `path`, which keeps its bits, or makes it. What was there goes into `room`.
 fn put_text(path: str, text: str, room: str) needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     if change.nothing(path) { disk.Change.stage(path, text, "", 0o644u32)?; return }
-    let spare = std.path.join(room, "was/${std.enc.hex_str(disk.file_hash("${path}\n${text}"))}")
-    disk.Change.stage(spare, text, path, 0o644u32)?
-    disk.Change.swap(spare, path)?
+    put_as(path, text, path, room)?
 }
 
 /// Writes into `files`, the new version of the skill in the folder `at`, each key that `set` wrote into the one that is there, so that a choice that stands nowhere else holds, also in a skill inside it. `old` is the source at the installed commit. False when the new version has no place for one.
@@ -237,31 +239,47 @@ fn kept_in(at: str, files: str, old: fetch.Shelf, inside: str, room: str) -> boo
 /// Whether `file` of the folder `its` is another one than that in the folder `at`.
 fn is_new(file: str, at: str, its: str) -> bool needs { disk.Read } { (disk.print(std.path.join(at, file)) ?? .Nothing) != (disk.print(std.path.join(its, file)) ?? .Nothing) }
 
-/// Reads the new version of the skills `which` of the source `o`, which is `of` in its record and one of `from`, all in one request: each that may take the place of the one here, and why another may not. With `to_new` they move to that skill of another source, which `o` is then, and `old_at` is the address that has the installed commit. `room` is where the source was fetched to, and `nth` the number of the copy, when a skill has several.
-fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Origin, of: sources.Source, which: Vec<Go>, nth: u64, to_new: Option<Brought>, old_at: str, room: str) -> Found needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
+/// What a person can do about the skill `name` when their edits and the new version overlap: `asked` has what they typed. The first helps only there, and not where an agent cannot read both together.
+fn ways_to_merge(asked: Asked, name: str, here: bool) -> Vec<answer.Next> {
+    let (mine, original, again) = (Asked { mine: true, ..asked.clone() }, Asked { mine: false, original: true, ..asked.clone() }, Asked { mine: false, ..asked.clone() })
+    [
+        answer.Next { say: "To keep yours in those places, and take all the rest", args: again_for(mine, name, here) }
+        answer.Next { say: "To have ${name} as its source has it, and give up what you edited", args: again_for(original, name, here) }
+        answer.Next { say: "Or edit it until both say the same there, and ask again", args: again_for(again, name, here) }
+    ]
+}
+
+/// Reads the new version of the skills `which` of the source `o`, which is `of` in its record and one of `from`, all in one request: each that may take the place of the one here, and why another may not. With `to_new` they move to that skill of another source, which `o` is then, and `old_at` is the address that has the installed commit. `room` is where the source was fetched to.
+fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Origin, of: sources.Source, which: Vec<Go>, to_new: Option<Brought>, old_at: str, room: str) -> Found needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
     let (address, to, was) = (o.address.clone() ?? "", if o.newest is .Some(n) { n.commit.clone() } else { "" }, o.commit.clone() ?? "")
     let (here, out, moves) = (o.repo is .Some(_), nothing_found(), to_new is .Some(_))
     let source: Option<sources.New> = if to_new is .Some(b) { .Some(sources.New { name: b.came.from.clone(), address: b.address.clone(), inside: b.came.path.clone() }) } else { .None }
     let pin: Option<str> = if !asked.pin.is_empty() { .Some(asked.pin.clone()) } else if asked.newest { .None } else if o.installer is .Dotagents && o.pin is .Some(p) && fetch.is_hex(p) { .Some(to.clone()) } else { o.pin.clone() }
-    let (folder, files) = (repo_in(room, address), std.path.join(room, "new.${std.enc.hex_str(disk.file_hash("${address} ${was} ${o.pin ?? ""} ${nth}"))}"))
-    let (new, old_folder) = (fetch.shelf(address, folder, to)?, repo_in(room, old_at))
+    let (new, old_folder) = (fetch.shelf(address, repo_in(room, address), to)?, repo_in(room, old_at))
     // The record of `npx skills` has a hash of the files.
     let moved = which.filter { w => w.k.state != .Some(.Same) || moves || asked.original || o.installer is .NpxSkills }
     // A hidden agent that loads the skill now must still load the new version. One that does not has no say.
     let unseen = look(r.hidden.map { g => agents.Agent { name: "${g.name}, which is hidden", ..g.clone() } }, r.home, a.facts.folder)
-    std.sys.Fs.make_dir_all(files)?
-    if !moved.is_empty() { new.put(moved.map { w => w.k.inside.clone() ?? "." }, moved.len() * fetch.MOST_FILES, files)? }
+    // Several copies of one skill are the same files of the source, and count once.
+    let wanted: Vec<str> = []
+    for w in moved { let p = w.k.inside.clone() ?? "."; if !wanted.contains(p) { wanted.push(p) } }
+    if !wanted.is_empty() { new.bring(wanted, wanted.len() * fetch.MOST_FILES)? }
     for g in which {
         let (k, spot) = (g.k.clone(), g.spot.clone())
         let (inside, at) = (k.inside.clone() ?? ".", change.path_of(spot))
         // One that was not edited is updated as any other.
         let original = asked.original && g.asked && k.edited != .Some(false)
         let shown = answer.Update { id: disk.firm(at), name: k.name.clone(), source: sources.public(o.name), from: was.clone(), to: to.clone(), pin: pin.clone(), files: [], scripts: answer.Scripts { may_hide: [], not_looked_at: [] }, trust: [], came: [], went: [], turned: [], before: if moves { .Some(sources.public(of.name)) } else { .None }, given_up: if asked.original && !original { .Some([]) } else { .None } }
+        // A folder for this one alone: what the person edited or chose is written into both versions, and another skill may be the same one, or lie in it.
+        let own = disk.scratch(room)?
+        let (files, before) = (std.path.join(own, "new"), std.path.join(own, "old"))
         let its = if inside == "." { files.clone() } else { std.path.join(files, inside) }
         let left = answer.Left { id: .Some(shown.id.clone()), agent: .None, why: "" }
         let x = answer.Offered { name: k.name.clone(), about: "", inside: inside.clone(), can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
         // Nothing reads the new files before they are looked at: a link in them may lead anywhere.
         if moved.any({ m => m.k.name == k.name }) {
+            std.sys.Fs.make_dir_all(files)?
+            new.lay([inside.clone()], files)?
             let whom = r.who.clone()
             for i in 0..unseen.agents.len() { if state_of(unseen, i, shown.id) is .Some(_) { whom.push(unseen.agents[i].clone()) } }
             let _ = whole(Run { who: whom, ..r.clone() }, sources.Typed { name: o.name.clone(), address: address.clone(), pin: .None, inside: ".", skill: "", open: false }, new, mut x, files, "")?
@@ -283,17 +301,32 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
         let same = k.state == .Some(.Same)
         if same && !moves && !original { if to == was && pin == o.pin { out.same.push(k.name.clone()) } else { out.fresh.push(fresh) }; continue }
         for i in fetch.below(new.all, inside) { if o.installer.leaves_out().contains(std.path.file_name(i.path) ?? "") { std.sys.Fs.remove(std.path.join(its, i.path))? } }
-        // An installer may know it by its folder's name, or by one that the person gave it.
-        let (called, name) = (scan.name_in(its) ?? "", scan.name_in(shown.id) ?? k.name.clone())
+        let merges = k.edited == .Some(true) && !original && !moves && !same
+        let (has_repo, garbled): (bool, Option<str>) = (false, .None)
         let unsure: Option<(answer.Left, Vec<answer.Next>)> = .None
         // Nothing of the old source is needed when each byte here is the new one's.
         let kept = (same && disk.whole(its, disk.litter())? == disk.whole(shown.id, disk.litter())?) || try {
             // Without a commit the record has the hash of the folder alone.
             let (old, there) = if was.is_empty() { (fetch.shelf(old_at, old_folder, g.skill.tree.clone() ?? "")?, ".") } else { (fetch.shelf(old_at, old_folder, was)?, g.skill.inside.clone() ?? ".") }
             // `compare` left out the texts of one that was edited.
-            if same || original { std.sys.Fs.make_dir_all("${files}.old")?; old.put([there.clone()], fetch.MOST_FILES, "${files}.old")? }
+            if same || original || merges { std.sys.Fs.make_dir_all(before)?; old.put([there.clone()], fetch.MOST_FILES, before)? }
             if original { let how = entry(of, g.skill.at).held; shown.given_up = .Some(old.edited(there, shown.id, how.left_out, how.exact)?) }
-            kept_in(shown.id, its, old, there, room)?
+            let holds = kept_in(shown.id, its, old, there, room)?
+            if holds && merges {
+                let (how, base) = (entry(of, g.skill.at).held, if there == "." { before.clone() } else { std.path.join(before, there) })
+                // What `set` wrote is no edit: it stands in all three then.
+                holds = kept_in(shown.id, base, old, there, room)?
+                let edited = old.edited(there, shown.id, how.left_out, how.exact)?
+                has_repo = edited.any { p => (std.path.file_name(p) ?? "") == ".git" }
+                if !has_repo {
+                    let (stays, overlaps) = merged(base, shown.id, its, edited, room)?
+                    // Two good files may be a bad one together. The headers are held against each agent's rules before anything is written.
+                    for p in stays { if (p == facts.SIDECAR || p.ends_with("/${facts.SIDECAR}")) && !facts.sidecar_reads(change.text_at(std.path.join(its, p))? ?? "") && facts.sidecar_reads(change.text_at(std.path.join(shown.id, p))? ?? "") { garbled = .Some(p.clone()) } }
+                    shown.kept = .Some(stays)
+                    shown.overlaps = overlaps
+                }
+            }
+            holds
         } catch {
             // Which of what differs is an edit is not known then, and only what `set` writes is taken along.
             fetch.Unknown { .. } if original => kept_in(shown.id, its, new, inside, room)?,
@@ -304,7 +337,19 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
             }
             std.sys.IoError { kind, path } => fail std.sys.io(kind, path)
         }
-        let no = if called != name { "its new version is called ${called}" } else if !kept { "what you chose for it cannot be written into its new version" } else { "" }
+        if !shown.overlaps.is_empty() && !asked.mine {
+            out.left.push(answer.Left { why: "${k.name} was left alone, because what you edited and what is new in ${shown.source} overlap:\n${overlap_words(shown.overlaps, true)}Nothing of the new version is here yet", overlaps: shown.overlaps.clone(), ..left.clone() })
+            out.next.append_move(ways_to_merge(asked, k.name, here))
+            continue
+        }
+        if garbled is .Some(p) {
+            out.left.push(answer.Left { why: "${k.name} was left alone, because Codex could not read its ${p} with what is new and what you edited together", ..left.clone() })
+            out.next.append_move(ways_to_merge(asked, k.name, here).slice(1, 3))
+            continue
+        }
+        // An installer may know it by its folder's name, or by one that the person gave it.
+        let (called, name) = (scan.name_in(its) ?? "", scan.name_in(shown.id) ?? k.name.clone())
+        let no = if has_repo { "it has a git repo of its own in it, and an update would take that away. Merge what is new there with git" } else if called != name { "its new version is called ${called}" } else if !kept { "what you chose for it cannot be written into its new version" } else { "" }
         if !no.is_empty() { out.left.push(answer.Left { why: "${k.name} was left alone, because ${no}", ..left.clone() }); continue }
         if original && disk.whole(its, disk.litter())? == disk.whole(shown.id, disk.litter())? { if to == was && pin == o.pin { out.same.push(k.name.clone()) } else { out.fresh.push(fresh) }; continue }
         // What the person has here already was agreed to when it came.
@@ -316,7 +361,7 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
             out.left.push(answer.Left { why: "${k.name} was not updated, because this takes your word that you trust it. ${std.text.strip_suffix(doubted(shown.trust, shown.source), ".") ?? ""}${warned(r, shown)}", ..left.clone() })
             continue
         }
-        out.fresh.push(Fresh { files: its, shown, unsure, ..fresh })
+        out.fresh.push(Fresh { files: its, shown, unsure, ways: if merges { ways_to_merge(asked, k.name, here).slice(1, 3) } else { [] }, ..fresh })
     }
     out
 }
@@ -377,7 +422,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
             return .Err(answer.Answer { said: "Nothing was changed. ${no.said}", ..no })
         }
         if !own && !asked.from.is_empty() { return .Err(because("--from is for one skill, and ${sources.public(word)} is a source. Move its skills one by one", [])) }
-        if !own && asked.original { return .Err(because("--original gives up what you edited, and ${sources.public(word)} is a source. Name the skills one by one", [])) }
+        if !own && (asked.original || asked.mine) { return .Err(because("${if asked.mine { "--mine leaves out what the authors changed" } else { "--original gives up what you edited" }}, and ${sources.public(word)} is a source. Name the skills one by one", [])) }
         for e in found { named.push(own); all.push(e.clone()) }
     }
     if asked.all { for u in every.unread { if ["agents.toml", "agents.lock", "skills-lock.json", ".skill-lock.json"].any({ n => u.path.ends_with("/${n}") }) && (!asked.here || sources.within(u.path, a.facts.root)) { out.all.left.push(answer.Left { id: .None, agent: .None, why: "${answer.short(r.home, u.path)} cannot be read, so the skills it names were not asked for: ${std.text.strip_suffix(u.why, ".") ?? u.why}" }) } } }
@@ -455,14 +500,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
                 let said = "${sources.public(o.name)} has skills that are not here: ${some(fresh)}. ${answer.short(r.home, of.records[0])} asks for all it has, so the next install of dotagents brings them: ${its_update(o, "")}"
                 if !fresh.is_empty() && !out.all.more.contains(said) { out.all.more.push(said) }
             }
-            // A skill with several copies is read once for each.
-            let all = nothing_found()
-            for nth in 0..go[x].fold(0u64, { m, g => std.num.max(m, g.copies) }) {
-                let (which, seen): (Vec<Go>, Vec<str>) = ([], [])
-                for g in go[x] { if (seen.filter { s => s == g.k.name }).len() == nth { which.push(g.clone()) }; seen.push(g.k.name.clone()) }
-                all.add(read_new(r, spelled, a, every, o, of, which, nth, to_new, old_at[x], room)?)
-            }
-            all
+            if go[x].is_empty() { nothing_found() } else { read_new(r, spelled, a, every, o, of, go[x], to_new, old_at[x], room)? }
         } catch {
             fetch.Unknown { why } => {
                 let no = nothing_found()
@@ -488,6 +526,8 @@ fn told_of(r: Run, u: answer.Update, lines: bool) -> str {
         out.push("  ${f.path}${match f.state { .Added => ": new", .Removed => ": gone", .Changed => ": changed${if f.why is .Some(why) { ". ${std.text.replace(std.text.replace(why, "the first", "the old one"), "the other", "the new one")}" } else { "" }}" }}\n")
         if lines && f.state is .Changed { out.push(near(f.lines ?? [])) }
     }
+    if u.kept is .Some(files) && !files.is_empty() { out.push("  What you edited stays: ${std.text.join(files, ", ")}\n") }
+    if !u.overlaps.is_empty() { out.push("  Left out of the new version, since yours is in its place:\n${std.text.replace(overlap_words(u.overlaps, false), "  ", "    ")}") }
     if !u.came.is_empty() { out.push("  Skills inside it that are new: ${std.text.join(u.came, ", ")}\n") }
     if !u.went.is_empty() { out.push("  Skills inside it that are gone: ${std.text.join(u.went, ", ")}\n") }
     let warnings = warned(r, u)
@@ -586,7 +626,11 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     for why in n.more { rest.push("${why}\n") }
     if !n.same.is_empty() { rest = "The newest already: ${std.text.join(n.same, ", ")}.\n${rest}" }
     if n.fresh.is_empty() {
-        if !n.left.is_empty() && n.same.is_empty() && n.stay.is_empty() { return answer.Answer { next: n.next.clone(), ..answer.refused(.Failed, "Nothing was changed. ${std.text.join(n.left.map { l => "${l.why}." }, "\n")}") } }
+        if !n.left.is_empty() && n.same.is_empty() && n.stay.is_empty() {
+            // Where an edit stands in the way of an update a program gets the lines too.
+            let data: Option<answer.Changed> = if n.left.any({ l => !l.overlaps.is_empty() }) { .Some(answer.Changed { updates: .Some([]), left: n.left.clone(), ..unchanged(from_here(r, a), []) }) } else { .None }
+            return answer.Answer { next: n.next.clone(), data, ..answer.refused(.Failed, "Nothing was changed. ${std.text.join(n.left.map { l => "${l.why}." }, "\n")}") }
+        }
         let folders = n.same.map { name => disk.firm(std.path.join(news.base, "${SHARED}/${name}")) }
         return partly(answer.Answer { next: n.next.clone(), ..answer.done("Nothing to change${if rest.is_empty() { ": no record names a skill from git ${if news.base == r.home { "for every folder" } else { "in this repo" }}." } else { ".\n${rest}" }}", answer.Changed { updates: .Some([]), ..unchanged(from_here(r, a), folders) }) }, n.left)
     }
@@ -629,7 +673,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
         if f.files.is_empty() { continue }
         let holds = disk.whole(f.files, disk.litter())?
         // THE RULE of what is the same in another source: each byte, with what the person chose written into it, and nothing looser.
-        if f.shown.before is .Some(_) && holds == disk.whole(f.shown.id, disk.litter())? { told[i].files = ""; continue }
+        if (f.shown.before is .Some(_) || f.shown.kept is .Some(_)) && holds == disk.whole(f.shown.id, disk.litter())? { told[i].files = ""; continue }
         if f.unsure is .Some((no, next)) {
             let fewer = news.clone()
             fewer.all.fresh.retain { x => x.shown.id != f.shown.id }
@@ -651,6 +695,20 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
         fewer.all.fresh.retain { f => !(no.any { x => sources.within(x.0, f.shown.id) }) }
         for (skill, agent, why) in no { if n.fresh.find({ f => sources.within(skill, f.shown.id) }) is .Some(f) { fewer.all.left.push(answer.Left { id: .Some(f.shown.id.clone()), agent: .Some(agent.clone()), why: "${f.shown.name} was left alone, because its new version cannot hold what you chose for it. ${why}" }) } }
         return update(r, id, fewer, room)?
+    }
+    // An edit and a new version that are each whole may be a header together that an agent cannot read.
+    for f in told {
+        if f.shown.kept is .None || f.files.is_empty() { continue }
+        for i in 0..a.agents.len() {
+            if state_of(a, i, f.shown.id) is .None { continue }
+            let .Some(row) = row_of(after, i, f.shown.id) else { continue }
+            let .Some(.Broken { why }) = row.rule else { continue }
+            let fewer = news.clone()
+            fewer.all.fresh.retain { x => x.shown.id != f.shown.id }
+            fewer.all.left.push(answer.Left { id: .Some(f.shown.id.clone()), agent: .Some(a.agents[i].key.clone()), why: "${f.shown.name} was left alone, because ${a.agents[i].name} could not load it with what is new and what you edited together: ${std.text.strip_suffix(why, ".") ?? why}" })
+            fewer.all.next.append_cloned(f.ways)
+            return update(r, id, fewer, room)?
+        }
     }
     let all = told.map { f => f.shown.clone() }
     let (lost, turns): (Vec<str>, str) = ([], "")

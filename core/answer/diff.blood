@@ -25,6 +25,14 @@ pub struct Against { id: str, folder: str, path: str, files: Vec<File> }
 @derive(Eq, Show, std.Json)
 pub struct Compared { name: str, old: Against, new: Vec<Against>, unread: Vec<Unread> }
 
+/// Lines of a file that stand together, and the number of the first one, from 1. Without lines it is the one that stands where they were taken out.
+@derive(Eq, Show, std.Json)
+pub struct Lines { from: u64, lines: Vec<str> }
+
+/// Something at `path` in a skill that a person edited and the new version changed too, each in a way of its own: `here` are the person's lines and `there` those of the new version. Both are `None` where they cannot be put together line by line, and then `why` says what each did.
+@derive(Eq, Show, std.Json)
+pub struct Overlap { path: str, why: Option<str>, here: Option<Lines>, there: Option<Lines> }
+
 /// The most pairs of lines that are weighed. Between two longer texts, all from the first line that differs to the last is taken out and put in.
 const PAIRS: u64 = 4000000
 
