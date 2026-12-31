@@ -1,4 +1,4 @@
-"""Run checks/restore.py PROGRAM with skills 1.8.1 or 1.13 and dotagents 3.5 on PATH.
+"""Run checks/restore.py PROGRAM with skills 1.13 and dotagents 3.5 on PATH.
 Real installers and Git. Git can only fetch the disposable repositories here.
 """
 import json
@@ -118,6 +118,62 @@ def for_claude():
           and all(r["links"] == [str(link.parent)] for r in made["data"]["restores"]), made)
     back = ask("undo", made["undo"], at=folder)
     check("one Undo removes both skills and their shared link", back["end"] == "Done" and files(folder) == before, back)
+
+
+def packages():
+    folder = base / "packages"
+    folder.mkdir()
+    start(folder, GIT, "init", "-qb", "main")
+    package = "@example/guide"
+    dep = folder / "node_modules" / package
+    shared = folder / ".agents/skills"
+    lock = folder / "skills-lock.json"
+    write(folder / "package.json", json.dumps({"dependencies": {package: "1.0.0"}, "skills": ["acme/kit"]}))
+    write(dep / "package.json", json.dumps({"name": package, "version": "1.0.0"}))
+    shutil.copytree(source / "skills/map", dep / "skills/map")
+    before = files(folder)
+    # On failure isolate sync from remote declarations and require trust for the package.
+    dry = ask("apply", "--here", "--preview", at=folder)
+    no = ask("apply", "--here", at=folder)
+    check("preview finds only the bundled skill and its package needs trust",
+          dry["end"] == "Done" and [(x["name"], x["source"]) for x in dry["data"]["restores"]] == [("map", package)]
+          and no["end"] == "Failed" and files(folder) == before, (dry, no))
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("a first sync installs a copy and records its package",
+          made["end"] == "Done" and not (shared / "map").is_symlink()
+          and files(shared / "map") == files(dep / "skills/map")
+          and json.loads(lock.read_text())["skills"]["map"]["sourceType"] == "node_modules", made)
+    back = ask("undo", made["undo"], at=folder)
+    check("Undo removes the new npm lock and all copies", back["end"] == "Done" and files(folder) == before, back)
+
+    # Start with the real tools' records. Add a new package skill alongside a locked one.
+    start(folder, "skills", "sync", "--no-frozen-lockfile", "--no-remote", "--copy", "-a", "universal", "-y")
+    start(folder, "skills", "add", "acme/kit", "-s", "pdf", "-a", "universal", "-y")
+    old = json.loads(lock.read_text())["skills"]
+    shutil.rmtree(shared)
+    shutil.copytree(source / "skills/atlas", dep / "skills/atlas")
+    before = files(folder)
+    # On failure reconcile by package, path and hash and append only missing lock rows.
+    made = ask("apply", "--here", "--trust", at=folder)
+    rows = json.loads(lock.read_text())["skills"]
+    check("one restore brings back Git and npm skills and adds only the new npm row",
+          made["end"] == "Done" and {x["name"] for x in made["data"]["restores"]} == {"pdf", "map", "atlas"}
+          and all(files(shared / name) == files(source / "skills" / name) for name in ["pdf", "map", "atlas"])
+          and rows.pop("atlas")["source"] == package and rows == old, made)
+    again = ask("apply", "--here", at=folder)
+    check("a repeat leaves the installed packages alone", again["end"] == "Done" and not again["undo"], again)
+    back = ask("undo", made["undo"], at=folder)
+    check("one Undo leaves both original lock rows intact", back["end"] == "Done" and files(folder) == before, back)
+    shutil.copytree(dep / "skills/map", shared / "map")
+    write(shared / "map/run.sh", "keep my edits\n")
+    edited = files(folder)
+    no = ask("apply", "--here", "--trust", at=folder)
+    check("an edited package skill stops the whole restore", no["end"] == "Failed" and files(folder) == edited, no)
+    shutil.rmtree(shared / "map")
+    write(dep / "skills/map/run.sh", "changed since sync\n")
+    before = files(folder)
+    no = ask("apply", "--here", "--trust", at=folder)
+    check("a changed package cannot replace a locked skill", no["end"] == "Failed" and files(folder) == before, no)
 
 
 def copies(agent, directory):
@@ -359,6 +415,7 @@ exclude = ["pdf"]
           linked["end"] == "Done" and (project / ".claude/skills/map").resolve() == shared / "map"
           and os.readlink(project / ".claude/skills") == "../.agents/skills", linked)
     for_claude()
+    packages()
 
 
 with tempfile.TemporaryDirectory() as tmp:

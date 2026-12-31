@@ -12,9 +12,12 @@ pub enum Tool { Git, PlainGit, Claude, Trash, Curl }
 @derive(Eq, Show)
 pub struct Ran { code: u8, out: str, err: str }
 
+@derive(Eq, Copy)
+pub enum Install { Frozen, Dotagents, Sync }
+
 pub shareable service Tools {
     /// Run only the locally installed owner, in an empty project with its own home.
-    fn install(dot: bool, project: str, home: str, repo: str) -> Ran fails { std.sys.IoError };
+    fn install(mode: Install, project: str, home: str, repo: str) -> Ran fails { std.sys.IoError };
 
     /// Runs `tool` in `folder` for at most `seconds`. Fails as `.NotFound` when it is not on this Mac, and as `.TimedOut` when it was ended for taking longer. Any exit
     /// number is an answer.
@@ -30,11 +33,26 @@ const QUIET: [str; 5] = ["GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=/
 /// could else send git on to one that nobody checks. No server can send it on to `git`, but a person's own `insteadOf` may.
 const OUR_GIT: [str; 3] = ["GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0"]
 
+/// The installer can read packages through the staging link, but can only
+/// write in staging. Block network access even if an older CLI ignores --no-remote.
+/// Pass real paths as sandbox parameters, never as part of the profile.
+const SYNC_PROFILE: str = "(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath (param \"PROJECT\")) (subpath (param \"HOME\")) (literal \"/dev/null\"))(deny file-read-data (vnode-type REGULAR-FILE))(allow file-read-data (subpath \"/usr/lib\") (subpath \"/System\") (literal \"/usr/bin/env\") (subpath (param \"PROJECT\")) (subpath (param \"HOME\")) (subpath (param \"MODULES\")) (literal (param \"NODE\")) (subpath (param \"CLI\")))"
+
+/// Node can load the installer's dependencies from sibling packages.
+fn libraries(cli: str) -> str {
+    let dir = std.path.parent(cli) ?? cli.clone()
+    while dir != "/" {
+        if dir.ends_with("/node_modules") { return dir }
+        dir = std.path.parent(dir) ?? "/"
+    }
+    cli.clone()
+}
+
 /// The programs as they are found in `dirs`, the value of `PATH`, but for `trash`, which is the one at that path, and `curl`, which is that of macOS: a person may have another of that name.
 pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.sys.Fs } {
-    fn install(dot: bool, project: str, home: str, repo: str) -> Ran fails { std.sys.IoError } {
+    fn install(mode: Install, project: str, home: str, repo: str) -> Ran fails { std.sys.IoError } {
         // No npx download, project node_modules, inherited settings, logins, or agent homes.
-        let name = if dot { "dotagents" } else { "skills" }
+        let name = if mode is .Dotagents { "dotagents" } else { "skills" }
         let safe: Vec<str> = []
         for dir in dirs.split(":") {
             if !dir.starts_with("/") { continue }
@@ -49,6 +67,7 @@ pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.
         let bin = "${home}/bin"
         let search: Vec<str> = []
         let prefix = ""
+        let interpreter = ""
         for dir in safe {
             let node = std.sys.Fs.resolve("${dir}/node") ?? ""
             if node.starts_with("${repo}/") { continue }
@@ -56,13 +75,23 @@ pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.
                 std.sys.Fs.create_dir_mode(bin, 0o700u32)?
                 std.sys.Fs.symlink(node, "${bin}/node")?
                 prefix = "${bin}:"
+                interpreter = node.clone()
             }
             search.push(dir.clone())
         }
         let env: Vec<str> = ["-i", "PATH=${prefix}${std.text.join(search, ":")}", "HOME=${home}", "TMPDIR=${home}", "CI=1", "SKILLS_NO_CONFIG=1", "DISABLE_TELEMETRY=1", "NO_COLOR=1", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_CEILING_DIRECTORIES=${project}"]
         for q in QUIET { env.push(q.clone()) }
+        if mode is .Sync {
+            if interpreter.is_empty() { fail std.sys.io(.NotFound, "node") }
+            let cli = std.sys.Fs.resolve(path)?
+            env.append_move(["/usr/bin/sandbox-exec", "-D", "PROJECT=${project}", "-D", "HOME=${home}", "-D", "MODULES=${repo}/node_modules", "-D", "NODE=${interpreter}", "-D", "CLI=${libraries(cli)}", "-p", SYNC_PROFILE])
+        }
         env.push(path)
-        if dot { env.append_move(["--project", "install"]) } else { env.append_move(["install", "--frozen-lockfile", "--agent", "universal"]) }
+        match mode {
+            .Dotagents => env.append_move(["--project", "install"]),
+            .Frozen => env.append_move(["install", "--frozen-lockfile", "--agent", "universal"]),
+            .Sync => env.append_move(["sync", "--no-frozen-lockfile", "--no-remote", "--copy", "--agent", "universal", "-y"]),
+        }
         ended("/usr/bin/env", env, project, 120)?
     }
 
