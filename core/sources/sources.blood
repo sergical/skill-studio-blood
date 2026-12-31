@@ -157,9 +157,18 @@ fn id_of(s: Source) -> str {
     "${MARK}${std.enc.hex_str(disk.file_hash(std.text.join(of, "\n")))[0..8]}:${s.name}"
 }
 
+/// Whether `s` is the one source that has the ID `word`. What stands behind the mark may be another spelling of its name by now.
+pub fn Source.has_id(s: Source, word: str) -> bool { let n = marked(word); n > 0 && marked(s.id) == n && s.id[0..n] == word[0..n] }
+
+/// Whether `word` is the ID of `s` or its name in full.
+pub fn Source.is_exactly(s: Source, word: str) -> bool { s.name == word || s.has_id(word) }
+
+/// Where `s` is, as another record can name it: its address, or its name when that is not known or is a folder beside the record.
+pub fn Source.whence(s: Source) -> str { if s.name.starts_with("path:") { s.name.clone() } else { s.address.clone() ?? s.name } }
+
 /// Whether a person who types `word` means source `s`: by its ID, its name or address in any spelling, or a plugin by its name without the marketplace.
 pub fn Source.is_called(s: Source, word: str) -> bool {
-    if is_id(word) { return s.id == word }
+    if is_id(word) { return s.has_id(word) }
     let key = key_of(no_at(word))
     // A short name is a repo on GitHub, or one on the host that an installer's record means by it, which may not be known. A whole address says which, and then the name has no say.
     let is_other = is_short(no_at(s.name)) && !is_short(no_at(word))

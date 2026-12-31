@@ -6,9 +6,9 @@ namespace answer
 @derive(Eq, Show, std.Json)
 pub struct Aged { name: str, inside: Option<str>, folders: Option<Vec<str>>, state: Option<fetch.State>, inside_now: Option<str>, edited: Option<bool>, why: Option<str>, @std.Json(omit_empty) turned: Vec<Turn> = [] }
 
-/// A source at one pin and one commit. `moved` is whether `newest` is another commit than `commit`.
+/// A source at one pin and one commit, with the ID that `sources` has for it. `moved` is whether `newest` is another commit than `commit`.
 @derive(Eq, Show, std.Json)
-pub struct Origin { installer: sources.Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, pin: Option<str>, commit: Option<str>, newest: Option<fetch.Newest>, moved: Option<bool>, why: Option<str>, skills: Vec<Aged>, @std.Json(omit_empty) reported_source: Option<bool> = .None }
+pub struct Origin { id: str, installer: sources.Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, pin: Option<str>, commit: Option<str>, newest: Option<fetch.Newest>, moved: Option<bool>, why: Option<str>, skills: Vec<Aged>, @std.Json(omit_empty) reported_source: Option<bool> = .None }
 
 /// `checked` is when the sources were asked. `newer` counts skills, and `moved` sources.
 @derive(Eq, Show, std.Json)

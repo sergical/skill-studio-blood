@@ -138,7 +138,7 @@ pub fn installed(text: str, lock: str, requests: Vec<Request>) -> Option<Vec<Req
         let row = rows.lookup_str(name)?
         let inside = row.lookup_str("resolved_path")?
         if inside.is_empty() || !contained(inside) { return .None }
-        let i = decides(asked, name, no_at(row.lookup_str("source")?), inside)?
+        let i = decides(asked, name, key_on(no_at(row.lookup_str("source")?), host_of(text)), inside)?
         // A named declaration can give a skill at an explicit path a new folder name.
         let w = asked[i]
         if w.name != "*" && !w.path.is_empty() && std.path.normalize(w.path) != std.path.normalize(inside) { return .None }

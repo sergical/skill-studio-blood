@@ -59,8 +59,8 @@ fn not_read(a: Look, from: sources.Origins) -> Vec<facts.Unread> {
 /// Whether agent `i` has skill `s`: it loads it, and it is not off. One of which that is not known is among them, and its row says so.
 fn has(s: answer.Skill, i: u64) -> bool { s.each[i].loads && s.each[i].state != .Some(.Off) }
 
-/// What `list` finds from one folder: the look, each skill with its record, the names of those that the agent of `--not` has, those of the sources that `--source` means, what could not be read, and the period of the uses.
-struct Part { a: Look, linked: Vec<Copy>, rows: Vec<answer.Skill>, theirs: Vec<str>, named: Vec<str>, lost: Vec<facts.Unread>, count: Option<answer.Counted> }
+/// What `list` finds from one folder: the look, each skill with its record, the names of those that the agent of `--not` has, the `row_key` of those from a source that `--source` means, what could not be read, and the period of the uses.
+struct Part { a: Look, linked: Vec<Copy>, rows: Vec<answer.Skill>, theirs: Vec<str>, named: Map<str, bool>, lost: Vec<facts.Unread>, count: Option<answer.Counted> }
 
 /// What every part goes by: the records of uses `counted`, of which `lost` could not be read, the name of this Mac, and what `XDG_STATE_HOME` says.
 struct Asker { who: Vec<agents.Agent>, home: str, asked: Asked, counted: Vec<uses.Index>, lost: Vec<facts.Unread>, machine: str, state: str }
@@ -91,7 +91,8 @@ fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, std.sys.
         if !by.is_empty() { of.by_agent = .Some(by.map { x => answer.By { agent: x.0.clone(), used: x.1.lookup_str(s.name) ?? .None } }) }
         s.record = .Some(of)
     }
-    let named = from.sources.filter { s => s.is_called(asked.source) }.map { s => s.name.clone() }
+    let named: Map<str, bool> = Map.new()
+    if !asked.source.is_empty() && asked.source != BY_HAND { for s in rows { if from.of_skill(s.path, "").sources.any({ x => x.is_called(asked.source) }) { named.insert(row_key(s), true) } } }
     let not = not_read(a, from)
     let linked = if asked.problems { copies_in(a, brought) } else { [] }
     Part { a, linked, rows, theirs, named, lost: not, count: if count is .Some((c, _)) { .Some(c) } else { .None } }
@@ -128,7 +129,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     rows.retain { s =>
         let of: Option<Vec<str>> = if s.record is .Some(r) { r.sources } else { .None }
         (text.is_empty() || std.text.lower(s.name).contains(text) || std.text.lower(s.about).contains(text)) && !parts[from.lookup_str(row_key(s)) ?? 0].theirs.contains(s.name) && (!asked.here || s.repo is .Some(_))
-            && (asked.source.is_empty() || (of is .Some(names) && if asked.source == BY_HAND { names.is_empty() } else { names.any { n => parts.any { p => p.named.contains(n) } } }))
+            && (asked.source.is_empty() || (if asked.source == BY_HAND { of is .Some(names) && names.is_empty() } else { of is .Some(_) && parts[from.lookup_str(row_key(s)) ?? 0].named.contains_str(row_key(s)) }))
     }
     // The skills an agent has off are left out of what it has, and counted.
     let off = if only is .Some(i) && asked.state.is_empty() { rows.count { s => s.each[i].loads && !has(s, i) } } else { 0 }

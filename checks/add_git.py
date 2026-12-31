@@ -4,7 +4,7 @@ Usage: add_git.py PROGRAM [--quick | --update | --reported | --real]. It works i
 127.0.0.1, also under the names they would have on GitHub. One case waits the 30 seconds after which a source that does not answer is given up, beside all others, and --quick leaves it out. --update runs the cases of `update` alone. --reported runs the reported source flow alone.
 With --real it does another part instead: it asks public repos on GitHub without a login, and compares the list with a plain `git clone` that is counted here a second way. Beside each check stands what to change in the program when it fails.
 """
-import concurrent.futures, hashlib, http.server, json, os, re, shutil, socket, ssl, stat, subprocess, sys, tempfile, threading, time
+import concurrent.futures, hashlib, http.server, json, os, re, shutil, socket, ssl, stat, subprocess, sys, tempfile, threading, time, tomllib
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -252,18 +252,30 @@ def exact():
     first = commit(BASE / "pair/kit", {f"skills/{n}/SKILL.md": text_of(n) for n in "abcd"}); commit(BASE / "pair/kit", {f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in "abcd"}); url = "https://github.com/pair/kit"
     def row(name, source, more=""): return f'\n[[skills]]\nname = "{name}"\nsource = "{source}"\n{more}'
     def held(name, source, at=""): return f'\n[skills.{name}]\nsource = "{source}"\nresolved_path = "skills/{name}"\nresolved_commit = "{first}"\n' + (f'resolved_url = "{at}"\n' if at else "")
+    def asks(at): return tomllib.loads((at / "agents.toml").read_text()).get("skills", [])
     def new(name): home = BASE / "exact" / name; (home / ".codex").mkdir(parents=True); return home
     def records(at, rows, locks): write(at / "agents.toml", "version = 1\n" + rows); write(at / "agents.lock", "version = 1\n" + locks)
     def do(home, *args, at=None): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=at or home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
     def ids(home, at=None): return {tuple(k["name"] for k in s["skills"]): s["id"] for s in do(home, "sources", at=at)["data"]["sources"]}
     def here(home): return {p.parent.name: "Newer." in p.read_text() for p in sorted(home.rglob("skills/?/SKILL.md")) if "skill-studio-blood" not in str(p)}
-    home = new("unknown"); [write(home / f".agents/skills/{n}/SKILL.md", text_of(n)) for n in "ab"]; records(home / ".agents", row("a", "pair/kit") + row("b", "pair/kit"), held("a", "pair/kit") + held("b", "pair/kit", url)); its = ids(home)
-    a = do(home, "update", its.get(("b",), "?")); b = do(home, "remove", its.get(("a",), "?"))
-    # When this fails: `gather`, `id_of` or `is_called` in sources/sources.blood.
-    case("a skill of a known host and one of an unknown host are two sources, and the ID of each changes that one", (a["end"], b["end"], here(home)) == ("Done", "Done", {"b": True}), [its, a["said"], b["said"], here(home)])
-    home = new("all"); write(home / ".agents/skills/a/SKILL.md", text_of("a")); records(home / ".agents", 'defaultRepositorySource = "gitlab"\n' + row("a", url) + row("*", "pair/kit"), held("a", url, url)); a = do(home, "remove", url); left = (home / ".agents/agents.toml").read_text()
+    home = new("unknown"); [write(home / f".agents/skills/{n}/SKILL.md", text_of(n)) for n in "ab"]; records(home / ".agents", row("a", "pair/kit") + row("b", "pair/kit"), held("a", "pair/kit") + held("b", "pair/kit", url)); its = ids(home); lists = {n: [s["name"] for s in do(home, "list", "--source", its.get((n,), "?"))["data"]["skills"]] for n in "ab"}
+    a = do(home, "update", its.get(("b",), "?")); b = do(home, "remove", its.get(("a",), "?")); left = asks(home / ".agents")
+    # When this fails: `gather`, `id_of` or `is_called` in sources/sources.blood, or `lies_at` in sources/dotagents.blood.
+    case("a skill of a known host and one of an unknown host are two sources, and the ID of each lists and changes that one, with its line in agents.toml", (a["end"], b["end"], here(home), lists, left) == ("Done", "Done", {"b": True}, {"a": ["a"], "b": ["b"]}, [{"name": "b", "source": "pair/kit"}]), [its, a["said"], b["said"], here(home), lists, left])
+    home = new("all"); write(home / ".agents/skills/a/SKILL.md", text_of("a")); records(home / ".agents", 'defaultRepositorySource = "gitlab"\n' + row("a", url) + row("*", "pair/kit"), held("a", url, url)); a = do(home, "remove", url); left = asks(home / ".agents")
     # When this fails: `lies_at` in sources/dotagents.blood.
-    case("removing a source on GitHub leaves the row for every skill of the one with that name on GitLab", a["end"] == "Done" and 'name = "*"\nsource = "pair/kit"' in left and url not in left, [a["said"], left])
+    case("removing a source on GitHub leaves the row for every skill of the one with that name on GitLab", (a["end"], left) == ("Done", [{"name": "*", "source": "pair/kit"}]), [a["said"], left])
+    # Two mirrors at one commit, so that nothing but the address tells them apart.
+    home = new("moved"); mirror = commit(BASE / "mirror/kit", {"skills/a/SKILL.md": text_of("a")}); commit(BASE / "mirror/kit", {"skills/a/SKILL.md": text_of("a", "Newer.\n")}); shutil.copytree(BASE / "mirror/kit", BASE / "gitlab/mirror/kit"); write(home / ".agents/skills/a/SKILL.md", text_of("a")); ends = []
+    lock = lambda host: records(home / ".agents", row("a", "mirror/kit"), held("a", "mirror/kit", f"https://{host}/mirror/kit").replace(first, mirror))
+    for word in ("ID", "mirror/kit"):
+        lock("gitlab.com"); told = do(home, "update", ids(home).get(("a",), "?") if word == "ID" else word, "--trust", "--preview"); lock("github.com"); was = all_of(home / ".agents"); a = do(home, *told.get("confirm", ["look"])); now = all_of(home / ".agents"); ends.append((bool(told.get("confirm")), a["end"], {p for p in {*was, *now} if was.get(p) != now.get(p) and not p.startswith("skill-studio-blood")} == set(), a["said"], sorted({*now} ^ {*was})))
+    # When this fails: `args` in `news_of` or `read` in `update`, app/update.blood.
+    case("an update that was previewed from one host is refused once the record names another one, also at the same commits", [e[:3] for e in ends] == [(True, "Failed", True)] * 2, ends)
+    home = new("below"); app = home / "app"; sub = app / "sub"; sub.mkdir(parents=True); git(app, "init", "-q"); write(app / ".agents/skills/a/SKILL.md", text_of("a")); records(app, row("a", "pair/kit"), held("a", "pair/kit", url)); records(sub, 'defaultRepositorySource = "gitlab"\n' + row("a", "pair/kit"), "")
+    was, low = all_of(app), all_of(sub); its = {s["address"]: s["id"] for s in do(home, "sources", at=sub)["data"]["sources"]}; a = do(home, "remove", its.get(url, "?"), "--here", at=sub); after, same = asks(app), all_of(sub) == low; do(home, "undo", at=sub)
+    # When this fails: `gone` in `removal`, app/remove.blood.
+    case("removing a source by its ID leaves what a lower folder asks for from another host, and undo brings back both", (a["end"], after, same, all_of(app) == was) == ("Done", [], True, True), [its, a["said"], after, same])
     home = new("two"); [write(home / f".agents/skills/{n}/SKILL.md", text_of(n)) for n in "ab"]; records(home / ".agents", row("a", "pair/kit"), held("a", "pair/kit", url))
     write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"b": {"source": "pair/kit", "sourceType": "github", "sourceUrl": f"{url}.git", "skillPath": "skills/b/SKILL.md", "installedAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z"}}}))
     its = ids(home); a = do(home, "remove", its.get(("a",), "?"), "--preview"); b = do(home, *a.get("confirm", ["look"])); after = here(home); do(home, "undo"); c = do(home, "redo"); again = here(home); do(home, "undo")

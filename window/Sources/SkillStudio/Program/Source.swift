@@ -12,9 +12,6 @@ nonisolated struct Source: Decodable, Identifiable, Hashable, Sendable {
 
     struct At: Decodable, Hashable, Sendable { var pin: String?, commit: String?, version: String? }
 
-    /// One source can stand in the records of two installers, and in those of a repo.
-    struct ID: Hashable, Sendable { var installer: String, name: String, address: String?, repo: String?, scope: String? }
-
     var installer: String
     var name: String
     var address: String?
@@ -28,7 +25,9 @@ nonisolated struct Source: Decodable, Identifiable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case installer, name, address, repo, scope, asked = "id", at, skills }
 
-    var id: ID { ID(installer: installer, name: name, address: address, repo: repo, scope: scope) }
+    /// The mark of `asked` alone: the name behind it can come to be spelled in another way.
+    var id: String { Self.mark(asked) }
+    static func mark(_ asked: String) -> String { asked.split(separator: ":").first.map(String.init) ?? asked }
     /// Those that are on this Mac. A record can ask for one that was never put here.
     var here: [Held] { (skills ?? []).filter { $0.installed != false } }
 
@@ -56,12 +55,15 @@ nonisolated struct SourceList: Decodable, Sendable {
 /// What `outdated` answers: how the skills here stand to what their sources have now.
 nonisolated struct Newer: Decodable, Sendable {
     struct Entry: Decodable, Sendable {
-        var installer: String, name: String, address: String?, repo: String?, scope: String?
+        /// That of the source, as `sources` has it.
+        var asked: String
         /// Why it is not known.
         var why: String?
         var skills: [One]
 
-        var id: Source.ID { Source.ID(installer: installer, name: name, address: address, repo: repo, scope: scope) }
+        private enum CodingKeys: String, CodingKey { case asked = "id", why, skills }
+
+        var id: Source.ID { Source.mark(asked) }
     }
 
     struct One: Decodable, Hashable, Sendable {
