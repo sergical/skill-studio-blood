@@ -316,6 +316,13 @@ fn sits(dir: str, c: Change, f: Flip, made: bool) -> bool needs { disk.Read } {
     own(e) && leads_there && held
 }
 
+/// Whether flip `f` of `flips` sits made, or is a new folder that a later one of them put something in. What else changed in that folder is seen once the later one is out of it.
+fn stands(dir: str, c: Change, flips: Vec<Flip>, f: Flip) -> bool needs { disk.Read } {
+    if sits(dir, c, f, true) { return true }
+    let top = at_of(c, f)
+    !f.top.is_empty() && f.new.inode != 0 && mark(top).inode == f.new.inode && flips.any { g => g.edit > f.edit && at_of(c, g).starts_with("${top}/") && sits(dir, c, g, true) }
+}
+
 /// Whether flip `f` is not in effect. Of what is put in place the spare tells it alone: while that holds what it held, nothing was moved, whatever someone put at the spot since.
 fn unmade(dir: str, c: Change, f: Flip) -> bool needs { disk.Read } { sits(dir, c, f, false) || (c.edits[f.edit] is .Put { .. } && !went(dir, c, f)) }
 
@@ -580,11 +587,12 @@ fn drive(dir: str, c: Change, flips: Vec<Flip>, made: bool, may: bool, mut out: 
     let late: Vec<Flip> = []
     for k in 0..flips.len() {
         let f = flips[if made { k } else { flips.len() - 1 - k }]
+        if made && stands(dir, c, flips, f) { continue }
         // An exchange the disk made and then could not flush is made: what counts is where it sits.
         let went = step(dir, c, f, made, may) catch { std.sys.IoError { .. } => sits(dir, c, f, made) || { out.stuck.push(path_of(c.edits[f.edit])); continue } }
         if !went { late.push(f.clone()) }
     }
-    for f in late { if !sits(dir, c, f, made) { out.changed_since.push(path_of(c.edits[f.edit])) } }
+    for f in late { if !sits(dir, c, f, made) && !(made && stands(dir, c, flips, f)) { out.changed_since.push(path_of(c.edits[f.edit])) } }
 }
 
 /// The record of one turn, with the hash of the rest, so a record cut short or written over is known. `when` is the name a change made at that moment would have. While the turn is being taken back, `back` are the exchanges that were found made.
@@ -1206,7 +1214,7 @@ fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option
     let reals = reals_of(c, s.flips)
     let left = Left { changed_since: strangers(c, true), stuck: [], unread: [], against: [] }
     // A run that was stopped while it took the turn back: the turn is put as that run found it, and judged from a look of now. No look outlives its run.
-    let back = if !s.back.is_empty() { s.back.clone() } else { s.flips.filter { f => sits(dir, c, f, true) } }
+    let back = if !s.back.is_empty() { s.back.clone() } else { s.flips.filter { f => stands(dir, c, s.flips, f) } }
     let first = if left.none() && !back.is_empty() { look(who, c) } else { Seen { rows: [], named: [], reads: [], missed: [] } }
     left.against = leans_since(c, spots(reals, false), first, s.seen)
     if !s.back.is_empty() && left.none() { drive(dir, c, back, true, true, mut left) }
@@ -1323,7 +1331,7 @@ pub fn standing(root: str, name: str, c: Change) -> Option<Vec<(str, Option<Side
     let t = turning(name)?
     let s = ((past(dir, c) ?? .None)?.last)?
     let (there, back): (Side, Side) = if t.side() is .After { (.After, .Before) } else { (.Before, .After) }
-    .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if sits(dir, c, f, true) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
+    .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if stands(dir, c, s.flips, f) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
 }
 
 /// Ends the unfinished turn of change `id` in the folder `name` as it is, for the other turn, `next`, to start from: `recover` moves only what is exactly as the turn left it, and a settings file that its agent
