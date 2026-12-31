@@ -119,6 +119,10 @@ fn commands() -> Vec<Command> {
             name: "new", words: ["NAME"], options: ["--here", "--preview"], about: "write a new skill, from the text on standard input, where every agent on this Mac has it"
             more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
         }
+        Command {
+            name: "skill", about: "install or refresh the skill-studio skill so agents can use these commands"
+            more: "Run it again after upgrading. It updates only an unchanged copy it installed. Start a new agent session to see the skill.", ..write.clone()
+        }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
         Command { name: "redo", words: ["[ID]"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
@@ -132,10 +136,16 @@ fn commands() -> Vec<Command> {
 
 const STATES: str = "auto, ask, off, agent-only or unknown"
 
+/// The command and its positional arguments, as shown in help and the skill.
+fn syntax(c: Command) -> str {
+    let out = c.name.clone()
+    for w in c.words { out.push(" ${w}") }
+    out
+}
+
 /// How command `c` is written, with all it takes.
 fn usage(c: Command) -> str {
-    let out = "skill-studio ${c.name}"
-    for w in c.words { out.push(" ${w}") }
+    let out = "skill-studio ${syntax(c)}"
     for e in extras() { if c.options.contains(e.name) { out.push(" [${e.name}${if e.takes.is_empty() { "" } else { " ${e.takes}" }}]") } }
     out
 }

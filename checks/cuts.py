@@ -460,6 +460,13 @@ def first_new(h):
     return "new csv"
 
 
+# Installing the shipped skill also clears the source of a previous copy that is gone.
+def install_skill(h):
+    home(h)
+    (h / ".agents/wants.toml").write_text('form = 1\n[skills]\nskill-studio = { from = "acme/kit", path = "skills/skill-studio", at = "' + "a" * 40 + '" }\n')
+    return "skill"
+
+
 def undo_new(h):
     done(h, first_new(h))
     return "undo"
@@ -475,7 +482,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_own, original, merged, dotagents_move, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_own, original, merged, dotagents_move, undo_moved, first_new, undo_new, install_skill, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

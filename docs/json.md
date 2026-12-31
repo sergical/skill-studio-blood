@@ -42,13 +42,13 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   `Done` with no `undo`: it made no change. `set` takes several names, as in `["set", "pdf", "notes", "off"]`, and makes one change of them with one `undo`. When one of
   them is wrong or cannot stand so it is `Failed`, `said` names each such one with its reason, all at once, and nothing changed. `apply` ends as `Partial` in the same way, and stays `Done` when the choices file names a skill that is
   not on this Mac, since it may be meant for another one.
-- `add` and `new` are `Failed`, with nothing written, when something else has the name or the place, or the skill is not one every agent would load. `said` gives the reason and what to do. They are `Partial`, as a preview and
-  `redo` of one are, when an agent's own skills folder is a link to elsewhere: nothing is written through it, and `left` names the agent and the link to make. `new` reads the text of the skill from standard input. `undo` of either is `Failed` once the skill was edited.
+- `add`, `new` and `skill` are `Failed`, with nothing written, when something else has the name or the place, or the skill is not one every agent would load. `said` gives the reason and what to do. They are `Partial`, as a preview and
+  `redo` of one are, when an agent's own skills folder is a link to elsewhere: nothing is written through it, and `left` names the agent and the link to make. `new` reads the text of the skill from standard input. `skill` generates the guide from the public commands and can refresh an unchanged copy it installed. `undo` is `Failed` once the skill was edited.
 - `undo ID` takes back that change, also when it is not the newest, and leaves those before and after it. While a later change in effect is about
   a skill of the same name and for the same agent, or one of the two is for all, it is `Failed`: `said` names the newest such change, and `next` takes that one back. Two changes that are both for one repo alone, made with `--here`, stand in each other's way only where both go by the same line of one file. It is `Failed` also when a person's own edit wrote the same setting since. For one that is taken back already, or that something else has put back, it is
   `Done`, and offers `redo ID` while that makes this change again. When `undo` is not null, `next` holds "Take it back" with that same ID. An `undo` that is `Done` has none: its `next` holds `redo ID` when the [history](#history) offers it too.
 - After a `Partial` that could not take back what it made, the change is still open. `undo ID` settles it, as any next command that writes does.
-- **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `apply` or `remove` is `Failed` where the command would be for that reason. While there is one, `next` of every
+- **A change that did not finish** and cannot be settled holds only what is about a skill of the same name and the same agent, or the folders it moved: everything else goes on. A `--preview` of `set`, `add`, `new`, `skill`, `apply` or `remove` is `Failed` where the command would be for that reason. While there is one, `next` of every
   command that writes offers `undo ID` and `undo ID --let-go`. The second closes the change and keeps what is on the disk: it writes to no file of an agent, has no
   `undo`, and `said` names what stays and how.
 - `uses` waits for another count for as long as that takes, and is never `Busy`.
@@ -135,7 +135,7 @@ What each command adds:
 | `sources` | `sources`, `by_hand`, `not_known` and `unread`, see [Sources](#sources) |
 | `outdated` | See [Newer versions](#newer-versions) |
 | `show --diff` | How the copies differ, see [Copies](#copies) |
-| `add`, `new` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
+| `add`, `new`, `skill` | The same as `set`. `skills` holds the skill at its new place, also when it was there already with the same files: then `end` is `Done` and `undo` null. `left` names each agent on this Mac that did not get it, and why |
 | `add SOURCE` for a git repo | The skills it has, see [Skills of a git repo](#skills-of-a-git-repo). Nothing is written, so `undo` is null |
 | `find` | See [Skills of skills.sh](#skills-of-skillssh) |
 | `fix` | The same as `set`. It mends one copy: the one with this ID, or with a name the one that an agent refuses, in a repo its own copy first. When no agent refuses one, `end` is `Done` and `undo` null. When it cannot be mended it is `Failed`, nothing is changed, and `said` has what to write. When agents refuse more than one copy of the name it is `Failed` too, and `next` has `fix` with the ID of each copy that it mends |

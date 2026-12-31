@@ -57,7 +57,7 @@ fn write(r: Run, asked: Asked, by: Got) -> answer.Answer<answer.Changed> needs {
         if picked != id { id = .None }
         let broke = ""
         let out = try {
-            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, picked, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { if word == "settings" { save_settings(r, new, asked.words)? } else { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } } else if asked.command == "limit" { set_limit(r, new, word, asked.words[1])? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skill { b } { place(r, new, b.command(), b.folder, asked.here, .Some(b.clone()))? } else { add(r, new, word, asked.here)? } } else if asked.command == "new" { place(r, new, "new ${word}", r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" { update_plugin(r, word, asked.scope, asked.allow_reported_source) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "own" { own(r, new, asked.words, asked.here)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, picked, turn, new)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { if word == "settings" { save_settings(r, new, asked.words)? } else { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } } else if asked.command == "limit" { set_limit(r, new, word, asked.words[1])? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skill { b } { place(r, new, b.command(), b.folder, asked.here, .Some(b.clone()))? } else { add(r, new, word, asked.here)? } } else if !r.made.is_empty() { place(r, new, if asked.command == "new" { "new ${word}" } else { asked.command.clone() }, r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" { update_plugin(r, word, asked.scope, asked.allow_reported_source) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "own" { own(r, new, asked.words, asked.here)? } else if asked.command == "remove" { remove(r, new, word, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if id is .Some(x) && !r.preview { try { change.trim(r.root, r.home, x, new, local_time(std.sys.Clock.wall().ns)?[0..10])? } catch { std.sys.IoError { .. } => {} } }
@@ -163,12 +163,12 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "history" { return answer.print(history(r, asked.words, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
-    if name == "new" {
-        let text = given_text()?
-        if unwritten(who, asked.words[0], text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }
+    if name == "new" || name == "skill" {
+        let (skill, text) = if name == "skill" { (GUIDE, guide_text()) } else { (asked.words[0].clone(), given_text()?) }
+        if unwritten(who, skill, text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }
         let room = disk.scratch(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp")?
         defer { let _ = disk.drop_scratch(room) }
-        r.made = std.path.join(std.sys.Fs.resolve(room)?, asked.words[0])
+        r.made = std.path.join(std.sys.Fs.resolve(room)?, skill)
         disk.Change.stage(std.path.join(r.made, "SKILL.md"), std.bytes.of_str(text), "", 0o644u32)?
         return locked(r, asked, .Nothing)?
     }

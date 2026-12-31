@@ -256,8 +256,16 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
             return because("${no}. update brings another version", [answer.Next { say: "Update it", args: to_update(name, if k.at.pin == b.came.pin { [] } else if b.came.pin is .Some(p) { ["--pin", p.clone()] } else { ["--newest"] }, here) }])
         }
     }
-    if there && !same { return in_use(r, at, name) }
-    if !there { edits.push(change.put_of(at, .Folder { from: from.clone(), holds })) }
+    if !same {
+        let edit = change.put_of(at, .Folder { from: from.clone(), holds })
+        if there {
+            if command != "skill" { return in_use(r, at, name) }
+            if !refreshable(r.root, edit)? {
+                return because("${answer.short(r.home, at)} is not an unchanged copy installed by skill-studio skill. Move it aside to keep it before installing this version", [answer.Next { say: "Inspect the existing skill", args: ["show", name.clone()] }])
+            }
+        } else if !(edit is .Put { was: .Nothing, .. }) { return in_use(r, at, name) }
+        edits.push(edit)
+    }
     let reach = reach_of(r, a, base, name)
     if reach.taken is .Some(path) { return in_use(r, path, name) }
     edits.append_move(reach.links.map { l => l.0.clone() })
@@ -306,7 +314,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     let now = look(r.who, r.home, base)
     let seen = from_here(r, now)
     let git = if there || change.nothing(std.path.join(from, ".git")) { "" } else { " Its .git was not copied." }
-    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_for(r, seen, now, [lies.clone()])}", changed(was, seen, [])) }
+    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("${name} is at ${place}.${git}${more}\n${standing_for(r, seen, now, [lies.clone()])}", changed(was, seen, [lies.clone()])) }
     out.next.push(take_back(id))
     with_reach(r, now, c, out)?
 }

@@ -13,12 +13,12 @@ struct Idle { name: str, folders: Vec<str>, by: Vec<u64>, typed: u64, chars: u64
 /// Whether an agent left no history at all here. It is taken as not used: it neither proves nor stops an advice.
 fn left_none(h: History) -> bool { h.since is .None && !h.closed }
 
-/// The paths where `add` or `new` put something since the day `first`, by the history. `remove` and then `add` can put another skill where a count once saw one.
+/// The paths where an install put something since the day `first`, by the history. `remove` and then `add` can put another skill where a count once saw one.
 fn put_since(r: Run, first: std.time.Date) -> Vec<str> needs { disk.Read, std.sys.Clock } fails { std.sys.IoError } {
     let (out, day_one): (Vec<str>, str) = ([], std.time.format_date(first))
     for x in change.entries(r.root)? {
         let .Is { c } = x.kept else { continue }
-        if [".draft", ".dropped", ".undone"].any({ e => e == x.ending }) || !(c.asked.starts_with("add ") || c.asked.starts_with("new ")) || std.text.cmp((made_at(change.id_in(x.name)) ?? day_one)[0..10], day_one) is .Less { continue }
+        if [".draft", ".dropped", ".undone"].any({ e => e == x.ending }) || !(c.asked.starts_with("add ") || c.asked.starts_with("new ") || c.asked == "skill") || std.text.cmp((made_at(change.id_in(x.name)) ?? day_one)[0..10], day_one) is .Less { continue }
         for e in c.edits { if e is .Put { at, .. } { out.push(at.asked.clone()); out.push(at.real.clone()) } }
     }
     out
