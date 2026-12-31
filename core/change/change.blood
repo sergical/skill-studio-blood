@@ -295,20 +295,20 @@ pub fn plan(at: Spot, old: Option<str>, wanted: Vec<Wanted>) -> Planned {
     if sets.is_empty() { .Nothing } else { .Edit { edit: .Keys { at: at.clone(), sets, lists } } }
 }
 
-/// What is at a path, for every check of an exchange. A folder is each thing in it, down to the last, by which file or folder it is: an empty one is something. Bits inside are a person's.
-fn mark(path: str, skip_finder: bool = false) -> Mark needs { disk.Read } {
+/// What is at a path, for every check of an exchange. A folder is each thing in it, down to the last, by which file or folder it is: an empty one is something. Bits inside are a person's. The paths of `without` are not looked at.
+fn mark(path: str, skip_finder: bool = false, without: Vec<str> = []) -> Mark needs { disk.Read } {
     // A look that failed for any reason but that nothing is there is not nothing: no record holds this mark.
     let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => return Mark { is: .Nothing, mode: 0u16, inode: if kind is .NotFound || kind is .NotDir { 0 } else { 1 }, time: 0 } }
     if !(st.kind is .Dir) { return Mark { is: disk.print(path) ?? .Nothing, mode: st.mode, inode: st.inode, time: if st.kind is .File { st.modified.ns } else { 0 } } }
-    let names = (disk.Read.list(path) catch { std.sys.IoError { .. } => return Mark { is: .Nothing, mode: st.mode, inode: 1, time: 0 } }).filter { e => !(skip_finder && e.kind is .File && e.name == ".DS_Store") }.map { e => e.name.clone() }
+    let names = (disk.Read.list(path) catch { std.sys.IoError { .. } => return Mark { is: .Nothing, mode: st.mode, inode: 1, time: 0 } }).filter { e => !(skip_finder && e.kind is .File && e.name == ".DS_Store") && !without.contains(std.path.join(path, e.name)) }.map { e => e.name.clone() }
     names.sort_by { a, b => std.bytes.cmp(a, b) }
-    Mark { is: .Folder { hash: "${disk.print_of(std.text.join(names.map { n => "${n} ${Mark { mode: 0u16, ..mark(std.path.join(path, n), skip_finder) }}" }, "\n"))}" }, mode: st.mode, inode: st.inode, time: 0 }
+    Mark { is: .Folder { hash: "${disk.print_of(std.text.join(names.map { n => "${n} ${Mark { mode: 0u16, ..mark(std.path.join(path, n), skip_finder, without) }}" }, "\n"))}" }, mode: st.mode, inode: st.inode, time: 0 }
 }
 
-/// Whether flip `f` of `c` sits made, or unmade: its path leads to its spot, what it moves to whom it led, and both sides hold what they hold then.
-fn sits(dir: str, c: Change, f: Flip, made: bool) -> bool needs { disk.Read } {
+/// Whether flip `f` of `c` sits made, or unmade: its path leads to its spot, what it moves to whom it led, and both sides hold what they hold then, but for the paths of `without`.
+fn sits(dir: str, c: Change, f: Flip, made: bool, without: Vec<str> = []) -> bool needs { disk.Read } {
     let (live, spare) = if made { (f.new.clone(), f.live.clone()) } else { (f.live.clone(), f.new.clone()) }
-    let (e, at) = (c.edits[f.edit].clone(), mark(at_of(c, f)))
+    let (e, at) = (c.edits[f.edit].clone(), mark(at_of(c, f), false, without))
     // What was moved still leads to whom it led, on the side it is on.
     let leads_there = if e is .Swap { led, .. } && asks_led(e) { led != "?" && [spot_of(e).real, spare_of(dir, c, f)].any { p => leads(e, p) == led } } else { true }
     // The spare holds what the record says and is no second name of the live file, which holds its side but for the bits a person may change.
@@ -316,11 +316,12 @@ fn sits(dir: str, c: Change, f: Flip, made: bool) -> bool needs { disk.Read } {
     own(e) && leads_there && held
 }
 
-/// Whether flip `f` of `flips` sits made, or is a new folder that a later one of them put something in. What else changed in that folder is seen once the later one is out of it.
+/// Whether flip `f` of `flips` sits made, also when it is a new folder that later ones of them put something in.
 fn stands(dir: str, c: Change, flips: Vec<Flip>, f: Flip) -> bool needs { disk.Read } {
     if sits(dir, c, f, true) { return true }
     let top = at_of(c, f)
-    !f.top.is_empty() && f.new.inode != 0 && mark(top).inode == f.new.inode && flips.any { g => g.edit > f.edit && at_of(c, g).starts_with("${top}/") && sits(dir, c, g, true) }
+    let later = flips.filter { g => g.edit > f.edit && at_of(c, g).starts_with("${top}/") && sits(dir, c, g, true) }.map { g => at_of(c, g) }
+    !f.top.is_empty() && !later.is_empty() && sits(dir, c, f, true, later)
 }
 
 /// Whether flip `f` is not in effect. Of what is put in place the spare tells it alone: while that holds what it held, nothing was moved, whatever someone put at the spot since.
@@ -1218,10 +1219,9 @@ fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option
     let first = if left.none() && !back.is_empty() { look(who, c) } else { Seen { rows: [], named: [], reads: [], missed: [] } }
     left.against = leans_since(c, spots(reals, false), first, s.seen)
     if !s.back.is_empty() && left.none() {
-        let stored = back.filter { f => unmade(dir, c, f) }
-        drive(dir, c, back, true, true, mut left)
-        // One could not go back in place, say because a person put something there: what this run moved goes back too, so nothing leads to what is not the change's.
-        if !left.none() { drive(dir, c, stored, false, true, mut left) }
+        // Where a person has put something since, nothing goes back in place, or the rest of the change would lead to what is theirs.
+        for f in back { if f.live.is is .Nothing && id_of(at_of(c, f)) is .Some(_) && !stands(dir, c, back, f) { left.changed_since.push(path_of(c.edits[f.edit])) } }
+        if left.none() { drive(dir, c, back, true, true, mut left) }
     }
     let was = if !s.back.is_empty() && left.none() { look(who, c) } else { first }
     let (b, noted) = (rest(c, reals, was), left.none() && !was.reads.is_empty())
@@ -1336,7 +1336,7 @@ pub fn standing(root: str, name: str, c: Change) -> Option<Vec<(str, Option<Side
     let t = turning(name)?
     let s = ((past(dir, c) ?? .None)?.last)?
     let (there, back): (Side, Side) = if t.side() is .After { (.After, .Before) } else { (.Before, .After) }
-    .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if sits(dir, c, f, true) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
+    .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if stands(dir, c, s.flips, f) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
 }
 
 /// Ends the unfinished turn of change `id` in the folder `name` as it is, for the other turn, `next`, to start from: `recover` moves only what is exactly as the turn left it, and a settings file that its agent
