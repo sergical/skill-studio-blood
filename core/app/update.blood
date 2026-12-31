@@ -795,7 +795,8 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let retry = news.args.clone()
     retry.append_cloned(news.rest)
     if needs_consent(r, shared, retry) is .Some(no) { return no }
-    if other_than_read(r, c) is .Some(no) { return no }
+    let read = "${std.json.encode(all)}${std.json.encode(shared)}"
+    if other_than_read(r, c, read) is .Some(no) { return no }
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
@@ -809,7 +810,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
         if !shared.is_empty() { args.push("--allow-shared") }
         for u in ask { said.push("${u.name} would take --trust. ${doubted(u.trust, u.source)}\n") }
         let out = answer.done("${asked} would update ${plural(names.len(), "skill")}. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}\n", answer.Changed { skipped_reported: news.skipped.clone(), updates: .Some(all), ..unchanged(seen, []) })
-        out.confirm = confirming(args.clone(), c)
+        out.confirm = confirming(args.clone(), c, read)
         out.next.push(answer.Next { say: "To do that${if ask.is_empty() { "" } else { ", when you trust it" }}", args })
         out.next.append_cloned(n.next)
         return with_warning(r, shared, partly(out, n.left))

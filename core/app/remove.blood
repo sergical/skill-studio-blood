@@ -71,6 +71,11 @@ fn installed(a: Look, from: sources.Origins, found: Vec<facts.Entry>, ours: bool
 
 /// Skills that the record of one source names, and whether the source goes whole, with what a next install would bring from it.
 struct Held { source: sources.Source, names: Vec<str>, all: bool }
+/// Has the source `s` let go of the skills `names` too, beside those of it that go already.
+fn hold(mut held: Vec<Held>, s: sources.Source, names: Vec<str>) {
+    let .Some(k) = held.find_index({ h => h.source == s }) else { held.push(Held { source: s.clone(), names: names.clone(), all: false }); return }
+    for n in names { if !held[k].names.contains(n) { held[k].names.push(n.clone()) } }
+}
 fn Held.skills(h: Held) -> Vec<sources.Skill> { (h.source.skills ?? []).filter { k => h.names.contains(k.name) } }
 
 /// What a person types to have installer `i` take the skills `names` out of its record for `repo`, or for the Mac.
@@ -247,6 +252,8 @@ fn removal(r: Run, now: Look, words: Vec<str>, here: bool, reader: str) -> Resul
     } else if several {
         for w in words {
             if is_path(r, w) { return .Err(because("${w} is a path, and by its path one goes at a time", [take("Take that one away", w, here)])) }
+            // Several go only when each could go by itself.
+            if removal(r, now, [w.clone()], here, reader)? is .Err(no) { return .Err(no) }
             let (name, its) = match by_name(now, a, w, here, repo, "remove") { .Ok(x) => x, .Err(no) => return .Err(no) }
             if !names.contains(name) { names.push(name); found.append_move(its) }
         }
@@ -257,12 +264,12 @@ fn removal(r: Run, now: Look, words: Vec<str>, here: bool, reader: str) -> Resul
     // Of a repo nothing else goes: a link outside it is then one that stays, see below.
     if here { found.retain { e => of_repo(a, e) } }
     // Every other record that names one of them has to let go of it too, or its installer brings it back.
-    for (s, of) in installed(a, from, found) { if !(held.any { h => h.source == s }) { held.push(Held { source: s.clone(), names: of.clone(), all: false }) } }
-    for (s, of) in installed(a, from, found, true) { if !(held.any { h => h.source == s }) { held.push(Held { source: s.clone(), names: of.clone(), all: false }) } }
+    for (s, of) in installed(a, from, found) { hold(mut held, s, of) }
+    for (s, of) in installed(a, from, found, true) { hold(mut held, s, of) }
     // So would a list that asks for one of that name and has not brought it yet.
     if !one { for s in from.sources {
         let asked = (s.skills ?? []).filter { k => k.installed == .Some(false) && names.contains(k.name) }.map { k => k.name.clone() }
-        if s.installer is .Dotagents && (s.repo is .Some(_)) == here && !asked.is_empty() && !(held.any { h => h.source == s }) { held.push(Held { source: s.clone(), names: asked, all: false }) }
+        if s.installer is .Dotagents && (s.repo is .Some(_)) == here && !asked.is_empty() { hold(mut held, s, asked) }
     } }
     if held.find({ h => h.source.installer is .ClaudeCode }) is .Some(h) { return .Err(because("${spoken(h.names)} is Claude Code's own: it brings it itself, and would put it back", [answer.Next { say: "Turn it off", args: ["set", h.names[0].clone(), "off"] }])) }
     // Links go first: at no moment does one lead to nothing.
@@ -430,12 +437,13 @@ fn remove(r: Run, id: str, words: Vec<str>, here: bool, scope: str) -> answer.An
     }
     let x = match removal(r, now, words, here, r.folder)? { .Ok(x) => x, .Err(no) => return no }
     let c = x.change.clone()
-    if other_than_read(r, c) is .Some(no) { return no }
+    let read = "${x.what}\n${x.more}\n${std.json.encode(x.left)}"
+    if other_than_read(r, c, read) is .Some(no) { return no }
     let was = before(r, now)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
     if !r.preview { change.keep(r.root, id, .Make)? }
-    let out = if r.preview { answer.Answer { confirm: confirming(take_all("", words, here).args.clone(), c), ..answer.done("${c.asked} would take away ${x.what}. Nothing was changed.", unchanged(now, [])) } } else { answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took away ${x.what}.", changed(was, look(r.who, r.home, r.folder), [])) } }
+    let out = if r.preview { answer.Answer { confirm: confirming(take_all("", words, here).args.clone(), c, read), ..answer.done("${c.asked} would take away ${x.what}. Nothing was changed.", unchanged(now, [])) } } else { answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took away ${x.what}.", changed(was, look(r.who, r.home, r.folder), [])) } }
     let out = x.told(out)
     if r.preview { out.said.push(also_hidden(r, c)) }
     let too = if here || path { [] } else { c.about.slice(0, if several { c.about.len() } else { std.num.min(c.about.len(), 1) }).filter { n => now.facts.entries.any { e => is_called(now, e, n) && of_repo(now, e) } }.map { n => n.clone() } }
