@@ -315,7 +315,7 @@ fn told_whole(r: Run, command: str, p: Placed, move out: answer.Answer<answer.Ch
     let (text, yaml, place) = (std.bytes.Bytes.new(), facts.Yaml.new(), answer.short(r.home, p.from))
     disk.Read.read_start(std.path.join(p.from, "SKILL.md"), facts.LONGEST, mut text)?
     let k = answer.Offered { name: p.name.clone(), about: facts.skill_in(p.from, text, mut yaml).description.clone(), inside: ".", can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
-    out.said = "${p.name}, from ${place}.\n${contents(r, mut k, p.from, place)?}\n${out.said}"
+    out.said = "${p.name}, from ${place}.\n${contents(r, mut k, p.from, place, false)?}\n${out.said}"
     if out.data.clone() is .Some(data) { data.offered = .Some([k]); out.data = .Some(data) }
     out
 }
