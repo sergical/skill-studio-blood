@@ -177,6 +177,7 @@ final class Library {
     private(set) var moving = false
     private(set) var saving = false
     var repo: String? { program.repo }
+    private(set) var repoRoot: String?
 
     /// The program's home may be different from the one Finder knows.
     func label(_ path: String) -> String {
@@ -463,6 +464,7 @@ final class Library {
             }
         }
         // What is written with the same value is told to nobody, so nothing is drawn again for it.
+        repoRoot = list.repo
         historyAgents = list.history
         (agents, skills, unread, heard) = (list.agents, rows, list.unread, list.counted?.agents ?? [])
     }

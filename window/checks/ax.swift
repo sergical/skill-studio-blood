@@ -6,6 +6,7 @@
 //   ax PID button NAME              presses a button of the page
 //   ax PID toggle NAME              presses a checkbox or switch
 //   ax PID menu NAME                presses an item of the menu bar, such as Undo
+//   ax PID menu-absent NAME         fails if a menu offers the item
 //   ax PID state "Codex"            prints a switch
 //   ax PID press "Codex" "Off"      presses one part of a switch, and prints the switch before and after
 //   ax PID choose "Codex in this repo" "Off"  presses a switch that needs confirmation
@@ -160,7 +161,7 @@ case "button", "toggle":
     }
     print(AXUIElementPerformAction(control, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
-case "menu":
+case "menu", "menu-absent":
     // A newly loaded repo can add menu items after its rows are visible.
     let bar = get(app, kAXMenuBarAttribute) as! AXUIElement
     let start = ContinuousClock.now
@@ -168,6 +169,10 @@ case "menu":
     repeat {
         found = find(bar) {
             text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] && get($0, kAXEnabledAttribute) as? Bool == true
+        }
+        if args[2] == "menu-absent" {
+            if found != nil { print("Menu still offers \(args[3])"); exit(1) }
+            exit(0)
         }
         if found == nil { usleep(50_000) }
     } while found == nil && ContinuousClock.now - start < .seconds(3)

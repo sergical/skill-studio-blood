@@ -170,15 +170,29 @@ def reading(home):
     for args in [["agents", "settings", "off"], ["set", "paper", "zeta", "ask"]]:
         subprocess.run([program, *args], cwd=home, env=env, check=True, capture_output=True)
 
-    with opened(home, repo) as (wait, use):
+    src = repo / "src"
+    src.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+    with opened(home, src) as (wait, use):
         wait("Skills, 4")
         use("menu", "Home folder")
         wait("Skills, 3")
-        use("menu", "~/Shop")
+        use("menu", "~/Shop/src")
         wait("invoice")
-        print("With history off, the starting repo stayed in the picker after Home.")
-        use("menu", "Home folder")
-        wait("Global · ~/.agents/skills/alpha")
+        print("With history off, the starting subfolder stayed in the picker after Home.")
+
+        subprocess.run([program, "repo", "add", str(repo)], cwd=home, env=env, check=True, capture_output=True)
+        use("menu", "Manage Repos…")
+        wait("Exclude ~/Shop")
+        use("button", "Exclude ~/Shop")
+        wait("Include ~/Shop")
+        use("button", "Done")
+        wait("Skills, 3", gone="invoice")
+        use("menu-absent", "~/Shop/src")
+        use("menu-absent", "~/Shop")
+        use("menu", "Back")
+        wait("Global · ~/.agents/skills/alpha", gone="invoice")
+        print("Excluding the root removed both folder choices and Back skipped the subfolder.")
 
         for control, expected in [("menu", 0), ("shelf", 0.5)]:
             assert 0.45 < float(use("page-scroll", "middle")) < 0.55

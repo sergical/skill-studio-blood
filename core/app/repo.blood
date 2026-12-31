@@ -74,6 +74,12 @@ fn list_repos(who: Vec<agents.Agent>, home: str) -> answer.Answer<answer.Repos> 
     answer.Answer { next, ..answer.done(out, answer.Repos { repos: rows, empty: known.empty, hidden: known.hidden, unread: answer.unread(home, who, lost), counted: when }) }
 }
 
+/// The identity used for adding and hiding a folder, even in a worktree or below its root.
+fn repo_folder(path: str) -> str needs { disk.Read } {
+    let repo = disk.repo_of(path)
+    if repo.is_empty() { path.clone() } else { repo }
+}
+
 /// `repo add PATH...` and, with `hide`, `repo hide PATH...`: writes the main folder of each repo into one list of the choices file, and takes it out of the other.
 fn track(r: Run, id: str, hide: bool, given: Vec<str>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let files: Vec<File> = []
@@ -90,8 +96,7 @@ fn track(r: Run, id: str, hide: bool, given: Vec<str>) -> answer.Answer<answer.C
             if !hide || (gone && !(choices.added.any { item => facts.at_home(real, item) == at })) { return answer.refused(.Failed, "Nothing was changed, because ${if gone { "there is no folder ${facts.short(real, at)}" } else { "${facts.short(real, at)} cannot be read: ${kind}" }}.") }
             .None
         } }
-        let repo = if kind is .None { "" } else { disk.repo_of(at) }
-        let top = if repo.is_empty() { at } else { repo }
+        let top = if kind is .None { at } else { repo_folder(at) }
         let fits = !(kind is .Some(k) && !(k is .Dir)) && may_be_repo(real, top) && (hide || { let (own, lost) = own_skills(r.who, r.home, top); !own.is_empty() || !lost.is_empty() })
         if fits { if !tops.contains(top) { tops.push(top) } } else if !out.contains(top) { out.push(top) }
     }

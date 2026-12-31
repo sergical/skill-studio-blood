@@ -176,6 +176,8 @@ nonisolated struct SkillList: Decodable, Sendable {
     /// What the last count of uses knew. Nothing when there was none.
     struct Counted: Decodable, Sendable { var agents: [Uses.Heard] }
 
+    /// The folder Blood uses for repo preferences, including the main folder of a worktree.
+    var repo: String?
     var agents: [Agent]
     var skills: [Skill]
     /// Which agents' history the program may read.

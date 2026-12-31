@@ -22,6 +22,7 @@ struct Visit: Equatable {
 final class Navigation {
     /// Starting from a terminal is an explicit choice even when Blood has never seen a session there.
     let startingRepo: String?
+    fileprivate var startingRoot: String?
     init(startingRepo: String?) { self.startingRepo = startingRepo }
 
     var repos: Repos?
@@ -44,7 +45,8 @@ final class Navigation {
     func offers(_ path: String?) -> Bool {
         guard let path, let repos else { return true }
         guard !repos.hidden.contains(path) else { return false }
-        return path == startingRepo || visitedFromHistory.contains(path) ||
+        if path == startingRepo { return !repos.hidden.contains(startingRoot ?? path) }
+        return visitedFromHistory.contains(path) ||
             repos.repos.contains { $0.repo == path } || repos.empty.contains(path)
     }
 
@@ -113,6 +115,8 @@ extension Browser {
 
     func readRepos() async {
         guard library.hasList else { return }
+        // Keep the launch folder for commands, but remember its identity after leaving it.
+        if library.repo == navigation.startingRepo { navigation.startingRoot = library.repoRoot }
         navigation.requests += 1
         let request = navigation.requests
         do {
