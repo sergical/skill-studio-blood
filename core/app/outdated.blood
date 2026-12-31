@@ -61,14 +61,14 @@ fn repo_in(room: str, address: str) -> str { std.path.join(room, "git.${std.enc.
 /// Asks every source once, however many entries it has, and gives what came of each entry.
 fn asked_all(all: Vec<Entry>, room: str, allowed: bool = false) -> Vec<answer.Origin> needs { tools.Tools, disk.Read, std.tasks.Tasks } { asked_with(all, room, allowed, false).0 }
 
-/// The same, and with `starts` the new text of each file on this Mac that says who may start a skill and is another one in its newer version. Of a skill that was edited here there is none, since an update may keep the edit.
-fn asked_with(all: Vec<Entry>, room: str, allowed: bool, starts: bool) -> (Vec<answer.Origin>, Vec<(str, str)>) needs { tools.Tools, disk.Read, std.tasks.Tasks } {
+/// The same, and with `starts`, for each skill of each entry, the files here that say who may start it and are others in its newer version, with the text that `update` would give them: what `set` wrote stays. There is none for a skill that was edited here, since an update may keep the edit.
+fn asked_with(all: Vec<Entry>, room: str, allowed: bool, starts: bool) -> (Vec<answer.Origin>, Vec<Vec<Vec<(str, str)>>>) needs { tools.Tools, disk.Read, std.tasks.Tasks } {
     let addresses: Vec<str> = []
     for e in all { if unasked(e, allowed) is .None && e.shown.address is .Some(a) && !addresses.contains(a) { addresses.push(a.clone()) } }
     let of = addresses.map { a => all.filter { e => e.shown.address == .Some(a.clone()) && unasked(e, allowed) is .None }.map { e => e.held.clone() } }
     let came = std.tasks.for_n_bounded(addresses.len(), AT_ONCE) { i => fetch.compare(addresses[i], of[i], repo_in(room, addresses[i]), starts) }
     let next = addresses.map { _ => 0u64 }
-    let (out, texts): (Vec<answer.Origin>, Vec<(str, str)>) = ([], [])
+    let (out, texts): (Vec<answer.Origin>, Vec<Vec<Vec<(str, str)>>>) = ([], [])
     for e in all {
         let why = unasked(e, allowed)
         let now = fetch.Now { newest: .None, why: why.clone(), skills: e.held.skills.map { _ => fetch.nothing(why ?? "") } }
@@ -87,35 +87,68 @@ fn asked_with(all: Vec<Entry>, room: str, allowed: bool, starts: bool) -> (Vec<a
             o.moved = .None
             o.why = .Some("The list of its marketplace on this Mac names the version that is installed, and that list may be old. skill-studio update ${disk.typed(o.name)} asks for it again.")
         }
+        let of_entry: Vec<Vec<(str, str)>> = []
         for k in 0..e.held.skills.len() {
             let s = e.held.skills[k]
             let stand = now.skills[k]
-            if stand.edited == .Some(false) { for f in s.folders ?? [] { for (path, text) in stand.starts { texts.push((std.path.join(f, path), text.clone())) } } }
+            let of_skill: Vec<(str, str)> = []
+            for f in s.folders ?? [] { for x in stand.starts {
+                let path = std.path.join(f, x.path)
+                let now = try { change.text_at(path)? ?? "" } catch { std.sys.IoError { .. } => "" }
+                of_skill.push((path, if x.was is .Some(was) { with_own(was, now, x.new, own_keys(x.path)) ?? x.new.clone() } else { x.new.clone() }))
+            } }
+            of_entry.push(of_skill)
             o.skills.push(answer.Aged { name: s.name.clone(), inside: s.inside.clone(), folders: s.folders.clone(), state: stand.state, inside_now: stand.inside_now.clone(), edited: stand.edited, why: if stand.why is .Some(w) { .Some(sources.public(w)) } else { .None } })
         }
         out.push(o)
+        texts.push(of_entry)
     }
     (out, texts)
 }
 
-/// The agents for which the newer versions whose `texts` are these make it otherwise who may start skill `k`, or one inside it, as look `a` has it now. What a person chose for a skill holds after an update too, so `chosen` has no such line.
-fn turns_of(a: Look, after: Look, chosen: wants.Choices, k: answer.Aged, texts: Vec<(str, str)>) -> Vec<answer.Turn> {
+/// Says in each skill of `found` for which agents its newer version makes it otherwise who may start it, or one inside it. `texts` are those of `asked_with`, and look `a` has how it is now. What a person chose and holds here holds after an update too, so that is left out. Gives why this is not known, or an empty text.
+fn tell_turns(a: Look, home: str, mut found: Vec<answer.Origin>, texts: Vec<Vec<Vec<(str, str)>>>) -> str needs { disk.Read } {
+    let open: Vec<(u64, u64)> = []
+    for i in 0..found.len() { for k in 0..found[i].skills.len() { if !texts[i][k].is_empty() { open.push((i, k)) } } }
+    if open.is_empty() { return "" }
+    let all = choices_now(home)
+    if !all.no.is_empty() { return "Whether a newer version changes who may start a skill is not known, because ~/${WANTS} ${all.no}\n" }
+    let places: Vec<(str, str)> = []
+    for x in open { for f in found[x.0].skills[x.1].folders ?? [] { places.push((f.clone(), f.clone())) } }
+    let (chosen, top) = (chosen_from(a, "", home, all.wishes, places), disk.repo_of(a.facts.folder))
+    for repo in all.repos { if facts.at_home(home, repo.folder) == top { chosen.append_move(chosen_from(a, repo.folder, top, repo.wishes, places)) } }
+    chosen.retain { c => c.stands() == .Some(c.to) }
+    while !open.is_empty() {
+        // Two records may name one folder, each with another version. Each of them gets a look of its own.
+        let (now, later, used, over): (Vec<(u64, u64)>, Vec<(u64, u64)>, Vec<str>, Vec<(str, str)>) = ([], [], [], [])
+        for x in open {
+            let of = found[x.0].skills[x.1].folders ?? []
+            if of.any({ f => used.any { u => sources.within(f, u) || sources.within(u, f) } }) { later.push(x); continue }
+            now.push(x)
+            used.append_cloned(of)
+            over.append_cloned(texts[x.0][x.1])
+        }
+        let after = provide { Over(over) } { look(a.agents, home, a.facts.folder) }
+        for (i, k) in now { found[i].skills[k].turned = turns_of(a, after, chosen, texts[i][k].map { t => t.0.clone() }) }
+        open = later
+    }
+    ""
+}
+fn turns_of(a: Look, after: Look, chosen: Vec<Chosen>, paths: Vec<str>) -> Vec<answer.Turn> {
     let (out, seen): (Vec<answer.Turn>, Vec<str>) = ([], [])
-    for f in k.folders ?? [] { for (path, _) in texts {
-        if !sources.within(path, f) { continue }
+    for path in paths {
         let dir = if path.ends_with("/${facts.SIDECAR}") { path[0..path.len() - facts.SIDECAR.len() - 1].clone() } else { std.path.parent(path) ?? "" }
         if seen.contains(dir) { continue }
         seen.push(dir.clone())
-        let name = if a.at.lookup_str(dir) is .Some(i) { facts.name_of(a.facts.skills[i]) } else { continue }
-        let wishes = chosen.wishes.filter { w => w.name == name }
-        for repo in chosen.repos { wishes.append_move(repo.wishes.filter { w => w.name == name }) }
+        let .Some(s) = a.at.lookup_str(dir) else { continue }
+        let name = facts.name_of(a.facts.skills[s])
         for i in 0..a.agents.len() {
-            if wishes.any({ w => wants.target(w, a.agents[i].key) is .Some(_) }) { continue }
+            if chosen.any({ c => c.agent == i && a.at.lookup_str(c.id) == .Some(s) }) { continue }
             let (was, now) = (stand_in(a, i, dir).0, stand_in(after, i, dir).0)
             let turn = answer.Turn { name: name.clone(), agent: a.agents[i].key.clone(), was, now }
             if was != now && !out.contains(turn) { out.push(turn) }
         }
-    } }
+    }
     out
 }
 
@@ -195,11 +228,7 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
         if !(from.sources.any { s => s.is_called(name) }) { return no_source(a, from, home, name) }
     }
     let (found, texts) = asked_with(all, room, false, true)
-    if !texts.is_empty() {
-        let chosen = load_wishes(home)?
-        let after = provide { Over(texts.clone()) } { look(a.agents, home, a.facts.folder) }
-        for i in 0..found.len() { for k in 0..found[i].skills.len() { found[i].skills[k].turned = turns_of(a, after, chosen, found[i].skills[k], texts) } }
-    }
+    let unsaid = tell_turns(a, home, mut found, texts)
     let fresh: Set<str> = Set.new()
     for o in found { for k in o.skills { if k.state == .Some(.Newer) && k.folders is .Some(f) && !f.is_empty() { let _ = fresh.insert(f[0].clone()) } } }
     let moved = repos(found.filter { o => o.moved == .Some(true) })
@@ -209,6 +238,7 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
     for u in lost { out.push("  ${closed(u, a.agents, home)}\n") }
     for o in found { out.push(aged(o, home, a.agents)) }
+    out.push(unsaid)
     let next = answer.allow(lost)
     if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(to_get_git()) }
     let can = can_update(found, name)

@@ -80,14 +80,14 @@ def install(home, name, repo, inside, at):
     for path in git(repo, "ls-tree", "-r", "--name-only", f"{at}:{inside}").split("\n"): write(home / ".agents/skills" / name / path, git(repo, "show", f"{at}:{inside}/{path}") + "\n")
 
 
-def dotagents(home, rows):
-    """The two records of dotagents. A row is source, address, pin, commit, and its skills by name and folder."""
+def dotagents(home, rows, folder=".agents"):
+    """The two records of dotagents, in a repo with an empty `folder`. A row is source, address, pin, commit, and its skills by name and folder."""
     lists, locks = "version = 1\n", "version = 1\n"
     for source, address, pin, at, skills in rows:
         for name, inside in skills.items():
             lists += f'\n[[skills]]\nname = "{name}"\nsource = "{source}"\n' + (f'ref = "{pin}"\n' if pin else "")
             locks += f'\n[skills.{name}]\nsource = "{source}"\nresolved_url = "{address}"\nresolved_path = "{inside}"\nresolved_commit = "{at}"\n'
-    write(home / ".agents/agents.toml", lists); write(home / ".agents/agents.lock", locks)
+    write(home / folder / "agents.toml", lists); write(home / folder / "agents.lock", locks)
 
 
 def source(answer, name, pin=None): return next(s for s in answer["data"]["sources"] if s["name"] == name and pin in (None, s["pin"]))
@@ -162,6 +162,15 @@ def who_starts():
     text = run(home, "outdated").stdout
     case("the text says it too", "Claude Code: automatic now, only when asked after an update, since the new version of quiet says so" in text, text)
     show_text(text)
+    # A repo's own skill, where `set` writes into its copy and saves no choice, and a choice for that repo alone, which is none for the home folder.
+    work = home / "work"; subprocess.run(["git", "init", "-q", str(work)], check=True, env={"PATH": PATH, "HOME": str(home), **CLEAN})
+    dotagents(work, [("acme/pack", served("pack"), "main", first, {"words": "skills/words"})], ""); install(work, "words", pack, "skills/words", first)
+    (work / ".claude/skills").mkdir(parents=True); (work / ".claude/skills/words").symlink_to(work / ".agents/skills/words")
+    for args in (("words", "ask"), ("quiet", "off", "--here", "--agent", "claude")): done = run(home, "set", *args, "--repo", str(work)); assert done.returncode == 0, done.stderr
+    there = [k for s in ask(home, "--repo", str(work))["data"]["sources"] if s["repo"] for k in s["skills"]]; at_home = next(k for k in source(ask(home), "acme/pack")["skills"] if k["name"] == "quiet")
+    # When this fails: `with_own` in app/update.blood, or the choices in `tell_turns`.
+    case("what set wrote into a repo's own skill holds, and a choice for that repo alone hides nothing at home",
+         ([(k["state"], k.get("turned")) for k in there], "claude" in {t["agent"] for t in at_home.get("turned", [])}) == ([("newer", None)], True), (there, at_home))
 
 
 def what_is_an_edit():

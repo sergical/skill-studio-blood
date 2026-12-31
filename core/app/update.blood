@@ -217,21 +217,29 @@ fn put_text(path: str, text: str, room: str) needs { disk.Read, disk.Change } fa
     put_as(path, text, path, room)?
 }
 
+/// `new`, the newer text of a file that was `was` and is `now`, with each key at `places` that somebody wrote into it since. `None` when the new one has no place for one.
+fn with_own(was: str, now: str, new: str, places: Vec<keys.Place>) -> Option<str> {
+    let sets = places.filter { p => keys.get(was, p) != keys.get(now, p) }.map { p => (p.clone(), keys.get(now, p)) }
+    if keys.get(now, facts.hand_mark()) is .Some(_) { sets.append_move(facts.hand_edits(new, .Some(keys.get(now, facts.hand_key()) == .Some("false")))) }
+    let text = new.clone()
+    for (place, value) in sets { if keys.get(text, place) != value { text = keys.set(text, place, value)? } }
+    .Some(text)
+}
+/// The keys that `set` may write into the file `name` of a skill.
+fn own_keys(name: str) -> Vec<keys.Place> { if name.ends_with(facts.SIDECAR) { [plan.codex_key()] } else { [plan.ask_key(), plan.opencode_key()] } }
+
 /// Writes into `files`, the new version of the skill in the folder `at`, each key that `set` wrote into the one that is there, so that a choice that stands nowhere else holds, also in a skill inside it. `old` is the source at the installed commit. False when the new version has no place for one.
 fn kept_in(at: str, files: str, old: fetch.Shelf, inside: str, room: str) -> bool needs { disk.Read, disk.Database, disk.Change, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
-    let own: Vec<(str, Vec<keys.Place>)> = []
+    let own: Vec<str> = []
     let dirs: Vec<str> = [""]
     for (dir, _) in scan.inside(files) { dirs.push("${dir}/") }
-    for dir in dirs { own.append_move([("${dir}SKILL.md", [plan.ask_key(), plan.opencode_key()]), ("${dir}${facts.SIDECAR}", [plan.codex_key()])]) }
-    for (name, places) in own {
+    for dir in dirs { own.append_move(["${dir}SKILL.md", "${dir}${facts.SIDECAR}"]) }
+    for name in own {
         let (path, to) = (std.path.join(at, name), std.path.join(files, name))
         let has: str = if disk.print(path)? is .File { hash } { hash } else { "" }
         let .Some(was) = old.text(if inside == "." { name } else { "${inside}/${name}" }, has)? else { continue }
         let (now, new) = (change.text_at(path)? ?? "", change.text_at(to)? ?? "")
-        let sets = places.filter { p => keys.get(was, p) != keys.get(now, p) }.map { p => (p.clone(), keys.get(now, p)) }
-        if keys.get(now, facts.hand_mark()) is .Some(_) { sets.append_move(facts.hand_edits(new, .Some(keys.get(now, facts.hand_key()) == .Some("false")))) }
-        let text = new.clone()
-        for (place, value) in sets { if keys.get(text, place) != value { text = keys.set(text, place, value) ?? { return false } } }
+        let .Some(text) = with_own(was, now, new, own_keys(name)) else { return false }
         if text != new { put_text(to, text, room)? }
     }
     true

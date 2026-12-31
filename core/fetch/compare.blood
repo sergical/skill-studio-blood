@@ -13,10 +13,14 @@ pub struct Installed { name: str, inside: Option<str>, tree: Option<str>, folder
 /// own by its record: the Skill Studio before this one wrote into those of the installers in its own way, see `alike`. `npx skills` 1.13 puts a file for a link of the source and dotagents 3.5 a link that leads elsewhere, see `Led`, and `own` leaves such a file as it is. All of them keep whether a file runs, and leave no `.git`.
 pub struct Held { follow: Follow, commit: Option<str>, left_out: Vec<str>, exact: bool, skills: Vec<Installed> }
 
-/// What came of one skill. `inside_now` is its folder in the newest commit, another one when it moved. `why` says why something is `None`. `starts`, when it was asked for, are the files that say
-/// who may start the skill or one inside it and are others in the newest commit, each by its path in the folder with its new text, empty for one that is gone.
+/// What came of one skill. `inside_now` is its folder in the newest commit, another one when it moved. `why` says why something is `None`. `starts`, when it was asked for and the files here are not edited, are those that say
+/// who may start the skill or one inside it and are others in the newest commit.
 @derive(Eq, Show)
-pub struct Stand { state: Option<State>, inside_now: Option<str>, edited: Option<bool>, why: Option<str>, starts: Vec<(str, str)> = [] }
+pub struct Stand { state: Option<State>, inside_now: Option<str>, edited: Option<bool>, why: Option<str>, starts: Vec<Start> = [] }
+
+/// A file by its path in the folder of a skill, with its text in the newest commit, empty for one that is gone. `was` is the installed text, when `set` wrote into the file here.
+@derive(Eq, Show)
+pub struct Start { path: str, was: Option<str>, new: str }
 
 /// What came of one `Held`, its skills in the same order.
 pub struct Now { newest: Option<Newest>, why: Option<str>, skills: Vec<Stand> }
@@ -228,18 +232,26 @@ pub fn Shelf.edited(s: Shelf, inside: str, folder: str, left_out: Vec<str>, exac
 /// Whether `set` may have made all of `all`: it writes in two files of a skill, and makes the second one when it is not there.
 fn may_be_ours(base: Vec<Item>, all: Vec<Change>) -> bool { all.all { c => c.text && settable(base, c.path) is .Some(_) } }
 
-/// The files by which `set` works that both `base` and `now` have a skill for and that are others in `now`, with their hashes there, empty for a file that is gone.
+/// The files by which `set` works that are others in `now` than in `base`, each by its path in `base` and with its hash in `now`, empty for one that is gone. A skill inside that is in another folder there is the same one while its folder has the same name.
 fn starts_in(base: Vec<Item>, now: Vec<Item>) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    let both = skills_in(base).filter { d => skills_in(now).contains(d) }
-    for dir in both { for name in ["SKILL.md", facts.SIDECAR] {
-        let path = if dir == "." { name.clone() } else { "${dir}/${name}" }
-        let (was, has) = (base.find({ x => x.path == path }), now.find({ x => x.path == path }))
-        if has is .Some(x) && is_link(x) || was == has { continue }
-        out.push((path, if has is .Some(x) { x.hash.clone() } else { "" }))
-    } }
+    let (had, has, out) = (skills_in(base), skills_in(now), Vec.new<(str, str)>())
+    for dir in had {
+        let there = has.filter { d => !had.contains(d) && last(d) == last(dir) }
+        if !has.contains(dir) && (there.len() != 1 || had.filter({ d => !has.contains(d) && last(d) == last(dir) }).len() != 1) { continue }
+        let to = if has.contains(dir) { dir.clone() } else { there[0].clone() }
+        for name in ["SKILL.md", facts.SIDECAR] {
+            let (path, then) = (file_in(dir, name), file_in(to, name))
+            let (was, new) = (base.find({ x => x.path == path }), now.find({ x => x.path == then }))
+            if new is .Some(x) && is_link(x) { continue }
+            let (had_hash, hash) = (if was is .Some(x) { x.hash.clone() } else { "" }, if new is .Some(x) { x.hash.clone() } else { "" })
+            if had_hash != hash { out.push((path, hash)) }
+        }
+    }
     out
 }
+
+fn last(folder: str) -> str { let parts = folder.split("/"); parts[parts.len() - 1].clone() }
+fn file_in(dir: str, name: str) -> str { if dir == "." { name.clone() } else { "${dir}/${name}" } }
 
 /// The folders of `all` with a skill in them.
 fn skills_in(all: Vec<Item>) -> Vec<str> { all.filter { i => i.path == "SKILL.md" || i.path.ends_with("/SKILL.md") }.map { i => if i.path == "SKILL.md" { "." } else { i.path[0..i.path.len() - 9].clone() } } }
@@ -360,7 +372,9 @@ fn compared(address: str, held: Vec<Held>, folder: str, starts: bool) -> Vec<Now
             // Without the installed version, files that are the newest ones tell that nothing is newer. Others tell nothing.
             if !h.sure && stand.state is .None && stand.edited == .Some(false) { stand.state = .Some(.Same) }
             if !h.sure && stand.why is .None && (stand.state is .None || stand.edited is .None) { stand.why = .Some(if held[i].commit is .Some(_) || held[i].skills[stands.len()].tree is .Some(_) { "The source does not have the installed version any more." } else { "The record does not say which version is installed." }) }
-            if !(h.starts.any { x => gone.contains(x.1) }) { for (path, hash) in h.starts { stand.starts.push((path.clone(), if hash.is_empty() { "" } else { r.text(hash)? })) } }
+            if stand.edited == .Some(false) && !(h.starts.any { x => gone.contains(x.1) }) {
+                for (path, hash) in h.starts { stand.starts.push(Start { path: path.clone(), was: if h.all.find({ c => c.path == path }) is .Some(c) { .Some(if c.was.is_empty() { "" } else { r.text(c.was)? }) } else { .None }, new: if hash.is_empty() { "" } else { r.text(hash)? } }) }
+            }
             stands.push(stand)
         }
         out.push(Now { newest: .Some(n.clone()), why: if held[i].commit is .None { .Some("The record does not say which commit is installed.") } else { .None }, skills: stands })
