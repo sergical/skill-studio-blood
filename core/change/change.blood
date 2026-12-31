@@ -773,11 +773,12 @@ fn above(real: str, live: Mark) -> str needs { disk.Read } {
 
 /// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. `was` is the edit's newest exchange, see `newest`. While the disk
 /// holds what that left, it is that one the other way, or its old bytes written anew: the only way a folder or link moves, but for one that was put in place and is otherwise as it was: see there. Keys of a file that changed since are set in the file as it is now.
-fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n: u64, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
+fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, p: Past, side: Side, n: u64, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
     needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let e = c.edits[i]
     let at = spot_of(e)
     let live = mark(at.real)
+    let was = newest(dir, c, p, i)
     let turned: Option<Flip> = .None
     let bits = 0o644u32
     let whole = own(e)
@@ -861,7 +862,14 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                     // only if that is the sole difference. Guard the move with its full, current mark.
                     if side is .Before && whole && f.live.is is .Nothing && !f.top.is_empty() && live.mode == f.bits {
                         let now = mark(f.top)
-                        if mark(f.top, true) == f.new { return .Some(Flip { edit: i, spare: f.spare.clone(), live: now, new: f.live.clone(), top: f.top.clone(), bits: f.bits }) }
+                        // Redo may have brought Finder's earlier file back too. Compare with
+                        // the same folder as first made, before any visit.
+                        let bare = mark(f.top, true)
+                        for step in p.kept {
+                            if (step.flips.any { made => made.edit == i && made.top == f.top && made.new == bare }) {
+                                return .Some(Flip { edit: i, spare: f.spare.clone(), live: now, new: f.live.clone(), top: f.top.clone(), bits: f.bits })
+                            }
+                        }
                     }
                     if f.live.is is .Nothing { return if live.is is .Nothing { .None } else { .Some(Flip { edit: i, spare: free(dir, "${i}.${n}"), bits: live.mode, live, new: mark(""), top: "" }) } }
                     next = .Some(before.clone())
@@ -1022,7 +1030,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     for i in 0..c.edits.len() {
         if t is .Undo && !mine[i] { continue }
         if !clear || !out.failed.is_empty() { continue }
-        let next = try { planned(who, from, c, i, newest(from, c, p, i), t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
+        let next = try { planned(who, from, c, i, p, t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
         if next is .Some(f) { flips.push(f) }
     }
     let (held, seen): (Vec<Flip>, Vec<str>) = if resumed && stopped is .Some(s) { (s.flips.filter { f => went(from, c, f) && !(flips.any { x => x.edit == f.edit }) }, s.seen.clone()) } else { ([], []) }

@@ -54,7 +54,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert (page.read_text(), policy.read_bytes()) == asking
     (policy.parent / ".DS_Store").write_bytes(b"Finder")
     run(home, "undo", choice)
-    assert page.read_text() == current and not policy.exists()
+    assert not policy.parent.exists()
+    run(home, "redo", choice)
+    assert (page.read_text(), policy.read_bytes()) == asking
+    (policy.parent / ".DS_Store").write_bytes(b"Another visit")
+    run(home, "undo", choice)
+    assert page.read_text() == current and not policy.parent.exists()
     assert not run(home, "skill", "--preview")["undo"]
     print("Repeat kept the choice and its original Undo")
 
