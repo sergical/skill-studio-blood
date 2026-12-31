@@ -1,9 +1,10 @@
 /// What `outdated` answers, as docs/json.md has it: where each source is now, and how each of its skills stands to that.
 namespace answer
 
-/// One installed skill. `state`, `inside_now`, `edited` and `why` are those of `fetch.Stand`.
+/// One installed skill. `state`, `inside_now`, `edited` and `why` are those of `fetch.Stand`. `turned` are the agents
+/// for which an update makes it otherwise who may start it, as `update` has them.
 @derive(Eq, Show, std.Json)
-pub struct Aged { name: str, inside: Option<str>, folders: Option<Vec<str>>, state: Option<fetch.State>, inside_now: Option<str>, edited: Option<bool>, why: Option<str> }
+pub struct Aged { name: str, inside: Option<str>, folders: Option<Vec<str>>, state: Option<fetch.State>, inside_now: Option<str>, edited: Option<bool>, why: Option<str>, @std.Json(omit_empty) turned: Vec<Turn> = [] }
 
 /// A source at one pin and one commit. `moved` is whether `newest` is another commit than `commit`.
 @derive(Eq, Show, std.Json)

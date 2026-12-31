@@ -144,6 +144,26 @@ def what_changed():
     show_text(text)
 
 
+def who_starts():
+    """The same four kinds of change as in a pack that says otherwise who may start its skills."""
+    home, pack = new_home(), Path(BASE) / "pack"; asks = lambda n, more="": text_of(n, more).replace("---\nUse", "disable-model-invocation: true\n---\nUse")
+    first = commit(pack, {"skills/quiet/SKILL.md": text_of("quiet"), "skills/loud/SKILL.md": asks("loud"), "skills/words/SKILL.md": text_of("words"), "skills/chosen/SKILL.md": asks("chosen"), "skills/codex/SKILL.md": text_of("codex")})
+    commit(pack, {"skills/quiet/SKILL.md": asks("quiet"), "skills/loud/SKILL.md": text_of("loud"), "skills/words/SKILL.md": text_of("words", "Slowly.\n"), "skills/chosen/SKILL.md": asks("chosen", "Slowly.\n"),
+                  "skills/codex/agents/openai.yaml": "policy:\n  allow_implicit_invocation: false\n"})
+    names = ("quiet", "loud", "words", "chosen", "codex")
+    dotagents(home, [("acme/pack", served("pack"), "main", first, {n: f"skills/{n}" for n in names})])
+    for n in names: install(home, n, pack, f"skills/{n}", first); (home / ".claude/skills").mkdir(parents=True, exist_ok=True); (home / ".claude/skills" / n).symlink_to(home / ".agents/skills" / n)
+    (home / ".codex").mkdir()
+    done = run(home, "set", "chosen", "auto"); assert done.returncode == 0, done.stderr
+    a = ask(home); turned = {k["name"]: {(t["name"], t["agent"], t["was"], t["now"]) for t in k.get("turned", [])} for k in source(a, "acme/pack")["skills"]}
+    # When this fails: `starts_in` in fetch/compare.blood, `turns_of` in app/outdated.blood.
+    case("a newer version that says otherwise who may start a skill is told, one with other words or for a skill the person chose for is not",
+         (("quiet", "claude", "auto", "ask") in turned["quiet"], ("loud", "claude", "ask", "auto") in turned["loud"], {t[1:] for t in turned["codex"]}, turned["words"], turned["chosen"]) == (True, True, {("codex", "auto", "ask")}, set(), set()), turned)
+    text = run(home, "outdated").stdout
+    case("the text says it too", "Claude Code: automatic now, only when asked after an update, since the new version of quiet says so" in text, text)
+    show_text(text)
+
+
 def what_is_an_edit():
     """Edits that look like what a switch leaves, and the lines the Skill Studio before this one wrote, which are none."""
     home = new_home(); box = Path(BASE) / "box"; mine = home / ".agents/skills"
@@ -291,7 +311,9 @@ def one_address(url, rows, ours, count):
         new = s["pin"] if installer == "claude-plugin" and len(s["pin"] or "") == 40 else leads[named]
         if not new or not fetch(new): count["its pin is not in the source"] += 1; case_quiet(k["state"] is None and s["newest"] is None and s["why"], "a pin that the source does not have is not known"); continue
         case_quiet(s["newest"]["commit"] == new, "the newest commit is the one git ls-remote gives for the pin")
-        if at: case_quiet(s["moved"] == (at != new), "moved on")
+        # The commit that a marketplace's list on this Mac names is as old as that list, so standing at it is not known to be up to date.
+        listed = installer == "claude-plugin" and len(s["pin"] or "") == 40
+        if at: case_quiet(s["moved"] is None and s["why"] if listed and at == new else s["moved"] == (at != new), "moved on")
         if at and not fetch(at): count["installed commit is not in the source"] += 1; case_quiet((k["state"], k["edited"]) == ("same", False) or (k["state"] in (None, "gone") and k["edited"] is None and k["why"]), "without the installed commit only files that are the newest are known"); continue
         there = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{new}:{'' if inside == '.' else inside + '/'}SKILL.md"], capture_output=True).returncode == 0
         if not there: want = "gone"
@@ -337,7 +359,7 @@ with tempfile.TemporaryDirectory() as BASE:
     else:
         with socket.create_server(("127.0.0.1", 0)) as s: PORT = s.getsockname()[1]
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": BASE, **CLEAN}, stderr=subprocess.DEVNULL)
-        try: what_changed(); what_is_an_edit(); what_yaml_says(); which_addresses(); other_records(); not_known()
+        try: what_changed(); who_starts(); what_is_an_edit(); what_yaml_says(); which_addresses(); other_records(); not_known()
         finally: daemon.terminate(); daemon.wait()
 
 print(f"{len(wrong)} wrong")

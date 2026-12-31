@@ -59,13 +59,16 @@ fn unasked(e: Entry, allowed: bool) -> Option<str> {
 fn repo_in(room: str, address: str) -> str { std.path.join(room, "git.${std.enc.hex_str(disk.file_hash(address))}") }
 
 /// Asks every source once, however many entries it has, and gives what came of each entry.
-fn asked_all(all: Vec<Entry>, room: str, allowed: bool = false) -> Vec<answer.Origin> needs { tools.Tools, disk.Read, std.tasks.Tasks } {
+fn asked_all(all: Vec<Entry>, room: str, allowed: bool = false) -> Vec<answer.Origin> needs { tools.Tools, disk.Read, std.tasks.Tasks } { asked_with(all, room, allowed, false).0 }
+
+/// The same, and with `starts` the new text of each file on this Mac that says who may start a skill and is another one in its newer version. Of a skill that was edited here there is none, since an update may keep the edit.
+fn asked_with(all: Vec<Entry>, room: str, allowed: bool, starts: bool) -> (Vec<answer.Origin>, Vec<(str, str)>) needs { tools.Tools, disk.Read, std.tasks.Tasks } {
     let addresses: Vec<str> = []
     for e in all { if unasked(e, allowed) is .None && e.shown.address is .Some(a) && !addresses.contains(a) { addresses.push(a.clone()) } }
     let of = addresses.map { a => all.filter { e => e.shown.address == .Some(a.clone()) && unasked(e, allowed) is .None }.map { e => e.held.clone() } }
-    let came = std.tasks.for_n_bounded(addresses.len(), AT_ONCE) { i => fetch.compare(addresses[i], of[i], repo_in(room, addresses[i])) }
+    let came = std.tasks.for_n_bounded(addresses.len(), AT_ONCE) { i => fetch.compare(addresses[i], of[i], repo_in(room, addresses[i]), starts) }
     let next = addresses.map { _ => 0u64 }
-    let out: Vec<answer.Origin> = []
+    let (out, texts): (Vec<answer.Origin>, Vec<(str, str)>) = ([], [])
     for e in all {
         let why = unasked(e, allowed)
         let now = fetch.Now { newest: .None, why: why.clone(), skills: e.held.skills.map { _ => fetch.nothing(why ?? "") } }
@@ -87,10 +90,32 @@ fn asked_all(all: Vec<Entry>, room: str, allowed: bool = false) -> Vec<answer.Or
         for k in 0..e.held.skills.len() {
             let s = e.held.skills[k]
             let stand = now.skills[k]
+            if stand.edited == .Some(false) { for f in s.folders ?? [] { for (path, text) in stand.starts { texts.push((std.path.join(f, path), text.clone())) } } }
             o.skills.push(answer.Aged { name: s.name.clone(), inside: s.inside.clone(), folders: s.folders.clone(), state: stand.state, inside_now: stand.inside_now.clone(), edited: stand.edited, why: if stand.why is .Some(w) { .Some(sources.public(w)) } else { .None } })
         }
         out.push(o)
     }
+    (out, texts)
+}
+
+/// The agents for which the newer versions whose `texts` are these make it otherwise who may start skill `k`, or one inside it, as look `a` has it now. What a person chose for a skill holds after an update too, so `chosen` has no such line.
+fn turns_of(a: Look, after: Look, chosen: wants.Choices, k: answer.Aged, texts: Vec<(str, str)>) -> Vec<answer.Turn> {
+    let (out, seen): (Vec<answer.Turn>, Vec<str>) = ([], [])
+    for f in k.folders ?? [] { for (path, _) in texts {
+        if !sources.within(path, f) { continue }
+        let dir = if path.ends_with("/${facts.SIDECAR}") { path[0..path.len() - facts.SIDECAR.len() - 1].clone() } else { std.path.parent(path) ?? "" }
+        if seen.contains(dir) { continue }
+        seen.push(dir.clone())
+        let name = if a.at.lookup_str(dir) is .Some(i) { facts.name_of(a.facts.skills[i]) } else { continue }
+        let wishes = chosen.wishes.filter { w => w.name == name }
+        for repo in chosen.repos { wishes.append_move(repo.wishes.filter { w => w.name == name }) }
+        for i in 0..a.agents.len() {
+            if wishes.any({ w => wants.target(w, a.agents[i].key) is .Some(_) }) { continue }
+            let (was, now) = (stand_in(a, i, dir).0, stand_in(after, i, dir).0)
+            let turn = answer.Turn { name: name.clone(), agent: a.agents[i].key.clone(), was, now }
+            if was != now && !out.contains(turn) { out.push(turn) }
+        }
+    } }
     out
 }
 
@@ -105,7 +130,7 @@ fn group(o: answer.Origin, label: str, state: fetch.State, edited: bool) -> str 
 }
 
 /// One line for a source, and one for each group of its skills that stand alike.
-fn aged(o: answer.Origin, home: str) -> str {
+fn aged(o: answer.Origin, home: str, who: Vec<agents.Agent>) -> str {
     if o.reported_source == .Some(true) { return "${spoken(o.skills.map { k => k.name.clone() })}: not checked. ${REPORTED}\n" }
     let place = if o.repo is .Some(r) { " in ${answer.short(home, r)}" } else { "" }
     let head = "${answer.short(home, o.name)}, by ${installer(o.installer)}${place}${held(sources.At { pin: o.pin.clone(), commit: o.commit.clone(), version: .None })}"
@@ -113,6 +138,10 @@ fn aged(o: answer.Origin, home: str) -> str {
     let to = "${if n.tag is .Some(t) { "${t}, " } else { "" }}${short_commit(n.commit)}"
     let out = "${head}: ${if o.moved == .Some(true) { "moved on, the newest is ${to}" } else if o.moved == .Some(false) { "up to date" } else { "the newest is ${to}. ${o.why ?? ""}" }}\n"
     out.push(group(o, "Newer", .Newer, false))
+    for k in o.skills { for t in k.turned {
+        let agent = if who.find({ g => g.key == t.agent }) is .Some(g) { g.name.clone() } else { t.agent.clone() }
+        out.push("      ${agent}: ${started_as(t.was)} now, ${started_as(t.now)} after an update, since the new version of ${t.name} says so\n")
+    } }
     out.push(group(o, "Newer, and you edited it here", .Newer, true))
     out.push(group(o, "Edited here, nothing newer", .Same, true))
     out.push(group(o, "Not at its place in the source any more", .Gone, false))
@@ -165,7 +194,12 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
         if from.sources.any({ s => s.installer is .ClaudeCode && (s.skills ?? []).any({ k => sources.is_skill(s, k, "", name) }) }) { return answer.refused(.Failed, "${name} is Claude Code's own: it brings the newest one itself.") }
         if !(from.sources.any { s => s.is_called(name) }) { return no_source(a, from, home, name) }
     }
-    let found = asked_all(all, room)
+    let (found, texts) = asked_with(all, room, false, true)
+    if !texts.is_empty() {
+        let chosen = load_wishes(home)?
+        let after = provide { Over(texts.clone()) } { look(a.agents, home, a.facts.folder) }
+        for i in 0..found.len() { for k in 0..found[i].skills.len() { found[i].skills[k].turned = turns_of(a, after, chosen, found[i].skills[k], texts) } }
+    }
     let fresh: Set<str> = Set.new()
     for o in found { for k in o.skills { if k.state == .Some(.Newer) && k.folders is .Some(f) && !f.is_empty() { let _ = fresh.insert(f[0].clone()) } } }
     let moved = repos(found.filter { o => o.moved == .Some(true) })
@@ -174,7 +208,7 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
     let out = if found.is_empty() { "No installer's record names a source to ask.\n" } else { "${plural(fresh.len(), "skill")} with a newer version. Of ${plural(repos(found), "source")}, ${moved} moved on and ${repos(found.filter { o => o.newest is .None })} not known.\n" }
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }
     for u in lost { out.push("  ${closed(u, a.agents, home)}\n") }
-    for o in found { out.push(aged(o, home)) }
+    for o in found { out.push(aged(o, home, a.agents)) }
     let next = answer.allow(lost)
     if found.any({ o => o.why == .Some(fetch.NO_GIT) }) { next.push(to_get_git()) }
     let can = can_update(found, name)
