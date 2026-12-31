@@ -308,9 +308,14 @@ fn read_dir(place: u64, dir: str, real: str, nested: agents.Nested, depth: u64, 
         let lead: Lead = if e.kind is .Dir { .To { to: at, folder: true } } else { follow(at) }
         let (to, folder) = match lead {
             .To { to, folder } => (to, folder),
-            .Nowhere => { if top { out.entries.push(facts.Entry { kind: .DeadLink, ..entry }) }; continue }
+            .Nowhere => {
+                out.linked_dirs.push(end_of(path, 0))
+                if top { out.entries.push(facts.Entry { kind: .DeadLink, ..entry }) }
+                continue
+            }
             .Blocked { kind } => { w.miss(place, nested, path, kind); out.entries.push(facts.Entry { kind: .Blocked, ..entry }); continue }
         }
+        if folder && e.kind is .Symlink { out.linked_dirs.push(to.clone()) }
         entry.skill = skill_at(to, mut w, mut out) catch { std.sys.IoError { kind, .. } => { w.miss(place, nested, std.path.join(to, "SKILL.md"), kind); entry.kind = .Blocked; .None } }
         let here = entry.skill is .Some(_) || entry.kind is .Blocked
         if top || here { out.entries.push(entry) }

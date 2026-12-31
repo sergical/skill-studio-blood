@@ -68,23 +68,24 @@ fn publish_pack(path: str, was: Option<std.sys.FileId>, pack: Pack) -> Option<an
 
 /// The folder of a linked skill can be outside every discovery folder.
 /// Plugins bring their own folders, which the ordinary scan does not list.
-fn live_folder(f: facts.Facts, from: sources.Origins, path: str) -> bool needs { disk.Read } {
-    f.places.any({ p => change.meets(path, p.real) }) || f.skills.any({ k => within(path, k.folder) }) ||
+fn live_folder(f: facts.Facts, from: sources.Origins, given: str, path: str) -> bool needs { disk.Read } {
+    f.places.any({ p => within(given, p.path) || change.meets(path, p.real) }) ||
+        f.linked_dirs.any({ dir => within(path, dir) }) || f.skills.any({ k => within(path, k.folder) }) ||
         from.sources.any({ s => s.installer.has_plugins() && ((s.folder is .Some(dir) && change.meets(path, dir)) || (s.skills ?? []).any { k => (k.folders ?? []).any { dir => within(path, dir) } }) })
 }
 
 /// A pack must not install itself, even for an agent left out of the
 /// selection. Its skills/ may create a discovery folder that does not yet
 /// exist, including in another project.
-fn live_pack(r: Run, a: Look, from: sources.Origins, path: str) -> bool needs { disk.Read } {
-    let skills = std.text.lower("${path}/skills/")
+fn live_pack(r: Run, a: Look, from: sources.Origins, given: str, path: str) -> bool needs { disk.Read } {
+    let skills = [std.text.lower("${given}/skills/"), std.text.lower("${path}/skills/")]
     for g in r.all {
-        if g.folders().any({ dir => change.meets(path, dir) }) { return true }
-        if g.project_reads.any({ rel => skills.contains("/${rel}/") }) { return true }
+        if g.folders().any({ dir => within(given, dir) || change.meets(path, dir) }) { return true }
+        if g.project_reads.any({ rel => skills.any { p => p.contains("/${rel}/") } }) { return true }
     }
-    if r.hidden.is_empty() && a.facts.folder == r.folder { return live_folder(a.facts, from, path) }
+    if r.hidden.is_empty() && a.facts.folder == r.folder { return live_folder(a.facts, from, given, path) }
     let f = scan.read_now(r.home, r.folder, r.all)
-    live_folder(f, sources.plugins(f, r.all), path)
+    live_folder(f, sources.plugins(f, r.all), given, path)
 }
 
 /// Check the bytes the recipient will get, including any links we flattened.
@@ -118,7 +119,7 @@ fn export_pack(r: Run, asked: Asked) -> answer.Answer<answer.Exported> needs { d
     let was = match pack_target(path)? { .Err(why) => return answer.refused(.Failed, why), .Ok(id) => id }
     let a = look(r.who, r.home, if asked.here { r.folder } else { r.home })
     let from = sources.read(a.facts, a.agents, r.state)
-    if live_pack(r, a, from, path) { return answer.refused(.Failed, "Choose a folder outside installed skills and the folders agents read for skills.") }
+    if live_pack(r, a, from, given, path) { return answer.refused(.Failed, "Choose a folder outside installed skills and the folders agents read for skills.") }
     let out = answer.Exported { folder: path.clone(), skills: [], files: [], install_command: "", preview: r.preview }
     let pack = Pack { files: [], total: 0 }
     let names = asked.words.slice(1, asked.words.len())
@@ -136,8 +137,8 @@ fn export_pack(r: Run, asked: Asked) -> answer.Answer<answer.Exported> needs { d
         let of = from.of_skill(folder, "")
         if of.sources.any({ s => s.reported_source == .Some(true) }) { return answer.refused(.Failed, "${name} cannot be exported. ${REPORTED} ${CAUTION}") }
         if of.sources.any({ s => s.installer.has_plugins() || s.installer is .ClaudeCode }) { return answer.refused(.Failed, "${name} comes with an agent or a plugin. Choose a separately installed skill.") }
-        if !of.not_known.is_empty() {
-            return answer.refused(.Failed, "Cannot tell where ${name} came from. Check the installer records before exporting.\n${std.text.join(of.unread.map { u => closed(u, a.agents, r.home) }, "\n")}")
+        if !of.uncertain.is_empty() {
+            return answer.refused(.Failed, "Cannot verify every source of ${name}. Check the installer records before exporting.\n${std.text.join(of.unread.map { u => closed(u, a.agents, r.home) }, "\n")}")
         }
         let before = pack.files.len()
         let why = collect_pack(mut pack, folder, folder, "skills/${name}", [])?

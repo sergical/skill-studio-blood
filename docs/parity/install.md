@@ -90,9 +90,10 @@ Each `add` checks the Git folder hash against your copy, shows script warnings a
 If a command stops, earlier installs stay and each has its own Undo. A reported source gets no line.
 
 `show` works offline. It withholds the line when records are unreadable, copies disagree or the files
-differ from a saved Git tree or the last folder Skill Studio put there. Some installers record only
-the commit, and old changes can be gone from history. The recipient always checks the files against
-that commit. To share edits or a copy the recipient cannot reproduce, make a pack instead.
+differ from a saved Git tree, an installer’s file hash or the original install in history. An update
+records the Git tree before merging your changes, so a local edit still needs a pack after an update.
+Some installers record only the commit, and old changes can be gone from history. The recipient always
+checks the files against that commit. To share edits or a copy the recipient cannot reproduce, make a pack instead.
 
 ```sh
 skill-studio export ./pack notes pdf --preview
@@ -100,8 +101,9 @@ skill-studio export ./pack notes pdf
 ```
 
 Choose a new or empty folder under an existing parent, outside installed skills and the folders agents
-read for skills. Export checks the headers as `add` does. A parent skill already includes its nested
-skills, so leave their names out. If a damaged record leaves the source unknown, fix the record first.
+read for skills. A linked group of skills is off limits even by its real path. Export checks the
+headers as `add` does. A parent skill already includes its nested skills, so leave their names out.
+Fix any unreadable record that could name the skill first, even when another installer also lists it.
 
 Export takes the home copies, preferring the shared folder. Use `--here` for this repo's own copies.
 Each goes in `skills/NAME`. Internal links become copies

@@ -57,11 +57,16 @@ pub enum Edit {
     Keys { at: Spot, sets: Vec<Set>, lists: Vec<List> }
 }
 
+/// Git's tree before an update merges local edits or reapplies settings.
+/// The folder in a Put has the result, which can differ from this tree.
+@derive(Eq, Show, std.Json)
+pub struct Upstream { folder: str, commit: str, tree: str }
+
 /// `from` is the folder the command was run in, under the home folder `home`: every turn is looked at from both. `about` are the names of the skills it was asked for,
 /// also of one that stood so already, or that lay in what it moved, and `who` is for whom, an agent or `all`. See `same`.
 /// `counted` are the agents that counted when it was made, or empty in a record from before there was a choice: then all did.
 @derive(Eq, Show, std.Json)
-pub struct Change { form: u64, asked: str, home: str, from: str, who: str, about: Vec<str>, edits: Vec<Edit>, hopes: Vec<Hope>, counted: Vec<str> = [] }
+pub struct Change { form: u64, asked: str, home: str, from: str, who: str, about: Vec<str>, edits: Vec<Edit>, hopes: Vec<Hope>, counted: Vec<str> = [], @std.Json(omit_empty) upstream: Vec<Upstream> = [] }
 
 /// A change for every agent. The one who makes it names what it is about.
 pub fn new(asked: str, home: str, from: str, edits: Vec<Edit>, hopes: Vec<Hope>) -> Change {

@@ -22,18 +22,31 @@ fn SharedSkill.words(k: SharedSkill) -> Vec<str> {
     ["add", k.address.clone(), k.name.clone(), "--pin", k.commit.clone(), "--confirm-tree", k.tree.clone()]
 }
 
-/// The last folder put in place by Skill Studio. These hashes include modes
-/// and empty folders, so compare them with disk.whole, not a Git tree.
-fn installed_folders(home: str) -> Map<str, str> needs { disk.Read } {
-    let known: Map<str, str> = Map.new()
+/// A plain install saves a fingerprint including modes and empty folders.
+/// An update can merge edits, so its original Git tree takes precedence.
+enum Installed { Put { holds: str }, Updated { commit: str, tree: str } }
+
+fn installed_folders(home: str) -> Map<str, Installed> needs { disk.Read } {
+    let known: Map<str, Installed> = Map.new()
     for x in change.entries(std.path.join(home, CHANGES)) ?? [] {
         if !x.ending.is_empty() { continue }
         let .Is { c } = x.kept else { continue }
         for e in c.edits {
-            if e is .Put { at, what, .. } && what is .Folder { holds, .. } { known.insert(at.real.clone(), holds.clone()) }
+            if e is .Put { at, what, .. } && what is .Folder { holds, .. } { known.insert(at.real.clone(), .Put { holds: holds.clone() }) }
         }
+        for u in c.upstream { known.insert(u.folder.clone(), .Updated { commit: u.commit.clone(), tree: u.tree.clone() }) }
     }
     known
+}
+
+fn differs(k: sources.Skill, installer: sources.Installer, folder: str, tree: str, known: Map<str, Installed>) -> bool needs { disk.Read } {
+    if k.tree is .Some(was) && tree != was { return true }
+    if k.computed_hash is .Some(hash) && (sources.npx_hash(folder) ?? Option<str>.None) != .Some(hash.clone()) { return true }
+    match known.lookup_str(folder) {
+        .Some(.Updated { commit, tree: original }) => k.at.commit == .Some(commit) && tree != original,
+        .Some(.Put { holds }) => installer is .SkillStudio && (disk.whole(folder, disk.litter()) ?? "") != holds,
+        .None => false,
+    }
 }
 
 /// Use the installed folders, never a wildcard that may pick up a new skill later.
@@ -41,7 +54,7 @@ fn installed_folders(home: str) -> Map<str, str> needs { disk.Read } {
 fn share_line(a: Look, found: Vec<sources.Source>, lost: Vec<facts.Unread>) -> Result<str, str> needs { disk.Read } {
     let home = a.facts.home
     if lost.find({ u => u.of is .Sources | .Skills }) is .Some(u) { return .Err("The list of skills may be incomplete. ${closed(u, a.agents, home)}") }
-    let known: Map<str, str> = if found.any({ s => s.installer is .SkillStudio }) { installed_folders(home) } else { Map.new() }
+    let known = installed_folders(home)
     let who = agents.all()
     let (names, lines): (Vec<str>, Vec<str>) = ([], [])
     for s in found {
@@ -60,8 +73,8 @@ fn share_line(a: Look, found: Vec<sources.Source>, lost: Vec<facts.Unread>) -> R
                 let bytes = std.bytes.Bytes.new()
                 let .Some(hash) = disk.folder_hash(folder, mut bytes, disk.litter()) ?? Option<[u8; 20]>.None else { return .Err("The files of ${k.name} could not be read.") }
                 let tree = std.enc.hex_str(hash)
-                if (k.tree is .Some(was) && was != tree) || (s.installer is .SkillStudio && known.lookup_str(folder) is .Some(held) && (disk.whole(folder, disk.litter()) ?? "") != held) {
-                    return .Err("${name} differs from the installed version. Use skill-studio export to share your copy.")
+                if differs(k, s.installer, folder, tree, known) {
+                    return .Err("${name} differs from the recorded source. Use skill-studio export to share your copy.")
                 }
                 let args = SharedSkill { address: at.clone(), name: name.clone(), commit: commit.clone(), tree }.words()
                 let line = "skill-studio ${std.text.join(args.map { w => disk.typed(w) }, " ")}"

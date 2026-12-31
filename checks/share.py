@@ -3,6 +3,7 @@
 Git talks directly to a disposable repository through its SSH transport, with
 no server, login or network. All installs and their settings stay here.
 """
+import hashlib
 import json
 import os
 import pty
@@ -164,6 +165,48 @@ def installers():
     print("An edited tree, a missing part of the record and conflicting aliases each withhold the line")
 
 
+def project_edits():
+    home = BASE / "project-install"
+    project = home / "shop"
+    (project / ".git").mkdir(parents=True)
+    folder = project / ".agents/skills/notes"
+    write(folder / "SKILL.md", skill("notes"))
+    data = skill("notes").encode()
+    digest = hashlib.sha256(f"SKILL.md\0{len(data)}\0".encode() + data).hexdigest()
+    row = {"source": "team/kit", "sourceType": "github", "skillPath": "skills/notes/SKILL.md",
+           "commit": git("rev-parse", "HEAD"), "computedHash": digest}
+    write(project / "skills-lock.json", json.dumps({"version": 2, "skills": {"notes": row}}))
+    line = ask(home, "show", "team/kit", cwd=project)["data"]["share"]
+    assert git("rev-parse", "HEAD:skills/notes") in line
+    write(folder / "mine", "local")
+    assert "share" not in ask(home, "show", "team/kit", cwd=project)["data"]
+    print("The project's npx file hash catches an added local file")
+
+
+def merged_edits():
+    home = BASE / "updated"
+    home.mkdir()
+    ask(home, "add", "team/kit", "notes", "--trust")
+    folder = home / ".agents/skills/notes"
+    write(folder / "mine", "local")
+    assert "share" not in ask(home, "show", "team/kit")["data"]
+    write(REPO / "skills/notes/SKILL.md", skill("notes") + "New upstream text.\n")
+    git("commit", "-qam", "update notes")
+    upstream = git("rev-parse", "HEAD:skills/notes")
+    for command in [("update", "notes"), ("undo",), ("redo",)]:
+        ask(home, *command)
+        assert (folder / "mine").read_text() == "local"
+        assert "share" not in ask(home, "show", "team/kit")["data"]
+    assert hashes(home)["notes"] != upstream
+    (folder / "mine").unlink()
+    line = ask(home, "show", "team/kit")["data"]["share"]
+    fresh = BASE / "from-update"
+    fresh.mkdir()
+    accept(fresh, line, ["yes"], 0)
+    assert hashes(fresh) == hashes(home) == {"notes": upstream}
+    print("The merge, undo and redo kept the edit private. Restoring upstream reproduced", upstream)
+
+
 def export():
     folder = BASE / "my pack"
     args = ("export", folder, "reader", "notes")
@@ -232,17 +275,24 @@ def refused_packs():
     write(plugin / "skills/tools/SKILL.md", skill("tools"))
     write(home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {
         "tools@shop": [{"scope": "user", "installPath": str(plugin), "version": "1"}]}}))
-    original = hashes(home)
+    group = BASE / "group"
+    write(group / "list/SKILL.md", skill("list"))
+    (root / "group").symlink_to(group)
+    nested = BASE / "nested-group"
+    nested.mkdir()
+    (group / "more").symlink_to(nested)
+    original = ask(home, "hashes")["data"]
     project = BASE / "another-project"
     (project / ".agents/skills").mkdir(parents=True)
     for dest, names in [(home / "draft", ["draft"]), (home / "pack", ["reader", "child"]),
                         (home / "pack", ["child", "reader"]), (external / "pack", ["reader"]),
                         (root / "pack", ["reader"]), (project / ".agents/skills/pack", ["reader"]),
-                        (plugin / "skills/tools/pack", ["reader"])]:
+                        (plugin / "skills/tools/pack", ["reader"]), (root / "group/pack", ["reader"]),
+                        (group / "pack", ["reader"]), (nested / "pack", ["reader"])]:
         for flags in [("--preview",), ()]:
             assert ask(home, "export", dest, *names, *flags, code=1)["data"] is None
             assert not dest.exists()
-    assert hashes(home) == original
+    assert ask(home, "hashes")["data"] == original
     print("Invalid headers, overlapping selections and live destinations leave installed folders alone")
 
 
@@ -264,8 +314,16 @@ def privacy():
             assert ask(home, "export", "pack", "notes", code=1)["data"] is None
             lock = home / ".agents/agents.lock"
             write(lock, "[skills.notes")
-            damaged = ask(home, "export", "pack", "notes", code=1)
-            assert lock.name in damaged["said"] and not (home / "pack").exists()
+            npx = home / ".agents/.skill-lock.json"
+            for overlap in [False, True]:
+                if overlap:
+                    write(npx, json.dumps({"version": 3, "skills": {"notes": {
+                        "sourceType": "github", "source": "team/other", "commit": "b" * 40}}}))
+                for flags in [("--preview",), ()]:
+                    damaged = ask(home, "export", "pack", "notes", *flags, code=1)
+                    assert lock.name in damaged["said"] and not (home / "pack").exists()
+            npx.unlink()
+            print("An unread reported record blocks export even with another installer")
     print("No personal SSH user, credentials, local path, shell expression or reported source in share lines")
 
 
@@ -281,6 +339,8 @@ with tempfile.TemporaryDirectory() as tmp:
     write(BASE / "config", '[url "ssh://git@local/"]\n    insteadOf = https://github.com/\n')
     share()
     installers()
+    project_edits()
+    merged_edits()
     export()
     refused_packs()
     privacy()
