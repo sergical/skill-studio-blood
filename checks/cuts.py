@@ -1077,7 +1077,10 @@ def only():
         # Such a case may be one that was asked for. The cases that are known run, and the part then fails.
         if word.startswith("not known") and QUICK != ["list"]:
             failures.append(f"FAILED: {' '.join(name for name, of in names.items() if word in of)}: {word}, so it is not known whether CUTS_ONLY asks for them")
-    if unknown:
+    if unknown and QUICK != ["list"] and any(word.startswith("not known") for word in words):
+        # The word may be the command of a case whose home cannot be built: what is known runs, and the part fails.
+        failures.append(f"FAILED: CUTS_ONLY names {' and '.join(unknown)}, and no case that is known is about it")
+    elif unknown:
         if QUICK == ["list"]:
             sys.exit(0)
         sys.exit(f"FAILED: CUTS_ONLY names {' and '.join(unknown)}, which is no command above and no case. A command that writes and has no word runs the words of the command it writes as, or gets a case of its own")
@@ -1102,7 +1105,11 @@ KEEP, KEPT, AGAIN = os.environ.get("CUTS_KEEP"), {}, []
 
 
 # What a result that was written down holds for: this very program, library and script, as they were when the run began. A script changed while it runs is still the old one.
-THIS = hashlib.sha256(b"".join(Path(p).read_bytes() for p in (BIN, LIB, __file__))).hexdigest()
+def mark():
+    return hashlib.sha256(b"".join(Path(p).read_bytes() for p in (BIN, LIB, __file__))).hexdigest()
+
+
+THIS = mark()
 
 
 def kept_before():
@@ -1127,6 +1134,9 @@ def part(name, start):
     was, first = (checked, stops, dict(kinds), len(failures)), len(jobs_all)
     start()
     concurrent.futures.wait(jobs_all[first:])
+    if KEEP and mark() != THIS:
+        # A program built again in its place: what ran since is of no one program.
+        failures.append(f"FAILED: the program, the library or this script changed while {name} ran, so nothing more is written down")
     if KEEP and len(failures) == was[3] and checked > was[0] and not any(job.exception() for job in jobs_all[first:]):
         with open(KEEP, "a") as f:
             f.write(json.dumps({"for": THIS, "name": name, "checked": checked - was[0], "stops": stops - was[1], "kinds": {kind: n - was[2][kind] for kind, n in kinds.items()}}) + "\n")

@@ -48,7 +48,7 @@ minutes on 30 December, and more when two ran at once. So it runs whole once for
   needs none.
 - Never two of them at a time on one Mac. On a busy Mac, `CUTS_WORKERS=3`.
 - A whole run takes hours, so give it `CUTS_KEEP=FILE`, a file outside the checkout. When the run is cut off, the same command with the
-  same file runs only the cases that had not passed. It holds for the very same program, `cuts.py` and `cut.c`: after any
+  same file runs only the cases that had not passed. It holds for the very same program, `cuts.py` and built library: after any
   change to them every case runs again. Build the program once and keep it: a new build is another program.
 - A part says "A part, not the whole check" at its end and prints one `ok` line less. Never report it as the whole.
 
