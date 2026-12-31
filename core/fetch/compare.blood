@@ -9,8 +9,8 @@ pub enum State { Same, Newer, Gone }
 /// An installed skill. `inside` is its folder in the source, and `tree` the hash of that folder when the record has no commit. `folders` are where it lies on this Mac.
 pub struct Installed { name: str, inside: Option<str>, tree: Option<str>, folders: Option<Vec<str>> }
 
-/// Skills of one source that follow the same thing and were installed at one commit. `left_out` are the names of files that their installer does not copy. `exact` says that Skill Studio put them in place, each with the links of
-/// the source: `npx skills` 1.13 puts a file for a link and dotagents 3.5 one that leads elsewhere, see `Led`, and the Skill Studio before this one wrote into theirs in its own way, see `alike`. All of them keep whether a file runs, and leave no `.git`.
+/// Skills of one source that follow the same thing and were installed at one commit. `left_out` are the names of files that their installer does not copy. `exact` says that they are Skill Studio's
+/// own by its record: the Skill Studio before this one wrote into those of the installers in its own way, see `alike`. `npx skills` 1.13 puts a file for a link of the source and dotagents 3.5 a link that leads elsewhere, see `Led`, and `own` leaves such a file as it is. All of them keep whether a file runs, and leave no `.git`.
 pub struct Held { follow: Follow, commit: Option<str>, left_out: Vec<str>, exact: bool, skills: Vec<Installed> }
 
 /// What came of one skill. `inside_now` is its folder in the newest commit, another one when it moved. `why` says why something is `None`.
@@ -46,7 +46,7 @@ fn files(dir: str, rel: str, mut out: Vec<Item>) needs { disk.Read } fails { std
 /// A link in the folder of a skill in the source, or a repo in it, for which an installer may have put a copy of what it leads to. `to` is where that is, from the top of the source, and empty when it is not known.
 struct Led { path: str, hash: str, to: str }
 
-/// The files in the folder `inside` of `all`, which the source has, as another installer copies them: for a link what it leads to, when that is in the source too, and nothing when that is not known. And those links. Their texts were fetched, but for `lost`.
+/// The files in the folder `inside` of `all`, which the source has, as an installer copies them: for a link what it leads to, when that is in the source too, and nothing when that is not known. And those links. Their texts were fetched, but for `lost`.
 fn Repo.copied(r: Repo, all: Vec<Item>, inside: str, lost: Vec<str>) -> (Vec<Item>, Vec<Led>) needs { tools.Tools } {
     let (out, links): (Vec<Item>, Vec<Led>) = ([], [])
     for i in below(all, inside) {
@@ -64,8 +64,9 @@ fn Repo.copied(r: Repo, all: Vec<Item>, inside: str, lost: Vec<str>) -> (Vec<Ite
 fn is_link(i: Item) -> bool { i.mode == "120000" || i.mode == "160000" }
 
 /// THE RULE of what a person has in `folder` that another version would take from them: how its files differ from those the source has, `base`, and the first one there of which that is not known. A file called as one of `left_out` may be missing here, and so may what
-/// another installer put for one of `links`. A link there may also be the source's own, or lead to the same place in a copy of the source.
-fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>) -> (Vec<Change>, Option<str>) needs { disk.Read } fails { std.sys.IoError } {
+/// an installer put for one of `links`. A link there may also be the source's own, or lead to the same place in a copy of the source.
+/// With `exact`, for a skill that is the person's own, no installer may have left out what a link stands for: when it is missing, the person took it away.
+fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>, exact: bool) -> (Vec<Change>, Option<str>) needs { disk.Read } fails { std.sys.IoError } {
     let (here, doubt): (Vec<Item>, Option<str>) = ([], .None)
     files(folder, "", mut here)?
     let has: Map<str, Item> = Map.new()
@@ -82,7 +83,9 @@ fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>) ->
         let as_before = if was is .Some(w) { w == i } else { by_itself(i.path) }
         if !as_before { out.push(Change { path: i.path.clone(), was: if was is .Some(w) { w.hash.clone() } else { "" }, at: std.path.join(folder, i.path), text: i.mode.starts_with("100") && i.mode == (if was is .Some(w) { w.mode.clone() } else { "100644" }) }) }
     }
-    for i in base { if !seen.contains(i.path) && !by_itself(i.path) && !left_out.contains(std.path.file_name(i.path) ?? "") && !(links.any { l => l.path == i.path || i.path.starts_with("${l.path}/") }) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "", text: false }) } }
+    for i in base { if !seen.contains(i.path) && !by_itself(i.path) && !left_out.contains(std.path.file_name(i.path) ?? "") && !(links.any { l => (l.path == i.path || i.path.starts_with("${l.path}/")) && (!exact || seen.contains(l.path)) }) { out.push(Change { path: i.path.clone(), was: i.hash.clone(), at: "", text: false }) } }
+    // Of a link to what is not known the source has nothing in `base`.
+    if exact { for l in links { if l.to.is_empty() && !left_out.contains(std.path.file_name(l.path) ?? "") && !(here.any { i => i.path == l.path || i.path.starts_with("${l.path}/") }) { out.push(Change { path: l.path.clone(), was: l.hash.clone(), at: "", text: false }) } } }
     (out, doubt)
 }
 
@@ -204,6 +207,22 @@ fn settable(base: Vec<Item>, path: str) -> Option<str> {
     .None
 }
 
+/// The files in `folder` that a person edited, added or deleted since the skill was installed, which `s` has at `inside`, with all its texts: by the same rules as `compare`, and `left_out` and `exact` as there.
+pub fn Shelf.edited(s: Shelf, inside: str, folder: str, left_out: Vec<str>, exact: bool) -> Vec<str> needs { disk.Read, tools.Tools } fails { std.sys.IoError, Unknown } {
+    let (base, links) = s.repo.copied(s.all, inside, [])
+    let (out, now): (Vec<str>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
+    for c in changes(folder, base, links, left_out, exact)?.0 {
+        if c.text && settable(base, c.path) is .Some(name) {
+            now.clear()
+            disk.Read.read_into(c.at, mut now)?
+            let (was, has) = (if c.was.is_empty() { "" } else { s.repo.text(c.was)? }, std.text.from_utf8_lossy(now))
+            if if exact { is_set(name, was, has) } else { alike(name, was, has) } { continue }
+        }
+        out.push(c.path.clone())
+    }
+    out
+}
+
 /// Whether `set` may have made all of `all`: it writes in two files of a skill, and makes the second one when it is not there.
 fn may_be_ours(base: Vec<Item>, all: Vec<Change>) -> bool { all.all { c => c.text && settable(base, c.path) is .Some(_) } }
 
@@ -245,16 +264,12 @@ fn half(r: Repo, s: Installed, from: Option<(Vec<Item>, str)>, old: Option<Vec<I
     if out.stand.inside_now != .Some(inside.clone()) { out.stand.state = .Some(.Gone) } else if same is .Some(alike) { out.stand.state = .Some(if alike { .Same } else { .Newer }) } else if base is .Some(b) { out.stand.state = .Some(if b == now { .Same } else { .Newer }) }
     let .Some(folders) = s.folders else { out.stand.why = .Some("Whether it has a folder here is not known."); return out }
     if folders.is_empty() { out.stand.why = .Some("It is in no folder Skill Studio looks in."); return out }
-    let links: Vec<Led> = []
-    if !exact {
-        let (all, at) = if base is .Some(_) && from is .Some(f) { f.clone() } else { (new.clone(), out.stand.inside_now.clone() ?? inside.clone()) }
-        let (own, of) = r.copied(all, at, lost)
-        out.base = own
-        links = of
-    }
+    let (all, at) = if base is .Some(_) && from is .Some(f) { f.clone() } else { (new.clone(), out.stand.inside_now.clone() ?? inside.clone()) }
+    let (own, links) = r.copied(all, at, lost)
+    out.base = own
     let doubt: Option<str> = .None
     for f in folders {
-        let (all, not_known) = changes(f, out.base, links, left_out) catch { std.sys.IoError { kind, path } => { out.stand.why = .Some("${path} could not be read: ${kind}."); return out } }
+        let (all, not_known) = changes(f, out.base, links, left_out, exact) catch { std.sys.IoError { kind, path } => { out.stand.why = .Some("${path} could not be read: ${kind}."); return out } }
         out.all.append_move(all)
         if not_known is .Some(p) { doubt = .Some(std.path.join(f, p)) }
     }
@@ -279,11 +294,11 @@ fn compared(address: str, held: Vec<Held>, folder: str) -> Vec<Now> needs { tool
     for h in hashes { if !lost.contains(h) { known.insert(h.clone(), r.items(h)?) } }
     // What a link leads to is its text. Few skills have one, and then this is a request of its own.
     let links: Vec<str> = []
-    for i in 0..held.len() { if !held[i].exact { for k in held[i].skills {
+    for i in 0..held.len() { for k in held[i].skills {
         let inside: str = k.inside.clone() ?? "."
         let trees: Vec<(str, str)> = [(held[i].commit.clone() ?? "", inside.clone()), (k.tree.clone() ?? "", "."), (if newest[i] is .Ok(n) { n.commit.clone() } else { "" }, inside)]
         for (hash, at) in trees { for x in below(known.lookup_str(hash) ?? [], at) { if x.mode == "120000" && !links.contains(x.hash) { links.push(x.hash.clone()) } } }
-    } } }
+    } }
     let unread = if links.is_empty() { [] } else { r.get(links) catch { Unknown { .. } => links.clone() } }
     let halves: Vec<Vec<Half>> = []
     for i in 0..held.len() {

@@ -60,6 +60,8 @@ skill-studio set pdf off --here   off in this repo alone, for the agents that ca
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
 skill-studio update pdf           bring a skill that `add` took from git to the newest commit (also: a source, --all, --pin, --newest, --here)
 skill-studio update pdf --from me/skills   have it come from another source from now on, such as your fork
+skill-studio update pdf --original   have it as the source has it, without what you edited
+skill-studio own pdf              make a skill that an installer put here yours, so that no installer writes over your edits (also: --here)
 skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
 skill-studio remove pdf           take a skill away for every agent, with its links (also: --here, for this repo's)
 skill-studio remove <path>        the same for one copy, one link or a dead link
@@ -465,67 +467,68 @@ three that were timed took half a second or less. Codex prints everything it wou
 
 ### What each agent makes of a header
 
-Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.6.7, pi 1.12.0 and Grok Build 1.0.122, each in a
+Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`, and of OpenCode again on 30 December: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.7.0, pi 1.12.0 and Grok Build 1.0.122, each in a
 home of its own, with a stand-in for its model. Cursor needs an account and was not asked: that it refuses nothing is a guess.
 
 - **refuses**: neither its model nor the person gets the skill.
 - **by hand**: the person can start it, and its model is never told of it. For us that is `ask`, with the reason.
-- **loads, deaf**: it loads the skill and goes by nothing in the header, also not by `disable-model-invocation: true`.
+- **deaf**: it loads the skill and goes by nothing in the header, also not by `disable-model-invocation: true`.
+
+No list in the program says which fault an agent minds. [readers.blood](../core/facts/readers.blood) does what each agent's own code does with a header, and looks at the result. Each takes the lines between two fences and reads them as YAML. When that fails:
+
+- **Claude Code** puts the text of each line `key: text` at the start of a line in double quotes when it has one of `` {}[]*&#!|>%@` `` or `: ` in it, and reads again. When that fails too, it is deaf. Its header ends at the next `---`, also inside a text.
+- **Grok Build** does the same. When that fails, it still picks the name and the description from their lines. With a line in it that is `---` behind spaces it finds no header at all.
+- **Codex** puts a text in single quotes, at any depth, when it has `: ` in it, or starts with `[`, `{`, `@` or a backquote and is no YAML alone. When that fails, it refuses. It wants a description, `metadata` with keys below it, and at most 64 characters in the name.
+- **OpenCode** makes the text of each line at the left edge that is no YAML alone a block, and so one with more behind its closing bracket. Without a second `---` it mends nothing. When it cannot read the lines, it refuses. The name and the description have to be texts.
+- **pi** mends nothing and refuses. It wants a description that is a text.
+
+Who may start a skill is also for the readers to say, with each agent's own words, asked on 30 December. What is none of them is no:
+
+| | Yes | `disable-model-invocation` with yes | `user-invocable` with no |
+|---|---|---|---|
+| Claude Code | `true`, `yes`, `on`, `1`, in any case and in quotes too | only when asked | not by hand |
+| OpenCode | the same | only when asked | not read |
+| Grok Build | `true`, `True`, `TRUE`, and `"true"` | only when asked | not by hand |
+| pi | `true`, `True`, `TRUE` | only when asked | not read |
+
+Codex reads neither, and for Cursor a plain `true` is a guess. `set` leaves an author's word for `user-invocable` alone when every agent takes it as wanted. Any other gives way to a plain `true` or `false`, and stays in a comment above it, so that `auto` brings it back.
+
+The YAML is read by Blood's library. What an agent's own library does otherwise is in one place there, `parsed_by`. The five do not agree on these:
 
 | The header | Claude Code | Codex | pi | OpenCode | Grok Build | `fix` |
 |---|---|---|---|---|---|---|
-| No header | loads | refuses | refuses | by hand | loads | what to write |
-| Empty line above the first `---` | loads, deaf | refuses | refuses | by hand | loads | what to write |
-| Space before the first `---` | loads, deaf | loads | refuses | by hand | loads | what to write |
-| Space before the second `---` | loads | loads | refuses | refuses | loads, deaf | what to write |
-| `----` or `--- text` in the place of the second `---` | loads | refuses | loads | loads | loads | what to write |
-| No second `---` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
-| A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | what to write |
-| `: ` in a text without quotes, on one line | loads | loads | refuses | loads | loads | yes |
-| The same, and a comment on the line, after a space or a tab, or in the next line | loads | loads | refuses | loads | loads | what to write |
-| The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | refuses | loads | yes |
-| A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
-| `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
-| The same after a key with a hyphen, or with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
-| `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
-| A text that starts with `@` or a backquote | loads | loads | refuses | refuses | loads | yes |
-| A text that starts with `%`, `]` or `}` | loads | refuses | refuses | refuses | loads | yes |
-| A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | refuses | loads | what to write |
-| A text that starts with `- ` or `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
-| A sign at the start and `: ` in the text too | loads | loads | refuses | loads | loads | as for the sign, and yes for `- ` |
-| The same with `? ` at the start | loads | loads | refuses | refuses | loads | yes |
-| The same with `\|` or `>` at the start | loads | refuses | refuses | loads | loads | what to write |
-| `: `, `@` or `[x] text` in a line below a key, such as `  note: when: needed` below `metadata:` | loads, deaf | loads | refuses | refuses | loads, deaf | what to write |
-| Another fault in a line below a key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
-| A text folded over lines with `>` or `\|`, beside a fault in another line | loads, deaf | as for the fault | as for the fault | as for the fault | loads, deaf | what to write |
-| A text that starts with `!word` | loads | loads | loads | refuses | loads | what to write |
-| A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
-| A tab as indentation | loads | refuses | refuses | loads | loads, deaf | what to write |
-| A known key with spaces before it, or `description:text` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
-| A line that is no key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
-| `name`, `description` or `metadata` twice | loads | refuses | refuses | refuses | loads | what to write |
-| Another key twice | loads | loads | refuses | refuses | loads | what to write |
-| No description | loads | refuses | refuses | by hand | loads | what to write |
-| `description:` with nothing after it | loads | refuses | refuses | refuses | loads | what to write |
-| `description: ""` | loads | refuses | refuses | loads | loads | what to write |
-| A number, or true or false, as the description | loads | loads | refuses | refuses | loads | what to write |
-| `name:` with nothing after it | loads | loads | loads | refuses | loads | what to write |
-| A number as the name | loads | loads | loads | refuses | loads | what to write |
-| A name of more than 64 characters | loads | refuses | loads | loads | loads | what to write |
+| A text with `: ` in it, or that starts with `[x] `, `{x} `, `@` or a backquote | loads | loads | refuses | loads | loads | yes |
+| The same with a comment on the line or in the next one | loads | loads | refuses | loads | loads | what to write |
+| `[x] text: more`, `[a, b`, or `[Read, Bash(git: *)]` | loads | loads | refuses | refuses | loads | yes |
+| A text that starts with `*`, `&`, `%`, `>` or `\|` | loads | refuses | refuses | loads | loads | yes |
+| A text that starts with `- `, ends in `:`, or has a colon in its first line and goes on in the next | deaf | refuses | refuses | loads | deaf | what to write |
+| A text over lines with a colon only below the first | deaf | refuses | refuses | refuses | deaf | what to write |
+| `: ` or `[x] text` in a line below a key, such as `  note: when: needed` | deaf | loads | refuses | refuses | deaf | what to write |
+| A quote not closed or closed too early, a line that is no key, `description:text`, spaces before a key | deaf | refuses | refuses | refuses | deaf | what to write |
+| A tab as indentation | loads | refuses | refuses | loads | deaf | what to write |
+| `metadata: author: Jane` | loads | refuses | refuses | loads | loads | what to write |
 | `metadata:` with a text or a list | loads | refuses | loads | loads | loads | what to write |
+| `name`, `description` or `metadata` twice | loads | refuses | refuses | refuses | loads | what to write |
+| Another key twice, or a number as the description | loads | loads | refuses | refuses | loads | what to write |
+| No description | loads | refuses | refuses | by hand | loads | what to write |
+| `description:` with nothing after it, or a list | loads | refuses | refuses | refuses | loads | what to write |
+| `name:` with a number or nothing after it | loads | loads | loads | refuses | loads | what to write |
+| No header | loads | refuses | refuses | by hand | loads | what to write |
+| Empty line above the first `---` | deaf | refuses | refuses | by hand | loads | what to write |
+| Space before the first `---` | deaf | loads | refuses | by hand | loads | what to write |
+| Space before the second `---` | loads | loads | refuses | refuses | deaf | what to write |
+| `----` or `--- text` in the place of the second `---` | loads | refuses | loads | loads | loads | what to write |
+| No second `---` | deaf | refuses | refuses | refuses | deaf | what to write |
+| A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | deaf | what to write |
 
-All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in it, with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's or with capitals in it, with `allowed-tools` as a list, with any keys below `metadata`, and
-with a description of more than 1024 characters. None of that is a problem here.
+All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in it, with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's, with `allowed-tools` as a list, with any keys below `metadata`, and
+with a description of more than 1024 characters.
 
-The table is data: the faults are `Fault` in [agents.blood](../core/agents/agents.blood), and each agent's row there names those it `refuses`, `withholds` its model from, and `overlooks` the header with.
-[faults.blood](../core/facts/faults.blood) finds them and says each in words. It reads the header as a whole first, and looks at single keys only when that is not YAML. `fix` mends a header only when all of this is so:
+On 30 December 16,200 headers made of pieces that people write were read by our readers and by the real parsing code of Codex, OpenCode and pi, and 1,200 of them by Claude Code and Grok Build themselves. Known to stay wrong: a date alone as the description, which OpenCode refuses;
+a last quote with a backslash before it, with which pi loads the skill; `description:[x]: text` beside a second description, with Codex; a text that starts with `! `, where Grok Build shows the text of the skill; `set` with `ask` for a `user-invocable:` with nothing after it, which it refuses; a person's `true` or `false` in the place of the one that `set` wrote over a word that agents take in two ways, such as `yes`, which `auto` and `update` take for our own; and Windows line ends with a fault, where Claude Code is deaf to some of them.
 
-- Each line is blank, or `key: text` at its start. Below `metadata:` the same may stand behind spaces: 226 of the 1,639 different headers on the owner's Mac have such a block.
-- No text starts with `&`, `*`, `!`, `|`, `>` or `,`, and none has a `#` after a space or a tab.
-- Nothing is wrong but that a text needs quotes, and that text is not the name.
-
-Then each agent that loaded the skill has the same name and description after as before, and the cases `headers` compare them. In any other header they may not: Claude Code and Grok Build read one that is not YAML line by line, so
-they show `*name` as it stands, keep ` # note`, and miss a text that is folded over lines, until the header is mended. For `name: 42`, Codex and Grok Build say 42, and Claude Code and pi go by the folder. So a person mends those.
+[faults.blood](../core/facts/faults.blood) says in words what Blood's strict reader minds, line by line, and how a person mends it. A fault belongs to each agent that still minds the header when all the others in it are mended. It stops at 20. `fix` writes only when nothing is wrong but that texts need quotes, none of them the name, and when by the same readers
+every agent then loads the skill, and each that loaded it before has the same name and description after. So it leaves `Read: it # soon` alone, where some agents have the comment in the text, and `metadata: author: Jane`, which Codex refuses in quotes too.
 
 Where the header ends is for `fences` in [keys.blood](../core/keys/keys.blood) to say, for reading, `show`, the preview and writing alike. A fence is a whole line `---`, with only spaces after it. With an indented `---` or a `----`
 above the next one, agents do not agree, so neither `fix` nor `set` writes in that file. No byte below the header changes.
@@ -671,7 +674,7 @@ agents_without_history = ["cursor"]
 ```
 
 One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
-that was asked for. `before` is the source it came from before `update --from` moved it. They are never agents. `add` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
+that was asked for. `before` is the source it came from before `update --from` moved it, and `tree`, for a skill that `own` took from a record without a commit, the hash git gave its folder. They are never agents. `add`, `own`, `update` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
 
 | Value | Meaning |
 |---|---|
@@ -765,7 +768,7 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 - `show`, `set` and the wants file find a skill by the same function, `named`, so a name means one skill everywhere.
 - `auto` is a choice like the others: it is kept in the wants file, so `apply` keeps it after a reinstall, whatever the
   author's header says. `undo` takes that line back.
-- `auto` for every agent gives back what the author wrote for `user-invocable`. `off` writes `false` there, and `ask` writes `true` over an author's `false`. Right above the key the program then leaves a
+- `auto` for every agent gives back what the author wrote for `user-invocable`. `off` writes `false` there, and `ask` writes `true` over an author's `false`, but neither writes over a word that every agent takes so already, such as `False` for `off`. Right above the key the program then leaves a
   comment line that says what was there before: `# Before Skill Studio, user-invocable was not set`, or `was false`, or `was true`. `auto` puts that back and takes the line out.
   - The fact stands in the file it is about, so a new edition of the skill takes it away with everything else, and is taken as it is. Another Mac reads it too.
   - A key without that line is the author's or a person's, and `auto` leaves it. So is a value below the line that the program does not write there: it counts, and the line goes.
@@ -1026,7 +1029,7 @@ A line in the wants file says where `add` got a skill and which version you acce
 Later `apply` fetches a folder that is missing or has another version, and swaps it in like any other edit.
 Installing is adding a line, updating is moving `at`, removing is deleting the line, and your own version is a
 source that is your own folder. It needs no new kind of edit, no new record and no new undo. A skill that an installer's record already names stays with that
-installer.
+installer, until the person asks for it with `own`: then that record lets go of it, and the line here takes its place. No skill has two owners.
 
 That part of `apply` is not in the first version, because the evidence points elsewhere. The owner's list of sources in git already
 drives an installer. All 53 update checks logged on this Mac reported an error, 51 of them because of one source that

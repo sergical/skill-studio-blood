@@ -62,7 +62,7 @@ pub fn codex_items(agent: u64, list: str) -> Vec<Listed> {
     for line in list.split("\n") {
         if line.starts_with("- `r") && line.ends_with("`") {
             let at = find_at(line, "` = `", 0)
-            if at < line.len() { roots.push(line[at + 5..line.len() - 1].clone()) }
+            if at + 5 < line.len() { roots.push(line[at + 5..line.len() - 1].clone()) }
             continue
         }
         if line.starts_with("#") || line.starts_with("<") { entry = "" }

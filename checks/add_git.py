@@ -318,9 +318,9 @@ def updated():
 
 def left_alone():
     """`update`: what a person did by hand in a skill or chose for it is never lost, and what they are told to do then works."""
-    rack = BASE / "acme/rack"; hers = "user-invocable: false\n"; asks = "disable-model-invocation: true\n"; hand, wards, moved = ("mark", "tie", "bits", "nest"), "ward", "clamp"; names = (*hand, wards, moved, "turn", "still", "bundle", "bundle/leaf")
+    rack = BASE / "acme/rack"; hers = "user-invocable: false\n"; asks = "disable-model-invocation: true\n"; hand, wards, moved = ("mark", "word", "tie", "bits", "nest"), "ward", "clamp"; names = (*hand, wards, moved, "turn", "still", "bundle", "bundle/leaf")
     def page(name, line="", more=""): return text_of(name.rpartition("/")[2], more).replace("---\nUse", f"{line}---\nUse")
-    commit(rack, {f"skills/{n}/SKILL.md": page(n, asks if n == wards else "") for n in names} | {"skills/bits/run.sh": "ls\n"}); (rack / "skills/tie/current").symlink_to("SKILL.md"); first = commit(rack, {"README.md": "Rack\n"}); git(rack, "tag", "stable")
+    commit(rack, {f"skills/{n}/SKILL.md": page(n, {wards: asks, "word": "user-invocable: no\n"}.get(n, "")) for n in names} | {"skills/bits/run.sh": "ls\n"}); (rack / "skills/tie/current").symlink_to("SKILL.md"); first = commit(rack, {"README.md": "Rack\n"}); git(rack, "tag", "stable")
     def start(home, *args): return subprocess.run([PROGRAM, *args], cwd=home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300)
     def do(home, *args): return json.loads(start(home, *args, "--json").stdout)
     def new(name, *skills): home = BASE / "left" / name; (home / ".claude").mkdir(parents=True); (home / ".codex").mkdir(); [do(home, "add", "acme/rack", n, "--trust") for n in skills]; return home
@@ -328,12 +328,12 @@ def left_alone():
     def why(a): return [l["why"] for l in (a["data"] or {"left": []})["left"]]
     def stands(home, name): return {e["agent"]: e["state"] for k in do(home, "list")["data"]["skills"] if k["name"] == name for e in k["each"]}
     edited, chose, away, many = new("edited", *hand, "bundle"), new("chose", wards, moved), new("away", moved), new("many", *hand, wards, moved, "turn"); do(many, "add", "acme/rack", "still", "--pin", "stable", "--trust"); at = edited / ".agents/skills"
-    write(at / "mark/SKILL.md", page("mark", hers)); (at / "tie/current").unlink(); write(at / "tie/current", "my only copy\n"); (at / "bits/run.sh").chmod(0o755); git(at / "nest", "init", "-q"); do(edited, "set", "leaf", "ask"); do(chose, "set", wards, "ask", "--agent", "claude")
+    write(at / "mark/SKILL.md", page("mark", hers)); (at / "tie/current").unlink(); write(at / "tie/current", "my only copy\n"); (at / "bits/run.sh").chmod(0o755); git(at / "nest", "init", "-q"); do(edited, "set", "leaf", "ask"); do(edited, "set", "word", "ask"); page_here = at / "word/SKILL.md"; page_here.write_text(page_here.read_text().replace("user-invocable: true", "user-invocable: false")); do(chose, "set", wards, "ask", "--agent", "claude")
     last = commit(rack, {f"skills/{n}/SKILL.md": page(n, {wards: hers, "turn": asks}.get(n, ""), "Newer.\n") for n in names if n != "still"})
 
     was = held(edited); a = do(edited, "update", "--all"); now = held(edited)
     # When this fails: `changes` or `is_set` in fetch/compare.blood.
-    case("a line about who starts it, a file for a link, a file that may run now and a checkout are edits, and stay", a["end"] == "Partial" and sum("you edited it here" in w for w in why(a)) == 4 and all(any(w.startswith(f"{n} ") for w in why(a)) for n in hand) and {p: x for p, x in was.items() if not p.startswith("bundle")} == {p: x for p, x in now.items() if not p.startswith("bundle")}, [a["said"], a["data"]])
+    case("a line about who starts it, another word below our mark, a file for a link, a file that may run now and a checkout are edits, and stay", a["end"] == "Partial" and sum("you edited it here" in w for w in why(a)) == 5 and all(any(w.startswith(f"{n} ") for w in why(a)) for n in hand) and {p: x for p, x in was.items() if not p.startswith("bundle")} == {p: x for p, x in now.items() if not p.startswith("bundle")}, [a["said"], a["data"]])
     # When this fails: `settable`, or `kept_in`.
     case("a skill inside another holds what was chosen for it, and that is no edit", [u["name"] for u in (a["data"] or {"updates": []}).get("updates", [])] == ["bundle"] and stands(edited, "leaf")["codex"] == "ask" and "Newer." in (at / "bundle/leaf/SKILL.md").read_text(), a["said"])
     a = do(chose, "update", "--all"); text = (chose / ".agents/skills/ward/SKILL.md").read_text()

@@ -287,10 +287,10 @@ def faults_in_a_header():
     ends += [ask(off, "redo", "--preview")["end"], ask(off, "redo")["end"], file.read_text()]
     case("redo of fix mends the header of a skill that is off by now, and keeps the blanks around the text", ends == ["Done"] * 4 + ['---\nname: pdf\ndescription:   "Fill in: forms"  \n---\nSteps.\n'], ends)
     # `leaf` in the shared folder, in pi's own, and what a person puts into pi's own after the undo: whom `fix` mends it for, or None, and how fix, undo, the preview of redo and redo end.
-    colon, at_sign, good = ("---\n%sdescription: %s\n---\nHi\n" % x for x in (("", "Read notes: daily"), ("name: leaf\n", "@me reads"), ("name: leaf\n", "Own"))); done4 = ["Done"] * 4; seen, wants = {}, {}
+    colon, bracket, good = ("---\n%sdescription: %s\n---\nHi\n" % x for x in (("", "Read notes: daily"), ("name: leaf\n", "[x] Read: notes"), ("name: leaf\n", "Own"))); done4 = ["Done"] * 4; seen, wants = {}, {}
     for what, shared, own, later, whom, ends in (
         ("no name", colon, "", "", "pi", done4), ("a blank name", colon.replace("desc", 'name: ""\ndesc', 1), "", "", "pi", done4), ("another name", colon.replace("desc", "name: other\ndesc", 1), "", "", "pi", done4),
-        ("pi has its own", at_sign, good, "", "OpenCode", done4), ("pi gets its own", at_sign, "", good, "OpenCode and pi", ["Done", "Done", "Failed", "Failed"]),
+        ("pi has its own", bracket, good, "", "OpenCode", done4), ("pi gets its own", bracket, "", good, "OpenCode and pi", ["Done", "Done", "Failed", "Failed"]),
         ("nobody gains it", colon.replace("desc", "name: leaf\ndesc", 1), good, "", None, ["Failed"] * 4), ("nobody gains it again", colon, "", good, "pi", ["Done", "Done", "Failed", "Failed"])):
         home2 = new_home(()); file, private = (home2 / d / "leaf/SKILL.md" for d in (".agents/skills", ".pi/agent/skills")); file.parent.mkdir(parents=True); file.write_text(shared); name = "other" if "other" in shared else "leaf"
         if own: private.parent.mkdir(parents=True); private.write_text(own)
@@ -304,7 +304,7 @@ def faults_in_a_header():
         home = new_home(()); at = {d: home / d / "leaf/SKILL.md" for d in texts}; (home / ".pi/agent/settings.json").write_text(json.dumps({"skills": [f"~/{d}" for d in order]}))
         for d, file in at.items(): file.parent.mkdir(parents=True); file.write_text(texts[d])
         return home, at, lambda: {d for d, file in at.items() if file.read_text() != texts[d]}
-    home2, at2, written = copies({".agents/skills": at_sign, "a": at_sign, ".pi/agent/skills": good}, ".pi/agent/skills", "a"); no = ask(home2, "fix", "leaf"); by = lambda a: {n["args"][1] for n in a["next"] if n["args"][0] == "fix"}
+    home2, at2, written = copies({".agents/skills": bracket, "a": bracket, ".pi/agent/skills": good}, ".pi/agent/skills", "a"); no = ask(home2, "fix", "leaf"); by = lambda a: {n["args"][1] for n in a["next"] if n["args"][0] == "fix"}
     seen = [{str(f.parent) for f in at2.values() if ask(home2, "fix", str(f.parent), "--preview")["end"] == "Done" and f.read_text() != good}, by(no), by(ask(home2, "fix", "leaf", "--preview")), by(ask(home2, "show", "leaf")), by(ask(home2, "set", "leaf", "ask")), {s["id"] for s in ask(home2, "list")["data"]["skills"] if s["header"] and s["header"]["can_fix"]}, *({str(f.parent) for d, f in at2.items() if f"skill-studio fix '~/{d}/leaf'" in ask(home2, *w)["said"]} for w in (("look",), ("list",)))]
     case("fix of a name that two faulty copies have names both, mends none, and every offer is for the one that its own preview mends", seen == [{str(at2[".agents/skills"].parent)}] * 8 and no["end"] == "Failed" and "~/.agents/skills/leaf" in no["said"] and "~/a/leaf: No agent would load it" in no["said"] and not written(), [seen, no])
     # Two faulty copies that pi reads: one is mended and no other, and `redo` of that ends as Done after the order of the folders is turned.
@@ -314,7 +314,7 @@ def faults_in_a_header():
     # When another agent would have the skill by it now, or one less, `redo` writes nothing and offers `fix`, which does it.
     seen = []
     for gone in (True, False):
-        home2, at2, written = copies({".agents/skills": at_sign, **({".pi/agent/skills": good} if gone else {})}); private = home2 / ".pi/agent/skills/leaf"; ends = [ask(home2, w, *n)["end"] for w, *n in (("fix", "leaf"), ("undo",))]
+        home2, at2, written = copies({".agents/skills": bracket, **({".pi/agent/skills": good} if gone else {})}); private = home2 / ".pi/agent/skills/leaf"; ends = [ask(home2, w, *n)["end"] for w, *n in (("fix", "leaf"), ("undo",))]
         if gone: shutil.rmtree(private); at2.pop(".pi/agent/skills")
         else: private.mkdir(parents=True); (private / "SKILL.md").write_text(good)
         no = [ask(home2, "redo", *n) for n in (["--preview"], [])]; seen.append(ends + [a["end"] for a in no] + [written(), ask(home2, *no[1]["next"][0]["args"])["end"] if no[1]["next"] else "", written()])
@@ -462,9 +462,12 @@ def one_agent_and_many_skills():
     # `ask` over an author's `false`, and then a person's own word below the mark, or another program's between: the word counts, and the mark goes.
     file.write_text(edition("user-invocable: false\n")); ask(home, "set", "pdf", "ask"); asked = file.read_text()
     if asked.replace(asks, "") != edition(mark + "false\nuser-invocable: true\n") or ("claude", True, "ask") not in stands(home, "pdf")[0][1]: lost.append(["ask", asked, stands(home, "pdf")])
-    for before, by_hand, after in (("off", ("user-invocable: false", "user-invocable: true"), "user-invocable: true\n"), ("off", ("user-invocable: false\n", ""), ""), ("off", (asks, asks + "license: MIT\n"), "license: MIT\n"), ("off", ("user-invocable: false", "# Mine.\nuser-invocable: false # mine"), "# Mine.\n# mine\n")):
-        file.write_text(edition("")); ask(home, "set", "pdf", before); file.write_text(file.read_text().replace(*by_hand)); ask(home, "set", "pdf", "auto")
+    for author, before, by_hand, after in (("user-invocable: no\n", "ask", ("user-invocable: true", "user-invocable: false"), "user-invocable: false\n"), ("", "off", ("user-invocable: false", "user-invocable: true"), "user-invocable: true\n"), ("", "off", ("user-invocable: false\n", ""), ""), ("", "off", (asks, asks + "license: MIT\n"), "license: MIT\n"), ("", "off", ("user-invocable: false", "# Mine.\nuser-invocable: false # mine"), "# Mine.\n# mine\n")):
+        file.write_text(edition(author)); ask(home, "set", "pdf", before); file.write_text(file.read_text().replace(*by_hand)); ask(home, "set", "pdf", "auto")
         if file.read_text() != edition(after): lost.append([by_hand, file.read_text()])
+    # A word that every agent takes for yes is left as it is, without a mark.
+    file.write_text(edition("user-invocable: True\n")); ask(home, "set", "pdf", "ask")
+    if file.read_text().replace(asks, "") != edition("user-invocable: True\n"): lost.append(["True", file.read_text()])
     # OpenCode's own flag, which a person turned between.
     file.write_text(edition("user-invocable: false\nmetadata:\n  opencode/autoinvoke: false\n")); ask(home, "set", "pdf", "off"); file.write_text(file.read_text().replace("autoinvoke: false", "autoinvoke: true")); ask(home, "set", "pdf", "auto")
     if file.read_text() != edition("user-invocable: false\nmetadata:\n  opencode/autoinvoke: true\n"): lost.append(["OpenCode", file.read_text()])
@@ -854,7 +857,8 @@ def any_order_of_undo():
         """The newest choice wins: one for every agent over all before it, but for an agent's own off, which stays when the others are to wait until asked."""
         every, alone = "auto", {}
         for to, *who in (w.split() for w in words):
-            if who: alone[who[1]] = to
+            # A choice for one agent that is the one for all of them anyway is not kept as its own.
+            if who: alone.pop(who[1], None) if to == every and not hand else alone.update({who[1]: to})
             else: every, alone, hand = to, {a: x for a, x in alone.items() if (to, x) == ("ask", "off")}, False
         states = {a: alone.get(a, "off" if hand and a == "pi" else every) for a in (*own, "cursor")}
         return {a: "agent-only" if s == "auto" and "user-invocable" in author and a in ("claude", "grok", "cursor") else s for a, s in states.items()}
@@ -880,7 +884,7 @@ def any_order_of_undo():
     # A choice for one agent, its own auto, and then one for every agent, which may have nothing of that agent to write. The one in the middle is tried first.
     runs += [(False, [f"{to} --agent {who}", f"auto --agent {who}", last], (1, 0, 2)) for who, can in own.items() for to in can if to != "auto" for last in ("auto", "ask", "off")]
     # The choice for every agent in the middle took an agent's own off out, and the agent's newer choice had nothing to write there.
-    runs += [(False, ["off", "auto", "ask --agent codex"], (1, 0, 2)), (False, ["off", "ask", "auto --agent opencode"], (1, 0, 2))]
+    runs += [(False, ["off", "auto", "ask --agent codex"], (1, 0, 2)), (False, ["off", "ask", "auto --agent opencode"], (1, 0, 2)), (False, ["off", "auto --agent opencode", "off --agent opencode", "ask"], (0, 3, 2, 1))]
     runs += [(False, ["auto", "off --agent claude", "auto --agent claude", "off --agent pi", "auto"], (2, 1, 0, 3, 4)), (True, ["auto --agent pi", "auto"], (0, 1)), (False, ["ask", "off --agent codex", "ask --agent codex", "off --agent codex"], (0, 3, 2, 1)),
              (False, ["ask", "auto --agent codex", "ask", "off --agent codex"], (0, 1, 3, 2))]
     for _ in range(60 if "EVERY" in os.environ else 5):

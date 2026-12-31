@@ -18,12 +18,15 @@ pub struct Wish {
     came: Option<Came>
 }
 
-/// What Skill Studio writes down of a skill it got from a git repo: the source as `add` takes it, the skill's folder there, the whole commit, the pin that was asked for, and for one that `update --from` moved here the source it came from before.
+/// Whether it says how an agent is to stand to the skill, and not only where that is from.
+pub fn Wish.chooses(w: Wish) -> bool { w.all is .Some(_) || !w.only.is_empty() }
+
+/// What Skill Studio writes down of a skill it got from a git repo: the source as `add` takes it, the skill's folder there, the whole commit, the pin that was asked for, for one that `update --from` moved here the source it came from before, and for one that `own` took over from a record without a commit, whose `at` is then empty, the hash git gave its folder there, `tree`.
 @derive(Eq, Show)
-pub struct Came { from: str, path: str, at: str, pin: Option<str>, before: Option<str> = .None }
+pub struct Came { from: str, path: str, at: str, pin: Option<str>, before: Option<str> = .None, tree: Option<str> = .None }
 
 /// The keys of a `Came`. They are never agents, whatever they hold.
-const CAME: [str; 5] = ["from", "path", "at", "pin", "before"];
+const CAME: [str; 6] = ["from", "path", "at", "pin", "before", "tree"];
 
 pub fn wish(name: str) -> Wish { Wish { name: name.clone(), all: .None, only: [], strange: [], came: .None } }
 
@@ -88,7 +91,7 @@ fn wishes_in(found: Vec<(Vec<str>, str)>, mut bad: Vec<str>) -> Vec<Wish> {
         if at == out.len() { out.push(wish(path[0])) }
         if path.len() == 2 && CAME.any({ k => k == path[1] }) {
             let (c, said) = (out[at].came.clone() ?? Came { from: "", path: "", at: "", pin: .None }, keys.bare(value))
-            if path[1] == "from" { c.from = said } else if path[1] == "path" { c.path = said } else if path[1] == "at" { c.at = said } else if path[1] == "pin" { c.pin = .Some(said) } else { c.before = .Some(said) }
+            if path[1] == "from" { c.from = said } else if path[1] == "path" { c.path = said } else if path[1] == "at" { c.at = said } else if path[1] == "pin" { c.pin = .Some(said) } else if path[1] == "tree" { c.tree = .Some(said) } else { c.before = .Some(said) }
             out[at].came = .Some(c)
             continue
         }
@@ -162,11 +165,12 @@ pub fn listing(text: str, to: str, folder: Option<str>, off: Vec<str>) -> Vec<(k
 pub fn record(text: str, repo: str, name: str, to: Option<Came>) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = []
     let .Some(c) = to else {
-        for key in ["before", "pin", "at", "path", "from"] { out.push((place(repo, name, key), .None)) }
+        for key in ["tree", "before", "pin", "at", "path", "from"] { out.push((place(repo, name, key), .None)) }
         return out
     }
     if text.trim().is_empty() { out.push((.Toml { at: [], key: "form" }, .Some(FORM))) }
-    for (key, v) in [("from", c.from.clone()), ("path", c.path.clone()), ("at", c.at.clone())] { out.push((place(repo, name, key), .Some(keys.quoted(v)))) }
-    for (key, v) in [("pin", c.pin.clone()), ("before", c.before.clone())] { out.push((place(repo, name, key), if v is .Some(x) { .Some(keys.quoted(x)) } else { .None })) }
+    let at: Option<str> = if c.at.is_empty() { .None } else { .Some(c.at.clone()) }
+    for (key, v) in [("from", c.from.clone()), ("path", c.path.clone())] { out.push((place(repo, name, key), .Some(keys.quoted(v)))) }
+    for (key, v) in [("at", at), ("pin", c.pin.clone()), ("before", c.before.clone()), ("tree", c.tree.clone())] { out.push((place(repo, name, key), if v is .Some(x) { .Some(keys.quoted(x)) } else { .None })) }
     out
 }

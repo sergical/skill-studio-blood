@@ -409,9 +409,9 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
         let was = skill_at(a, folder)
         if x.write {
             let at = current(mut files, file)?
-            want(mut files, file, skill, plan.ask_key(), if after.ask_only { .Some("true") } else { .None })?
+            want(mut files, file, skill, plan.ask_key(), if !after.asks.is_empty() { .Some("true") } else { .None })?
             // With `ask_key`, `false` here is off for Cursor, which has no setting of its own for that.
-            for (place, value) in facts.hand_edits(files[at].old.clone() ?? "", if after.ask_only { .Some(after.not_by_hand) } else { .None }) { want(mut files, file, skill, place, value)? }
+            for (place, value) in facts.hand_edits(files[at].old.clone() ?? "", if !after.asks.is_empty() { .Some(!after.stops.is_empty()) } else { .None }) { want(mut files, file, skill, place, value)? }
         }
         for i in 0..a.agents.len() {
             let .Some(t) = each[i] else { continue }
@@ -422,7 +422,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
                 let says = keys.get(files[at].old.clone() ?? "", plan.codex_key())
                 if t is .Ask {
                     want(mut files, side, skill, plan.codex_key(), .Some("false"))?
-                } else if t is .Auto && (says == .Some("false") || (!x.write && was.ask_only)) {
+                } else if t is .Auto && (says == .Some("false") || (!x.write && !was.asks.is_empty())) {
                     want(mut files, side, skill, plan.codex_key(), .Some("true"))?
                 } else if t is .Off && keys.set(files[at].old.clone() ?? "", plan.codex_key(), .Some("false")) is .Some(_) {
                     // A conversation that is open keeps to its settings, but reads this file again and drops the skill.
@@ -469,7 +469,7 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
         if !aims[x].mixed.is_empty() { out.clash.push("${wishes[x].name} is the folder of more than one skill (${std.text.join(aims[x].mixed, ", ")})") }
         for y in x + 1..wishes.len() {
             let shared = aims[x].files.any { file => aims[y].files.contains(file) }
-            if shared && !same_wish(wishes[x], wishes[y], a.agents) { out.clash.push("${wishes[x].name} and ${wishes[y].name} ask different things of one skill") }
+            if shared && wishes[x].chooses() && wishes[y].chooses() && !same_wish(wishes[x], wishes[y], a.agents) { out.clash.push("${wishes[x].name} and ${wishes[y].name} ask different things of one skill") }
         }
     }
     if !out.clash.is_empty() || !out.no.is_empty() { return out }

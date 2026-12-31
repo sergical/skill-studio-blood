@@ -17,7 +17,7 @@ fn studio_rows(c: wants.Choices, home: str, dir: str) -> Vec<Row> {
     for w in wishes {
         let .Some(came) = w.came else { continue }
         if came.from.is_empty() { continue }
-        out.push(Row { from: came.from.clone(), address: .Some(address_of(came.from, dir, "github.com")), skill: w.name.clone(), inside: some(came.path), at: At { pin: came.pin.clone(), commit: some(came.at), version: .None }, takes: .None, installed: .Some(true), tree: .None, before: came.before.clone() })
+        out.push(Row { from: came.from.clone(), address: .Some(address_of(came.from, dir, "github.com")), skill: w.name.clone(), inside: some(came.path), at: At { pin: came.pin.clone(), commit: some(came.at), version: .None }, takes: .None, installed: .Some(true), tree: came.tree.clone(), before: came.before.clone() })
     }
     out
 }

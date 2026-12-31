@@ -113,7 +113,7 @@ const BOTH: str = "disable-model-invocation and user-invocable in its SKILL.md"
 /// Whether nobody can start skill `k`, neither a person nor a model, since its author's header keeps both from it: so for every agent on this Mac that loads it.
 pub fn for_nobody(f: facts.Facts, rows: Vec<Row>, k: u64) -> bool {
     let has = rows.filter { r => f.here[r.agent] && r.entry is .Some(e) && f.entries[e].skill == .Some(k) && r.rule is .Some(rule) && state(rule) is .Some(_) }
-    f.skills[k].never_by_hand && !has.is_empty() && has.all { r => r.rule == .Some(.Off { by: BOTH }) }
+    !f.skills[k].author_stops.is_empty() && !has.is_empty() && has.all { r => r.rule == .Some(.Off { by: BOTH }) }
 }
 
 /// Agent `a`'s rule for skill `s`, entry `at`, which it calls `name`. `first` holds the skills it met before, by name.
@@ -125,7 +125,7 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
     if facts.decides(f, f.switches.filter { w => w.agent == agent }, a, agent, at) is .Some(w) {
         let by = set_by(f, w, known)
         if w.value == "off" { return .Off { by } }
-        if w.value == "user-invocable-only" { return if s.not_by_hand { .Off { by: "${by}, and user-invocable in its SKILL.md" } } else { .WhenAsked { by } } }
+        if w.value == "user-invocable-only" { return if s.stops.contains(a.id) { .Off { by: "${by}, and user-invocable in its SKILL.md" } } else { .WhenAsked { by } } }
         // A value that neither turns the skill off nor leaves it on is one this program cannot answer for.
         if !facts.leaves_on(w.value) { return .Broken { why: "${by} says \"${w.value}\", which this program does not know" } }
     }
@@ -151,7 +151,7 @@ pub fn by_files(a: agents.Agent, s: facts.Skill) -> Rule {
     let asks = if a.asks_by_sidecar { s.sidecar_ask_only == .Some(true) } else if own { s.opencode_auto == "false" } else { says is .Ask }
     let by = if a.asks_by_sidecar { "allow_implicit_invocation in its agents/openai.yaml" } else if own { "metadata.opencode/autoinvoke in its SKILL.md" } else { "disable-model-invocation in its SKILL.md" }
     if asks { return .WhenAsked { by } }
-    if s.not_by_hand && a.obeys_hand && !facts.overlooked(a, s) { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
+    if s.stops.contains(a.id) { .AgentOnly { by: "user-invocable in its SKILL.md" } } else { .Offered }
 }
 
 /// One row per skill the agent reaches on disk, in the order the agent prefers its folders.
@@ -174,7 +174,7 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
             met.push(skill)
             let s = f.skills[skill]
             let known = f.names[agent][entry]
-            let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() || (a.id is .Pi && s.flaws.any({ x => x.fault is .NameNotText })) { e.name.clone() } else { s.name.clone() }
+            let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() || (a.id is .Pi && s.flaws.any({ x => x.key == "name" && x.by.contains(.OpenCode) })) { e.name.clone() } else { s.name.clone() }
             let way = f.ways.find { w => w.agent == agent && w.place == place }
             let path = "${if way is .Some(w) { w.path } else { "" }}${e.path[f.places[place].path.len()..e.path.len()]}/"
             let left = !f.shut[agent].is_empty() && way is .Some(w) && w.project

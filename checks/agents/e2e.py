@@ -595,8 +595,8 @@ HEADERS = {
     "no-end": lambda n, more: head(f"name: {n}", f"description: Zebra helper {n}", *more, close="").partition("ZBODY")[0] + "\nZBODY\n", "no-end-rule": also(close="\n\n"), "end-longer": also(close="\n----\n"), "end-text": also(close="\n--- x\n"),
     "comment": about("TEXT: a\n# note"), "comment-inside": about("TEXT: a\n  # note"), "hash": about("TEXT: a # note"),
     "bullet": about("- TEXT"), "question": about("? TEXT"), "pipe": about("| TEXT"), "and": about("& TEXT"), "single": about("TEXT: \"it's\""), "number-hash": bare("description: 42 # note"), "mark": also(open="\ufeff---\n"), "windows": lambda n, more: about("TEXT: a")(n, more).replace("\n", "\r\n"),
-    "colon": about("TEXT. Use when: asked"), "colon-blanks": about("  TEXT. Use when: asked  "), "colon-tab": lambda n, more: head(f"name: {n}", f"description:\tZebra helper {n}. Use when: asked\t", *more), "colon-star": about("**TEXT**: a"), "colon-last": about("TEXT, use when:"), "colon-wrap": about("TEXT. Use when: a\n  and more"), "colon-key": also("compatibility: needs: node"), "colon-hyphen": also("allowed-tools: Bash(git: *)"),
-    "bracket": about("[TEXT] more"), "brace": about("{x} TEXT"), "bracket-colon": about("[x] TEXT: a"), "bracket-hyphen": also("argument-hint: [a] [b]"), "bracket-whole": about("[TEXT]"), "at": about("@TEXT"), "tick": about("`TEXT` more"),
+    "colon": about("TEXT. Use when: asked"), "colon-blanks": about("  TEXT. Use when: asked  "), "colon-tab": lambda n, more: head(f"name: {n}", f"description:\tZebra helper {n}. Use when: asked\t", *more), "colon-star": about("**TEXT**: a"), "colon-last": about("TEXT, use when:"), "colon-wrap": about("TEXT. Use when: a\n  and more"), "colon-below": about("TEXT\n  Use when: a"), "colon-below-sign": about("@TEXT\n  Use when: a"), "colon-key": also("compatibility: needs: node"), "colon-hyphen": also("allowed-tools: Bash(git: *)"),
+    "bracket": about("[TEXT] more"), "brace": about("{x} TEXT"), "bracket-colon": about("[x] TEXT: a"), "bracket-hyphen": also("argument-hint: [a] [b]"), "bracket-whole": about("[TEXT]"), "bracket-open": about("[TEXT"), "bracket-inner": about("[a: b] TEXT"), "bracket-in-bracket": also("argument-hint: [foo [bar] baz"), "bracket-in-brace": also("argument-hint: {foo [bar] baz} x"), "hint-pair": also("argument-hint: [file] (default: all)"), "hint-question": also("argument-hint: ? a"), "hint-question-colon": also("argument-hint: ? a: b"), "inner-pair": also("metadata:", "  note: [option] (default: all)"), "at": about("@TEXT"), "tick": about("`TEXT` more"),
     "star": about("*TEXT* more"), "percent": about("%TEXT"), "greater": about("> TEXT"), "tag": about("!x TEXT"), "anchor": about("&x TEXT"),
     "quote": about('"TEXT'), "quote-single": about("'TEXT"), "quote-early": about('"TEXT" more'), "quote-inside": about("'TEXT, it's more'"), "backslash": about('"TEXT \\d"'),
     "tab": also("metadata:", "\tauthor: me"), "indented": lambda n, more: head(f"name: {n}", f"  description: Zebra helper {n}", *more), "no-space": lambda n, more: head(f"name: {n}", f"description:Zebra helper {n}", *more), "junk": also("some words"),
@@ -607,6 +607,12 @@ HEADERS = {
     "folded": lambda n, more: head(f"name: {n}", "description: >-", f"  Zebra helper {n}", "  more", "argument-hint: [a] [b]", *more), "wrapped": lambda n, more: head(f"name: {n}", f"description: Zebra helper {n}", "  more", "argument-hint: [a] [b]", *more), "tab-hash": about("TEXT: a\t# note"),
     "question-colon": about("? TEXT: a"), "pipe-colon": about("| TEXT: a"), "bullet-colon": about("- TEXT: a"), "at-colon": about("@TEXT: a"), "inner-colon": also("metadata:", "  author: me", "  note: when: needed"), "inner-bracket": also("metadata:", "  a-b: [x] y"), "inner-star": also("metadata:", "  note: *x y"),
     "beside-inner": lambda n, more: about("TEXT: a")(n, ["metadata:", "  author: me", '  version: "1.0"', *more]), "beside-quotes": also('license: "a \\"b\\" c"', "compatibility: needs: it's"),
+    "label-wrap": about("[CLI] TEXT\n  Use when: a patch is ready"), "label-colon": about("[beta]: TEXT"), "label-dash": about("[draft] - TEXT, use when: changing docs"), "label-pair": about("[CLI] TEXT: for a team"), "quote-pair": about('"TEXT" skill: for a team'), "tools-colon": also("allowed-tools: [Read, Bash(git: *)]"), "inner-bracket-pair": also("metadata:", "  note: [file] [mode: safe]"), "meta-author": also("metadata: author: Jane"),
+    "emoji": about("🎉 TEXT: a party"), "important": about("IMPORTANT: TEXT. Use when the user says: go"), "triggers": about('TEXT. Triggers: "a b", "c d"'), "quote-middle": about('TEXT, a "smart" search'), "link": about("TEXT, see [docs](https://example.com/a#b)"), "below-plain": lambda n, more: head(f"name: {n}", "description:", f"  Zebra helper {n}: a", *more), "block-colon": lambda n, more: head(f"name: {n}", "description: |", f"  Zebra helper {n}: a", "  Use when: b # c", *more), "rule-inside": about("TEXT --- and more"), "comment-between": also("# note: mine", "license: MIT # see: LICENSE"), "label-hash": about("[CLI] TEXT # note"), "tools-list": also("allowed-tools:", "  - Bash(git: *)", "  - Read"), "list-open": also("tags: [a, b"),
+    "emoji-line": also("📚 Read the files."), "emoji-no-end": lambda n, more: "\n".join(["---", f"name: {n}", f"description: Zebra helper {n}", *more, "📚 Read the files.", ""]), "no-end-no-text": lambda n, more: "\n".join(["---", f"name: {n}", f"description: Zebra helper {n}", *more, ""]),
+    "no-end-colon": lambda n, more: "\n".join(["---", f"name: {n}", f"description: Zebra helper {n}: more", *more, ""]), "no-end-bracket": lambda n, more: "\n".join(["---", f"name: {n}", f"description: [beta] Zebra helper {n}", *more, ""]),
+    "rule-block": lambda n, more: head(f"name: {n}", "description: |-", f"  Zebra helper {n}", "  ---", "  more", *more), "rule-between": lambda n, more: head(f"name: {n}", "disable-model-invocation: True", f"description: Zebra helper {n} --- lines", "user-invocable: false"),
+    **{f"word-{k}": (lambda line: lambda n, more: head(f"name: {n}", f"description: Zebra helper {n}", line))(line) for k, line in {"quoted": 'disable-model-invocation: "True"', "text": 'disable-model-invocation: "true"', "yes": "disable-model-invocation: yes", "mixed": "disable-model-invocation: tRuE", "hand": "user-invocable: False", "hand-quoted": 'user-invocable: "False"', "hand-no": "user-invocable: no"}.items()},
     "tools": also("allowed-tools:", "  - Bash", "  - Read"), "meta": also("metadata:", "  n: 3", "  l: [1, {a: b}]"), "meta-text": also("metadata: hello"),
 }
 UNSAID = ("no-header", "none", "empty", "blank", "list", "number", "number-hash", "bracket-whole")
@@ -640,7 +646,8 @@ def headers(name, kind):
             if name == "codex": heard[phase, n] = AGENTS[name].about.get(str(files[n]))
             elif m := re.search(HEARD[name].replace("{n}", n), told.replace("\\n", "\n"), re.M): heard[phase, n] = m[1]
             got = bool(re.search(rf"{n}(?![\w-])", told)), called in menu
-            if got != (each["state"] == "auto", each["loads"]) or (each["refuses"] and name not in [a for x in s["header"]["faults"] for a in x["agents"]]): wrong.append(f"{phase}: {n} is {each['state']} by our program{', which says it is refused' if each['refuses'] else ''}, and the agent has it for its model, and in its list: {got}")
+            # Claude Code leaves a skill that the person cannot start out of the person's list. Grok Build does not.
+            if got != (each["state"] in ("auto", "agent-only"), each["loads"] and not (name == "claude" and each["state"] in ("agent-only", "off"))) or (each["refuses"] and name not in [a for x in s["header"]["faults"] for a in x["agents"]]): wrong.append(f"{phase}: {n} is {each['state']} by our program{', which says it is refused' if each['refuses'] else ''}, and the agent has it for its model, and in its list: {got}")
             text = json.dumps(s["about"])[1:-1]
             if n in whole and (s["header"] or n.split("-", 2)[2] not in UNSAID and (f"Zebra helper {n}" not in s["about"] or described and "-auto-" in n and s["about"] not in told and text not in told and json.dumps(text)[1:-1] not in told)): wrong.append(f"{phase}: {n} is not whole: {s['about']} {s['header']}")
         return ours
@@ -660,12 +667,16 @@ def headers(name, kind):
     for n in fixes:
         each = next(e for e in before[n]["each"] if e["agent"] == name)
         if each["state"] == "auto" and (not heard.get(("before", n)) or heard["before", n] != heard.get(("mended", n))): wrong.append(f"fix {n}: the agent had {heard.get(('before', n))}, and has {heard.get(('mended', n))}")
-    if fixes:
-        for to in ("ask", "auto"):
-            code, said = program(h, "set", before[fixes[0]]["name"], to)
-            if code: wrong.append(f"set {to}: {said}")
-            expect(to)
-        for _ in range(2): program(h, "undo")
+    # The one that was mended, and each that says yes or no in a word of its own.
+    chosen = fixes[:1] + [n for n in files if n.startswith("zh-auto-word-")]
+    for to in ("ask", "auto"):
+        for n in chosen:
+            code, said = program(h, "set", before[n]["name"], to)
+            if code: wrong.append(f"set {n} {to}: {said}")
+        for n, s in expect(to).items():
+            each = next((e["state"] for e in s["each"] if e["agent"] == name), None)
+            if n in chosen and each != to and not (name != "codex" and to == "auto" and each == "agent-only" and "hand" in n): wrong.append(f"set {n} {to}: it is {each}")
+    for _ in range(2 * len(chosen)): program(h, "undo")
     for _ in fixes:
         code, said = program(h, "undo")
         if code: wrong.append(f"undo: {said}")
