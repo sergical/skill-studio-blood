@@ -69,5 +69,6 @@ test "four spaces are the text of an item in a list, and a code sample elsewhere
     assert paths_in("1. Start\n\n    - Read ../gone/SKILL.md first.\n") == ["../gone/SKILL.md"]
     assert paths_in("- Start\n    Read ../gone/SKILL.md first.\n") == ["../gone/SKILL.md"]
     assert paths_in("Like this:\n\n    Read ../gone/SKILL.md first.\n") == []
+    assert paths_in("- Start\n\n        cat ../gone/SKILL.md\n") == []
     assert paths_in("- Start\n\nLike this:\n\n    Read ../gone/SKILL.md first.\n") == []
 }

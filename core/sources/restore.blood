@@ -77,6 +77,12 @@ pub fn frozen_for(missing: Vec<Request>) -> str {
 
 fn contained(path: str) -> bool { !path.starts_with("/") && !path.contains("\\") && !path.split("/").contains("..") }
 
+/// The names that `agents.toml` gives to skills of the repo itself.
+pub fn local_names(list: str) -> Vec<str> {
+    let asked = wishes(list) ?? { return [] }
+    asked.filter { w => w.name != "*" && w.source.starts_with("path:") }.map { w => w.name.clone() }
+}
+
 /// Rebuild the skill rows and the policies that constrain them, including an
 /// empty [trust] table (which means no source is allowed).
 pub fn declared(list: str, lock: str) -> Result<(Vec<Request>, str), str> {
@@ -106,7 +112,7 @@ pub fn declared(list: str, lock: str) -> Result<(Vec<Request>, str), str> {
     }
     // sync records skills that already live here too. Those are not
     // install sources. Their explicit names still override wildcard rows.
-    let local = asked.filter { w => w.name != "*" && w.source.starts_with("path:") }.map { w => w.name.clone() }
+    let local = local_names(list)
     for i in 0..asked.len() {
         let w = asked[i].clone()
         if w.source.starts_with("path:") { continue }

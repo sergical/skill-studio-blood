@@ -65,6 +65,22 @@ final class LibraryTests {
         library.allow()
         try await settle()
         #expect(state(codex) == .off)
+
+        // The yes is for the change that was asked about, also when Undo is pressed right after Redo.
+        let other = try place("release-notes", "codex")
+        library.press(.off, at: other)
+        try await settle()
+        library.allow()
+        try await settle()
+        library.undo()
+        try await settle()
+        library.redo()
+        library.undo()
+        try await settle()
+        #expect(library.consent != nil && state(codex) == .off && state(other) == .automatic)
+        library.allow()
+        try await settle()
+        #expect(state(codex) == .off && state(other) == .automatic)
     }
 
     @Test func `a switch moves only when the program has answered, the last of quick presses wins, undo gives the old bytes, and redo the new ones`() async throws {
@@ -686,7 +702,7 @@ final class LibraryTests {
     /// Waits until every press is answered.
     func settle(_ library: Library? = nil) async throws {
         let library = library ?? self.library
-        for _ in 0..<9000 where library.isBusy { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<9000 where library.isBusy && library.consent == nil { try await Task.sleep(for: .milliseconds(10)) }
     }
 }
 

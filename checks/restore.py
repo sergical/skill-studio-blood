@@ -231,6 +231,14 @@ def packages():
     shutil.rmtree(shared / "atlas")
     lock.write_text(json.dumps({"version": 2, "skills": old}))
     (shared / "map").symlink_to("../../node_modules/@example/guide/skills/map")
+    write(folder / "agents.toml", 'version = 1\n\n[[skills]]\nname = "atlas"\nsource = "path:custom/atlas"\n')
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("an updated package behind a link is skipped, and one leaves the name of the repo's own skill alone",
+          made["end"] == "Done" and [x["name"] for x in made["data"]["restores"]] == ["pdf"]
+          and [x["name"] for x in made["data"]["skipped_sources"]] == ["map"] and "differs from skills-lock.json" in made["said"]
+          and (shared / "map").is_symlink() and not (shared / "atlas").exists(), made)
+    ask("undo", made["undo"], at=folder)
+    (folder / "agents.toml").unlink()
     os.rename(folder / "node_modules", folder.parent / "removed")
     made = ask("apply", "--here", "--trust", at=folder)
     check("a link to a package that is gone does not stop the Git skills, and stays",

@@ -77,8 +77,8 @@ final class Library {
             case set([String], Want)
             /// Without a change it is the one that is the newest when its turn comes.
             case undo(Done?)
-            /// The one that was taken back last when its turn comes.
-            case redo
+            /// Without a change it is the one that was taken back last when its turn comes.
+            case redo(Done?)
             /// What the history offers for this change.
             case take(Past.Way, Done)
             /// Another command that the program offered, and what it does in a few words.
@@ -507,18 +507,25 @@ final class Library {
         enqueue(change.args, change.want, change.place, allowing: allowing)
     }
 
-    /// A press that waits for the person to allow a change of settings that other people get from Git.
-    struct Consent {
-        let said: String
-        fileprivate let press: Press
-    }
-    var consent: Consent?
+    /// What the first press would do to settings that other people get from Git. It and those behind it wait for the person's answer,
+    /// so the yes is for the very change that was asked about.
+    struct Consent { let said: String }
+    private(set) var consent: Consent?
+    private var unasked: Consent?
 
     func allow() {
-        guard var press = consent?.press else { return }
+        guard consent != nil else { return }
         consent = nil
-        press.isAllowed = true
-        begin(press)
+        presses[0].isAllowed = true
+        Task { await work() }
+    }
+
+    func refuse() {
+        guard consent != nil else { return }
+        consent = nil
+        let press = presses.removeFirst()
+        press.ended(press.place)
+        Task { await work() }
     }
 
     private func enqueue(_ args: [String], _ want: Want, _ place: Place, allowing: Bool = false) {
@@ -538,7 +545,7 @@ final class Library {
     /// Makes the change again that was taken back last.
     func redo(ended: @escaping (Place) -> Void = { _ in }) {
         guard canRedo, let place = presses.last?.place ?? undone.last?.place else { return }
-        begin(Press(what: .redo, place: place, ended: ended))
+        begin(Press(what: .redo(nil), place: place, ended: ended))
     }
 
     /// Does what the history offers for a change. A second press on the same one while the first has no answer is none.
@@ -580,6 +587,8 @@ final class Library {
                 // The bar over the list says why. The states in it are from before the change.
                 if trouble != nil { forget() }
             }
+            // Only now, so that no answer comes while this is still at work.
+            if let asked = unasked { (consent, unasked) = (asked, nil); return }
             let place = presses.removeFirst().place
             press.ended(place)
         }
@@ -633,9 +642,10 @@ final class Library {
                 let change = (made + undone).last { $0.id == row.id } ?? row
                 (target, way, words) = (change, offered.args, change.words)
                 reply = try await program.inRepo(change.repo).take(way + allowed)
-            case .redo:
-                guard let change = undone.last else { return say("Nothing was made again, because no change is known to have been taken back.") }
+            case .redo(let named):
+                guard let change = named ?? undone.last else { return say("Nothing was made again, because no change is known to have been taken back.") }
                 turn(to: change)
+                presses[0].what = .redo(change)
                 (target, way, words, did) = (change, ["redo", change.id], change.words, "Made again")
                 reply = try await program.inRepo(change.repo).take(way + allowed)
             }
@@ -664,7 +674,7 @@ final class Library {
         } catch {
             var undo: Done?
             if case .undo(let named) = press.what { undo = named }
-            if case .shared(let said) = error { consent = Consent(said: said, press: press) } else { complaints[place] = Complaint(said: error.words, undo: undo) }
+            if case .shared(let said) = error { unasked = Consent(said: said) } else { complaints[place] = Complaint(said: error.words, undo: undo) }
             // A program that is not there wrote nothing.
             if error.isBroken, error != .missing {
                 forget()

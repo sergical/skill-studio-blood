@@ -27,8 +27,8 @@ struct MainWindow: View {
         .frame(minWidth: 860, minHeight: 480)
         .sheet(isPresented: $navigation.managing) { RepoSettings(browser: browser) }
         .sheet(item: $library.review) { change in ReviewSwitch(change: change, library: library) }
-        .alert("Change settings shared through Git?", isPresented: Binding { library.consent != nil } set: { if !$0 { library.consent = nil } }) {
-            Button("Cancel", role: .cancel) { library.consent = nil }
+        .alert("Change settings shared through Git?", isPresented: Binding { library.consent != nil } set: { _ in }) {
+            Button("Cancel", role: .cancel) { library.refuse() }
             Button("Change Them") { library.allow() }
         } message: { Text(library.consent?.said ?? "") }
         .alert("Couldn’t open repo", isPresented: Binding { navigation.failure != nil } set: { if !$0 { navigation.failure = nil } }) {
