@@ -142,7 +142,8 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
         let to = disk.Read.read_link(shared) ?? ""
         let linked = if to.starts_with("../../") { "${top}/${to[6..to.len()]}" } else { to }
         if !change.nothing(shared) && !copies.contains(shared) && (!x.bundled() || !linked.starts_with("${top}/node_modules/") || linked.contains("/../")) { return .Err(edited_copy(x.name)) }
-        let moved = !linked.is_empty() && (change.nothing(linked) || !(disk.Read.stat(linked)?.kind is .Dir) || sources.npx_hash(linked)? != .Some(x.hash.clone()))
+        let real = disk.Read.resolve(linked) ?? linked
+        let moved = !linked.is_empty() && (change.nothing(real) || !(disk.Read.stat(real)?.kind is .Dir) || sources.npx_hash(real)? != .Some(x.hash.clone()))
         for path in copies {
             if !(disk.Read.stat(path)?.kind is .Dir) || sources.npx_hash(path)? != .Some(x.hash.clone()) { return .Err(edited_copy(x.name)) }
         }

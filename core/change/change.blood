@@ -1217,7 +1217,12 @@ fn end(who: Vec<agents.Agent>, root: str, id: str, c: Change, t: Turn) -> Option
     let back = if !s.back.is_empty() { s.back.clone() } else { s.flips.filter { f => stands(dir, c, s.flips, f) } }
     let first = if left.none() && !back.is_empty() { look(who, c) } else { Seen { rows: [], named: [], reads: [], missed: [] } }
     left.against = leans_since(c, spots(reals, false), first, s.seen)
-    if !s.back.is_empty() && left.none() { drive(dir, c, back, true, true, mut left) }
+    if !s.back.is_empty() && left.none() {
+        let stored = back.filter { f => unmade(dir, c, f) }
+        drive(dir, c, back, true, true, mut left)
+        // One could not go back in place, say because a person put something there: what this run moved goes back too, so nothing leads to what is not the change's.
+        if !left.none() { drive(dir, c, stored, false, true, mut left) }
+    }
     let was = if !s.back.is_empty() && left.none() { look(who, c) } else { first }
     let (b, noted) = (rest(c, reals, was), left.none() && !was.reads.is_empty())
     if noted && s.back.is_empty() { note(dir, s.n, t, s.when, s.flips, s.seen, back)? }
@@ -1331,7 +1336,7 @@ pub fn standing(root: str, name: str, c: Change) -> Option<Vec<(str, Option<Side
     let t = turning(name)?
     let s = ((past(dir, c) ?? .None)?.last)?
     let (there, back): (Side, Side) = if t.side() is .After { (.After, .Before) } else { (.Before, .After) }
-    .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if stands(dir, c, s.flips, f) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
+    .Some(s.flips.map { f => (path_of(c.edits[f.edit]), if sits(dir, c, f, true) { Option<Side>.Some(there) } else if sits(dir, c, f, false) { .Some(back) } else { .None }) })
 }
 
 /// Ends the unfinished turn of change `id` in the folder `name` as it is, for the other turn, `next`, to start from: `recover` moves only what is exactly as the turn left it, and a settings file that its agent
