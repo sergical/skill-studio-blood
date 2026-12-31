@@ -280,10 +280,10 @@ nonisolated struct Page: Decodable, Hashable, Sendable {
     var missing: [Missing]?
     /// The last changes to a skill of this name or to its plugin, which `show` tells once for all copies. Nothing when they cannot be read.
     var changes: [Past]?
-    /// The plugin that brings it, where that can be turned on or off.
+    /// The plugin that brings it.
     var plugin: Plugin?
 
-    struct Plugin: Hashable { var name: String, isOff: Bool }
+    struct Plugin: Hashable { var name: String, isOff: Bool, canTurn: Bool }
 
     private enum CodingKeys: String, CodingKey { case id, text, record, size, scripts, missing, all, each }
 }
@@ -305,11 +305,11 @@ nonisolated struct Pages: Decodable, Sendable {
         let fields = try decoder.container(keyedBy: Key.self)
         pages = try fields.decode([Page].self, forKey: .skills)
         let changes = try fields.decodeIfPresent([Past].self, forKey: .changes)
-        let plugins = try (fields.decodeIfPresent([Source].self, forKey: .sources) ?? []).filter { $0.plugin?.can.isEmpty == false }
+        let plugins = try (fields.decodeIfPresent([Source].self, forKey: .sources) ?? []).filter { $0.plugin != nil }
         for at in pages.indices {
             pages[at].changes = changes
             let from = pages[at].record.sources ?? []
-            pages[at].plugin = plugins.first { from.contains($0.name) }.map { Page.Plugin(name: $0.name, isOff: $0.plugin?.state == .off) }
+            pages[at].plugin = plugins.first { from.contains($0.name) }.map { Page.Plugin(name: $0.name, isOff: $0.plugin?.state == .off, canTurn: $0.plugin?.can.isEmpty == false) }
         }
         rows = try fields.decode([Skill].self, forKey: .skills)
         // That of a page is for all known time.

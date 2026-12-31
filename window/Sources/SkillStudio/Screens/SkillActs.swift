@@ -21,14 +21,17 @@ struct SkillActs: View {
         let other = library.hasOther(skills)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                if let plugin { Button("Turn \(plugin.isOff ? "On" : "Off") \(plugin.name)") { library.turn(plugin, at: place) } }
-                if sources?.isEmpty == false {
+                if let plugin, plugin.canTurn { Button("Turn \(plugin.isOff ? "On" : "Off") \(plugin.name)") { library.turn(plugin, at: place) } }
+                // The agent itself updates and removes what a plugin brings, with no way back.
+                if plugin == nil, sources?.isEmpty == false {
                     Button("Update…") { library.plan(.update, for: installed, at: place) }
                     Button("Keep as My Own…") { library.plan(.own, for: installed, at: place) }
                     Button("Back to the Original…") { library.plan(.original, for: installed, at: place) }
                 }
-                Button("Export…") { export() }.disabled(other != nil)
-                Button("Remove…") { library.plan(.remove, for: skills, at: place) }.disabled(skills.count > 1 && other != nil)
+                if plugin == nil {
+                    Button("Export…") { export() }.disabled(other != nil)
+                    Button("Remove…") { library.plan(.remove, for: skills, at: place) }.disabled(skills.count > 1 && other != nil)
+                }
                 if let progress = library.progress(at: place) {
                     ProgressView().controlSize(.small)
                     Text(progress == .working ? "Still working" : "Waiting").font(.callout).foregroundStyle(.secondary)
