@@ -20,23 +20,23 @@ home() {
     [ -d "$out/home" ] || python3 "$root/window/checks/home.py" "$out/home" "$out/skill-studio"
 }
 
-# app NAME [swift build options]
+# app NAME FOLDER [swift build options]   Swift builds it in FOLDER
 app() {
-    local app="$out/$1.app"
-    shift
+    local app="$out/$1.app" folder=$2
+    shift 2
     program
-    codesign --force --sign - "$out/skill-studio"
+    sign "$out/skill-studio"
     rm -rf "$app"
-    bundle "$app" "$out/skill-studio" "$("$out/skill-studio" --version | sed 's/.* //')" 1 "$@"
+    bundle "$app" "$out/skill-studio" "$("$out/skill-studio" --version | sed 's/.* //')" 1 "$folder" "$@"
     sign_bundle "$app"
 }
 
 case "${1:-build}" in
     program) program ;;
-    build) app "Skill Studio" ;;
+    build) app "Skill Studio" "$window/.build" ;;
     home) program; home ;;
     open)
-        app "Skill Studio"
+        app "Skill Studio" "$window/.build"
         home
         case "${2:-}" in
             light) set -- -NSRequiresAquaSystemAppearance YES ;;
@@ -47,7 +47,7 @@ case "${1:-build}" in
         cd /
         exec env -i HOME="$out/home" CFFIXED_USER_HOME="$out/home" USER="$USER" SHELL="${SHELL:-/bin/zsh}" TMPDIR="$TMPDIR" \
             PATH=/usr/bin:/bin:/usr/sbin:/sbin "$out/Skill Studio.app/Contents/MacOS/SkillStudio" "$@" ;;
-    measure) app Measure --scratch-path "$root/window/.build/measure" -Xswiftc -DMEASURE ;;
+    measure) app Measure "$window/.build/measure" -Xswiftc -DMEASURE ;;
     test)
         program
         # Four at a time: each test watches a home of its own, for which macOS opens some hundred files, and one process has 10,240.

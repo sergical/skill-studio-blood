@@ -49,9 +49,7 @@ mac_app() {
     [ -s "$key" ] || { echo "$key is missing. See ship/README.md, Before the first release." >&2; exit 1; }
 
     build=$(number "$version")
-    bundle "$app" "$out/skill-studio" "$version" "$build" --arch arm64 --arch x86_64
-    mkdir "$app/Contents/Resources/Licenses"
-    for from in window/.build/checkouts/*; do cp "$from"/LICENSE* "$app/Contents/Resources/Licenses/$(basename "$from").txt"; done
+    bundle "$app" "$out/skill-studio" "$version" "$build" "$window/.build" --arch arm64 --arch x86_64
 
     put() { plutil -replace "$@" "$plist"; }
     put CFBundleIdentifier -string com.skillstudio.app
