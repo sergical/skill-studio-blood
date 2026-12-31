@@ -7,7 +7,8 @@ system's own message. How the app updates itself, and what each file of a releas
 | File | What it does |
 |---|---|
 | [build.sh](build.sh) | Builds for both kinds of Mac, joins, signs, and packs everything into `out/ship`. Without an account it signs for tests only |
-| [lists.py](lists.py) | Writes and signs the lists that tell people's apps of a new version, and fills in the file for Homebrew. Stops when the app is not one to offer |
+| [lists.py](lists.py) | Writes and signs the lists that tell people's apps of a new version, and fills in the file for Homebrew. Stops when the app is not one to offer. It has five parts, so that each key is there only while its own tool signs |
+| [ask-apple.sh](ask-apple.sh) | Has Apple check a file, and waits for the answer |
 | [skill-studio.rb](skill-studio.rb) | The file for Homebrew, without version and checksum. Not published: it needs a repo of its own, `homebrew-tap` |
 | [signer](signer) | Names the tool that signs for the old app, with its checksums: the one that signed 0.5.6 |
 | [tauri.pub](tauri.pub) | The public key that 0.5.6 trusts |
@@ -30,15 +31,41 @@ The version is `VERSION` in [app.blood](../core/app/app.blood) and nowhere else.
 - **The two old packages, `@skill-studio/cli-darwin-arm64` and `-x64`, stay on npm at 0.5.6**, for those who have that version. An
   update removes them from a person's Mac.
 - **The archives that were checked are the ones published.** Nothing is packed again after the check.
-- **`latest.json` is never written again.** Each release carries the file of the last Rust release on, and stops if it differs from the
-  one in this folder. The old app looks for it in the newest release.
+- **`latest.json` is never written again.** Each release carries the file of the last Rust release on. It stops if the file differs from
+  the one in this folder, does not offer 0.5.7 or a later 0.5 for both chips, or names a file that is gone or wrongly signed. The old
+  app looks for it in the newest release.
 - **The disk image has two more names**, `Skill-Studio-arm64.dmg` and `Skill-Studio-intel.dmg`, as long as the website and the old
   app's README link to them.
 
 ## When a release fails halfway
 
 Re-run only the job that failed. Once the release is public, running all jobs again stops at once, because it would replace files
-people already have. Do not resume an older release after a newer one: it would become the newest again.
+people already have. An older release cannot be resumed once a newer one is public: right before GitHub and before npm, it asks what is
+public, and stops.
+
+## If a key is lost
+
+**Keep a copy of both keys, and of the password of the old one, outside this Mac and outside GitHub.** GitHub never shows a secret
+again. This is the way without a copy. Nothing here does it by itself, and it has not been tried.
+
+**The key of Sparkle** (`SPARKLE_PRIVATE_KEY`). Sparkle then takes an update that Apple's signature vouches for:
+
+1. Make a new key, as in "Before the first release", and put it into `ship/sparkle.pub` and the secret.
+2. In `lists.py`, set `FOR_SPARKLE` to `"Skill-Studio.dmg"`. Without its old key, Sparkle takes only a file that carries the signature of
+   the same Apple team itself. The disk image does, the archive cannot.
+3. For that one release take out the stop "The key in the app is not the one that signed the last appcast.xml" in `look`, by hand.
+4. Publish. Each Mac waits 20 days, counted from the first time it finds the list signed with the new key, and offers the update after
+   that. Until then a pressed check says that the list is not rightly signed. Who does not want to wait takes the disk image from the
+   website.
+5. Leave `FOR_SPARKLE` at the disk image: some people update months later. Publish newer versions as usual, the 20 days go on.
+
+If the Apple team changes at the same time, no app can update itself any more: everybody needs the disk image from the website.
+
+**The old key** (`TAURI_SIGNING_PRIVATE_KEY`). Only 0.5.6 and 0.5.7 need it, and they know no other.
+
+- Before the first release of the new app: Macs that still have the old app need the disk image from the website.
+- After it: carry the last `latest-macos15.json` on unchanged, as `latest.json` is, in the place of the part `sign-old`. Macs with 0.5.7
+  then go to the version in that list, and from there on with Sparkle.
 
 ## Before the first release
 
@@ -50,7 +77,7 @@ people already have. Do not resume an older release after a newer one: it would 
    The new one is `SPARKLE_PRIVATE_KEY`. Sparkle's own tool makes that key and keeps it in the keychain. After `ship/build.sh` it is
    there: `cd window/.build/artifacts/sparkle/Sparkle/bin`, then `./generate_keys` prints the public key, which goes into
    `ship/sparkle.pub`, and `./generate_keys -x FILE` writes the private one, which goes into the secret. Delete that file, and keep a
-   copy of the key outside this Mac.
+   copy of the key outside this Mac: see "If a key is lost".
 4. **The last Rust release, 0.5.7**, as [ship-app.md](../docs/parity/ship-app.md) describes it. Its `latest.json` goes into this folder.
 5. **Step 38, `skill-studio mcp`.** Agents that were connected in the old app start it from npm.
 6. **Open: does the window build with Xcode 26.3?** The release machine has it, and the window was built with 27.3 only. This proves it

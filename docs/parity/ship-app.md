@@ -18,7 +18,9 @@ Rust release, 0.5.7.** From 0.5.6 that is two clicks: one to 0.5.7, one to the n
 `ship/` also fills in the Homebrew file, `skill-studio.rb`. All lists are read from the newest release, so they change in the moment it is published.
 
 [lists.py](../../ship/lists.py) makes the lists. Before it signs anything it stops at another bundle id, another Apple team, an app without
-Apple's check, a version that is not above the last one, another Sparkle key than the last release had, or a changed `latest.json`; before it writes anything, at a key the apps do not know.
+Apple's check, a version that is not above the last one, another Sparkle key than the last release had, or a `latest.json` that changed or offers
+no good 0.5.7 for both chips; before it writes anything, at a key the apps do not know. Each key is there only in the step where its own tool signs, and our
+program never runs in such a step. Right before GitHub and before npm, the release asks again whether something newer is public.
 
 ## How the app does it
 
@@ -37,9 +39,13 @@ Apple's check, a version that is not above the last one, another Sparkle key tha
 
 1. Before each check it asks macOS for its version. **15 or later: read `latest-macos15.json`. Older, or no answer: read `latest.json`**, as now.
 2. On macOS 13 and 14 Settings says: "This is the last version for this macOS. Newer ones need macOS 15."
-3. Its release carries both lists, with the same content. Without the second one 0.5.7 shows an error until the new app is out.
-4. **It turns parked skills on again, or asks, before parking goes.** The new app does not list them, so they would seem lost.
-5. The same id, Apple team and signing key. Try it with a test address on macOS 15, and on 14 or 13.
+3. **It takes only signatures that name their version** (`requireSignedVersion` in the updater's settings). The lists for it are not signed themselves,
+   so without this one could offer an old archive as a new one. `ship/` signs with the version, as the releases up to now do.
+4. Its release carries both lists, with the same content. Without the second one 0.5.7 shows an error until the new app is out.
+5. **On macOS 13 and 14 it keeps connected agents working.** 0.5.6 wrote `npx -y skill-studio@latest mcp` into the agents' settings, and `latest`
+   will need macOS 15. There 0.5.7 writes its own version in the place of `latest`, also in the connections that are there already.
+6. **It turns parked skills on again, or asks, before parking goes.** The new app does not list them, so they would seem lost.
+7. The same id, Apple team and signing key. Try it with a test address on macOS 15, and on 14 or 13.
 
 I found no way without it that is as safe: 0.5.6 sends no macOS version, and its updater installed a test app that needs macOS 99, which then does not open.
 
@@ -69,7 +75,7 @@ I found no way without it that is as safe: 0.5.6 sends no macOS version, and its
 
 - **The id** `com.skillstudio.app`, the Apple team, and the old signing key, which every `latest-macos15.json` needs.
 - **The addresses** of the three lists, and the release 0.5.7 itself: `latest.json` points to its files.
-- **The Sparkle key.** If it is lost, Sparkle takes a new one after 20 days, but only from a disk image signed by the same Apple team.
+- **The Sparkle key.** If it is lost, Sparkle takes a new one after 20 days, but only from a disk image signed by the same Apple team: [If a key is lost](../../ship/README.md#if-a-key-is-lost).
 - **Version numbers only grow.** Sparkle takes `0.6.0-rc.1` and `0.6.0` for the same, so the app also gets a plain number: 5999.1, then 6000.
 
 ## Tried on 30 December 2026
@@ -83,4 +89,4 @@ With small throwaway apps, keys and a local address, on an Apple chip. The real 
 | Sparkle: changed archive, wrong key, changed list, older version, archive older than its list, needs macOS 99 | All refused, old app whole |
 | Sparkle: another Apple team, another bundle id, with the right key | Installed. That is why `ship/` stops at them |
 | 0.5.6's updater (`tauri-plugin-updater` 2.14.1) in a small app, with an archive of the new form | Installed and restarted, signature whole |
-| The same: changed archive, wrong key, older version | Refused. An archive older than its list says was installed |
+| The same: changed archive, wrong key, older version | Refused. An archive older than its list says was installed: its signature named no version. Now they do |
