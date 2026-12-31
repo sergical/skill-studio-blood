@@ -1,7 +1,7 @@
 /// `skill-studio mcp`: the commands as tools for an agent, over MCP on standard input and output. The tools come from the table of commands, and a call runs this same program with `--json`, so its answer is the command's own.
 namespace app
 
-/// The most characters of an answer that a tool gives. Agents cut a longer one or refuse it, so then `data` is left out: `said` has the same in words. Of a home with 440 skills `list` has 900,000 with `data` and 30,000 without.
+/// The most characters of an answer that a tool gives. Agents cut a longer one or refuse it, so then `data` is left out, as `said` has the same in words, and then the end of `said`. Of a home with 440 skills `list` has 900,000 with `data` and 30,000 without.
 const MOST: u64 = 40000
 
 /// How long the person's shell may take to start.
@@ -20,15 +20,15 @@ fn in_own_session(cmd: std.sys.Command, input: str) -> std.sys.Output needs { st
     child.close()?
 }
 
-/// What an agent that was started from the Dock lacks, asked of the person's own shell as a new terminal window would: the variables that say where agents keep their folders, and the rest of `PATH`. One that is set stays, also an empty one.
-fn from_shell() -> Vec<str> needs { std.sys.Process, std.sys.Env } {
+/// What an agent that was started from the Dock lacks, asked of the person's own shell as a new terminal window would: the variables that say where agents keep their folders, and the rest of `PATH`. One that is set stays, also an empty one. `None` when the shell does not tell.
+fn from_shell() -> Option<Vec<str>> needs { std.sys.Process, std.sys.Env } {
     let cmd = std.sys.command(std.sys.Env.var_non_empty("SHELL") ?? "/bin/zsh")
     for a in ["-l", "-i", "-c", "/bin/echo '${MARK}'; /usr/bin/env -0; /bin/echo '${MARK}'"] { std.sys.arg(mut cmd, a) }
     cmd.cwd = std.sys.Env.var("HOME") ?? "/"
     std.sys.timeout(mut cmd, SHELL_WAIT * 1_000_000_000)
-    let said = try { in_own_session(cmd, "")?.stdout } catch { std.sys.IoError { .. } => return [] }
+    let said = try { in_own_session(cmd, "")?.stdout } catch { std.sys.IoError { .. } => return .None }
     let parts = said.split("${MARK}\n")
-    if parts.len() != 3 { return [] }
+    if parts.len() != 3 { return .None }
     let (out, wanted): (Vec<str>, Vec<str>) = ([], agents.variables())
     wanted.append_move(["XDG_STATE_HOME", sources.CLAUDE_ROOM])
     for line in parts[1].split("\0") {
@@ -41,7 +41,7 @@ fn from_shell() -> Vec<str> needs { std.sys.Process, std.sys.Env } {
             out.push("PATH=${std.text.join(dirs, ":")}")
         }
     }
-    out
+    .Some(out)
 }
 
 /// An argument of a tool. `option` is the option it stands for, or empty for a word of the command. `flag` is one that is there or not, and `many` one that takes a list.
@@ -76,20 +76,37 @@ fn quoted(text: str) -> str { std.json.encode(text) }
 fn tool_of(c: Command) -> mcp.Tool fails { mcp.Error } {
     let (fields, needed): (Vec<str>, Vec<str>) = ([], [])
     for a in arguments(c) {
-        let kind = if a.flag { "\"type\":\"boolean\"" } else if a.many { "\"type\":\"array\",\"items\":{\"type\":\"string\"}" } else if a.name == "limit" { "\"type\":\"integer\",\"minimum\":1" } else { "\"type\":\"string\"" }
+        let kind = if a.flag { "\"type\":\"boolean\"" } else if a.many { "\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"string\"}" } else if a.name == "limit" { "\"type\":\"integer\",\"minimum\":1" } else { "\"type\":\"string\"" }
         let choices = if a.choices.is_empty() { "" } else { ",\"enum\":[${std.text.join(a.choices.map { x => quoted(x) }, ",")}]" }
         fields.push("${quoted(a.name)}:{${kind}${choices}${if a.about.is_empty() { "" } else { ",\"description\":${quoted(a.about)}" }}}")
         if a.needed { needed.push(quoted(a.name)) }
     }
     let schema = "{\"type\":\"object\",\"properties\":{${std.text.join(fields, ",")}},\"required\":[${std.text.join(needed, ",")}],\"additionalProperties\":false}"
     let about = std.text.replace("${c.about}.${if c.more.is_empty() { "" } else { "\n${c.more}" }}", "on standard input", "in `text`")
+    // MCP has no word for "can be undone", and "not destructive" would say that a tool only adds.
     let tool = mcp.Tool.new(c.name.clone(), about, mcp.Schema.parse(schema)?)
-    tool.annotations = .Some(mcp.Tool.Annotations { read_only_hint: .Some(!c.writes), destructive_hint: if c.writes { .Some(c.name == "remove") } else { .None } })
+    tool.annotations = .Some(mcp.Tool.Annotations { read_only_hint: .Some(!c.writes), destructive_hint: if c.writes { .Some(true) } else { .None } })
     tool
 }
 
-/// `v` as the word a person would type, or `None` when it is none.
-fn typed_word(v: std.json.Value) -> Option<str> { match v { .Str { value } => .Some(value.clone()), .Number { value } => .Some(value.text.clone()), _ => .None } }
+/// The words that `v` stands for as argument `a`, or `None` when it is not what the tool asks for.
+fn given_as(a: Argument, v: std.json.Value) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    match v {
+        .Bool { value } => { if !a.flag { return .None }; if value { out.push(a.option.clone()) } }
+        // Of days = 7 there is one reading, though the tool asks for a text.
+        .Number { value } => { if a.flag || a.many || !a.choices.is_empty() { return .None }; out.push(value.text.clone()) }
+        .Str { value } => { if a.flag || a.many || a.name == "limit" || (!a.choices.is_empty() && !a.choices.contains(value)) { return .None }; out.push(value.clone()) }
+        .List { items } => {
+            if !a.many || items.len() == 0 { return .None }
+            for i in 0..items.len() { let .Str { value } = items[i] else { return .None }; out.push(value.clone()) }
+        }
+        _ => return .None
+    }
+    .Some(out)
+}
+
+fn wanted_for(a: Argument) -> str { if a.flag { "true or false" } else if a.many { "a list of one or more texts" } else if a.name == "limit" { "a number" } else if !a.choices.is_empty() { "one of ${std.text.join(a.choices, ", ")}" } else { "a text" } }
 
 /// What a person would type for the tool of command `c` with the arguments `given`, and the text for its standard input. Or why that cannot be.
 fn as_typed(c: Command, given: std.json.Value) -> Result<(Vec<str>, str), str> {
@@ -98,23 +115,19 @@ fn as_typed(c: Command, given: std.json.Value) -> Result<(Vec<str>, str), str> {
     let words: Vec<str> = [c.name.clone()]
     for i in 0..names.len() { if !(all.any { a => a.name == names[i] }) { return .Err("${c.name} takes no ${names[i]}. It takes ${spoken(all.map { a => a.name.clone() })}.") } }
     for a in all {
-        let value: std.json.Value = .Null
-        for i in 0..names.len() { if names[i] == a.name { value = values[i].clone() } }
-        if value is .Null {
+        let value: Option<std.json.Value> = .None
+        for i in 0..names.len() { if names[i] == a.name { value = .Some(values[i].clone()) } }
+        let .Some(v) = value else {
             if a.needed { return .Err("${c.name} needs ${a.name}.") }
             if a.option.is_empty() && open.is_empty() { open = a.name.clone() }
             continue
         }
-        let its: Vec<str> = []
-        if a.flag {
-            let .Bool { value: on } = value else { return .Err("${a.name} is true or false.") }
-            if on { words.push(a.option.clone()) }
-            continue
-        }
-        if value is .List { items } && a.many { for i in 0..items.len() { its.push(typed_word(items[i]) ?? { return .Err("${a.name} is a list of texts.") }) } } else { its.push(typed_word(value) ?? { return .Err("${a.name} is ${if a.many { "a list of texts" } else { "a text" }}.") }) }
+        // Taken as left out, a wrong value would make the change a wider one: `here` null would remove the skill everywhere.
+        let its = given_as(a, v) ?? { return .Err("${a.name} is ${wanted_for(a)}. Leave it out if you do not mean to give it.") }
+        if a.flag { words.append_move(its); continue }
         if c.name == "new" && a.name == "text" { text = its[0].clone(); continue }
         if a.option.is_empty() {
-            if !open.is_empty() && !its.is_empty() { return .Err("${a.name} needs ${open} too.") }
+            if !open.is_empty() { return .Err("${a.name} needs ${open} too.") }
             // It would be read as an option, which has an argument of its own.
             if its.find({ w => w.starts_with("-") }) is .Some(w) { return .Err("${a.name} cannot be ${w}.") }
             words.append_move(its)
@@ -123,14 +136,36 @@ fn as_typed(c: Command, given: std.json.Value) -> Result<(Vec<str>, str), str> {
     .Ok((words, text))
 }
 
-/// The answer `out` of a command as a tool gives it, without `data` when that makes it too long for an agent.
+fn length(text: str) -> u64 { let n: u64 = 0; for _ in text.chars() { n += 1 }; n }
+
+/// The first `most` characters of `text`.
+fn beginning(text: str, most: u64) -> str {
+    let (n, bytes): (u64, u64) = (0, 0)
+    for c in text.chars() { if n == most { break }; n += 1; bytes += if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 } }
+    text[0..bytes].clone()
+}
+
+/// The answer `out` of a command as a tool gives it: without `data`, and with the beginning of `said`, when it is too long for an agent.
 fn shortened(out: str) -> str {
-    if out.len() <= MOST { return out.trim_end().clone() }
+    let all = length(out)
+    if all <= MOST { return out.trim_end().clone() }
     let whole = try { std.json.decode<std.json.Value>(out)? } catch { std.json.Bad { .. } => return out.trim_end().clone() }
     let .Object { keys: names, values } = whole else { return out.trim_end().clone() }
-    let parts: Vec<str> = []
-    for i in 0..names.len() { parts.push("${quoted(names[i])}:${if names[i] == "data" { "null" } else { std.json.encode(values[i]) }}") }
-    parts.push("\"cut\":${quoted("`data` is left out, because the answer has ${out.len()} characters. `said` has it in words. For less, name one skill, or give limit or another filter where the tool has one.")}")
+    let (parts, said, at, rest): (Vec<str>, str, u64, u64) = ([], "", 0, 400)
+    for i in 0..names.len() {
+        if names[i] == "said" && values[i] is .Str { value } { said = value.clone(); at = i }
+        parts.push("${quoted(names[i])}:${if names[i] == "data" { "null" } else { std.json.encode(values[i]) }}")
+        rest += if names[i] == "said" { 0 } else { length(parts[i]) + 1 }
+    }
+    let kept = said.clone()
+    // A line end and a quote are two characters in JSON, so one cut may not do.
+    while length(quoted(kept)) + rest > MOST && !kept.is_empty() {
+        let (over, now) = (length(quoted(kept)) + rest - MOST, length(kept))
+        kept = beginning(kept, if over < now { now - over } else { 0 })
+    }
+    let whole_said = kept == said
+    if !whole_said { parts[at] = "\"said\":${quoted(kept)}" }
+    parts.push("\"cut\":${quoted("`data` is left out, because the answer has ${all} characters. ${if whole_said { "`said` has it in words." } else { "`said` is only the beginning of its ${length(said)} characters." }} For less, name one skill, or give limit or another filter where the tool has one.")}")
     "{${std.text.join(parts, ",")}}"
 }
 
@@ -169,8 +204,10 @@ fn serve() -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env
         let more: Option<Vec<str>> = .None
         while runner.next(mut session)? is .Some(event) {
             let .CallTool { call } = event else { continue }
-            if more is .None { more = .Some(from_shell()) }
-            let _ = session.reply_tool(call.id, answered(me, more ?? [], call))
+            if more is .None { more = from_shell() }
+            // Without the shell's word a change could go to a folder that the agents do not read. The next call asks again.
+            let result = if more is .Some(known) { answered(me, known, call) } else { mcp.Tool.Result.error("Nothing was done. The shell ${std.sys.Env.var_non_empty("SHELL") ?? "/bin/zsh"} did not say within ${SHELL_WAIT} seconds which variables it sets, so it is not known where the agents keep their folders. Try again. If it stays so, the person can start this server with SHELL=/bin/sh, and with the variables that move an agent's folder, such as CODEX_HOME, if they have any.") }
+            let _ = session.reply_tool(call.id, result)
         }
         0
     } catch {
