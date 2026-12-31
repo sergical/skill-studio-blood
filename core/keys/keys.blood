@@ -553,7 +553,9 @@ fn yaml_into(doc: yaml.Doc, id: yaml.NodeId, path: Vec<str>, elem: bool, mut out
     let kind = doc.kind(id)
     if kind is .Scalar || kind is .Alias {
         // A key without a value holds nothing, like an empty list.
-        if !doc.is_null(id) { out.push(leaf(path, doc.as_str(id) ?? "*", elem)) }
+        // One at the left edge keeps its quotes: agents do not take "True" and True for the same.
+        let q = if path.len() > 1 { "" } else if doc.scalar_style(id) is .Single { "'" } else if doc.scalar_style(id) is .Double { "\"" } else { "" }
+        if !doc.is_null(id) { out.push(leaf(path, "${q}${doc.as_str(id) ?? "*"}${q}", elem)) }
         return
     }
     let next = doc.first_child(id)
