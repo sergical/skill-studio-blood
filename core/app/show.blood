@@ -140,13 +140,14 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
     }
     out = "${titles(a, copies)?}${out}"
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
-    let told: Vec<str> = []
+    let (told, taken_back): (Vec<str>, Vec<(sources.Skill, sources.Source)>) = ([], claimed(from.sources))
     for c in copies {
         let at = c.path.clone()
         told.push(at.clone())
         let of = from.of_skill(at, "")
         out.push(origins(of, at, home))
         for s in of.sources { if !here.sources.contains(s) { here.sources.push(s.clone()) } }
+        for (k, by) in taken_back { if (k.folders ?? []).contains(at) { let (said, way) = claim(k, by, home); out.push("${said}.\n"); offers.push(way) } }
         here.by_hand.append_cloned(of.by_hand)
         here.not_known.append_cloned(of.not_known)
     }

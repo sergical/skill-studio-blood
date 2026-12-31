@@ -1,0 +1,315 @@
+/// `own`: a skill that an installer put here becomes the person's. The installer's record lets go of it and Skill Studio's names it, so that no installer writes over what the person edits in it.
+namespace app
+
+/// What installer `i` does next that writes a skill of its record anew.
+fn its_run(i: sources.Installer) -> str { if i is .NpxSkills { "the next update of npx skills" } else { "the next install of ${installer(i)}" } }
+
+/// The command that makes the skills `names` a person's own.
+fn to_own(say: str, names: Vec<str>, here: bool) -> answer.Next {
+    let args: Vec<str> = ["own"]
+    args.append_cloned(names)
+    if here { args.push("--here") }
+    answer.Next { say: say.clone(), args }
+}
+
+/// Each record of an installer among `from`, those of a repo or those for the Mac, that writes over the skill `name` in `folder` at its next run, with what it says of it: `None` for a list that only asks for one of the name. `is` is the skill by the record of another source, `of`.
+/// What `sync` of dotagents only wrote down where it lay is not copied, see `only_lies`.
+fn holders(from: Vec<sources.Source>, name: str, folder: str, of: Option<sources.Source>, is: Option<sources.Skill>, here: bool) -> Vec<(sources.Source, Option<sources.Skill>)> needs { disk.Read } {
+    let out: Vec<(sources.Source, Option<sources.Skill>)> = put_there(from, folder, here).map { x => (x.0.clone(), .Some(x.1.clone())) }
+    let all = from.filter { s => s.installer is .Dotagents | .NpxSkills && (s.repo is .Some(_)) == here }
+    let (source, inside) = (if of is .Some(s) { s.name.clone() } else { "" }, if is is .Some(k) { k.inside.clone() ?? "" } else { "" })
+    for s in all { if !(out.any { x => x.0.records == s.records }) && s.asks_for(name, source, inside, folder) { out.push((s.clone(), .None)) } }
+    out
+}
+
+/// Those of `holders` whose record says that they put the skill in `folder` there.
+fn put_there(from: Vec<sources.Source>, folder: str, here: bool) -> Vec<(sources.Source, sources.Skill)> needs { disk.Read } {
+    let out: Vec<(sources.Source, sources.Skill)> = []
+    for s in from {
+        if !(s.installer is .Dotagents | .NpxSkills) || (s.repo is .Some(_)) != here { continue }
+        if (s.skills ?? []).find({ k => k.installed == .Some(true) && (k.folders ?? []).contains(folder) && !s.is_original(k) }) is .Some(k) { out.push((s.clone(), k.clone())) }
+    }
+    out
+}
+
+/// The source that Skill Studio's record names for the skill in `folder`, with the skill.
+fn own_record(from: Vec<sources.Source>, folder: str, here: bool) -> Option<(sources.Source, sources.Skill)> {
+    for s in from { if s.installer is .SkillStudio && (s.repo is .Some(_)) == here && (s.skills ?? []).find({ k => (k.folders ?? []).contains(folder) }) is .Some(k) { return .Some((s.clone(), k.clone())) } }
+    .None
+}
+
+/// The name of a skill's folder. Each record, and so its line in ours, goes by that.
+fn last_of(folder: str) -> str { std.path.file_name(folder) ?? folder }
+
+/// The records that `own` has to change for the skill in `folder`: its `holders`, and each list of dotagents that has a row for every skill of some source, which may have one of that name as well. Only a guess speaks for that one, so nothing warns of it.
+fn letting_go(from: Vec<sources.Source>, folder: str, here: bool) -> Vec<(sources.Source, Option<sources.Skill>)> needs { disk.Read } {
+    let (ours, mine): (Option<sources.Source>, Option<sources.Skill>) = if own_record(from, folder, here) is .Some((s, k)) { (.Some(s), .Some(k)) } else { (.None, .None) }
+    let (name, out) = (last_of(folder), holders(from, last_of(folder), folder, ours, mine, here))
+    if out.is_empty() && ours is .None { return out }
+    for s in from { if (s.repo is .Some(_)) == here && !(out.any { x => x.0.records == s.records }) && s.may_bring(name) { out.push((s.clone(), .None)) } }
+    out
+}
+
+/// The skills that are the person's own by `from`, and that an installer writes over at its next run all the same, since another program brought back what its list said, or a person installed the skill again.
+fn claimed(from: Vec<sources.Source>) -> Vec<(sources.Skill, sources.Source)> needs { disk.Read } {
+    let out: Vec<(sources.Skill, sources.Source)> = []
+    for s in from {
+        if !(s.installer is .SkillStudio) { continue }
+        for k in s.skills ?? [] { for f in k.folders ?? [] { for (o, _) in holders(from, k.name, f, .Some(s.clone()), .Some(k.clone()), s.repo is .Some(_)) { if !(out.any { x => x.0 == k && x.1.records == o.records }) { out.push((k.clone(), o.clone())) } } } }
+    }
+    out
+}
+/// What to say of one of these, and what to do.
+fn claim(k: sources.Skill, by: sources.Source, home: str) -> (str, answer.Next) {
+    ("${k.name} is yours, but ${spoken(by.records.map { f => answer.short(home, f) })} ${if by.records.len() == 1 { "asks" } else { "ask" }} for it too, so ${its_run(by.installer)} writes over it", to_own("To keep ${k.name} as it is here", [k.name.clone()], by.repo is .Some(_)))
+}
+
+/// Where the skill `k` of the installer's source `s` came from, as Skill Studio writes it down. `None` when that is no git repo, such as another folder on this Mac.
+fn came_of(s: sources.Source, k: sources.Skill) -> Option<wants.Came> {
+    let address: str = s.address.clone()?
+    if address.starts_with("/") || address.starts_with("file:") { return .None }
+    let name = std.text.strip_prefix(s.name, "git:") ?? s.name
+    // dotagents writes down a commit whether or not a person wants to stay at it.
+    let pin: Option<str> = if k.at.pin is .Some(p) && s.installer is .Dotagents && fetch.is_hex(p) { .None } else { k.at.pin.clone() }
+    let at: str = k.at.commit.clone() ?? ""
+    .Some(wants.Came { from: if sources.key_of(name) == sources.key_of(address) { name } else { address }, path: k.inside.clone() ?? "", at: at.clone(), pin, tree: if at.is_empty() { k.tree.clone() } else { .None } })
+}
+
+/// The edits that give the skill in `folder` something of its own for each of its links into the copy of the source that dotagents keeps for itself, and writes anew at each install: a link to the same file in the skill, or a copy. `dir` is the folder in it that is looked at.
+fn freed(home: str, folder: str, dir: str) -> Vec<change.Edit> needs { disk.Read } fails { std.sys.IoError } {
+    let (out, kept): (Vec<change.Edit>, str) = ([], disk.Read.resolve(std.path.join(home, ".local/dotagents")) ?? { return [] })
+    for e in disk.Read.list(dir)? {
+        let path = std.path.join(dir, e.name)
+        if e.kind is .Dir { out.append_move(freed(home, folder, path)?); continue }
+        if !(e.kind is .Symlink) { continue }
+        let real = disk.Read.resolve(path) ?? ""
+        if !sources.within(real, kept) { continue }
+        let (rel, parts, holds) = (path[folder.len() + 1..path.len()].clone(), real.split("/"), disk.print(real)?)
+        let twin = ""
+        for i in 1..parts.len() { let at = std.text.join(parts.slice(i, parts.len()), "/"); if twin.is_empty() && at != rel && (disk.print(std.path.join(folder, at)) ?? .Nothing) == holds { twin = at } }
+        out.push(change.put_of(path, if !twin.is_empty() { .Link { target: "${std.text.repeat("../", std.text.count(rel, "/"))}${twin}" } } else if holds is .File { hash } { .File { from: real, holds: hash } } else { .Folder { from: real, holds: disk.whole(real, disk.litter())? } }))
+    }
+    out
+}
+
+/// The file from which chezmoi writes the one at `path` in the home folder, or `None`. It is found by its name, and chezmoi is not run.
+fn kept_by(home: str, path: str) -> Option<str> needs { disk.Read } {
+    let top = std.path.join(home, ".local/share/chezmoi")
+    let root: Option<str> = change.text_at(std.path.join(top, ".chezmoiroot")) ?? Option<str>.None
+    let at = std.path.join(top, (root ?? "").trim())
+    let rel = std.text.strip_prefix(path, "${home}/") ?? { return .None }
+    for part in rel.split("/") {
+        let e = (disk.items(at) ?? []).find { e => plain_name(e.name) == part }?
+        at = std.path.join(at, e.name)
+    }
+    .Some(at)
+}
+fn plain_name(name: str) -> str {
+    let out = std.text.strip_suffix(name, ".tmpl") ?? name.clone()
+    for mark in ["encrypted_", "private_", "readonly_", "exact_", "empty_", "executable_"] { out = std.text.strip_prefix(out, mark) ?? out }
+    if out.starts_with("dot_") { ".${out[4..out.len()]}" } else { out }
+}
+
+/// One skill that `own` takes over: its folder, the records that let go of it, where it came from, the edits to its links and copies, and what is said of those. `ours` says that Skill Studio's record has it already.
+struct Owned { name: str, folder: str, by: Vec<(sources.Source, Option<sources.Skill>)>, came: Option<wants.Came>, edits: Vec<change.Edit>, says: Vec<sources.Say>, links: Vec<str>, copies: Vec<str>, ours: bool }
+
+/// Of `folders`, each with a skill called `name`, the one in the folder that agents share, first under that name.
+fn foremost(a: Look, folders: Vec<str>, name: str) -> str needs { disk.Read } {
+    let shared = disk.firm(std.path.join(a.facts.folder, "${SHARED}/${name}"))
+    if folders.contains(shared) { shared } else { folders.find({ f => (std.path.parent(f) ?? "") == (std.path.parent(shared) ?? "") }) ?? folders[0].clone() }
+}
+
+/// Works out how the skill called `word` becomes the person's own, in each folder an installer put it, or gives what there is to say when nothing has to change. `now` is the look from the folder of `r`, and `a` the one from the home folder or the repo it is about.
+fn owned(r: Run, now: Look, a: Look, from: sources.Origins, word: str, here: bool) -> Result<Vec<Result<Owned, str>>, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    if plan.named(now.facts, word).is_empty() {
+        let (found, _) = plugins_of(now, from, word)
+        if found.find({ s => s.installer.has_plugins() }) is .Some(s) { return .Err(because("${sources.public(word)} ${if s.name == word { "is" } else { "comes with ${s.name}," }} one of ${installer(s.installer)}. Its agent installs and updates a plugin whole, so no skill can be taken out of it", [])) }
+        if found.find({ s => s.installer is .Dotagents | .NpxSkills }) is .Some(s) { let names = (s.skills ?? []).filter { k => k.installed == .Some(true) }.map { k => k.name.clone() }; return .Err(because("${sources.public(word)} is a source, and own takes skills by their names", [to_own("To have all its skills as yours", names, s.repo is .Some(_))])) }
+        let no: answer.Answer<answer.Changed> = no_source(now, from, r.home, word)
+        return .Err(answer.Answer { said: "Nothing was changed. ${no.said}", ..no })
+    }
+    let (called, found) = match by_name(now, a, word, here, "this repo", "own") { .Err(no) => return .Err(no), .Ok(x) => x }
+    let folders: Vec<str> = []
+    for e in found { if e.kind is .Folder && !folders.contains(behind(a, e)) { folders.push(behind(a, e)) } }
+    if folders.is_empty() { return .Err(because("${called} is only a link here, to ${answer.short(r.home, behind(a, found[0]))}. What is there is not an installer's", [])) }
+    // Of several folders with a skill of that name each one counts that an installer put there and writes in, by the name of the folder: copies under one name are one skill. A copy that a person made for themselves has no say.
+    let held = folders.filter { f => (!put_there(from.sources, f, here).is_empty() || own_record(from.sources, f, here) is .Some(_)) && !letting_go(from.sources, f, here).is_empty() }
+    let ours = folders.filter { f => own_record(from.sources, f, here) is .Some(_) }
+    let (names, one, out): (Vec<str>, Vec<str>, Vec<Result<Owned, str>>) = ([], [], [])
+    for f in held { if !names.contains(last_of(f)) { names.push(last_of(f)); one.push(foremost(a, held.filter { x => last_of(x) == last_of(f) }, last_of(f))) } }
+    if held.is_empty() { one.push(foremost(a, if ours.is_empty() { folders } else { ours }, called)) }
+    for f in one { match owned_at(r, a, from, called, folders, f, here)? { .Err(no) => return .Err(no), .Ok(x) => out.push(x) } }
+    .Ok(out)
+}
+
+/// The same for the skill `called` so in `folder`, one of the `folders` that have a skill of that name.
+fn owned_at(r: Run, a: Look, from: sources.Origins, called: str, folders: Vec<str>, folder: str, here: bool) -> Result<Result<Owned, str>, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
+    if here && !change.under(folder, a.facts.root, false) { return .Err(because("${called} is outside this repo, in ${answer.short(r.home, folder)}", [])) }
+    if from.sources.find({ s => s.installer is .ClaudeCode && (s.skills ?? []).any { k => (k.folders ?? []).contains(folder) } }) is .Some(_) { return .Err(because("${called} is Claude Code's own: it brings it itself, and would put it back", [])) }
+    let name = last_of(folder)
+    let (ours, mine): (Option<sources.Source>, Option<sources.Skill>) = if own_record(from.sources, folder, here) is .Some((s, k)) { (.Some(s), .Some(k)) } else { (.None, .None) }
+    let by = letting_go(from.sources, folder, here)
+    for f in folders { if last_of(f) == name { for (s, k) in put_there(from.sources, f, here) { if !(by.any { x => x.0.records == s.records }) { by.push((s.clone(), .Some(k.clone()))) } } } }
+    // Two files hold every record of one installer.
+    if by.is_empty() {
+        if from.sources.find({ s => s.installer is .Dotagents | .NpxSkills && (s.skills ?? []).any { k => (k.folders ?? []).any { f => f != folder && sources.within(folder, f) } } }) is .Some(s) { return .Err(because("${called} lies inside another skill, which ${installer(s.installer)} put here", (s.skills ?? []).filter { k => (k.folders ?? []).any { f => sources.within(folder, f) } }.map { k => to_own("To have that one as yours, with what is in it", [k.name.clone()], here) })) }
+        if ours is .Some(s) { return .Ok(.Err("${called} is yours already: ~/${WANTS} says that it is from ${s.name}, and no installer has it.")) }
+        return .Ok(.Err("${called} is yours already: it was made by hand or added from a folder, and no installer has it."))
+    }
+    let said: Vec<wants.Came> = []
+    for (s, is) in by { if is is .Some(k) && came_of(s, k) is .Some(c) { said.push(c) } }
+    let came: Option<wants.Came> = .None
+    if !said.is_empty() {
+        let c = said[said.find_index { c => !c.at.is_empty() } ?? 0].clone()
+        // Of two records that name different versions it is not known which one is here.
+        if said.any({ o => sources.key_of(o.from) != sources.key_of(c.from) || o.path != c.path || (!o.at.is_empty() && o.at != c.at) }) { c.at = ""; c.tree = .None }
+        if mine is .Some(k) { c.before = k.before.clone() }
+        came = .Some(c)
+    }
+    let out = Owned { name: name.clone(), folder: folder.clone(), by: by.clone(), came, edits: [], says: [], links: [], copies: [], ours: ours is .Some(_) }
+    let also = folders.clone()
+    for (s, is) in by {
+        if is is .Some(k) { for f in s.copies(k, r.home)? ?? [] { if !also.contains(f) { also.push(f.clone()) } } }
+        let there = if is is .Some(k) { k.name.clone() } else { name.clone() }
+        out.says.append_move(s.without([there], false, [], true) ?? { return .Err(shut_record(r, s, name)) })
+    }
+    // One copy stays, and the others become links to it, or an edit in one would not be in the next.
+    let holds = disk.whole(folder, disk.litter())?
+    // A folder of another name is no copy of this skill: another installed one, or the person's.
+    also.retain { f => last_of(f) == name || (disk.whole(f, disk.litter()) ?? "") != holds }
+    let apart = also.filter { f => f != folder && (disk.whole(f, disk.litter()) ?? "") != holds }
+    if !apart.is_empty() {
+        let all: Vec<str> = [folder.clone()]
+        all.append_move(apart)
+        let shown = all.map { f => answer.short(r.home, f) }
+        return .Err(because("there is more than one copy of ${name}, and they do not hold the same:\n${listed(shown)}Take away the one you do not want by its path, and then ask again", shown.map { p => take("Take away the one at ${p}", p, here) }))
+    }
+    let root = "${disk.Read.resolve(a.facts.folder) ?? a.facts.folder}/"
+    for f in also {
+        if f == folder { continue }
+        out.copies.push(answer.short(r.home, f))
+        out.edits.push(change.put_of(f, .Link { target: if f.starts_with(root) && folder.starts_with(root) { "${std.text.repeat("../", std.text.count(f[root.len()..f.len()], "/"))}${folder[root.len()..folder.len()]}" } else { folder.clone() } }))
+    }
+    if by.any({ x => x.0.installer is .Dotagents }) { for e in freed(r.home, folder, folder)? { out.links.push(change.path_of(e)[folder.len() + 1..].clone()); out.edits.push(e.clone()) } }
+    .Ok(.Ok(out))
+}
+
+/// The refusal where the record of source `s` is written in a way this program does not change.
+fn shut_record(r: Run, s: sources.Source, name: str) -> answer.Answer<answer.Changed> {
+    because("${spoken(s.records.map { f => answer.short(r.home, f) })} ${if s.records.len() == 1 { "is" } else { "are" }} not written in a way this program can change safely. While ${name} is named there, ${its_run(s.installer)} writes over it: take it out there yourself", [])
+}
+
+/// What `own` says of the skill `x`, a repo's with `here`: from where it is, and what that means for a later version.
+fn Owned.told(x: Owned, here: bool) -> str {
+    let .Some(c) = x.came else { return if x.ours { "" } else { "No git repo is known for ${x.name}, so update cannot bring another version of it. It is like a skill you made.\n" } }
+    let from = "~/${WANTS} says that ${x.name} is from ${sources.public(c.from)}${if c.path.is_empty() || c.path == "." { "" } else { " (${c.path})" }}"
+    if !c.at.is_empty() { return "${from}, at commit ${short_commit(c.at)}${if c.pin is .Some(p) { ", and stays at ${short_commit(p)}" } else { "" }}.\n" }
+    if c.tree is .Some(_) { return "${from}. Its record had no commit, but the hash of the folder, which tells as well what you edited.\n" }
+    "${from}. Which version of it is here is not known, since the record does not say. No installer writes over it now, and skill-studio ${std.text.join(to_update(x.name, ["--original"], here).map { w => disk.typed(w) }, " ")} brings the source's own. What you edited cannot be told from what the source changed.\n"
+}
+
+/// What `own` would do: `all` it takes over, the records that let go of those, and the change that does it. `idle` says which are the person's already. `a` is the look from the home folder or the repo it is about.
+struct Taking { a: Look, all: Vec<Owned>, records: Vec<str>, idle: str, change: change.Change }
+
+/// Works out what `own` does with the skills `words`, those in the home folder or with `here` those of the repo. `now` is the look from the folder of `r`. `own` and `redo` of one both go by this.
+fn taking(r: Run, now: Look, words: Vec<str>, here: bool) -> Result<Taking, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    if here && (disk.Read.resolve(now.facts.root) ?? now.facts.root) == (disk.Read.resolve(r.home) ?? r.home) { return .Err(because("--here is for a repo, and this is your home folder", [])) }
+    if here && leads_out(r, now.facts.root) is .Some(leads) { return .Err(because("${answer.short(r.home, std.path.join(now.facts.root, SHARED))} leads out of this repo, to ${answer.short(r.home, leads)}. What is there is not this repo's alone", [])) }
+    let a = look(r.who, r.home, if here { now.facts.root.clone() } else { r.home.clone() })
+    if barred(hiding(a.facts.unread), r.home) is .Some(no) { return .Err(no) }
+    let from = sources.read(a.facts, a.agents, r.state)
+    // A record that cannot be read may name any skill.
+    let lost = from.unread.filter { u => ["agents.toml", "agents.lock", "skills-lock.json", ".skill-lock.json", WANTS].any({ n => u.path.ends_with("/${n}") }) && (!here || sources.within(u.path, a.facts.root) || u.path == std.path.join(r.home, WANTS)) }
+    if barred(lost, r.home) is .Some(no) { return .Err(no) }
+    let (all, idle): (Vec<Owned>, str) = ([], "")
+    for word in words {
+        match owned(r, now, a, from, word, here)? {
+            .Err(no) => return .Err(no),
+            .Ok(found) => for one in found { match one {
+                .Err(why) => idle.push("${why}\n"),
+                .Ok(x) => { if !(all.any { y => y.folder == x.folder }) { all.push(x.clone()) } }
+            } }
+        }
+    }
+    let (edits, records): (Vec<change.Edit>, Vec<str>) = ([], [])
+    for x in all { edits.append_cloned(x.edits) }
+    if here && outside(r, a, edits, "this repo") is .Some(why) { return .Err(because(why, [])) }
+    // Where a skill came from is written before its installer's record lets go of it.
+    let came = all.filter { x => x.came is .Some(_) }.map { x => (x.name.clone(), x.came.clone()) }
+    if !came.is_empty() { match recorded(a, if here { answer.short(r.home, a.facts.root) } else { "" }, came)? { .Err(no) => return .Err(answer.refused(.Failed, no)), .Ok(x) => edits.append_move(x) } }
+    match edits_for(a, all.map { x => x.says.clone() })? {
+        .Err(i) => return .Err(shut_record(r, all[i].by[0].0, all[i].name)),
+        .Ok(x) => {
+            if here && outside(r, a, x, "this repo") is .Some(why) { return .Err(because(why, [])) }
+            for e in x { records.push(change.path_of(e)) }
+            edits.append_move(x)
+        }
+    }
+    // The answer promises that no installer writes over them. So the records are read as they will be, and must not name one any more.
+    let texts = texts_with(edits)?
+    let still = provide { Over(texts) } { held_still(sources.read(a.facts, a.agents, r.state).sources, all, here) }
+    if still is .Some((name, by)) { return .Err(because("that would not keep ${name}: ${spoken(by.records.map { f => answer.short(r.home, f) })} would still ask for it, and ${its_run(by.installer)} would write over it. Take it out there yourself, and then ask again", [])) }
+    let names = all.map { x => x.name.clone() }
+    let c = change.new(std.text.join(to_own("", names, here).args, " "), r.home, a.facts.folder, edits, [])
+    c.counted = r.who.map { g => g.key.clone() }
+    c.about.append_cloned(names)
+    .Ok(Taking { a, all, records, idle, change: c })
+}
+
+/// The first of the skills `all` that an installer still writes over by the records `from`, those from after the change, with that installer's record. Each is asked for by all that said where it came from.
+fn held_still(from: Vec<sources.Source>, all: Vec<Owned>, here: bool) -> Option<(str, sources.Source)> needs { disk.Read } {
+    for x in all {
+        let known: Vec<(Option<sources.Source>, Option<sources.Skill>)> = [if own_record(from, x.folder, here) is .Some((s, k)) { (.Some(s), .Some(k)) } else { (.None, .None) }]
+        for (s, is) in x.by { if is is .Some(_) { known.push((.Some(s.clone()), is.clone())) } }
+        for (s, k) in known { for (by, _) in holders(from, x.name, x.folder, s, k, here) { return .Some((x.name.clone(), by.clone())) } }
+        for s in from { if (s.repo is .Some(_)) == here && s.may_bring(x.name) { return .Some((x.name.clone(), s.clone())) } }
+    }
+    .None
+}
+
+/// Why `redo` does not make the change `c` again, an `own`, by `now`, the look from the folder it was made in: `own` for the same skills would do something else now, or nothing. What it did then may leave out what an installer asks for since, or put back what was edited since.
+fn other_own(r: Run, now: Look, c: change.Change) -> Option<answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    if !c.asked.starts_with("own ") { return .None }
+    let here = c.asked.ends_with(" --here")
+    let t = match taking(Run { folder: c.from.clone(), ..r.clone() }, now, c.about, here)? { .Ok(t) => t, .Err(no) => return .Some(offered_from(r, c.from, no)) }
+    if t.all.is_empty() { return .Some(because("${spoken(c.about)} ${if c.about.len() == 1 { "is" } else { "are" }} no installer's any more", [])) }
+    let (does, did, sets, had) = (puts_of(t.change), puts_of(c), change.said(t.change), change.said(c))
+    if does.len() == did.len() && does.all({ x => did.contains(x) }) && sets.len() == had.len() && sets.all({ s => had.contains(s) }) { return .None }
+    .Some(offered_from(r, c.from, because("${c.asked} would not do the same as it did then: ${spoken(c.about)}, or what an installer asks for, was changed since", [to_own("To do it as things are now", c.about, here)])))
+}
+/// Where `c` puts something, with what that holds, wherever it is copied from.
+fn puts_of(c: change.Change) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for e in c.edits { if e is .Put { at, what, .. } { out.push((at.real.clone(), match what { .Folder { holds, .. } => "folder ${holds}", .Link { target } => "link ${target}", .File { holds, .. } => "file ${holds}" })) } }
+    out
+}
+
+/// `own NAME...`: the skills called so in the home folder, or with `here` those of this repo, all in one change. No source is asked.
+fn own(r: Run, id: str, words: Vec<str>, here: bool) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let Taking { a, all, records, idle, change: c } = match taking(r, look(r.who, r.home, r.folder), words, here)? { .Err(no) => return no, .Ok(t) => t }
+    let (seen, names) = (from_here(r, a), all.map { x => x.name.clone() })
+    if all.is_empty() { return answer.done("Nothing to change. ${idle}", unchanged(seen, [])) }
+    let was = before(r, seen)
+    let no = begun(r, id, c)?
+    if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
+    let (one, runs): (bool, Vec<str>) = (all.len() == 1, [])
+    for x in all { for (s, _) in x.by { let run = its_run(s.installer); if !runs.contains(run) { runs.push(run) } } }
+    let (it, is) = if one { ("it", "is") } else { ("them", "are") }
+    let said = "${spoken(all.map { x => if one { x.name.clone() } else { "${x.name} (${answer.short(r.home, x.folder)})" } })} ${is} yours: ${spoken(records.map { f => answer.short(r.home, f) })} no longer ${if records.len() == 1 { "asks" } else { "ask" }} for ${it}, and ${spoken(runs)} ${if runs.len() == 1 { "leaves" } else { "leave" }} ${it} as ${if one { "it is" } else { "they are" }}.\n"
+    for x in all {
+        said.push(x.told(here))
+        if !x.copies.is_empty() { said.push("${spoken(x.copies)} held the same, and ${if x.copies.len() == 1 { "is a link" } else { "are links" }} to ${answer.short(r.home, x.folder)}, so that an edit is in every one.\n") }
+        if !x.links.is_empty() { said.push("${spoken(x.links)} in ${x.name} led into dotagents' own copy of the source, which it writes anew at each install. ${if x.links.len() == 1 { "It leads" } else { "They lead" }} there no more.\n") }
+    }
+    for f in records {
+        let list = f.ends_with("/agents.toml")
+        let real = disk.Read.resolve(f) ?? f
+        if !change.under(real, std.path.parent(f) ?? "/", false) { said.push("${answer.short(r.home, f)} is a link to ${answer.short(r.home, real)}, and that file was written.\n") } else if !here && kept_by(r.home, f) is .Some(at) { said.push("chezmoi writes ${answer.short(r.home, f)} from ${answer.short(r.home, at)}. Take ${spoken(names)} out there too, or chezmoi has the installer write over ${it} again.\n") } else if !here && list { said.push("If another program writes ${answer.short(r.home, f)}, such as one for dotfiles, take ${spoken(names)} out in its copy too.\n") }
+    }
+    let shared = records.filter { f => here && (f.ends_with("/agents.toml") || f.ends_with("/skills-lock.json")) }
+    if !shared.is_empty() { said.push("${spoken(shared.map { f => answer.short(r.home, f) })} ${if shared.len() == 1 { "is" } else { "are" }} usually shared through git, and ~/${WANTS} is yours alone. Once you commit this, no installer brings ${spoken(names)} for the others who work in this repo: commit ${spoken(all.map { x => answer.short(r.home, x.folder) })} too, and they have ${if one { "it as a skill" } else { "them as skills" }} made by hand.\n") }
+    said.push("undo gives ${it} back, and then ${spoken(runs)} ${if runs.len() == 1 { "writes" } else { "write" }} over your edits.\n${idle}")
+    if r.preview { return answer.Answer { next: [to_own("To do that", names, here)], ..answer.done("${c.asked} would do this. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}", unchanged(seen, [])) } }
+    change.keep(r.root, id, .Make)?
+    answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done(said, changed(was, look(r.who, r.home, r.folder), all.map { x => x.folder.clone() })) }
+}

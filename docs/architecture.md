@@ -60,6 +60,8 @@ skill-studio set pdf off --here   off in this repo alone, for the agents that ca
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
 skill-studio update pdf           bring a skill that `add` took from git to the newest commit (also: a source, --all, --pin, --newest, --here)
 skill-studio update pdf --from me/skills   have it come from another source from now on, such as your fork
+skill-studio update pdf --original   have it as the source has it, without what you edited
+skill-studio own pdf              make a skill that an installer put here yours, so that no installer writes over your edits (also: --here)
 skill-studio update tools@shop    bring a plugin to its newest version (also: --scope). There is no undo
 skill-studio remove pdf           take a skill away for every agent, with its links (also: --here, for this repo's)
 skill-studio remove <path>        the same for one copy, one link or a dead link
@@ -465,7 +467,7 @@ three that were timed took half a second or less. Codex prints everything it wou
 
 ### What each agent makes of a header
 
-Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.6.7, pi 1.12.0 and Grok Build 1.0.122, each in a
+Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`, and of OpenCode again on 30 December: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.7.0, pi 1.12.0 and Grok Build 1.0.122, each in a
 home of its own, with a stand-in for its model. Cursor needs an account and was not asked: that it refuses nothing is a guess.
 
 - **refuses**: neither its model nor the person gets the skill.
@@ -483,22 +485,29 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | A byte order mark, a sign that no editor shows, at the start | loads | refuses | loads | loads | loads, deaf | what to write |
 | `: ` in a text without quotes, on one line | loads | loads | refuses | loads | loads | yes |
 | The same, and a comment on the line, after a space or a tab, or in the next line | loads | loads | refuses | loads | loads | what to write |
-| The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | refuses | loads | yes |
+| The same after a key with a hyphen, such as `argument-hint` | loads | loads | refuses | loads | loads | yes |
 | A text that ends in `:`, or has a colon and goes on in the next line | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
+| A text over lines with a colon only in a line below the first | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | `[x] text` or `{x} text` | loads | loads | refuses | loads | loads | yes |
-| The same after a key with a hyphen, or with a colon in it too, or not closed | loads | loads | refuses | refuses | loads | yes |
+| The same as the name or the description, with a colon behind the bracket | loads | loads | refuses | refuses | loads | yes |
+| The same at another key, with a colon behind the bracket | loads | loads | refuses | loads | loads | yes |
+| A text that starts with a bracket that is not closed | loads | loads | refuses | refuses | loads | yes |
 | `[a whole text]`, or a list, as the description | loads | refuses | refuses | refuses | loads | what to write |
-| A text that starts with `@` or a backquote | loads | loads | refuses | refuses | loads | yes |
-| A text that starts with `%`, `]` or `}` | loads | refuses | refuses | refuses | loads | yes |
-| A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | refuses | loads | what to write |
-| A text that starts with `- ` or `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| A text that starts with `@` or a backquote | loads | loads | refuses | loads | loads | yes |
+| A text that starts with `%`, `]` or `}` | loads | refuses | refuses | loads | loads | yes |
+| A text that starts with `*`, `&`, `>`, `\|` or `,` and is not valid YAML | loads | refuses | refuses | loads | loads | what to write |
+| A text that starts with `- ` | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
+| The name or the description when it starts with `? ` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
+| The same at another key | loads, deaf | refuses | refuses | loads | loads, deaf | what to write |
 | A sign at the start and `: ` in the text too | loads | loads | refuses | loads | loads | as for the sign, and yes for `- ` |
-| The same with `? ` at the start | loads | loads | refuses | refuses | loads | yes |
+| The name or the description when it starts with `? ` and has `: ` | loads | loads | refuses | refuses | loads | yes |
+| The same at another key | loads | loads | refuses | loads | loads | yes |
 | The same with `\|` or `>` at the start | loads | refuses | refuses | loads | loads | what to write |
 | `: `, `@` or `[x] text` in a line below a key, such as `  note: when: needed` below `metadata:` | loads, deaf | loads | refuses | refuses | loads, deaf | what to write |
+| `[x] text: more` there | loads, deaf | loads | refuses | loads | loads, deaf | what to write |
 | Another fault in a line below a key | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A text folded over lines with `>` or `\|`, beside a fault in another line | loads, deaf | as for the fault | as for the fault | as for the fault | loads, deaf | what to write |
-| A text that starts with `!word` | loads | loads | loads | refuses | loads | what to write |
+| A text that starts with `!word` | loads | loads | loads | loads | loads | what to write |
 | A quote not closed, text after a closed quote, a backslash in double quotes | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
 | A tab as indentation | loads | refuses | refuses | loads | loads, deaf | what to write |
 | A known key with spaces before it, or `description:text` | loads, deaf | refuses | refuses | refuses | loads, deaf | what to write |
@@ -513,6 +522,8 @@ home of its own, with a stand-in for its model. Cursor needs an account and was 
 | A number as the name | loads | loads | loads | refuses | loads | what to write |
 | A name of more than 64 characters | loads | refuses | loads | loads | loads | what to write |
 | `metadata:` with a text or a list | loads | refuses | loads | loads | loads | what to write |
+
+OpenCode puts a text that is not valid YAML in a safe form itself, line by line. Since 2.7.0 it does so for any such text, and before only for one with a colon and not after a key with a hyphen. An older OpenCode refuses more than this table says.
 
 All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in it, with spaces after either `---`, with Windows line ends, without a name, with a name unlike the folder's or with capitals in it, with `allowed-tools` as a list, with any keys below `metadata`, and
 with a description of more than 1024 characters. None of that is a problem here.
@@ -671,7 +682,7 @@ agents_without_history = ["cursor"]
 ```
 
 One word is for every agent. In a table `all` is for every agent, and an agent's short name for that one. `from`, `path`, `at` and `pin` say where `add` got the skill: the source, its folder there, the whole commit, and the pin
-that was asked for. `before` is the source it came from before `update --from` moved it. They are never agents. `add` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
+that was asked for. `before` is the source it came from before `update --from` moved it, and `tree`, for a skill that `own` took from a record without a commit, the hash git gave its folder. They are never agents. `add`, `own`, `update` and `remove` write them, in the same change as the folder, and a choice on the line stays. For a repo they stand under `[repos."~/src/shop"]`.
 
 | Value | Meaning |
 |---|---|
@@ -1026,7 +1037,7 @@ A line in the wants file says where `add` got a skill and which version you acce
 Later `apply` fetches a folder that is missing or has another version, and swaps it in like any other edit.
 Installing is adding a line, updating is moving `at`, removing is deleting the line, and your own version is a
 source that is your own folder. It needs no new kind of edit, no new record and no new undo. A skill that an installer's record already names stays with that
-installer.
+installer, until the person asks for it with `own`: then that record lets go of it, and the line here takes its place. No skill has two owners.
 
 That part of `apply` is not in the first version, because the evidence points elsewhere. The owner's list of sources in git already
 drives an installer. All 53 update checks logged on this Mac reported an error, 51 of them because of one source that

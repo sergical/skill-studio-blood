@@ -207,11 +207,20 @@ fn summary(a: Look, used: Vec<uses.Count>, r: Run) -> answer.Answer<Seen> needs 
             none
         }
     }
+    let next = answer.allow(unread)
+    // The records are read only where one of a skill that is the person's own may be at odds with an installer's.
+    if w.wishes.any({ x => x.came is .Some(_) }) || w.repos.any({ p => p.wishes.any { x => x.came is .Some(_) } }) {
+        for (k, by) in claimed(sources.read(a.facts, a.agents, r.state).sources) {
+            let (said, way) = claim(k, by, home)
+            needs.push("  ${said}\n")
+            problems.push(taken_back(k, said, way, home))
+            next.push(way)
+        }
+    }
     let (line, astray) = unmet_line(a, w)
     needs.push(line)
     problems.append_move(astray)
     needs.push(disagree(a, w.wishes))
-    let next = answer.allow(unread)
     for agent in 0..a.agents.len() {
         let room = room_in(a, agent, r.shell_room, brought, true)
         needs.push(differences(a, agent, room))
@@ -241,7 +250,7 @@ fn summary(a: Look, used: Vec<uses.Count>, r: Run) -> answer.Answer<Seen> needs 
         problems.push(Problem { kind: .Copies, say, why: "${c.folders.len()} folders have a skill of this name, and ${why}.", name: .Some(c.name.clone()), ids: c.folders.clone(), at: c.folders.map { f => answer.short(home, f) }, agents: [], next: [] })
     }
     let sorted: Vec<Problem> = []
-    for kind in [Trouble.Refused, .Nobody, .Choice, .Copies, .Link, .Script, .Unread, .List] { sorted.append_move(problems.filter { p => p.kind == kind }) }
+    for kind in [Trouble.Claimed, .Refused, .Nobody, .Choice, .Copies, .Link, .Script, .Unread, .List] { sorted.append_move(problems.filter { p => p.kind == kind }) }
     // The whole answer stays under 2 KB. The lines that do not fit are counted, and --json has them all.
     let last = uses_line(a, used)
     let room: u64 = 80
