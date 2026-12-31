@@ -67,7 +67,7 @@ final class Browser {
     /// Why it did not.
     private(set) var problemTrouble: Trouble?
     /// Whether skills are shown as a grid of skills by agents, where the shelf has one: an agent has its page beside its skills.
-    var wantsGrid = false
+    var wantsGrid = false { didSet { if wantsGrid { picked = [] } } }
     var showsGrid: Bool { wantsGrid && shelf.hasSkills && shelf.agent == nil }
     /// The agent whose cell is chosen in the grid, in the row of the chosen skill. None once that agent is hidden: a key must not go to another one.
     var column: Agent.ID? {
@@ -83,7 +83,7 @@ final class Browser {
             if chosen != oldValue { home.page = page }
         }
     }
-    /// The rows that are chosen together in the list, when they are more than one.
+    /// The rows that are chosen together in the list, when they are more than one. `chosen` is then one of them.
     private var picked: Set<Skill.ID> = []
     /// Those of them that are here, for one switch or one command.
     var picks: [Skill] {
@@ -93,7 +93,18 @@ final class Browser {
     /// What the list has chosen.
     var selection: Set<Skill.ID> {
         get { picked.isEmpty ? Set([chosen].compactMap(\.self)) : picked }
-        set { if newValue.count > 1 { picked = newValue } else { chosen = newValue.first } }
+        set {
+            guard newValue.count > 1 else { return chosen = newValue.first }
+            if !newValue.contains(where: { $0 == chosen }) { chosen = library.skills.first { newValue.contains($0.id) }?.id }
+            picked = newValue
+        }
+    }
+
+    /// Those of the rows chosen together that `rows` has too stay chosen. Without any the choice is that of before.
+    private func keepPicked(_ rows: [Skill]) {
+        guard !picked.isEmpty else { return }
+        let left = picked.intersection(rows.map(\.id))
+        if left.isEmpty { picked = [] } else if left != picked { selection = left }
     }
     /// The row in the history. Its first skill is then the chosen one.
     var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
@@ -267,6 +278,7 @@ final class Browser {
     /// Reads what was changed, also while it is not shown: the sidebar tells whether there is something, and what did not finish. After it what needs the person, while that is shown.
     func reread() async {
         guard library.hasList else { return }
+        keepPicked(library.skills)
         if filters.hasProblem { Task { await askProblems() } }
         await history.read()
         // The skill of the chosen row may be there again.
@@ -461,7 +473,15 @@ final class Browser {
         var name = ""
         if case .one(let skill, let agent) = place, let row = library.skill(skill) { name = " for \(row.name)" + (agent.map { " in \(library.name(of: $0))" } ?? "") }
         if case .many(let skills) = place { name = " for \(skills.count) skills" }
-        if let words = library.complaints[place]?.said ?? library.note?.words(for: name) { library.unseen = (place, words) }
+        // What is gone has no page. The history has the change.
+        let ids: [Skill.ID] = switch place {
+        case .one(let skill, _), .page(let skill): [skill]
+        case .many(let skills): skills
+        case .change, .offer: []
+        }
+        let isGone = !ids.isEmpty && ids.allSatisfy { library.skill($0) == nil }
+        let there = isGone ? library.newestChange.map(Library.Place.change) ?? place : place
+        if let words = library.complaints[place]?.said ?? library.note?.words(for: name) { library.unseen = (there, words) }
     }
 
     func showUnseen() {
@@ -483,8 +503,7 @@ final class Browser {
     private func keepChoiceInSight() {
         guard shelf.hasSkills, shelf.agent == nil || chosen != nil else { return }
         let rows = shown
-        picked.formIntersection(rows.map(\.id))
-        if picked.count == 1 { chosen = picked.first }
+        keepPicked(rows)
         if !rows.contains(where: { $0.id == chosen }) { chosen = rows.first?.id }
     }
 }

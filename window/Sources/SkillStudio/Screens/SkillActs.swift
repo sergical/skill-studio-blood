@@ -6,6 +6,7 @@ struct SkillActs: View {
     let place: Library.Place
     /// Where it comes from. Empty for one made by hand, and nothing until that is known.
     let sources: [String]?
+    var plugin: Page.Plugin?
     let library: Library
     let history: History
 
@@ -15,22 +16,30 @@ struct SkillActs: View {
     @State private var exported: (place: Library.Place, words: String, folder: URL?)?
 
     var body: some View {
+        // Of several only those that came from somewhere have a newer version or an original.
+        let installed = skills.count == 1 ? skills : skills.filter { $0.record?.sources?.isEmpty == false }
+        let other = library.hasOther(skills)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
+                if let plugin { Button("Turn \(plugin.isOff ? "On" : "Off") \(plugin.name)") { library.turn(plugin, at: place) } }
                 if sources?.isEmpty == false {
-                    Button("Update…") { library.plan(.update, for: skills, at: place) }
-                    Button("Keep as My Own…") { library.plan(.own, for: skills, at: place) }
-                    Button("Back to the Original…") { library.plan(.original, for: skills, at: place) }
+                    Button("Update…") { library.plan(.update, for: installed, at: place) }
+                    Button("Keep as My Own…") { library.plan(.own, for: installed, at: place) }
+                    Button("Back to the Original…") { library.plan(.original, for: installed, at: place) }
                 }
-                Button("Export…") { export() }
-                Button("Remove…") { library.plan(.remove, for: skills, at: place) }
+                Button("Export…") { export() }.disabled(other != nil)
+                Button("Remove…") { library.plan(.remove, for: skills, at: place) }.disabled(skills.count > 1 && other != nil)
                 if let progress = library.progress(at: place) {
                     ProgressView().controlSize(.small)
                     Text(progress == .working ? "Still working" : "Waiting").font(.callout).foregroundStyle(.secondary)
                 }
             }
             .disabled(!library.canChange || library.progress(at: place) != nil)
-            SaidAtSwitch(place: place, library: library, history: history)
+            if let other {
+                Text("There is another copy of \(other.name). \(skills.count == 1 ? "Export goes" : "Export and Remove go") by name and would not keep to the one chosen here.").font(.callout).foregroundStyle(.secondary)
+            }
+            // For several the switch above says it.
+            if case .page = place { SaidAtSwitch(place: place, library: library, history: history) }
             if let exported, exported.place == place {
                 Text(exported.words).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .onAppear { AccessibilityNotification.Announcement(exported.words).post() }

@@ -6,6 +6,8 @@ struct Visit: Equatable {
     var repo: String?
     var shelf: Browser.Shelf
     var skill: Skill.ID?
+    /// All rows that were chosen, when they were several.
+    var skills: Set<Skill.ID> = []
     var column: Agent.ID?
     var filters: Filters
     var order: Order
@@ -101,7 +103,7 @@ final class Navigation {
 
 extension Browser {
     var visit: Visit {
-        Visit(repo: library.repo, shelf: shelf, skill: chosen, column: column, filters: filters, order: order,
+        Visit(repo: library.repo, shelf: shelf, skill: chosen, skills: picks.isEmpty ? [] : selection, column: column, filters: filters, order: order,
               grid: wantsGrid, change: change, need: home.chosen, lens: activity.lens, day: activity.day,
               page: shelf == .changes || (shelf.hasSkills && !showsGrid) ? chosen : nil)
     }
@@ -163,6 +165,7 @@ extension Browser {
             // Two copies can be pages of the same change. Restoring its row alone picks the first copy.
             if let id = next.skill, library.skill(id) != nil, next.shelf.hasSkills || next.shelf == .changes {
                 chosen = id
+                if !next.skills.isEmpty { selection = next.skills.filter { library.skill($0) != nil } }
             } else if next.shelf.hasSkills {
                 chosen = next.skill == nil ? nil : shown.first?.id
             }

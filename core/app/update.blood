@@ -53,13 +53,13 @@ fn of_own(r: Run, a: Look, every: sources.Origins, here: bool) -> Vec<str> needs
 
 /// Says what the next install by dotagents brings, and that it writes over what is in `own`. Which names it brings is dotagents' own to say: by headers, folders and rows that are not all read here. So this names no command for it, and promises nothing of a line in its list.
 fn say_offered(mut all: Found, offered: Vec<Offered>, own: Vec<str>) {
-    for f in offered { if !f.names.is_empty() { all.more.push("${f.name} has new folders of skills: ${some(f.names)}. ${f.list} asks for all it has, so the next install of dotagents may bring them, each under the name in its header") } }
+    for f in offered { if !f.names.is_empty() { all.more.push("${f.name} has new folders of skills: ${some(f.names)}. ${f.list} has a row for it with the name *, so the next install of dotagents may bring them, each under the name in its header") } }
     if offered.is_empty() || own.is_empty() { return }
     // Those that are known to be hit come first.
     let hit = own.filter { m => offered.any { f => f.names.any { n => std.text.lower(n) == std.text.lower(m) } } }.map { m => m.clone() }
     let named = hit.clone()
     for m in own { if !hit.contains(m) { named.push(m.clone()) } }
-    all.more.push("An install of dotagents writes over a skill of yours that has the name of one it brings, in any capitals, with no way back. Not from it are: ${some(named)}. Copy what you want to keep to another folder before you run one. dotagents leaves a name out while exclude has it in each row of ${offered[0].list} with the name *, spelled just as in the header of the source's skill, and no other row asks for it")
+    all.more.push("An install of dotagents writes over a skill of yours that has the name of one it brings, on most Macs also in other capitals, with no way back. Not from it are: ${some(named)}. Copy what you want to keep to another folder before you run one. dotagents leaves a name out while exclude has it in each row of ${offered[0].list} with the name *, spelled just as in the header of the source's skill, and no other row asks for it")
 }
 
 /// Whether skill `k` of the source `o` may be brought to the newest commit. This alone decides it, for `update`, its preview and what `outdated` offers. With `to` the person says what it is to follow from now on, `shares` is whether its record moves for another skill with it, see `Source.together`, `original` that they give up what they edited in it, and `moves` that `o` is a new source for it.

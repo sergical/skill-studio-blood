@@ -106,6 +106,35 @@ extension LibraryTests {
         }
     }
 
+    @Test func `rows chosen together are the ones that a press changes, also once a filter or another app took some away`() async throws {
+        for name in ["alpha", "beta", "gamma"] { try write(".agents/skills/\(name)/SKILL.md", "---\nname: \(name)\ndescription: About \(name).\n---\n") }
+        for folder in [".agents", ".codex"] { try write("\(folder)/skills/twin/SKILL.md", "---\nname: twin\ndescription: Two of it.\n---\n") }
+        let browser = Browser(library: library)
+        await browser.start()
+        func ids(_ names: String...) -> Set<Skill.ID> { Set(library.skills.filter { names.contains($0.name) }.map(\.id)) }
+        func target() -> Set<Skill.ID> { if case .many(let all)? = browser.target?.place { Set(all) } else { Set([browser.chosen].compactMap(\.self)) } }
+
+        // On the shelf of an agent, whose own page is open until rows are chosen.
+        browser.shelf = .agent("codex")
+        browser.selection = ids("alpha", "beta", "gamma")
+        #expect(browser.page == nil && target() == ids("alpha", "beta", "gamma"))
+        browser.filter = "beta"
+        #expect(browser.selection == ids("beta") && target() == ids("beta"))
+
+        (browser.filters, browser.shelf) = (Filters(), .all)
+        browser.chosen = ids("alpha").first
+        browser.selection = ids("beta", "gamma")
+        #expect(target() == ids("beta", "gamma"))
+        try FileManager.default.removeItem(at: home.appending(path: ".agents/skills/gamma"))
+        await library.look()
+        await browser.reread()
+        #expect(browser.selection == ids("beta") && target() == ids("beta"))
+
+        // One of two copies. A removal by name would take the other one too.
+        let twins = library.skills.filter { $0.name == "twin" }
+        #expect(twins.count == 2 && library.hasOther([twins[0]])?.name == "twin" && library.hasOther(twins) == nil)
+    }
+
     @Test func `a cell of the grid makes the change of set for that agent, and Undo goes back to the cell`() async throws {
         let settings = home.appending(path: ".codex/config.toml")
         let before = try Data(contentsOf: settings)

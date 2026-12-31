@@ -197,6 +197,8 @@ final class Library {
     var canRedo: Bool { canChange && (presses.last.map { !$0.isNew } ?? !undone.isEmpty) }
     /// Where the change was made that Undo takes back now.
     var newest: Place? { made.last?.repo == repo ? made.last?.place : nil }
+    /// The change itself.
+    var newestChange: Past.ID? { made.last?.id }
     /// What it did, in a few words.
     var newestWords: String? { made.last?.words }
 
@@ -231,6 +233,11 @@ final class Library {
     /// The other copies of a skill, in the order of the list.
     func twins(of skill: Skill) -> [Skill] {
         skills.filter { $0.name == skill.name && $0.id != skill.id }
+    }
+
+    /// One of these that has another copy under its name, in the same place, that is not among them. A command that goes by names would take that one too.
+    func hasOther(_ skills: [Skill]) -> Skill? {
+        skills.first { skill in twins(of: skill).contains { twin in twin.repo == skill.repo && !skills.contains { $0.id == twin.id } } }
     }
 
     /// The agent on whose page something is said that was pressed on the page of `agent`, or nothing for Home. Home stands in for an agent that is hidden since.
@@ -500,6 +507,14 @@ final class Library {
         enqueue(args, want, place)
     }
 
+    /// Turns the plugin that brings a skill on or off, with all it has.
+    func turn(_ plugin: Page.Plugin, at place: Place) {
+        guard canChange else { return }
+        let want: Want = plugin.isOff ? .automatic : .off
+        let args = Program.setting([plugin.name], to: want, for: nil, here: false)
+        if let repo { review = Review(repo: repo, args: args, place: place, want: want, here: false) } else { enqueue(args, want, place) }
+    }
+
     struct Review: Identifiable {
         let id = UUID()
         let repo: String
@@ -558,7 +573,7 @@ final class Library {
     /// For several skills they are all of this repo or all for every folder: one command is about one of the two.
     func plan(_ act: Act, for skills: [Skill], at place: Place) {
         guard canChange, let skill = skills.first else { return }
-        let (here, names) = (skill.repo == nil ? [] : ["--here"], skills.map(\.name))
+        let (here, names) = (skill.repo == nil ? [] : ["--here"], once(skills.map(\.name)))
         let args = switch act {
         case .mend: ["fix", skill.id]
         case .update: ["update"] + names + here
@@ -572,8 +587,11 @@ final class Library {
 
     func export(_ skills: [Skill], to folder: URL) async throws(Trouble) -> String {
         await asking?.value
-        return try await program.export(skills.map(\.name), to: folder.path(percentEncoded: false), here: skills.first?.repo != nil)
+        return try await program.export(once(skills.map(\.name)), to: folder.path(percentEncoded: false), here: skills.first?.repo != nil)
     }
+
+    /// Two copies have one name.
+    private func once(_ names: [String]) -> [String] { names.enumerated().filter { names.firstIndex(of: $1) == $0 }.map(\.element) }
 
     func weigh(_ plan: Plan) async throws(Trouble) -> Weighed {
         try await program.inRepo(plan.repo).weigh(plan.args)
@@ -583,7 +601,9 @@ final class Library {
     func confirm(_ plan: Plan, _ args: [String], allowing: Bool, ended: @escaping (Place) -> Void) {
         guard self.plan?.id == plan.id, repo == plan.repo else { return }
         self.plan = nil
-        begin(Press(what: .offered(args, Past.words(args.joined(separator: " "), skills: plan.names, name).whole), place: plan.place, isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
+        // The person may have gone on to a way out that is about fewer.
+        let names = args.dropFirst().prefix { !$0.hasPrefix("--") }.map { skill($0)?.name ?? $0 }
+        begin(Press(what: .offered(args, Past.words(([args[0]] + names + args.dropFirst(1 + names.count)).joined(separator: " "), skills: names, name).whole), place: plan.place, isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
     }
 
     /// What the first press would do to settings that other people get from Git. It and those behind it wait for the person's answer,
