@@ -2,7 +2,7 @@
 
 Usage: mcp.py PROGRAM. It works in temporary homes, without a network. Beside each check stands what to change in the program when it fails.
 """
-import json, os, subprocess, sys, tempfile
+import json, os, pty, subprocess, sys, tempfile, time
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -93,7 +93,17 @@ def from_the_dock(base):
     agent.end()
 
 
+def in_a_terminal(base):
+    """The person types to the agent in a terminal, which their interactive shell would take, and be stopped for."""
+    home, env = home_with(base, ("pdf",)); child, _ = pty.fork()
+    if child == 0:
+        start, mine = time.time(), os.tcgetpgrp(0); done = Agent(home, env).call("look")["structuredContent"]["end"]
+        os._exit(0 if done == "Done" and time.time() - start < 8 and os.tcgetpgrp(0) == mine else 1)
+    # When this fails: `in_own_session`.
+    case("in a terminal the first answer does not wait for the shell, and the terminal stays the agent's", os.waitpid(child, 0)[1] == 0)
+
+
 with tempfile.TemporaryDirectory() as BASE:
-    for part in (what_an_agent_does, a_long_list, from_the_dock): part(os.path.realpath(BASE))
+    for part in (what_an_agent_does, a_long_list, from_the_dock, in_a_terminal): part(os.path.realpath(BASE))
 print(f"{len(wrong)} wrong")
 sys.exit(1 if wrong else 0)

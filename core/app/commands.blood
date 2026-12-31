@@ -137,7 +137,6 @@ fn commands() -> Vec<Command> {
         }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
-        Command { name: "shell", about: "the variables that your own shell sets, which mcp asks for", for_checks: true, ..read.clone() }
         Command { name: "hashes", about: "the hash git gives each skill folder", for_checks: true, ..read.clone() }
         Command { name: "paths", words: ["FILE"], about: "the keys this program reads in a TOML file, for checking it against another parser", for_checks: true, ..read.clone() }
     ]
