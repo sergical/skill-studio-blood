@@ -24,7 +24,7 @@ pub const LACKS: Vec<str> = ["metadata.json"]
 pub struct At { pin: Option<str>, commit: Option<str>, version: Option<str> }
 
 /// One skill that a record names. `inside` is its folder in the source, `.` for the top one. `folders` are the real folders where it lies: none when the record names a
-/// skill that is not there, and `None` when a folder that could hold it cannot be read. `tree` is the hash git gave its folder in the source at the install, which only a record without a commit is asked for. `before` is the source it came from before `update --from` moved it, which only Skill Studio's own record has. `installed` is false when the record only asks for it, and `None` when the record that
+/// skill that is not there, and `None` when a folder that could hold it cannot be read. `tree` is the hash git gave its folder in the source at the install, when the record has it. `before` is the source it came from before `update --from` moved it, which only Skill Studio's own record has. `installed` is false when the record only asks for it, and `None` when the record that
 /// would tell cannot be read.
 @derive(Eq, Show, std.Json)
 pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>>, @std.Json(omit_empty) tree: Option<str>, @std.Json(omit_empty) before: Option<str> = .None }

@@ -22,9 +22,27 @@ fn SharedSkill.words(k: SharedSkill) -> Vec<str> {
     ["add", k.address.clone(), k.name.clone(), "--pin", k.commit.clone(), "--confirm-tree", k.tree.clone()]
 }
 
+/// The last folder put in place by Skill Studio. These hashes include modes
+/// and empty folders, so compare them with disk.whole, not a Git tree.
+fn installed_folders(home: str) -> Map<str, str> needs { disk.Read } {
+    let known: Map<str, str> = Map.new()
+    for x in change.entries(std.path.join(home, CHANGES)) ?? [] {
+        if !x.ending.is_empty() { continue }
+        let .Is { c } = x.kept else { continue }
+        for e in c.edits {
+            if e is .Put { at, what, .. } && what is .Folder { holds, .. } { known.insert(at.real.clone(), holds.clone()) }
+        }
+    }
+    known
+}
+
 /// Use the installed folders, never a wildcard that may pick up a new skill later.
 /// If two records disagree, don't silently choose one for somebody else.
-fn share_line(found: Vec<sources.Source>, home: str) -> Result<str, str> needs { disk.Read } {
+fn share_line(a: Look, found: Vec<sources.Source>, lost: Vec<facts.Unread>) -> Result<str, str> needs { disk.Read } {
+    let home = a.facts.home
+    if lost.find({ u => u.of is .Sources | .Skills }) is .Some(u) { return .Err("The list of skills may be incomplete. ${closed(u, a.agents, home)}") }
+    let known: Map<str, str> = if found.any({ s => s.installer is .SkillStudio }) { installed_folders(home) } else { Map.new() }
+    let who = agents.all()
     let (names, lines): (Vec<str>, Vec<str>) = ([], [])
     for s in found {
         if s.reported_source == .Some(true) { return .Err(REPORTED) }
@@ -33,15 +51,23 @@ fn share_line(found: Vec<sources.Source>, home: str) -> Result<str, str> needs {
         for k in s.skills ?? [] {
             if k.installed == .Some(false) || k.folders == .Some([]) { continue }
             let commit = k.at.commit ?? ""
-            if !fetch.is_commit(commit) || !is_name(k.name) || k.folders is .None { return .Err("A skill has no known folder, usable name or full commit. Use skill-studio export for a local copy.") }
+            if !fetch.is_commit(commit) || k.folders is .None { return .Err("A skill has no known folder or full commit. Use skill-studio export for a local copy.") }
             for folder in k.folders ?? [] {
+                let .Some(i) = a.at.lookup_str(folder) else { return .Err("The folder of ${k.name} could not be read.") }
+                let skill = a.facts.skills[i]
+                if flaw(who, skill) is .Some((why, to_do)) { return .Err("${k.name} ${why} ${to_do}") }
+                let name = skill.name
                 let bytes = std.bytes.Bytes.new()
                 let .Some(hash) = disk.folder_hash(folder, mut bytes, disk.litter()) ?? Option<[u8; 20]>.None else { return .Err("The files of ${k.name} could not be read.") }
-                let args = SharedSkill { address: at.clone(), name: k.name.clone(), commit: commit.clone(), tree: std.enc.hex_str(hash) }.words()
+                let tree = std.enc.hex_str(hash)
+                if (k.tree is .Some(was) && was != tree) || (s.installer is .SkillStudio && known.lookup_str(folder) is .Some(held) && (disk.whole(folder, disk.litter()) ?? "") != held) {
+                    return .Err("${name} differs from the installed version. Use skill-studio export to share your copy.")
+                }
+                let args = SharedSkill { address: at.clone(), name: name.clone(), commit: commit.clone(), tree }.words()
                 let line = "skill-studio ${std.text.join(args.map { w => disk.typed(w) }, " ")}"
                 if lines.contains(line) { continue }
-                if names.contains(k.name) { return .Err("There are different copies of ${k.name}. Choose the one to export first.") }
-                names.push(k.name.clone())
+                if names.contains(name) { return .Err("There are different copies of ${name}. Choose the one to export first.") }
+                names.push(name.clone())
                 lines.push(line)
             }
         }

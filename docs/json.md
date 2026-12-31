@@ -331,7 +331,7 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 - **`at`**: `pin` is what the record asks for, a commit, branch or tag, and null when it asks for the newest. `commit` is what is installed, and `version` a number
   that a plugin or an npm package has. For a source each is null when its skills differ. A plugin that is read live has the version its files have now, and no `commit`.
 - **`inside`** is the skill's folder in the source, `.` for its top folder, and null when the record does not say.
-- **`tree`** of a skill is there only when its record has no commit: the hash git gave its folder in the source when it was installed, as older versions of `npx skills` wrote it. `own` takes it over.
+- **`tree`** is the Git hash of the skill folder at installation when recorded. For a subfolder, `npx skills` can record both a tree and a commit. When the commit is missing, `own` keeps the tree.
 - **`before`** of a skill is there only when `update --from` moved it: the source it came from until then, as `--from` takes it. Only Skill Studio's own record has it.
 - **`folders`** are the real folders where the skill lies. It is empty when the skill lies in no folder Skill Studio looks in. That is not the same as gone: `npx skills` also
   installs for agents Skill Studio does not know. **`installed`** is false for a skill that
@@ -344,10 +344,12 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 For `show SOURCE`, `data.share` is the one line a recipient can run in a terminal. When there is no line,
 `data.cannot_share` explains why. Both fields are absent on a skill's page and from `sources`.
 Only the line is meant to leave this Mac. It contains the git address and one `add` per installed
-skill with its name, full `--pin` commit and the Git folder hash after `--confirm-tree`. The commands
+skill with its header name, full `--pin` commit and the Git folder hash after `--confirm-tree`. The commands
 are joined with `&&`. Do not run the line automatically.
 
-`show` contacts no source. On the receiving end a different hash is `Failed` before installation.
+`show` contacts no source. It withholds the line if it cannot read a skill or source record, if copies
+with the same header name disagree or if a saved folder hash shows a local change. That hash may be
+unavailable. On the receiving end a different hash is always `Failed` before installation.
 Each command requires a separate trust decision in the terminal. Neither a pipe nor `--json` can
 approve it. With `--preview` the [usual offer](#skills-of-a-git-repo) includes the trust reasons
 and the install command keeps the hash. Combining `--confirm-tree` with `--trust` or `--allow-reported-source`
@@ -370,8 +372,9 @@ from this repo. `--preview` reads the same files without writing anything.
 - `folder` and each `from` are absolute. `files` lists paths relative to the pack. The count
   per skill excludes the README. Run `install_command` inside the pack after reviewing the files.
 - Export checks every name and reads the whole selection before writing. The limits are 16 MB
-  per file, 10,000 files and 256 MB in total. A missing skill, repeated name, reported source,
-  link to an outside file, or occupied destination is `Failed`.
+  per file, 10,000 files and 256 MB in total. A missing skill, invalid header, repeated name, parent
+  and nested skill selected together, reported or `not_known` source, or outside link is `Failed`.
+  So is an occupied destination or one inside a skill or a folder agents read for skills.
 - The pack has no history entry and `undo` is null. A new folder appears in one move. In an existing
   empty folder, if only the skills could be placed, the result is `Partial` with null `data` and
   `said` names what was written.

@@ -81,23 +81,30 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 ### Sharing skills
 
 Run `skill-studio show owner/repo` and send **only the install line** to a teammate.
-The rest of the answer describes your Mac. The line pins each installed skill to its recorded commit.
+The rest of the answer describes your Mac. The line uses each skill's header name, even if an installer
+gave its folder a different name. Each skill is pinned to its recorded commit.
 It names no branch, folder inside the repo or login. The teammate needs their own access to the repo.
 
 Each `add` checks the Git folder hash against your copy, shows script warnings and asks the teammate to type
 `yes` in the terminal. To read one skill first, take its command alone and append `--preview`.
 If a command stops, earlier installs stay and each has its own Undo. A reported source gets no line.
 
-`show` works offline, so it cannot tell whether your files still match that commit. If you edited them
-or an installer changed them, the recipient's check stops. To include edits, make a pack instead.
+`show` works offline. It withholds the line when records are unreadable, copies disagree or the files
+differ from a saved Git tree or the last folder Skill Studio put there. Some installers record only
+the commit, and old changes can be gone from history. The recipient always checks the files against
+that commit. To share edits or a copy the recipient cannot reproduce, make a pack instead.
 
 ```sh
 skill-studio export ./pack notes pdf --preview
 skill-studio export ./pack notes pdf
 ```
 
-Choose a new or empty folder under an existing parent. Export takes the home copies, preferring the shared
-folder. Use `--here` for this repo's own copies. Each goes in `skills/NAME`. Internal links become copies
+Choose a new or empty folder under an existing parent, outside installed skills and the folders agents
+read for skills. Export checks the headers as `add` does. A parent skill already includes its nested
+skills, so leave their names out. If a damaged record leaves the source unknown, fix the record first.
+
+Export takes the home copies, preferring the shared folder. Use `--here` for this repo's own copies.
+Each goes in `skills/NAME`. Internal links become copies
 of their targets. Links outside the skill, broken links and loops stop the export. Git metadata and Finder's
 `.DS_Store` stay out. Check the other files for private information before sharing. The pack includes a README
 with the install line to run from inside the folder. Export publishes nothing and changes no installation

@@ -117,14 +117,51 @@ def share():
     print("Two recipient folders match sender and Git, including links and executable bits", expected)
     # Edits belong to the sender. Refuse different bytes before prompting.
     write(HOME / ".agents/skills/notes/memo", "Local notes\n")
-    changed = ask(HOME, "show", "team/kit")["data"]["share"]
-    assert changed != line
+    changed = ask(HOME, "show", "team/kit")["data"]
+    assert "share" not in changed and changed["cannot_share"]
     other = BASE / "other"
     other.mkdir()
-    bad = shlex.split(changed.split(" && ")[0])[1:]
+    bad = shlex.split(line.split(" && ")[0])[1:]
+    bad[-1] = "0" * 40
     assert ask(other, *bad, "--preview", code=1)["data"] is None
     assert not list(other.iterdir())
-    print("A pipe, declined trust and a different tree install nothing")
+    print("Local edits withhold the line. A pipe, declined trust and a different tree install nothing")
+
+
+def installers():
+    home = BASE / "mixed"
+    shared = home / ".agents/skills"
+    lock = home / ".agents/agents.lock"
+    npx = home / ".agents/.skill-lock.json"
+    commit = git("rev-parse", "HEAD")
+    expected = {"notes": git("rev-parse", "HEAD:skills/notes"), "reader": git("rev-parse", "HEAD:other")}
+    write(shared / "memo/SKILL.md", skill("notes"))
+    write(shared / "reader/SKILL.md", (REPO / "other/SKILL.md").read_text())
+    record = (f'[skills.memo]\nsource = "team/kit"\nresolved_url = "https://github.com/team/kit"\n'
+              f'resolved_path = "skills/notes"\nresolved_commit = "{commit}"\n')
+    write(lock, "version = 1\n" + record)
+    write(npx, json.dumps({"version": 3, "skills": {"reader": {
+        "sourceType": "github", "source": "team/kit", "skillPath": "other/SKILL.md",
+        "commit": commit, "skillFolderHash": expected["reader"]}}}))
+    line = ask(home, "show", "team/kit")["data"]["share"]
+    fresh = BASE / "from-mixed"
+    fresh.mkdir()
+    accept(fresh, line, ["yes", "yes"], 0)
+    assert hashes(fresh) == expected
+    print("Two installers, including a folder alias, reproduce both declared skills", expected)
+    edit = shared / "reader/new"
+    write(edit, "local")
+    assert "share" not in ask(home, "show", "team/kit")["data"]
+    edit.unlink()
+    assert ask(home, "show", "team/kit")["data"]["share"] == line
+    write(npx, "{")
+    broken = ask(home, "show", "team/kit")["data"]
+    assert "share" not in broken and npx.name in broken["cannot_share"]
+    npx.unlink()
+    write(shared / "other/SKILL.md", skill("notes") + "Local copy.\n")
+    write(lock, "version = 1\n" + record + record.replace("skills.memo", "skills.other"))
+    assert "share" not in ask(home, "show", "team/kit")["data"]
+    print("An edited tree, a missing part of the record and conflicting aliases each withhold the line")
 
 
 def export():
@@ -182,6 +219,33 @@ def export():
     print("Export with --here takes the repo's own copy")
 
 
+def refused_packs():
+    home = BASE / "refuse"
+    root = home / ".agents/skills"
+    external = BASE / "linked-skill"
+    write(root / "reader/SKILL.md", skill("reader"))
+    write(root / "reader/parts/child/SKILL.md", skill("child"))
+    write(root / "draft/SKILL.md", "---\nname: draft\n---\nDraft.\n")
+    write(external / "SKILL.md", skill("notes"))
+    (root / "notes").symlink_to(external)
+    plugin = home / ".claude/plugins/cache/shop/tools/1"
+    write(plugin / "skills/tools/SKILL.md", skill("tools"))
+    write(home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {
+        "tools@shop": [{"scope": "user", "installPath": str(plugin), "version": "1"}]}}))
+    original = hashes(home)
+    project = BASE / "another-project"
+    (project / ".agents/skills").mkdir(parents=True)
+    for dest, names in [(home / "draft", ["draft"]), (home / "pack", ["reader", "child"]),
+                        (home / "pack", ["child", "reader"]), (external / "pack", ["reader"]),
+                        (root / "pack", ["reader"]), (project / ".agents/skills/pack", ["reader"]),
+                        (plugin / "skills/tools/pack", ["reader"])]:
+        for flags in [("--preview",), ()]:
+            assert ask(home, "export", dest, *names, *flags, code=1)["data"] is None
+            assert not dest.exists()
+    assert hashes(home) == original
+    print("Invalid headers, overlapping selections and live destinations leave installed folders alone")
+
+
 def privacy():
     home = BASE / "records"
     write(home / ".agents/skills/notes/SKILL.md", skill("notes"))
@@ -198,7 +262,10 @@ def privacy():
             assert "share" not in data and data["cannot_share"], data
         if "reported-source" in source:
             assert ask(home, "export", "pack", "notes", code=1)["data"] is None
-            assert not (home / "pack").exists()
+            lock = home / ".agents/agents.lock"
+            write(lock, "[skills.notes")
+            damaged = ask(home, "export", "pack", "notes", code=1)
+            assert lock.name in damaged["said"] and not (home / "pack").exists()
     print("No personal SSH user, credentials, local path, shell expression or reported source in share lines")
 
 
@@ -213,5 +280,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (BASE / "bin/transport").chmod(0o755)
     write(BASE / "config", '[url "ssh://git@local/"]\n    insteadOf = https://github.com/\n')
     share()
+    installers()
     export()
+    refused_packs()
     privacy()
