@@ -309,6 +309,17 @@ fn together(all: Vec<Brought>) -> Brought {
     b
 }
 
+/// The preview `out` of `command` with all that the skill `p` holds, when that is a folder on this Mac: a person reads it before it is where agents do.
+fn told_whole(r: Run, command: str, p: Placed, move out: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> needs { disk.Read } fails { std.sys.IoError } {
+    if !r.preview || p.by is .Some(_) || !command.starts_with("add ") { return out }
+    let (text, yaml, place) = (std.bytes.Bytes.new(), facts.Yaml.new(), answer.short(r.home, p.from))
+    disk.Read.read_start(std.path.join(p.from, "SKILL.md"), facts.LONGEST, mut text)?
+    let k = answer.Offered { name: p.name.clone(), about: facts.skill_in(p.from, text, mut yaml).description.clone(), inside: ".", can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
+    out.said = "${p.name}, from ${place}.\n${contents(r, mut k, p.from, place)?}\n${out.said}"
+    if out.data.clone() is .Some(data) { data.offered = .Some([k]); out.data = .Some(data) }
+    out
+}
+
 /// Puts the skill in the folder `from`, which came `by` a git repo or not, where `place_all` puts it.
 fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brought>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } { place_all(r, id, command, [(from.clone(), by.clone())], here)? }
 
@@ -357,7 +368,7 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
     let held: Vec<str> = all.map { p => if p.there { disk.whole(p.lies, disk.litter()) ?? "" } else { "" } }
     let read = "${std.json.encode(doubts)}${std.json.encode(held)}${std.json.encode(a.facts.shut)}${std.json.encode(a.facts.switches)}"
     if other_than_read(r, c, read) is .Some(no) { return no }
-    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${std.text.join(all.map { p => "${p.name} is at ${answer.short(r.home, p.at)}" }, ", ")} already, with the same files.\n${standing_for(r, seen, a, lies)}", unchanged(seen, lies)))? }
+    if c.edits.is_empty() { return with_reach(r, a, c, told_whole(r, command, all[0], answer.done("Nothing to change: ${std.text.join(all.map { p => "${p.name} is at ${answer.short(r.home, p.at)}" }, ", ")} already, with the same files.\n${standing_for(r, seen, a, lies)}", unchanged(seen, lies)))?)? }
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
@@ -373,12 +384,7 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
             let args: Vec<str> = ["add", all[0].from.clone()]
             if here { args.push("--here") }
             out.confirm = confirming(r, args, c, read)
-            // A folder on this Mac is told whole too, before it is where agents read it.
-            let (p, text, yaml) = (all[0].clone(), std.bytes.Bytes.new(), facts.Yaml.new())
-            disk.Read.read_start(std.path.join(p.from, "SKILL.md"), facts.LONGEST, mut text)?
-            let k = answer.Offered { name: p.name.clone(), about: facts.skill_in(p.from, text, mut yaml).description.clone(), inside: ".", can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
-            out.said = "${p.name}, from ${answer.short(r.home, p.from)}.\n${contents(r, mut k, p.from, answer.short(r.home, p.from))?}\n${out.said}"
-            if out.data.clone() is .Some(data) { data.offered = .Some([k]); out.data = .Some(data) }
+            out = told_whole(r, command, all[0], out)?
         }
         return with_reach(r, a, c, out)?
     }

@@ -113,7 +113,7 @@ def check(base):
             # A folder on this Mac is told whole too, with what a script in it may hide.
             use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", str(ruler)); press("Continue", "Add ruler?"); told = wait("Use ruler.")
             assert "A script may hide the code it runs" in told and "run.py" in told, told
-            press("Add"); same("add", str(ruler)); undone("an added folder")
+            press("Trust and Add"); same("add", str(ruler)); undone("an added folder")
     finally: daemon.terminate(); daemon.wait()
 
 

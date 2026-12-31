@@ -129,7 +129,7 @@ struct AddSkills: View {
 
     @ViewBuilder private var next: some View {
         if let told {
-            let trusts = told.confirm?.contains("--trust") == true
+            let trusts = !told.offer.trust.isEmpty
             Button("\(trusts ? "Trust and Add" : "Add")\(told.offer.skills.count > 1 ? " \(told.offer.skills.count) Skills" : "")") { add(told) }
                 .buttonStyle(.borderedProminent)
                 .disabled(told.confirm == nil || isBusy || !browser.library.canChange)
