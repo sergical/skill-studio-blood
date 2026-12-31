@@ -70,7 +70,8 @@ fn publish_pack(path: str, was: Option<std.sys.FileId>, pack: Pack) -> Option<an
 /// Plugins bring their own folders, which the ordinary scan does not list.
 fn live_folder(f: facts.Facts, from: sources.Origins, given: str, path: str) -> bool needs { disk.Read } {
     f.places.any({ p => within(given, p.path) || change.meets(path, p.real) }) ||
-        f.linked_dirs.any({ dir => within(path, dir) }) || f.skills.any({ k => within(path, k.folder) }) ||
+        // A missing link target inside the pack would become live on export.
+        f.linked_dirs.any({ dir => change.meets(path, dir) }) || f.skills.any({ k => within(path, k.folder) }) ||
         from.sources.any({ s => s.installer.has_plugins() && ((s.folder is .Some(dir) && change.meets(path, dir)) || (s.skills ?? []).any { k => (k.folders ?? []).any { dir => within(path, dir) } }) })
 }
 

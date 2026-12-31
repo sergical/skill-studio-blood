@@ -281,6 +281,8 @@ def refused_packs():
     nested = BASE / "nested-group"
     nested.mkdir()
     (group / "more").symlink_to(nested)
+    # A link left after deleting a pack would make the new export live.
+    (root / "team").symlink_to(home / "old-pack/skills")
     original = ask(home, "hashes")["data"]
     project = BASE / "another-project"
     (project / ".agents/skills").mkdir(parents=True)
@@ -288,7 +290,8 @@ def refused_packs():
                         (home / "pack", ["child", "reader"]), (external / "pack", ["reader"]),
                         (root / "pack", ["reader"]), (project / ".agents/skills/pack", ["reader"]),
                         (plugin / "skills/tools/pack", ["reader"]), (root / "group/pack", ["reader"]),
-                        (group / "pack", ["reader"]), (nested / "pack", ["reader"])]:
+                        (group / "pack", ["reader"]), (nested / "pack", ["reader"]),
+                        (home / "old-pack", ["notes"])]:
         for flags in [("--preview",), ()]:
             assert ask(home, "export", dest, *names, *flags, code=1)["data"] is None
             assert not dest.exists()
