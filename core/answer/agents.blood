@@ -14,5 +14,6 @@ pub struct Agents { agents: Vec<Counting>, hidden: Vec<Agent>, absent: Vec<Agent
 @derive(std.Json)
 pub struct AgentSettings { agents: Vec<AgentChoice>, history: Option<bool> }
 
+/// `server` is what the agent starts for the MCP server `skill-studio`: this program is `here`, another command `elsewhere`. It is `none` without one, and `unknown` when its settings cannot be read.
 @derive(std.Json)
-pub struct AgentChoice { id: str, name: str, found: bool, shown: bool, excluded: bool }
+pub struct AgentChoice { id: str, name: str, found: bool, shown: bool, excluded: bool, server: str }

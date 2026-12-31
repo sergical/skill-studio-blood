@@ -82,8 +82,8 @@ fn commands() -> Vec<Command> {
             more: "A repo is known when an agent was started in it, as skill-studio uses finds, or when you add it, and is shown while it has a skill of its own. Its worktrees count as the repo.\nadd takes several, as in skill-studio repo add ~/src/*, and leaves out those without a skill. hide keeps one out, also after new sessions, until you add it again. Nothing in a repo is changed.", ..read.clone()
         }
         Command {
-            name: "agents", words: ["[hide|show|settings]", "[AGENT...]"], options: ["--history", "--preview"], writes: true, about: "the agents on this Mac. Or hide some, or show them again"
-            more: "One that is hidden is in no answer and no count, and no choice is written there. A file it shares with another agent may still change, and the answer then says so.\nWhat was counted of it is kept, and comes back with show unless reading history is off.\nsettings shows the choices without reading history. To save them together: agents settings on|off|keep [hide=AGENT...] [show=AGENT...]. The first word sets or keeps permission to read history. Individual history exclusions stay.", ..read.clone()
+            name: "agents", words: ["[hide|show|connect|settings]", "[AGENT...]"], options: ["--history", "--preview"], writes: true, about: "the agents on this Mac. Or hide some, show them again, or connect them to Skill Studio"
+            more: "One that is hidden is in no answer and no count, and no choice is written there. A file it shares with another agent may still change, and the answer then says so.\nWhat was counted of it is kept, and comes back with show unless reading history is off.\nsettings shows the choices without reading history. To save them together: agents settings on|off|keep [hide=AGENT...] [show=AGENT...]. The first word sets or keeps permission to read history. Individual history exclusions stay.\nconnect has each agent add skill-studio mcp to itself, so that it has these commands as tools. Without AGENT that is every agent that counts. The agent's own command writes its settings, and there is no undo.", ..read.clone()
         }
         Command {
             name: "limit", words: ["AGENT", "[VALUE]"], options: ["--allow-shared", "--preview"], writes: true, about: "how much room Claude Code or Codex has for its list of skills, and whether it cut any description. Or give it another limit"
@@ -134,7 +134,7 @@ fn commands() -> Vec<Command> {
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command {
             name: "mcp", about: "offer these commands as tools to an agent that talks MCP, until it goes away"
-            more: "An agent starts it by itself. To add it: claude mcp add --scope user skill-studio -- skill-studio mcp, or codex mcp add skill-studio -- skill-studio mcp.\nEach tool gives the answer that its command gives with --json.", ..read.clone()
+            more: "An agent starts it by itself. To add it to the agents on this Mac: skill-studio agents connect. To another agent give the command skill-studio mcp.\nEach tool gives the answer that its command gives with --json.", ..read.clone()
         }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
@@ -295,7 +295,8 @@ fn read_words(given: Vec<str>) -> Asked {
         }
     } else if out.command == "agents" {
         for i in 1..out.words.len() { let key = agent_key(out.words[i]); if key.is_empty() { out.wrong = "There is no agent ${out.words[i]}. AGENT is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }; out.words[i] = key }
-        if out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "agents ${out.words[0]} needs AGENT." }
+        if out.words.len() == 1 && out.words[0] != "connect" && out.wrong.is_empty() { out.wrong = "agents ${out.words[0]} needs AGENT." }
+        if !out.words.is_empty() && out.words[0] == "connect" && out.history { out.wrong = "--history goes with agents hide." }
         if out.words.is_empty() && out.history { out.wrong = "--history goes with agents hide." }
         if out.words.len() > 1 && out.words[0] == "show" && out.history && out.wrong.is_empty() { out.wrong = "agents show takes no --history: it brings an agent back with its history." }
     }

@@ -1,0 +1,132 @@
+/// `agents connect`: each agent adds this program to itself as an MCP server. The agent's own command does it, so its settings stay in the form that it reads.
+namespace app
+
+const SERVER: str = "skill-studio"
+/// How long an agent's own command may take, in seconds. Most answer in one or two.
+const CONNECTING: u64 = 60
+
+/// How an agent stands to the MCP server of the name above: it starts this very program, or something else, or has none. `Unknown` when its settings cannot be read.
+@derive(Eq, Copy)
+enum Served { Here, Elsewhere, Not, Unknown }
+
+fn Served.word(s: Served) -> str { match s { .Here => "here", .Elsewhere => "elsewhere", .Not => "none", .Unknown => "unknown" } }
+
+/// The command by which an agent starts this copy. The folder of npx goes away, so from there it is npx again, with the newest version: the bare name may be a package of the project it runs in.
+fn own_server() -> Vec<str> needs { std.sys.Process } fails { std.sys.IoError } {
+    let path = std.sys.Process.self_path()?
+    if path.contains("/_npx/") { ["npx", "-y", "skill-studio@latest", "mcp"] } else { [path, "mcp"] }
+}
+
+/// The files where agent `a` keeps its MCP servers for every folder, the one that counts first.
+fn server_files(a: agents.Agent, home: str) -> Vec<str> {
+    let beside = std.path.parent(a.switch_file) ?? home.clone()
+    match a.id {
+        .Claude => [std.path.join(if a.moved_by.is_empty() { home.clone() } else { beside }, ".claude.json")],
+        .Codex | .Grok => [a.switch_file.clone()],
+        .OpenCode => { let all = a.settings.clone(); all.reverse(); all }
+        .Pi => [std.path.join(beside, "mcp.json")],
+        .Cursor => [std.path.join(home, ".cursor/mcp.json")],
+    }
+}
+
+/// The command that `text`, a settings file of agent `a`, gives for our server. `None` when it has none, and empty when it is no program on this Mac.
+fn server_in(a: agents.Agent, text: str) -> Result<Option<Vec<str>>, bool> {
+    if a.id is .Codex | .Grok {
+        let at: Vec<str> = ["mcp_servers", SERVER]
+        if !keys.has(text, at) { return if keys.paths(text) is .None { .Err(true) } else { .Ok(.None) } }
+        let command: Vec<str> = []
+        for (path, value) in keys.under(text, at) ?? [] { if path == ["command"] { command.push(keys.bare(value)) } }
+        if !command.is_empty() { command.append_move(keys.items(text, at, "args") ?? []) }
+        return .Ok(.Some(command))
+    }
+    let .Some(v) = keys.parsed(text, a.id is .OpenCode) else { return .Err(true) }
+    // OpenCode had the servers themselves under `mcp` before it had `servers` there.
+    let ways: Vec<Vec<str>> = if a.id is .OpenCode { [["mcp", "servers", SERVER], ["mcp", SERVER]] } else { [["mcpServers", SERVER]] }
+    for way in ways {
+        let found: Option<std.json.Value> = .Some(v.clone())
+        for key in way { found = if found is .Some(x) && x.get_view(key) is .Some(y) { .Some(y.to_owned()) } else { .None } }
+        let .Some(server) = found else { continue }
+        let command: Vec<str> = []
+        for key in ["command", "args"] {
+            let .Some(part) = server.get_view(key) else { continue }
+            if part.as_str() is .Some(one) { command.push(one.clone()) }
+            if part is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(one) { command.push(one.clone()) } } }
+        }
+        return .Ok(.Some(command))
+    }
+    .Ok(.None)
+}
+
+fn served(a: agents.Agent, home: str, own: Vec<str>) -> Served needs { disk.Read } {
+    for file in server_files(a, home) {
+        let data = std.bytes.Bytes.new()
+        disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Unknown } }
+        match server_in(a, data.to_str() ?? { return .Unknown }) {
+            .Err(_) => return .Unknown,
+            .Ok(.None) => {}
+            .Ok(.Some(command)) => return if command == own { .Here } else { .Elsewhere },
+        }
+    }
+    .Not
+}
+
+/// The command of agent `a` that adds the server. Cursor has none, and asks the person itself once it is given this address.
+fn adding(a: agents.Agent, own: Vec<str>) -> (tools.Tool, Vec<str>) {
+    let (tool, args): (tools.Tool, Vec<str>) = match a.id {
+        .Claude => (.Claude, ["mcp", "add", "--scope", "user", SERVER, "--"]),
+        .Codex => (.Codex, ["mcp", "add", SERVER, "--"]),
+        .OpenCode => (.OpenCode, ["mcp", "add", "--global", SERVER, "--"]),
+        .Pi => (.Pi, ["mcp", "add", SERVER, "--"]),
+        .Grok => (.Grok, ["mcp", "add", SERVER, "--"]),
+        .Cursor => {
+            let told = std.json.encode(CursorServer { command: own[0].clone(), args: own.slice(1, own.len()) })
+            let code = std.enc.base64_str(told, .Standard).replace("+", "%2B").replace("/", "%2F").replace("=", "%3D")
+            return (.Open, ["cursor://anysphere.cursor-deeplink/mcp/install?name=${SERVER}&config=${code}"])
+        }
+    }
+    args.append_cloned(own)
+    (tool, args)
+}
+
+@derive(std.Json)
+struct CursorServer { command: str, args: Vec<str> }
+
+fn program_name(t: tools.Tool) -> str { match t { .Codex => "codex", .OpenCode => "opencode", .Pi => "pi", .Grok => "grok", .Open => "open", _ => "claude" } }
+
+/// Runs `args` of an agent's own program. What went wrong in its own words, and nothing when it did it.
+fn agent_runs(tool: tools.Tool, args: Vec<str>, home: str) -> Option<str> needs { tools.Tools } {
+    let ran = tools.Tools.run(tool, args, home, CONNECTING) catch {
+        std.sys.IoError { kind, path } => return .Some(if kind is .NotFound { "Its program, ${program_name(tool)}, is in no folder of PATH." } else if kind is .TimedOut { "Its program did not end within ${CONNECTING} seconds, and was stopped." } else { "${path} could not be started: ${kind}." })
+    }
+    if ran.code == 0 { return .None }
+    let said = if ran.err.trim().is_empty() { ran.out.trim().clone() } else { ran.err.trim().clone() }
+    .Some(if said.is_empty() { "Its program ended with the number ${ran.code} and said nothing." } else { sources.public(said) })
+}
+
+/// `agents connect [KEY...]`: for the agents that are named, or all that count. There is no undo, as the settings are the agent's own; the answer says where the entry stands.
+fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, tools.Tools, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let own = own_server()?
+    if own[0].contains("/AppTranslocation/") || own[0].starts_with("/Volumes/") { return answer.refused(.Failed, "Nothing was changed, because this copy of Skill Studio will not stay where it is now. Move it to the folder Applications, open it there and connect again.") }
+    let these = if given.is_empty() { r.who.clone() } else { r.all.filter { a => given.contains(a.key) } }
+    let (lines, done, failed): (Vec<str>, u64, u64) = ([], 0, 0)
+    for a in these {
+        let file = answer.short(r.home, server_files(a, r.home)[0])
+        let was = served(a, r.home, own)
+        if was is .Here { done += 1; lines.push("${a.name} is connected already."); continue }
+        let (tool, args) = adding(a, own)
+        let typed = "${program_name(tool)} ${std.text.join(args.map { x => disk.typed(x) }, " ")}"
+        if r.preview { lines.push("${a.name}: ${if was is .Elsewhere { "its server ${SERVER} starts something else, and would start this program: " } else { "" }}${typed}"); continue }
+        // Claude Code refuses a name that it has.
+        if a.id is .Claude && was is .Elsewhere && agent_runs(tool, ["mcp", "remove", "--scope", "user", SERVER], r.home) is .Some(why) { failed += 1; lines.push("${a.name} was not connected. ${why}"); continue }
+        if agent_runs(tool, args, r.home) is .Some(why) {
+            failed += 1
+            lines.push("${a.name} was not connected. ${why}${if a.id is .Claude && was is .Elsewhere { " The server ${SERVER} that it had was taken away before. To add it by hand: ${typed}" } else { "" }}")
+            continue
+        }
+        if a.id is .Cursor { done += 1; lines.push("Cursor opens and asks whether to add the server."); continue }
+        if served(a, r.home, own) is .Here { done += 1; lines.push("Connected ${a.name}. It has the tools from its next session on. The entry ${SERVER} is in ${file}.") } else { failed += 1; lines.push("${a.name} says it added the server, but its settings do not have it.") }
+    }
+    let end: answer.End = if failed == 0 { .Done } else if done == 0 { .Failed } else { .Partial }
+    let a = look(r.who, r.home, r.folder)
+    answer.Answer { end, ..answer.done(std.text.join(lines, "\n"), unchanged(a, [])) }
+}

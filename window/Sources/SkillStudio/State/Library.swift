@@ -309,6 +309,14 @@ final class Library {
         program.historyMode = "ask"
     }
 
+    /// The agent's own command writes its settings, so it is no change that Undo knows.
+    func connect(_ agent: Agent.ID) async throws(Trouble) -> String {
+        guard canMove else { throw .refused("Wait for the current change to finish and try again.") }
+        saving = true
+        defer { saving = false }
+        return try await program.inRepo(nil).take(["agents", "connect", agent]).said
+    }
+
     private func save(_ arguments: [String], words: String) async throws(Trouble) {
         guard canMove else { throw .refused("Wait for the current change to finish and try again.") }
         saving = true

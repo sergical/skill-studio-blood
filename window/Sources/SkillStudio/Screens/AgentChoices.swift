@@ -23,6 +23,7 @@ struct AgentChoices: View {
                     heading
                     choices(saved)
                     permission(saved)
+                    if setup.editing { connections(saved) }
                     if setup.editing { AppChoices(draft: $draft, updates: settings.updates) }
                 } else if setup.problem == nil {
                     ProgressView("Looking for agents…").frame(maxWidth: .infinity)
@@ -109,6 +110,43 @@ struct AgentChoices: View {
         .toggleStyle(.switch)
         .accessibilityLabel("Read agent history")
         .accessibilityHint("Find projects and count skill uses on this Mac. Individual history exclusions still apply.")
+    }
+
+    private func connections(_ settings: AgentSettings) -> some View {
+        let agents = settings.agents.filter { $0.found && $0.shown }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Skill Studio in your agents").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("A connected agent can look at your skills and change them when you ask it to. This happens at once, and the agent has it from its next session on.")
+                .font(.callout).foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                ForEach(agents) { agent in
+                    if agent.id != agents.first?.id { Divider() }
+                    HStack(spacing: 8) {
+                        AgentLogo(agent: agent.id).accessibilityHidden(true)
+                        Text(agent.name)
+                        Spacer()
+                        if setup.connecting == agent.id {
+                            ProgressView().controlSize(.small).accessibilityLabel("Connecting \(agent.name)")
+                        } else if agent.server == "here" {
+                            Text("Connected").font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            if agent.server == "elsewhere" { Text("Uses another copy").font(.callout).foregroundStyle(.secondary) }
+                            Button(agent.server == "elsewhere" ? "Use This One" : "Connect") { Task { await setup.connect(agent.id, browser.library) } }
+                                .controlSize(.small)
+                                .accessibilityLabel("Connect \(agent.name)")
+                                .disabled(setup.connecting != nil)
+                        }
+                    }
+                    .padding(.vertical, 10)
+                }
+            }
+            .padding(.horizontal, 14)
+            .card()
+            if let connected = setup.connected {
+                Text(connected.said).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .onChange(of: connected.said, initial: true) { AccessibilityNotification.Announcement(connected.said).post() }
+            }
+        }
     }
 
     private var actions: some View {

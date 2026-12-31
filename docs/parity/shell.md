@@ -63,7 +63,7 @@ use, and this repo has no git remote to release from.
 | Progress lines while scanning | merge: a look takes about 8 ms; keep one line for reading history | missing | S |
 | Told when macOS blocks Desktop, Documents or Downloads, and where to allow it | keep | missing | S |
 | Choose which agents are shown and searched for projects | keep | done, Settings uses `agents settings` | S |
-| Connect an agent to Skill Studio (MCP): button, copy command, copy a prompt | keep; one command does it for all agents | missing | M |
+| Connect an agent to Skill Studio (MCP): button, copy command, copy a prompt | keep; one command does it for all agents | done: `agents connect`, and Settings with a button for each agent. No command or prompt to copy, as the button does it for every agent we know | M |
 | Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | Settings → Manage Repos uses `repo`, `repo add` and `repo hide`. The picker opens a repo with `--repo` | S |
 | Offer skills from other MCP servers (experimental) | drop | missing | L |
 | Choose the editor that opens a skill | keep: Mac default or one chosen app. `$EDITOR` is mostly a program for a terminal, which the window does not have | done, Settings and Skill → Open in Editor | S |
@@ -157,7 +157,7 @@ Accepted for now, in the window:
 - It also gets only 256 open files; 438 skills once hit that (`docs/capabilities.md`).
 - Running `/usr/bin/git` without Apple's tools opens an install window. Ask `xcode-select -p` first (`C/requirements.rs` 206). GitHub "signed in" can still be refused; that needs its own message (250).
 - Do not use `open -t`: it starts TextEdit, which refuses folders. Quote the path so that `$(...)` in a folder name is not run (`T/skills/skill_editor.rs` 272, 337).
-- Connect agents with `skill-studio@latest`: the bare name can pick a local package. Download first, as Codex waits only 10 seconds. Remove, then add, from the home folder (`T/skills/skill_mcp_connect.rs` 16, 23, 136).
+- Connect agents to the program on this Mac, so nothing is downloaded and Codex, which waits only 10 seconds, has it in time. Only from the folder of npx it is `skill-studio@latest`: the bare name can pick a local package. Claude Code refuses a name that it has, so there remove, then add, from the home folder (`T/skills/skill_mcp_connect.rs` 16, 23, 136).
 
 **Updating and installing**
 

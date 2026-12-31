@@ -36,7 +36,7 @@ fn counted_now(r: Run) -> Run needs { disk.Read, std.sys.Env } { let g = countin
 enum Got { Nothing, Restored { batch: Restore }, Skills { all: Vec<Brought> }, Newer { n: News, room: str } }
 
 /// Runs one command that changes the disk, with what it fetched before, `by`. Changes that did not finish are sent back first, and what that could not put back is said before the command's own answer.
-fn write(r: Run, asked: Asked, by: Got) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, std.sys.Env, tools.Tools } {
+fn write(r: Run, asked: Asked, by: Got) -> answer.Answer<answer.Changed> needs { std.sys.Process, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, std.sys.Env, tools.Tools } {
     // Letting go is about one change that did not finish, and settles no other.
     if asked.let_go { return let_go(counted_now(r), asked.words[0]) catch { std.sys.IoError { kind, path } => answer.refused(.Failed, "Nothing was changed. ${path}: ${kind}.") } }
     // A preview writes nothing, so it also sends nothing back.
@@ -57,7 +57,7 @@ fn write(r: Run, asked: Asked, by: Got) -> answer.Answer<answer.Changed> needs {
         if picked != id { id = .None }
         let broke = ""
         let out = try {
-            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, picked, turn, new)? } else if by is .Restored { batch } { restore(r, new, batch, asked)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { if word == "settings" { save_settings(r, new, asked.words)? } else { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } } else if asked.command == "limit" { set_limit(r, new, word, asked.words[1])? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skills { all } { place_all(r, new, command_of(all), all.map { b => (b.folder.clone(), .Some(b.clone())) }, asked.here)? } else { add(r, new, word, asked.here)? } } else if !r.made.is_empty() { place(r, new, if asked.command == "new" { "new ${word}" } else { asked.command.clone() }, r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" && !r.as_previewed.is_empty() { no_hash(word) } else if asked.command == "update" { update_plugin(r, word, asked.scope, asked.allow_reported_source) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "own" { own(r, new, asked.words, asked.here)? } else if asked.command == "remove" { remove(r, new, asked.words, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
+            if not_counted<answer.Changed>(counting(r.home, r.all), asked) is .Some(no) { no } else if !(turn is .Make) { again(r, picked, turn, new)? } else if by is .Restored { batch } { restore(r, new, batch, asked)? } else if asked.command == "apply" { apply_wants(r, new)? } else if asked.command == "agents" { if word == "settings" { save_settings(r, new, asked.words)? } else if word == "connect" { connect(r, asked.words.slice(1, asked.words.len()))? } else { choose_agents(r, new, word == "show", asked.history, asked.words.slice(1, asked.words.len()))? } } else if asked.command == "limit" { set_limit(r, new, word, asked.words[1])? } else if asked.command == "repo" { track(r, new, word == "hide", asked.words.slice(1, asked.words.len()))? } else if asked.command == "add" { if by is .Skills { all } { place_all(r, new, command_of(all), all.map { b => (b.folder.clone(), .Some(b.clone())) }, asked.here)? } else { add(r, new, word, asked.here)? } } else if !r.made.is_empty() { place(r, new, if asked.command == "new" { "new ${word}" } else { asked.command.clone() }, r.made, asked.here, .None)? } else if by is .Newer { n, room } { update(r, new, n, room)? } else if asked.command == "update" && !r.as_previewed.is_empty() { no_hash(word) } else if asked.command == "update" { update_plugin(r, word, asked.scope, asked.allow_reported_source) } else if asked.command == "fix" { fix(r, new, word)? } else if asked.command == "own" { own(r, new, asked.words, asked.here)? } else if asked.command == "remove" { remove(r, new, asked.words, asked.here, asked.scope)? } else if asked.here { set_here(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? } else { set(r, new, asked.words.slice(0, asked.words.len() - 1), wants.want_of(asked.words[asked.words.len() - 1]) ?? .Auto, asked.agent)? }
         } catch { std.sys.IoError { kind, path } => { broke = "${path}: ${kind}."; answer.refused(.Failed, "") } }
         let came = if id is .Some(x) && !r.preview && !x.contains("/") { change.came(r.root, x, turn) } else { change.Came { made: .Nothing, open: false } }
         if id is .Some(x) && !r.preview { try { change.trim(r.root, r.home, x, new, local_time(std.sys.Clock.wall().ns)?[0..10])? } catch { std.sys.IoError { .. } => {} } }
@@ -109,7 +109,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     let who = g.who
     // A command that writes, and a count, ask that once no other run is at work.
     if !asked.writes && not_counted<bool>(g, asked) is .Some(no) { return answer.print(no, name, json) }
-    if name == "agents" && asked.words == ["settings"] { return answer.print(agent_settings(g, home), name, json) }
+    if name == "agents" && asked.words == ["settings"] { return answer.print(agent_settings(g, home)?, name, json) }
     if name == "agents" && !asked.writes { return answer.print(list_agents(g, home, folder)?, name, json) }
     let shell_room = std.sys.Env.var(sources.CLAUDE_ROOM) ?? ""
     let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, as_previewed: asked.as_previewed.clone(), allow_shared: asked.allow_shared, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "", shell_room }
@@ -185,7 +185,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
 }
 
 /// `locked` for a command that asks a source first: until here a stop just ended the run, and from here on it is heard, as `main` has it for the other commands that write.
-fn heard(r: Run, asked: Asked, by: Got) -> answer.Printed needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Env, tools.Tools } fails { std.sys.IoError } {
+fn heard(r: Run, asked: Asked, by: Got) -> answer.Printed needs { std.sys.Process, std.sys.Fs, disk.Read, disk.Database, disk.Change, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Env, tools.Tools } fails { std.sys.IoError } {
     let stop = std.sys.Signals.open([.Int, .Term])?
     let told = provide { change.Stop.Signal(stop) } { try { locked(r, asked, by)? } catch { std.sys.IoError { kind, path } => answer.print(answer.refused<bool>(.Failed, "${path}: ${kind}."), asked.command, asked.json) } }
     std.sys.Signals.close(move stop) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The watch for a stop did not end: ${kind}") }
@@ -193,7 +193,7 @@ fn heard(r: Run, asked: Asked, by: Got) -> answer.Printed needs { std.sys.Fs, di
 }
 
 /// Runs a command that writes, while no other run does.
-fn locked(r: Run, asked: Asked, by: Got) -> answer.Printed needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, std.sys.Env, tools.Tools } fails { std.sys.IoError } {
+fn locked(r: Run, asked: Asked, by: Got) -> answer.Printed needs { std.sys.Process, std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Clock, std.sys.Stdio, std.sys.Env, tools.Tools } fails { std.sys.IoError } {
     let (name, json) = (asked.command.clone(), asked.json)
     if name == "add" && by is .Nothing && (asked.words.len() > 1 || !asked.pin.is_empty() || asked.trust || asked.allow_reported_source) { return answer.print(answer.refused<answer.Changed>(.WrongUse, "NAME, --pin, --trust and --allow-reported-source are for a git repo, and ${asked.words[0]} is a path on this Mac."), name, json) }
     if r.preview { return answer.print(write(r, asked, by), name, json) }

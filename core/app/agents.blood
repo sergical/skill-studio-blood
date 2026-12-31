@@ -130,12 +130,13 @@ fn choose_agents(r: Run, id: str, show: bool, history: bool, given: Vec<str>) ->
 }
 
 /// First run and Settings ask the same question. Neither the logs nor the saved count are needed for detection.
-fn agent_settings(g: Agents, home: str) -> answer.Answer<answer.AgentSettings> needs { disk.Read } {
+fn agent_settings(g: Agents, home: str) -> answer.Answer<answer.AgentSettings> needs { disk.Read, std.sys.Process } fails { std.sys.IoError } {
+    let own = own_server()?
     let c = choices_now(home)
     if !c.no.is_empty() { return answer.refused(.Failed, "~/${WANTS} ${c.no}") }
-    let rows = g.all.map { a => answer.AgentChoice { id: a.key.clone(), name: a.name.clone(), found: scan.is_found(a), shown: !g.hidden.any({ h => h.id == a.id }), excluded: c.no_history.contains(a.key) } }
+    let rows = g.all.map { a => answer.AgentChoice { id: a.key.clone(), name: a.name.clone(), found: scan.is_found(a), shown: !g.hidden.any({ h => h.id == a.id }), excluded: c.no_history.contains(a.key), server: served(a, home, own).word() } }
     let said = "Read agent history: ${if c.history is .Some(on) { if on { "on" } else { "off" } } else { "not chosen yet" }}.\n"
-    for a in rows { said.push("  ${a.name} (${a.id})${if a.found { "" } else { ", not found" }}${if a.shown { "" } else { ", hidden" }}${if a.excluded { ", history excluded" } else { "" }}\n") }
+    for a in rows { said.push("  ${a.name} (${a.id})${if a.found { "" } else { ", not found" }}${if a.shown { "" } else { ", hidden" }}${if a.excluded { ", history excluded" } else { "" }}${if a.server == "here" { ", connected" } else if a.server == "elsewhere" { ", connected to another copy" } else { "" }}\n") }
     answer.done(said, answer.AgentSettings { agents: rows, history: c.history })
 }
 

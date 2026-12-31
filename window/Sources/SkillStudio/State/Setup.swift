@@ -7,6 +7,8 @@ nonisolated struct AgentSettings: Decodable, Sendable {
         var id: Agent.ID
         var name: String
         var found, shown, excluded: Bool
+        /// What it starts for our MCP server: this app, `elsewhere` another copy, or `none`. `unknown` when its settings cannot be read.
+        var server: String
     }
 
     var agents: [Row]
@@ -24,9 +26,12 @@ final class Setup {
     private(set) var notice: String?
     var shown: Set<Agent.ID> = []
     var history = false
+    /// The agent that is being connected, and what came of the last one.
+    private(set) var connecting: Agent.ID?
+    private(set) var connected: (agent: Agent.ID, said: String)?
 
     func edit() {
-        (saved, problem, editing) = (nil, nil, true)
+        (saved, problem, connected, editing) = (nil, nil, nil, true)
     }
 
     func load(_ library: Library) async {
@@ -43,6 +48,16 @@ final class Setup {
         } catch {
             problem = error.words
         }
+    }
+
+    /// Adds our MCP server to an agent, at once: its own program does it, and Cancel cannot take it back.
+    func connect(_ agent: Agent.ID, _ library: Library) async {
+        guard !busy, connecting == nil else { return }
+        connecting = agent
+        defer { connecting = nil }
+        do throws(Trouble) { connected = (agent, try await library.connect(agent)) } catch { connected = (agent, error.words) }
+        // The choices that are not saved yet stay as they are on screen.
+        if let now = try? await library.settings() { saved?.agents = now.agents }
     }
 
     func save(_ library: Library) async {
