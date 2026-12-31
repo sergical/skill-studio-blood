@@ -96,6 +96,8 @@ final class Library {
         var place: Place
         /// Whether the person allowed a change of settings that other people get from Git, for this press alone.
         var isAllowed = false
+        /// The text of a new skill, for a command that reads one.
+        var text: String?
         /// Hears where an undo or a redo worked, once it has its answer.
         var ended: (Place) -> Void = { _ in }
 
@@ -636,8 +638,8 @@ final class Library {
     }
 
     /// Adds what the person has read, in the words the program gave for it.
-    func add(_ args: [String], _ names: [String], ended: @escaping (Place) -> Void) {
-        begin(Press(what: .offered(args, words(args, about: names), names), place: .offer(args, nil), ended: ended))
+    func add(_ args: [String], _ names: [String], text: String? = nil, ended: @escaping (Place) -> Void) {
+        begin(Press(what: .offered(args, words(args, about: names), names), place: .offer(args, nil), text: text, ended: ended))
     }
 
     func weigh(_ plan: Plan) async throws(Trouble) -> Weighed {
@@ -780,7 +782,7 @@ final class Library {
                 // One that changed nothing leaves the way back open.
                 if reply.undo != nil { undone = [] }
             case .offered(let args, let asked, let names):
-                reply = try await program.take(args + allowed)
+                reply = try await program.take(args + allowed, text: press.text)
                 // An update leaves out what the person edited.
                 let changed = Set((reply.content?.skills ?? []).map(\.name) + (reply.content?.gone ?? []).compactMap { skill($0)?.name })
                 let those = names.filter(changed.contains)

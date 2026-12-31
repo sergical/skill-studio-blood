@@ -2,12 +2,16 @@ import SwiftUI
 
 /// Skills are added in three steps: where from, which ones, and what they hold. Nothing is written before the last button.
 /// The person chooses whether to type a source or to search skills.sh, and one that was found there is read next. What is typed as a source is never sent as words.
+/// A text that they have, a whole SKILL.md, is a skill at once.
 struct AddSkills: View {
     let browser: Browser
 
+    private enum From { case source, search, text }
+
     @State private var typed = ""
-    @State private var isSearch = false
+    @State private var from = From.source
     @State private var query = ""
+    @State private var pasted = ""
     /// What skills.sh has for the words that were typed.
     @State private var finds: Finds?
     /// The skills of the source, to choose from.
@@ -67,27 +71,39 @@ struct AddSkills: View {
 
     private var start: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Where from", selection: $isSearch) {
-                Text("Repo or Folder").tag(false)
-                Text("Search skills.sh").tag(true)
+            Picker("Where from", selection: $from) {
+                Text("Repo or Folder").tag(From.source)
+                Text("Search skills.sh").tag(From.search)
+                Text("Paste a Text").tag(From.text)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .disabled(isBusy)
-            .onChange(of: isSearch) { (problem, isTyping) = (nil, true) }
-            TextField(isSearch ? "Words" : "Source", text: isSearch ? $query : $typed, prompt: Text(isSearch ? "Words to look for" : "owner/repo"))
-                .accessibilityLabel(isSearch ? "Words" : "Source")
-                .textFieldStyle(.roundedBorder)
-                .focused($isTyping)
-                .onAppear { isTyping = true }
-                .disabled(isBusy)
-            if isSearch, let finds { found(finds) } else {
-                Text(isSearch ? "Your words go to skills.sh when you press Search. You see what is in a skill before it is added." : "A repo on GitHub as owner/repo, a folder in one, an https or ssh address of git, or a folder on this Mac. You see what is in it before anything is added.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer()
+            .onChange(of: from) { (problem, isTyping) = (nil, true) }
+            Group {
+                switch from {
+                case .source: TextField("Source", text: $typed, prompt: Text("owner/repo")).accessibilityLabel("Source").textFieldStyle(.roundedBorder)
+                case .search: TextField("Words", text: $query, prompt: Text("Words to look for")).accessibilityLabel("Words").textFieldStyle(.roundedBorder)
+                case .text: TextEditor(text: $pasted).accessibilityLabel("Text of the skill").font(.body.monospaced()).scrollContentBackground(.hidden).padding(6).background(.quinary, in: .rect(cornerRadius: 6))
+                }
+            }
+            .focused($isTyping)
+            .onAppear { isTyping = true }
+            .disabled(isBusy)
+            if from == .search, let finds { found(finds) } else {
+                Text(about).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if from != .text { Spacer() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var about: String {
+        switch from {
+        case .source: "A repo on GitHub as owner/repo, a folder in one, an https or ssh address of git, or a folder on this Mac. You see what is in it before anything is added."
+        case .search: "Your words go to skills.sh when you press Search. You see what is in a skill before it is added."
+        case .text: "A whole SKILL.md, with its name and what it is for between two lines of --- at the top."
+        }
     }
 
     private func found(_ finds: Finds) -> some View {
@@ -188,9 +204,12 @@ struct AddSkills: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(chosen.isEmpty || isBusy)
         } else {
-            Button(!isSearch ? "Continue" : wanted.isEmpty ? "Show the Most Installed" : "Search") { if isSearch { find() } else { read(source, []) } }
-                .keyboardShortcut(.defaultAction)
-                .disabled(isBusy || (!isSearch && source.isEmpty))
+            switch from {
+            case .source: Button("Continue") { read(source, []) }.keyboardShortcut(.defaultAction).disabled(isBusy || source.isEmpty)
+            case .search: Button(wanted.isEmpty ? "Show the Most Installed" : "Search") { find() }.keyboardShortcut(.defaultAction).disabled(isBusy)
+            // Return makes a new line in the text, so it presses nothing.
+            case .text: Button("Add") { write() }.disabled(isBusy || pasted.isEmpty || !browser.library.canChange)
+            }
         }
     }
 
@@ -221,6 +240,24 @@ struct AddSkills: View {
                 if names.isEmpty, answer.offer.source != nil, answer.offer.skills.count > 1 { list = answer.offer } else { told = answer }
             } catch { if !Task.isCancelled { problem = error.words } }
         }
+    }
+
+    /// The program says what is wrong with a text that is no skill, and writes nothing then.
+    private func write() {
+        (problem, isAdding) = (nil, true)
+        let name = Self.name(in: pasted)
+        browser.add(["new", name], [name], text: pasted) { trouble in
+            isAdding = false
+            if let trouble { problem = trouble } else { browser.isAdding = false }
+        }
+    }
+
+    /// What the header of a skill calls it. Without one the program answers what a header has to be.
+    static func name(in text: String) -> String {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        let header = lines.first == "---" ? lines.dropFirst().prefix { $0 != "---" } : []
+        let name = header.first { $0.hasPrefix("name:") }?.dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: " \"'")) ?? ""
+        return name.isEmpty || name.hasPrefix("-") ? "skill" : name
     }
 
     private func add(_ told: Offered) {

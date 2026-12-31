@@ -66,9 +66,9 @@ def check(base):
         store = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Store); threading.Thread(target=store.serve_forever, daemon=True).start()
         write(one / ".zprofile", f"export SKILL_STUDIO_SERVER=http://127.0.0.1:{store.server_port}\n")
 
-        def same(*command):
+        def same(*command, text=None):
             # 4 is for a change that left something as it was, such as an update of a source with a skill that was edited here.
-            ran = subprocess.run([program, *command], cwd=two, env={"HOME": str(two), "PATH": CLEAN["PATH"]}, capture_output=True, text=True); assert ran.returncode in (0, 4), ran.stdout
+            ran = subprocess.run([program, *command], cwd=two, env={"HOME": str(two), "PATH": CLEAN["PATH"]}, capture_output=True, text=True, input=text); assert ran.returncode in (0, 4), ran.stdout
             until = time.monotonic() + 20
             while files(one) != files(two) and time.monotonic() < until: time.sleep(0.1)
             now, want = files(one), files(two)
@@ -131,6 +131,9 @@ def check(base):
             use("menu", "Add Skills…"); wait("A repo on GitHub"); (one / "payroll").mkdir(); use("type", "Source", "payroll"); press("Continue"); wait("payroll", gone="Reading the source"); (one / "payroll").rmdir()
             use("choose", "Where from", "Search skills.sh"); use("type", "Words", ".NET paint"); assert not Store.asked, Store.asked; press("Search", "On skills.sh for .NET paint"); wait("Not in a repo on GitHub")
             press("Read fresh from acme/pack"); wait("Use fresh."); press("Trust and Add"); same("add", "acme/pack", "fresh", "--trust"); undone("a skill found on skills.sh"); assert len(Store.asked) == 1 and "q=.NET%20paint" in Store.asked[0], Store.asked
+            # A text that the person has. One without a header is refused in the sheet, and what they typed stays there.
+            use("menu", "Add Skills…"); wait("A repo on GitHub"); use("choose", "Where from", "Paste a Text"); use("type", "Text of the skill", "Just words."); press("Add", "it has no header"); assert files(one) == before
+            mine = text_of("pasted", "Mine, with ümläuts.\n"); use("type", "Text of the skill", mine); press("Add"); same("new", "pasted", text=mine); undone("a pasted skill")
             # All that a source brought, together.
             write(base / "pack/skills/plain/SKILL.md", text_of("plain", "Newest.\n")); git(base / "pack", "commit", "-qam", "z")
             # The skill that is the person's own is from there too, by another record, and stays out of it.

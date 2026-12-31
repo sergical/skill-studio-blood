@@ -161,7 +161,7 @@ case "shelf":
     print(AXUIElementSetAttributeValue(row!, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success ? "chosen" : "not chosen")
     usleep(500_000)
 case "type":
-    guard let field = find(window, { text($0, kAXRoleAttribute) == "AXTextField" && name($0) == args[3] }) else { print("No such field: \(args[3])"); exit(1) }
+    guard let field = find(window, { ["AXTextField", "AXTextArea"].contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }) else { print("No such field: \(args[3])"); exit(1) }
     AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     print(AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, args[4] as CFString) == .success ? "typed" : "not pressed")
 case "button", "toggle":
@@ -213,7 +213,8 @@ case "page-scroll":
 case "choose":
     // A choice that needs confirmation opens a sheet, leaving the switch where it was.
     let part = kids(group(args[3])).first { name($0) == args[4] }!
-    guard AXUIElementPerformAction(part, kAXPressAction as CFString) == .success else { exit(1) }
+    // Of one that changes what is below it macOS says that it failed, so then the switch itself tells.
+    guard AXUIElementPerformAction(part, kAXPressAction as CFString) == .success || text(kids(group(args[3])).first { name($0) == args[4] }!, kAXValueAttribute) == "1" else { exit(1) }
 case "press":
     print("before  " + line(group(args[3])))
     let part = kids(group(args[3])).first { name($0) == args[4] }!

@@ -118,8 +118,10 @@ nonisolated struct Program: Sendable {
     }
 
     /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
-    func take(_ args: [String]) async throws(Trouble) -> Reply<Change?> {
-        try await ask(changing(args))
+    func take(_ args: [String], text: String? = nil) async throws(Trouble) -> Reply<Change?> {
+        var command = changing(args)
+        command.text = text
+        return try await ask(command)
     }
 
     /// Copies skills into a new folder that is the person's own, and says what is in it.
@@ -218,6 +220,8 @@ nonisolated struct Program: Sendable {
         var patience: Duration
         var ending: [TeardownStep]
         var isChange = false
+        /// What it reads on its standard input.
+        var text: String?
     }
 
     /// It goes at once, with every program it started.
@@ -261,13 +265,17 @@ nonisolated struct Program: Sendable {
     /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
     /// When this returns, nothing the program started in its process group is left either.
     private func run(_ command: Command) async throws(Trouble) -> (output: [UInt8], number: Int32) {
+        if let text = command.text { try await run(command, input: .string(text)) } else { try await run(command, input: .none) }
+    }
+
+    private func run<Input: InputProtocol & Sendable>(_ command: Command, input: Input) async throws(Trouble) -> (output: [UInt8], number: Int32) {
         if Task.isCancelled, !command.isChange { throw .silent }
         guard runs.begin() else { throw .silent }
         var options = PlatformOptions()
         // A group of its own, away from the terminal: a shell that thinks it is used by a person would take that over.
         options.createSession = true
         options.teardownSequence = command.ending
-        let (begun, begin) = AsyncStream<Execution<NoInput, BytesOutput, StringOutput<UTF8>>>.makeStream()
+        let (begun, begin) = AsyncStream<Execution<Input, BytesOutput, StringOutput<UTF8>>>.makeStream()
         // Not by cancelling: that would drop the answer it gives when it is asked to stop.
         let watch = Task {
             guard let execution = await begun.first(where: { _ in true }) else { throw CancellationError() }
@@ -281,7 +289,7 @@ nonisolated struct Program: Sendable {
             let ran = try await Subprocess.run(
                 .path(.init(file.path)), arguments: .init(executablePathOverride: command.name, remainingValues: command.words),
                 environment: environment, workingDirectory: .init(folder), platformOptions: options,
-                input: .none, output: .bytes(limit: 1 << 26), error: .string(limit: 1 << 20)
+                input: input, output: .bytes(limit: 1 << 26), error: .string(limit: 1 << 20)
             ) { execution in
                 group = execution.processIdentifier.value
                 if !command.isChange { runs.reads(execution.processIdentifier.value) }
