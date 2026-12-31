@@ -491,7 +491,7 @@ final class LibraryTests {
         }
     }
 
-    /// The one test in which macOS itself has to tell. It loses events while many programs write, once 19 of 20, so the edit is made anew ten times a second until one of them is heard:
+    /// The one test in which macOS itself has to tell. While many programs write it loses events, once 19 of 20, and tells others a minute late, so the edit is made anew ten times a second until one of them is heard:
     /// it shows that macOS reaches us, and does not prove that no edit is missed. That our side drops none is in the test above, and coming back to the window reads all again.
     @Test func `an edit is shown through the real events of macOS, also after macOS had refused to tell`() async throws {
         await library.open()
@@ -502,7 +502,7 @@ final class LibraryTests {
         try steer("fault", "")
         await library.open()
         #expect(library.isFollowing)
-        try await until { library.skills.contains { $0.about == "Heard again." } } again: { try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Heard again.\n---\n") }
+        try await until(steps: 12_000) { library.skills.contains { $0.about == "Heard again." } } again: { try write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Heard again.\n---\n") }
     }
 
     @Test(arguments: ["replaced twice", "its folder replaced"])
@@ -608,8 +608,8 @@ final class LibraryTests {
 
     /// Waits for what comes by itself. On a Mac where many programs write, macOS tells of a change late or never: of 25 files written in 25 s it named 8. So with `again` the change is made anew
     /// each second, as by a person who saves once more, until it is there.
-    private func until(_ isSo: () -> Bool, again: () throws -> Void = {}, at place: SourceLocation = #_sourceLocation) async throws {
-        for step in 0..<3000 where !isSo() {
+    private func until(steps: Int = 3000, _ isSo: () -> Bool, again: () throws -> Void = {}, at place: SourceLocation = #_sourceLocation) async throws {
+        for step in 0..<steps where !isSo() {
             if step % 5 == 0 { try again() }
             try await Task.sleep(for: .milliseconds(20))
         }
