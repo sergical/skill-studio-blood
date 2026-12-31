@@ -83,9 +83,8 @@ nonisolated struct Program: Sendable {
         ["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? []) + (here ? ["--here"] : [])
     }
 
-    func preview(_ args: [String]) async throws(Trouble) -> String {
-        let reply: Reply<Change?> = try await ask(reading(args + ["--preview"]))
-        return reply.said
+    func preview(_ args: [String]) async throws(Trouble) -> Reply<Change?> {
+        try await ask(reading(args + ["--preview"]))
     }
 
     /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
@@ -196,8 +195,8 @@ nonisolated struct Program: Sendable {
         guard let answer = try? JSONDecoder().decode(Answer<Content>.self, from: Data(output)) else { throw .unreadable }
         if answer.form > Answer<Content>.knownForm { throw .newer }
         guard answer.command == command.words[0], answer.end.exit == number else { throw .unreadable }
-        guard answer.end == .done || answer.end == .partial else { throw .refused(answer.said) }
-        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, next: answer.next, content: answer.content)
+        guard answer.end == .done || answer.end == .partial else { throw answer.isShared ? .shared(answer.said) : .refused(answer.said) }
+        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, next: answer.next, isShared: answer.isShared, content: answer.content)
     }
 
     /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
@@ -308,16 +307,21 @@ nonisolated final class Runs: Sendable {
 nonisolated enum Trouble: Error, Hashable, Sendable {
     /// Nothing changed. The words, almost always the program's own, say why.
     case refused(String)
+    /// Nothing changed yet: the person has to allow a change of settings that other people get from Git.
+    case shared(String)
     case missing, crashed, silent, unreadable, newer
 
     /// Whether the program broke. What it did to the files is then not known.
     var isBroken: Bool {
-        if case .refused = self { false } else { true }
+        switch self {
+        case .refused, .shared: false
+        default: true
+        }
     }
 
     var words: String {
         switch self {
-        case .refused(let said): said
+        case .refused(let said), .shared(let said): said
         case .missing: "The part that reads your skills is missing. Install Skill Studio again."
         case .crashed: "The part that reads your skills stopped by accident."
         case .silent: "The part that reads your skills did not answer in time."

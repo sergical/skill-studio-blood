@@ -130,7 +130,7 @@ struct RepoSettings: View {
 struct ReviewSwitch: View {
     let change: Library.Review
     let library: Library
-    @State private var preview: String?
+    @State private var preview: Reply<Change?>?
     @State private var problem: String?
 
     var body: some View {
@@ -141,14 +141,14 @@ struct ReviewSwitch: View {
                  ? "Personal settings apply only to you. Changes to files tracked by Git can affect everyone who shares this repo."
                  : "This choice can affect other folders. Changes to files tracked by Git can affect everyone who shares this repo.")
             ScrollView {
-                if let text = preview ?? problem {
+                if let text = preview?.said ?? problem {
                     Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 } else { ProgressView("Checking files…") }
             }
             HStack {
                 Spacer()
                 Button("Cancel") { library.review = nil }.keyboardShortcut(.cancelAction)
-                Button("Apply") { library.confirm(change) }.disabled(preview == nil).buttonStyle(.borderedProminent)
+                Button("Apply") { library.confirm(change, allowing: preview?.isShared == true) }.disabled(preview == nil).buttonStyle(.borderedProminent)
             }
         }
         .padding(24)

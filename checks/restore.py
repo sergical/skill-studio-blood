@@ -227,6 +227,20 @@ def packages():
           made["end"] == "Done" and [x["name"] for x in made["data"]["restores"]] == ["pdf"] and files(shared / "atlas") == mine, made)
     ask("undo", made["undo"], at=folder)
 
+    # Without --copy sync links into node_modules, and the links stay when the dependencies are removed.
+    shutil.rmtree(shared / "atlas")
+    lock.write_text(json.dumps({"version": 2, "skills": old}))
+    (shared / "map").symlink_to("../../node_modules/@example/guide/skills/map")
+    os.rename(folder / "node_modules", folder.parent / "removed")
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("a link to a package that is gone does not stop the Git skills, and stays",
+          made["end"] == "Done" and [x["name"] for x in made["data"]["restores"]] == ["pdf"]
+          and [x["name"] for x in made["data"]["skipped_sources"]] == ["map"] and "is not installed" in made["said"]
+          and (shared / "map").is_symlink(), made)
+    ask("undo", made["undo"], at=folder)
+    os.rename(folder.parent / "removed", folder / "node_modules")
+    (shared / "map").unlink()
+
     # As in a worktree that borrows the dependencies of the main checkout: sync cannot run, Git skills still return.
     os.rename(folder / "node_modules", folder.parent / "borrowed")
     (folder / "node_modules").symlink_to(folder.parent / "borrowed")

@@ -38,6 +38,35 @@ final class LibraryTests {
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
+    @Test func `settings that Git tracks change only after a yes, also when the change is made again`() async throws {
+        let git = try await Subprocess.run(
+            .path("/usr/bin/git"), arguments: ["-C", home.appending(path: ".codex").path, "init", "-q"], environment: .custom(["HOME": home.path]), output: .discarded)
+        try #require(git.terminationStatus.isSuccess)
+        let add = try await Subprocess.run(
+            .path("/usr/bin/git"), arguments: ["-C", home.appending(path: ".codex").path, "add", "config.toml"], environment: .custom(["HOME": home.path]), output: .discarded)
+        try #require(add.terminationStatus.isSuccess)
+        await library.look()
+        let config = home.appending(path: ".codex/config.toml")
+        let before = try Data(contentsOf: config)
+        let codex = try place("api-docs", "codex")
+        library.press(.off, at: codex)
+        try await settle()
+        #expect(library.consent != nil && state(codex) == .automatic)
+        #expect(try Data(contentsOf: config) == before)
+        library.allow()
+        try await settle()
+        #expect(library.consent == nil && state(codex) == .off)
+        library.undo()
+        try await settle()
+        #expect(try Data(contentsOf: config) == before)
+        library.redo()
+        try await settle()
+        #expect(library.consent != nil && state(codex) == .automatic)
+        library.allow()
+        try await settle()
+        #expect(state(codex) == .off)
+    }
+
     @Test func `a switch moves only when the program has answered, the last of quick presses wins, undo gives the old bytes, and redo the new ones`() async throws {
         await library.look()
         let config = home.appending(path: ".codex/config.toml")

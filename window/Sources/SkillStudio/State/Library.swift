@@ -72,7 +72,7 @@ final class Library {
         func words(for skill: String = "") -> String { [did.map { $0 + skill }, what].compactMap(\.self).joined(separator: ": ") }
     }
 
-    private struct Press {
+    fileprivate struct Press {
         enum What {
             case set([String], Want)
             /// Without a change it is the one that is the newest when its turn comes.
@@ -88,6 +88,8 @@ final class Library {
         var what: What
         /// The switch that shows how it goes.
         var place: Place
+        /// Whether the person allowed a change of settings that other people get from Git, for this press alone.
+        var isAllowed = false
         /// Hears where an undo or a redo worked, once it has its answer.
         var ended: (Place) -> Void = { _ in }
 
@@ -494,21 +496,36 @@ final class Library {
     }
     var review: Review?
 
-    func preview(_ change: Review) async throws(Trouble) -> String {
+    func preview(_ change: Review) async throws(Trouble) -> Reply<Change?> {
         try await program.inRepo(change.repo).preview(change.args)
     }
 
-    func confirm(_ change: Review) {
+    /// `allowing` when the person has read in the preview that other people get these settings from Git.
+    func confirm(_ change: Review, allowing: Bool) {
         guard review?.id == change.id, repo == change.repo else { return }
         review = nil
-        enqueue(change.args, change.want, change.place)
+        enqueue(change.args, change.want, change.place, allowing: allowing)
     }
 
-    private func enqueue(_ args: [String], _ want: Want, _ place: Place) {
+    /// A press that waits for the person to allow a change of settings that other people get from Git.
+    struct Consent {
+        let said: String
+        fileprivate let press: Press
+    }
+    var consent: Consent?
+
+    func allow() {
+        guard var press = consent?.press else { return }
+        consent = nil
+        press.isAllowed = true
+        begin(press)
+    }
+
+    private func enqueue(_ args: [String], _ want: Want, _ place: Place, allowing: Bool = false) {
         // An undo takes back what was pressed before it, so that has to stay.
         let first = max(1, (presses.lastIndex { !$0.isNew } ?? 0) + 1)
         if first < presses.count { presses[first...].removeAll { $0.place == place } }
-        begin(Press(what: .set(args, want), place: place))
+        begin(Press(what: .set(args, want), place: place, isAllowed: allowing))
     }
 
     /// Takes back this change, or else the newest one, with those that still wait. Which one that is, is known only when its
@@ -592,18 +609,19 @@ final class Library {
             /// The change that is taken back or made again, and what the program is asked to do with it.
             var target: Done?
             var way: [String] = []
+            let allowed = press.isAllowed ? ["--allow-shared"] : []
             /// Whether it says beside the place what it did, and how that is called.
             var did: String?
             var new: Note?
             switch press.what {
             case .set(let args, let want):
                 words = want.title
-                reply = try await program.take(args)
+                reply = try await program.take(args + allowed)
                 // One that changed nothing leaves the way back open.
                 if reply.undo != nil { undone = [] }
             case .offered(let args, let said):
                 words = said
-                reply = try await program.take(args)
+                reply = try await program.take(args + allowed)
                 if reply.undo != nil { (undone, new) = ([], Note(place: place, what: said)) }
             case .undo(let named):
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
@@ -614,12 +632,12 @@ final class Library {
                 // Cmd+Z goes back to the switch it was made at, if that was in this window.
                 let change = (made + undone).last { $0.id == row.id } ?? row
                 (target, way, words) = (change, offered.args, change.words)
-                reply = try await program.inRepo(change.repo).take(way)
+                reply = try await program.inRepo(change.repo).take(way + allowed)
             case .redo:
                 guard let change = undone.last else { return say("Nothing was made again, because no change is known to have been taken back.") }
                 turn(to: change)
                 (target, way, words, did) = (change, ["redo", change.id], change.words, "Made again")
-                reply = try await program.inRepo(change.repo).take(way)
+                reply = try await program.inRepo(change.repo).take(way + allowed)
             }
             let done = reply.undo.map { Done(id: $0, place: place, words: words, repo: repo) }
             // What the program names can be taken back, also when only a part was done. What it does not name is no longer in effect.
@@ -646,7 +664,7 @@ final class Library {
         } catch {
             var undo: Done?
             if case .undo(let named) = press.what { undo = named }
-            complaints[place] = Complaint(said: error.words, undo: undo)
+            if case .shared(let said) = error { consent = Consent(said: said, press: press) } else { complaints[place] = Complaint(said: error.words, undo: undo) }
             // A program that is not there wrote nothing.
             if error.isBroken, error != .missing {
                 forget()

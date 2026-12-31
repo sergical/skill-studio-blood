@@ -102,10 +102,10 @@ class Run:
 def run(h, args, cwd=None, at=None, how="after", then=""):
     log = BASE / f"{h.name}.calls"
     log.unlink(missing_ok=True)
-    env = dict(HOME=str(h), PATH="/bin:/usr/bin", SKILL_STUDIO_TRASH=f"{h}/tools/trash", TMPDIR=str(BASE), DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
+    env = dict(HOME=str(h), PATH=f"/bin:/usr/bin:{h}/bin", SKILL_STUDIO_TRASH=f"{h}/tools/trash", TMPDIR=str(BASE), DYLD_INSERT_LIBRARIES=LIB, CUT_LOG=str(log))
     if at:
         env.update(CUT_AT=str(at), CUT_HOW=how, CUT_RUN=then)
-    r = subprocess.run([BIN, *args], cwd=cwd or h, env=env, input=CSV if args[0] == "new" else "", capture_output=True, text=True)
+    r = subprocess.run([BIN, *args], cwd=cwd or (h / "r" if "--here" in args else h), env=env, input=CSV if args[0] == "new" else "", capture_output=True, text=True)
     lines = log.read_text().splitlines() if log.exists() else []
     log.unlink(missing_ok=True)
     return Run(r.returncode, r.stdout + r.stderr, lines)
@@ -293,6 +293,21 @@ def repo_apply(h):
     subprocess.run(["git", "init", "-q", "--template=", str(h / "r")], env={"HOME": str(h), "PATH": "/bin:/usr/bin"}, check=True)
     (h / ".agents/wants.toml").write_text('form = 1\n\n[repos."~/r"]\npdf = "off"\n')
     return "apply"
+
+
+# A repo whose lock names two skills that are not there, nor is its `.agents` folder. A script stands in for `skills`: it copies them.
+def repo_restore(h):
+    home(h)
+    subprocess.run(["git", "init", "-q", "--template=", str(h / "r")], env={"HOME": str(h), "PATH": "/bin:/usr/bin"}, check=True)
+    rows = {}
+    for name in ("csv", "tax"):
+        text = (skill(h / "kit" / name, name) / "SKILL.md").read_bytes()
+        rows[name] = {"source": "acme/kit", "sourceType": "github", "skillPath": f"skills/{name}/SKILL.md", "computedHash": hashlib.sha256(f"SKILL.md\0{len(text)}\0".encode() + text).hexdigest()}
+    (h / "r/skills-lock.json").write_text(json.dumps({"version": 2, "skills": rows}, indent=2))
+    (h / "bin").mkdir()
+    (h / "bin/skills").write_text(f"#!/bin/sh\nmkdir -p .agents && cp -R '{h}/kit' .agents/skills\n")
+    os.chmod(h / "bin/skills", 0o755)
+    return "apply --here --trust"
 
 
 # The folder the write puts its file in was there before, empty and closed to others: it stays, as closed.
@@ -495,7 +510,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_own, original, merged, dotagents_move, undo_moved, first_new, undo_new, install_skill, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_own, original, merged, dotagents_move, undo_moved, first_new, undo_new, install_skill, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_restore, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

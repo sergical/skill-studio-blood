@@ -26,10 +26,12 @@ nonisolated struct Answer<Content: Decodable & Sendable>: Decodable, Sendable {
     var said: String
     var undo: String?
     var next: [Past.Way] = []
+    /// Whether it writes settings that other people get from Git. A change then waits for `--allow-shared`.
+    var isShared = false
     /// What holds now, at `done` and `partial`. Nothing when a change cannot name all that it changed.
     var content: Content?
 
-    private enum Key: String, CodingKey { case form, command, end, said, undo, next, data }
+    private enum Key: String, CodingKey { case form, command, end, said, undo, next, data, shared = "shared_settings" }
 
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
@@ -44,6 +46,7 @@ nonisolated struct Answer<Content: Decodable & Sendable>: Decodable, Sendable {
         said = try fields.decode(String.self, forKey: .said)
         undo = try fields.decodeIfPresent(String.self, forKey: .undo)
         next = try fields.decode([Past.Way].self, forKey: .next)
+        isShared = fields.contains(.shared)
         // The field is always there, also as null. Without it this is no answer.
         let isEmpty = try fields.decodeNil(forKey: .data)
         if !isEmpty, end == .done || end == .partial { content = try fields.decode(Content.self, forKey: .data) }
@@ -59,6 +62,8 @@ nonisolated struct Reply<Content: Sendable>: Sendable {
     var isPartial: Bool
     /// The commands it offers.
     var next: [Past.Way] = []
+    /// Whether it writes settings that other people get from Git.
+    var isShared = false
     var content: Content
 }
 

@@ -60,6 +60,8 @@ fn bundles(room: str, top: str) -> Result<Vec<sources.Request>, str> needs { dis
 
 fn skipped_line(name: str, source: str) -> str { "\nSkipped ${name}. Its source is ${source}." }
 
+fn not_installed(package: str) -> str { "the npm package ${package}, which is not installed. Install the repo's dependencies, then try again" }
+
 fn edited_copy(name: str) -> answer.Answer<answer.Changed> {
     because("${name} differs from the repo's record. Move your edited copy aside before restoring it", [])
 }
@@ -139,6 +141,12 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
             // Without --copy, sync normally links into node_modules.
             let to = disk.Read.resolve(shared) ?? ""
             if !x.bundled() || !to.starts_with("${top}/node_modules/") { return .Err(edited_copy(x.name)) }
+            // The link stays: it works again once the dependencies are installed.
+            if change.nothing(to) {
+                batch.skipped.push(sources.SkippedSource { name: x.name.clone(), kind: "node_modules" })
+                batch.notes.push(skipped_line(x.name, not_installed(x.source)))
+                continue
+            }
             copies.push(to)
         }
         for path in copies {
@@ -147,7 +155,7 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
         if !copies.is_empty() { continue }
         // A package that is missing, or has moved on since the last sync, must not stop the other skills.
         if x.bundled() && !packages.any({ k => k.name == x.name && k.source == x.source && k.package_path == x.package_path && k.hash == x.hash && (x.version.is_empty() || x.version == k.version) }) {
-            let why = if looked is .Err(_) { "the npm package ${x.source}, which could not be read" } else if change.nothing("${top}/node_modules/${x.source}") { "the npm package ${x.source}, which is not installed. Install the repo's dependencies, then try again" } else { "the npm package ${x.source}, and the installed one differs from skills-lock.json. Install the recorded version, or run skills sync to take this one" }
+            let why = if looked is .Err(_) { "the npm package ${x.source}, which could not be read" } else if change.nothing("${top}/node_modules/${x.source}") { not_installed(x.source) } else { "the npm package ${x.source}, and the installed one differs from skills-lock.json. Install the recorded version, or run skills sync to take this one" }
             batch.skipped.push(sources.SkippedSource { name: x.name.clone(), kind: "node_modules" })
             batch.notes.push(skipped_line(x.name, why))
             continue
