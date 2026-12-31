@@ -61,14 +61,14 @@ fn repo_in(room: str, address: str) -> str { std.path.join(room, "git.${std.enc.
 /// Asks every source once, however many entries it has, and gives what came of each entry.
 fn asked_all(all: Vec<Entry>, room: str, allowed: bool = false) -> Vec<answer.Origin> needs { tools.Tools, disk.Read, std.tasks.Tasks } { asked_with(all, room, allowed, false).0 }
 
-/// The same, and with `starts`, for each skill of each entry, the files here that say who may start it and are others in its newer version, with the text that `update` would give them: what `set` wrote stays. There is none for a skill that was edited here, since an update may keep the edit.
-fn asked_with(all: Vec<Entry>, room: str, allowed: bool, starts: bool) -> (Vec<answer.Origin>, Vec<Vec<Vec<(str, str)>>>) needs { tools.Tools, disk.Read, std.tasks.Tasks } {
+/// The same, and with `starts`, for each skill of each entry, the files here that say who may start it and are others in its newer version, with the text that `update` would give them: what `set` wrote stays. There is none for a skill that was edited here, since an update may keep the edit. The names at the end are the skills whose source did not give these files.
+fn asked_with(all: Vec<Entry>, room: str, allowed: bool, starts: bool) -> (Vec<answer.Origin>, Vec<Vec<Vec<(str, str)>>>, Vec<str>) needs { tools.Tools, disk.Read, std.tasks.Tasks } {
     let addresses: Vec<str> = []
     for e in all { if unasked(e, allowed) is .None && e.shown.address is .Some(a) && !addresses.contains(a) { addresses.push(a.clone()) } }
     let of = addresses.map { a => all.filter { e => e.shown.address == .Some(a.clone()) && unasked(e, allowed) is .None }.map { e => e.held.clone() } }
     let came = std.tasks.for_n_bounded(addresses.len(), AT_ONCE) { i => fetch.compare(addresses[i], of[i], repo_in(room, addresses[i]), starts) }
     let next = addresses.map { _ => 0u64 }
-    let (out, texts): (Vec<answer.Origin>, Vec<Vec<Vec<(str, str)>>>) = ([], [])
+    let (out, texts, silent): (Vec<answer.Origin>, Vec<Vec<Vec<(str, str)>>>, Vec<str>) = ([], [], [])
     for e in all {
         let why = unasked(e, allowed)
         let now = fetch.Now { newest: .None, why: why.clone(), skills: e.held.skills.map { _ => fetch.nothing(why ?? "") } }
@@ -98,12 +98,13 @@ fn asked_with(all: Vec<Entry>, room: str, allowed: bool, starts: bool) -> (Vec<a
                 of_skill.push((path, if x.was is .Some(was) { with_own(was, now, x.new, own_keys(x.path)) ?? x.new.clone() } else { x.new.clone() }))
             } }
             of_entry.push(of_skill)
+            if stand.no_starts && !silent.contains(s.name) { silent.push(s.name.clone()) }
             o.skills.push(answer.Aged { name: s.name.clone(), inside: s.inside.clone(), folders: s.folders.clone(), state: stand.state, inside_now: stand.inside_now.clone(), edited: stand.edited, why: if stand.why is .Some(w) { .Some(sources.public(w)) } else { .None } })
         }
         out.push(o)
         texts.push(of_entry)
     }
-    (out, texts)
+    (out, texts, silent)
 }
 
 /// Says in each skill of `found` for which agents its newer version makes it otherwise who may start it, or one inside it. `texts` are those of `asked_with`, and look `a` has how it is now. What a person chose and holds here holds after an update too, so that is left out. Gives why this is not known, or an empty text.
@@ -227,8 +228,9 @@ fn outdated(a: Look, from: sources.Origins, home: str, name: str, room: str) -> 
         if from.sources.any({ s => s.installer is .ClaudeCode && (s.skills ?? []).any({ k => sources.is_skill(s, k, "", name) }) }) { return answer.refused(.Failed, "${name} is Claude Code's own: it brings the newest one itself.") }
         if !(from.sources.any { s => s.is_called(name) }) { return no_source(a, from, home, name) }
     }
-    let (found, texts) = asked_with(all, room, false, true)
+    let (found, texts, silent) = asked_with(all, room, false, true)
     let unsaid = tell_turns(a, home, mut found, texts)
+    if !silent.is_empty() { unsaid.push("Whether an update changes who may start ${spoken(silent)} is not known, because the source did not give the new files.\n") }
     let fresh: Set<str> = Set.new()
     for o in found { for k in o.skills { if k.state == .Some(.Newer) && k.folders is .Some(f) && !f.is_empty() { let _ = fresh.insert(f[0].clone()) } } }
     let moved = repos(found.filter { o => o.moved == .Some(true) })

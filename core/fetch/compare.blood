@@ -14,9 +14,9 @@ pub struct Installed { name: str, inside: Option<str>, tree: Option<str>, folder
 pub struct Held { follow: Follow, commit: Option<str>, left_out: Vec<str>, exact: bool, skills: Vec<Installed> }
 
 /// What came of one skill. `inside_now` is its folder in the newest commit, another one when it moved. `why` says why something is `None`. `starts`, when it was asked for and the files here are not edited, are those that say
-/// who may start the skill or one inside it and are others in the newest commit.
+/// who may start the skill or one inside it and are others in the newest commit. `no_starts` is whether the source did not give them.
 @derive(Eq, Show)
-pub struct Stand { state: Option<State>, inside_now: Option<str>, edited: Option<bool>, why: Option<str>, starts: Vec<Start> = [] }
+pub struct Stand { state: Option<State>, inside_now: Option<str>, edited: Option<bool>, why: Option<str>, starts: Vec<Start> = [], no_starts: bool = false }
 
 /// A file by its path in the folder of a skill, with its text in the newest commit, empty for one that is gone. `was` is the installed text, when `set` wrote into the file here.
 @derive(Eq, Show)
@@ -232,9 +232,10 @@ pub fn Shelf.edited(s: Shelf, inside: str, folder: str, left_out: Vec<str>, exac
 /// Whether `set` may have made all of `all`: it writes in two files of a skill, and makes the second one when it is not there.
 fn may_be_ours(base: Vec<Item>, all: Vec<Change>) -> bool { all.all { c => c.text && settable(base, c.path) is .Some(_) } }
 
-/// The files by which `set` works that are others in `now` than in `base`, each by its path in `base` and with its hash in `now`, empty for one that is gone. A skill inside that is in another folder there is the same one while its folder has the same name.
-fn starts_in(base: Vec<Item>, now: Vec<Item>) -> Vec<(str, str)> {
-    let (had, has, out) = (skills_in(base), skills_in(now), Vec.new<(str, str)>())
+/// The files by which `set` works that are others in `now` than in `base`, each by its path in `base` and with its hash in `now`, empty for one that is gone. A skill inside that is in another folder there is the same one while its folder has the same name. It comes with
+/// `true` and all its files, since an update brings none of what `set` wrote to the new folder.
+fn starts_in(base: Vec<Item>, now: Vec<Item>) -> Vec<(str, str, bool)> {
+    let (had, has, out) = (skills_in(base), skills_in(now), Vec.new<(str, str, bool)>())
     for dir in had {
         let there = has.filter { d => !had.contains(d) && last(d) == last(dir) }
         if !has.contains(dir) && (there.len() != 1 || had.filter({ d => !has.contains(d) && last(d) == last(dir) }).len() != 1) { continue }
@@ -244,7 +245,7 @@ fn starts_in(base: Vec<Item>, now: Vec<Item>) -> Vec<(str, str)> {
             let (was, new) = (base.find({ x => x.path == path }), now.find({ x => x.path == then }))
             if new is .Some(x) && is_link(x) { continue }
             let (had_hash, hash) = (if was is .Some(x) { x.hash.clone() } else { "" }, if new is .Some(x) { x.hash.clone() } else { "" })
-            if had_hash != hash { out.push((path, hash)) }
+            if to != dir || had_hash != hash { out.push((path, hash, to != dir)) }
         }
     }
     out
@@ -277,7 +278,7 @@ fn place(s: Installed, inside: str, base: Option<Vec<Item>>, old: Option<Vec<Ite
 }
 
 /// One skill between the two requests: what is known of it, and the files that are others here.
-struct Half { stand: Stand, base: Vec<Item>, all: Vec<Change>, sure: bool, starts: Vec<(str, str)> = [] }
+struct Half { stand: Stand, base: Vec<Item>, all: Vec<Change>, sure: bool, starts: Vec<(str, str, bool)> = [] }
 
 fn nothing(why: str) -> Stand { Stand { state: .None, inside_now: .None, edited: .None, why: .Some(why.clone()) } }
 
@@ -353,7 +354,7 @@ fn compared(address: str, held: Vec<Held>, folder: str, starts: bool) -> Vec<Now
     // The second request, only for the files in which `set` writes and only where they are others, here or in the newest commit.
     let texts: Vec<str> = []
     for of in halves { for h in of { if h.stand.edited == .Some(false) { for c in h.all { if !c.was.is_empty() && !texts.contains(c.was) { texts.push(c.was.clone()) } } } } }
-    for of in halves { for h in of { for (_, hash) in h.starts { if !hash.is_empty() && !texts.contains(hash) { texts.push(hash.clone()) } } } }
+    for of in halves { for h in of { for (_, hash, _) in h.starts { if !hash.is_empty() && !texts.contains(hash) { texts.push(hash.clone()) } } } }
     let gone = r.get(texts) catch { Unknown { .. } => texts.clone() }
     let out: Vec<Now> = []
     for i in 0..held.len() {
@@ -372,8 +373,8 @@ fn compared(address: str, held: Vec<Held>, folder: str, starts: bool) -> Vec<Now
             // Without the installed version, files that are the newest ones tell that nothing is newer. Others tell nothing.
             if !h.sure && stand.state is .None && stand.edited == .Some(false) { stand.state = .Some(.Same) }
             if !h.sure && stand.why is .None && (stand.state is .None || stand.edited is .None) { stand.why = .Some(if held[i].commit is .Some(_) || held[i].skills[stands.len()].tree is .Some(_) { "The source does not have the installed version any more." } else { "The record does not say which version is installed." }) }
-            if stand.edited == .Some(false) && !(h.starts.any { x => gone.contains(x.1) }) {
-                for (path, hash) in h.starts { stand.starts.push(Start { path: path.clone(), was: if h.all.find({ c => c.path == path }) is .Some(c) { .Some(if c.was.is_empty() { "" } else { r.text(c.was)? }) } else { .None }, new: if hash.is_empty() { "" } else { r.text(hash)? } }) }
+            if stand.edited == .Some(false) && h.starts.any({ x => gone.contains(x.1) }) { stand.no_starts = true } else if stand.edited == .Some(false) {
+                for (path, hash, moved) in h.starts { stand.starts.push(Start { path: path.clone(), was: if !moved && h.all.find({ c => c.path == path }) is .Some(c) { .Some(if c.was.is_empty() { "" } else { r.text(c.was)? }) } else { .None }, new: if hash.is_empty() { "" } else { r.text(hash)? } }) }
             }
             stands.push(stand)
         }

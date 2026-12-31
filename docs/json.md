@@ -480,7 +480,7 @@ name it asks only for that skill or that source.
 - **`edited`** is whether the files on this Mac are others than those installed. What `set` writes into a skill is no edit, and neither is a file that `npx skills` leaves out, `metadata.json`. It is null when it is not known.
   `false` promises that an update loses nothing. So it is also `false` when the source has lost the installed version and the files are those of the newest one.
 - **`turned`** has a row for each agent for which the newer version makes it otherwise who may start the skill, or one inside it: the same rows as in [Updates](#updates). It is left out when there is none, for a skill that was edited here,
-  and for an agent whose state is what the person chose, here or for every folder, since an update keeps that too. When the choices file cannot be read no skill has it, and `said` says so.
+  and for an agent whose state is what the person chose, here or for every folder, since an update keeps that too. When the choices file cannot be read, or a source does not give the new files, it is left out too, and `said` says so.
 - **`why`** says why something is null, as a sentence: no network, no git, no login that may read the source, no answer in time, a file here that cannot be read. It is that source's alone, and the command still ends as `Done`.
 - **`newer`** counts the skills on this Mac with a newer version, a folder that two records name once. **`moved`** counts the sources that moved, an address that several entries have once. **`unread`** is that of [Sources](#sources).
 - **Which addresses are asked:** those with `https`, `http`, `ssh` and `git`. A path and a `file:` address are a folder on this Mac, and nothing is fetched from them. One of another kind is not known.
