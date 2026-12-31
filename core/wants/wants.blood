@@ -145,7 +145,7 @@ pub const ADDED: str = "added_repos"
 pub const HIDDEN: str = "hidden_repos"
 
 /// No key until the person has answered the window. A yes still respects the exceptions below.
-fn history_key() -> keys.Place { .Toml { at: ["options"], key: "read_agent_history" } }
+pub fn history_key() -> keys.Place { .Toml { at: ["options"], key: "read_agent_history" } }
 
 pub fn reading_history(text: str, on: bool) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = if text.trim().is_empty() { [(.Toml { at: [], key: "form" }, .Some(FORM))] } else { [] }

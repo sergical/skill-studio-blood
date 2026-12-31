@@ -939,9 +939,16 @@ fn entry(root: str, name: str) -> Entry needs { disk.Read } {
 /// Those of `entries` that did not finish, with no other record read.
 pub fn open_entries(root: str) -> Vec<Entry> needs { disk.Read } fails { std.sys.IoError } { folders(root)?.filter { n => is_open(n) }.map { n => entry(root, n) }.filter { x => x.open() } }
 
-/// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one: they name one of the same skills, and are for the same agent or one of them for all. A name is
+/// Permission applies to every agent. A change can name just the agents it hid, or none.
+/// Use the saved edits so this also covers decisions made before this check was added.
+fn changes_history(c: Change) -> bool {
+    c.edits.any { e => e is .Keys { at, sets, .. } && at.asked == std.path.join(c.home, agents.WANTS) && sets.any { s => s.place == wants.history_key() } }
+}
+
+/// Whether two changes are about the same, so that the older one is not taken back or made again under the newer one. Apart from history permission, they name one of the same skills, and are for the same agent or one of them for all. A name is
 /// enough, since agents go by it in every folder: the newest choice counts also where it wrote nothing, and two repos with a skill of one name stand in each other's way. Only two that are both for repos alone need more, since an `apply` can be for several: one skill, agent and repo in both, which is one entry of the wants file, or a `Hope.line` that both go by from two checkouts.
 fn same(a: Change, b: Change) -> bool {
+    if changes_history(a) && changes_history(b) { return true }
     (a.who == b.who || a.who == "all" || b.who == "all") && (a.about.any { name => b.about.contains(name) }) && (!alone(a) || !alone(b) || (a.hopes.any { h => b.hopes.any { x => x.line == h.line || (x.repo == h.repo && x.agent == h.agent && x.called() == h.called()) } }))
 }
 

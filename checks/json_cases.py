@@ -986,8 +986,47 @@ def all_of(folder):
     return {str(p.relative_to(folder)): (oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.is_file() and (p.read_bytes(), p.stat().st_mtime_ns)) for p in folder.rglob("*") if "skill-studio-blood" not in str(p)}
 
 
+def history_permission():
+    """An older change with agent names must not overrule a newer decision about reading logs. See change.same."""
+    home = new_home(("pdf",), TWO)
+    session = home / ".claude/projects/session/one.jsonl"
+    session.parent.mkdir(parents=True)
+    read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md")}}
+    row = {"type": "assistant", "cwd": str(home), "sessionId": "one", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "message": {"content": [read]}}
+    session.write_text(json.dumps(row, separators=(",", ":")) + "\n")
+
+    def save(*words):
+        return ask(home, "agents", "settings", *words)["undo"]
+
+    save("on")
+    combined = save("off", "hide=claude")
+    enable = save("on")
+    latest = save("off")
+    past = {c["id"]: c for c in ask(home, "history")["data"]["changes"]}
+    before = files(home)
+    undo = ask(home, "undo", combined)
+    allowed = ask(home, "list")["data"]["history"]
+    found = ask(home, "uses")["data"]["uses"]
+    case("undo of hiding an agent cannot undo a later refusal to read history",
+         not past[combined]["next"] and not past[enable]["next"] and past[latest]["next"] and undo["end"] == "Failed"
+         and files(home) == before and allowed == [] and found == [], [undo["said"], allowed, found])
+
+    # The latest decision can still be undone and redone. Redo of an older yes stops at a new decision.
+    restored = ask(home, "undo", latest)
+    again = ask(home, "redo", latest)
+    case("undo and redo still work for the latest permission", restored["end"] == again["end"] == "Done"
+         and not ask(home, "list")["data"]["history"], [restored["said"], again["said"]])
+    assert ask(home, "undo", latest)["end"] == ask(home, "undo", enable)["end"] == "Done"
+    save("on")
+    save("off")
+    refused = ask(home, "redo", enable)
+    case("redo respects a newer history decision", refused["end"] == "Failed"
+         and not ask(home, "list")["data"]["history"], refused["said"])
+
+
 def which_agents_count():
     """When these fail: `counting` in the package `app`, or a command that goes by other agents than `Run.who`."""
+    history_permission()
     few = new_home(agents=TWO)
     rows = ask(few, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
     case("an agent that is not on this Mac is in no answer, and agents names it", ids(rows["agents"]) == ids(ask(few, "list")["data"]["agents"]) == ["claude", "codex"] and ids(rows["absent"]) == ["opencode", "pi", "cursor", "grok"] and "Cursor" not in run(few, "look").stdout + run(few, "show", "pdf").stdout, rows)
