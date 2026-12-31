@@ -44,6 +44,7 @@ struct SkillStudioApp: App {
                     .labelsHidden()
                     .disabled(browser.shelf.agent != nil)
                     Menu("Filter By") { FilterPickers(browser: browser) }
+                        .id(browser.library.repo)
                     SortPicker(browser: browser)
                 }
                 .disabled(!browser.shelf.hasSkills)

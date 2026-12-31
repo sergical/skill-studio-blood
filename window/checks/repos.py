@@ -88,7 +88,61 @@ def check(home):
         print("Excluding the open repo returned to Home. Including it again kept history off.")
 
 
+def navigation(home):
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "SKILL_STUDIO_HISTORY": "ask"}
+    repo = home / "Shop"
+    (home / ".codex").mkdir()
+    (home / ".config/opencode").mkdir(parents=True)
+    for folder in [home, repo]:
+        at = folder / ".agents/skills/paper"
+        at.mkdir(parents=True)
+        (at / "SKILL.md").write_text("---\nname: paper\ndescription: Read a paper.\n---\n")
+    for args in [["agents", "settings", "off"], ["repo", "add", str(repo)], ["set", "paper", "ask"]]:
+        subprocess.run([program, *args], cwd=home, env=env, check=True, capture_output=True)
+    with opened(home) as (wait, use):
+        common = "Global · ~/.agents/skills/paper"
+        other = "~/Shop/.agents/skills/paper"
+        wait("Skills, 1")
+        use("menu", "~/Shop")
+        wait(common)
+        use("menu", "The whole Mac")
+        wait("1 of 2 skills")
+        use("button", other)
+        wait("Project · " + other)
+        use("menu", "Back")
+        assert "1 of 2 skills" in wait(common)
+        use("menu", "Forward")
+        assert "2 skills" in wait("Project · " + other)
+        print("Following the other copy cleared the folder filter. Back restored it and Forward reached the repo copy.")
+
+        use("shelf", "Changes")
+        wait(common)
+        use("button", other)
+        wait("Project · " + other)
+        use("menu", "Back")
+        assert 'AXWindow "Changes' in wait(common)
+        use("menu", "Forward")
+        assert 'AXWindow "Changes' in wait("Project · " + other)
+        print("Back and Forward selected both copies within the same change.")
+
+        use("shelf", "Skills")
+        use("menu", "Codex")
+        wait("Only: Codex")
+        use("shelf", "Home")
+        use("menu", "Settings…")
+        wait("Save")
+        use("toggle", "Codex")
+        use("button", "Save")
+        wait("Home", gone="Save")
+        use("menu", "Back")
+        answer = home / "expected.json"
+        answer.write_bytes(subprocess.check_output([program, "list", "--json"], cwd=repo, env=env))
+        print("After hiding the filtered agent and going Back:", use("names", str(answer)).strip())
+
+
 if __name__ == "__main__":
     subprocess.run(["swiftc", root / "window/checks/ax.swift", "-o", ax], check=True)
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder).resolve())
+    with tempfile.TemporaryDirectory() as folder:
+        navigation(Path(folder).resolve())

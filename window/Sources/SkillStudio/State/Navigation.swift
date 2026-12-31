@@ -31,6 +31,9 @@ final class Navigation {
     var back: [Visit] = []
     var forward: [Visit] = []
     private var restored: Visit?
+    /// A link can clear the filters to reveal its destination. Typing in the filter can also
+    /// move the selection, but only the link should add a visit.
+    @ObservationIgnored var link: Skill.ID?
     // Scrolling does not itself add a visit or redraw the window.
     @ObservationIgnored var pageY: CGFloat = 0
     @ObservationIgnored var returningTo: CGFloat?
@@ -56,9 +59,9 @@ final class Navigation {
 
     /// SwiftUI reports the whole transition at once, even if picking a shelf also chose its first row.
     func remember(_ old: Visit, _ new: Visit) {
-        defer { restored = nil }
+        defer { restored = nil; link = nil }
         guard new != restored, old.repo != new.repo || old.shelf != new.shelf ||
-                (old.filters == new.filters && old.skill != new.skill) || old.change != new.change else { return }
+                (old.skill != new.skill && (old.filters == new.filters || link == new.skill && link != nil)) || old.change != new.change else { return }
         returningTo = nil
         if offers(old.repo) { back.append(leaving(old)) }
         forward = []
@@ -122,11 +125,18 @@ extension Browser {
                 catch { navigation.failure = error.words; return }
                 resetPages()
             } else if next.shelf.hasSkills, let id = next.skill, library.skill(id) == nil { continue }
-            (shelf, filters, order, wantsGrid, column) = (next.shelf, next.filters, next.order, next.grid, next.column)
+            (shelf, filters, order, wantsGrid, column) = (next.shelf, available(next.filters), next.order, next.grid, next.column)
             (change, home.chosen) = (next.change, next.need)
-            if !library.historyAgents.isEmpty { (activity.lens, activity.day) = (next.lens, next.day) }
-            if next.shelf.hasSkills {
-                chosen = next.skill.flatMap(library.skill)?.id ?? (next.skill == nil ? nil : shown.first?.id)
+            if !library.historyAgents.isEmpty {
+                var lens = next.lens
+                if let agent = lens.agent, !library.historyAgents.contains(agent) { lens.agent = nil }
+                (activity.lens, activity.day) = (lens, next.day)
+            }
+            // Two copies can be pages of the same change. Restoring its row alone picks the first copy.
+            if let id = next.skill, library.skill(id) != nil, next.shelf.hasSkills || next.shelf == .changes {
+                chosen = id
+            } else if next.shelf.hasSkills {
+                chosen = next.skill == nil ? nil : shown.first?.id
             }
             navigation.arrived(visit, from: old, at: next.pageY, goingBack: back)
             return

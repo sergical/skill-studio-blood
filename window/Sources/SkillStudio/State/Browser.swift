@@ -192,12 +192,19 @@ final class Browser {
         return "\(here == all ? "" : words(here, on: shelf) + " of ")\(words(all, on: .all)) \(all == 1 ? "skill" : "skills")"
     }
 
-    /// The sidebar and filters can still point at an agent that Settings or Undo just hid.
+    /// Settings and Undo can withdraw access while a filter is on screen or in a saved visit.
+    func available(_ saved: Filters) -> Filters {
+        var current = saved
+        if let agent = current.agent, !isListed(agent) { current.agent = nil }
+        if library.historyAgents.isEmpty { current.isUnused = false }
+        return current
+    }
+
     func agentsChanged() {
         if let agent = shelf.agent, !isListed(agent) { shelf = .home }
-        if let agent = filters.agent, !isListed(agent) { filters.agent = nil }
         if shelf == .activity, library.historyAgents.isEmpty { shelf = .home }
-        if library.historyAgents.isEmpty, filters.isUnused { filters.isUnused = false }
+        let current = available(filters)
+        if current != filters { filters = current }
         activity.clear()
         Task { await count() }
     }
@@ -261,7 +268,10 @@ final class Browser {
         // What hides it is cleared: a shelf that it is not on, and the filters.
         if shelf.hasSkills, let row = library.skill(skill) {
             if !passing(Filters())(row) { shelf = .all }
-            if !passing(filters)(row) { filters = Filters() }
+            if !passing(filters)(row) {
+                navigation.link = skill
+                filters = Filters()
+            }
         }
         chosen = skill
     }

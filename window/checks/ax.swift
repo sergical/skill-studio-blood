@@ -161,7 +161,17 @@ case "button", "toggle":
     print(AXUIElementPerformAction(control, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
 case "menu":
-    let item = find(get(app, kAXMenuBarAttribute) as! AXUIElement) { text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] }!
+    // A newly loaded repo can add menu items after its rows are visible.
+    let bar = get(app, kAXMenuBarAttribute) as! AXUIElement
+    let start = ContinuousClock.now
+    var found: AXUIElement?
+    repeat {
+        found = find(bar) {
+            text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] && get($0, kAXEnabledAttribute) as? Bool == true
+        }
+        if found == nil { usleep(50_000) }
+    } while found == nil && ContinuousClock.now - start < .seconds(3)
+    guard let item = found else { print("No enabled menu item: \(args[3])"); exit(1) }
     print("\(args[3]) is \((get(item, kAXEnabledAttribute) as? Bool) == true ? "open" : "closed"):", AXUIElementPerformAction(item, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
 case "state": print(line(group(args[3])))
