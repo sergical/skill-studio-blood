@@ -62,14 +62,14 @@ struct UpdateBar: View {
     @ViewBuilder private var buttons: some View {
         switch updates.stage {
         case .looking, .loading: Button("Cancel") { updates.cancel() }
-        case .found:
+        case .found(let offer, _):
             if updates.copy.place == .homebrew {
                 Button(hasCopied ? "Copied" : "Copy Command") {
                     NSPasteboard.general.clearContents()
                     hasCopied = NSPasteboard.general.setString(Self.command, forType: .string)
                 }
             } else {
-                Button("Update and Restart") { updates.update() }.buttonStyle(.borderedProminent)
+                Button("Update and Restart") { updates.update(offer) }.id(offer).buttonStyle(.borderedProminent)
             }
             close
         case .failed:

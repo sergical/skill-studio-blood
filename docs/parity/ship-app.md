@@ -54,7 +54,9 @@ Cancel sets it back to nothing. Each call of Sparkle is answered from it at that
 | Over with trouble, after it had found this one | Show nothing | Look again | Show it. Answered | Check again |
 | Over without a word: cancelled or dismissed | Nothing | Look again | Check again | Check again |
 
-- **Cancel** ends the running part at once, if Sparkle gave something to end it with. If not, the next call finds nobody who wants it, and ends it there.
+- **Cancel** ends the running part at once if Sparkle allows it. Until that check ends, its callbacks cannot install anything or answer a second press, even for the same build.
+- The button belongs to the version and build on screen. If either changes during a press, the new offer needs a fresh click.
+- An announcement with no download ends the check. Sparkle cannot install it.
 - **A press begins when Sparkle is free.** Sparkle ignores a request, without a word, while a check runs and in the moment after it in which it sets its
   clock. So the app follows Sparkle's `sessionInProgress`, and starts then if the wish still stands. A check of the app's own that runs already may answer first.
 - "Throw away" is Sparkle's `skip`, as a dismissed one would get in when the app quits. When ready, Sparkle offers it again later. In the third row, which

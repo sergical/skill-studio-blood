@@ -64,7 +64,7 @@ struct UpdateTests {
 
     @Test func `one press installs the version that the line shows`() async {
         await shown()
-        updates.update()
+        updates.update(one)
         sparkle.asksForList()
         #expect(sparkle.finds(one) == .install)
         sparkle.loads()
@@ -76,21 +76,23 @@ struct UpdateTests {
 
     @Test func `a version that came after the press is not installed, but offered, also when only its build is another`() async {
         await shown()
+        var shownOffer = one
         for next in [two, Updates.Offer(version: "0.9.2", build: "9003")] {
-            updates.update()
+            updates.update(shownOffer)
             #expect(sparkle.finds(next) == .dismiss)
             #expect(updates.stage == .found(next, cameBetween: true))
+            shownOffer = next
             sparkle.ends()
             await sparkle.hasSetClock()
         }
         #expect(sparkle.checks == 2)
-        updates.update()
+        updates.update(shownOffer)
         #expect(sparkle.finds(.init(version: "0.9.2", build: "9003")) == .install)
     }
 
     @Test func `Cancel before the loading begins ends it as soon as it begins, and nothing is installed`() async {
         await shown()
-        updates.update()
+        updates.update(one)
         #expect(sparkle.finds(one) == .install)
         updates.cancel()
         #expect(!sparkle.wasCancelled)
@@ -139,7 +141,7 @@ struct UpdateTests {
         #expect(sparkle.finds(one) == .dismiss)
         #expect(updates.stage == .found(one, cameBetween: false))
         // Pressed before that check is over.
-        updates.update()
+        updates.update(one)
         sparkle.ends()
         await sparkle.hasSetClock()
         #expect(sparkle.checks == 1)
@@ -148,7 +150,7 @@ struct UpdateTests {
 
     @Test func `a version that fails after it was found says so, and is wanted no more`() async {
         await shown()
-        updates.update()
+        updates.update(one)
         #expect(sparkle.finds(one) == .install)
         sparkle.loads()
         sparkle.ends(.downloadError)

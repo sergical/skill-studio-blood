@@ -29,6 +29,8 @@ final class Installer: NSObject {
     private var watch: NSKeyValueObservation?
     /// What Sparkle gave to end the part that runs, if that part can be ended.
     private var stop: (() -> Void)?
+    /// A new press must wait for the cancelled check to finish, even when it asks for the same build.
+    private var cancelled = false
     /// What the check that runs has found.
     private var offer: Updates.Offer?
     private var (size, here) = (UInt64(0), UInt64(0))
@@ -53,11 +55,15 @@ final class Installer: NSObject {
     func begin() {
         guard updates.wish != .nothing else { return }
         do { try sparkle.start() } catch { return updates.ended(.trouble("Skill Studio cannot look for new versions. \(stays)")) }
-        if !sparkle.sessionInProgress { sparkle.checkForUpdates() }
+        if !sparkle.sessionInProgress {
+            cancelled = false
+            sparkle.checkForUpdates()
+        }
     }
 
     /// Between two parts there is nothing to end it with. Then the next part ends itself, as nobody wants it any more.
     func cancel() {
+        cancelled = sparkle.sessionInProgress
         stop?()
         stop = nil
     }
@@ -65,6 +71,7 @@ final class Installer: NSObject {
     // The answers to Sparkle, each from what the person wants at that moment.
 
     func found(_ offer: Updates.Offer, isInstalling: Bool) -> SPUUserUpdateChoice {
+        guard !cancelled else { return isInstalling ? .skip : .dismiss }
         (self.offer, stop) = (offer, nil)
         updates.found(offer)
         // One that waits for the end of the app was left by a run that broke off. Dismissed, it would get in when the app is quit.
@@ -76,7 +83,7 @@ final class Installer: NSObject {
     /// Everything about it is checked by now. The press was for all of it, so nobody is asked again. Here `.skip` throws it away, and Sparkle offers it
     /// again; dismissed, it would get in when the app is quit.
     func ready() -> SPUUserUpdateChoice {
-        guard let offer, updates.wants(offer) else { return .skip }
+        guard !cancelled, let offer, updates.wants(offer) else { return .skip }
         updates.isHere(offer)
         return .install
     }
@@ -84,6 +91,7 @@ final class Installer: NSObject {
     func ended(_ error: (any Error)?) {
         let seen = offer
         (stop, offer) = (nil, nil)
+        if cancelled { cancelled = false; return }
         // It was cancelled, or what it found was told. A press from after that is not answered yet, and gets a check of its own: `begin`.
         guard let error = error as NSError? else { return }
         // The last one of the chain says what it was; the first only at which step.
@@ -101,25 +109,29 @@ extension Installer: SPUUserDriver {
     func show(_ request: SPUUpdatePermissionRequest) async -> SUUpdatePermissionResponse { .init(automaticUpdateChecks: true, sendSystemProfile: false) }
 
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
-        if updates.wish == .nothing { cancellation() } else { stop = cancellation }
+        if cancelled || updates.wish == .nothing { cancellation() } else { stop = cancellation }
     }
 
     func showUpdateFound(with item: SUAppcastItem, state: SPUUserUpdateState) async -> SPUUserUpdateChoice {
-        found(.init(version: item.displayVersionString, build: item.versionString), isInstalling: state.stage == .installing)
+        if item.isInformationOnlyUpdate {
+            if !cancelled { updates.ended(.nothing("Skill Studio \(item.displayVersionString) has no download in the app. \(stays)")) }
+            return .dismiss
+        }
+        return found(.init(version: item.displayVersionString, build: item.versionString), isInstalling: state.stage == .installing)
     }
 
     func showDownloadInitiated(cancellation: @escaping () -> Void) {
-        guard let offer, updates.wants(offer) else { return cancellation() }
+        guard !cancelled, let offer, updates.wants(offer) else { return cancellation() }
         (stop, size, here) = (cancellation, 0, 0)
     }
     func showDownloadDidReceiveExpectedContentLength(_ length: UInt64) { size = length }
     func showDownloadDidReceiveData(ofLength length: UInt64) {
         here += length
-        if let offer { updates.loaded(size > 0 ? min(1, Double(here) / Double(size)) : nil, of: offer) }
+        if !cancelled, let offer { updates.loaded(size > 0 ? min(1, Double(here) / Double(size)) : nil, of: offer) }
     }
     func showDownloadDidStartExtractingUpdate() {
         stop = nil
-        if let offer { updates.isHere(offer) }
+        if !cancelled, let offer { updates.isHere(offer) }
     }
 
     func showReadyToInstallAndRelaunch() async -> SPUUserUpdateChoice { ready() }

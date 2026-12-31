@@ -77,8 +77,8 @@ final class Updates {
     }
 
     /// One press does it all, for the version that the line shows: the list is read again, it is loaded and checked, and the app opens as that one.
-    func update() {
-        guard case .found(let offer, _) = stage, let installer, copy.place != .homebrew else { return }
+    func update(_ offer: Offer) {
+        guard case .found(offer, _) = stage, let installer, copy.place != .homebrew else { return }
         (stage, wish) = (.loading(offer, nil), .install(offer))
         installer.begin()
     }

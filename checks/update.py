@@ -81,12 +81,15 @@ def written():
             if (library / folder).is_dir() for p in (library / folder).iterdir() if run_id in p.name]
 
 
-def running(*marks):
-    """The processes that have one of these in their command line, and the jobs of Sparkle's installer, which carry the id of the app."""
-    lines = [line.split(None, 1) for line in out("ps", "-axo", "pid=,args=").splitlines()]
+def running(identifier, here):
+    """Only our executables and the two jobs Sparkle creates for this app. An argument may name a file someone has open."""
+    programs = {here / folder / "Skill Studio.app/Contents" / name for folder in ("Apps", "volume")
+                for name in ("MacOS/SkillStudio", "MacOS/real", "Helpers/skill-studio", "Helpers/real")}
+    labels = {identifier + "-sparkle-updater", identifier + "-sparkle-progress"}
+    lines = [line.split(None, 1) for line in out("ps", "-axww", "-o", "pid=,comm=").splitlines()]
     jobs = [line.split("\t") for line in out("launchctl", "list").splitlines()]
-    return {int(pid) for pid, args in (line for line in lines if len(line) == 2) if any(mark in args for mark in marks)} \
-        | {int(pid) for pid, _, label in jobs if pid.isdigit() and any(mark in label for mark in marks)}
+    return {int(pid) for pid, path in (line for line in lines if len(line) == 2) if Path(path) in programs} \
+        | {int(pid) for pid, _, label in jobs if pid.isdigit() and label in labels}
 
 
 class Server(http.server.BaseHTTPRequestHandler):
@@ -216,7 +219,7 @@ class Case:
         this is over only when nothing came for a second."""
         end, calm = time.monotonic() + 30, 0
         while calm < 5:
-            left = running(self.id, str(self.here))
+            left = running(self.id, self.here)
             for pid in left:
                 try:
                     os.kill(pid, signal.SIGKILL)
