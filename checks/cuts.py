@@ -305,7 +305,7 @@ def repo_restore(h):
         rows[name] = {"source": "acme/kit", "sourceType": "github", "skillPath": f"skills/{name}/SKILL.md", "computedHash": hashlib.sha256(f"SKILL.md\0{len(text)}\0".encode() + text).hexdigest()}
     (h / "r/skills-lock.json").write_text(json.dumps({"version": 2, "skills": rows}, indent=2))
     (h / "bin").mkdir()
-    (h / "bin/skills").write_text(f"#!/bin/sh\nmkdir -p .agents && cp -R '{h}/kit' .agents/skills\n")
+    (h / "bin/skills").write_text('#!/bin/sh\nmkdir -p .agents && cp -R "${0%/*}/../kit" .agents/skills\n')
     os.chmod(h / "bin/skills", 0o755)
     return "apply --here --trust"
 
