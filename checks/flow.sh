@@ -6,7 +6,9 @@
 # The stops of cuts.py take nearly all of its time. While a step is built, CUTS_ONLY="fix update" runs only
 # those of the commands the step changed, and CUTS_ONLY=none runs none: see cuts.py for the words. Such a run
 # prints one `ok` line less and says at its end that it was a part. AGENTS.md says who runs the whole.
+# CUTS_KEEP=FILE lets a run that was cut off go on with the cases that had not passed: see cuts.py.
 set -eu
+began="$(date +%s)"
 bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/skill-studio}")"
 all="$(cd "$(mktemp -d)" && pwd -P)"; home="$all/home"; mkdir "$home"
 [ -n "${KEEP:-}" ] || trap 'chmod -R u+rwx "$all"; rm -rf "$all"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
@@ -1935,4 +1937,5 @@ for root, _, files in os.walk(sys.argv[1]):
         except Exception: print(os.path.relpath(p, sys.argv[1]))' "$home" | sort | sed 's|/changes/[^/]*/|/changes/ID/|' | tr '\n' ' ')"
 [ "$broken" = "case-closed/.agents/skill-studio-blood/changes/ID/change.json case-codexlist/was.toml case-unreadable/.agents/wants.toml " ] || fail "an outside parser refuses a settings file a case did not break on purpose: $broken"
 echo "ok: every TOML, JSON and YAML file left in the homes is one an outside parser reads"
+took="$(($(date +%s) - began))"; echo "Took $((took / 60)) min $((took % 60)) s."
 [ -z "${CUTS_ONLY:-}" ] || echo "A part, not the whole check: of the stops of cuts.py only: $CUTS_ONLY"

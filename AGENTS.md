@@ -36,6 +36,8 @@ minutes on 30 December, and more when two ran at once. So it runs whole once for
 - **Who builds a step** runs the package tests, the step's own file in `checks/`, and
   `CUTS_ONLY="fix update" sh checks/flow.sh PROGRAM` with the commands the step changed. `CUTS_ONLY=list` names the words;
   `undo` and `redo` are words too. A step that changes nothing that writes runs `CUTS_ONLY=none`.
+- **A command that writes and has no word**, as `limit`: when it writes by the same change as another command, run that
+  command's word, usually `set`. When it writes in a way of its own, the step adds a case to `CASES` in `cuts.py`.
 - **Shared code**, which more than one writing command uses, such as `core/change` (the record and Undo) and `core/disk`
   (the writes): name every command that uses it. When that is all of them, the builder runs the whole check, once, on the
   step's last commit.
@@ -45,6 +47,9 @@ minutes on 30 December, and more when two ran at once. So it runs whole once for
   when `git rev-parse HEAD^{tree}` is the same as then, it is not run again. A commit that changes only `docs/` or `window/`
   needs none.
 - Never two of them at a time on one Mac. On a busy Mac, `CUTS_WORKERS=3`.
+- A whole run takes hours, so give it `CUTS_KEEP=FILE`, a file outside the checkout. When the run is cut off, the same command with the
+  same file runs only the cases that had not passed. It holds for the very same program, `cuts.py` and `cut.c`: after any
+  change to them every case runs again.
 - A part says "A part, not the whole check" at its end and prints one `ok` line less. Never report it as the whole.
 
 ## Take care
