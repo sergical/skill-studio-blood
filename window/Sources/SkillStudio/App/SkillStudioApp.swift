@@ -5,9 +5,9 @@ struct SkillStudioApp: App {
     @NSApplicationDelegateAdaptor private var delegate: Delegate
 
     var body: some Scene {
-        let browser = delegate.browser
+        let (browser, updates) = (delegate.browser, delegate.updates)
         Window("Skill Studio", id: "main") {
-            MainWindow(browser: browser)
+            MainWindow(browser: browser, updates: updates)
                 #if MEASURE
                     .onAppear { DispatchQueue.main.async { Measure.windowDrawn() } }
                 #endif
@@ -15,6 +15,9 @@ struct SkillStudioApp: App {
         .defaultSize(width: 1180, height: 760)
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if updates.isOffered { Button("Check for Updates…") { updates.look() }.disabled(!updates.canLook) }
+            }
             CommandGroup(replacing: .newItem) {}
             ChangeCommands(browser: browser)
             CommandGroup(after: .textEditing) {
@@ -56,6 +59,9 @@ struct SkillStudioApp: App {
 /// Holds what the window shows, because a change goes on after the window is closed.
 private final class Delegate: NSObject, NSApplicationDelegate {
     let browser = Browser(library: Library(program: .bundled, shell: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"))
+    let updates = Updates()
+
+    func applicationDidFinishLaunching(_ note: Notification) { updates.start() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
