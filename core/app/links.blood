@@ -6,7 +6,8 @@ const PAGES: u64 = 1000
 const LEVELS: u64 = 16
 
 /// One copy of a skill, with the agents on this Mac that have it and have it not off, and those of them whose model can start it when another skill's text says so.
-struct Copy { name: str, folder: str, loads: Vec<u64>, starts: Vec<u64> }
+/// `held` are those that have it off or whose setting is unknown. Neither means the skill is missing.
+struct Copy { name: str, folder: str, loads: Vec<u64>, starts: Vec<u64>, held: Vec<u64> = [] }
 
 fn can_start(agent: agents.Agent, want: agents.Want) -> bool { want is .Auto || (want is .Ask && agent.starts_ask) }
 
@@ -17,9 +18,19 @@ fn copies_in(a: Look, brought: Vec<answer.Skill>) -> Vec<Copy> {
         let own = k < a.facts.skills.len()
         let c = if own { Copy { name: facts.name_of(a.facts.skills[k]), folder: a.facts.skills[k].folder.clone(), loads: [], starts: [] } } else { let b = brought[k - a.facts.skills.len()]; Copy { name: b.name.clone(), folder: b.path.clone(), loads: [], starts: [] } }
         for i in 0..a.agents.len() {
-            let state: Option<agents.Want> = if own { state_of(a, i, c.folder) } else { match brought[k - a.facts.skills.len()].each[i].state { .Some(.Auto | .AgentOnly) => .Some(.Auto), .Some(.Ask) => .Some(.Ask), _ => .None } }
+            if !a.facts.here[i] { continue }
+            let state: Option<agents.Want> = if own {
+                let .Some(r) = row_of(a, i, c.folder) else { continue }
+                let .Some(rule) = r.rule else { continue }
+                if rule is .Unknown { .. } { c.held.push(i); continue }
+                view.state(rule)
+            } else {
+                let e = brought[k - a.facts.skills.len()].each[i]
+                if !e.loads { continue }
+                match e.state { .Some(.Auto | .AgentOnly) => .Some(.Auto), .Some(.Ask) => .Some(.Ask), _ => .Some(.Off) }
+            }
             let .Some(want) = state else { continue }
-            if !a.facts.here[i] || want is .Off { continue }
+            if want is .Off { c.held.push(i); continue }
             c.loads.push(i)
             if can_start(a.agents[i], want) { c.starts.push(i) }
         }
@@ -162,12 +173,15 @@ fn link_lines(home: str, copies: Vec<answer.Skill>) -> str {
     out
 }
 
-/// Whether the path of link `x`, as it stands in copy `c`, leads to something for agent `i` of look `a`: from where it finds that skill, which may be a link, or from the skill's real folder, where a shell takes it from. What goes by way of one of the places `gone` leads to nothing.
-fn leads(a: Look, i: u64, c: Copy, x: links.Link, gone: Vec<str>) -> bool needs { disk.Read } {
+/// Both where the agent finds this copy (possibly a link) and where a shell reads it.
+fn ways_to(a: Look, i: u64, c: Copy, x: links.Link) -> Vec<str> {
     let from: Vec<str> = [c.folder.clone()]
     for e in a.facts.entries { if e.skill is .Some(k) && a.facts.skills[k].folder == c.folder && a.facts.reads[i].contains(e.place) { from.push(e.path.clone()) } }
-    let ways = from.map { p => if x.line == 0 { std.path.join(p, x.file) } else { from_skill(p, x.path) } }
-    ways.any { p => try { let _ = disk.Read.stat(disk.Read.resolve(p)?)?; !by_way_of(gone, p) } catch { std.sys.IoError { .. } => false } }
+    from.map { p => if x.line == 0 { std.path.join(p, x.file) } else { from_skill(p, x.path) } }
+}
+/// Whether the path in this copy still works for agent `i` after taking away `gone`.
+fn leads(a: Look, i: u64, c: Copy, x: links.Link, gone: Vec<str>) -> bool needs { disk.Read } {
+    ways_to(a, i, c, x).any { p => try { let _ = disk.Read.stat(disk.Read.resolve(p)?)?; !by_way_of(gone, p) } catch { std.sys.IoError { .. } => false } }
 }
 /// Whether `path`, which leads to something, goes through one of the real places `gone`, a folder or a link, on its way there.
 fn by_way_of(gone: Vec<str>, path: str) -> bool needs { disk.Read } {

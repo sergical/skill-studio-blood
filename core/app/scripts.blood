@@ -3,7 +3,10 @@ namespace app
 
 /// What a look at the scripts in `folder` found, as an answer has it.
 fn scripts_of(folder: str) -> answer.Scripts needs { disk.Read } {
-    let found = scan.scripts(folder)
+    scripts_found(scan.scripts(folder))
+}
+
+fn scripts_found(found: scan.Scripts) -> answer.Scripts {
     answer.Scripts {
         may_hide: found.may_hide.map { x => answer.MayHide { file: x.0.clone(), line: x.1, why: "This line may run text that is unpacked beside it. Read the file before anything runs it." } }
         not_looked_at: found.unseen.map { x => answer.NotLookedAt { file: x.0.clone(), why: "${x.1}." } }

@@ -213,7 +213,7 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - A folder in a skill that is a link to one outside every skill is not read: the links of that skill are not known.
 - `set` and `remove` of a whole plugin, `apply`, `undo` and `redo` of a `set` name no skill that they stop.
 - Two copies of one skill, one for each agent, that differ in where they name pdf: the warning gives the place of one, and `show` has both.
-- A Markdown link that leads to nothing is not told of.
+- [Missing skill warnings](../json.md#missing-skills) cover explicit Skill tool calls and relative paths into sibling skills. Other broken Markdown links are left out.
 - A path that spells a folder in other capitals than the disk has, as `../Paper/SKILL.md` for `paper`, works on a Mac and is in `show`, but `remove` does not warn of it.
 - `other:pdf` in plain words, with no such plugin here, counts as `pdf`, since the skills of a plugin are often installed alone.
 

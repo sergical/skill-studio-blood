@@ -51,7 +51,13 @@ pub struct Skill {
     scripts: Option<Scripts>
     @std.Json(omit_empty)
     links: Option<Links>
+    @std.Json(omit_empty)
+    missing: Vec<Missing> = []
 }
+
+/// A skill needed by this copy that none of its agents can reach.
+@derive(Eq, Show, std.Json)
+pub struct Missing { skill: str, how: links.How, file: str, line: u64, agents: Vec<str>, why: str }
 
 /// What is on record about a skill, in the answers of `list` and `show` alone. `sources` are the names of those it comes from: none when it was made by hand, `None` when that is not known. `used` is `None` when that is not known. `by_agent` has the same of each agent alone, in the answer of `list` for all of them.
 @derive(Eq, Show, std.Json)

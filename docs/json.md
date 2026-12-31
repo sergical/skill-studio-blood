@@ -219,9 +219,10 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`history`** names the agents whose logs may be read. When empty, the window clears Activity and skips `uses`. In this case `counted` is null even if there was a count before. No command suggests `uses` while reading history is off for all selected agents.
 - **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. With history allowed, it is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
-  nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.
+  nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. For a skill linked from another checkout, the watch includes the sibling files it needs there, even before they exist.
+  A reader takes the paths of each new answer, since they change with what is there.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
-- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` includes copies from [reported sources](#reported-sources), copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that may hide code](#scripts-that-may-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
+- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` includes copies that [need a missing skill](#missing-skills), copies from [reported sources](#reported-sources), copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that may hide code](#scripts-that-may-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
 - **`--source`** takes a source by any name that `show` takes for it, or `by-hand`.
 
@@ -269,6 +270,31 @@ Each row of `show` and of `list --problems` has `scripts`, what a look at the Ja
 - **`not_looked_at`** is never the same as fine: a file or folder that cannot be read, a script of more than 16 MB, a pipe or the like with the name of a script, and a link out of the skill, to a folder or to a script. No link is followed.
 - **At most 2,000 files are looked at in one skill, and 16 MB of scripts read**, those nearest to its folder first. When there is more, `not_looked_at` has the file where the look ended, and `why` says how many files of that folder and how many folders are left out.
 - **Every other answer leaves `scripts` out**, because it did not look: `list` without `--problems`, and each command that writes. `look` has the same warnings as lines in `needs`, one for each copy.
+
+## Missing skills
+
+When no agent loading a copy can reach a skill it needs, `show` and `list --problems` include `missing` on that copy.
+There is one entry per target. Ordinary `list` and copies without warnings omit this field.
+
+```json
+{
+  "missing": [{
+    "skill": "forms", "how": "reads", "file": "references/steps.md", "line": 2, "agents": ["codex"],
+    "why": "Codex cannot find ../forms/SKILL.md from this skill."
+  }]
+}
+```
+
+- `reads` checks the relative path to a sibling's SKILL.md or to another file of a known sibling.
+  It checks both the real folder and the paths by which the agents reach this copy.
+- `starts` checks an explicit Skill tool call against the skills of each agent loading the copy, including plugins.
+  A copy installed only for a different agent cannot satisfy the call. A copy set to `ask` counts only when that agent can start it without the person asking.
+  An unreadable installer record can hide who installed a skill. It does not hide whether an agent can start it.
+- One reader that can reach the target is enough. Agents absent from this Mac and copies they have off do not count as readers.
+  An intentional off, an optional reference, a code sample or a name alone gives no warning.
+- `file` is relative to the referring copy. `line` counts from one, including the header.
+  The scan uses the main page and up to 16 MB of supporting Markdown in the [script walk](#scripts-that-may-hide-code), up to 2 MB per page.
+  An unreadable page gives no evidence.
 
 ## Links between skills
 
@@ -593,8 +619,9 @@ name it asks only for that skill or that source.
 ```
 
 - **`kind`**, in the order of the list: `reported-source` for a copy from a [reported source](#reported-sources), `claimed`, a skill that is the person's own is still in an installer's record, so its next run writes over it; `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
+  `missing-skill` for a copy that [needs an unreachable skill](#missing-skills), with each file and line in `why`,
   `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that could not be read, or not in full, and what may be missing for it; `list`, an agent's newest list had no room for all.
-- **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. Neither repeats what the author of a skill wrote, but for a word before a colon in its header.
+- **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. These can include a word from the header, a skill name or a relative path from an instruction.
 - **`name`** is null when it is about no skill, and a dead link's own name. **`ids`** are its copies, as in `list`, and empty for a dead link. **`at`** are the files or folders, and `agents` those it is about, empty when that is all or none in particular.
 - **`next`** has only commands that change something. `fix` names the copy by its ID. One without `args` is something to do in System Settings. It is empty when only the person can say what to write.
 - A full list is found also when it is from another folder than this one, as `limit` does, and is left out once the limit was made high enough, while `needs` and the frame's `next` are about the list of this folder.

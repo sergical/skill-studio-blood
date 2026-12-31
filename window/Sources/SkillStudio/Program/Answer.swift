@@ -234,6 +234,13 @@ nonisolated struct Page: Decodable, Hashable, Sendable {
         private enum CodingKeys: String, CodingKey { case mayHide = "may_hide", notLookedAt = "not_looked_at" }
     }
 
+    struct Missing: Decodable, Hashable, Sendable {
+        var skill: String
+        var file: String
+        var line: Int
+        var why: String
+    }
+
     var id: Skill.ID
     /// SKILL.md without its header.
     var text: String
@@ -241,10 +248,11 @@ nonisolated struct Page: Decodable, Hashable, Sendable {
     /// Nothing when a folder in it cannot be read.
     var size: Size?
     var scripts: Scripts
+    var missing: [Missing]?
     /// The last changes to a skill of this name or to its plugin, which `show` tells once for all copies. Nothing when they cannot be read.
     var changes: [Past]?
 
-    private enum CodingKeys: String, CodingKey { case id, text, record, size, scripts }
+    private enum CodingKeys: String, CodingKey { case id, text, record, size, scripts, missing }
 }
 
 /// What `show` answers: a page for each copy that was asked for, and its row as `list` has it.

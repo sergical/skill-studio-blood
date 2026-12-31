@@ -68,6 +68,8 @@ pub struct Skill {
     changed: i64
     /// The hash git gives the folder. Worked out only for skills that share their name with another, and empty when something in the folder cannot be read.
     hash: str
+    /// Explicit references in SKILL.md, without the text of the lines.
+    @std.Json(omit_empty) required: Vec<links.Link> = []
 }
 
 /// What a setting says it is about: every skill an agent calls by a name, in whatever folder, or the one skill at a path. `real` is the skill's folder with

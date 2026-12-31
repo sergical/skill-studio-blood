@@ -68,6 +68,7 @@ pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
         sidecar_ask_only: .Some(false), opencode_auto: "", cut: false, bytes: src.len(), changed: 0, hash: "",
     }
     let text = std.text.from_utf8_lossy(src)
+    skill.required = links.required("SKILL.md", text)
     let x = mend(text, mut y)
     skill.header = if x.yaml.is_empty() { .Missing } else if keys.fences(src).like is .None && (x.flaws.is_empty() || keys.reads(text, hand_key())) { .Good } else { .NotYaml }
     skill.flaws = x.flaws
