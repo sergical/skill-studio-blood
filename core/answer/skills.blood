@@ -135,7 +135,7 @@ pub struct Restore { name: str, header: str, path: str, source: str, installer: 
 
 /// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin. `updates` is there only in the answer of `update`.
 @derive(Eq, Show, std.Json)
-pub struct Changed { @std.Json(omit_empty) restores: Option<Vec<Restore>> = .None, agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left>, @std.Json(omit_empty) updates: Option<Vec<Update>>, @std.Json(omit_empty) skipped_reported: Option<Vec<str>> = .None }
+pub struct Changed { @std.Json(omit_empty) skipped_local: Vec<str> = [], @std.Json(omit_empty) restores: Option<Vec<Restore>> = .None, agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left>, @std.Json(omit_empty) updates: Option<Vec<Update>>, @std.Json(omit_empty) skipped_reported: Option<Vec<str>> = .None }
 
 pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { id: a.key.clone(), name: a.name.clone() } } }
 

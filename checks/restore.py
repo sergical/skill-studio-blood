@@ -62,6 +62,64 @@ def commit(names, version):
     return start(source, GIT, "rev-parse", "HEAD")
 
 
+def for_claude():
+    # Only Claude Code is installed on this Mac. Its project folder needs a link.
+    folder = base / "team"
+    folder.mkdir()
+    start(folder, GIT, "init", "-qb", "main")
+    (home / ".claude").mkdir()
+    start(folder, "skills", "add", "acme/kit", "-s", "pdf", "-a", "universal", "claude-code", "-y")
+    write(folder / "mine/skills/notes/SKILL.md", "---\nname: notes\ndescription: Keep notes.\n---\nLocal.\n")
+    start(folder, "skills", "add", "./mine", "-s", "notes", "-a", "universal", "-y")
+    shared = folder / ".agents/skills"
+    link = folder / ".claude/skills/pdf"
+    link.unlink()
+    shutil.rmtree(shared / "pdf")
+    before = files(folder)
+    # On failure stage only Git rows and plan agent links in the same change.
+    dry = ask("apply", "--here", "--preview", at=folder)
+    check("preview skips a local source and includes the missing Claude link",
+          dry["end"] == "Done" and dry["data"]["skipped_local"] == ["notes"]
+          and [(r["name"], r["links"]) for r in dry["data"]["restores"]] == [("pdf", [str(link)])]
+          and files(folder) == before, dry)
+    made = ask("apply", "--here", "--trust", at=folder)
+    listed = ask("list", "--here", at=folder)
+    check("Claude loads the restored Git sibling of a local skill",
+          made["end"] == "Done" and made["data"]["restores"] == dry["data"]["restores"]
+          and link.resolve() == shared / "pdf" and any(e["loads"] for k in listed["data"]["skills"]
+          if k["name"] == "pdf" for e in k["each"] if e["agent"] == "claude"), made)
+    past = ask("history", at=folder)["data"]["changes"][0]
+    check("the restore in history identifies its project", past["id"] == made["undo"]
+          and past["asked"] == f"apply --here, in {folder}", past)
+    off = ask("set", "pdf", "off", "--here", at=folder)
+    check("the restored skill can be turned off in the repo", off["end"] == "Done" and off["undo"], off)
+    ask("undo", off["undo"], at=folder)
+    back = ask("undo", made["undo"], at=folder)
+    check("one Undo removes the restored skill and its link only",
+          back["end"] == "Done" and files(folder) == before, back)
+    # A local sibling must not make a broken Git record acceptable.
+    lock = folder / "skills-lock.json"
+    original = lock.read_text()
+    broken = json.loads(original)
+    del broken["skills"]["pdf"]["computedHash"]
+    write(lock, json.dumps(broken))
+    no = ask("apply", "--here", "--trust", at=folder)
+    check("a malformed Git row still stops restore", no["end"] == "Failed" and not link.exists(), no)
+    write(lock, original)
+    # With both tools, the same Claude directory must not also get individual links.
+    shutil.rmtree(folder / ".claude")
+    shutil.rmtree(folder / ".agents")
+    write(folder / "agents.toml", 'version = 1\nagents = ["claude"]\n[[skills]]\nname = "map"\nsource = "acme/kit"\n')
+    before = files(folder)
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("a mixed restore uses a single directory link for Claude",
+          made["end"] == "Done" and link.parent.is_symlink() and link.resolve() == shared / "pdf"
+          and (link.parent / "map").resolve() == shared / "map"
+          and all(r["links"] == [str(link.parent)] for r in made["data"]["restores"]), made)
+    back = ask("undo", made["undo"], at=folder)
+    check("one Undo removes both skills and their shared link", back["end"] == "Done" and files(folder) == before, back)
+
+
 def copies(agent, directory):
     folder = base / agent
     folder.mkdir()
@@ -300,6 +358,7 @@ exclude = ["pdf"]
     check("an existing directory link works again without rewriting it",
           linked["end"] == "Done" and (project / ".claude/skills/map").resolve() == shared / "map"
           and os.readlink(project / ".claude/skills") == "../.agents/skills", linked)
+    for_claude()
 
 
 with tempfile.TemporaryDirectory() as tmp:

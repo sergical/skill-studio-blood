@@ -160,7 +160,10 @@ fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.
     let (base, name, made) = (c.from.clone(), c.about[0].clone(), change.paths(c))
     let reach = reach_of(r, a, base, name)
     let left = reach.left.clone()
-    for (link, lacks) in reach.links { if !made.contains(change.path_of(link)) { left.push(lacks.clone()) } }
+    for (link, lacks) in reach.links {
+        let path = change.path_of(link)
+        if !made.contains(path) && !made.contains(std.path.parent(path) ?? "") { left.push(lacks.clone()) }
+    }
     out = partly(out, left)
     // Once the skill is there, how each agent stands to it says this.
     if r.preview { for h in c.hopes { if a.agents.find_index({ x => x.key == h.agent }) is .Some(i) && !a.facts.shut[i].is_empty() { out.said = "${out.said.trim_end()}\n${a.agents[i].name} leaves it out ${a.facts.shut[i]}." } } }

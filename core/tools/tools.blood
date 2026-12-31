@@ -43,7 +43,23 @@ pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.
         }
         let path = safe.map { d => std.path.join(d, name) }.find { p => std.sys.Fs.exists(p) ?? false } ?? { fail std.sys.io(.NotFound, name) }
         if std.sys.Fs.resolve(path)?.starts_with("${repo}/") { fail std.sys.io(.Denied, name) }
-        let env: Vec<str> = ["-i", "PATH=${std.text.join(safe, ":")}", "HOME=${home}", "TMPDIR=${home}", "CI=1", "SKILLS_NO_CONFIG=1", "DISABLE_TELEMETRY=1", "NO_COLOR=1", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_CEILING_DIRECTORIES=${project}"]
+        // A version manager's node link may download Node into each empty
+        // home. Prefer an installed node without moving git or the installer
+        // in PATH. A link into this repo is never a usable interpreter.
+        let bin = "${home}/bin"
+        let search: Vec<str> = []
+        let prefix = ""
+        for dir in safe {
+            let node = std.sys.Fs.resolve("${dir}/node") ?? ""
+            if node.starts_with("${repo}/") { continue }
+            if prefix.is_empty() && !bin.contains(":") && node.ends_with("/node") && (std.sys.Fs.exists(node) ?? false) && (std.sys.Fs.stat(node)?.mode & 0o111) != 0 {
+                std.sys.Fs.create_dir_mode(bin, 0o700u32)?
+                std.sys.Fs.symlink(node, "${bin}/node")?
+                prefix = "${bin}:"
+            }
+            search.push(dir.clone())
+        }
+        let env: Vec<str> = ["-i", "PATH=${prefix}${std.text.join(search, ":")}", "HOME=${home}", "TMPDIR=${home}", "CI=1", "SKILLS_NO_CONFIG=1", "DISABLE_TELEMETRY=1", "NO_COLOR=1", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_CEILING_DIRECTORIES=${project}"]
         for q in QUIET { env.push(q.clone()) }
         env.push(path)
         if dot { env.append_move(["--project", "install"]) } else { env.append_move(["install", "--frozen-lockfile", "--agent", "universal"]) }

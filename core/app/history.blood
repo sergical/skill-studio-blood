@@ -112,7 +112,10 @@ fn history_once(r: Run, names: Vec<str>, most: Option<u64>) -> answer.Answer<ans
         if !names.is_empty() && x.kept is .Is { c } && !(names.any { name => is_about(c, name) }) { continue }
         let (state, why, next) = stands(r, x, all, redo, mut looks)
         let id = change.id_in(x.name)
-        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } { (.Some(c.asked.clone()), c.about.clone(), agents_for(who, c)) } else { (.None, [], []) }
+        let (asked, about, whom): (Option<str>, Vec<str>, Vec<str>) = if x.kept is .Is { c } {
+            let command = if c.asked == "apply --here" { "${c.asked}, in ${answer.short(home, c.from)}" } else { c.asked.clone() }
+            (.Some(command), c.about.clone(), agents_for(who, c))
+        } else { (.None, [], []) }
         let row = answer.Past { id, at: made_at(id), asked, skills: about, agents: whom, state, why: if why.is_empty() { .None } else { .Some(why) }, next }
         if most is .Some(_) || out.len() < SHOWN || state is .Unfinished { text.push(line_of(row, x.kept)) } else { hidden += 1 }
         out.push(row)

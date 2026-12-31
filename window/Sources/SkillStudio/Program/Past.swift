@@ -92,6 +92,7 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
         case "fix": return Words(title: "Mended the header", skills: skills, place: places())
         case "update": return Words(title: "Updated", skills: skills, place: places())
         case "remove": return Words(title: "Removed", skills: skills, place: places())
+        case "apply" where isHere: return Words(title: "Restored", skills: skills, place: repo)
         case "apply": return Words(title: "Put my choices back", skills: skills)
         case "agents":
             let who = skills.map(name).formatted(.list(type: .and))
