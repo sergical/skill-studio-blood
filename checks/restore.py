@@ -74,31 +74,64 @@ def for_claude():
     shared = folder / ".agents/skills"
     link = folder / ".claude/skills/pdf"
     link.unlink()
+
+    def claude_state():
+        listed = ask("list", "--here", at=folder)
+        return {k["name"]: e["state"] for k in listed["data"]["skills"]
+                for e in k["each"] if e["agent"] == "claude"}
+
+    # A shared copy may have been installed for another agent. Only an explicit
+    # add should link it to Claude. The suggested command must really work.
+    before = files(folder)
+    gap = ask("apply", "--here", at=folder)
+    check("restore offers to link the existing skill without changing it",
+          gap["end"] == "Done" and not gap["undo"] and files(folder) == before
+          and [n["args"] for n in gap["next"]] == [["add", str(shared / "pdf"), "--here"]], gap)
+    give = ask(*gap["next"][0]["args"], at=folder)
+    check("the suggested link makes the existing skill available",
+          give["end"] == "Done" and claude_state()["pdf"] == "auto", give)
+    back = ask("undo", give["undo"], at=folder)
+    check("Undo of the link preserves every original file", back["end"] == "Done" and files(folder) == before, back)
+
+    # Project locks can also record websites, downloads and package skills.
+    # Use their lock fields without accessing a website or installing packages.
+    lock = folder / "skills-lock.json"
+    info = json.loads(lock.read_text())
+    other = {"guide": ("well-known", "example.org"), "forms": ("download", "https://example.org/forms.zip"),
+             "helper": ("node_modules", "@example/kit")}
+    for name, (kind, source) in other.items():
+        row = {"sourceType": kind, "source": source, "computedHash": info["skills"]["notes"]["computedHash"]}
+        if kind == "well-known":
+            row["sourceUrl"] = "https://example.org"
+        if kind == "download":
+            row["sourceUrl"] = source
+        info["skills"][name] = row
+    write(lock, json.dumps(info))
     shutil.rmtree(shared / "pdf")
     before = files(folder)
     # On failure stage only Git rows and plan agent links in the same change.
     dry = ask("apply", "--here", "--preview", at=folder)
-    check("preview skips a local source and includes the missing Claude link",
+    check("preview names non-Git sources and includes the missing Claude link",
           dry["end"] == "Done" and dry["data"]["skipped_local"] == ["notes"]
+          and {r["name"]: r["kind"] for r in dry["data"]["skipped_sources"]} == {n: v[0] for n, v in other.items()}
           and [(r["name"], r["links"]) for r in dry["data"]["restores"]] == [("pdf", [str(link)])]
           and files(folder) == before, dry)
     made = ask("apply", "--here", "--trust", at=folder)
-    listed = ask("list", "--here", at=folder)
-    check("Claude loads the restored Git sibling of a local skill",
+    check("Claude loads the restored Git sibling of the skipped skills",
           made["end"] == "Done" and made["data"]["restores"] == dry["data"]["restores"]
-          and link.resolve() == shared / "pdf" and any(e["loads"] for k in listed["data"]["skills"]
-          if k["name"] == "pdf" for e in k["each"] if e["agent"] == "claude"), made)
+          and link.resolve() == shared / "pdf" and claude_state()["pdf"] == "auto", made)
     past = ask("history", at=folder)["data"]["changes"][0]
     check("the restore in history identifies its project", past["id"] == made["undo"]
           and past["asked"] == f"apply --here, in {folder}", past)
     off = ask("set", "pdf", "off", "--here", at=folder)
-    check("the restored skill can be turned off in the repo", off["end"] == "Done" and off["undo"], off)
-    ask("undo", off["undo"], at=folder)
+    check("Claude sees the restored skill as off in the repo",
+          off["end"] == "Done" and claude_state()["pdf"] == "off", off)
+    on = ask("undo", off["undo"], at=folder)
+    check("Undo makes it available to Claude again", on["end"] == "Done" and claude_state()["pdf"] == "auto", on)
     back = ask("undo", made["undo"], at=folder)
     check("one Undo removes the restored skill and its link only",
           back["end"] == "Done" and files(folder) == before, back)
-    # A local sibling must not make a broken Git record acceptable.
-    lock = folder / "skills-lock.json"
+    # Skipped siblings must not make a broken Git record acceptable.
     original = lock.read_text()
     broken = json.loads(original)
     del broken["skills"]["pdf"]["computedHash"]
@@ -116,8 +149,12 @@ def for_claude():
           made["end"] == "Done" and link.parent.is_symlink() and link.resolve() == shared / "pdf"
           and (link.parent / "map").resolve() == shared / "map"
           and all(r["links"] == [str(link.parent)] for r in made["data"]["restores"]), made)
+    restored = files(folder)
     back = ask("undo", made["undo"], at=folder)
     check("one Undo removes both skills and their shared link", back["end"] == "Done" and files(folder) == before, back)
+    redo = ask("redo", made["undo"], at=folder)
+    check("Redo gives Claude both skills through the same directory link",
+          redo["end"] == "Done" and files(folder) == restored and claude_state() == {"pdf": "auto", "map": "auto"}, redo)
 
 
 def copies(agent, directory):
