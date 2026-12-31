@@ -458,6 +458,8 @@ final class Browser {
 
     /// Whether the person adds skills now.
     var isAdding = false
+    /// Whether Cmd-K is open.
+    var isFinding = false
 
     /// Adds skills and goes to them, or tells why not.
     func add(_ args: [String], _ names: [String], text: String? = nil, ended: @escaping (String?) -> Void) {

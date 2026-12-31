@@ -57,6 +57,9 @@ final class AppSettings {
 
     static let markdown = UTType(filenameExtension: "md") ?? .plainText
 
+    /// A page where the person writes to us themselves. Nothing of theirs is put into it.
+    static func sendFeedback() { NSWorkspace.shared.open(URL(string: "https://github.com/sergical/skill-studio/issues/new")!) }
+
     /// Opens the file itself. No shell sees its path, so nothing in the name of a folder runs.
     func open(_ skill: Skill) {
         let file = URL(filePath: skill.path).appending(path: "SKILL.md")

@@ -25,7 +25,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **See the skills that plugins bring**, read only | keep, from the agents' own lists | partly: listed; the file cannot be opened | S |
 | **See skills of agents installed elsewhere** (`CODEX_HOME`, `CLAUDE_CONFIG_DIR` and so on) | keep | missing: folders are fixed under the home | S |
 | **Know which agents are here, and choose which count** (`harnesses`, first run, Settings) | keep: show an agent only if it is found and not hidden | done: `agents`, `agents hide KEY`, with `--history` its history alone, `agents show KEY` | S |
-| **Read `SKILL.md` as formatted text, open it in my editor** | keep: *screen* and an `open` command | missing | S |
+| **Read `SKILL.md` as formatted text, open it in my editor** | keep: *screen* and an `open` command | done in the window; no `open` command yet | S |
 | **Edit `SKILL.md` inside the app** | merge into "open in my editor" | missing | S |
 | **Ask what an agent supports** (`capabilities`) | merge into the reason lines of `show`; the table of agents is the source | partly | S |
 | **List hooks, MCP servers and instruction files** (`extras`; terminal and MCP only, no screen of its own) | **ask**: not about skills. My pick: drop | missing | M |
@@ -110,7 +110,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **Coverage grid**: skills by agents | keep: a second view of Skills, same data | done | S |
 | **What it sees**: one agent, its list, the limit | keep: *screen*, reached from the agent's name | partly: data only | S |
 | **Plugins page** | merge into Skills as a source filter | partly: the filter is there; a plugin on or off comes with step 37 | S |
-| **Command palette** (⌘K): jump to skill, agent, action | keep, last | missing | S |
+| **Command palette** (⌘K): jump to skill, agent, action | keep, last | done, Go → Find Anything | S |
 | **Refreshes when files change** (`watch`) | keep the result, not the machine: look again on focus and on a file event | missing | S |
 | **First run**: found agents, empty state, blocked folder | keep: *screen* | missing | S |
 

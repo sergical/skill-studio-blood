@@ -17,6 +17,7 @@
 //   ax PID copy FROM TO             selects the text from one phrase to another, presses Cmd+C, prints what
 //                                   the clipboard got, and puts the old clipboard back
 //   ax PID keys                     arrows, Cmd+F, Cmd+1/2/3 while the filter has the keyboard, Escape, and the three again
+//   ax PID find WORDS [N]           Cmd+K, the words, down N times, Return
 //   ax PID undo                     Undo and Redo after a press on Codex, and both while words are typed into the filter
 //   ax PID follow SKILL.md          edits the file of the chosen skill ten times, as editors save, and says when its row and
 //                                   its page had it, and whether scroll place, choice and keyboard stayed
@@ -298,6 +299,16 @@ case "keys":
     key(53); say("Escape again")
     key(125); say("down")
     numbers()
+    back()
+case "find":
+    front()
+    key(40, .maskCommand)
+    usleep(700_000)
+    guard let field = find(window, { text($0, kAXRoleAttribute) == "AXTextField" && name($0) == "Find anything" }) else { print("not pressed: Cmd+K opened nothing"); back(); exit(1) }
+    AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, args[3] as CFString)
+    usleep(300_000)
+    for _ in 0..<(args.count > 4 ? Int(args[4]) ?? 0 : 0) { key(125) }
+    if args.last != "stay" { key(36); usleep(700_000) }
     back()
 case "undo":
     front()

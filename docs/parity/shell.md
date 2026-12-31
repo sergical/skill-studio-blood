@@ -44,7 +44,7 @@ use, and this repo has no git remote to release from.
 | First run: allow reading agent history (finds projects, counts uses) | keep as one switch | off until allowed in the window. Settings can change it | S |
 | Sidebar: Home, Skills, Plugins, Packs, Agents, Activity | keep; an entry appears only if it has content | missing | M |
 | Sidebar: Parked | drop: nothing is moved any more; "off" is a filter in Skills | missing | S |
-| Search everything with Cmd-K: skills, places, actions, what needs attention | keep | missing | M |
+| Search everything with Cmd-K: skills, places, actions, what needs attention | keep | done, Go → Find Anything | M |
 | Shortcuts: Cmd-K, Cmd-N, Cmd-comma, Cmd-[ and ], `/`; j, k, Enter, Space, Shift-arrows, Esc in lists | keep | missing | S |
 | Back and forward, also with mouse side buttons | keep | Toolbar, Go menu, Cmd-[ and Cmd-], and mouse side buttons. [Window check](../../window/checks/repos.py) | S |
 | Light, dark, or same as the Mac; a Mac menu at the top (Rust has only the default one) | keep | done, Settings and the menus | S |

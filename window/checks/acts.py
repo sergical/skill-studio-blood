@@ -89,6 +89,8 @@ def check(base):
                 if opens: wait(opens)
 
             wait("Skills, 4")
+            # With real keys, from Home to a skill, and to a sheet.
+            use("find", "plain"); wait("Global · ~/.agents/skills/plain"); use("find", "settings"); wait("Manage Repos…"); press("Cancel"); print("Cmd+K led to a skill and to Settings")
             use("shelf", "Skills")
             use("open", "broken"); wait("Mend…"); press("Mend…", "Mend broken?"); press("Mend"); same("fix", "broken")
             use("open", "plain"); wait("Update…"); press("Update…", "+ Newer."); press("Update"); same("update", "plain")

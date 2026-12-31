@@ -21,16 +21,16 @@ struct SkillStudioApp: App {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { browser.setup.edit() }
                     .keyboardShortcut(",")
-                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || !browser.library.canMove)
+                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || browser.isFinding || !browser.library.canMove)
             }
             CommandGroup(replacing: .newItem) {
                 Button("Add Skills…") { browser.isAdding = true }
                     .keyboardShortcut("n")
-                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || browser.isAdding || !browser.library.canChange)
+                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || browser.isAdding || browser.isFinding || !browser.library.canChange)
             }
             ChangeCommands(browser: browser, settings: settings)
             CommandGroup(replacing: .help) {
-                Link("Send Feedback…", destination: URL(string: "https://github.com/sergical/skill-studio/issues/new")!)
+                Button("Send Feedback…") { AppSettings.sendFeedback() }
             }
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }
@@ -134,6 +134,9 @@ private struct ChangeCommands: Commands {
             .disabled(isTyping != true && !browser.library.canRedo)
         }
         CommandMenu("Go") {
+            // Also while the person types: it changes nothing.
+            Button("Find Anything…") { browser.isFinding = true }.keyboardShortcut("k").disabled(!browser.canFind)
+            Divider()
             Button("Back") { Task { await browser.travel(back: true) } }
                 .keyboardShortcut("[").disabled(isTyping == true || !browser.canBack)
             Button("Forward") { Task { await browser.travel(back: false) } }

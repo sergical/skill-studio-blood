@@ -3,6 +3,8 @@ import SwiftUI
 struct MainWindow: View {
     let browser: Browser
     let settings: AppSettings
+    /// What Cmd-K leads to, once its sheet is gone.
+    @State private var goal: Palette.Row?
 
     var body: some View {
         @Bindable var browser = browser
@@ -28,6 +30,7 @@ struct MainWindow: View {
         }
         .frame(minWidth: 860, minHeight: 480)
         .sheet(isPresented: $navigation.managing) { RepoSettings(browser: browser) }
+        .sheet(isPresented: $browser.isFinding, onDismiss: { goal?.act(); goal = nil }) { FindAnything(palette: browser.palette(settings)) { goal = $0 } }
         .sheet(isPresented: $browser.isAdding) { AddSkills(browser: browser) }
         .sheet(item: $library.review) { change in ReviewSwitch(change: change, library: library) }
         .sheet(item: $library.plan) { plan in ReviewAct(plan: plan, browser: browser) }
