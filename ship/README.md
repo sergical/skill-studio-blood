@@ -16,9 +16,10 @@ system's own message. How the app updates itself, and what each file of a releas
 | [npm](npm) | The npm package `skill-studio`, without the program, which `build.sh` puts in |
 | [release.yml](release.yml) | What a release does on GitHub. Not active |
 | [checks/install.py](../checks/install.py) | Installs the command that `build.sh` made from a stand-in registry on this Mac. A release runs it on both kinds of Mac |
+| [checks/update.py](../checks/update.py) | Updates that app from a server on this Mac, with real presses, and tries what it has to refuse. By hand: the terminal has to be allowed to use the accessibility interface |
 | [checks/app.py](../checks/app.py) | Checks the app, its lists and the file for Homebrew, and tries what has to stop `lists.py`. A release runs it on both kinds of Mac, where it opens the app too |
 
-`ship/build.sh`, then `checks/install.py` and `checks/app.py`, need no account and take about two minutes.
+`ship/build.sh`, then `checks/install.py`, `checks/app.py` and `checks/update.py`, need no account and take about three minutes.
 
 The version is `VERSION` in [app.blood](../core/app/app.blood) and nowhere else. A release stops if the tag names another one.
 

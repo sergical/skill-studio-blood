@@ -76,7 +76,7 @@ use, and this repo has no git remote to release from.
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
 | Download a signed, Apple-checked DMG | keep | built, not published: [ship](../../ship/README.md) | M |
-| The app finds a new version, downloads it, and restarts on a click | keep, with Sparkle, a common Mac updater | half: the app has Sparkle inside, and nothing uses it yet: [ship-app.md](ship-app.md) | M |
+| The app finds a new version, downloads it, and restarts on a click | keep, with Sparkle, a common Mac updater | done, but the switch for looking by itself, which comes with Settings (step 32). It stays off for those who turned it off in 0.5.6: [ship-app.md](ship-app.md) | M |
 | `npx skill-studio` and `npm install -g skill-studio` | keep: same names, new program inside | built, not published: [ship](../../ship/README.md) | M |
 | Plain download of the command | merge: the same file is attached to the release | built, not published: [ship](../../ship/README.md) | S |
 | Run on Intel Macs | keep: one file holds both kinds | done, run under Rosetta only, not yet on a real Intel Mac | S |

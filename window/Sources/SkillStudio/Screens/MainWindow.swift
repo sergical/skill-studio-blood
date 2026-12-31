@@ -2,8 +2,16 @@ import SwiftUI
 
 struct MainWindow: View {
     let browser: Browser
+    let updates: Updates
 
     var body: some View {
+        VStack(spacing: 0) {
+            split
+            UpdateBar(updates: updates)
+        }
+    }
+
+    private var split: some View {
         NavigationSplitView {
             Sidebar(browser: browser)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)

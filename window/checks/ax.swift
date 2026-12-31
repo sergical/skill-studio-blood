@@ -2,6 +2,7 @@
 //   ax PID tree                     every control: role, name, value, state
 //   ax PID names LIST.json          scrolls through all rows and compares names, folders of twins and states with `list --json`
 //   ax PID open NAME [N]            chooses the Nth row of this name, 1 without it
+//   ax PID shelf NAME               chooses a row of the sidebar
 //   ax PID button NAME              presses a button of the page
 //   ax PID menu NAME                presses an item of the menu bar, such as Undo
 //   ax PID state "Codex"            prints a switch
@@ -60,7 +61,10 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
     }
     usleep(150_000)
 }
-let window = (get(app, kAXWindowsAttribute) as! [AXUIElement])[0]
+/// The list has only the windows of the desktop that is in front. While another app fills the screen, the main one is found by itself.
+guard let window = (get(app, kAXWindowsAttribute) as? [AXUIElement])?.first ?? get(app, kAXMainWindowAttribute).map({ $0 as! AXUIElement }) else {
+    print("There is no window."); exit(1)
+}
 /// Waits for it: a page that was just opened has no tree yet.
 func group(_ who: String) -> AXUIElement {
     for _ in 0..<40 {
@@ -140,6 +144,11 @@ case "open":
     AXUIElementSetAttributeValue(rows()[at], kAXSelectedAttribute as CFString, kCFBooleanTrue)
     usleep(500_000)
     print("row \(at + 1): \(words(rows()[at]))")
+case "shelf":
+    var row: AXUIElement?
+    all(window) { e, _ in if row == nil, text(e, kAXRoleAttribute) == "AXRow", words(e).hasPrefix(args[3]) { row = e } }
+    print(AXUIElementSetAttributeValue(row!, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success ? "chosen" : "not chosen")
+    usleep(500_000)
 case "button":
     print(AXUIElementPerformAction(find(window) { ["AXButton", "AXLink"].contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }!, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
