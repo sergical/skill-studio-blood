@@ -4,7 +4,7 @@
 namespace scan
 
 /// What a look at the scripts below a skill's folder found, by path from there: those that may hide what they run, with the line that would run it, and what was not looked at, with the reason.
-pub struct Scripts { may_hide: Vec<(str, u64)>, unseen: Vec<(str, str)> }
+pub struct Scripts { may_hide: Vec<(str, u64)>, unseen: Vec<(str, str)>, pages: Vec<str> = [] }
 
 /// How many files are looked at in one skill, and how many megabytes of scripts are read.
 const FILES: u64 = 2000
@@ -35,6 +35,8 @@ pub fn scripts(folder: str) -> Scripts needs { disk.Read } {
             met += 1
             let no = if !shut.is_empty() { shut } else if all[i].kind is .Symlink { leads_out(root, at) } else if script && !plain { "It is no plain file" } else if len > MOST * 1024 * 1024 { "It is larger than ${MOST} MB" } else { "" }
             if !no.is_empty() { out.unseen.push((path, no)); continue }
+            // Keep the names for the link check, which needs no second walk.
+            if all[i].kind is .File && std.text.lower(path).ends_with(".md") && !path.split("/").any({ part => facts.skipped(part) }) { out.pages.push(path.clone()) }
             if !plain { continue }
             room -= len
             data.clear()

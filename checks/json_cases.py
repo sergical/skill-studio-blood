@@ -1578,6 +1578,50 @@ def list_and_show():
         and [(l["kind"], l["old"], l["new"], l["text"]) for l in other["files"][0]["lines"]][3:] == [("same", 4, 4, "---"), ("removed", 5, None, "Use pdf."), ("added", None, 5, "Use the pdf."), ("added", None, 6, "Then stop.")], both)
 
 
+def missing_skills():
+    """Follow a warning to its copy, then install what was missing. When this fails, check required and missing_for."""
+    home = new_home(("report", "quiet"), TWO)
+    (home / ".claude/skills").unlink()
+    report = home / ".agents/skills/report"
+    # Only Codex reads report. Claude Code has the target, so a search by name alone would miss the problem.
+    skill_at(home, ".claude/skills/review", "review")
+    ask(home, "set", "quiet", "off")
+    (report / "SKILL.md").write_text('''---
+name: report
+description: Assemble a report.
+---
+Call the Skill tool with "review".
+Call the Skill tool with "quiet".
+Use the `format` skill. Run /other.
+If installed, read `../optional/SKILL.md`.
+Call the Skill tool with "extra" if available.
+Read ../fallback/SKILL.md (optional).
+Do not read ../retired/SKILL.md.
+```
+Call the Skill tool with "example".
+```
+''')
+    refs = report / "references"
+    refs.mkdir()
+    (refs / "steps.md").write_text("# Steps\nRead [forms](../../forms/SKILL.md).\n")
+    looked, listed, shown = ask(home, "look"), ask(home, "list", "--problems", "report"), ask(home, "show", str(report))
+    warnings = [p for p in looked["data"]["problems"] if p["kind"] == "missing-skill"]
+    missing = shown["data"]["skills"][0].get("missing", [])
+    case("a skill installed for another agent and a missing sibling have their own evidence in look, filtered list and show",
+         [(x["skill"], x["file"], x["line"], x["agents"]) for x in missing] == [("review", "SKILL.md", 5, ["codex"]), ("forms", "references/steps.md", 2, ["codex"])]
+         and [s.get("missing") for s in listed["data"]["skills"]] == [missing]
+         and [(p["ids"], p["agents"]) for p in warnings] == [([str(report)], ["codex"])]
+         and all(x["why"] and x["why"] in warnings[0]["why"] and all(x["why"] in a["said"] and f'{x["file"]}, line {x["line"]}' in a["said"] for a in (looked, listed, shown)) for x in missing),
+         [missing, warnings, listed["said"], looked["said"]])
+    # One reader who can reach review is enough. The relative path must work from the actual folder.
+    (home / ".claude/skills/report").symlink_to(report)
+    skill_at(home, ".agents/skills/forms", "forms")
+    case("when a reader can reach each target the warnings go away, including on the page of the same copy",
+         not any(p["kind"] == "missing-skill" for p in ask(home, "look")["data"]["problems"])
+         and not ask(home, "list", "--problems", "report")["data"]["skills"]
+         and "missing" not in ask(home, "show", str(report))["data"]["skills"][0])
+
+
 def who_needs_it():
     """A person asks of pdf which skills need it, and turns it off, sets it to ask and takes it away: each answer names the skills that this stops, and it is done all the same."""
     home = new_home(("pdf", "docx", "notes"), (*TWO, ".config/opencode")); real = home / ".agents/skills"
@@ -2140,6 +2184,7 @@ with tempfile.TemporaryDirectory() as BASE:
     one_plugin_of_two_agents()
     copies_repos_and_plugins()
     list_and_show()
+    missing_skills()
     who_needs_it()
     what_worked_before()
     add_and_new()

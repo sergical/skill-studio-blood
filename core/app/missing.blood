@@ -1,0 +1,65 @@
+/// Explicit requests for a skill that none of the agents loading this copy can reach.
+namespace app
+
+/// One walk for the scripts and the names of supporting Markdown files.
+fn check_files(a: Look, all: Vec<Copy>, unread: Vec<facts.Unread>, mut s: answer.Skill) needs { disk.Read } {
+    let files = scan.scripts(s.path)
+    s.scripts = .Some(scripts_found(files))
+    if all.find({ c => c.folder == s.path }) is .Some(c) { s.missing = missing_for(a, all, c, files.pages, unread) }
+}
+
+/// An unreadable path might still be there.
+fn absent(path: str) -> bool needs { disk.Read } {
+    try { let _ = disk.Read.stat(disk.Read.resolve(path)?)?; false } catch { std.sys.IoError { kind, .. } => disk.gone(kind) }
+}
+
+fn missing_for(a: Look, all: Vec<Copy>, c: Copy, pages: Vec<str>, unread: Vec<facts.Unread>) -> Vec<answer.Missing> needs { disk.Read } {
+    if c.loads.is_empty() { return [] }
+    // The initial scan already read SKILL.md for every ordinary skill.
+    let own = a.at.lookup_str(c.folder)
+    let found: Vec<links.Link> = if own is .Some(k) { a.facts.skills[k].required.clone() } else { [] }
+    let data = std.bytes.Bytes.new()
+    let room: u64 = 16 * 1024 * 1024
+    for file in pages {
+        if file == "SKILL.md" && own is .Some(_) { continue }
+        let at = std.path.join(c.folder, file)
+        if file.contains("/") && innermost(all, at) is .Some(other) && other.folder != c.folder { continue }
+        if room == 0 { break }
+        data.clear()
+        disk.Read.read_start(at, std.num.min(facts.LONGEST, room), mut data) catch { std.sys.IoError { .. } => continue }
+        room -= data.len()
+        found.append_move(links.required(file, std.text.from_utf8_lossy(data)))
+    }
+    if found.is_empty() { return [] }
+    let out: Vec<answer.Missing> = []
+    let who = spoken(c.loads.map { i => a.agents[i].name.clone() })
+    for x in found {
+        let read = x.how is .Reads
+        let name = if read { x.path.split("/")[1].clone() } else { x.to.clone() }
+        if name == c.name || out.any({ m => m.skill == name }) { continue }
+        let targets = all.filter { o => o.name == name || links.bare(o.name) == name || (std.path.file_name(o.folder) ?? "") == name }
+        if targets.any({ o => o.held.any { i => c.loads.contains(i) } }) { continue }
+        if read {
+            // A different copy with the right name cannot repair a relative path.
+            if targets.is_empty() && x.path != "../${name}/SKILL.md" { continue }
+            if c.loads.any({ i => ways_to(a, i, c, x).any { p => !absent(p) } }) { continue }
+        } else {
+            if targets.any({ o => o.loads.any { i => c.loads.contains(i) } }) { continue }
+            if unread.any({ u => (u.of is .Skills | .Sources) && (u.agents.is_empty() || u.agents.any { i => c.loads.contains(i) }) }) { continue }
+        }
+        let why = if read {
+            "${who} cannot find ${x.path} from this skill."
+        } else if targets.is_empty() {
+            "${who} cannot call ${name} with the Skill tool. No copy was found."
+        } else {
+            "${who} cannot call ${name} with the Skill tool from here. No installed copy is visible to ${who}."
+        }
+        out.push(answer.Missing { skill: name, how: x.how, file: x.file.clone(), line: x.line, agents: c.loads.map { i => a.agents[i].key.clone() }, why })
+    }
+    out
+}
+
+fn evidence(x: answer.Missing) -> str { "${spot(x.file, .Some(x.line))}. ${x.why}" }
+fn missing_lines(name: str, folder: str, missing: Vec<answer.Missing>) -> Vec<str> {
+    missing.map { x => "${name} needs ${x.skill} (${folder}). ${evidence(x)}" }
+}

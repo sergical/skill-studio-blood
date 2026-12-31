@@ -11,6 +11,16 @@ struct SkillFacts: View {
     let open: (Skill.ID) -> Void
 
     var body: some View {
+        if let missing = page?.missing, !missing.isEmpty {
+            WarningCard {
+                ForEach(missing, id: \.self) { need in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Needs \(need.skill) · \(need.file), line \(need.line)").fontWeight(.semibold)
+                        Text(need.why)
+                    }
+                }
+            }
+        }
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
             let twins = library.twins(of: skill)
             if !twins.isEmpty {

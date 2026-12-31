@@ -4,6 +4,7 @@ Package {
     deps: [
         Dep { name: "agents" }
         Dep { name: "keys" }
+        Dep { name: "links" }
         Dep { name: "yaml", source: .Blood }
     ]
 }

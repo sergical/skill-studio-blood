@@ -60,7 +60,7 @@ fn not_read(a: Look, from: sources.Origins) -> Vec<facts.Unread> {
 fn has(s: answer.Skill, i: u64) -> bool { s.each[i].loads && s.each[i].state != .Some(.Off) }
 
 /// What `list` finds from one folder: the look, each skill with its record, the names of those that the agent of `--not` has, those of the sources that `--source` means, what could not be read, and the period of the uses.
-struct Part { a: Look, rows: Vec<answer.Skill>, theirs: Vec<str>, named: Vec<str>, lost: Vec<facts.Unread>, count: Option<answer.Counted> }
+struct Part { a: Look, linked: Vec<Copy>, rows: Vec<answer.Skill>, theirs: Vec<str>, named: Vec<str>, lost: Vec<facts.Unread>, count: Option<answer.Counted> }
 
 /// What every part goes by: the records of uses `counted`, of which `lost` could not be read, the name of this Mac, and what `XDG_STATE_HOME` says.
 struct Asker { who: Vec<agents.Agent>, home: str, asked: Asked, counted: Vec<uses.Index>, lost: Vec<facts.Unread>, machine: str, state: str }
@@ -92,7 +92,8 @@ fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, std.sys.
     }
     let named = from.sources.filter { s => s.is_called(asked.source) }.map { s => s.name.clone() }
     let not = not_read(a, from)
-    Part { a, rows, theirs, named, lost: not, count: if count is .Some((c, _)) { .Some(c) } else { .None } }
+    let linked = if asked.problems { copies_in(a, brought) } else { [] }
+    Part { a, linked, rows, theirs, named, lost: not, count: if count is .Some((c, _)) { .Some(c) } else { .None } }
 }
 
 /// The rows that lie in the repo `top`, or what kept them from being read.
@@ -135,8 +136,11 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     }
     // Only this filter reads the scripts, so that every other `list` stays as fast.
     if asked.problems {
-        for s in mut rows { s.scripts = .Some(scripts_of(s.path)) }
-        rows.retain { s => (s.record is .Some(r) && r.reported_source == .Some(true)) || (s.scripts is .Some(x) && !(x.may_hide.is_empty() && x.not_looked_at.is_empty())) || s.each.any { e => e.refuses || (e.loads && e.state is .None) } }
+        for s in mut rows {
+            let p = parts[from.lookup_str(row_key(s)) ?? 0]
+            check_files(p.a, p.linked, p.lost, mut s)
+        }
+        rows.retain { s => !s.missing.is_empty() || (s.record is .Some(r) && r.reported_source == .Some(true)) || (s.scripts is .Some(x) && !(x.may_hide.is_empty() && x.not_looked_at.is_empty())) || s.each.any { e => e.refuses || (e.loads && e.state is .None) } }
     }
     let unsure = if asked.not_used { rows.count { s => uses_of(s) is .None } } else { 0 }
     if asked.not_used { rows.retain { s => uses_of(s) == .Some(0) } }
@@ -221,6 +225,7 @@ fn table(home: str, parts: Vec<Part>, of: Map<str, u64>, rows: Vec<answer.Skill>
         let twice = rows.count { x => x.name == s.name } > 1
         out.push("  ${padded(s.name, wide)}  ${if uses_of(s) is .Some(n) { right(n, 5) } else { "    ?" }}  ${padded(words[i], long)}  ${from}${if !top.is_empty() { ", of ${top}" } else if s.repo is .Some(_) { ", this repo's" } else { "" }}${if twice { ", in ${s.folder}" } else { "" }}\n")
         let more = fault_lines(parts[part].a, s, true)
+        more.append_move(missing_lines(s.name, s.folder, s.missing))
         more.append_move(script_lines(home, s.name, s.path, s.scripts, false))
         for line in more { out.push("      ${line}${if !top.is_empty() && line.contains("skill-studio ") { " --repo ${disk.typed(top)}" } else { "" }}\n") }
     }
