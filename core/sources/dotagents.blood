@@ -6,8 +6,11 @@ fn field(list: str, i: u64, key: str) -> str {
     match keys.get(list, .Toml { at: ["skills", "#${i}"], key: key.clone() }) { .Some(v) => keys.bare(v), .None => "" }
 }
 
-/// One row of `agents.toml`. `name` is `*` for every skill of the source below `path` but those in `exclude`.
-struct Wish { name: str, source: str, pin: str, path: str, exclude: Vec<str> }
+/// One row of `agents.toml`. `name` is `*` for every skill of the source below `path` but those in `exclude`. `key` is `source` as `key_on` has it, by what short names mean in that list now.
+struct Wish { name: str, source: str, key: str, pin: str, path: str, exclude: Vec<str> }
+
+/// One spelling for `source`, a name in a record of dotagents, where a short one is on `host`.
+fn key_on(source: str, host: str) -> str { if is_short(source) { key_of("https://${host}/${pinned(source).0}") } else { key_of(source) } }
 
 /// dotagents also takes a short name as `@owner/repo`.
 fn no_at(source: str) -> str { std.text.strip_prefix(source, "@") ?? source.clone() }
@@ -17,11 +20,13 @@ fn Wish.leaves_open(w: Wish, name: str) -> bool {
     w.name == "*" && !(name.is_empty() || ["-", ".", "_"].any { x => name.starts_with(x) }) && !w.exclude.contains(name) && std.bytes.of_str(name).all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '_' || b == '-' }
 }
 
-/// Whether `w` takes the skill `name`, which lies at `inside` in `source`.
-fn Wish.takes(w: Wish, name: str, source: str, inside: str) -> bool {
-    if key_of(w.source) != key_of(source) { return false }
+/// Whether `w` takes the skill `name`, which lies at `inside` in the source `key`.
+fn Wish.takes(w: Wish, name: str, key: str, inside: str) -> bool { w.key == key && (w.name == name || w.reaches(name, inside)) }
+
+/// Whether `w` is a row for every skill of its source that brings one called `name`, when that lies at `inside` there.
+fn Wish.reaches(w: Wish, name: str, inside: str) -> bool {
     let path = std.path.normalize(w.path)
-    w.name == name || (w.leaves_open(name) && (w.path.is_empty() || path == "." || inside == path || inside.starts_with("${path}/")))
+    w.leaves_open(name) && (w.path.is_empty() || path == "." || inside == path || inside.starts_with("${path}/"))
 }
 
 fn wishes(list: str) -> Option<Vec<Wish>> {
@@ -31,9 +36,10 @@ fn wishes(list: str) -> Option<Vec<Wish>> {
         if !p[1].starts_with("#") { return .None }
         count = std.num.max(count, (std.num.parse_u64(p[1][1..p[1].len()]) ?? 0) + 1)
     }
-    let out: Vec<Wish> = []
+    let (out, host): (Vec<Wish>, str) = ([], host_of(list))
     for i in 0..count {
-        let w = Wish { name: field(list, i, "name"), source: no_at(field(list, i, "source")), pin: field(list, i, "ref"), path: field(list, i, "path"), exclude: keys.items(list, ["skills", "#${i}"], "exclude")? }
+        let source = no_at(field(list, i, "source"))
+        let w = Wish { name: field(list, i, "name"), key: key_on(source, host), source, pin: field(list, i, "ref"), path: field(list, i, "path"), exclude: keys.items(list, ["skills", "#${i}"], "exclude")? }
         if w.name.is_empty() || w.source.is_empty() { return .None }
         if w.pin.is_empty() { w.pin = pinned(w.source).1 }
         out.push(w)
@@ -70,14 +76,20 @@ fn installed_from(row: Map<str, str>, dir: str, host: str) -> Option<str> {
     if is_short(source) { .None } else { .Some(address_of(source, dir, host)) }
 }
 
-/// Where the row `w` of the list has its skills from. The lock `has` knows where a source with this name really is, first by the skill of the row itself.
-fn lies_at(w: Wish, has: Map<str, Map<str, str>>, dir: str, host: str) -> Option<str> {
-    let rows: Vec<Map<str, str>> = []
-    if has.lookup_str(w.name) is .Some(own) { rows.push(own) }
-    for name in has.keys_view() { if has.lookup_str(name) is .Some(row) { rows.push(row) } }
-    rows.retain { row => no_at(row.lookup_str("source") ?? "") == w.source }
-    for row in rows { if installed_from(row, dir, host) is .Some(at) { return .Some(at) } }
-    if rows.is_empty() { .Some(address_of(w.source, dir, host)) } else { .None }
+/// Whether the addresses `a` and `b` are of one source, also when neither is known.
+fn same_place(a: Option<str>, b: Option<str>) -> bool { match (a, b) { (.Some(x), .Some(y)) => key_of(x) == key_of(y), (.None, .None) => true, _ => false } }
+
+/// Where row number `i` of the list `asked` has its skills from. The lock `has` knows it of those that this row brought, or for a row that brought none yet that it is not known of any skill of a source so called. Else, also when they are not all from one place, as after short names were made to mean another host, it is where the next install goes.
+fn lies_at(asked: Vec<Wish>, i: u64, has: Map<str, Map<str, str>>, dir: str, host: str) -> Option<str> {
+    let (w, came, others): (Wish, Vec<Option<str>>, Vec<Option<str>>) = (asked[i].clone(), [], [])
+    for name in has.keys_view() {
+        let row = has.lookup_str(name) ?? Map.new()
+        let source = no_at(row.lookup_str("source") ?? "")
+        if source != w.source { continue }
+        if decides(asked, name, key_on(source, host), row.lookup_str("resolved_path") ?? "") == .Some(i) { came.push(installed_from(row, dir, host)) } else { others.push(installed_from(row, dir, host)) }
+    }
+    if !came.is_empty() && came.all({ at => same_place(at, came[0]) }) { return came[0].clone() }
+    if came.is_empty() && !others.is_empty() && others.all({ at => at is .None }) { .None } else { .Some(address_of(w.source, dir, host)) }
 }
 
 /// The text of the record at `path`, empty when there is none or it cannot be read.
@@ -87,9 +99,9 @@ fn toml_of(path: str, mut lost: Vec<facts.Unread>) -> str needs { disk.Read } {
     if newer(path, has, 1, mut lost) { "" } else { text }
 }
 
-/// The number of the row that decides about the skill `name` of `source`: its own before one for every skill of the source. `None` when its own is for another source, which a person wrote since the last install.
-fn decides(asked: Vec<Wish>, name: str, source: str, inside: str) -> Option<u64> {
-    if asked.find_index({ w => w.name == name }) is .Some(i) { if key_of(asked[i].source) == key_of(source) { .Some(i) } else { .None } } else { asked.find_index { w => w.takes(name, source, inside) } }
+/// The number of the row that decides about the skill `name` of the source `key`: its own before one for every skill of the source. `None` when its own is for another source, which a person wrote since the last install.
+fn decides(asked: Vec<Wish>, name: str, key: str, inside: str) -> Option<u64> {
+    if asked.find_index({ w => w.name == name }) is .Some(i) { if asked[i].key == key { .Some(i) } else { .None } } else { asked.find_index { w => w.takes(name, key, inside) } }
 }
 
 /// What the two records in `dir` name. `agents.lock` alone says what is installed: a skill that only `agents.toml` asks for is a row too, but no folder is its own.
@@ -104,15 +116,16 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
     for name in has.keys_view() {
         let row = has.lookup_str(name) ?? Map.new()
         let (source, inside) = (no_at(row.lookup_str("source") ?? ""), row.lookup_str("resolved_path") ?? "")
-        let by = decides(asked, name, source, inside) ?? asked.len()
+        let by = decides(asked, name, key_on(source, host), inside) ?? asked.len()
         let pin = if by < asked.len() { asked[by].pin.clone() } else { row.lookup_str("resolved_ref") ?? "" }
         // Older versions wrote `commit`.
         let commit = row.lookup_str("resolved_commit") ?? row.lookup_str("commit") ?? ""
         out.push(Row { from: source, address: installed_from(row, dir, host), skill: name.clone(), inside: some(inside), at: At { pin: some(pin), commit: some(commit), version: .None }, takes: .None, installed: .Some(true), tree: .None })
     }
-    for w in asked {
+    for i in 0..asked.len() {
+        let w = asked[i].clone()
         if w.name != "*" && has.contains_str(w.name) { continue }
-        let address = lies_at(w, has, dir, host)
+        let address = lies_at(asked, i, has, dir, host)
         let at = At { pin: some(w.pin), commit: .None, version: .None }
         if w.name == "*" {
             let path = std.path.normalize(w.path)
@@ -137,7 +150,7 @@ fn both_of(s: Source) -> Option<Both> needs { disk.Read } {
 /// The number of the row that decides about `name`, which the lock names.
 fn Both.decides(b: Both, name: str) -> Option<u64> {
     let is = b.has.lookup_str(name)?
-    decides(b.asked, name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "")
+    decides(b.asked, name, key_on(no_at(is.lookup_str("source") ?? ""), host_of(b.list)), is.lookup_str("resolved_path") ?? "")
 }
 
 /// The skills of dotagents' source `s` that move with `name`: those of its row for every skill, when that one has a `ref`, or gets one `anew`. Else `name` alone.
@@ -202,7 +215,7 @@ pub fn Source.asks_for(s: Source, name: str, source: str, inside: str, folder: s
     let .Some(b) = both_of(s) else { return false }
     // Its own row counts before one for all.
     if b.asked.find({ w => w.name == name }) is .Some(w) { return !(w.source.starts_with("path:") && (disk.Read.resolve(address_of(w.source, std.path.parent(b.list_at) ?? "/", "")) ?? "") == folder) }
-    b.asked.any { w => w.takes(name, source, inside) }
+    b.asked.any { w => w.takes(name, key_of(source), inside) }
 }
 
 /// Whether the list of dotagents that source `s` is from has a row for every skill of a source, any one, that may bring one called `name`. Which skills a source has nobody knows without asking it. A row for that name itself counts before those for all.
@@ -219,13 +232,17 @@ fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, s
     for i in 0..asked.len() {
         let (w, source) = (asked[i].clone(), field(list, i, "source"))
         // The row of another host can have the same short name.
-        let its = match (s.address, lies_at(w, has, dir, host)) { (.Some(a), .Some(b)) => key_of(a) == key_of(public(b)), (.None, .None) => key_of(s.name) == key_of(w.source), _ => false }
+        let at = lies_at(asked, i, has, dir, host)
+        let its = same_place(s.address, if at is .Some(b) { .Some(public(b)) } else { .None }) && (at is .Some(_) || key_on(s.name, host) == w.key)
         let row: keys.Place = .SkillRow { name: w.name.clone(), source: source.clone() }
         if w.name != "*" { if names.contains(w.name) && (!all || its) { out.push(Say { file: list_at.clone(), skill: w.name.clone(), place: row, to: .None }) }; continue }
         if all && its { out.push(Say { file: list_at.clone(), skill: "", place: row, to: .None }); continue }
         for name in names {
             let is = has.lookup_str(name) ?? Map.new()
-            if (every && w.leaves_open(name)) || w.takes(name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") || known.any({ k => k.0 == name && w.takes(name, k.1, k.2) }) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
+            let (source, inside) = (no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "")
+            // When a whole source goes, a row for all skills of another one stays as it is, whatever they are called. One that is not known to be another may bring them again.
+            let same = !(all && s.address is .Some(_)) && (key_on(source, host) == w.key || (at is .Some(_) && same_place(installed_from(is, dir, host), at)))
+            if (every && w.leaves_open(name)) || (same && w.reaches(name, inside)) || known.any({ k => k.0 == name && w.takes(name, key_of(k.1), k.2) }) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
         }
     }
     for name in names {

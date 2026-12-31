@@ -229,7 +229,7 @@ fn Found.settled(f: Found, moves: bool) -> Found {
 fn is_of_plugin(r: Run, asked: Asked, a: Look) -> bool needs { disk.Read } {
     if asked.all || asked.words.len() != 1 { return !asked.scope.is_empty() }
     let (word, from) = (asked.words[0].clone(), sources.read(a.facts, a.agents, r.state))
-    if !asked.scope.is_empty() || from.sources.any({ s => s.installer.has_plugins() && s.name == word }) { return true }
+    if !asked.scope.is_empty() || from.sources.any({ s => s.installer.has_plugins() && s.is_exactly(word) }) { return true }
     let known = !plan.named(a.facts, word).is_empty() || from.sources.any({ s => !s.installer.has_plugins() && (s.is_called(word) || (s.skills ?? []).any({ k => k.name == word })) })
     !known && (word.contains("@") || !plugins_of(a, from, word).0.is_empty())
 }
@@ -431,7 +431,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
     let from = sources.Origins { sources: every.sources.filter { s => !s.installer.has_plugins() && !(s.installer is .ClaudeCode) && (s.repo is .Some(_)) == asked.here }, ..every.clone() }
     let ours = sources.Origins { sources: from.sources.filter { s => s.installer is .SkillStudio }, ..from.clone() }
     let args: Vec<str> = ["update"]
-    if asked.all { args.push("--all") } else { args.append_move(asked.words.map { w => said_as(r, now, from, w, asked.here) }) }
+    if asked.all { args.push("--all") } else { args.append_move(asked.words.map { w => sources.public(w) }) }
     args.append_move(follows(asked))
     if asked.here { args.push("--here") }
     let out = News { args, rest: rest_of(asked), base: a.facts.folder.clone(), moves: follow is .Some(_), all: nothing_found() }
@@ -449,7 +449,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         }
         if found.is_empty() && !asked.all {
             // `remove` finds the record of a folder further down too.
-            if sources.is_id(word) && sources.read(now.facts, now.agents, r.state).sources.find({ s => s.id == word && (s.repo is .Some(_)) == asked.here }) is .Some(s) { return .Err(because("${s.name} stands in ${spoken(s.records.map { p => answer.short(r.home, p) })}, and update in a repo goes by the records at its top. ${installer(s.installer)} updates it from its own folder", [])) }
+            if sources.is_id(word) && sources.read(now.facts, now.agents, r.state).sources.find({ s => s.has_id(word) && (s.repo is .Some(_)) == asked.here }) is .Some(s) { return .Err(because("${s.name} stands in ${spoken(s.records.map { p => answer.short(r.home, p) })}, and update in a repo goes by the records at its top. ${installer(s.installer)} updates it from its own folder", [])) }
             if sources.read(now.facts, now.agents, r.state).sources.any({ s => !s.installer.has_plugins() && !(s.installer is .ClaudeCode) && (s.repo is .Some(_)) != asked.here && (s.is_called(word) || (s.skills ?? []).any({ k => k.name == word })) }) { return .Err(because("${sources.public(word)} is ${if asked.here { "for every folder, and not of this repo" } else { "of this repo, and not for every folder" }}", [answer.Next { say: "To update it there", args: again_for(asked, word, !asked.here) }])) }
             if every.not_known.any({ x => x.name == word }) && barred(every.unread, r.home) is .Some(no) { return .Err(no) }
             if !folders.is_empty() { return .Err(because("no record says where ${word} is from: it was made here, or added from a folder", [])) }
@@ -788,7 +788,8 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let retry = news.args.clone()
     retry.append_cloned(news.rest)
     if needs_consent(r, shared, retry) is .Some(no) { return no }
-    let read = "${std.json.encode(all)}${std.json.encode(shared)}${stops}"
+    // Another source can have the same name and the same commits.
+    let read = "${std.json.encode(all)}${std.json.encode(told.map { f => f.of.id.clone() })}${std.json.encode(shared)}${stops}"
     if other_than_read(r, c, read) is .Some(no) { return no }
     let was = before(r, seen)
     let no = begun(r, id, c)?

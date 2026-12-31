@@ -17,7 +17,7 @@ fn to_own(say: str, names: Vec<str>, here: bool) -> answer.Next {
 fn holders(from: Vec<sources.Source>, name: str, folder: str, of: Option<sources.Source>, is: Option<sources.Skill>, here: bool) -> Vec<(sources.Source, Option<sources.Skill>)> needs { disk.Read } {
     let out: Vec<(sources.Source, Option<sources.Skill>)> = put_there(from, folder, here).map { x => (x.0.clone(), .Some(x.1.clone())) }
     let all = from.filter { s => s.installer is .Dotagents | .NpxSkills && (s.repo is .Some(_)) == here }
-    let (source, inside) = (if of is .Some(s) { s.name.clone() } else { "" }, if is is .Some(k) { k.inside.clone() ?? "" } else { "" })
+    let (source, inside) = (if of is .Some(s) { s.whence() } else { "" }, if is is .Some(k) { k.inside.clone() ?? "" } else { "" })
     for s in all { if !(out.any { x => x.0.records == s.records }) && s.asks_for(name, source, inside, folder) { out.push((s.clone(), .None)) } }
     out
 }

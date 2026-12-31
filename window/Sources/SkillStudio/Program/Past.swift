@@ -62,6 +62,9 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
         asked.map { Self.words($0, skills: skills, name) } ?? Words(title: "A change whose record cannot be read")
     }
 
+    /// A word of a command without the mark that makes it the ID of a source, which says nothing to a person.
+    private static func name(_ word: String) -> String { word.replacing(/^source-[0-9a-f]{8}:/, with: "") }
+
     /// The same for a command that is still to be run.
     static func words(_ asked: String, skills: [String], _ name: (Agent.ID) -> String) -> Words {
         // `set pdf off --agent codex --here, in ~/src/shop`
@@ -73,7 +76,7 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
         let about = Array(typed.dropFirst().prefix { !$0.hasPrefix("--") })
         /// What it was asked with, when that is more than the names of the skills.
         func places() -> String? {
-            let given = about == skills ? nil : about.joined(separator: " ")
+            let given = about == skills ? nil : about.map(Self.name).joined(separator: " ")
             let both = [given, repo].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")
             return both.isEmpty ? nil : both
         }
