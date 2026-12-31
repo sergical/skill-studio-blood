@@ -247,6 +247,40 @@ def as_previewed():
     case("the preview of a skill that is here and was edited tells the one that is here, which is what the new link leads to", "Mine." in told["said"] and "May hide code: plane, run.py" in told["said"] and "Mine." in k["skill_md"] and k["scripts"] == do(home, "show", "plane")["data"]["skills"][0]["scripts"] and len(k["scripts"]["may_hide"]) == 1 and a["end"] == "Done" and (home / ".claude/skills/plane").resolve() == lies, [told, a])
 
 
+def exact():
+    """`update` and `remove` with the ID that `sources` gives change what stands in that one record of that one source, where its name or its address fits a second one too."""
+    first = commit(BASE / "pair/kit", {f"skills/{n}/SKILL.md": text_of(n) for n in "abcd"}); commit(BASE / "pair/kit", {f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in "abcd"}); url = "https://github.com/pair/kit"
+    def row(name, source, more=""): return f'\n[[skills]]\nname = "{name}"\nsource = "{source}"\n{more}'
+    def held(name, source, at=""): return f'\n[skills.{name}]\nsource = "{source}"\nresolved_path = "skills/{name}"\nresolved_commit = "{first}"\n' + (f'resolved_url = "{at}"\n' if at else "")
+    def new(name): home = BASE / "exact" / name; (home / ".codex").mkdir(parents=True); return home
+    def records(at, rows, locks): write(at / "agents.toml", "version = 1\n" + rows); write(at / "agents.lock", "version = 1\n" + locks)
+    def do(home, *args, at=None): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=at or home, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
+    def ids(home, at=None): return {tuple(k["name"] for k in s["skills"]): s["id"] for s in do(home, "sources", at=at)["data"]["sources"]}
+    def here(home): return {p.parent.name: "Newer." in p.read_text() for p in sorted(home.rglob("skills/?/SKILL.md")) if "skill-studio-blood" not in str(p)}
+    home = new("unknown"); [write(home / f".agents/skills/{n}/SKILL.md", text_of(n)) for n in "ab"]; records(home / ".agents", row("a", "pair/kit") + row("b", "pair/kit"), held("a", "pair/kit") + held("b", "pair/kit", url)); its = ids(home)
+    a = do(home, "update", its.get(("b",), "?")); b = do(home, "remove", its.get(("a",), "?"))
+    # When this fails: `gather`, `id_of` or `is_called` in sources/sources.blood.
+    case("a skill of a known host and one of an unknown host are two sources, and the ID of each changes that one", (a["end"], b["end"], here(home)) == ("Done", "Done", {"b": True}), [its, a["said"], b["said"], here(home)])
+    home = new("all"); write(home / ".agents/skills/a/SKILL.md", text_of("a")); records(home / ".agents", 'defaultRepositorySource = "gitlab"\n' + row("a", url) + row("*", "pair/kit"), held("a", url, url)); a = do(home, "remove", url); left = (home / ".agents/agents.toml").read_text()
+    # When this fails: `lies_at` in sources/dotagents.blood.
+    case("removing a source on GitHub leaves the row for every skill of the one with that name on GitLab", a["end"] == "Done" and 'name = "*"\nsource = "pair/kit"' in left and url not in left, [a["said"], left])
+    home = new("two"); [write(home / f".agents/skills/{n}/SKILL.md", text_of(n)) for n in "ab"]; records(home / ".agents", row("a", "pair/kit"), held("a", "pair/kit", url))
+    write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"b": {"source": "pair/kit", "sourceType": "github", "sourceUrl": f"{url}.git", "skillPath": "skills/b/SKILL.md", "installedAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z"}}}))
+    its = ids(home); a = do(home, "remove", its.get(("a",), "?"), "--preview"); b = do(home, *a.get("confirm", ["look"])); after = here(home); do(home, "undo"); c = do(home, "redo"); again = here(home); do(home, "undo")
+    case("the ID of a source of dotagents takes away only its skills and not those of npx skills from the same repo, and so does redo", (b["end"], after, c["end"], again, sorted(here(home))) == ("Done", {"b": False}, "Done", {"b": False}, ["a", "b"]), [its, a["said"], b["said"], c["said"], after, again])
+    # One folder that two installers have on record, each from the repo of that name on another host.
+    home = new("both"); commit(BASE / "gitlab/pair/kit", {"skills/a/SKILL.md": text_of("a", "GitLab.\n")}); [(BASE / f / "kit.git").symlink_to("kit") for f in ("pair", "gitlab/pair")]; write(home / ".agents/skills/a/SKILL.md", text_of("a")); records(home / ".agents", 'defaultRepositorySource = "gitlab"\n' + row("a", "pair/kit"), held("a", "pair/kit", f"{url}.git"))
+    write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"a": {"source": "pair/kit", "sourceType": "gitlab", "sourceUrl": "https://gitlab.com/pair/kit.git", "skillPath": "skills/a/SKILL.md", "installedAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z"}}}))
+    its = {s["installer"]: s["id"] for s in do(home, "sources")["data"]["sources"]}; was = all_of(home / ".agents/skills"); ends = [do(home, "update", its.get(i, "?"), "--trust") for i in ("dotagents", "npx-skills")]; same = all_of(home / ".agents/skills") == was; a = do(home, "remove", its.get("dotagents", "?"), "--preview")
+    case("a skill that two installers have from two hosts is not updated from either, and remove names both records", same and all("a was left alone" in e["said"] for e in ends) and "agents.toml" in a["said"] and ".skill-lock.json" in a["said"], [its, [e["said"] for e in ends], a["said"]])
+    home = new("deep"); app = home / "app"; sub = app / "sub"; sub.mkdir(parents=True); git(app, "init", "-q")
+    for at, n in ((app, "a"), (sub, "b")): write(at / f".agents/skills/{n}/SKILL.md", text_of(n)); records(at, row(n, "pair/kit"), held(n, "pair/kit", url))
+    its = ids(home, sub); a = do(home, "update", its.get(("b",), "?"), "--here", at=sub); b = do(home, "update", its.get(("a",), "?"), "--here", "--trust", at=sub); c = do(home, "remove", its.get(("b",), "?"), "--here", at=sub)
+    case("of two records in one repo the ID means the one it is from, and update says why it does not go by the lower one", (a["end"], "the records at its top" in a["said"], b["end"], c["end"], here(home)) == ("Failed", True, "Done", "Done", {"a": True}), [its, a["said"], b["said"], c["said"], here(home)])
+    home = new("folder"); write(home / ".agents/own/a/SKILL.md", text_of("a")); write(home / ".agents/skills/a/SKILL.md", text_of("a")); records(home / ".agents", row("a", "path:own/a"), '\n[skills.a]\nsource = "path:own/a"\n'); its = ids(home); a = do(home, "remove", its.get(("a",), "?"))
+    case("the ID of a folder on this Mac is no path", a["end"] == "Done" and not (home / ".agents/skills/a").exists() and (home / ".agents/own/a").exists(), [its, a["said"]])
+
+
 def whose(repo, first, last):
     """Whose word counts for a source, and whose skill a line in wants.toml is about. Each case has a home of its own."""
     def new(name): home = BASE / "whose" / name; (home / ".claude").mkdir(parents=True); return home
@@ -829,10 +863,10 @@ with tempfile.TemporaryDirectory() as made:
         silent = socket.create_server(("127.0.0.1", 0))
         try:
             if "--reported" in sys.argv: raise StopIteration(reported())
-            if "--hosts" in sys.argv: raise StopIteration(two_hosts())
+            if "--hosts" in sys.argv: raise StopIteration((two_hosts(), exact()))
             if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others(), moved()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); as_previewed(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); two_hosts(); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); as_previewed(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); two_hosts(); exact(); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass

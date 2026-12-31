@@ -1,7 +1,7 @@
 """After window/run.sh build, run python3 window/checks/acts.py with Accessibility access.
 Each button on the page of a skill is pressed in the real app. The files then equal those that the command makes in a second home.
 """
-import os, shutil, socket, subprocess, tempfile, time
+import json, os, shutil, socket, subprocess, tempfile, time
 from pathlib import Path
 
 from setup import opened, program
@@ -117,9 +117,11 @@ def check(base):
             press("Trust and Add"); same("add", str(ruler)); undone("an added folder")
             # All that a source brought, together.
             write(base / "pack/skills/plain/SKILL.md", text_of("plain", "Newest.\n")); git(base / "pack", "commit", "-qam", "z")
-            use("shelf", "Sources"); wait("Every folder"); press("Look Now"); wait("Sources, 1 newer")
-            press("Update…", "Update acme/pack?"); wait("+ Newest."); press("Update"); same("update", address); wait("Nothing newer"); undone("an update of a source"); wait("Sources, 1 newer")
-            press("Remove…", "Remove acme/pack?"); wait("would take away"); press("Remove"); same("remove", address); undone("a removal of a source")
+            # The skill that is the person's own is from there too, by another record, and stays out of it.
+            told = json.loads(subprocess.run([program, "sources", "--json"], cwd=two, env={"HOME": str(two), **CLEAN}, check=True, capture_output=True).stdout); its = next(s["id"] for s in told["data"]["sources"] if s["installer"] == "dotagents")
+            use("shelf", "Sources"); wait("Every folder"); press("Look Now"); wait("Sources, 2 newer")
+            press("Update…", "Update acme/pack?"); wait("+ Newest."); press("Update"); same("update", its); wait("Sources, 1 newer"); undone("an update of a source"); wait("Sources, 2 newer")
+            press("Remove…", "Remove acme/pack?"); wait("would take away"); press("Remove"); same("remove", its); undone("a removal of a source")
     finally: daemon.terminate(); daemon.wait()
 
 

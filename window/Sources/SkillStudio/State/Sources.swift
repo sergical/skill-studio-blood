@@ -15,6 +15,7 @@ final class Sources {
     /// What was here when the sources were asked.
     private var asked: Set<Source> = []
     private var looking: Task<Void, Never>?
+    /// The one that the person chose, or that a change is shown at.
     var chosen: Source.ID?
 
     /// How long an answer of the sources is good for.
@@ -23,12 +24,10 @@ final class Sources {
     init(library: Library) { self.library = library }
 
     var isLooking: Bool { looking != nil }
-    var source: Source? { all.first { $0.id == chosen } }
+    var source: Source? { all.first { $0.id == chosen } ?? all.first }
     /// When they were asked.
     var checked: Date? { newer.flatMap { try? Date($0.checked, strategy: .iso8601) } }
 
-    /// Whether what `source` is asked by means it alone. Without an address that is its name, which another host can have too.
-    func isClear(_ source: Source) -> Bool { source.address != nil || !all.contains { $0.id != source.id && $0.name == source.name && $0.repo == source.repo } }
     func state(of source: Source) -> Newer.Entry? { states[source.id] }
     func newer(of source: Source) -> [Newer.One] { states[source.id]?.skills.filter { $0.state == .newer } ?? [] }
 
@@ -36,7 +35,6 @@ final class Sources {
         do throws(Trouble) {
             let told = try await library.sources()
             (all, hasRead, trouble) = (sorted(told.sources), true, nil)
-            if source == nil { chosen = all.first?.id }
             // After an update, an undo or a removal the old answer is about files that are not here any more.
             let now = Set(all)
             if newer != nil, now != asked {
@@ -51,9 +49,14 @@ final class Sources {
     func look() async {
         let task = looking ?? Task {
             do throws(Trouble) {
-                let before = try await library.sources()
-                let told = try await library.newer()
-                asked = Set(before.sources)
+                // An answer about files that were changed while the sources were asked is an old one.
+                var (before, told) = (Set(try await library.sources().sources), try await library.newer())
+                for _ in 1...3 {
+                    let now = Set(try await library.sources().sources)
+                    if now == before { break }
+                    (before, told) = (now, try await library.newer())
+                }
+                asked = before
                 (newer, newerTrouble) = (told, nil)
                 // A source whose skills are held at two versions has an entry for each.
                 states = Dictionary(told.sources.map { ($0.id, $0) }) { one, other in

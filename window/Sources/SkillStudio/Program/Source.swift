@@ -6,6 +6,8 @@ nonisolated struct Source: Decodable, Identifiable, Hashable, Sendable {
         var name: String
         var installed: Bool?
         var folders: [String]?
+        /// Skills of one source can be held at different versions.
+        var at: At
     }
 
     struct At: Decodable, Hashable, Sendable { var pin: String?, commit: String?, version: String? }
@@ -18,13 +20,15 @@ nonisolated struct Source: Decodable, Identifiable, Hashable, Sendable {
     var address: String?
     var repo: String?
     var scope: String?
+    /// How a command takes this source and no other. Its name or its address can be those of a second one: by another installer, in another folder of the repo, or on another host.
+    var asked: String
     var at: At
     /// Nothing when it is not known which skills a plugin has.
     var skills: [Held]?
 
+    private enum CodingKeys: String, CodingKey { case installer, name, address, repo, scope, asked = "id", at, skills }
+
     var id: ID { ID(installer: installer, name: name, address: address, repo: repo, scope: scope) }
-    /// How a command takes it. `team/tools` can be one repo on GitHub and another one on GitLab, so the name is only what a person reads.
-    var asked: String { address ?? name }
     /// Those that are on this Mac. A record can ask for one that was never put here.
     var here: [Held] { (skills ?? []).filter { $0.installed != false } }
 

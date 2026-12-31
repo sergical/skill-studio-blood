@@ -231,6 +231,16 @@ fn from_source(from: sources.Origins, word: str, here: bool) -> Vec<Held> {
     from.sources.filter { s => !s.installer.has_plugins() && !(s.installer is .ClaudeCode) && s.is_called(word) && (s.repo is .Some(_)) == here }.map { s => Held { source: s.clone(), names: (s.skills ?? []).map { k => k.name.clone() }, all: true } }
 }
 
+/// How `word`, which may be the ID of a source, stands in the history: the name or the address when that means the same one source, so that `redo` finds it by that too.
+fn said_as(r: Run, now: Look, from: sources.Origins, word: str, here: bool) -> str needs { disk.Read } {
+    if !sources.is_id(word) { return sources.public(word) }
+    let .Some(s) = from.sources.find({ s => s.id == word }) else { return word.clone() }
+    for way in [s.name.clone(), s.address.clone() ?? ""] {
+        if !way.is_empty() && !is_path(r, way) && plan.named(now.facts, way).is_empty() && from_source(from, way, here).len() == 1 { return way.clone() }
+    }
+    word.clone()
+}
+
 /// Works out what `remove` with `words` takes away as the disk is now, or why it takes nothing. `now` is the look from the folder of `r`, and `reader` the folder of who asks, another one when a change made elsewhere is made again.
 fn removal(r: Run, now: Look, words: Vec<str>, here: bool, reader: str) -> Result<Removal, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
     // What is taken away may be what a closed folder leads to, for any agent.
@@ -350,7 +360,7 @@ fn removal(r: Run, now: Look, words: Vec<str>, here: bool, reader: str) -> Resul
     for h in lost { if h.source.installer is .SkillStudio { gone.append_cloned(h.names); its = h.source.repo.clone() } }
     if !gone.is_empty() { match recorded(a, if its is .Some(top) { answer.short(r.home, top) } else { "" }, gone.map { n => (n.clone(), Option<wants.Came>.None) })? { .Err(no) => return .Err(answer.refused(.Failed, no)), .Ok(edit) => edits.append_move(edit) } }
     // Several go by the names they have, so that `redo` finds them in it again.
-    let c = change.new("remove ${if several { std.text.join(names, " ") } else if one { answer.short(r.home, typed_path(r.home, r.folder, word)) } else { sources.public(word) }}${if here { " --here" } else { "" }}", r.home, a.facts.folder, edits, [])
+    let c = change.new("remove ${if several { std.text.join(names, " ") } else if one { answer.short(r.home, typed_path(r.home, r.folder, word)) } else { said_as(r, now, from, word, here) }}${if here { " --here" } else { "" }}", r.home, a.facts.folder, edits, [])
     c.counted = r.who.map { g => g.key.clone() }
     c.about.append_cloned(names.filter { name => !name.is_empty() })
     for e in a.facts.entries {

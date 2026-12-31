@@ -430,7 +430,7 @@ final class Browser {
             else { shelf.hasSkills && library.skill(skill).map(passing(filters)) == true }
         case .page(let skill): shelf.hasPage && !showsGrid && picks.isEmpty && chosen == skill
         case .many(let skills): Set(picks.map(\.id)) == Set(skills)
-        case .source(let id): shelf == .sources && sources.chosen == id
+        case .source(let id): shelf == .sources && sources.source?.id == id
         case .change: shelf == .changes
         case .offer(_, let agent): page == (library.page(of: agent).map(Home.Page.agent) ?? .all)
         }
