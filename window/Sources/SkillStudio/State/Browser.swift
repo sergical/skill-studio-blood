@@ -66,16 +66,14 @@ final class Browser {
     /// Whether skills are shown as a grid of skills by agents, where the shelf has one: an agent has its page beside its skills.
     var wantsGrid = false
     var showsGrid: Bool { wantsGrid && shelf.hasSkills && shelf.agent == nil }
-    /// The agent whose cell is chosen in the grid, in the row of the chosen skill.
+    /// The agent whose cell is chosen in the grid, in the row of the chosen skill. None once that agent is hidden: a key must not go to another one.
     var column: Agent.ID? {
-        get { library.agents.contains { $0.id == lastColumn } ? lastColumn : library.agents.first?.id }
+        get { lastColumn == nil ? library.agents.first?.id : library.agents.first { $0.id == lastColumn }?.id }
         set { lastColumn = newValue }
     }
     private var lastColumn: Agent.ID?
     /// When the person last came back to the window.
     private var cameBack: ContinuousClock.Instant?
-    /// Where an undo or a redo did something that the person did not see.
-    private var outOfSight: Library.Place?
     var chosen: Skill.ID? { didSet { if chosen != oldValue { home.page = page } } }
     /// The row in the history. Its first skill is then the chosen one.
     var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
@@ -151,7 +149,10 @@ final class Browser {
                 let told = try await library.withProblem()
                 (problems, problemTrouble) = (told, nil)
             } catch { problemTrouble = error }
-            if now == library.moment { return keepChoiceInSight() }
+            // An answer that comes again moves no choice that there is.
+            guard now == library.moment else { continue }
+            if chosen == nil { keepChoiceInSight() }
+            return
         }
     }
 
@@ -181,7 +182,7 @@ final class Browser {
 
     func start() async {
         await library.open()
-        if page == nil, chosen.flatMap(library.skill) == nil { chosen = shown.first?.id }
+        if chosen == nil { keepChoiceInSight() }
         await readAnew()
     }
 
@@ -226,9 +227,9 @@ final class Browser {
         if page != nil { await home.read() }
     }
 
-    /// Goes to the page of the first skill of the chosen row.
+    /// Goes to the page of the first skill of the chosen row, whatever the filters are. Without a row to none.
     private func turnPage() {
-        if let row { chosen = row.words(library.name).skills.lazy.compactMap { self.copy($0) }.first }
+        chosen = row?.words(library.name).skills.lazy.compactMap { self.copy($0) }.first
     }
 
     /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows, and no row is chosen there that is not about it.
@@ -248,7 +249,8 @@ final class Browser {
         switch place {
         case .one(let skill, let agent):
             open(skill)
-            if let agent { column = agent }
+            // One that is hidden has no cell. The page of the skill is there.
+            if let agent { if isListed(agent) { column = agent } else { wantsGrid = false } }
         case .change(let id): (shelf, change) = (.changes, id)
         case .offer(_, let agent):
             if let agent = library.page(of: agent) { (shelf, chosen) = (.agent(agent), nil) } else { shelf = .home }
@@ -309,7 +311,8 @@ final class Browser {
     /// Goes one agent to the left or to the right in the grid.
     func stepColumn(_ by: Int) {
         let all = library.agents.map(\.id)
-        guard let now = all.firstIndex(where: { $0 == column }), all.indices.contains(now + by) else { return }
+        guard let now = all.firstIndex(where: { $0 == column }) else { return column = all.first }
+        guard all.indices.contains(now + by) else { return }
         column = all[now + by]
     }
 
@@ -331,14 +334,16 @@ final class Browser {
     /// Whether the person sees where something is pressed: the page of a skill or its row, the history, or the page that offers it.
     private func sees(_ place: Library.Place) -> Bool {
         switch place {
-        case .one(let skill, _):
-            if shelf == .home || shelf == .activity { false }
+        case .one(let skill, let agent):
+            if shelf == .home || shelf == .activity || agent.map(isListed) == false { false }
             else if !showsGrid, chosen == skill { true }
             else { shelf.hasSkills && library.skill(skill).map(passing(filters)) == true }
         case .change: shelf == .changes
         case .offer(_, let agent): page == (library.page(of: agent).map(Home.Page.agent) ?? .all)
         }
     }
+
+    private func isListed(_ agent: Agent.ID) -> Bool { library.agents.contains { $0.id == agent } }
 
     func canPress(_ want: Want) -> Bool { library.canChange && target.map { sees($0.place) && $0.stand.can.contains(want) } == true }
 
@@ -347,15 +352,31 @@ final class Browser {
     }
 
     /// Takes the newest change back.
-    func undo() { library.undo(ended: turn) }
+    func undo() {
+        let from = spot
+        library.undo { self.turn(to: $0, from: from) }
+    }
 
     /// Makes it again.
-    func redo() { library.redo(ended: turn) }
+    func redo() {
+        let from = spot
+        library.redo { self.turn(to: $0, from: from) }
+    }
 
-    /// Goes to what was taken back or made again, if the person sees it there. If not they stay where they are, with all their filters, and `unseen` tells it.
-    private func turn(to place: Library.Place) {
-        outOfSight = sees(place) ? nil : place
-        guard outOfSight == nil else { return }
+    /// What the person has chosen, and where.
+    private struct Spot: Equatable {
+        var shelf: Shelf
+        var skill: Skill.ID?
+        var column: Agent.ID?
+        var change: Past.ID?
+    }
+    private var spot: Spot { Spot(shelf: shelf, skill: chosen, column: column, change: change) }
+
+    /// Goes to what was taken back or made again, if the person sees it there and has gone nowhere since the press. If not they stay where they are, with all their filters,
+    /// and a line tells it. After another press that one counts.
+    private func turn(to place: Library.Place, from: Spot) {
+        guard !library.isBusy else { return }
+        guard sees(place), spot == from else { return tell(place) }
         switch place {
         case .one(let skill, let agent):
             chosen = skill
@@ -365,18 +386,16 @@ final class Browser {
         }
     }
 
-    /// What the last undo or redo did, or why it did not, while the person does not see where.
-    var unseen: String? {
-        guard let place = outOfSight, !sees(place) else { return nil }
-        if let complaint = library.complaints[place] { return complaint.said }
-        guard let note = library.note, note.place == place else { return nil }
-        guard case .one(let skill, let agent) = place, let name = library.skill(skill)?.name else { return note.words }
-        return note.words(for: " for \(name)" + (agent.map { " in \(library.name(of: $0))" } ?? ""))
+    /// Says what the undo or the redo did, or why it did not, in words that stay as they are.
+    private func tell(_ place: Library.Place) {
+        var name = ""
+        if case .one(let skill, let agent) = place, let row = library.skill(skill) { name = " for \(row.name)" + (agent.map { " in \(library.name(of: $0))" } ?? "") }
+        if let words = library.complaints[place]?.said ?? library.note?.words(for: name) { library.unseen = (place, words) }
     }
 
     func showUnseen() {
-        if let place = outOfSight { open(place) }
-        outOfSight = nil
+        if let place = library.unseen?.place { open(place) }
+        library.unseen = nil
     }
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
@@ -389,9 +408,10 @@ final class Browser {
 
     /// Only a new shelf or new words move the choice. A switch that takes a skill off its shelf leaves its page open,
     /// so that the person can take it back. Beside the skills of an agent its page needs no choice.
+    /// Elsewhere the filters choose nothing.
     private func keepChoiceInSight() {
+        guard shelf.hasSkills, shelf.agent == nil || chosen != nil else { return }
         let rows = shown
-        if case .agent = shelf, chosen == nil { return }
         if !rows.contains(where: { $0.id == chosen }) { chosen = rows.first?.id }
     }
 }

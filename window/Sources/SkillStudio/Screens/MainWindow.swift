@@ -81,15 +81,20 @@ struct MainWindow: View {
     }
 }
 
-/// What an undo or a redo did where the person does not look, and the way there.
+/// What an undo or a redo did where the person did not look, and the way there.
 private struct Unseen: View {
     let browser: Browser
 
     var body: some View {
-        if let words = browser.unseen {
+        if let words = browser.library.unseen?.words {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(words).lineLimit(7).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Show") { browser.showUnseen() }.controlSize(.small)
+                Button("Close", systemImage: "xmark") { browser.library.unseen = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Close")
             }
             .font(.callout)
             .padding(.horizontal, 10)

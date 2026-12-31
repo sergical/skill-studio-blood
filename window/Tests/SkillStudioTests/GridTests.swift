@@ -160,20 +160,115 @@ extension LibraryTests {
         for (step, words, want) in [(browser.undo, "Taken back for pdf in Codex: Off", Want.automatic), (browser.redo, "Made again for pdf in Codex: Off", .off)] {
             step()
             try await settle()
-            #expect(state(pdf) == want && browser.unseen == words)
+            #expect(state(pdf) == want && library.unseen?.words == words)
             #expect(browser.shelf == .all && browser.filters == filters && browser.target?.place == other)
         }
         browser.showUnseen()
-        #expect(browser.unseen == nil && browser.target?.place == pdf && browser.canPress(.automatic))
+        #expect(library.unseen?.words == nil && browser.target?.place == pdf && browser.canPress(.automatic))
 
         // Only the shelf hides it here.
         let its = Filters(words: "pdf", agent: "codex")
         (browser.shelf, browser.filters) = (.want(.off), its)
         browser.undo()
         try await settle()
-        #expect(browser.shelf == .want(.off) && browser.filters == its && browser.shown.isEmpty && browser.unseen != nil)
+        #expect(browser.shelf == .want(.off) && browser.filters == its && browser.shown.isEmpty && library.unseen?.words != nil)
         browser.showUnseen()
         #expect(browser.shelf == .all && browser.filters == its && browser.target?.place == pdf)
+    }
+
+    @Test func `in Changes the choice is the skill of the chosen change, whatever the filters are`() async throws {
+        try await addNeeds()
+        let browser = Browser(library: library)
+        await browser.start()
+        let docs = try place("api-docs", "codex")
+        browser.shelf = .all
+        library.press(.off, at: docs)
+        try await settle()
+        browser.filters = Filters(hasProblem: true)
+        try await wait { browser.problems != nil }
+        await browser.reread()
+        #expect(browser.problems?.contains(docs.skill) == false)
+        browser.shelf = .changes
+        browser.change = try #require(browser.history.changes.first { $0.asked == "set api-docs off --agent codex" }).id
+        #expect(browser.chosen == docs.skill)
+        browser.undo()
+        try await settle()
+        // As the window does after the look.
+        await browser.askProblems()
+        await browser.reread()
+        #expect(state(docs) == .automatic && browser.target?.place.skill == docs.skill)
+        // Without a chosen change a key has nothing to change.
+        browser.change = nil
+        #expect(browser.target == nil)
+    }
+
+    @Test func `a press right after Undo is what is told, and not what was taken back before it`() async throws {
+        let browser = Browser(library: library)
+        await browser.start()
+        let pdf = try place("pdf", "codex")
+        (browser.shelf, browser.wantsGrid) = (.all, true)
+        (browser.chosen, browser.column) = (pdf.skill, "codex")
+        browser.press(.off)
+        try await settle()
+        browser.filters = Filters(want: .off, agent: "codex")
+        browser.undo()
+        browser.press(.off)
+        try await settle()
+        browser.shelf = .home
+        #expect(state(pdf) == .off && library.unseen == nil && library.note == nil)
+
+        // Who goes to another skill before Undo has ended stays there.
+        (browser.shelf, browser.filters) = (.all, Filters())
+        (browser.chosen, browser.column) = (pdf.skill, "codex")
+        browser.undo()
+        let docs = try place("api-docs", "codex")
+        browser.chosen = docs.skill
+        try await settle()
+        #expect(state(pdf) == .automatic && browser.target?.place == docs && library.unseen != nil)
+    }
+
+    @Test func `the line about an Undo out of sight is made once, and goes with the next press`() async throws {
+        let browser = Browser(library: library)
+        await browser.start()
+        let pdf = try place("pdf", "codex")
+        library.press(.off, at: pdf)
+        try await settle()
+        let made = try #require(try await program.history(limit: 1).first)
+        // A later change in a terminal stands on it.
+        let later = try #require(try await program.set(pdf.skill, to: .ask, for: "codex").undo)
+        browser.undo()
+        try await settle()
+        #expect(state(pdf) == .ask && library.unseen?.words != nil)
+
+        // The same change, taken back in Changes.
+        _ = try await program.take(["undo", later])
+        await library.look()
+        library.take(try #require(try await program.history(limit: 9).first { $0.id == made.id }?.next.first), of: made)
+        try await settle()
+        #expect(state(pdf) == .automatic && library.unseen?.words == nil && library.complaints.isEmpty)
+
+        browser.redo()
+        try await settle()
+        #expect(library.unseen?.words == "Made again for pdf in Codex: Off")
+        try write(".agents/skills/pdf/SKILL.md", "---\nname: renamed\ndescription: Has another name now.\n---\n")
+        await library.look()
+        #expect(library.skill(pdf.skill)?.name == "renamed" && library.unseen?.words == "Made again for pdf in Codex: Off")
+        let docs = try place("api-docs", "codex")
+        library.press(.off, at: docs)
+        #expect(library.unseen?.words == nil)
+        try await settle()
+
+        // The agent of the cell is hidden. Then no other cell is chosen in its place.
+        (browser.shelf, browser.wantsGrid) = (.all, true)
+        (browser.chosen, browser.column) = (docs.skill, "codex")
+        _ = try await program.take(["agents", "hide", "codex"])
+        await library.look()
+        await browser.reread()
+        #expect(browser.target == nil)
+        browser.undo()
+        try await settle()
+        let words = library.unseen?.words
+        #expect(words == "Taken back for api-docs in Codex: Off" && browser.target == nil)
     }
 
     /// On all skills by their uses, with the uses of now.

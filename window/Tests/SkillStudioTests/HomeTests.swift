@@ -119,7 +119,7 @@ extension LibraryTests {
         browser.undo()
         try await settle()
         #expect(try Data(contentsOf: settings) == before)
-        #expect(browser.shelf == .all && browser.unseen == "Taken back: Turned off expense-report")
+        #expect(browser.shelf == .all && browser.library.unseen?.words == "Taken back: Turned off expense-report")
         browser.showUnseen()
         #expect(browser.shelf == .home)
         await browser.reread()
@@ -256,7 +256,7 @@ extension LibraryTests {
         browser.undo()
         try await settle()
         #expect(try Data(contentsOf: settings) == before)
-        #expect(browser.page == .agent("pi") && browser.unseen != nil)
+        #expect(browser.page == .agent("pi") && browser.library.unseen?.words != nil)
         browser.showUnseen()
         #expect(browser.page == .agent("claude") && library.note?.place == .offer(way.args, "claude"))
 
@@ -265,7 +265,7 @@ extension LibraryTests {
         browser.redo()
         try await settle()
         #expect(try Data(contentsOf: settings) == after)
-        #expect(browser.page == nil && browser.unseen != nil)
+        #expect(browser.page == nil && browser.library.unseen?.words != nil)
         browser.showUnseen()
         #expect(browser.page == .agent("claude"))
 

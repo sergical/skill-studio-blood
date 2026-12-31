@@ -121,6 +121,8 @@ final class Library {
     private(set) var complaints: [Place: Complaint] = [:]
     /// What the last press took back or made again, until the next one.
     private(set) var note: Note?
+    /// What is said about an undo or a redo whose place the person did not see when it ended. A finished sentence, until the next press.
+    var unseen: (place: Place, words: String)?
     /// The changes made in this window and not taken back, the newest last. None after the program broke in a change,
     /// because nobody knows then which one is the newest.
     private var made: [Done] = []
@@ -429,7 +431,7 @@ final class Library {
     private func begin(_ press: Press) {
         guard canChange else { return }
         for place in complaints.keys where place.isSame(as: press.place) { complaints[place] = nil }
-        note = nil
+        (note, unseen) = (nil, nil)
         presses.append(press)
         if presses.count == 1 { Task { await work() } }
     }
@@ -476,6 +478,7 @@ final class Library {
             var way: [String] = []
             /// Whether it says beside the place what it did, and how that is called.
             var did: String?
+            var new: Note?
             switch press.what {
             case .set(let skill, let want, let agent):
                 words = want.title
@@ -485,7 +488,7 @@ final class Library {
             case .offered(let args, let said):
                 words = said
                 reply = try await program.take(args)
-                if reply.undo != nil { (undone, note) = ([], Note(place: place, what: said)) }
+                if reply.undo != nil { (undone, new) = ([], Note(place: place, what: said)) }
             case .undo(let named):
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
                 turn(to: change)
@@ -508,10 +511,14 @@ final class Library {
                 undone.removeAll { $0.id == target.id }
                 if done == nil { made.removeAll { $0.id == target.id } }
                 if done == nil, way == ["undo", target.id] { undone.append(target) }
+                // It may have been pressed in the history, after the switch had refused.
+                complaints[target.place] = nil
             }
             if let done, !made.contains(where: { $0.id == done.id }) { made.append(target ?? done) }
             complaints[place] = reply.isPartial ? Complaint(said: reply.said, left: reply.content?.left ?? [], undo: done) : nil
-            if let did { note = Note(place: place, did: did, what: done == nil || way.first == "redo" ? words : nil) }
+            if let did { new = Note(place: place, did: did, what: done == nil || way.first == "redo" ? words : nil) }
+            // What was pressed since may have changed it again.
+            if presses.count == 1, let new { note = new }
             guard let change = reply.content else {
                 // It is done, and only a new list tells what changed.
                 forget()
