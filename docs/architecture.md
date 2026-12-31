@@ -1068,7 +1068,6 @@ needs its own sign-in. In Skill Studio's own benchmark, updating showed almost n
 |---|---|---|
 | Install, update, remove, your own versions | See above | Someone without an installer, or the owner replacing theirs |
 | The desktop app | The first version has to be right before it is pretty. Blood cannot yet build a Mac app well | The terminal answer is used every week. Then a small Swift app that starts this program and shows its JSON |
-| The MCP server | No agent on this Mac was connected to it. Agents can run a command | An agent that cannot run commands |
 | Was the skill followed, and does it still help? ([#1017](https://github.com/sergical/skill-studio/issues/1017), [#1018](https://github.com/sergical/skill-studio/issues/1018)) | It needs model calls and is another program | It can start from `uses --json`, one row per session |
 
 **Another job.** Store and search, plugin install, trust prompts, review dates, editing skills, sessions browser.

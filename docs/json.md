@@ -90,6 +90,16 @@ Declining takes no command. Permission lasts for one run. Undo needs no extra op
 - `look` includes a problem of kind `reported-source` with the installed copy's ID.
   `list --problems` includes these copies too. See [how to refresh the list](parity/install.md#sources-reported-for-malware).
 
+## Tools for agents
+
+`skill-studio mcp` offers the commands to an agent as tools, over MCP on standard input and output. There is one tool for each command but `help`, `version` and `mcp`, from the same table as the help. A tool's answer is the document of its command with `--json`, as an object and as text.
+
+- **Arguments:** a word of the command goes by its name in small letters, with an `s` when it takes several: `set` takes `names` and `state`. An option goes by its name with `_` for `-`: `allow_shared`. `new` takes the skill in `text`. Every tool takes `repo`, and without it answers from the folder the
+  server was started in, or from the home folder when that is `/`. An argument a tool does not have is refused, and nothing runs. `--confirm-tree` asks in a terminal, so no tool has it.
+- **A long answer** of over 40,000 characters has null for `data`, and `cut` says how to ask for less. `said` still has it in words.
+- **An error** (`isError`) is an answer whose `end` is not `Done` or `Partial`.
+- **Started from the Dock,** an agent lacks what the person's shell sets. The first call asks that shell once, for at most 10 seconds, in a session of its own. Variables that move an agent's folder are taken from it only where they are not set, and an empty one counts as set. The folders of its `PATH` come after those that are there.
+
 ## Skills
 
 `list`, `show` and every command that changes a skill use the same shape, so a reader has one way to keep it.

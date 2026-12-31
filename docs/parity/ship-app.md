@@ -84,8 +84,8 @@ I found no way without it that is as safe: 0.5.6 sends no macOS version, and its
 
 1. Make the Sparkle key, store it as the secret `SPARKLE_PRIVATE_KEY`, and keep a copy elsewhere.
 2. Publish 0.5.7 and try it. Put its `latest.json` into `ship/`.
-3. Finish step 38, `mcp`: when a person connects their agents, 0.5.6 writes `npx -y skill-studio@latest mcp` into the agents' settings, and
-   the new command has no `mcp` yet.
+3. Merge step 38, `mcp`: when a person connects their agents, 0.5.6 writes `npx -y skill-studio@latest mcp` into the agents' settings, so
+   the first release has to have that command.
 4. `v0.6.0-rc.1` as a pre-release, which nobody is offered: signed, checked by Apple, opened on both kinds of Mac.
 5. `v0.6.0`.
 
