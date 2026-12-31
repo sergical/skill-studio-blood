@@ -190,6 +190,10 @@ class Pi(Agent):
         return re.findall('"skill:([^"]+)"', answer) if "get_commands" in answer else None
 
 
+# Several servers of OpenCode that start at once hold each other up for longer than a call may take.
+SERVING = threading.Lock()
+
+
 class OpenCode(Agent):
     def ready(self, h, tag):
         """OpenCode names its model in the file that also holds the setting under test."""
@@ -201,6 +205,9 @@ class OpenCode(Agent):
     def ask(self, h, tag, prompt): return run(h, ["opencode", "run", "--standalone", "-m", "rec/m", prompt])
 
     def serve(self, h, use):
+        with SERVING: return self.served(h, use)
+
+    def served(self, h, use):
         file = h / "served.log"
         with open(file, "w") as log: p = subprocess.Popen(["opencode", "serve", "--port", "0"], cwd=h / "w", env=env_of(h), stdout=log, stderr=log)
         try:
@@ -212,7 +219,7 @@ class OpenCode(Agent):
             def call(path, body=None):
                 head = {"content-type": "application/json", "authorization": "Basic " + base64.b64encode(f"opencode:{at[2]}".encode()).decode()}
                 asked = urllib.request.Request(at[1] + path, data=None if body is None else json.dumps(body).encode(), headers=head)
-                with urllib.request.urlopen(asked, timeout=30) as answer: data = answer.read()
+                with urllib.request.urlopen(asked, timeout=120) as answer: data = answer.read()
                 return json.loads(data) if data else None
 
             for _ in range(40):
@@ -819,13 +826,19 @@ def limited(name, kind):
     return tag, wrong, seen
 
 
+def tried(job):
+    """A case that breaks off is a miss, and the others go on."""
+    try: return job[0](*job[1:])
+    except Exception as e: return "-".join([job[0].__name__, *map(str, job[1:])]), [f"the case broke off: {e!r}"], {}
+
+
 if __name__ == "__main__":
     try:
         jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(limited, a, "limit") for a in ("claude", "codex")] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, a, "added-git") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
         jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (len(job) == 2) + list(job[1:])) in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
         missed = 0
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            for tag, wrong, seen in pool.map(lambda job: job[0](*job[1:]), jobs):
+            for tag, wrong, seen in pool.map(tried, jobs):
                 missed += bool(wrong)
                 print(f"{'MISS' if wrong else 'ok  '} {tag}", flush=True)
                 for line in wrong: print("       " + line.strip())
