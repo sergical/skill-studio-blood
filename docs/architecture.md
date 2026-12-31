@@ -56,6 +56,7 @@ skill-studio add ./pdf            put a copy of a skill's folder where every age
 skill-studio add owner/repo       which skills a git repo has (also: --pin, a folder in it, and NAME --preview to read one before you have it)
 skill-studio add owner/repo pdf   put that skill on this Mac, and write down where it is from (also: --pin, --here, --trust)
 skill-studio new pdf              the same for a new skill, from the text on standard input
+skill-studio skill                install or refresh the guide for coding agents
 skill-studio set pdf off --here   off in this repo alone, for the agents that can do that. The others are named (also: ask, auto)
 skill-studio set tools@shop off   the same for a whole plugin of Claude Code: auto or off
 skill-studio update pdf           bring a skill that `add` took from git to the newest commit (also: a source, --all, --pin, --newest, --here)
@@ -78,8 +79,10 @@ skill-studio undo                 take back the last command, or any one: undo I
   lines that need you. `list` has a row for each skill, and `--json` prints every answer for programs. `--preview` prints a change without making it.
 - `--repo PATH` with any command is the same as running it in that folder. The program goes to the folder before it does anything else, so nothing else knows of it.
 - A word or option the program does not know is an error, and nothing runs. It never does more than was asked.
-- Agents use the same commands. All six can run a command and read a skill, so the program ships with one short
-  skill that names the commands. There is no server to connect.
+- Run `skill-studio skill` to install the guide in the shared skills folder, then start a new agent session.
+  Run it again after upgrading to refresh the command list. Refresh keeps the choices made with `set` and `apply`.
+  It ignores Finder’s `.DS_Store` and refuses to overwrite local edits. One undo restores the previous version
+  or takes back the install and its links.
 - Each command is declared once. The help text, the check of its arguments and the shipped skill come from that.
   A window or a server that comes later starts this program and shows its answer.
 

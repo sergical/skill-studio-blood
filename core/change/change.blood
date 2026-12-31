@@ -296,13 +296,13 @@ pub fn plan(at: Spot, old: Option<str>, wanted: Vec<Wanted>) -> Planned {
 }
 
 /// What is at a path, for every check of an exchange. A folder is each thing in it, down to the last, by which file or folder it is: an empty one is something. Bits inside are a person's.
-fn mark(path: str) -> Mark needs { disk.Read } {
+fn mark(path: str, skip_finder: bool = false) -> Mark needs { disk.Read } {
     // A look that failed for any reason but that nothing is there is not nothing: no record holds this mark.
     let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => return Mark { is: .Nothing, mode: 0u16, inode: if kind is .NotFound || kind is .NotDir { 0 } else { 1 }, time: 0 } }
     if !(st.kind is .Dir) { return Mark { is: disk.print(path) ?? .Nothing, mode: st.mode, inode: st.inode, time: if st.kind is .File { st.modified.ns } else { 0 } } }
-    let names = (disk.Read.list(path) catch { std.sys.IoError { .. } => return Mark { is: .Nothing, mode: st.mode, inode: 1, time: 0 } }).map { e => e.name.clone() }
+    let names = (disk.Read.list(path) catch { std.sys.IoError { .. } => return Mark { is: .Nothing, mode: st.mode, inode: 1, time: 0 } }).filter { e => !(skip_finder && e.kind is .File && e.name == ".DS_Store") }.map { e => e.name.clone() }
     names.sort_by { a, b => std.bytes.cmp(a, b) }
-    Mark { is: .Folder { hash: "${disk.print_of(std.text.join(names.map { n => "${n} ${Mark { mode: 0u16, ..mark(std.path.join(path, n)) }}" }, "\n"))}" }, mode: st.mode, inode: st.inode, time: 0 }
+    Mark { is: .Folder { hash: "${disk.print_of(std.text.join(names.map { n => "${n} ${Mark { mode: 0u16, ..mark(std.path.join(path, n), skip_finder) }}" }, "\n"))}" }, mode: st.mode, inode: st.inode, time: 0 }
 }
 
 /// Whether flip `f` of `c` sits made, or unmade: its path leads to its spot, what it moves to whom it led, and both sides hold what they hold then.
@@ -649,6 +649,18 @@ fn newest(dir: str, c: Change, p: Past, i: u64) -> Option<(Flip, bool)> needs { 
 /// Where what flip `f` took from its spot is now, in the change's folder `dir`.
 fn tucked(dir: str, c: Change, f: Flip) -> str needs { disk.Read } { "${spare_of(dir, c, f)}${if f.top.is_empty() { "" } else { spot_of(c.edits[f.edit]).real[f.top.len()..].clone() }}" }
 
+/// The text before a recorded key edit, only when applying that edit gives exactly
+/// `now`. An empty string stands for a file the edit created.
+pub fn before_keys(root: str, name: str, c: Change, i: u64, now: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
+    let .Keys { sets, .. } = c.edits[i] else { return .None }
+    let dir = std.path.join(root, name)
+    let .Some(p) = past(dir, c)? else { return .None }
+    let .Some((f, true)) = newest(dir, c, p, i) else { return .None }
+    if mark(spare_of(dir, c, f)) != f.live { return .None }
+    let was = if f.live.is is .Nothing { "" } else { text_at(tucked(dir, c, f))? ?? { return .None } }
+    if with_sets(was, sets, .After) == .Some(now.clone()) { .Some(was) } else { .None }
+}
+
 /// Change `c`, kept in the folder `name` and taken back, with each folder it put in place to be made from the copy it kept of that: what it was made from first may be gone.
 pub fn from_kept(root: str, name: str, c: Change) -> Change needs { disk.Read } fails { std.sys.IoError } {
     let dir = std.path.join(root, name)
@@ -791,11 +803,12 @@ fn above(real: str, live: Mark, supplied: Vec<str>) -> str needs { disk.Read } {
 
 /// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. `was` is the edit's newest exchange, see `newest`. While the disk
 /// holds what that left, it is that one the other way, or its old bytes written anew: the only way a folder or link moves, but for one that was put in place and is otherwise as it was: see there. Keys of a file that changed since are set in the file as it is now.
-fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n: u64, supplied: Vec<str>, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
+fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, p: Past, side: Side, n: u64, supplied: Vec<str>, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
     needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let e = c.edits[i]
     let at = spot_of(e)
     let live = mark(at.real)
+    let was = newest(dir, c, p, i)
     let turned: Option<Flip> = .None
     let bits = 0o644u32
     let whole = own(e)
@@ -875,6 +888,19 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if safe && !(f.live.is is .Nothing) { before = text_at("${kept}${if f.top.is_empty() { "" } else { at.real[f.top.len()..at.real.len()].clone() }}")? ?? "" }
                 // The file holds what the last turn left in it, though someone wrote or marked it anew: it gets back every byte it had.
                 if safe && (if f.top.is_empty() { read == f.new.is } else { with_sets("", sets, if side is .After { .Before } else { .After }) == .Some(text.clone()) }) {
+                    // Finder may have visited a directory created for this file. Take the directory back
+                    // only if that is the sole difference. Guard the move with its full, current mark.
+                    if side is .Before && whole && f.live.is is .Nothing && !f.top.is_empty() && live.mode == f.bits {
+                        let now = mark(f.top)
+                        // Redo may have brought Finder's earlier file back too. Compare with
+                        // the same folder as first made, before any visit.
+                        let bare = mark(f.top, true)
+                        for step in p.kept {
+                            if (step.flips.any { made => made.edit == i && made.top == f.top && made.new == bare }) {
+                                return .Some(Flip { edit: i, spare: f.spare.clone(), live: now, new: f.live.clone(), top: f.top.clone(), bits: f.bits })
+                            }
+                        }
+                    }
                     if f.live.is is .Nothing { return if live.is is .Nothing { .None } else { .Some(Flip { edit: i, spare: free(dir, "${i}.${n}"), bits: live.mode, live, new: mark(""), top: "" }) } }
                     next = .Some(before.clone())
                 }
@@ -1036,7 +1062,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     for i in 0..c.edits.len() {
         if t is .Undo && !mine[i] { continue }
         if !clear || !out.failed.is_empty() { continue }
-        let next = try { planned(who, from, c, i, newest(from, c, p, i), t.side(), n, supplied, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
+        let next = try { planned(who, from, c, i, p, t.side(), n, supplied, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
         if next is .Some(f) {
             if !f.top.is_empty() && f.live.is is .Nothing { supplied.push(spot_of(c.edits[i]).real.clone()) }
             flips.push(f)

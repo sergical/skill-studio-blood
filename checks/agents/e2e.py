@@ -44,6 +44,9 @@ Four are about `add`, where the agent has another skill already and this one lie
   added-here  the same with `--here`, for the repo the agent is started in, for Claude Code and Codex
   added-moved  the same for Claude Code with `CLAUDE_CONFIG_DIR` set: the link goes where it looks then
 
+One is about the shipped skill, for each of the five agents:
+  skill   the agent lists skill-studio after installation, and drops it again after undo
+
 One is about `remove`, for each of the five agents:
   removed  the agent has the skill, `remove` takes it from the model and from the person, and `undo` gives it back with every byte, bit and link
 
@@ -181,8 +184,11 @@ class Pi(Agent):
     by_hand = "/skill:"
     env = {"PI_OFFLINE": "1"}
 
-    def ask(self, h, tag, prompt):
+    def provider(self, h, tag):
         put(config(h, "pi").parent / "models.json", {"providers": {"rec": {"baseUrl": url(tag), "api": "openai-completions", "apiKey": "x", "models": [{"id": "m"}]}}})
+
+    def ask(self, h, tag, prompt):
+        self.provider(h, tag)
         return run(h, [NODE, PI, "-p", "--provider", "rec", "--model", "m", prompt], self.env)
 
     def names(self, h, out):
@@ -570,6 +576,33 @@ def added(name, kind):
     return tag, wrong, seen
 
 
+def installed(name, kind):
+    tag, wrong, seen = f"{name}-{kind}", [], {}
+    h = new_home(tag)
+    agent = AGENTS[name]
+    put(h / CONFIG[name], {} if CONFIG[name].endswith(".json") else "")
+    if name == "grok": MORE[h] = {"GROK_FOLDER_TRUST": "0"}
+    if name == "pi": agent.provider(h, tag)
+    if hasattr(agent, "ready"): agent.ready(h, tag)
+
+    def expect(phase, present):
+        # Claude Code prints the menu when a session starts. Its only endpoint is the local recorder.
+        out = agent.ask(h, tag, "hello") if name == "claude" else ""
+        names = seen[phase] = agent.names(h, out)
+        if not names or "zkeep" not in names or ("skill-studio" in names) != present:
+            wrong.append(f"{phase}: {names}")
+
+    expect("before", False)
+    was = skills(h)
+    code, said = program(h, "skill", "--json")
+    if code: return tag, [said], seen
+    expect("installed", True)
+    code, said = program(h, "undo", json.loads(said)["undo"])
+    if code or skills(h) != was: wrong.append(f"undo did not restore the skills: {said}")
+    expect("after undo", False)
+    return tag, wrong, seen
+
+
 def removed(name, kind):
     tag, wrong, seen = f"{name}-{kind}", [], {}
     h = new_home(tag)
@@ -834,7 +867,7 @@ def tried(job):
 
 if __name__ == "__main__":
     try:
-        jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(limited, a, "limit") for a in ("claude", "codex")] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, a, "added-git") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
+        jobs = [(one, k) for k in ("claude", "codex", "opencode", "auto", "many")] + [(kept, k) for k in ("author", "opencode", "pi", "newer", "hand")] + [(case, a, k) for a in AGENTS for k in ("plain", "copies", "linked", "alone", "ask", "renamed")] + [(set_up, a, k) for k, whom in SETUPS.items() for a in whom] + [(limited, a, "limit") for a in ("claude", "codex")] + [(by_path, "pi", k) for k in PATHS] + [(added, a, "added") for a in AGENTS] + [(added, a, "added-here") for a in ("claude", "codex")] + [(added, a, "added-git") for a in ("claude", "codex")] + [(added, "claude", "added-moved")] + [(installed, a, "skill") for a in AGENTS] + [(removed, a, "removed") for a in AGENTS] + [(headers, a, "headers") for a in AGENTS]
         jobs = [job for job in jobs if not sys.argv[5:] or job[1] in sys.argv[5:] or "-".join([job[0].__name__] * (len(job) == 2) + list(job[1:])) in sys.argv[5:] or (job[0] is by_path and f"{job[1]}-path" in sys.argv[5:])]
         missed = 0
         with concurrent.futures.ThreadPoolExecutor(8) as pool:

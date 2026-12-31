@@ -88,6 +88,7 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
             }
             return Words(title: title, skills: skills, place: repo)
         case "add": return Words(title: "Added", skills: skills, place: places())
+        case "skill": return Words(title: "Installed or refreshed the guide")
         case "new": return Words(title: "Created", skills: skills, place: repo)
         case "fix": return Words(title: "Mended the header", skills: skills, place: places())
         case "update": return Words(title: "Updated", skills: skills, place: places())

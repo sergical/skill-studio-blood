@@ -120,6 +120,10 @@ fn commands() -> Vec<Command> {
             more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
         }
         Command {
+            name: "skill", about: "install or refresh the skill-studio skill so agents can use these commands"
+            more: "Run it again after upgrading. It keeps your settings and refuses to overwrite local edits. Start a new agent session to see the skill.", ..write.clone()
+        }
+        Command {
             name: "apply", options: ["--here", "--trust", "--allow-reported-source", "--preview"], about: "make the disk match ~/${WANTS} again, or restore missing skills with --here"
             more: "With --here, restore missing skills from skills-lock.json, agents.toml and installed npm packages. Have skills or dotagents on PATH. Package discovery uses skills sync --no-remote. --preview lists the skills and sources. A new source, a commit by hash or a suspicious script takes --trust. A source reported for malware also needs --allow-reported-source. One undo takes back the whole restore.", ..write.clone()
         }
@@ -135,10 +139,16 @@ fn commands() -> Vec<Command> {
 
 const STATES: str = "auto, ask, off, agent-only or unknown"
 
+/// The command and its positional arguments, as shown in help and the skill.
+fn syntax(c: Command) -> str {
+    let out = c.name.clone()
+    for w in c.words { out.push(" ${w}") }
+    out
+}
+
 /// How command `c` is written, with all it takes.
 fn usage(c: Command) -> str {
-    let out = "skill-studio ${c.name}"
-    for w in c.words { out.push(" ${w}") }
+    let out = "skill-studio ${syntax(c)}"
     for e in extras() { if c.options.contains(e.name) { out.push(" [${e.name}${if e.takes.is_empty() { "" } else { " ${e.takes}" }}]") } }
     out
 }
