@@ -98,6 +98,13 @@ nonisolated struct Program: Sendable {
         try await ask(changing(args))
     }
 
+    /// Copies skills into a new folder that is the person's own, and says what is in it.
+    func export(_ skills: [String], to folder: String, here: Bool) async throws(Trouble) -> String {
+        struct Pack: Decodable, Sendable { var folder: String }
+        let reply: Reply<Pack?> = try await ask(changing(["export", folder] + skills + (here ? ["--here"] : [])))
+        return reply.said
+    }
+
     /// What needs the person.
     func problems() async throws(Trouble) -> [Problem] {
         let reply: Reply<Problems?> = try await ask(reading("look"))

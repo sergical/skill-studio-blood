@@ -96,7 +96,12 @@ def check(base):
             undone("the removal"); wait("byhand")
             # Three rows together: one switch, one command, one Undo.
             use("pick", "broken", "byhand", "plain"); wait("3 skills"); use("choose", "All agents", "Off"); same("set", "broken", "byhand", "plain", "off"); undone("a switch of three skills")
-            wait("3 skills"); press("Remove…", "Remove 3 skills?"); press("Remove"); same("remove", "broken", "byhand", "plain"); undone("a removal of three skills")
+            wait("3 skills"); (one / "Documents").mkdir(); press("Export…", "New folder:"); press("Export"); wait("Exported 3 skills")
+            pack = one / "Documents/Skills"; subprocess.run([program, "export", two / "Skills", "broken", "byhand", "plain"], cwd=two, env={"HOME": str(two), **CLEAN}, check=True, capture_output=True)
+            held = lambda at: {str(p.relative_to(at)): p.read_bytes() for p in at.rglob("*") if p.is_file()}
+            assert held(pack) and held(pack) == held(two / "Skills"), held(pack)
+            print("The window did the same as export")
+            press("Remove…", "Remove 3 skills?"); press("Remove"); same("remove", "broken", "byhand", "plain"); undone("a removal of three skills")
     finally: daemon.terminate(); daemon.wait()
 
 

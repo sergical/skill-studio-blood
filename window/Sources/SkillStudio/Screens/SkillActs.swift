@@ -9,6 +9,11 @@ struct SkillActs: View {
     let library: Library
     let history: History
 
+    /// Where the last one went, since the app was opened. The Mac's panel by itself goes to the folders of who is logged in, also in a test's home.
+    private static var exports = URL.documentsDirectory
+    /// What came of the last export, and the folder it made.
+    @State private var exported: (place: Library.Place, words: String, folder: URL?)?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -17,6 +22,7 @@ struct SkillActs: View {
                     Button("Keep as My Own…") { library.plan(.own, for: skills, at: place) }
                     Button("Back to the Original…") { library.plan(.original, for: skills, at: place) }
                 }
+                Button("Export…") { export() }
                 Button("Remove…") { library.plan(.remove, for: skills, at: place) }
                 if let progress = library.progress(at: place) {
                     ProgressView().controlSize(.small)
@@ -25,6 +31,29 @@ struct SkillActs: View {
             }
             .disabled(!library.canChange || library.progress(at: place) != nil)
             SaidAtSwitch(place: place, library: library, history: history)
+            if let exported, exported.place == place {
+                Text(exported.words).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .onAppear { AccessibilityNotification.Announcement(exported.words).post() }
+                if let folder = exported.folder { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.controlSize(.small) }
+            }
+        }
+    }
+
+    /// Asks where the folder is to be. It is the person's own, so it is no change that Undo knows.
+    private func export() {
+        let panel = NSSavePanel()
+        (panel.prompt, panel.nameFieldLabel, panel.nameFieldStringValue) = ("Export", "New folder:", skills.count == 1 ? skills[0].name : "Skills")
+        panel.message = "Copies \(skills.count == 1 ? skills[0].name : "\(skills.count) skills") and a README into a new folder that you can share."
+        panel.directoryURL = Self.exports
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first else { return }
+        let (skills, place) = (skills, place)
+        exported = nil
+        panel.beginSheetModal(for: window) { answer in
+            guard answer == .OK, let folder = panel.url else { return }
+            Self.exports = folder.deletingLastPathComponent()
+            Task {
+                do throws(Trouble) { exported = (place, try await library.export(skills, to: folder), folder) } catch { exported = (place, error.words, nil) }
+            }
         }
     }
 }

@@ -565,6 +565,11 @@ final class Library {
         plan = Plan(act: act, place: place, names: names, repo: repo, args: args)
     }
 
+    func export(_ skills: [Skill], to folder: URL) async throws(Trouble) -> String {
+        await asking?.value
+        return try await program.export(skills.map(\.name), to: folder.path(percentEncoded: false), here: skills.first?.repo != nil)
+    }
+
     func weigh(_ plan: Plan) async throws(Trouble) -> Weighed {
         try await program.inRepo(plan.repo).weigh(plan.args)
     }
