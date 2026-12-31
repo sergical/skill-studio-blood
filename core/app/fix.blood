@@ -120,7 +120,7 @@ fn fix(r: Run, id: str, typed: str) -> answer.Answer<answer.Changed> needs { dis
     let shown = plan.shown.clone()
     let read = "${shown}${note}${spoken(whom)}"
     if other_than_read(r, plan.c, read) is .Some(no) { return no }
-    let confirm = if r.preview { confirming(["fix", typed.clone()], plan.c, read) } else { [] }
+    let confirm = if r.preview { confirming(r, ["fix", typed.clone()], plan.c, read) } else { [] }
     match make(r, id, plan)? {
         .Open { now } => {
             change.keep(r.root, id, .Make)?

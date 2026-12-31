@@ -782,8 +782,8 @@ fn foreseen(who: Vec<agents.Agent>, a: Look, plan: Plan) -> str needs { disk.Rea
 
 /// What tells a preview from every other: `read`, which is what the person read there and is the same words when it is done, and the change `c`: what it is about, for whom, and what each edit takes away, with its bits, and puts in its place.
 /// Where the new files wait is no part of it, as each run has a folder of its own for them.
-fn hash_of(c: change.Change, read: str) -> str needs { disk.Read } {
-    let (edits, had): (Vec<change.Edit>, Vec<str>) = ([], [read.clone()])
+fn hash_of(r: Run, c: change.Change, read: str) -> str needs { disk.Read } {
+    let (edits, had): (Vec<change.Edit>, Vec<str>) = ([], [read.clone(), also_hidden(r, c)])
     for e in c.edits {
         if e is .Swap { at, .. } | .Put { at, .. } { had.push(try { let st = disk.Read.stat(at.real)?; if st.kind is .Dir { disk.whole(at.real, [".DS_Store"])? } else { "${st.mode}" } } catch { std.sys.IoError { .. } => "" }) }
         edits.push(match e {
@@ -795,11 +795,11 @@ fn hash_of(c: change.Change, read: str) -> str needs { disk.Read } {
 }
 
 /// The command `args` for exactly the change `c`, which a preview told of. `read` is as in `hash_of`.
-fn confirming(move args: Vec<str>, c: change.Change, read: str) -> Vec<str> needs { disk.Read } { args.append_move(["--as-previewed", hash_of(c, read)]); args }
+fn confirming(r: Run, move args: Vec<str>, c: change.Change, read: str) -> Vec<str> needs { disk.Read } { args.append_move(["--as-previewed", hash_of(r, c, read)]); args }
 
 /// The refusal of change `c` when the person read another one, or `None`. `read` is as in `hash_of`.
 fn other_than_read(r: Run, c: change.Change, read: str) -> Option<answer.Answer<answer.Changed>> needs { disk.Read } {
-    if r.preview || r.as_previewed.is_empty() || r.as_previewed == hash_of(c, read) { return .None }
+    if r.preview || r.as_previewed.is_empty() || r.as_previewed == hash_of(r, c, read) { return .None }
     .Some(answer.refused(.Failed, "Nothing was changed, because this would no longer do what its preview told: a file, a setting or the source is another one now. Look at the preview again."))
 }
 

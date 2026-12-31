@@ -252,7 +252,7 @@ def as_read():
         # When this fails: `hash_of` or `other_than_read` in app/shared.blood.
         case(f"{args[0]}: what a person wrote after the preview is not taken by its confirm, and a new preview's does it", told[-2] == "--as-previewed" and no["end"] == "Failed" and "preview" in no["said"] and same and yes["end"] == "Done" and yes["undo"] and back, [told, no, yes])
     # The bits of what goes, and what the answer says beside the files, were read too.
-    for what, turn in (("a file is no longer private", lambda: (shared / "doc/SKILL.md").chmod(0o640)), ("what is chosen for the skill is another", lambda: do(home, "set", "doc", "off"))):
+    for what, turn in (("a file is no longer private", lambda: (shared / "doc/SKILL.md").chmod(0o640)), ("what is chosen for the skill is another", lambda: do(home, "set", "doc", "off")), ("a hidden agent has it too", lambda: ((home / ".codex/skills").mkdir(parents=True), do(home, "agents", "hide", "codex"), (home / ".codex/skills/doc").symlink_to("../../.agents/skills/doc")))):
         told = do(home, "remove", "doc", "--preview")["confirm"]; turn(); was = now(home); no = do(home, *told); case(f"remove: {what} since the preview", no["end"] == "Failed" and "preview" in no["said"] and now(home) == was, no)
     told = do(home, "update", "csv", "--preview")["confirm"]; commit({"skills/csv/unseen.txt": "x\n"}); was = now(home); no = do(home, *told)
     case("update: a version that came after the preview is not taken by its confirm", no["end"] == "Failed" and now(home) == was, no)

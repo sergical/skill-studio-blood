@@ -310,7 +310,7 @@ fn own(r: Run, id: str, words: Vec<str>, here: bool) -> answer.Answer<answer.Cha
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
-    if r.preview { return answer.Answer { next: [to_own("To do that", names, here)], confirm: confirming(to_own("", words, here).args.clone(), c, said), ..answer.done("${c.asked} would do this. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}", unchanged(seen, [])) } }
+    if r.preview { return answer.Answer { next: [to_own("To do that", names, here)], confirm: confirming(r, to_own("", words, here).args.clone(), c, said), ..answer.done("${c.asked} would do this. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}", unchanged(seen, [])) } }
     change.keep(r.root, id, .Make)?
     answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done(said, changed(was, look(r.who, r.home, r.folder), all.map { x => x.folder.clone() })) }
 }
