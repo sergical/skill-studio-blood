@@ -38,6 +38,7 @@ fn titles(a: Look, copies: Vec<answer.Skill>) -> str needs { std.sys.Clock } fai
 
 /// How often a skill was used in all known time, by the last count. With `lost` that count cannot be read.
 fn used_line(count: Option<(answer.Counted, Map<str, Option<answer.Count>>)>, used: Option<answer.Count>, who: Vec<agents.Agent>, lost: bool) -> str {
+    if !reads_history(who) { return "${HISTORY_OFF} Skill use is unknown.\n" }
     let .Some((c, _)) = count else { return if lost { "Whether it was used is not known: what was counted cannot be read.\n" } else { "Uses are not counted yet. Run: skill-studio uses\n" } }
     let .Some(u) = used else { return "Whether it was used is not known: no agent that can load it left a history, or some of it could not be read. Counted ${day(c.at)}.\n" }
     if u.sessions == 0 { return "No use is recorded on this Mac${if u.since is .Some(d) { " since ${d}" } else { "" }}. Count again with: skill-studio uses\n" }

@@ -75,8 +75,8 @@ fn commands() -> Vec<Command> {
             more: "A repo is known when an agent was started in it, as skill-studio uses finds, or when you add it, and is shown while it has a skill of its own. Its worktrees count as the repo.\nadd takes several, as in skill-studio repo add ~/src/*, and leaves out those without a skill. hide keeps one out, also after new sessions, until you add it again. Nothing in a repo is changed.", ..read.clone()
         }
         Command {
-            name: "agents", words: ["[hide|show]", "[AGENT...]"], options: ["--history", "--preview"], writes: true, about: "the agents on this Mac. Or hide some, or show them again"
-            more: "One that is hidden is in no answer and no count, and no choice is written there. A file it shares with another agent may still change, and the answer then says so.\nWhat was counted of it is kept, and comes back with show, which also has its history read again.", ..read.clone()
+            name: "agents", words: ["[hide|show|settings]", "[AGENT...]"], options: ["--history", "--preview"], writes: true, about: "the agents on this Mac. Or hide some, or show them again"
+            more: "One that is hidden is in no answer and no count, and no choice is written there. A file it shares with another agent may still change, and the answer then says so.\nWhat was counted of it is kept, and comes back with show unless reading history is off.\nsettings shows the choices without reading history. To save them together: agents settings on|off|keep [hide=AGENT...] [show=AGENT...]. The first word sets or keeps permission to read history. Individual history exclusions stay.", ..read.clone()
         }
         Command {
             name: "limit", words: ["AGENT", "[VALUE]"], options: ["--preview"], writes: true, about: "how much room Claude Code or Codex has for its list of skills, and whether it cut any description. Or give it another limit"
@@ -251,7 +251,15 @@ fn read_words(given: Vec<str>) -> Asked {
     if !out.from.is_empty() && (out.all || out.words.len() != 1) { out.wrong = "--from is for one skill. Give its name, as in update pdf --from me/skills." }
     if added.contains("--since") && added.contains("--days") { out.wrong = "Give --since or --days, not both." }
     if out.period.since is .Some(from) && out.period.until is .Some(to) && to < from { out.wrong = "--until is before --since, so there is no day between them." }
-    if out.command == "agents" {
+    if out.command == "agents" && !out.words.is_empty() && out.words[0] == "settings" {
+        if out.history { out.wrong = "--history goes with agents hide." }
+        if out.words.len() == 1 && out.preview { out.wrong = "--preview needs a choice to save." }
+        if out.words.len() > 1 && out.words[1] != "on" && out.words[1] != "off" && out.words[1] != "keep" { out.wrong = "Use agents settings on, off or keep for reading history." }
+        for i in 2..out.words.len() {
+            let parts = out.words[i].split("=")
+            if parts.len() != 2 || (parts[0] != "hide" && parts[0] != "show") || !(agents.all().any { a => a.key == parts[1] }) { out.wrong = "Give a choice like hide=codex or show=claude." }
+        }
+    } else if out.command == "agents" {
         for i in 1..out.words.len() { let key = agent_key(out.words[i]); if key.is_empty() { out.wrong = "There is no agent ${out.words[i]}. AGENT is one of ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}." }; out.words[i] = key }
         if out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "agents ${out.words[0]} needs AGENT." }
         if out.words.is_empty() && out.history { out.wrong = "--history goes with agents hide." }
@@ -267,6 +275,7 @@ fn read_words(given: Vec<str>) -> Asked {
     }
     // Without a word, `repo` and `agents` only look, and so does `limit` without a value.
     out.writes = c.writes && !((out.command == "repo" || out.command == "agents") && out.words.is_empty()) && !(out.command == "limit" && out.words.len() < 2)
+    if out.command == "agents" && out.words == ["settings"] { out.writes = false }
     if out.words.len() > c.words.len() + more { out.wrong = "${c.name} does not take the word ${out.words[c.words.len()]}." }
     out
 }

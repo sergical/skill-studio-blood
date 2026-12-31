@@ -99,6 +99,9 @@ final class Library {
     }
 
     private(set) var agents: [Agent] = []
+    struct Access: Equatable { var agents, history: [Agent.ID] }
+    var access: Access? { hasList ? Access(agents: agents.map(\.id), history: historyAgents) : nil }
+    private(set) var historyAgents: [Agent.ID] = []
     /// Every agent there is, once the history named one that `agents` has not: a hidden one.
     private var others: [Agent] = []
     private(set) var skills: [Skill] = []
@@ -223,7 +226,14 @@ final class Library {
     /// is over: a list from the usual places would be a wrong one for a person who moved an agent's folder.
     /// From then on every change on the disk calls for a look.
     func open() async {
+        // If detection already waited for the shell, Continue must go straight to the usual folders.
+        if watch != nil || !isShellSilent { await prepare() }
         watch = watch ?? Watch { [weak self] _ in Task { await self?.look() } }
+        await look()
+    }
+
+    /// Ask once before detection, without starting the watch or reading any skills or history.
+    private func prepare() async {
         if let shell, asking == nil {
             asking = Task {
                 let told = await program.inTerminal(of: shell, patience: shellPatience)
@@ -235,7 +245,28 @@ final class Library {
                 }
             }
         }
-        await look()
+        await asking?.value
+    }
+
+    func settings() async throws(Trouble) -> AgentSettings {
+        await prepare()
+        guard !isShellSilent else { throw .refused("Your shell didn’t answer. Check your shell settings and try again.") }
+        return try await program.settings()
+    }
+
+    func skipHistory() { program.historyMode = "off" }
+
+    /// Only available before the first look or in the settings sheet, between changes.
+    func saveSettings(_ arguments: [String]) async throws(Trouble) {
+        guard !isBusy else { throw .refused("Wait for the current change to finish and try again.") }
+        let reply = try await program.take(arguments)
+        guard !reply.isPartial else { throw .refused(reply.said) }
+        program.historyMode = "ask"
+        if let id = reply.undo {
+            undone = []
+            made.append(Done(id: id, place: .change(id), words: "Changed agent settings", needsList: true))
+        }
+        changes += 1
     }
 
     /// The person says that no agent's folder was moved. Holds until the app is opened again.
@@ -380,6 +411,7 @@ final class Library {
             }
         }
         // What is written with the same value is told to nobody, so nothing is drawn again for it.
+        historyAgents = list.history
         (agents, skills, unread, heard) = (list.agents, rows, list.unread, list.counted?.agents ?? [])
     }
 

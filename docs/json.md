@@ -149,6 +149,8 @@ What each command adds:
 | `limit AGENT VALUE` | The same as `set`, with every list empty: no skill changed. A reader asks `limit AGENT` again |
 | `repo` | See [Repos](#repos) |
 | `agents` | `agents`: those that count, as in every other answer, each with `skills`, how many `list --agent` has, `last`, the day it last used one, or null, `history`, whether its history is read, and `why` its uses are not known, or null, in the words `uses` has for it. `hidden` and `absent`: those a person hid, and those not found on this Mac, each with `id` and `name`. `counted`: when uses were last counted, or null. And `unread` |
+| `agents settings` | Detects agents without reading session logs or saved counts. `history` is true, false or null if unanswered. Each row of `agents` has `id`, `name`, `found` on this Mac, `shown` (not hidden) and `excluded` (history excluded by name even with the switch on). |
+| `agents settings on\|off\|keep [hide=AGENT…] [show=AGENT…]` | One change like `set`. Set or keep history permission and change only the named agents’ visibility. Per-agent history exclusions stay. Ask for a new list after saving or undoing. |
 | `agents hide`, `agents show` | `show` takes an agent out of both lists, the hidden ones and those whose history is not read, so `--history` is for `hide` alone: with `show` it is `WrongUse`, and `next` has the `show` without it. Else the same as `set`, with the agents that count from now on in `agents`. Every row has another `each` then, so `skills` holds them all, and `gone` those that only a hidden agent has. After it, and after `undo` or `redo` of one, a reader asks `list` again: the uses in every `record` and what `list` says of plugins go by the agents that count, and no answer of a command that writes has those |
 | `repo add`, `repo hide` | The same as `set`, with every list empty: no skill changed. A reader asks `repo` and `list --all-repos` again |
 | `history` | See [History](#history) |
@@ -185,6 +187,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 ```json
 {
   "found": 230,
+  "history": ["codex"],
   "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null, "may_have_more": false }] },
   "watch": ["/Users/me/.agents/skills", "/Users/me/.codex/config.toml", "/Users/me/.grok"]
 }
@@ -196,7 +199,8 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`record.sources`** are the names of the entries of [Sources](#sources) the copy comes from. It is empty for one made by hand, and null when that is not known.
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used"**: so it is too when a folder of an agent's logs was closed at the last count. With `--agent` only that agent's uses count.
 - **`record.by_agent`** is only in `list`, without `--agent`: `[{ "agent": "codex", "used": { "sessions": 1, … } }]`, one for each of `agents`. `used` is what `list --agent codex` has there, so null is not known. It is left out while `counted` is null. A reader that lets a person choose an agent needs no other question.
-- **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
+- **`history`** names the agents whose logs may be read. When empty, the window clears Activity and skips `uses`. In this case `counted` is null even if there was a count before. No command suggests `uses` while reading history is off for all selected agents.
+- **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. With history allowed, it is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
   nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
@@ -212,7 +216,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - Every other option works on all rows, before `--sort` and `--limit`. `--not claude` goes by what Claude Code has in the folder the row is from. `--here` leaves out the home folder.
 - **`unread`** has what cannot be read in any of them. One closed repo hides no other.
 - **`watch`** has the paths of all of them, also those where a repo without skills would have its first one.
-- Before `uses` ran here, only added repos are known: `said` says so, and `next` holds `uses`.
+- Before `uses` ran here or while history is off, only added repos are known. `said` says so and `next` holds `uses` only when history is allowed.
 
 ## Repos
 
@@ -229,7 +233,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - It is in `repos` while it is there and has a skill of its own, in a folder where some agent looks in any repo, such as `.claude/skills`. `skills` is how many. Those of plugins, and those that only pi's settings lead to, do not count. An added one that is gone or has none is in `empty`, and one that cannot be read is in `unread`. While the choices file cannot be read, or is one of a later version, it is not known which repos are hidden: then `repos` is empty, and `unread` has that file.
 - **A worktree** is no repo of its own: its main folder counts. Outside git the folder itself does. The home folder is never one, nor is a folder for temporary files outside it.
 - **`hidden`** are those that `repo hide` took out. They stay out after new sessions, until `repo add`.
-- **`counted`** is the time of the last `uses` on this Mac, or null when it did not run here since this program keeps where sessions were started. Then `next` holds `uses`.
+- **`counted`** is the time of the last `uses` on this Mac, or null when history is off or it did not run here since this program keeps where sessions were started. Then `next` holds `uses` only when history is allowed.
 - `repo add PATH...` leaves out each folder that has no skill of its own, and `said` names it: so `repo add ~/src/*` works. It is `Failed` when none is left, or when a path is not there.
 
 ## Scripts that may hide code
@@ -493,6 +497,7 @@ name it asks only for that skill or that source.
 }
 ```
 
+- **`counted`** is null when no selected agent allows history. In that case `uses` reads no sessions or saved counts and leaves any previous count untouched.
 - **Days and times are local**, each time with its own distance to UTC, also over a change of the clock. The first ten characters of a time are its day. `from` and `to` are both
   counted. `from` is null for all known time. The last row of `uses` then has the day of the first use.
 - **`used` is null when it is not known**, never 0: no agent that can load the skill left a history for that time, or some of one could not be read. With 0 sessions
@@ -559,7 +564,7 @@ name it asks only for that skill or that source.
 - **`next`** is the command that does it. `set` accepts it as the answer was made, and after it the same advice is not given again. `why` goes after the name of the skill.
 - **`ids`** are all copies of that name: a choice goes by name. **`agents`** are those that have it on their own now and left a history here, and `chars` is the length of its description, in characters.
 - **`left_out`** are the skills that no agent started by itself either, and that nothing is advised for, by the reason. Not in it are those the person chose something for with `set`, those of plugins, and those no agent has on its own.
-- **`counted`** is as in [List](#list). An agent in it that left no history is taken as not used. It is null when nothing was counted, or not in the last 7 days. Then both lists are empty, and `next` of the answer holds `uses`.
+- **`counted`** is as in [List](#list). An agent in it that left no history is taken as not used. It is null when nothing was counted, or not in the last 7 days. Then both lists are empty and `next` holds `uses` only when history is allowed.
 
 ## Limit
 
@@ -601,7 +606,7 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
   as a whole sentence to show in the place of Undo. An unfinished change has both `why` and `next`. When it was `redo` that stopped, `next` holds `redo ID` too.
 - **Only the newest 20 changes that keep a whole folder can be taken back or made again**: a removal, and an `add` that was taken back. The folder of an older one went to the Mac's Trash. Its `state` stays, `next` is empty, and `why` says on which day it went, under which name, and how to have the skill again.
 - **At most one change offers `redo ID`**: the one that `redo` without an ID takes, also while a change is unfinished. With its ID the command makes that change again and no other, asked again while no other run writes: when another one is next by then, or a change was made since, it is `Failed` with the words of `why`, and nothing is changed. So a reader runs `next` as it is, however old the answer. None does where the check below refuses it, or where a plugin is not installed any more, another setting decides it now, or the wants file asks something else, and `why` then says why.
-- Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. What only a whole look at the disk can tell is asked when the command runs, so it may still
+- Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. A newer change to history permission blocks both for an older change to that permission, even if it also hid or showed an agent. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.

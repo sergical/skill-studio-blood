@@ -134,6 +134,7 @@ class Case:
         (self.skill / "SKILL.md").write_text("---\nname: pdf\ndescription: Read PDF files.\n---\n")
         (self.home / ".agents/skills").mkdir(parents=True)
         (self.home / ".agents/skills/pdf").symlink_to(self.skill)
+        (self.home / ".agents/wants.toml").write_text("[options]\nread_agent_history = false\n")
         (self.home / ".codex").mkdir()
         # Says for each shell of the window where it ran.
         (self.home / ".zshrc").write_text('print -r -- "$HOME $PWD" >> "$ZDOTDIR/shells"\n')

@@ -63,6 +63,8 @@ fn leave(mut out: Vec<answer.LeftOut>, why: str, name: str) { if out.find_index(
 
 /// `advice`. A skill is worth changing when an agent has it on its own and none started it by itself in the period. THE RULE for when nothing is said of such a skill: the person chose how it stands, which is in the choices file, or one of the reasons for `leave`.
 fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { disk.Read, disk.Database, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    let none = answer.Advised { advice: [], left_out: [], counted: .None }
+    if !reads_history(r.who) { return answer.done("${HISTORY_OFF} Advice needs a count of skill uses.\n", none) }
     // Every session has the global skills in its list, so the newest one of any folder tells.
     let (found, unread): (facts.Facts, Vec<facts.Unread>) = (provide { disk.Read.Look(disk.found()) } { scan.read_now(r.home, r.folder, r.who) }, [])
     scan.add_lists(r.who, "", mut found)
@@ -73,7 +75,6 @@ fn advice(r: Run, limit: Option<u64>) -> answer.Answer<answer.Advised> needs { d
     let count = last_known(a, this_machine(), all, PERIOD, .None, brought)?
     let today = date_of(std.sys.Clock.wall().ns)?
     let again = answer.Next { say: "Count uses", args: ["uses"] }
-    let none = answer.Advised { advice: [], left_out: [], counted: .None }
     let lost = not_read(a, from)
     let Some((c, used, known)) = count else { return answer.Answer { next: [again], ..answer.done("Advice goes by the uses of the last ${PERIOD} days, and ${if uses_lost(a).is_empty() { "they are not counted yet" } else { "what was counted cannot be read" }}.\n", none) } }
     let to = std.time.parse_date(c.to) catch { std.Malformed { .. } => today }

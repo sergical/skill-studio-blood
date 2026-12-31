@@ -18,6 +18,11 @@ struct SkillStudioApp: App {
             CommandGroup(after: .appInfo) {
                 if updates.isOffered { Button("Check for Updates…") { updates.look() }.disabled(!updates.canLook) }
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { browser.setup.edit() }
+                    .keyboardShortcut(",")
+                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.library.isBusy)
+            }
             CommandGroup(replacing: .newItem) {}
             ChangeCommands(browser: browser)
             CommandGroup(after: .textEditing) {
@@ -50,6 +55,7 @@ struct SkillStudioApp: App {
                     Task { await browser.lookAgain() }
                 }
                     .keyboardShortcut("r")
+                    .disabled(!browser.setup.isOpen || browser.setup.editing)
                 Divider()
             }
         }

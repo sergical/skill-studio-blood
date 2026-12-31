@@ -31,7 +31,7 @@ struct HomeColumn: View {
                     Section("Needs you") {
                         if !needs.isEmpty { rows(needs) } else { nothing }
                     }
-                    if home.hasRead, home.trouble == nil { advised(advice) }
+                    if home.hasRead, home.trouble == nil, !browser.library.historyAgents.isEmpty { advised(advice) }
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)

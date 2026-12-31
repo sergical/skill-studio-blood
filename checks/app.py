@@ -293,6 +293,7 @@ def opens(app):
     (skill / "SKILL.md").write_text("---\nname: pdf\ndescription: Read PDF files.\n---\n")
     (home / ".agents/skills").mkdir(parents=True)
     (home / ".agents/skills/pdf").symlink_to(skill)
+    (home / ".agents/wants.toml").write_text("[options]\nread_agent_history = false\n")
     library = Path.home() / "Library"
     missing = [p for p in (library / f"Preferences/{OWN_ID}.plist", library / f"Caches/{OWN_ID}", library / f"HTTPStorages/{OWN_ID}",
                            library / f"Saved Application State/{OWN_ID}.savedState") if ad_hoc and not p.exists()]

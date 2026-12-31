@@ -9,3 +9,10 @@ pub struct Counting { id: str, name: str, skills: u64, last: Option<str>, histor
 /// `hidden` are the agents a person hid, and `absent` those not found on this Mac. `counted` is when uses were last counted here.
 @derive(Eq, Show, std.Json)
 pub struct Agents { agents: Vec<Counting>, hidden: Vec<Agent>, absent: Vec<Agent>, unread: Vec<Unread>, counted: Option<str> }
+
+/// The choices for the window. No history choice until the person answers. An exception stands even when the switch is on.
+@derive(std.Json)
+pub struct AgentSettings { agents: Vec<AgentChoice>, history: Option<bool> }
+
+@derive(std.Json)
+pub struct AgentChoice { id: str, name: str, found: bool, shown: bool, excluded: bool }

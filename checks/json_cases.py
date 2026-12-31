@@ -986,8 +986,81 @@ def all_of(folder):
     return {str(p.relative_to(folder)): (oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.is_file() and (p.read_bytes(), p.stat().st_mtime_ns)) for p in folder.rglob("*") if "skill-studio-blood" not in str(p)}
 
 
+def one_claude_session(home):
+    session = home / ".claude/projects/session/one.jsonl"
+    session.parent.mkdir(parents=True)
+    read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md")}}
+    row = {"type": "assistant", "cwd": str(home), "sessionId": "one", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "message": {"content": [read]}}
+    session.write_text(json.dumps(row, separators=(",", ":")) + "\n")
+    return session
+
+
+def history_permission():
+    """An older change with agent names must not overrule a newer decision about reading logs. See change.same."""
+    home = new_home(("pdf",), TWO)
+    one_claude_session(home)
+
+    def save(*words):
+        return ask(home, "agents", "settings", *words)["undo"]
+
+    save("on")
+    combined = save("off", "hide=claude")
+    enable = save("on")
+    latest = save("off")
+    past = {c["id"]: c for c in ask(home, "history")["data"]["changes"]}
+    before = files(home)
+    undo = ask(home, "undo", combined)
+    allowed = ask(home, "list")["data"]["history"]
+    found = ask(home, "uses")["data"]["uses"]
+    case("undo of hiding an agent cannot undo a later refusal to read history",
+         not past[combined]["next"] and not past[enable]["next"] and past[latest]["next"] and undo["end"] == "Failed"
+         and files(home) == before and allowed == [] and found == [], [undo["said"], allowed, found])
+
+    # The latest decision can still be undone and redone. Redo of an older yes stops at a new decision.
+    restored = ask(home, "undo", latest)
+    again = ask(home, "redo", latest)
+    case("undo and redo still work for the latest permission", restored["end"] == again["end"] == "Done"
+         and not ask(home, "list")["data"]["history"], [restored["said"], again["said"]])
+    assert ask(home, "undo", latest)["end"] == ask(home, "undo", enable)["end"] == "Done"
+    save("on")
+    save("off")
+    refused = ask(home, "redo", enable)
+    case("redo respects a newer history decision", refused["end"] == "Failed"
+         and not ask(home, "list")["data"]["history"], refused["said"])
+
+
+def history_off():
+    """No command should recommend a count that cannot work, read a session or replace the last count. See reads_history."""
+    home = new_home(("pdf",), TWO)
+    session = one_claude_session(home)
+    folder = home / ".agents/skill-studio-blood/uses"
+
+    def blocked(more):
+        os.utime(session, (1, session.stat().st_mtime))
+        before = {p.name: p.stat().st_mtime_ns for p in folder.glob("*.json")}
+        commands = (["list"], ["list", "--all-repos"], ["repo"], ["advice"], ["look"], ["show", "pdf"], ["agents"], ["uses"])
+        answers = [ask(home, *args, more=more) for args in commands]
+        offers = [args for args, a in zip(commands, answers) if "skill-studio uses" in a["said"] or any(n["args"][0] == "uses" for n in a["next"])]
+        count = answers[-1]["data"]
+        after = {p.name: p.stat().st_mtime_ns for p in folder.glob("*.json")}
+        case("no history is read, counted or suggested " + ("before first consent" if more else "after turning it off"),
+             all(a["end"] == "Done" for a in answers) and not offers and not count["uses"] and count["counted"] is None
+             and session.stat().st_atime == 1 and before == after, [offers, count["counted"], before, after])
+
+    blocked({"SKILL_STUDIO_HISTORY": "ask"})
+    ask(home, "agents", "settings", "on")
+    offered = ask(home, "repo")["next"]
+    found = ask(home, "uses")["data"]["uses"]
+    case("allowing history offers the first count and reads the session",
+         any(n["args"] == ["uses"] for n in offered) and len(found) == 1, [offered, found])
+    ask(home, "agents", "settings", "off")
+    blocked({})
+
+
 def which_agents_count():
     """When these fail: `counting` in the package `app`, or a command that goes by other agents than `Run.who`."""
+    history_permission()
+    history_off()
     few = new_home(agents=TWO)
     rows = ask(few, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
     case("an agent that is not on this Mac is in no answer, and agents names it", ids(rows["agents"]) == ids(ask(few, "list")["data"]["agents"]) == ["claude", "codex"] and ids(rows["absent"]) == ["opencode", "pi", "cursor", "grok"] and "Cursor" not in run(few, "look").stdout + run(few, "show", "pdf").stdout, rows)
@@ -996,6 +1069,20 @@ def which_agents_count():
     half = new_home(agents=(".claude", ".codex", ".cursor")); said = run(half, "agents").stdout
     case("with half of the agents found, agents counts those and names the others", said.startswith("3 agents on this Mac.") and "Not found on this Mac: OpenCode, pi and Grok Build" in said, said)
     no = ask(half, "agents", "show", "cursor", "--history"); case("agents show takes no --history, and names the command without it", no["end"] == "WrongUse" and no["next"][0]["args"] == ["agents", "show", "cursor"], no)
+
+    # Before the window had one history switch, a person could have excluded some agents by name.
+    choices = half / ".agents/wants.toml"
+    old = '[options]\nhidden_agents = ["cursor"]\nagents_without_history = ["cursor"]\n'
+    choices.write_text(old)
+    window = {"SKILL_STUDIO_HISTORY": "ask"}
+    first = ask(half, "agents", "settings", more=window)["data"]
+    before = ask(half, "list", more=window)["data"]["history"]
+    saved = ask(half, "agents", "settings", "on", "show=cursor", "hide=codex", more=window)
+    after = ask(half, "list", more=window)["data"]
+    ask(half, "undo", saved["undo"], more=window)
+    case("first run waits for permission, showing an agent keeps its history exclusion and one undo restores both choices",
+         first["history"] is None and before == [] and ids(after["agents"]) == ["claude", "cursor"] and after["history"] == ["claude"]
+         and tomllib.loads(choices.read_text()) == tomllib.loads(old) and not ask(half, "list", more=window)["data"]["history"], [first, after["history"]])
 
     # One session of Claude Code and one of Cursor that read pdf. A skill of the repo, so that every command has something to do.
     home = new_home(("pdf", "notes")); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")

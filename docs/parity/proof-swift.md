@@ -71,6 +71,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 ![The same in the dark](../../window/shots/activity-first-start-dark.png)
 
 ```sh
+window/run.sh build && python3 window/checks/setup.py   # first run and Settings, with Accessibility access
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
 window/run.sh test                # 43 tests, one to two minutes, no window. One waits for macOS itself to tell of a file change, which shows that it reaches us and not that no edit is missed; the others give the watcher the path
 ```
@@ -78,6 +79,17 @@ window/run.sh test                # 43 tests, one to two minutes, no window. One
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
 `Text/` draw. [home.py](../../window/checks/home.py) makes the home. The tests run the real program too, through
 [a script](../../window/Tests/standin.sh) that makes its answers late, cut or missing.
+
+## First run and Settings
+
+[setup.py](../../window/checks/setup.py) opens the built app from `/` with a temporary home. Only the login shell knows
+where Codex moved. The Mac accessibility interface hides Claude Code, continues with history off, then opens Settings
+to show both and allow history. The one sample session is counted. On relaunch Activity is there without a welcome screen.
+Switching history off from Activity returns to Home. A newer choices file appearing during setup is left intact and
+both that launch and the next still reach Skills.
+
+On 30 December the sample session file also kept its old access time through the welcome screen, Continue and turning
+on the switch in Settings. The time changed only after Save. This check by hand needs a disk that records access times.
 
 ## With the real program
 

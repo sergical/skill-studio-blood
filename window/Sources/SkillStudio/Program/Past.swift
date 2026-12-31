@@ -94,6 +94,7 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
         case "remove": return Words(title: "Removed", skills: skills, place: places())
         case "apply": return Words(title: "Put my choices back", skills: skills)
         case "agents":
+            if about.first == "settings" { return Words(title: "Changed agent settings", place: asked) }
             let who = skills.map(name).formatted(.list(type: .and))
             if typed.contains("--history") { return Words(title: "Stopped reading the history of \(who)") }
             if about.first == "hide" { return Words(title: "Hid \(who)") }

@@ -55,11 +55,11 @@ nonisolated struct Uses: Decodable, Hashable, Sendable {
     /// The first and the last day, both counted.
     var from: String
     var to: String
-    /// When it was counted, as 2026-12-28T09:15:00+01:00.
-    var counted: String
+    /// No count is made when every selected agent has history turned off.
+    var counted: String?
     var agents: [Heard]
     var uses: [Use]
     var unread: [SkillList.Unread]
 
-    var countedAt: Date? { try? Date(counted, strategy: .iso8601) }
+    var countedAt: Date? { counted.flatMap { try? Date($0, strategy: .iso8601) } }
 }

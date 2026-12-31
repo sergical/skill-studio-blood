@@ -52,20 +52,34 @@ final class Activity {
     /// Those of which nothing is known, of the agents that are looked at.
     var unheard: [Uses.Heard] { heard.filter { ($0.why != nil) && (lens.agent == nil || lens.agent == $0.id) } }
 
+    /// A count made with earlier permissions must never fill the new view, even if the next count fails.
+    func clear() {
+        counting?.cancel()
+        counting = nil
+        (told, trouble, lens, day, whole, byAgent, skillsByAgent) = (nil, nil, .init(), nil, .init(), [:], [:])
+        group()
+    }
+
     /// Brings numbers from after this call. There is one count at a time, and one that has begun before the call is followed by one more, for all who asked meanwhile.
-    /// None is stopped, whoever asked for it and wherever they went: the next one would have to begin again.
+    /// Only a change of agents or permission stops it. Otherwise the next one would have to begin again.
     func count() async {
+        guard !library.historyAgents.isEmpty else { return }
         asked += 1
         let count = counting ?? Task {
             var answered = 0
             while answered != asked {
                 answered = asked
                 do throws(Trouble) {
-                    told = try await library.count()
+                    let result = try await library.count()
+                    guard !Task.isCancelled else { return }
+                    told = result
                     trouble = nil
                     group()
                     sum()
-                } catch { trouble = error }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    trouble = error
+                }
             }
             counting = nil
         }

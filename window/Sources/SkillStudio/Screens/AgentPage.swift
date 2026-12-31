@@ -148,7 +148,9 @@ struct AgentPage: View {
     // MARK: Uses and problems
 
     @ViewBuilder private var used: some View {
-        if let found = activity.byAgent[agent.id] {
+        if !browser.library.historyAgents.contains(agent.id) {
+            quiet("Reading history is off for this agent.")
+        } else if let found = activity.byAgent[agent.id] {
             let skills = activity.skillsByAgent[agent.id] ?? []
             quiet("\(found) \(found == "1" ? "use" : "uses") in all").padding(.bottom, 4)
             ForEach(skills.prefix(Self.first)) { row in

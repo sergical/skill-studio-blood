@@ -7,8 +7,11 @@ struct Tracked { path: str, added: bool, last: i64, skills: u64 }
 /// The repos with skills of their own, the added ones without, the hidden ones, and what of all this could not be read. `own` are those skills, by name and folder. `sure` is false while no count looked for sessions here.
 struct Known { repos: Vec<Tracked>, empty: Vec<str>, hidden: Vec<str>, lost: Vec<facts.Unread>, sure: bool, own: Vec<(str, str)> = [] }
 
-const NO_REPOS: str = "Only repos you added are known, since sessions were not looked for yet."
-fn count_first() -> answer.Next { answer.Next { say: "Find the repos you work in, and count uses", args: ["uses"] } }
+fn no_sessions(who: Vec<agents.Agent>, mut next: Vec<answer.Next>) -> str {
+    if !reads_history(who) { return "${HISTORY_OFF} Only repos you added are known.\n" }
+    next.push(answer.Next { say: "Find the repos you work in, and count uses", args: ["uses"] })
+    "Only repos you added are known, since sessions were not looked for yet.\n"
+}
 
 /// Whether `folder` can be a repo where the real home folder is `home`: it is another one, and none for temporary files.
 fn may_be_repo(home: str, folder: str) -> bool { folder != home && !uses.passing(folder, home) }
@@ -66,7 +69,7 @@ fn list_repos(who: Vec<agents.Agent>, home: str) -> answer.Answer<answer.Repos> 
     if !known.empty.is_empty() { out.push("Added, and without a skill of its own now: ${std.text.join(shorts(home, known.empty), ", ")}\n") }
     if !known.hidden.is_empty() { out.push("Hidden: ${std.text.join(shorts(home, known.hidden), ", ")}. To have one back: skill-studio repo add PATH\n") }
     let next = answer.allow(lost)
-    if !known.sure { out.push("${NO_REPOS}\n"); next.push(count_first()) }
+    if !known.sure { out.push(no_sessions(who, mut next)) }
     let when: Option<str> = if met_here(counted) is .Some(index) { .Some(local_time((std.time.parse_rfc3339(index.ran) catch { std.Malformed { .. } => std.time.Timestamp { ns: 0 } }).ns)?) } else { .None }
     answer.Answer { next, ..answer.done(out, answer.Repos { repos: rows, empty: known.empty, hidden: known.hidden, unread: answer.unread(home, who, lost), counted: when }) }
 }

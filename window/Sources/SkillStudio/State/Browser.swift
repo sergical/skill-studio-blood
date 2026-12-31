@@ -23,6 +23,7 @@ final class Browser {
         var hasSkills: Bool { ![.home, .activity, .changes].contains(self) }
     }
 
+    let setup = Setup()
     let library: Library
     let activity: Activity
     let history: History
@@ -178,6 +179,16 @@ final class Browser {
         guard let all = count(on: .all) else { return "" }
         let here = rows.count { library.isKnown($0.id) }
         return "\(here == all ? "" : words(here, on: shelf) + " of ")\(words(all, on: .all)) \(all == 1 ? "skill" : "skills")"
+    }
+
+    /// The sidebar and filters can still point at an agent that Settings or Undo just hid.
+    func agentsChanged() {
+        if let agent = shelf.agent, !isListed(agent) { shelf = .home }
+        if let agent = filters.agent, !isListed(agent) { filters.agent = nil }
+        if shelf == .activity, library.historyAgents.isEmpty { shelf = .home }
+        if library.historyAgents.isEmpty, filters.isUnused { filters.isUnused = false }
+        activity.clear()
+        Task { await count() }
     }
 
     func start() async {
