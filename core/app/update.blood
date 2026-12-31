@@ -40,6 +40,34 @@ fn its_update(o: answer.Origin, name: str) -> str {
     match o.installer { .NpxSkills => "${at} skills update ${disk.typed(name)}${if o.repo is .Some(_) { " --project" } else { " --global" }} --yes", .Dotagents => "${at} @sentry/dotagents ${if o.repo is .Some(_) { "--project " } else { "" }}install", _ => "" }
 }
 
+/// The skills `names` that the source `name` has since the last install, where the record `list` asks for all it has but `but`.
+struct Offered { name: str, list: str, but: Vec<str>, names: Vec<str> }
+
+/// The skills in the shared folder that no record of dotagents names: `dotagents install` writes over one of these, and asks nobody, when a source that is asked for all it has gets one of that name.
+fn of_own(r: Run, a: Look, every: sources.Origins, here: bool) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
+    let theirs: Vec<str> = []
+    for s in every.sources { if s.installer is .Dotagents && (s.repo is .Some(_)) == here { for k in s.skills ?? [] { theirs.push(k.name.clone()) } } }
+    let at = std.path.join(if here { a.facts.root } else { r.home }, SHARED)
+    if change.nothing(at) { return [] }
+    (disk.items(at)?).map { e => e.name.clone() }.filter { n => !n.starts_with(".") && !theirs.contains(n) }
+}
+
+/// Says what the next install by dotagents brings, by the command `cmd`. While it could write over one of `own`, also by a source of `unread`, nothing in the answer holds that command.
+fn say_offered(mut all: Found, offered: Vec<Offered>, unread: Vec<str>, own: Vec<str>, cmd: str) {
+    let clash = offered.any { f => f.names.any { n => own.contains(n) } }
+    let open = !unread.is_empty() && !own.is_empty()
+    for f in offered {
+        let hit = f.names.filter { n => own.contains(n) }.map { n => n.clone() }
+        if hit.is_empty() { all.more.push("${f.name} has skills that are not here: ${some(f.names)}. ${f.list} asks for all it has, so the next install of dotagents brings them${if clash || open { "" } else { ": ${cmd}" }}"); continue }
+        all.more.push("${f.name} has ${spoken(hit)} now too, and ${f.list} asks for all it has. What you have under ${if hit.len() == 1 { "that name" } else { "those names" }} is not from there, and the next install of dotagents writes over it, with no way back. To keep it, first have the row for ${f.name} in ${f.list} say:\n  exclude = ${std.json.encode(left_out(f.but, hit))}${if hit.len() == f.names.len() { "" } else { "\nIt has others that are not here too: ${some(f.names.filter { n => !hit.contains(n) }.map { n => n.clone() })}" }}")
+    }
+    if !(clash || open) { return }
+    let told = all.left.any({ l => l.why.contains(cmd) }) || all.next.any({ n => n.say.contains(cmd) })
+    for l in mut all.left { l.why = std.text.replace(l.why, cmd, "its own install") }
+    for n in mut all.next { n.say = std.text.replace(n.say, cmd, "its own install") }
+    if open && (told || !offered.is_empty()) { all.more.push("An install of dotagents also brings all that ${spoken(unread)} ${if unread.len() == 1 { "has" } else { "have" }}, and writes over a skill of yours that has the name of one: ${some(own)}. Before you run one, update --all${if cmd.contains("--project") { " --here" } else { "" }} --preview says whether there is such a name") }
+}
+
 /// The names that a row for every skill leaves out once `own` are left out too.
 fn left_out(but: Vec<str>, own: Vec<str>) -> Vec<str> { let out = but.clone(); out.append_cloned(own); out }
 
@@ -513,16 +541,14 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
             }
         }
     } }
+    let (fresh_of, read_of): (Vec<Offered>, Vec<str>) = ([], [])
     for x in 0..found.len() {
         let (o, of): (answer.Origin, sources.Source) = (found[x].clone(), all[x].of.clone())
         let more = try {
             if !moves && of.takes is .Some(t) && o.newest is .Some(n) && o.commit is .Some(was) {
                 let fresh = fetch.added(o.address ?? "", repo_in(room, o.address ?? ""), was, n.commit, t.inside ?? ".")?.filter { d => !(o.skills.any { k => k.inside_now == .Some(d.clone()) }) }.map { d => std.path.file_name(d) ?? d.clone() }.filter { d => !t.but.contains(d) && !((of.skills ?? []).any { k => k.name == d }) }
-                // dotagents writes over a folder that it did not make, and asks nobody.
-                let own = fresh.filter { d => !change.nothing(std.path.join(o.repo ?? r.home, "${SHARED}/${d}")) }.map { d => d.clone() }
-                let list = answer.short(r.home, of.records[0])
-                let said = if own.is_empty() { "${sources.public(o.name)} has skills that are not here: ${some(fresh)}. ${list} asks for all it has, so the next install of dotagents brings them: ${its_update(o, "")}" } else { "${sources.public(o.name)} has ${spoken(own)} now too, and ${list} asks for all it has. What you have under ${if own.len() == 1 { "that name" } else { "those names" }} is not from there, and the next install of dotagents writes over it, with no way back. To keep it, first write in the row for ${sources.public(o.name)} in ${list}:\n  exclude = ${std.json.encode(left_out(t.but, own))}" }
-                if !fresh.is_empty() && !out.all.more.contains(said) { out.all.more.push(said) }
+                if !fresh.is_empty() && !(fresh_of.any { f => f.name == o.name && f.names == fresh }) { fresh_of.push(Offered { name: sources.public(o.name), list: answer.short(r.home, of.records[0]), but: t.but.clone(), names: fresh }) }
+                read_of.push(of.name.clone())
             }
             if go[x].is_empty() { nothing_found() } else { read_new(r, spelled, a, every, o, of, go[x], to_new, old_at[x], room)? }
         } catch {
@@ -535,6 +561,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         }
         out.all.add(more)
     }
+    say_offered(mut out.all, fresh_of, from.sources.filter { s => s.installer is .Dotagents && s.takes is .Some(_) && !read_of.contains(s.name) }.map { s => sources.public(s.name) }, of_own(r, a, every, asked.here)?, "cd ${if asked.here { disk.typed(a.facts.root) } else { "~" }} && npx -y @sentry/dotagents ${if asked.here { "--project " } else { "" }}install")
     // The word of a person who says that they trust the source holds for having the skill from there anew too.
     if asked.trust { out.all.next = out.all.next.map { n => let args = n.args.clone(); if !args.is_empty() && args[0] == "add" && !args.contains("--trust") { args.push("--trust") }; answer.Next { args, ..n.clone() } } }
     .Ok(out)

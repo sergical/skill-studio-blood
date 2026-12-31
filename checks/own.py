@@ -257,9 +257,11 @@ def as_read():
 
 def same_name():
     """A row for every skill, whose source now has one called as the person's own. `dotagents install` would write over that."""
-    home = new("same", "dot"); write(home / ".agents/skills/late/SKILL.md", text_of("late", "Mine.\n")); commit({"skills/late/SKILL.md": text_of("late", "Theirs.\n")}); a = do(home, "update", "csv")
-    # When this fails: `own` in `news_of` in app/update.blood.
-    case("update leaves a skill of the person's own that a source has a namesake of, offers no install, and says how to keep it", a["end"] == "Done" and "Mine." in (home / ".agents/skills/late/SKILL.md").read_text() and 'exclude = ["late"]' in a["said"] and "npx" not in a["said"] and "late" not in (home / ".agents/agents.lock").read_text(), a)
+    home = new("same", "dot"); d = home / ".agents"; write(d / "skills/late/SKILL.md", text_of("late", "Mine.\n")); write(d / "agents.toml", (d / "agents.toml").read_text() + 'exclude = ["old", "tool"]\n'); commit({"skills/late/SKILL.md": text_of("late", "Theirs.\n"), "skills/another/SKILL.md": text_of("another")}); a = do(home, "update", "csv")
+    # When this fails: `say_offered` in app/update.blood.
+    case("update leaves a skill of the person's own that a source has a namesake of, offers no install, and says how to keep it beside what is left out already", a["end"] == "Done" and "Mine." in (d / "skills/late/SKILL.md").read_text() and 'exclude = ["old","tool","late"]' in a["said"] and "npx" not in json.dumps(a) and "late" not in (d / "agents.lock").read_text(), a)
+    do(home, "undo"); write(d / "agents.toml", (d / "agents.toml").read_text().replace('"tool"', '"tool", "late"') + '\n[[skills]]\nname = "*"\nsource = "beta/kit"\n'); b = do(home, "update", "csv")
+    case("... nor while another source is asked for all it has, which may have one too", b["end"] == "Done" and all(w in b["said"] for w in ("another", "beta/kit", "a skill of yours", "late")) and "npx" not in json.dumps(b), b)
 
 
 def real():
