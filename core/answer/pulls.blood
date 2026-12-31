@@ -1,0 +1,19 @@
+/// What `pulls` answers, as docs/json.md has it: the skills that ran before an agent made a pull request.
+namespace answer
+
+/// What came of a try to make a pull request, as the agent was told.
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Outcome { Made, Failed, Unknown }
+
+/// A skill, and before how many of the pull requests that were made its session had used it.
+@derive(Eq, Show, std.Json)
+pub struct Before { name: str, pulls: u64 }
+
+/// One try. `session` is only a number, 1 for the agent's session with the latest try. `skills` are those the session had used by then, the first one first.
+@derive(Eq, Show, std.Json)
+pub struct Try { agent: str, session: u64, at: str, outcome: Outcome, skills: Vec<str> }
+
+/// `from` is `None` for all known time, `here` for every folder, and `counted` while no history may be read.
+@derive(Eq, Show, std.Json)
+pub struct Pulls { from: Option<str>, to: str, here: Option<str>, counted: Option<str>, agents: Vec<Heard>, made: u64, failed: u64, unknown: u64, skills: Vec<Before>, tries: Vec<Try>, unread: Vec<Unread> }

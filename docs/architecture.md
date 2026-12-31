@@ -49,6 +49,7 @@ skill-studio sources              each source with its skills, and those made by
 skill-studio outdated             which skills have a newer version, and which sources moved on past your pin (also: a skill or a source)
 skill-studio uses                 how often each skill was used in the last 30 days, and which were not (also: --days, --since, --until, --here, --agent)
 skill-studio uses pdf             the same for one skill, with the last sessions that used it
+skill-studio pulls                which skills ran before Claude Code or Codex made a pull request (also: --days, --since, --until, --here, --agent)
 skill-studio advice               which skills to turn off or to set to ask, why, and the command for each (also: --limit)
 skill-studio set pdf ask          only when I ask (also: auto, off; --agent codex; several skills; a source instead of a skill)
 skill-studio find pdf             which skills skills.sh has for these words, with their installs (also: without a word the most installed ones, --limit)

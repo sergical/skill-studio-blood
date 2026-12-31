@@ -270,6 +270,15 @@ fn refresh_count(g: Agents, home: str, found: facts.Facts, now: std.time.Timesta
     fresh
 }
 
+const AFTER_TODAY: str = "--since is after today, so there is no day to count."
+
+/// The first day of the period `p`, `None` for all known time, and its last one. `None` when it has no day up to `today`.
+fn days_of(p: Period, today: std.time.Date) -> Option<(Option<std.time.Date>, std.time.Date)> {
+    if p.since is .Some(d) && d > today { return .None }
+    let to = if p.until is .Some(d) && d < today { d } else { today }
+    .Some((if p.since is .Some(_) { p.since } else if p.days == 0 { .None } else { .Some(std.time.add_days(to, 1 - p.days.to_i64())) }, to))
+}
+
 /// Reads the logs that are new or changed, saves this machine's index, and gives the uses that were asked for, of every machine that keeps its index in the same folder.
 fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
     needs { disk.Read, disk.Database, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
@@ -277,9 +286,7 @@ fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<
     let (who, now) = (g.who.clone(), std.sys.Clock.wall())
     let today = date_of(now.ns)?
     let p = asked.period
-    if p.since is .Some(d) && d > today { return answer.refused(.WrongUse, "--since is after today, so there is no day to count.") }
-    let to = if p.until is .Some(d) && d < today { d } else { today }
-    let from: Option<std.time.Date> = if p.since is .Some(_) { p.since } else if p.days == 0 { .None } else { .Some(std.time.add_days(to, 1 - p.days.to_i64())) }
+    let .Some((from, to)) = days_of(p, today) else { return answer.refused(.WrongUse, AFTER_TODAY) }
     let lost: Vec<facts.Unread> = []
     let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let enabled = reads_history(who)

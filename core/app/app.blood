@@ -97,14 +97,14 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
     if name == "list" && json { return answer.print(list_to_follow(home, folder, asked, told)?, name, json) }
     let g = counting(home, scan.here(home, told))
-    if name == "uses" {
-        if !reads_history(g.who) { return answer.print(count_uses(g, home, folder, asked)?, name, json) }
+    if name == "uses" || name == "pulls" {
+        if !reads_history(g.who) { return if name == "pulls" { answer.print(pulls(g, home, folder, asked)?, name, json) } else { answer.print(count_uses(g, home, folder, asked)?, name, json) } }
         // One count at a time reads the record, brings it up to date and saves it. A second one waits as long as that takes. Showing counts does not wait for that.
         std.sys.Fs.make_dir_all(std.path.join(home, USES))?
-        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) {
+        return std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) {
             let g = counting(home, g.all)
-            count_uses(g, home, folder, asked)?
-        }?, name, json)
+            if name == "pulls" { answer.print(pulls(g, home, folder, asked)?, name, json) } else { answer.print(count_uses(g, home, folder, asked)?, name, json) }
+        }?
     }
     let who = g.who
     // A command that writes, and a count, ask that once no other run is at work.

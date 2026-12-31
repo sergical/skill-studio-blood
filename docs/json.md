@@ -172,6 +172,7 @@ What each command adds:
 | `update` for skills | The same as `set`, and `updates`: see [Updates](#updates). `left` names each skill that was asked for and not updated, and why. With `--preview`, `updates` is what would be done, `undo` is null, and `next` has the command that does it |
 | `look` | `agents`, each with its number of skills, a plugin's too, that are `auto` (`agent-only` among them), `ask`, `off`, `hidden`, `broken`, `unknown` and `untrusted` (left out until the person trusts the repo in that agent), and how many of them all lie `here`, in this folder. `needs`: every line of what needs the person, also those the text has no room for. `problems`: the same for a window, see [What needs the person](#what-needs-the-person). And `unread`. When an agent's list had no room for every description, the frame's `next` holds the command that makes it, `limit claude all`, or `limit claude` where that alone does not do. The same goes for `show` of a skill that lost its description |
 | `uses` | See [Uses](#uses) |
+| `pulls` | See [Pull requests](#pull-requests) |
 | `advice` | See [Advice](#advice) |
 | `limit AGENT` | See [Limit](#limit) |
 | `limit AGENT VALUE` | The same as `set`, with every list empty: no skill changed. A reader asks `limit AGENT` again |
@@ -622,6 +623,28 @@ name it asks only for that skill or that source.
 - **`kinds`** is how the session used the skill: `typed` when the person named it in a message, as `/pdf`; `called` when the agent started it with its own tool for skills; `read` when the agent opened its `SKILL.md`, also with a command such as `cat`. One row can have several.
 - **`folder`** is where the session was started, `repo` the main folder of the repo it is in, the same one for all worktrees, as it was when the session was first counted. Each is null when it is not known. `here` is the repo or folder that `--here` asked for.
 - Sessions started in a temporary folder outside the home are left out: they are test runs.
+
+## Pull requests
+
+`pulls` answers which skills a session had used when Claude Code or Codex tried to make a pull request, for a period, an agent (`--agent`) and a repo (`--here`). It counts the uses first, as `uses` does.
+
+```json
+{
+  "from": "2026-12-02", "to": "2026-12-31", "here": null, "counted": "2026-12-31T14:03:22+01:00",
+  "agents": [{ "id": "codex", "name": "Codex", "since": "2026-12-02", "why": null, "may_have_more": false }],
+  "made": 2, "failed": 1, "unknown": 0,
+  "skills": [{ "name": "review", "pulls": 2 }],
+  "tries": [{ "agent": "codex", "session": 1, "at": "2026-12-30T09:15:00+01:00", "outcome": "made", "skills": ["review"] }],
+  "unread": []
+}
+```
+
+- **A try** is a call of `gh pr create`, or of a tool of an MCP server that makes a pull request: T3 Code's or GitHub's. A copy of a call in a fork is not another one. Newest first.
+- **`outcome`** goes by what the agent was told: `made` with the address of a pull request, `failed` with an error or when there was one already, else `unknown`. It is `unknown` too when another `gh` may have printed the address. GitHub is not asked.
+- **`skills`** of a try are those its session used up to then, the first one first. The list of the whole answer says before how many of the `made` ones each was used.
+- **`session`** is only a number: 1 is the agent's session with the latest try. No address, title, command, folder or ID of a session is in `tries`.
+- **A number may be too low**: a script can hide a call, and a log that the agent deleted tells nothing. A log of Codex that does not note finished calls, as older versions wrote, has none.
+- `counted` is null as in `uses`, and then nothing was read. `--agent` with any other agent is `WrongUse`.
 
 ## What needs the person
 

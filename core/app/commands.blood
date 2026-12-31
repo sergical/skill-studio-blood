@@ -15,7 +15,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--days", takes: "N", about: "the last N days with today, 30 without this, or `all` for all known time" }
         Extra { name: "--since", takes: "DAY", about: "from this day on, such as 2026-12-01" }
         Extra { name: "--until", takes: "DAY", about: "up to this day, and with it" }
-        Extra { name: "--here", takes: "", about: "for this repo alone. For list: only its own skills. For uses: only sessions in it, with its worktrees, or below this folder" }
+        Extra { name: "--here", takes: "", about: "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder" }
         Extra { name: "--all-repos", takes: "", about: "the skills of the home folder and of every repo you work in. skill-studio repo names those" }
         Extra { name: "--agent", takes: "AGENT", about: "for one agent alone: ${std.text.join(agents.all().map { a => a.key.clone() }, ", ")}" }
         Extra { name: "--not", takes: "AGENT", about: "without the skills that this agent has too" }
@@ -72,6 +72,10 @@ fn commands() -> Vec<Command> {
         Command {
             name: "uses", words: ["[NAME]"], options: ["--days", "--since", "--until", "--here", "--agent"], about: "how often each skill was typed, called or read in the last 30 days"
             more: "With a NAME it also names the last sessions that used that skill. Days are those of this Mac's clock.\nSessions started in a temporary folder are test runs, and left out.", ..read.clone()
+        }
+        Command {
+            name: "pulls", options: ["--days", "--since", "--until", "--here", "--agent"], about: "which skills ran before Claude Code or Codex made a pull request, and before how many"
+            more: "It goes by what the logs on this Mac say of gh pr create, and of the tools of T3 Code and GitHub that make one. It asks GitHub nothing.\nA script can hide one, and an address printed by another command does not count.", ..read.clone()
         }
         Command {
             name: "advice", options: ["--limit"], about: "which skills are worth changing: those that no agent started by itself in 30 days, with the command for each"

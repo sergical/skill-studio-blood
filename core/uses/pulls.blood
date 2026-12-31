@@ -1,0 +1,173 @@
+/// Finds where an agent tried to make a pull request, in the logs of Claude Code and Codex.
+namespace uses
+
+/// What came of it, by the answer the agent got: `Made` gave the address of a pull request, `Failed` an error or one that was there already.
+@derive(Eq, Show, Copy)
+pub enum Outcome { Made, Failed, Unknown }
+
+/// One call that was to make a pull request. `call` is the agent's own ID for it.
+pub struct Pull { agent: str, call: str, session: str, folder: str, at: i64, outcome: Outcome }
+
+/// The agents whose logs tell of it, by their names.
+pub fn tells_of_pulls(a: agents.Agent) -> bool { a.id is .Claude || a.id is .Codex }
+
+/// Whether `command` runs `gh pr create`, and then whether an address it prints is that of the new pull request. Another `gh` after it can print the address of an old one. When making
+/// one failed, `gh` says so, unless the command hides errors or has the other one for that case.
+fn creates(command: str) -> Option<bool> {
+    let (made, sure, chained) = (false, true, true)
+    for c in commands(command) {
+        // A variable can be set in front of the program.
+        let words = c.words.slice(c.words.find_index { w => !w.contains("=") } ?? 0, c.words.len())
+        let gh = !words.is_empty() && (std.path.file_name(words[0]) ?? "") == "gh"
+        if gh && words.len() > 2 && words[1] == "pr" && words[2] == "create" && !(words.any { w => w == "--dry-run" || w == "--web" || w == "-w" || w == "--help" }) {
+            made = true
+            chained = true
+        } else if made && gh && !chained { sure = false }
+        if c.end != '&' { chained = false }
+    }
+    if made { .Some(sure || !(command.contains("||") || command.contains("/dev/null"))) } else { .None }
+}
+
+/// Whether `text` starts with the address of a pull request and has nothing after it.
+fn is_address(text: str) -> bool {
+    let at = text.find("/pull/") ?? return false
+    let number = text[at + 6..text.len()]
+    text.starts_with("https://") && !text.contains(" ") && !number.is_empty() && (std.bytes.of_str(number).all { b => b >= '0' && b <= '9' })
+}
+
+/// What came of a shell command that `creates`, by what it printed.
+fn printed_by_gh(out: str, sure: bool, failed: bool) -> Outcome {
+    let lines = out.split("\n")
+    if (lines.any { l => l.contains("pull request create failed") || (l.contains("pull request") && l.contains("already exists")) }) { return .Failed }
+    if sure && (lines.any { l => is_address(l.trim()) }) { return .Made }
+    if failed { .Failed } else { .Unknown }
+}
+
+/// Whether `tool` is one of an MCP server that makes a pull request: T3 Code's, or GitHub's.
+fn is_pull_tool(tool: str) -> bool { tool.ends_with("pull_request_create") || tool.ends_with("create_pull_request") }
+
+/// What came of such a tool, by its answer. T3 Code's gives one that was there already with `created: false`.
+fn told_by_tool(out: str, failed: bool) -> Outcome {
+    if failed { return .Failed }
+    let v = std.json.decode_value_bytes(out, 64) catch { std.json.Bad { .. } => return .Unknown }
+    if v.get_view("created") is .Some(.Bool { value: false }) { return .Failed }
+    if is_address(text(v, "url")) || is_address(text(v, "html_url")) { .Made } else { .Unknown }
+}
+
+/// The text of what a tool gave back: one text, or a list of them.
+fn text_of(v: std.json.Value) -> str {
+    let out = v.as_str() ?? ""
+    if v is .List { items } { for i in 0..items.len() { out.push(text(items[i], "text")) } }
+    out
+}
+
+/// What came of the call `id` of Claude Code, told in a line of `d` after `from`. The agent may have been stopped before it.
+fn claude_outcome(d: [u8], from: u64, id: str, by: |str, bool| -> Outcome) -> Outcome {
+    let mark = "\"tool_use_id\":\"${id}\""
+    let found = std.bytes.find(d, from, d.len(), mark)
+    if found == d.len() { return .Unknown }
+    let (start, end) = facts.line_around(d, found)
+    let rec = std.json.decode_value_bytes(d[start..end], 64) ?? std.json.Value.Null
+    let .Some(message) = rec.get_view("message") else { return .Unknown }
+    let .Some(.List { items }) = message.get_view("content") else { return .Unknown }
+    for i in 0..items.len() {
+        if text(items[i], "tool_use_id") != id { continue }
+        let out = if items[i].get_view("content") is .Some(content) { text_of(content) } else { "" }
+        return by(out, items[i].get_view("is_error") is .Some(.Bool { value: true }))
+    }
+    .Unknown
+}
+
+/// The calls in the line `rec` of Claude Code, which ends in `d` at `end`. A line copied from another session belongs to that one's log.
+fn claude_pulls(rec: std.json.Value, d: [u8], end: u64, folder: str, mut out: Vec<Pull>) {
+    if rec.get_view("forkedFrom") is .Some(_) || text(rec, "type") != "assistant" { return }
+    let .Some(at) = time(rec) else { return }
+    let .Some(message) = rec.get_view("message") else { return }
+    let .Some(.List { items }) = message.get_view("content") else { return }
+    for i in 0..items.len() {
+        if text(items[i], "type") != "tool_use" { continue }
+        let (tool, call) = (text(items[i], "name"), text(items[i], "id"))
+        let outcome = if is_pull_tool(tool) {
+            claude_outcome(d, end, call) { said, failed => told_by_tool(said, failed) }
+        } else if tool == "Bash" {
+            let command = if items[i].get_view("input") is .Some(input) { text(input, "command") } else { "" }
+            let .Some(sure) = creates(command) else { continue }
+            claude_outcome(d, end, call) { said, failed => printed_by_gh(said, sure, failed) }
+        } else { continue }
+        out.push(Pull { agent: "", call, session: text(rec, "sessionId"), folder: folder.clone(), at, outcome })
+    }
+}
+
+/// The call in the line `rec` of Codex, which notes a call with its result when it is done.
+fn codex_pull(rec: std.json.Value, s: Session) -> Option<Pull> {
+    let payload = rec.get_view("payload")?
+    if text(payload, "type") != "item_completed" { return .None }
+    let item = payload.get_view("item")?
+    let done = time(rec)?
+    let took = if item.get_view("duration") is .Some(d) && d.get_view("secs") is .Some(n) { n.as_i64() ?? 0 } else { 0 }
+    let outcome = if text(item, "type") == "McpToolCall" && is_pull_tool(text(item, "tool")) {
+        let result = item.get("result") ?? std.json.Value.Null
+        told_by_tool(if result.get_view("content") is .Some(content) { text_of(content) } else { "" }, text(item, "status") == "failed" || result.get_view("isError") is .Some(.Bool { value: true }))
+    } else if text(item, "type") == "CommandExecution" {
+        let sure = creates(command_of(item.get("command") ?? std.json.Value.Null))?
+        printed_by_gh(text(item, "aggregated_output"), sure, !(item.get_view("exit_code") is .Some(n) && n.as_i64() == .Some(0)))
+    } else { return .None }
+    .Some(Pull { agent: "", call: text(item, "id"), session: s.id.clone(), folder: s.folder.clone(), at: done - took * 1000000000, outcome })
+}
+
+/// The calls in `d`, the text of the log at `path`.
+fn pulls_in(path: str, codex: bool, d: [u8]) -> Vec<Pull> needs { disk.Read } {
+    let out: Vec<Pull> = []
+    let s = Session { id: "", folder: "", cwd: "", at: 0, source: "", copied: false }
+    let folder: Option<str> = .None
+    let found: u64 = 0
+    if codex {
+        let first = std.json.decode_value_bytes(d[0..std.bytes.find_byte(d, 0, d.len(), '\n')], 64) ?? std.json.Value.Null
+        let .Some(meta) = first.get_view("payload") else { return out }
+        s = session_of(meta)
+        // What a fork copied from its parent is in the parent's log.
+        found = copied(d, meta).0
+    }
+    let marks: Vec<str> = ["pr create", "pull_request"]
+    let next = marks.map { m => std.bytes.find(d, found, d.len(), m) }
+    found = soonest(next, d.len())
+    while found < d.len() {
+        let (start, end) = facts.line_around(d, found)
+        let line = d[start..end]
+        if std.bytes.find(line, 0, line.len(), if codex { "\"item_completed\"" } else { "\"tool_use\"" }) < line.len() {
+            let rec = std.json.decode_value_bytes(line, 64) ?? std.json.Value.Null
+            if codex { if codex_pull(rec, s) is .Some(p) { out.push(p) } } else {
+                if folder is .None { folder = .Some(claude_folder(path, d)) }
+                claude_pulls(rec, d, end, folder ?? "", mut out)
+            }
+        }
+        for i in 0..marks.len() { if next[i] < end { next[i] = std.bytes.find(d, end, d.len(), marks[i]) } }
+        found = soonest(next, d.len())
+    }
+    out
+}
+
+/// Every try to make a pull request in the logs `seen` that changed since `from`, the first one first. A log that is gone or closed tells of none: the count that found it said so.
+pub fn pulls(seen: Vec<Seen>, from: i64) -> Vec<Pull> needs { disk.Read, std.tasks.Tasks } {
+    let logs = seen.filter { s => s.len > 0 && (s.modified == 0 || s.modified >= from) && (s.agent == "Claude Code" || s.agent == "Codex") }
+    let each = std.tasks.par_map(logs) { s =>
+        let map = disk.Read.map(s.path) catch { std.sys.IoError { .. } => return [] }
+        defer std.ReadMap.close(move map) ?? {}
+        let found: Vec<Pull> = if s.path.ends_with(".zst") {
+            pulls_in(s.path, true, std.compress.zstd.decompress(map.view_of(), MOST) catch { _ => return [] })
+        } else { pulls_in(s.path, s.agent == "Codex", map.view_of()) }
+        found.map { p => Pull { agent: s.agent.clone(), ..p.clone() } }
+    }
+    let out: Vec<Pull> = []
+    let met: Map<str, u64> = Map.new()
+    for found in each {
+        for p in found {
+            let key = "${p.agent}\t${p.call}"
+            if met.contains_str(key) { continue }
+            met.insert(key, 1)
+            out.push(p.clone())
+        }
+    }
+    out.sort_by { a, b => a.at.cmp(b.at) }
+    out
+}
