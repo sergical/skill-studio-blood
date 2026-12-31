@@ -76,11 +76,11 @@ nonisolated struct Program: Sendable {
     /// Answers also when only a part was done. Without content it is done, and only a new list tells what holds now.
     /// When this returns, the program has ended, so nothing can come late.
     func set(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?) async throws(Trouble) -> Reply<Change?> {
-        try await take(Self.setting(skill, to: want, for: agent, here: false))
+        try await take(Self.setting([skill], to: want, for: agent, here: false))
     }
 
-    static func setting(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?, here: Bool) -> [String] {
-        ["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? []) + (here ? ["--here"] : [])
+    static func setting(_ skills: [Skill.ID], to want: Want, for agent: Agent.ID?, here: Bool) -> [String] {
+        ["set"] + skills + [want.rawValue] + (agent.map { ["--agent", $0] } ?? []) + (here ? ["--here"] : [])
     }
 
     func preview(_ args: [String]) async throws(Trouble) -> Reply<Change?> {

@@ -35,7 +35,7 @@ def home_at(home, address, first):
 
 def files(home):
     """All that agents and installers read, with one name for both homes."""
-    return {str(p.relative_to(home)): (p.read_bytes().replace(str(home).encode(), b"~"), p.stat().st_mode) for p in (home / ".agents").rglob("*") if p.is_file() and "skill-studio-blood" not in str(p)}
+    return {str(p.relative_to(home)): (p.read_bytes().replace(str(home).encode(), b"~"), p.stat().st_mode) for folder in (".agents", ".codex", ".pi") for p in (home / folder).rglob("*") if p.is_file() and "skill-studio-blood" not in str(p)}
 
 
 def check(base):
@@ -86,12 +86,17 @@ def check(base):
             before = files(one)
             use("open", "byhand"); wait("Global · ~/.agents/skills/byhand", gone="Update…"); press("Remove…", "would take away"); press("Remove"); same("remove", "byhand")
             wait("Removed")
-            use("menu", "Undo")
-            until = time.monotonic() + 20
-            while files(one) != before and time.monotonic() < until: time.sleep(0.1)
-            assert files(one) == before
-            wait("byhand")
-            print("Undo brought the removed skill back, byte for byte.")
+            def undone(what):
+                use("menu", "Undo"); until = time.monotonic() + 20
+                while files(one) != before and time.monotonic() < until: time.sleep(0.1)
+                now = files(one); assert now == before, {k for k in {*now, *before} if now.get(k) != before.get(k)}
+                subprocess.run([program, "undo"], cwd=two, env={"HOME": str(two), **CLEAN}, check=True, capture_output=True)
+                print("One Undo took back", what, "byte for byte.")
+
+            undone("the removal"); wait("byhand")
+            # Three rows together: one switch, one command, one Undo.
+            use("pick", "broken", "byhand", "plain"); wait("3 skills"); use("choose", "All agents", "Off"); same("set", "broken", "byhand", "plain", "off"); undone("a switch of three skills")
+            wait("3 skills"); press("Remove…", "Remove 3 skills?"); press("Remove"); same("remove", "broken", "byhand", "plain"); undone("a removal of three skills")
     finally: daemon.terminate(); daemon.wait()
 
 

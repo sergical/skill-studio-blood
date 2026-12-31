@@ -19,7 +19,7 @@ struct SkillListColumn: View {
                 GridSide(browser: browser)
             } else {
                 ScrollViewReader { scroll in
-                    List(shown, selection: $browser.chosen) { skill in
+                    List(shown, selection: $browser.selection) { skill in
                         SkillRow(
                             skill: skill, shown: library.shown(skill.all, of: skill.id), loads: skill.each.map(library.loads), hasTwin: counts[skill.name] != 1,
                             used: browser.order.words(skill, by: browser.agent))

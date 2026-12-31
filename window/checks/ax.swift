@@ -2,6 +2,7 @@
 //   ax PID tree                     every control: role, name, value, state
 //   ax PID names LIST.json          scrolls through all rows and compares names, folders of twins and states with `list --json`
 //   ax PID open NAME [N]            chooses the Nth row of this name, 1 without it
+//   ax PID pick NAME NAME...       chooses these rows together
 //   ax PID shelf NAME               chooses a row of the sidebar
 //   ax PID button NAME              presses a button of the page
 //   ax PID toggle NAME              presses a checkbox or switch
@@ -149,6 +150,10 @@ case "open":
     AXUIElementSetAttributeValue(rows()[at], kAXSelectedAttribute as CFString, kCFBooleanTrue)
     usleep(500_000)
     print("row \(at + 1): \(words(rows()[at]))")
+case "pick":
+    let these = args.dropFirst(3).map { name in rows().first { words($0).hasPrefix(name + ",") }! }
+    print(AXUIElementSetAttributeValue(skills!, kAXSelectedRowsAttribute as CFString, these as CFArray) == .success ? "chosen" : "not chosen")
+    usleep(500_000)
 case "shelf":
     var row: AXUIElement?
     all(window) { e, _ in if row == nil, text(e, kAXRoleAttribute) == "AXRow", words(e).hasPrefix(args[3]) { row = e } }

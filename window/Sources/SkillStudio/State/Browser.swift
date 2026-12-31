@@ -32,6 +32,7 @@ final class Browser {
     var shelf: Shelf = .home {
         didSet {
             if shelf != oldValue {
+                picked = []
                 // The shelf says it already.
                 if shelf.want != nil { filters.want = nil }
                 if shelf.agent != nil { filters.agent = nil }
@@ -76,7 +77,24 @@ final class Browser {
     private var lastColumn: Agent.ID?
     /// When the person last came back to the window.
     private var cameBack: ContinuousClock.Instant?
-    var chosen: Skill.ID? { didSet { if chosen != oldValue { home.page = page } } }
+    var chosen: Skill.ID? {
+        didSet {
+            picked = []
+            if chosen != oldValue { home.page = page }
+        }
+    }
+    /// The rows that are chosen together in the list, when they are more than one.
+    private var picked: Set<Skill.ID> = []
+    /// Those of them that are here, for one switch or one command.
+    var picks: [Skill] {
+        let here = picked.isEmpty || !shelf.hasSkills || showsGrid ? [] : library.skills.filter { picked.contains($0.id) }
+        return here.count > 1 ? here : []
+    }
+    /// What the list has chosen.
+    var selection: Set<Skill.ID> {
+        get { picked.isEmpty ? Set([chosen].compactMap(\.self)) : picked }
+        set { if newValue.count > 1 { picked = newValue } else { chosen = newValue.first } }
+    }
     /// The row in the history. Its first skill is then the chosen one.
     var change: Past.ID? { didSet { if change != oldValue { turnPage() } } }
     var row: Past? { history.changes.first { $0.id == change } }
@@ -286,6 +304,13 @@ final class Browser {
         case .page(let skill):
             open(skill)
             wantsGrid = false
+        case .many(let skills):
+            let here = skills.filter { library.skill($0) != nil }
+            guard let first = here.first else { return }
+            open(first)
+            if !shelf.hasSkills { shelf = .all }
+            if !here.allSatisfy({ library.skill($0).map(passing(filters)) == true }) { (shelf, filters) = (.all, Filters()) }
+            (wantsGrid, selection) = (false, Set(here))
         case .change(let id): (shelf, change) = (.changes, id)
         case .offer(_, let agent):
             if let agent = library.page(of: agent) { (shelf, chosen) = (.agent(agent), nil) } else { shelf = .home }
@@ -361,6 +386,7 @@ final class Browser {
 
     /// The switch that the menu presses: that of the chosen cell in the grid, and elsewhere the one for all agents.
     var target: (place: Library.Place, stand: any Stand)? {
+        if !picks.isEmpty { return (.many(picks.map(\.id)), library.together(picks)) }
         guard shelf != .activity, shelf != .home, let skill = chosen.flatMap(library.skill) else { return nil }
         guard showsGrid else { return (Library.Place(skill: skill.id), skill.all) }
         return skill.each.first { $0.agent == column }.map { (Library.Place(skill: skill.id, agent: $0.agent), $0) }
@@ -371,9 +397,10 @@ final class Browser {
         switch place {
         case .one(let skill, let agent):
             if shelf == .home || shelf == .activity || agent.map(isListed) == false { false }
-            else if !showsGrid, chosen == skill { true }
+            else if !showsGrid, picks.isEmpty, chosen == skill { true }
             else { shelf.hasSkills && library.skill(skill).map(passing(filters)) == true }
-        case .page(let skill): shelf != .home && shelf != .activity && !showsGrid && chosen == skill
+        case .page(let skill): shelf != .home && shelf != .activity && !showsGrid && picks.isEmpty && chosen == skill
+        case .many(let skills): Set(picks.map(\.id)) == Set(skills)
         case .change: shelf == .changes
         case .offer(_, let agent): page == (library.page(of: agent).map(Home.Page.agent) ?? .all)
         }
@@ -409,11 +436,11 @@ final class Browser {
     /// What the person has chosen, and where.
     private struct Spot: Equatable {
         var shelf: Shelf
-        var skill: Skill.ID?
+        var skills: Set<Skill.ID>
         var column: Agent.ID?
         var change: Past.ID?
     }
-    private var spot: Spot { Spot(shelf: shelf, skill: chosen, column: column, change: change) }
+    private var spot: Spot { Spot(shelf: shelf, skills: selection, column: column, change: change) }
 
     /// Goes to what was taken back or made again, if the person sees it there and has gone nowhere since the press. If not they stay where they are, with all their filters,
     /// and a line tells it. After another press that one counts.
@@ -425,7 +452,7 @@ final class Browser {
             chosen = skill
             if let agent { column = agent }
         case .change(let id): change = id
-        case .page, .offer: break
+        case .page, .many, .offer: break
         }
     }
 
@@ -433,6 +460,7 @@ final class Browser {
     private func tell(_ place: Library.Place) {
         var name = ""
         if case .one(let skill, let agent) = place, let row = library.skill(skill) { name = " for \(row.name)" + (agent.map { " in \(library.name(of: $0))" } ?? "") }
+        if case .many(let skills) = place { name = " for \(skills.count) skills" }
         if let words = library.complaints[place]?.said ?? library.note?.words(for: name) { library.unseen = (place, words) }
     }
 
@@ -455,6 +483,8 @@ final class Browser {
     private func keepChoiceInSight() {
         guard shelf.hasSkills, shelf.agent == nil || chosen != nil else { return }
         let rows = shown
+        picked.formIntersection(rows.map(\.id))
+        if picked.count == 1 { chosen = picked.first }
         if !rows.contains(where: { $0.id == chosen }) { chosen = rows.first?.id }
     }
 }

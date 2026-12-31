@@ -55,7 +55,7 @@ struct SkillPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header.id(Self.top)
-                    SkillActs(skill: skill, sources: isTold ? opened?.page.record.sources : nil, library: library, history: history)
+                    SkillActs(skills: [skill], place: .page(skill.id), sources: isTold ? opened?.page.record.sources : nil, library: library, history: history)
                     if let faults = skill.header?.faults, !faults.isEmpty { FaultsCard(skill: skill, faults: faults, library: library) }
                     if isTold, let hiding = opened?.page.scripts.mayHide, !hiding.isEmpty { HidingCard(scripts: hiding) }
                     if library.repo != nil, isTold, let page = opened?.page {
@@ -187,7 +187,7 @@ struct SkillPage: View {
 }
 
 /// One line of the switch card: who, the switch, and under it why it did not move.
-private struct SwitchRow: View {
+struct SwitchRow: View {
     let name: String
     let logo: Agent.ID?
     let stand: any Stand

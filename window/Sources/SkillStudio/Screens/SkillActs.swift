@@ -1,23 +1,23 @@
 import SwiftUI
 
-/// What can be done with the files of a skill, and what came of it.
+/// What can be done with the files of a skill, or of several, and what came of it.
 struct SkillActs: View {
-    let skill: Skill
+    let skills: [Skill]
+    let place: Library.Place
     /// Where it comes from. Empty for one made by hand, and nothing until that is known.
     let sources: [String]?
     let library: Library
     let history: History
 
     var body: some View {
-        let place = Library.Place.page(skill.id)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if sources?.isEmpty == false {
-                    Button("Update…") { library.plan(.update, for: skill) }
-                    Button("Keep as My Own…") { library.plan(.own, for: skill) }
-                    Button("Back to the Original…") { library.plan(.original, for: skill) }
+                    Button("Update…") { library.plan(.update, for: skills, at: place) }
+                    Button("Keep as My Own…") { library.plan(.own, for: skills, at: place) }
+                    Button("Back to the Original…") { library.plan(.original, for: skills, at: place) }
                 }
-                Button("Remove…") { library.plan(.remove, for: skill) }
+                Button("Remove…") { library.plan(.remove, for: skills, at: place) }
                 if let progress = library.progress(at: place) {
                     ProgressView().controlSize(.small)
                     Text(progress == .working ? "Still working" : "Waiting").font(.callout).foregroundStyle(.secondary)
@@ -84,7 +84,7 @@ struct ReviewAct: View {
         switch plan.act {
         case .mend: "Mend \(plan.name)?"
         case .update: "Update \(plan.name)?"
-        case .original: "Take \(plan.name) as its source has it?"
+        case .original: plan.names.count == 1 ? "Take \(plan.name) as its source has it?" : "Take \(plan.name) as their sources have them?"
         case .own: "Keep \(plan.name) as your own?"
         case .remove: "Remove \(plan.name)?"
         }

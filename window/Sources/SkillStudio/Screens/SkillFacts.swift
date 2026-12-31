@@ -89,7 +89,7 @@ struct FaultsCard: View {
                     Text(fault.toDo)
                 }
             }
-            Button("Mend…") { library.plan(.mend, for: skill) }.disabled(!library.canChange)
+            Button("Mend…") { library.plan(.mend, for: [skill], at: .page(skill.id)) }.disabled(!library.canChange)
         }
     }
 }

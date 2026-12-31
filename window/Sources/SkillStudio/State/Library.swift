@@ -11,6 +11,8 @@ final class Library {
     enum Place: Hashable {
         /// One switch: a skill, and one agent or all of them.
         case one(Skill.ID, Agent.ID?)
+        /// The switch and the buttons for several skills at once.
+        case many([Skill.ID])
         /// The buttons on the page of a skill.
         case page(Skill.ID)
         /// A row of the history.
@@ -478,8 +480,13 @@ final class Library {
     /// Asks the program to set a switch, also when it seems to stand there already. One that has not started yet gives
     /// way to a newer one on the same switch.
     func press(_ want: Want, at place: Place, here: Bool = false) {
-        guard case .one(let skill, let agent) = place, canChange else { return }
-        let args = Program.setting(skill, to: want, for: agent, here: here)
+        guard canChange else { return }
+        let args: [String]
+        switch place {
+        case .one(let skill, let agent): args = Program.setting([skill], to: want, for: agent, here: here)
+        case .many(let skills): args = Program.setting(skills, to: want, for: nil, here: here)
+        default: return
+        }
         if let repo {
             review = Review(repo: repo, args: args, place: place, want: want, here: here)
             return
@@ -509,17 +516,28 @@ final class Library {
         enqueue(change.args, change.want, change.place, allowing: allowing)
     }
 
+    /// How several skills stand together, for one switch: it takes what each of them takes.
+    func together(_ skills: [Skill]) -> Skill.Together {
+        let states = Set(skills.map(\.all.state))
+        let can = Want.choices.filter { want in skills.allSatisfy { $0.all.can.contains(want) } }
+        let closed = skills.first { $0.all.can.count < Want.choices.count && $0.all.why != nil }
+        return Skill.Together(state: states.count == 1 ? states.first ?? nil : nil, why: can.count == Want.choices.count ? nil : closed.flatMap { skill in skill.all.why.map { "\(skill.name): \($0)" } }, can: can)
+    }
+
     /// What can be done with the files of a skill.
     enum Act { case mend, update, original, own, remove }
 
-    /// A command about one skill that the person reads before it runs.
+    /// A command about skills that the person reads before it runs.
     struct Plan: Identifiable {
         let id = UUID()
         let act: Act
-        let skill: Skill.ID
-        let name: String
+        /// Where it was pressed.
+        let place: Place
+        let names: [String]
         let repo: String?
         var args: [String]
+        /// What the person knows it by.
+        var name: String { names.count == 1 ? names[0] : "\(names.count) skills" }
 
         /// What can be read in the same way when there is nothing to confirm. A plugin can be read about here too, but its preview has nothing to confirm: Claude Code has no way back for it.
         func ways(after told: Weighed) -> [Past.Way] {
@@ -532,18 +550,19 @@ final class Library {
     }
     var plan: Plan?
 
-    func plan(_ act: Act, for skill: Skill) {
-        guard canChange else { return }
-        let here = skill.repo == nil ? [] : ["--here"]
+    /// For several skills they are all of this repo or all for every folder: one command is about one of the two.
+    func plan(_ act: Act, for skills: [Skill], at place: Place) {
+        guard canChange, let skill = skills.first else { return }
+        let (here, names) = (skill.repo == nil ? [] : ["--here"], skills.map(\.name))
         let args = switch act {
         case .mend: ["fix", skill.id]
-        case .update: ["update", skill.name] + here
-        case .original: ["update", skill.name, "--original"] + here
-        case .own: ["own", skill.name] + here
+        case .update: ["update"] + names + here
+        case .original: ["update"] + names + ["--original"] + here
+        case .own: ["own"] + names + here
         // With other copies it is about this one.
-        case .remove: twins(of: skill).isEmpty ? ["remove", skill.name] + here : ["remove", skill.id] + here
+        case .remove: ["remove"] + (skills.count == 1 && !twins(of: skill).isEmpty ? [skill.id] : names) + here
         }
-        plan = Plan(act: act, skill: skill.id, name: skill.name, repo: repo, args: args)
+        plan = Plan(act: act, place: place, names: names, repo: repo, args: args)
     }
 
     func weigh(_ plan: Plan) async throws(Trouble) -> Weighed {
@@ -554,7 +573,7 @@ final class Library {
     func confirm(_ plan: Plan, _ args: [String], allowing: Bool, ended: @escaping (Place) -> Void) {
         guard self.plan?.id == plan.id, repo == plan.repo else { return }
         self.plan = nil
-        begin(Press(what: .offered(args, Past.words(args.joined(separator: " "), skills: [plan.name], name).whole), place: .page(plan.skill), isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
+        begin(Press(what: .offered(args, Past.words(args.joined(separator: " "), skills: plan.names, name).whole), place: plan.place, isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
     }
 
     /// What the first press would do to settings that other people get from Git. It and those behind it wait for the person's answer,
@@ -684,7 +703,12 @@ final class Library {
                 if let id = reply.undo {
                     (undone, new) = ([], Note(place: place, what: said))
                     // The page it was pressed on goes with the skill.
-                    if case .page(let skill) = place, reply.content?.gone.contains(skill) == true { unseen = (.change(id), said) }
+                    let its: [Skill.ID] = switch place {
+                    case .page(let skill): [skill]
+                    case .many(let skills): skills
+                    default: []
+                    }
+                    if reply.content?.gone.contains(where: its.contains) == true { unseen = (.change(id), said) }
                 }
             case .undo(let named):
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
