@@ -71,6 +71,9 @@ pub fn offers(address: str, pin: Option<str>, inside: str, split: bool, instead:
     Shelf { repo: r, commit: found, pin: name, inside: at, twice, all, skills: skills.map { d => from_top(at, d) }, left_out: left_out.map { d => from_top(at, d) }, helpers: helpers.map { i => from_top(at, i.path) } }
 }
 
+/// The folders of the skills to pick from below the folder `at`, as `offers` has them when it is asked for that one.
+pub fn Shelf.below(s: Shelf, at: str) -> Vec<str> { pick(skills_in(below(s.all, at).filter { i => i.mode.starts_with("100") })).0.map { d => from_top(at, d) } }
+
 /// The files of `commit` of the source at `address`, which `compare` fetched to `folder`.
 pub fn shelf(address: str, folder: str, commit: str) -> Shelf needs { tools.Tools } fails { Unknown } {
     let r = Repo { address: address.clone(), folder: folder.clone() }
