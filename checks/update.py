@@ -9,10 +9,11 @@ The buttons are pressed through the accessibility interface, the one VoiceOver u
 use it, in System Settings. That is why this runs by hand and not on GitHub.
 
 Sparkle has macOS open the new version, and macOS gives every app it opens the real HOME, whatever the app asks for. So in these copies
-the program inside is a guard that knows the temporary home alone, and starts the real one, beside it, in that and with nothing else.
+both the window and the program inside are guards, which know the temporary home alone, and start the real one, beside them, in that and with
+no other environment. The window then also starts the shell, which reads the files of a person, there.
 
 macOS and Sparkle write a few files in the real ~/Library whatever home an app is given. All of them have the made-up id in their name.
-The check looks that there is none before it starts, and takes those away at its end.
+The check looks that there is none before it starts, and takes those away at its end, when Sparkle's installer and all apps have ended.
 
 If the app shows something else, change window/Sources/SkillStudio/Update. If a wrong version gets in, change the settings that
 ship/build.sh puts into Info.plist.
@@ -42,21 +43,50 @@ def out(*words, **more):
     return said
 
 
-GUARD = """#include <unistd.h>
+GUARD = """#include <limits.h>
+#include <mach-o/dyld.h>
+#include <string.h>
+#include <unistd.h>
 int main(int count, char **words) {
-    char *env[] = {"HOME=" HOME_IS, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "REAL_PROGRAM=" REAL, 0};
+    char *env[] = {"HOME=" HOME_IS, "CFFIXED_USER_HOME=" HOME_IS, "ZDOTDIR=" HOME_IS, "SHELL=/bin/zsh", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", MORE 0};
+#ifdef STARTS
+    char *real = STARTS;
+#else
+    char real[PATH_MAX];
+    uint32_t size = sizeof real;
+    if (_NSGetExecutablePath(real, &size)) return 125;
+    strcpy(strrchr(real, '/') + 1, "real");
+#endif
     if (chdir(HOME_IS)) return 126;
-    words[0] = STARTS;
-    execve(STARTS, words, env);
+    execve(real, words, env);
     return 127;
 }
 """
+
+
+def guard(program, home, env, starts=None):
+    """Puts a guard in the place of a program, which is then beside it as `real`."""
+    real = program.with_name("real")
+    program.rename(real)
+    out("codesign", "--force", "--preserve-metadata=entitlements,flags", "--sign", "-", real)
+    text = lambda words: json.dumps(str(words))
+    out("clang", "-x", "c", top / "guard.c", "-o", program, f"-DHOME_IS={text(home)}", "-DMORE=" + "".join(text(f"{name}={at}") + "," for name, at in env.items()),
+        *([f"-DSTARTS={text(starts)}"] if starts else []))
+    out("codesign", "--force", "--options", "runtime", "--sign", "-", program)
 
 
 def written():
     """What macOS and Sparkle wrote down about the apps of this run."""
     return [p for folder in ("Preferences", "Preferences/ByHost", "Caches", "HTTPStorages", "Saved Application State", "Application Support", "WebKit", "Logs/DiagnosticReports")
             if (library / folder).is_dir() for p in (library / folder).iterdir() if run_id in p.name]
+
+
+def running(*marks):
+    """The processes that have one of these in their command line, and the jobs of Sparkle's installer, which carry the id of the app."""
+    lines = [line.split(None, 1) for line in out("ps", "-axo", "pid=,args=").splitlines()]
+    jobs = [line.split("\t") for line in out("launchctl", "list").splitlines()]
+    return {int(pid) for pid, args in (line for line in lines if len(line) == 2) if any(mark in args for mark in marks)} \
+        | {int(pid) for pid, _, label in jobs if pid.isdigit() and any(mark in label for mark in marks)}
 
 
 class Server(http.server.BaseHTTPRequestHandler):
@@ -102,27 +132,25 @@ class Case:
         (self.home / ".agents/skills").mkdir(parents=True)
         (self.home / ".agents/skills/pdf").symlink_to(self.skill)
         (self.home / ".codex").mkdir()
+        # Says for each shell of the window where it ran.
+        (self.home / ".zshrc").write_text('print -r -- "$HOME $PWD" >> "$ZDOTDIR/shells"\n')
 
     def make(self, app, version, number, feed=None, env={}, starts=None):
         """`starts` is what the window asks in the place of the real program."""
         out("cp", "-Rc", built, app)
-        program, real = app / "Contents/Helpers/skill-studio", self.app / "Contents/Helpers/real"
-        program.rename(program.with_name("real"))
-        out("clang", "-x", "c", top / "guard.c", "-o", program, *(f'-D{name}="{at}"' for name, at in (("HOME_IS", self.home), ("REAL", real), ("STARTS", starts or real))))
-        out("codesign", "--force", "--sign", "-", program)
+        guard(app / "Contents/Helpers/skill-studio", self.home, {"REAL_PROGRAM": self.app / "Contents/Helpers/real"}, starts)
+        guard(app / "Contents/MacOS/SkillStudio", self.home, env)
         plist = app / "Contents/Info.plist"
         info = plistlib.loads(plist.read_bytes())
         info.update({"CFBundleIdentifier": self.id, "CFBundleShortVersionString": version, "CFBundleVersion": number, "SUFeedURL": feed or f"{self.url}/appcast.xml",
-                     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
-                     # The window itself, and the shell that it asks what a terminal would have.
-                     "LSEnvironment": {"CFFIXED_USER_HOME": str(self.home), "ZDOTDIR": str(self.home), **env}})
+                     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}})
         plist.write_bytes(plistlib.dumps(info))
-        out("codesign", "--force", "--preserve-metadata=entitlements,flags", "--sign", "-", app)
+        out("codesign", "--force", "--options", "runtime", "--sign", "-", app)
 
     def offer(self, version="0.9.1", number="9001", inside=None, macos="15.0", list_key="sparkle", starts=None):
         """A list that offers this version, and its archive. `inside` is what the archive really holds."""
-        (self.here / "new").mkdir()
-        new = self.here / "new/Skill Studio.app"
+        new = self.here / f"new-{version}/Skill Studio.app"
+        new.parent.mkdir()
         self.make(new, *(inside or (version, number)), starts=starts)
         archive = self.www / "app.tar.gz"
         out("tar", "--no-mac-metadata", "--options", "gzip:compression-level=1", "-czf", archive, "-C", new.parent, new.name)
@@ -137,9 +165,7 @@ class Case:
     def open(self, app=None):
         """Not with `open`: it would bring each window to the front, or with -g make none."""
         app = app or self.app
-        env = plistlib.loads((app / "Contents/Info.plist").read_bytes())["LSEnvironment"]
-        self.first = subprocess.Popen([app / "Contents/MacOS/SkillStudio"], cwd="/", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                      env={**env, "HOME": str(self.home), "SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": os.environ["TMPDIR"], "USER": os.environ["USER"]})
+        self.first = subprocess.Popen([app / "Contents/MacOS/SkillStudio"], cwd="/", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
         self.until("the window is there", lambda: self.pid() and self.tree())
 
     def pid(self):
@@ -186,8 +212,22 @@ class Case:
                    (self.version(), self.pid()))
 
     def close(self):
-        if self.first and (pid := self.pid()):
-            os.kill(pid, signal.SIGKILL)
+        """Ends all that runs of this case, by PID. Where a case broke off, Sparkle's installer may be about to open the new version, so
+        this is over only when nothing came for a second."""
+        end, calm = time.monotonic() + 30, 0
+        while calm < 5:
+            left = running(self.id, str(self.here))
+            for pid in left:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if left and time.monotonic() > end:
+                return self.check("everything it started has ended", False, left)
+            calm = 0 if left else calm + 1
+            if self.first:
+                self.first.poll()  # Else one that ended stays in the list.
+            time.sleep(0.2)
 
 
 NEW, UPDATE = "Skill Studio 0.9.1 is here", ("button", "Update and Restart")
@@ -203,10 +243,29 @@ def good(c):
     c.press(*UPDATE)
     c.until("another app runs", lambda: c.pid() not in (None, old), 60)
     c.until("it has the list", c.has_list)
+    c.check("both apps asked a shell in the temporary home alone", (c.home / "shells").read_text().splitlines() == [f"{c.home} {c.home}"] * 2, (c.home / "shells").read_text())
     c.check("one press, and it opens again as 0.9.1 with its skills, signature whole", c.version() == "0.9.1" and run("codesign", "--verify", "--deep", "--strict", c.app)[0] == 0, c.version())
     c.press("menu", "Check for Updates…")
     c.shows("Skill Studio 0.9.1 is the newest version", "newest")
     c.check("then a pressed check says that this is the newest", True)
+
+
+def between(c):
+    """A newer version comes out after the line told of one, and before the press."""
+    c.offer()
+    c.make(c.app, "0.9.0", "9000")
+    c.open()
+    c.shows(NEW)
+    c.offer("0.9.2", "9002")
+    c.press(*UPDATE)
+    c.shows("A newer version came in between, so nothing was installed yet. Skill Studio 0.9.2 is here", "came-between")
+    c.check("a press for 0.9.1 does not load 0.9.2, but tells of it", "/between/app.tar.gz" not in Server.asked)
+    c.stays()
+    old = c.pid()
+    c.press(*UPDATE)
+    c.until("another app runs", lambda: c.pid() not in (None, old), 60)
+    c.until("it has the list", c.has_list)
+    c.check("the next press installs that one", c.version() == "0.9.2", c.version())
 
 
 def refused(words, picture, **offer):
@@ -312,7 +371,7 @@ def off(c):
 def homebrew(c):
     casks = c.here / "brew/Caskroom/skill-studio/0.9.0"
     casks.mkdir(parents=True)
-    (casks / c.app.name).symlink_to(c.app)
+    (casks / "Named otherwise.app").symlink_to(c.app)
     c.offer()
     c.make(c.app, "0.9.0", "9000", env={"HOMEBREW_PREFIX": str(c.here / "brew")})
     c.open()
@@ -359,7 +418,7 @@ def offered(**offer):
 
 
 CASES = {
-    "good": good, "slow": slow, "busy": busy,
+    "good": good, "between": between, "slow": slow, "busy": busy,
     "changed": refused("The new version is damaged", "changed-archive"),
     "older": refused("What was offered as a new version is an older one", "older-archive", inside=("0.8.0", "8000")),
     "back": silent("Skill Studio 0.9.0 is the newest version", None, offered(version="0.8.0", number="8000")),
