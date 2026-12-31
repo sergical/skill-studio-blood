@@ -1,20 +1,30 @@
 import Foundation
 import Observation
+import Sparkle
 
 /// Whether there is a newer Skill Studio, and what becomes of it once the person says so. What Sparkle does stands in `Installer`.
 @Observable
 final class Updates {
+    /// A version by both its names. The build number is the one that Sparkle compares, and differs also where the other is the same.
+    nonisolated struct Offer: Hashable, Sendable { var version, build: String }
+
+    /// What the person waits for. Only a press sets it, and only its answer or Cancel ends it. Whatever Sparkle asks is answered from it
+    /// alone, and for this one version: docs/parity/ship-app.md has the table.
+    enum Wish: Hashable { case nothing, look, install(Offer) }
+
+    /// What the line shows.
     enum Stage: Hashable {
         case quiet
         /// The person asked. A check that the app makes by itself is not shown.
         case looking
         /// The answer to a press, when there is nothing to install.
         case nothing(String)
-        case found(String)
+        /// It waits for a press. `cameBetween` when the last press was for another one.
+        case found(Offer, cameBetween: Bool)
         /// How much of it is here, once that is known.
-        case loading(String, Double?)
+        case loading(Offer, Double?)
         /// All of it is here, and is checked and put in the place of this one. From here on nothing is cancelled. Then the app opens again.
-        case installing(String)
+        case installing(Offer)
         case failed(String)
         case notInstalled
     }
@@ -23,20 +33,20 @@ final class Updates {
     let copy: Copy
     /// Nothing in an app that was not built for people: it has no list of versions.
     @ObservationIgnored private var installer: Installer?
-    /// Whether the person waits for the answer of the check that runs, so that it is told also when there is nothing new.
-    @ObservationIgnored private(set) var isAsked = false
-    /// Whether the person pressed Update, and the check that runs goes on to the end.
-    private(set) var isWanted = false
-    /// The newer version that was found last.
-    @ObservationIgnored private var newer: String?
+    @ObservationIgnored private(set) var wish = Wish.nothing
 
     let isOffered: Bool
 
-    init(bundle: Bundle = .main) {
-        copy = Copy(of: bundle)
-        isOffered = bundle.object(forInfoDictionaryKey: "SUFeedURL") != nil
+    convenience init(bundle: Bundle = .main) {
+        self.init(copy: Copy(of: bundle), isOffered: bundle.object(forInfoDictionaryKey: "SUFeedURL") != nil) {
+            SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: $0, delegate: $0)
+        }
+    }
+
+    init(copy: Copy, isOffered: Bool, engine: (Installer) -> any UpdateEngine) {
+        (self.copy, self.isOffered) = (copy, isOffered)
         // From the disk image nothing can be updated, so nothing is asked either.
-        if isOffered, copy.place != .notInstalled { installer = Installer(bundle: bundle, updates: self) }
+        if isOffered, copy.place != .notInstalled { installer = Installer(updates: self, engine: engine) }
     }
 
     /// Looks now, and again every four hours, unless the person did not want that in the old app.
@@ -62,22 +72,21 @@ final class Updates {
     func look() {
         guard canLook else { return }
         guard let installer else { return stage = .notInstalled }
-        (stage, isAsked) = (.looking, true)
-        installer.look()
+        (stage, wish) = (.looking, .look)
+        installer.begin()
     }
 
-    /// One press does it all: the list is read again, the new version is loaded and checked, and the app opens as that one.
+    /// One press does it all, for the version that the line shows: the list is read again, it is loaded and checked, and the app opens as that one.
     func update() {
-        guard canLook, let newer, let installer, copy.place != .homebrew else { return }
-        (stage, isAsked, isWanted) = (.loading(newer, nil), true, true)
-        installer.look()
+        guard case .found(let offer, _) = stage, let installer, copy.place != .homebrew else { return }
+        (stage, wish) = (.loading(offer, nil), .install(offer))
+        installer.begin()
     }
 
     /// Ends what the person waits for. A check of the app's own goes on unseen.
     func cancel() {
-        let wasWanted = isWanted
-        (isAsked, isWanted) = (false, false)
-        stage = wasWanted ? newer.map(Stage.found) ?? .quiet : .quiet
+        if case .install(let offer) = wish { stage = .found(offer, cameBetween: false) } else { stage = .quiet }
+        wish = .nothing
         installer?.cancel()
     }
 
@@ -86,33 +95,33 @@ final class Updates {
 
     // What the installer tells.
 
-    /// Whether to go on with it.
-    func found(_ version: String) -> Bool {
-        newer = version
-        if isWanted { stage = .loading(version, nil) } else { stage = .found(version) }
-        return isWanted
+    func wants(_ offer: Offer) -> Bool { wish == .install(offer) }
+
+    /// Goes on when it is the one that was pressed for. Any other waits for a press of its own.
+    func found(_ offer: Offer) {
+        if wants(offer) { return }
+        if case .install = wish { stage = .found(offer, cameBetween: true) } else { stage = .found(offer, cameBetween: false) }
+        wish = .nothing
     }
 
-    func loaded(_ part: Double?) {
-        guard isWanted, let newer else { return }
-        stage = .loading(newer, part)
+    func loaded(_ part: Double?, of offer: Offer) {
+        if wants(offer) { stage = .loading(offer, part) }
     }
 
-    func isHere() {
-        if let newer { stage = .installing(newer) }
+    func isHere(_ offer: Offer) {
+        if wants(offer) { stage = .installing(offer) }
     }
 
-    /// A check is over: nothing newer, or a trouble, or it was found and waits for a press.
+    /// A check is over without a new version.
     func ended(_ end: End) {
-        let wasAsked = isAsked
-        (isAsked, isWanted) = (false, false)
+        let wasAsked = wish != .nothing
+        wish = .nothing
         switch end {
-        case .told: break
         case .nothing(let words): if wasAsked { stage = .nothing(words) } else if case .found = stage { stage = .quiet }
         // An own check that fails is tried again in four hours, and what was found stays.
         case .trouble(let words): if wasAsked { stage = .failed(words) }
         }
     }
 
-    enum End { case told, nothing(String), trouble(String) }
+    enum End { case nothing(String), trouble(String) }
 }

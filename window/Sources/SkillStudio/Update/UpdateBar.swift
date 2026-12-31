@@ -42,17 +42,21 @@ struct UpdateBar: View {
         case .quiet: nil
         case .looking: "Looking for a newer version…"
         case .nothing(let words): words
-        case .found(let version):
+        case .found(let offer, let cameBetween):
             switch updates.copy.place {
-            case .homebrew: "Skill Studio \(version) is here. Homebrew installed this app and also updates it. Quit Skill Studio, then in a terminal: \(Self.command)"
-            case .locked(let folder): "Skill Studio \(version) is here. Only an administrator can change the folder \(folder), so macOS will ask for a password."
-            default: "Skill Studio \(version) is here."
+            case .homebrew: "\(news(offer, cameBetween)) Homebrew installed this app and also updates it. Quit Skill Studio, then in a terminal: \(Self.command)"
+            case .locked(let folder): "\(news(offer, cameBetween)) Only an administrator can change the folder \(folder), so macOS will ask for a password."
+            default: news(offer, cameBetween)
             }
-        case .loading(let version, _): "Loading Skill Studio \(version)…"
-        case .installing(let version): "Checking Skill Studio \(version). Then this window closes, and opens again as the new version."
+        case .loading(let offer, _): "Loading Skill Studio \(offer.version)…"
+        case .installing(let offer): "Checking Skill Studio \(offer.version). Then this window closes, and opens again as the new version."
         case .failed(let why): why
         case .notInstalled: "Skill Studio is not installed yet. Drag it into the folder Applications and open it from there, so that it can update itself."
         }
+    }
+
+    private func news(_ offer: Updates.Offer, _ cameBetween: Bool) -> String {
+        "\(cameBetween ? "A newer version came in between, so nothing was installed yet. " : "")Skill Studio \(offer.version) is here."
     }
 
     @ViewBuilder private var buttons: some View {

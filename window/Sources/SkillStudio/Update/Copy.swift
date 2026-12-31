@@ -32,13 +32,13 @@ nonisolated struct Copy: Sendable {
         }
     }
 
-    /// Homebrew keeps a link to the app in a folder for each version: `Caskroom/skill-studio/0.6.0/Skill Studio.app`.
+    /// Homebrew keeps a link to the app in a folder for each version: `Caskroom/skill-studio/0.6.0/Skill Studio.app`. The app may have
+    /// another name than the link, so only where a link leads counts.
     private static func isHomebrews(_ app: URL) -> Bool {
+        func inside(_ folder: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
         let own = ProcessInfo.processInfo.environment["HOMEBREW_PREFIX"].map { [$0] } ?? []
         return (own + ["/opt/homebrew", "/usr/local"]).contains { prefix in
-            let casks = URL(filePath: prefix).appending(path: "Caskroom/skill-studio")
-            let versions = (try? FileManager.default.contentsOfDirectory(at: casks, includingPropertiesForKeys: nil)) ?? []
-            return versions.contains { $0.appending(path: app.lastPathComponent).resolvingSymlinksInPath().path == app.path }
+            inside(URL(filePath: prefix).appending(path: "Caskroom/skill-studio")).flatMap(inside).contains { $0.resolvingSymlinksInPath().path == app.path }
         }
     }
 }
