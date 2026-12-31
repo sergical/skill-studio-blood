@@ -128,23 +128,33 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
     let (trust, confirm): (Vec<answer.Doubt>, Vec<str>) = (doubts_of(a, from, t.address, bare, .None), [])
     if several || (full && all.len() == 1) {
         s.put(all.map { k => k.inside.clone() }, fetch.MOST_FILES * all.len(), files)?
-        let doubts: Vec<answer.Doubt> = []
+        let (doubts, told): (Vec<answer.Doubt>, Vec<str>) = ([], [])
         for i in 0..all.len() {
-            out.push("${if i == 0 { "" } else { "\n" }}${whole(r, t, s, mut all[i], files, when)?}")
+            told.push(whole(r, t, s, mut all[i], files, when)?)
             // It is asked only when files come in, as `place_all` does: not for a link to what is here already.
             let is_here = !change.nothing(std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${all[i].name}"))
             for d in if is_here && r.preview { [] } else { doubts_of(a, from, t.address, bare, all[i].scripts) } { if !doubts.contains(d) { doubts.push(d) } }
         }
         trust = doubts
+        let (after, base) = ("", if asked.here { a.facts.root.clone() } else { r.home.clone() })
         if r.preview && all.all({ k => k.can_add }) {
             let these = all.map { k => brought(asked, source, k, doubts_of(a, from, t.address, bare, k.scripts), files) }
             let would = place_all(r, "", command_of(these), these.map { b => (b.folder.clone(), .Some(Brought { trusted: true, warned: "", ..b.clone() })) }, asked.here)?
             if would.end is .Failed { for i in 0..all.len() { all[i].blocked = .Some(would.said.clone()) } }
-            if would.end is .Failed { trust = [] }
-            out.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " ${if asked.confirm_tree.is_empty() { "It would take --trust." } else { "It would ask for trust in the terminal." }} ${doubted(trust, t.name)}" }}\n")
+            if would.end is .Failed { trust = [] } else {
+                // One that is here stays as it is and only gets its links, so what is told is what agents get, also where a person edited it.
+                for i in 0..all.len() {
+                    let at = std.path.join(base, "${SHARED}/${all[i].name}")
+                    if change.nothing(at) || disk.whole(disk.Read.resolve(at)?, disk.litter())? == disk.whole(if all[i].inside == "." { files.clone() } else { std.path.join(files, all[i].inside) }, disk.litter())? { continue }
+                    let place = answer.short(r.home, at)
+                    told[i] = "${all[i].name} is at ${place} already, and not as ${t.name} has it ${when}. It stays as it is, so this is what your agents get.\n${contents(r, mut all[i], disk.Read.resolve(at)?, place)?}"
+                }
+            }
+            after.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " ${if asked.confirm_tree.is_empty() { "It would take --trust." } else { "It would ask for trust in the terminal." }} ${doubted(trust, t.name)}" }}\n")
             next.append_cloned(would.next)
             confirm = would.confirm.clone()
         }
+        out.push("${std.text.join(told, "\n")}${after}")
     } else if full && !want.is_empty() {
         let out = answer.refused<answer.Offer>(.Failed, "${t.name} has ${all.len()} skills called ${want}${at}. Ask for one by its folder.")
         for k in all { out.next.push(answer.Next { say: k.inside.clone(), args: words_for(source, k.inside, asked.here) }) }

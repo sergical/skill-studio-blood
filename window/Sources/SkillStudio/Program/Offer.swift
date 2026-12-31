@@ -57,13 +57,11 @@ nonisolated struct Offer: Decodable, Hashable, Sendable {
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         source = try fields.decodeIfPresent(Source.self, forKey: .source)
-        guard source == nil else {
-            (skills, trust) = (try fields.decode([Skill].self, forKey: .skills), try fields.decode([Doubt].self, forKey: .trust))
-            return
-        }
-        // For a folder the program takes the person's word by itself, and still what a script may hide is to be seen.
-        skills = try fields.decodeIfPresent([Skill].self, forKey: .offered) ?? []
-        trust = (skills.contains { $0.scripts?.mayHide.isEmpty == false } ? [.mayHideCode] : []) + (skills.contains { $0.scripts?.notLookedAt.isEmpty == false } ? [.notLookedAt] : [])
+        skills = source == nil ? try fields.decodeIfPresent([Skill].self, forKey: .offered) ?? [] : try fields.decode([Skill].self, forKey: .skills)
+        let asked = source == nil ? [] : try fields.decode([Doubt].self, forKey: .trust)
+        // For a folder, and for a skill that is here and only gets a link, the program asks for no word of trust, and still what a script may hide is to be seen.
+        let seen: [Doubt] = (skills.contains { $0.scripts?.mayHide.isEmpty == false } ? [.mayHideCode] : []) + (skills.contains { $0.scripts?.notLookedAt.isEmpty == false } ? [.notLookedAt] : [])
+        trust = asked + seen.filter { !asked.contains($0) }
     }
 }
 

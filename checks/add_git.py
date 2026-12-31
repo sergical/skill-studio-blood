@@ -240,6 +240,11 @@ def as_previewed():
     after("copied", lambda h: (shutil.copytree(src, h / ".agents/skills/tidy"), (h / ".claude/skills").mkdir(), (h / ".claude/skills/tidy").symlink_to("../../.agents/skills/tidy")))
     # When this fails: `read` in `place_all`.
     case("when the text, a setting or the skill itself came after the preview, its confirm changes nothing and says to look again", all(e[1:3] == ("Failed", True) and "Look at the preview again" in e[3] for e in ends), ends)
+    # Codex has it from the repo, the person edited it, and then Claude Code came, which needs a link.
+    home = base / "edited"; (home / ".codex").mkdir(parents=True); commit(BASE / "acme/plane", {"SKILL.md": text_of("plane")}); do(home, "add", "acme/plane", "plane", "--trust"); lies = home / ".agents/skills/plane"
+    write(lies / "SKILL.md", text_of("plane", "Mine.\n")); write(lies / "run.py", "import zlib\nexec(zlib.decompress(DATA))\n"); (home / ".claude").mkdir(); told = do(home, "add", "acme/plane", "plane", "--preview"); a = do(home, *(told.get("confirm") or ["look"])); k = told["data"]["skills"][0]
+    # When this fails: `told` in `offered`.
+    case("the preview of a skill that is here and was edited tells the one that is here, which is what the new link leads to", "Mine." in told["said"] and "May hide code: plane, run.py" in told["said"] and "Mine." in k["skill_md"] and len(k["scripts"]["may_hide"]) == 1 and a["end"] == "Done" and (home / ".claude/skills/plane").resolve() == lies, [told, a])
 
 
 def whose(repo, first, last):
