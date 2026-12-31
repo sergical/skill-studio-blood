@@ -289,6 +289,7 @@ fn own(r: Run, id: str, words: Vec<str>, here: bool) -> answer.Answer<answer.Cha
     let Taking { a, all, records, idle, change: c } = match taking(r, look(r.who, r.home, r.folder), words, here)? { .Err(no) => return no, .Ok(t) => t }
     let (seen, names) = (from_here(r, a), all.map { x => x.name.clone() })
     if all.is_empty() { return answer.done("Nothing to change. ${idle}", unchanged(seen, [])) }
+    if other_than_read(r, c) is .Some(no) { return no }
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
@@ -309,7 +310,7 @@ fn own(r: Run, id: str, words: Vec<str>, here: bool) -> answer.Answer<answer.Cha
     let shared = records.filter { f => here && (f.ends_with("/agents.toml") || f.ends_with("/skills-lock.json")) }
     if !shared.is_empty() { said.push("${spoken(shared.map { f => answer.short(r.home, f) })} ${if shared.len() == 1 { "is" } else { "are" }} usually shared through git, and ~/${WANTS} is yours alone. Once you commit this, no installer brings ${spoken(names)} for the others who work in this repo: commit ${spoken(all.map { x => answer.short(r.home, x.folder) })} too, and they have ${if one { "it as a skill" } else { "them as skills" }} made by hand.\n") }
     said.push("undo gives ${it} back, and then ${spoken(runs)} ${if runs.len() == 1 { "writes" } else { "write" }} over your edits.\n${idle}")
-    if r.preview { return answer.Answer { next: [to_own("To do that", names, here)], ..answer.done("${c.asked} would do this. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}", unchanged(seen, [])) } }
+    if r.preview { return answer.Answer { next: [to_own("To do that", names, here)], confirm: confirming(to_own("", names, here).args.clone(), c), ..answer.done("${c.asked} would do this. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}", unchanged(seen, [])) } }
     change.keep(r.root, id, .Make)?
     answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done(said, changed(was, look(r.who, r.home, r.folder), all.map { x => x.folder.clone() })) }
 }

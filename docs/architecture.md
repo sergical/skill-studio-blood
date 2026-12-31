@@ -835,7 +835,7 @@ pub enum Edit {
 | `set pdf notes lint off` | All of that for each skill, as one change |
 | `fix pdf` | The whole header of the one copy that an agent refuses, as one key of the file: only the lines at fault are otherwise |
 | `remove ~/.cursor/skills/pdf` | Swap that path with nothing |
-| `remove pdf` | The same for each link to the skill, and then for its folder |
+| `remove pdf` | The same for each link to the skill, and then for its folder. `remove pdf notes` is one change of both |
 | `add ./pdf` | Put a copy of the folder at `~/.agents/skills/pdf`, and a link to it in the skills folder of each agent on this Mac that does not look there |
 | `add owner/repo pdf` | The same with the folder that was fetched, and the line in the wants file that says where it is from |
 

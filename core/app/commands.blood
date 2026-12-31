@@ -37,6 +37,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--confirm-tree", takes: "HASH", about: "check a shared skill against its Git folder hash and ask in the terminal before installing it" }
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
+        Extra { name: "--as-previewed", takes: "HASH", about: "only while it would still do exactly what the preview told that gave this hash" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--allow-shared", takes: "", about: "allow this command to change settings that Git tracks or could not check" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
@@ -93,20 +94,20 @@ fn commands() -> Vec<Command> {
             more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo, for a skill of that repo: edits its copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, unless a repo's own settings or copy still have it, also after a reinstall\nSeveral skills are one change, which one undo takes back. When one name is wrong nothing is changed.\nWith --agent the choice is for that agent alone, where it has a setting that no other agent reads. Else the answer says who would change with it.\nWith --here the choice is for this repo alone, and every other folder stays as it is. Claude Code and OpenCode can do that for any skill, Codex, pi and Grok Build for a skill of the repo itself. An agent that cannot is named and left as it is. apply puts these choices back too.\nNAME may be a plugin of Claude Code with its marketplace, as in tools@shop. It is auto or off as a whole, and stands alone in the command.", ..write.clone()
         }
         Command {
-            name: "fix", words: ["NAME"], options: ["--preview"], about: "mend the header of a skill that an agent refuses, with the smallest change that makes it load"
+            name: "fix", words: ["NAME"], options: ["--as-previewed", "--preview"], about: "mend the header of a skill that an agent refuses, with the smallest change that makes it load"
             more: "NAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.", ..write.clone()
         }
         Command {
-            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--allow-reported-source", "--here", "--scope", "--allow-shared", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
+            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--allow-reported-source", "--here", "--scope", "--allow-shared", "--as-previewed", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
             more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nWhat you edited in a skill of your own stays, together with what is new. Where both changed the same lines nothing of it is changed, and the answer shows them: then --mine keeps yours there and takes the rest. An edited skill of an installer is left alone, see own.\nOne that is pinned to a tag or a commit is left alone too. --pin moves it and its pin, and --newest lets it follow the newest again.\n--original brings what the source has in the place of your edits. With --preview it names the files that would lose them, and undo brings them back. \n--from moves one skill to another source, such as your fork of its repo: update pdf --from me/skills. It is the skill of that name there, or the one in the folder that SOURCE names. An edited skill goes too when your files are those of the new source.\nUpdates skip sources reported for malware with --all and stop for a named skill or source. Only --allow-reported-source permits fetching from them.\nIt takes --trust for a source that no skill here is from yet, and when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
         }
         Command {
-            name: "own", words: ["NAME..."], options: ["--here", "--preview"], about: "keep a skill that an installer put here as your own, so that no installer writes over what you edit in it"
+            name: "own", words: ["NAME..."], options: ["--here", "--as-previewed", "--preview"], about: "keep a skill that an installer put here as your own, so that no installer writes over what you edit in it"
             more: "It works before the first edit as well as after it. The files stay as they are, and so does what you chose for the skill. Its installer's record lets go of it, and ~/${WANTS} says where it is from. No source is asked, and undo gives the skill back.\nWith --here it is about a skill of this repo, whose installer's record you share with the others who work in it.", ..write.clone()
         }
         Command {
-            name: "remove", words: ["NAME"], options: ["--here", "--scope", "--allow-shared", "--preview"], about: "take a skill away for every agent, or one copy of it, or a plugin"
-            more: "NAME is a skill: its folder goes, and every link to it. undo brings it all back.\nOr it is the path of one copy too many, or of a dead link, as in ~/.claude/skills/pdf. Or a source, as in owner/repo, for all its skills.\nWithout --here it is about your home folder, and with it about what agents find in this repo from the folder you are in. What you chose for a skill stays, for when it comes back.\nWhat dotagents or npx skills put there they have to take away, and the answer says how.\nOr it is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does that, and there is no undo for it. What the plugin keeps as its data stays.", ..write.clone()
+            name: "remove", words: ["NAME..."], options: ["--here", "--scope", "--allow-shared", "--as-previewed", "--preview"], about: "take skills away for every agent, or one copy of a skill, or a plugin"
+            more: "NAME is a skill: its folder goes, and every link to it. Several go in one change, or none does. undo brings it all back.\nOr it is the path of one copy too many, or of a dead link, as in ~/.claude/skills/pdf. Or a source, as in owner/repo, for all its skills.\nWithout --here it is about your home folder, and with it about what agents find in this repo from the folder you are in. What you chose for a skill stays, for when it comes back.\nWhat dotagents or npx skills put there they have to take away, and the answer says how.\nOr it is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does that, and there is no undo for it. What the plugin keeps as its data stays.", ..write.clone()
         }
         Command {
             name: "find", words: ["[WORD...]"], options: ["--limit"], about: "which skills skills.sh has for some words, with their installs, or the most installed ones without a word"
@@ -159,7 +160,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", allow_reported_source: bool = false, allow_shared: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", as_previewed: str = "", allow_reported_source: bool = false, allow_shared: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -226,6 +227,8 @@ fn read_words(given: Vec<str>) -> Asked {
             out.repo = value
         } else if word == "--confirm-tree" {
             out.confirm_tree = value
+        } else if word == "--as-previewed" {
+            out.as_previewed = value
         } else if word == "--pin" {
             out.pin = value
         } else if word == "--from" {

@@ -69,7 +69,7 @@ def what_an_agent_does(base):
     no = agent.call("show", name="nothere")
     case("a command that fails is an error with its answer", no["isError"] is True and no["structuredContent"]["end"] == "Failed", no)
     # A tool that ignored what it does not know would do more than was asked for.
-    odd = [agent.call("remove", name="pdf", only_claude=True), agent.call("set", names=["pdf"]), agent.call("remove", name="--here"), agent.call("remove", name="pdf", here=None), agent.call("undo", id=None), agent.call("update", names=[])]
+    odd = [agent.call("remove", names=["pdf"], only_claude=True), agent.call("set", names=["pdf"]), agent.call("remove", names=["--here"]), agent.call("remove", names=["pdf"], here=None), agent.call("undo", id=None), agent.call("update", names=[])]
     case("an argument that is not known, missing, null or an empty list, and an option in the place of a name, change nothing", all(o["isError"] for o in odd) and all((home / ".agents/skills" / n).exists() for n in ("pdf", "poem")), odd)
     case("the server ends when its agent goes", agent.end() == 0)
 
