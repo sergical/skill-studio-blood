@@ -62,3 +62,12 @@ test "in a plugin a name means the plugin's own skill first, and elsewhere the o
     assert read(all, "tools:check", "SKILL.md", line)[0].to == "tools:lint"
     assert read(all, "check", "SKILL.md", line)[0].to == "lint"
 }
+
+fn paths_in(text: str) -> Vec<str> { required("SKILL.md", text).map { x => x.path.clone() } }
+
+test "four spaces are the text of an item in a list, and a code sample elsewhere" {
+    assert paths_in("1. Start\n\n    - Read ../gone/SKILL.md first.\n") == ["../gone/SKILL.md"]
+    assert paths_in("- Start\n    Read ../gone/SKILL.md first.\n") == ["../gone/SKILL.md"]
+    assert paths_in("Like this:\n\n    Read ../gone/SKILL.md first.\n") == []
+    assert paths_in("- Start\n\nLike this:\n\n    Read ../gone/SKILL.md first.\n") == []
+}

@@ -5,7 +5,7 @@ namespace app
 @derive(Eq)
 struct Inputs { stamps: Vec<(str, str)>, copies: Vec<str> }
 
-struct Restore { top: str, seen: Inputs, names: Vec<str>, skipped: Vec<sources.SkippedSource>, skills: Vec<sources.Request>, dot: Vec<sources.Request>, room: str, lock: str }
+struct Restore { top: str, seen: Inputs, names: Vec<str>, skipped: Vec<sources.SkippedSource>, notes: Vec<str>, skills: Vec<sources.Request>, dot: Vec<sources.Request>, room: str, lock: str }
 
 /// Take the records and the destination folders before asking either owner.
 fn restore_inputs(top: str, who: Vec<agents.Agent>, names: Vec<str>) -> Inputs needs { disk.Read } fails { std.sys.IoError } {
@@ -46,7 +46,7 @@ fn stage_install(mode: tools.Install, room: str, top: str, input: str) -> str ne
 fn bundles(room: str, top: str) -> Result<Vec<sources.Request>, str> needs { disk.Read, disk.Change, tools.Tools } fails { std.sys.IoError } {
     let modules = "${top}/node_modules"
     if change.nothing(modules) || change.nothing("${top}/package.json") { return .Ok([]) }
-    if !(disk.Read.stat(modules)?.kind is .Dir) || !(disk.Read.stat("${top}/package.json")?.kind is .File) { return .Err("Restore needs a regular package.json and a node_modules directory inside the repo.") }
+    if !(disk.Read.stat(modules)?.kind is .Dir) || !(disk.Read.stat("${top}/package.json")?.kind is .File) { return .Err("package.json and node_modules must be a file and a folder in the repo itself.") }
     let why = stage_install(.Sync, room, top, change.text_at("${top}/package.json")? ?? "")?
     if !why.is_empty() { return .Err(why) }
     let lock = change.text_at("${room}/npm/skills-lock.json")?
@@ -57,6 +57,8 @@ fn bundles(room: str, top: str) -> Result<Vec<sources.Request>, str> needs { dis
     }
     .Ok(rows)
 }
+
+fn skipped_line(name: str, source: str) -> str { "\nSkipped ${name}. Its source is ${source}." }
 
 fn edited_copy(name: str) -> answer.Answer<answer.Changed> {
     because("${name} differs from the repo's record. Move your edited copy aside before restoring it", [])
@@ -101,7 +103,7 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
     if names.any({ name => !is_name(name) }) || skipped.any({ x => !is_name(x.name) }) { return .Err(because("invalid skill name in skills-lock.json", [])) }
     let seen = restore_inputs(top, r.all, names)?
     if change.text_at("${top}/skills-lock.json")? != frozen { return .Err(because("skills-lock.json changed while reading. Preview again", [])) }
-    let batch = Restore { top: top.clone(), seen, names, skipped: skipped.clone(), room: room.clone(), skills: [], dot: [], lock: "" }
+    let batch = Restore { top: top.clone(), seen, names, skipped: skipped.clone(), notes: skipped.map { x => skipped_line(x.name, match x.kind { "local" => "a local path", "well-known" => "a website's skill index", _ => "a direct download" }) }, room: room.clone(), skills: [], dot: [], lock: "" }
     let (list, record) = (change.text_at("${top}/agents.toml")?, change.text_at("${top}/agents.lock")?)
     if list is .Some(_) && record == .Some("") { return .Err(because("agents.lock is empty", [])) }
     let lock = record ?? ""
@@ -112,11 +114,16 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
         if !(is_name(x.name) || (x.name == "*" && x.installer is .Dotagents)) || (!x.commit.is_empty() && !fetch.is_commit(x.commit)) { return .Err(because("a skill has an invalid name or commit in the repo's records", [])) }
         if !asked.allow_reported_source && (sources.reported(x.source) || sources.reported(x.address)) { return .Err(reported_refusal<answer.Changed>()) }
     }
-    let packages = match bundles(room, top)? { .Ok(v) => v, .Err(why) => return .Err(answer.refused(.Failed, why)) }
-    // An explicit lock entry always decides. Add only names it did not claim.
+    // No record may name an npm skill, so failing to look for them must not stop the rest.
+    let looked = bundles(room, top)?
+    let packages: Vec<sources.Request> = match looked { .Ok(v) => v, .Err(_) => [] }
+    if looked is .Err(why) { batch.notes.push("\nDid not look for skills in npm packages. ${why}") }
+    // Nobody asked for a skill that a package just happens to have. It never takes a name that is in use or in a record.
+    let found: Vec<str> = []
     for x in packages {
-        if skipped.any({ k => k.name == x.name }) || batch.names.contains(x.name) { continue }
+        if skipped.any({ k => k.name == x.name }) || batch.names.contains(x.name) || dot.any({ k => k.name == x.name }) || !change.nothing("${top}/${SHARED}/${x.name}") || !sources.npx_copies(top, [x.name.clone()], true)?.is_empty() { continue }
         if !asked.allow_reported_source && sources.reported(x.source) { return .Err(reported_refusal<answer.Changed>()) }
+        found.push(x.name.clone())
         skills.push(x.clone())
     }
     if skills.is_empty() && dot.is_empty() && skipped.is_empty() { return .Err(because("this repo has no skills in skills-lock.json, agents.toml or installed npm packages", [])) }
@@ -138,10 +145,12 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
             if !(disk.Read.stat(path)?.kind is .Dir) || sources.npx_hash(path)? != .Some(x.hash.clone()) { return .Err(edited_copy(x.name)) }
         }
         if !copies.is_empty() { continue }
-        // A package that is not installed must not stop the other skills.
-        if x.bundled() && change.nothing("${top}/node_modules/${x.source}") { batch.skipped.push(sources.SkippedSource { name: x.name.clone(), kind: "node_modules" }); continue }
+        // A package that is missing, or has moved on since the last sync, must not stop the other skills.
         if x.bundled() && !packages.any({ k => k.name == x.name && k.source == x.source && k.package_path == x.package_path && k.hash == x.hash && (x.version.is_empty() || x.version == k.version) }) {
-            return .Err(because("the installed packages do not supply the recorded ${x.name} from ${x.source}. Install the repo's matching dependencies first", []))
+            let why = if looked is .Err(_) { "the npm package ${x.source}, which could not be read" } else if change.nothing("${top}/node_modules/${x.source}") { "the npm package ${x.source}, which is not installed. Install the repo's dependencies, then try again" } else { "the npm package ${x.source}, and the installed one differs from skills-lock.json. Install the recorded version, or run skills sync to take this one" }
+            batch.skipped.push(sources.SkippedSource { name: x.name.clone(), kind: "node_modules" })
+            batch.notes.push(skipped_line(x.name, why))
+            continue
         }
         batch.skills.push(x.clone())
     }
@@ -158,7 +167,10 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
         let fetched: Vec<fetch.Shelf> = []
         for x in rows {
             if !is_name(x.name) || !fetch.is_commit(x.commit) { return .Err(because("dotagents returned an invalid skill name or commit", [])) }
-            if batch.skipped.any({ k => k.name == x.name }) || skills.any({ k => k.name == x.name }) { return .Err(because("both installers claim ${x.name}. Keep it in just one record", [])) }
+            if found.contains(x.name) {
+                batch.skills = batch.skills.filter { k => k.name != x.name }
+                batch.names = batch.names.filter { k => k != x.name }
+            } else if batch.skipped.any({ k => k.name == x.name }) || skills.any({ k => k.name == x.name }) { return .Err(because("both installers claim ${x.name}. Keep it in just one record", [])) }
             let path = "${top}/${SHARED}/${x.name}"
             if change.nothing(path) { batch.dot.push(x.clone()); continue }
             if !(disk.Read.stat(path)?.kind is .Dir) { return .Err(edited_copy(x.name)) }
@@ -240,14 +252,7 @@ fn restore(r: Run, id: str, batch: Restore, asked: Asked) -> answer.Answer<answe
     let (hopes, left): (Vec<change.Hope>, Vec<answer.Left>) = ([], [])
     let local = batch.skipped.filter { x => x.kind == "local" }.map { x => x.name.clone() }
     let other = batch.skipped.filter { x => x.kind != "local" }
-    let said = ""
-    for x in batch.skipped {
-        let why = match x.kind {
-            "local" => "a local path", "well-known" => "a website's skill index",
-            "download" => "a direct download", _ => "an npm package that is not installed. Install the repo's dependencies, then try again"
-        }
-        said.push("\nSkipped ${x.name}. Its source is ${why}.")
-    }
+    let said = std.text.join(batch.notes, "")
     // The lock records no agent choices. Offer a separate, reversible add
     // for an existing skill rather than silently sharing it with more agents.
     let offers: Vec<answer.Next> = []
@@ -302,25 +307,29 @@ fn restore(r: Run, id: str, batch: Restore, asked: Asked) -> answer.Answer<answe
     let seen = from_here(r, a)
     let data = answer.Changed { skipped_local: local.clone(), skipped_sources: other.clone(), restores: .Some(rows.clone()), ..unchanged(seen, []) }
     if rows.is_empty() {
-        let message = if said.is_empty() { "All requested skills are here already." } else { "No skills need restoring.${said}" }
+        let message = if said.is_empty() { "All requested skills are here already." } else { "${if other.any({ x => x.kind == "node_modules" }) { "No skill was restored" } else { "No skills need restoring" }}.${said}" }
         return answer.Answer { next: offers, ..answer.done(message, data) }
     }
-    let trust = rows.any { x => !x.trust.is_empty() }
-    let next: Vec<answer.Next> = [restore_next(asked, trust)]
-    next.append_cloned(offers)
-    if trust && !asked.trust && !r.preview { return because("these skills need --trust before they can be restored.${said}", next) }
     let npm = batch.skills.filter { x => x.bundled() }
     if !npm.is_empty() {
         let file = "${top}/skills-lock.json"
         if change.text_at(file)? is .Some(text) {
             for x in npm {
                 let row: keys.Place = .Object { at: ["skills"], key: x.name.clone() }
-                if keys.get(text, row) is .None { want(mut files, file, x.name, row, .Some(x.entry.clone()))? }
+                if keys.get(text, row) is .None {
+                    want(mut files, file, x.name, row, .Some(x.entry.clone()))?
+                    said.push("\n  Adds ${x.name} to skills-lock.json")
+                }
             }
         } else {
+            said.push("\n  Makes skills-lock.json with ${spoken(npm.map { x => x.name.clone() })}")
             edits.push(new_lock(batch, "skills-lock.json", "${sources.frozen_for(npm)}\n")?)
         }
     }
+    let trust = rows.any { x => !x.trust.is_empty() }
+    let next: Vec<answer.Next> = [restore_next(asked, trust)]
+    next.append_cloned(offers)
+    if trust && !asked.trust && !r.preview { return because("these skills need --trust before they can be restored.${said}", next) }
     match edits_of(a, files) { .Ok((more, _)) => edits.append_move(more), .Err(why) => return answer.refused(.Failed, why) }
     let lock = "${top}/agents.lock"
     if !batch.dot.is_empty() && files.any({ f => f.asked == lock && f.old is .None }) {

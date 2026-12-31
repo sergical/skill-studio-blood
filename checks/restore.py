@@ -211,8 +211,29 @@ def packages():
     shutil.rmtree(shared / "map")
     write(dep / "skills/map/run.sh", "changed since sync\n")
     before = files(folder)
-    no = ask("apply", "--here", "--trust", at=folder)
-    check("a changed package cannot replace a locked skill", no["end"] == "Failed" and files(folder) == before, no)
+    # On failure skip the row whose package moved on, and leave its record as it is.
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("a changed package is skipped with its record kept, and the skills beside it return",
+          made["end"] == "Done" and {x["name"] for x in made["data"]["restores"]} == {"pdf", "atlas"}
+          and [x["name"] for x in made["data"]["skipped_sources"]] == ["map"] and not (shared / "map").exists()
+          and json.loads(lock.read_text())["skills"]["map"] == old["map"] and "Adds atlas to skills-lock.json" in made["said"], made)
+    ask("undo", made["undo"], at=folder)
+
+    # The person's own skill has the name of one that a package also ships, and no record has either.
+    write(shared / "atlas/SKILL.md", "---\nname: atlas\ndescription: Mine.\n---\n")
+    mine = files(shared / "atlas")
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("a person's own skill keeps its name and does not stop the restore",
+          made["end"] == "Done" and [x["name"] for x in made["data"]["restores"]] == ["pdf"] and files(shared / "atlas") == mine, made)
+    ask("undo", made["undo"], at=folder)
+
+    # As in a worktree that borrows the dependencies of the main checkout: sync cannot run, Git skills still return.
+    os.rename(folder / "node_modules", folder.parent / "borrowed")
+    (folder / "node_modules").symlink_to(folder.parent / "borrowed")
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("npm packages that cannot be read do not stop the Git skills",
+          made["end"] == "Done" and [x["name"] for x in made["data"]["restores"]] == ["pdf"]
+          and "Did not look for skills in npm packages" in made["said"], made)
 
 
 def copies(agent, directory):

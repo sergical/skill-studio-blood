@@ -65,11 +65,18 @@ fn candidate(text: str) -> bool {
 
 fn read_lines(all: Names, me: str, file: str, text: str, explicit: bool) -> Vec<Link> {
     let (out, code, n): (Vec<Link>, bool, u64) = ([], false, 0)
+    let (list, after_blank, sample) = (false, true, false)
     for raw in text.split("\n") {
         n += 1
-        // An indented code block can itself contain fences.
-        if raw.starts_with("    ") || raw.starts_with("\t") { continue }
         let line = raw.trim()
+        // Four spaces are a code block, which can itself contain fences, but in a list they are the text of an item.
+        if !code && !line.is_empty() {
+            let deep = raw.starts_with("    ") || raw.starts_with("\t")
+            if item(line) && !(deep && !list) { list = true } else if !raw.starts_with(" ") && !raw.starts_with("\t") && (after_blank || line.starts_with("#") || line.starts_with("---")) { list = false }
+            sample = deep && !list && (after_blank || sample)
+            after_blank = false
+            if sample { continue }
+        } else if line.is_empty() { after_blank = true }
         if line.starts_with("```") || line.starts_with("~~~") { code = !code; continue }
         if code || line.is_empty() { continue }
         if explicit && !candidate(line) { continue }
@@ -79,6 +86,15 @@ fn read_lines(all: Names, me: str, file: str, text: str, explicit: bool) -> Vec<
         }
     }
     out
+}
+
+/// Whether a line begins an item of a list: `- `, `* `, `+ `, `1. ` or `1) `.
+fn item(line: str) -> bool {
+    if ["- ", "* ", "+ "].any({ x => line.starts_with(x) }) { return true }
+    let b = std.bytes.of_str(line)
+    let i: u64 = 0
+    while i < b.len() && b[i] >= '0' && b[i] <= '9' { i += 1 }
+    i > 0 && i + 1 < b.len() && (b[i] == '.' || b[i] == ')') && b[i + 1] == ' '
 }
 
 /// One link for each skill in `found`: the strongest, and of those the first. The needed come first, then they go by name.
