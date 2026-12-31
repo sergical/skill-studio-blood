@@ -12,6 +12,7 @@
 //   ax PID state "Codex"            prints a switch
 //   ax PID press "Codex" "Off"      presses one part of a switch, and prints the switch before and after
 //   ax PID choose "Codex in this repo" "Off"  presses a switch that needs confirmation
+//   ax PID popup "Colors" "Dark"     chooses from a button that opens a list
 //   ax PID page-scroll middle|read  sets or reads the scroll position on a long skill page
 //   ax PID copy FROM TO             selects the text from one phrase to another, presses Cmd+C, prints what
 //                                   the clipboard got, and puts the old clipboard back
@@ -215,6 +216,21 @@ case "choose":
     let part = kids(group(args[3])).first { name($0) == args[4] }!
     // Of one that changes what is below it macOS says that it failed, so then the switch itself tells.
     guard AXUIElementPerformAction(part, kAXPressAction as CFString) == .success || text(kids(group(args[3])).first { name($0) == args[4] }!, kAXValueAttribute) == "1" else { exit(1) }
+case "popup":
+    // Its name is a text beside it.
+    func label(_ e: AXUIElement) -> String { get(e, kAXTitleUIElementAttribute).map { text($0 as! AXUIElement, kAXValueAttribute) } ?? name(e) }
+    guard let button = find(window, { text($0, kAXRoleAttribute) == "AXPopUpButton" && label($0) == args[3] }) else { print("No such list: \(args[3])"); exit(1) }
+    // The list comes a moment later, and not at all while the one before still closes.
+    var there: AXUIElement?
+    let start = ContinuousClock.now
+    while there == nil, ContinuousClock.now - start < .seconds(3) {
+        AXUIElementPerformAction(button, kAXPressAction as CFString)
+        usleep(500_000)
+        there = find(button) { text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[4] }
+    }
+    guard let item = there else { print("No such choice: \(args[4])"); exit(1) }
+    print(AXUIElementPerformAction(item, kAXPressAction as CFString) == .success ? "chosen" : "not chosen")
+    usleep(300_000)
 case "press":
     print("before  " + line(group(args[3])))
     let part = kids(group(args[3])).first { name($0) == args[4] }!

@@ -99,6 +99,11 @@ final class Browser {
         let rows = seen.isEmpty ? here : seen
         return rows.count > 1 ? rows : []
     }
+    /// The one skill that is looked at: its page, or its row in the grid.
+    var reading: Skill? {
+        guard setup.isOpen, page == nil, shelf.hasPage, picks.isEmpty else { return nil }
+        return chosen.flatMap(library.skill)
+    }
     /// What the list has chosen.
     var selection: Set<Skill.ID> {
         get { picked.isEmpty ? Set([chosen].compactMap(\.self)) : picked }

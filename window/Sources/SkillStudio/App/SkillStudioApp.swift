@@ -5,9 +5,9 @@ struct SkillStudioApp: App {
     @NSApplicationDelegateAdaptor private var delegate: Delegate
 
     var body: some Scene {
-        let (browser, updates) = (delegate.browser, delegate.updates)
+        let (browser, updates, settings) = (delegate.browser, delegate.updates, delegate.settings)
         Window("Skill Studio", id: "main") {
-            MainWindow(browser: browser, updates: updates)
+            MainWindow(browser: browser, settings: settings)
                 #if MEASURE
                     .onAppear { DispatchQueue.main.async { Measure.windowDrawn() } }
                 #endif
@@ -28,7 +28,10 @@ struct SkillStudioApp: App {
                     .keyboardShortcut("n")
                     .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || browser.isAdding || !browser.library.canChange)
             }
-            ChangeCommands(browser: browser)
+            ChangeCommands(browser: browser, settings: settings)
+            CommandGroup(replacing: .help) {
+                Link("Send Feedback…", destination: URL(string: "https://github.com/sergical/skill-studio/issues/new")!)
+            }
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }
                     .keyboardShortcut("f")
@@ -67,7 +70,16 @@ struct SkillStudioApp: App {
 /// Holds what the window shows, because a change goes on after the window is closed.
 private final class Delegate: NSObject, NSApplicationDelegate {
     let browser = Browser(library: Library(program: .bundled, shell: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"))
-    let updates = Updates()
+    let updates: Updates
+    let settings: AppSettings
+
+    override init() {
+        updates = Updates()
+        settings = AppSettings(updates: updates)
+    }
+
+    /// Before the window is there, so that it never shows in the other colors first.
+    func applicationWillFinishLaunching(_ note: Notification) { settings.start() }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         updates.start()
@@ -105,6 +117,7 @@ extension FocusedValues {
 /// no key changes anything.
 private struct ChangeCommands: Commands {
     let browser: Browser
+    let settings: AppSettings
     @FocusedValue(\.isTyping) private var isTyping
 
     var body: some Commands {
@@ -134,6 +147,10 @@ private struct ChangeCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character("\(at + 1)")))
                     .disabled(isTyping == true || !browser.canPress(want))
             }
+            Divider()
+            Button("Open in Editor") { browser.reading.map(settings.open) }
+                .keyboardShortcut("o")
+                .disabled(browser.reading == nil)
         }
         // The buttons of the chosen row, for who has no mouse.
         CommandMenu("Change") {

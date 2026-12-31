@@ -51,6 +51,11 @@ final class Installer: NSObject {
         if sparkle.automaticallyChecksForUpdates, !sparkle.sessionInProgress { sparkle.checkForUpdatesInBackground() }
     }
 
+    var looksByItself: Bool {
+        get { sparkle.automaticallyChecksForUpdates }
+        set { sparkle.automaticallyChecksForUpdates = newValue }
+    }
+
     /// Checks for what the person wants: now, or when Sparkle is free. A check of its own that runs already may answer before that.
     func begin() {
         guard updates.wish != .nothing else { return }

@@ -9,6 +9,7 @@ struct SkillPage: View {
     let open: (Skill.ID) -> Void
     /// The skill that the history means by a name.
     let copy: (String) -> Skill.ID?
+    let edit: () -> Void
 
     /// What `show` told, and its text as it is drawn.
     private struct Opened {
@@ -123,7 +124,11 @@ struct SkillPage: View {
     private var file: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("SKILL.md").font(.callout.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                HStack {
+                    Text("SKILL.md").font(.callout.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Open in Editor", action: edit).controlSize(.small)
+                }
                 Divider()
             }
             if let trouble, trouble.skill == skill.id {

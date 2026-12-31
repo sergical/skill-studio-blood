@@ -47,7 +47,7 @@ use, and this repo has no git remote to release from.
 | Search everything with Cmd-K: skills, places, actions, what needs attention | keep | missing | M |
 | Shortcuts: Cmd-K, Cmd-N, Cmd-comma, Cmd-[ and ], `/`; j, k, Enter, Space, Shift-arrows, Esc in lists | keep | missing | S |
 | Back and forward, also with mouse side buttons | keep | Toolbar, Go menu, Cmd-[ and Cmd-], and mouse side buttons. [Window check](../../window/checks/repos.py) | S |
-| Light, dark, or same as the Mac; a Mac menu at the top (Rust has only the default one) | keep | missing | S |
+| Light, dark, or same as the Mac; a Mac menu at the top (Rust has only the default one) | keep | done, Settings and the menus | S |
 | Learn page that explains the words | merge into short help next to each word | missing | S |
 | Error screen with Reload | keep; the window must survive the Blood program ending badly | missing | S |
 | "Your data is from a newer version" screen | keep, one line in the choices file | missing | S |
@@ -66,9 +66,9 @@ use, and this repo has no git remote to release from.
 | Connect an agent to Skill Studio (MCP): button, copy command, copy a prompt | keep; one command does it for all agents | missing | M |
 | Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | Settings → Manage Repos uses `repo`, `repo add` and `repo hide`. The picker opens a repo with `--repo` | S |
 | Offer skills from other MCP servers (experimental) | drop | missing | L |
-| Choose the editor that opens a skill | keep: Mac default, one chosen app, or `$EDITOR` | missing | S |
+| Choose the editor that opens a skill | keep: Mac default or one chosen app. `$EDITOR` is mostly a program for a terminal, which the window does not have | done, Settings and Skill → Open in Editor | S |
 | Privacy switch, and `telemetry on, off, status` | **ask** (choice 2) | missing; nothing is sent | S |
-| Send written feedback from the app, command or agent | keep the outcome; until choice 2 is made, open a GitHub issue page | missing | S |
+| Send written feedback from the app, command or agent | keep the outcome; until choice 2 is made, open a GitHub issue page | done, Help → Send Feedback | S |
 | See version and what's new | keep | missing: no `--version` | S |
 
 ### Installing and updating
@@ -76,7 +76,7 @@ use, and this repo has no git remote to release from.
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
 | Download a signed, Apple-checked DMG | keep | built, not published: [ship](../../ship/README.md) | M |
-| The app finds a new version, downloads it, and restarts on a click | keep, with Sparkle, a common Mac updater | done, but the switch for looking by itself, which comes with Settings (step 32). It stays off for those who turned it off in 0.5.6: [ship-app.md](ship-app.md) | M |
+| The app finds a new version, downloads it, and restarts on a click | keep, with Sparkle, a common Mac updater | done, with a switch in Settings for looking by itself. It is off from the start for those who turned it off in 0.5.6: [ship-app.md](ship-app.md) | M |
 | `npx skill-studio` and `npm install -g skill-studio` | keep: same names, new program inside | built, not published: [ship](../../ship/README.md) | M |
 | Plain download of the command | merge: the same file is attached to the release | built, not published: [ship](../../ship/README.md) | S |
 | Run on Intel Macs | keep: one file holds both kinds | done, run under Rosetta only, not yet on a real Intel Mac | S |

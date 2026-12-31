@@ -1,18 +1,29 @@
+import AppKit
 import SwiftUI
 
-/// The same controls on first launch and in Settings.
+/// The same controls on first launch and in Settings, which also has what the app keeps for itself.
 struct AgentChoices: View {
     let browser: Browser
+    let settings: AppSettings
     @State private var managing = false
+    /// Nothing changes until Save, as with the agents.
+    @State private var draft: AppSettings.Choices
+
+    init(browser: Browser, settings: AppSettings) {
+        (self.browser, self.settings) = (browser, settings)
+        _draft = State(initialValue: settings.choices)
+    }
+
     private var setup: Setup { browser.setup }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if let settings = setup.saved {
+                if let saved = setup.saved {
                     heading
-                    choices(settings)
-                    permission(settings)
+                    choices(saved)
+                    permission(saved)
+                    if setup.editing { AppChoices(draft: $draft, updates: settings.updates) }
                 } else if setup.problem == nil {
                     ProgressView("Looking for agents…").frame(maxWidth: .infinity)
                 }
@@ -42,9 +53,9 @@ struct AgentChoices: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(setup.editing ? "Agents and history" : "Welcome to Skill Studio")
+            Text(setup.editing ? "Settings" : "Welcome to Skill Studio")
                 .font(.title).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
-            Text("Choose which agents to show. Hiding an agent leaves its skills in place.").foregroundStyle(.secondary)
+            if !setup.editing { Text("Choose which agents to show. Hiding an agent leaves its skills in place.").foregroundStyle(.secondary) }
         }
     }
 
@@ -79,7 +90,7 @@ struct AgentChoices: View {
             }
             .padding(.horizontal, 14)
             .card()
-            Text("Keep at least one agent selected.").font(.callout).foregroundStyle(.secondary)
+            Text(setup.editing ? "Hiding an agent leaves its skills in place. Keep at least one agent selected." : "Keep at least one agent selected.").font(.callout).foregroundStyle(.secondary)
         }
     }
 
@@ -109,10 +120,97 @@ struct AgentChoices: View {
                 Button("Cancel") { setup.editing = false }.keyboardShortcut(.cancelAction)
             }
             if !setup.editing || setup.saved != nil {
-                Button(setup.editing ? "Save" : "Continue") { Task { await setup.save(browser.library) } }
+                Button(setup.editing ? "Save" : "Continue") {
+                    Task {
+                        let isEditing = setup.editing
+                        await setup.save(browser.library)
+                        // A refused save leaves the sheet open, with nothing changed.
+                        if isEditing, !setup.editing { settings.keep(draft) }
+                    }
+                }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
         }
+    }
+}
+
+/// What the app keeps for itself: colors, the editor and new versions.
+private struct AppChoices: View {
+    @Binding var draft: AppSettings.Choices
+    let updates: Updates
+    /// The apps that say they open Markdown. The one that was chosen by hand may not say so.
+    @State private var editors = NSWorkspace.shared.urlsForApplications(toOpen: AppSettings.markdown)
+
+    /// What the list of editors can choose: an app, or to look for another one.
+    private enum Editor: Hashable { case usual, app(URL), other }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("This app").font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                row("Colors") {
+                    Picker("Colors", selection: $draft.look) { ForEach(AppSettings.Look.allCases, id: \.self) { Text($0.title).tag($0) } }
+                }
+                Divider()
+                row("Open skills in") {
+                    Picker("Open skills in", selection: editor) {
+                        let usual = NSWorkspace.shared.urlForApplication(toOpen: AppSettings.markdown).map { " (\(name($0)))" } ?? ""
+                        Text("Same as the Mac\(usual)").tag(Editor.usual)
+                        Divider()
+                        ForEach(apps, id: \.self) { Text(name($0)).tag(Editor.app($0)) }
+                        Divider()
+                        Text("Another App…").tag(Editor.other)
+                    }
+                }
+                if updates.canLookByItself {
+                    Divider()
+                    row("Look for new versions") {
+                        Toggle("Look for new versions", isOn: $draft.looksForVersions).toggleStyle(.switch).controlSize(.small)
+                            .accessibilityLabel("Look for new versions")
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .card()
+            if updates.canLookByItself {
+                Text("A new version is installed only when you press Update and Restart.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func row(_ name: String, _ control: () -> some View) -> some View {
+        HStack {
+            Text(name).accessibilityHidden(true)
+            Spacer()
+            control().labelsHidden().fixedSize()
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var apps: [URL] {
+        let all = Set(editors + [draft.editor].compactMap(\.self))
+        return all.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+    }
+
+    private func name(_ app: URL) -> String { FileManager.default.displayName(atPath: app.path).replacing(/\.app$/, with: "") }
+
+    private var editor: Binding<Editor> {
+        Binding {
+            draft.editor.map(Editor.app) ?? .usual
+        } set: { editor in
+            switch editor {
+            case .usual: draft.editor = nil
+            case .app(let app): draft.editor = app
+            case .other: lookForAnother()
+            }
+        }
+    }
+
+    private func lookForAnother() {
+        let panel = NSOpenPanel()
+        (panel.allowedContentTypes, panel.directoryURL, panel.prompt) = ([.application], URL(filePath: "/Applications"), "Choose")
+        guard let window = NSApp.keyWindow else { return }
+        panel.beginSheetModal(for: window) { if $0 == .OK, let app = panel.url { draft.editor = app } }
     }
 }

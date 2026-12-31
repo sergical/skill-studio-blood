@@ -2,13 +2,14 @@ import SwiftUI
 
 struct MainWindow: View {
     let browser: Browser
-    let updates: Updates
+    let settings: AppSettings
 
     var body: some View {
         @Bindable var browser = browser
         @Bindable var setup = browser.setup
         @Bindable var navigation = browser.navigation
         @Bindable var library = browser.library
+        @Bindable var settings = settings
         VStack(spacing: 0) {
             if setup.isOpen {
                 if let notice = setup.notice {
@@ -21,9 +22,9 @@ struct MainWindow: View {
                 }
                 split
             } else {
-                AgentChoices(browser: browser)
+                AgentChoices(browser: browser, settings: settings)
             }
-            UpdateBar(updates: updates)
+            UpdateBar(updates: settings.updates)
         }
         .frame(minWidth: 860, minHeight: 480)
         .sheet(isPresented: $navigation.managing) { RepoSettings(browser: browser) }
@@ -37,8 +38,11 @@ struct MainWindow: View {
         .alert("Couldn’t open repo", isPresented: Binding { navigation.failure != nil } set: { if !$0 { navigation.failure = nil } }) {
             Button("OK") { navigation.failure = nil }
         } message: { Text(navigation.failure ?? "") }
+        .alert("Couldn’t open the skill", isPresented: Binding { settings.problem != nil } set: { if !$0 { settings.problem = nil } }) {
+            Button("OK") { settings.problem = nil }
+        } message: { Text(settings.problem ?? "") }
         .sheet(isPresented: $setup.editing) {
-            AgentChoices(browser: browser)
+            AgentChoices(browser: browser, settings: settings)
                 .frame(width: 504, height: 560)
                 .interactiveDismissDisabled(setup.busy)
         }
@@ -78,7 +82,8 @@ struct MainWindow: View {
                 } else if !browser.picks.isEmpty {
                     PickedPage(skills: browser.picks, library: browser.library, history: browser.history)
                 } else if let id = browser.chosen, let skill = browser.library.skill(id) {
-                    SkillPage(skill: skill, library: browser.library, history: browser.history, navigation: browser.navigation, open: browser.open, copy: browser.copy)
+                    SkillPage(skill: skill, library: browser.library, history: browser.history, navigation: browser.navigation, open: browser.open, copy: browser.copy,
+                              edit: { settings.open(skill) })
                 } else if browser.shelf == .changes, browser.change != nil {
                     ContentUnavailableView("No page for this change", systemImage: "clock.arrow.circlepath", description: Text("It was about no skill, or about one that is not here now."))
                 } else if browser.library.hasList {

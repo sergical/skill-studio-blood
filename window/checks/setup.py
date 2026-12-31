@@ -132,6 +132,43 @@ def check(home):
         print("Relaunch remembered the choices. Switching history off removed Activity.")
 
 
+@contextlib.contextmanager
+def own_settings():
+    """macOS keeps the settings of an app in the real home, also when the app runs in another one, so they are put back."""
+    name = "dev.skill-studio.window-trial"
+    old = subprocess.run(["defaults", "export", name, "-"], check=True, capture_output=True).stdout
+    subprocess.run(["defaults", "delete", name], capture_output=True)
+    try: yield
+    finally:
+        subprocess.run(["defaults", "delete", name], capture_output=True)
+        subprocess.run(["defaults", "import", name, "-"], input=old, check=True)
+
+
+def app_choices(home):
+    (home / ".claude").mkdir()
+    subprocess.run([program, "agents", "settings", "off"], cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, check=True, capture_output=True)
+    with opened(home) as (wait, use):
+        wait("Skills, 0")
+        use("menu", "Settings…")
+        wait("Save")
+        use("popup", "Colors", "Light")
+        use("popup", "Open skills in", "TextEdit")
+        use("button", "Cancel")
+        wait("Skills, 0", gone="Save")
+        use("menu", "Settings…")
+        wait('"Same as the Mac"')
+        use("popup", "Colors", "Dark")
+        use("popup", "Open skills in", "TextEdit")
+        use("button", "Save")
+        wait("Skills, 0", gone="Save")
+    with opened(home) as (wait, use):
+        wait("Skills, 0")
+        use("menu", "Settings…")
+        wait('"Colors" "Dark"')
+        wait('"Open skills in" "TextEdit"')
+        print("Cancel kept nothing. Save kept the colors and the editor for the next start.")
+
+
 def failure(home):
     # A newer command put choices here while the window was open. Neither Continue nor the next launch may overwrite them.
     wants = home / ".agents/wants.toml"
@@ -158,3 +195,5 @@ if __name__ == "__main__":
         check(Path(folder).resolve())
     with tempfile.TemporaryDirectory() as folder:
         failure(Path(folder).resolve())
+    with tempfile.TemporaryDirectory() as folder, own_settings():
+        app_choices(Path(folder).resolve())

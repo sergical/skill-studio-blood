@@ -52,10 +52,19 @@ final class Updates {
     /// Looks now, and again every four hours, unless the person did not want that in the old app.
     func start() {
         guard isOffered else { return }
-        if copy.place == .notInstalled { stage = .notInstalled } else { installer?.start(byItself: !Self.wasTurnedOff()) }
+        if copy.place == .notInstalled { stage = .notInstalled } else { installer?.start(byItself: looksByItself) }
     }
 
-    /// The old app's switch "Update automatically", which this one does not have yet.
+    /// Sparkle keeps the choice in the app's own settings, under this name. Until there is one, the switch of the old app counts.
+    var looksByItself: Bool {
+        get { UserDefaults.standard.object(forKey: "SUEnableAutomaticChecks") as? Bool ?? !Self.wasTurnedOff() }
+        set { installer?.looksByItself = newValue }
+    }
+
+    /// Whether this copy of the app can look for new versions at all.
+    var canLookByItself: Bool { installer != nil }
+
+    /// The old app's switch "Update automatically".
     private static func wasTurnedOff() -> Bool {
         let file = URL(filePath: NSHomeDirectory()).appending(path: ".agents/skill-studio.json")
         let told = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
