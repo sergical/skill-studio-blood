@@ -376,12 +376,13 @@ struct Row { name: str, order: str, mode: str, hash: [u8; 20] }
 
 /// The hash git gives the folder at `dir`, or `None` when the folder holds no files. `data` is scratch space. Fails when anything in it cannot be read: the hash of what
 /// is left would say that two copies differ.
-pub fn folder_hash(dir: str, mut data: std.bytes.Bytes) -> Option<[u8; 20]> needs { Read } fails { std.sys.IoError } {
+pub fn folder_hash(dir: str, mut data: std.bytes.Bytes, without: Vec<str> = []) -> Option<[u8; 20]> needs { Read } fails { std.sys.IoError } {
     let rows: Vec<Row> = []
     for e in Read.list(dir)? {
+        if without.contains(e.name) { continue }
         let path = std.path.join(dir, e.name)
         match e.kind {
-            .Dir => if folder_hash(path, mut data)? is .Some(hash) {
+            .Dir => if folder_hash(path, mut data, without)? is .Some(hash) {
                 rows.push(Row { name: e.name.clone(), order: "${e.name}/", mode: "40000", hash })
             },
             .File => {

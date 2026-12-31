@@ -144,6 +144,13 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
     lost.append_cloned(from.unread)
     for u in lost { out.push("${closed(u, a.agents, home)}\n") }
     let here = answer.shown(a.agents, answer.unread(home, a.agents, lost))
+    match share_line(found, home) {
+        .Ok(line) => {
+            out.push("Share this line to install the same files. Each skill asks for trust and stops if its files differ from yours. For local edits, use skill-studio export.\n${line}\n")
+            here.share = .Some(line)
+        }
+        .Err(why) => { out.push("No install line. ${why}\n"); here.cannot_share = .Some(why) }
+    }
     here.sources = found
     next.append_move(answer.allow(lost))
     answer.Answer { next, ..answer.done(out, here) }

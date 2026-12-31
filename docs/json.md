@@ -339,6 +339,43 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 - **`by_hand`** holds the skills that no record names. **`not_known`** holds those that no record names either, where a record that may name them is damaged, closed or newer than Skill Studio knows.
 - **`unread`** has the shape it has above, and also holds each such record. For a record, `agents` is empty: every agent sees the skills as before.
 
+### Sharing a source
+
+For `show SOURCE`, `data.share` is the one line a recipient can run in a terminal. When there is no line,
+`data.cannot_share` explains why. Both fields are absent on a skill's page and from `sources`.
+Only the line is meant to leave this Mac. It contains the git address and one `add` per installed
+skill with its name, full `--pin` commit and the Git folder hash after `--confirm-tree`. The commands
+are joined with `&&`. Do not run the line automatically.
+
+`show` contacts no source. On the receiving end a different hash is `Failed` before installation.
+Each command requires a separate trust decision in the terminal. Neither a pipe nor `--json` can
+approve it. With `--preview` the [usual offer](#skills-of-a-git-repo) includes the trust reasons
+and the install command keeps the hash. Combining `--confirm-tree` with `--trust` or `--allow-reported-source`
+is `WrongUse`.
+
+## Export
+
+`export FOLDER NAME...` writes a [pack](parity/install.md#sharing-skills). `--here` selects copies
+from this repo. `--preview` reads the same files without writing anything.
+
+```json
+{
+  "folder": "/tmp/pack", "preview": true,
+  "skills": [{ "name": "notes", "from": "/Users/me/.agents/skills/notes", "files": 1 }],
+  "files": ["skills/notes/SKILL.md", "README.md"],
+  "install_command": "skill-studio add ./skills/notes"
+}
+```
+
+- `folder` and each `from` are absolute. `files` lists paths relative to the pack. The count
+  per skill excludes the README. Run `install_command` inside the pack after reviewing the files.
+- Export checks every name and reads the whole selection before writing. The limits are 16 MB
+  per file, 10,000 files and 256 MB in total. A missing skill, repeated name, reported source,
+  link to an outside file, or occupied destination is `Failed`.
+- The pack has no history entry and `undo` is null. A new folder appears in one move. In an existing
+  empty folder, if only the skills could be placed, the result is `Partial` with null `data` and
+  `said` names what was written.
+
 ## Plugins
 
 A source that is a plugin says in `plugin` how it stands for a session that starts in the folder the command was run in:

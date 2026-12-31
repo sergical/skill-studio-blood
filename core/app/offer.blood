@@ -70,6 +70,10 @@ fn from_git(r: Run, asked: Asked, git: str, files: str) -> answer.Answer<answer.
 fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files: str) -> answer.Answer<answer.Offer> needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
     let want = t.skill.clone()
     let s = fetch.offers(t.address, t.pin, t.inside, t.open, instead, git)?
+    if !asked.confirm_tree.is_empty() {
+        let .Some(dir) = s.shared(asked.confirm_tree)? else { return answer.refused(.Failed, "The files at this commit differ from the shared copy. Nothing was added. Ask the sender to export their local files.") }
+        s.skills = [dir]
+    }
     let source = answer.ReadAt { name: t.name.clone(), address: t.address.clone(), pin: s.pin.clone(), commit: s.commit.clone(), inside: s.inside.clone() }
     // Whatever a branch or a tag is called, a whole hash is a commit, which may be a stranger's.
     let bare = s.pin is .Some(p) && fetch.is_commit(p)
@@ -90,6 +94,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
     }
     let count = all.len()
     let names = all.map { k => k.name.clone() }
+    if !asked.confirm_tree.is_empty() && all[0].name != want { return answer.refused(.Failed, "The shared name does not match the skill in this folder. Nothing was added.") }
     if !want.is_empty() {
         let same = all.filter { k => k.name == want }
         all = if same.is_empty() { all.filter { k => (std.path.file_name(k.inside) ?? "") == want } } else { same }
@@ -114,7 +119,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
             if would.end is .Failed { all[0].blocked = .Some(would.said.clone()) }
             // It is asked only when files come in, as `place` does: not for a link to what is here already.
             if would.end is .Failed || !change.nothing(std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${all[0].name}")) { trust = [] }
-            out.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " It would take --trust. ${doubted(trust, t.name)}" }}\n")
+            out.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " ${if asked.confirm_tree.is_empty() { "It would take --trust." } else { "It would ask for trust in the terminal." }} ${doubted(trust, t.name)}" }}\n")
             next.append_cloned(would.next)
         }
     } else if full && !want.is_empty() {
@@ -179,8 +184,12 @@ fn brought(asked: Asked, s: answer.ReadAt, k: answer.Offered, doubts: Vec<answer
     let came = wants.Came { from: s.name.clone(), path: k.inside.clone(), at: s.commit.clone(), pin: s.pin.clone() }
     let warned = std.text.join(script_lines("", k.name, "${came.from}/${came.path}", k.scripts, true).map { l => "\n${l}" }, "")
     let args = words_for(s, k.inside, asked.here, k.name)
+    if !asked.confirm_tree.is_empty() {
+        args = SharedSkill { address: s.address.clone(), name: k.name.clone(), commit: s.commit.clone(), tree: asked.confirm_tree.clone() }.words()
+        if asked.here { args.push("--here") }
+    }
     if asked.allow_reported_source { args.push("--allow-reported-source") }
-    Brought { folder: if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }, name: k.name.clone(), address: s.address.clone(), came, doubts: doubts.clone(), warned, trusted: asked.trust, asked: args }
+    Brought { folder: if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }, name: k.name.clone(), address: s.address.clone(), came, doubts: doubts.clone(), warned, trusted: asked.trust, shared: !asked.confirm_tree.is_empty(), asked: args }
 }
 
 /// The command as the history has it.
