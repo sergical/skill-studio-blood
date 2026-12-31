@@ -153,12 +153,16 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     let next = answer.allow(lost)
     let out = "${if found == total { plural(total, "skill") } else { "${found} of ${plural(total, "skill")}" }} from ${if asked.all_repos { "your home folder and ${plural(repos, "repo")}" } else if folder == home { "your home folder" } else { answer.short(home, folder) }}${if rows.len() < found { ", the first ${rows.len()} here" } else { "" }}.\n"
     let count = parts[0].count.clone()
-    if !known.sure { out.push("${NO_REPOS}\n"); next.push(count_first()) }
+    if !known.sure { out.push(no_sessions(who, mut next)) }
     let said = if count is .Some(c) {
         "Uses ${if only is .Some(i) { "by ${who[i].name} " } else { "" }}${if c.from is .Some(first) { "from ${first} to ${c.to}" } else { "in all known time" }}, as counted ${day(c.at)}. ? is not known.\n"
     } else {
         // What was counted and cannot be read is named above.
-        if known.sure && who.any({ a => a.no_history.is_empty() }) && uses_lost(parts[0].a).is_empty() { next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] }) }
+        if known.sure && uses_lost(parts[0].a).is_empty() {
+            if !reads_history(who) { out.push("${HISTORY_OFF}\n") }
+            else if only is .Some(i) && !who[i].no_history.is_empty() { out.push("Reading history is off for ${who[i].name}.\n") }
+            else { next.push(answer.Next { say: "Uses are not counted yet", args: ["uses"] }) }
+        }
         ""
     }
     if !lost.is_empty() { out.push("This is not the whole answer.\n") }

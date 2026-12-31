@@ -248,15 +248,9 @@ fn last_known(a: Look, machine: str, all: Vec<uses.Use>, days: u64, only: Option
 
 fn this_machine() -> str needs { std.sys.Env } { std.text.replace(std.sys.Env.hostname() ?? "this-mac", "/", "-") }
 
-/// Reads the logs that are new or changed, saves this machine's index, and gives the uses that were asked for, of every machine that keeps its index in the same folder.
-fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
-    needs { disk.Read, disk.Database, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
-    let (who, now) = (g.who.clone(), std.sys.Clock.wall())
-    let today = date_of(now.ns)?
-    let p = asked.period
-    if p.since is .Some(d) && d > today { return answer.refused(.WrongUse, "--since is after today, so there is no day to count.") }
-    let to = if p.until is .Some(d) && d < today { d } else { today }
-    let from: Option<std.time.Date> = if p.since is .Some(_) { p.since } else if p.days == 0 { .None } else { .Some(std.time.add_days(to, 1 - p.days.to_i64())) }
+/// Only called under the count lock, after checking permission again.
+fn refresh_count(g: Agents, home: str, found: facts.Facts, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> uses.Index
+    needs { disk.Read, disk.Database, uses.Record, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     let dir = std.path.join(home, USES)
     let machine = this_machine()
     // An index that is there and cannot be read stops the count: it is never replaced by an empty one.
@@ -265,16 +259,31 @@ fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<
         .Some(text) => (uses.index_in(text) catch { _ => fail std.sys.io(.Invalid, file) }) ?? uses.empty(machine),
         .None => uses.empty(machine),
     }
-    let lost: Vec<facts.Unread> = []
     // The hidden ones stand last, as ones whose history is not read, so that the record says so of them.
-    let every = who.clone()
+    let every = g.who.clone()
     every.append_move(g.hidden.map { a => agents.Agent { no_history: "it is hidden", ..a.clone() } })
     let fresh = uses.refresh(every, home, old, now, mut lost)
-    let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
     let here: Vec<str> = []
     for k in 0..found.skills.len() { if !facts.in_repo(found, k) { here.push(found.skills[k].folder.clone()) } }
     uses.found_skills(mut fresh, here, now.ns, hiding(found.unread).is_empty())
     uses.Record.save(file, std.json.encode(fresh))?
+    fresh
+}
+
+/// Reads the logs that are new or changed, saves this machine's index, and gives the uses that were asked for, of every machine that keeps its index in the same folder.
+fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answer.Uses>
+    needs { disk.Read, disk.Database, uses.Record, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    if not_counted<answer.Uses>(g, asked) is .Some(no) { return no }
+    let (who, now) = (g.who.clone(), std.sys.Clock.wall())
+    let today = date_of(now.ns)?
+    let p = asked.period
+    if p.since is .Some(d) && d > today { return answer.refused(.WrongUse, "--since is after today, so there is no day to count.") }
+    let to = if p.until is .Some(d) && d < today { d } else { today }
+    let from: Option<std.time.Date> = if p.since is .Some(_) { p.since } else if p.days == 0 { .None } else { .Some(std.time.add_days(to, 1 - p.days.to_i64())) }
+    let lost: Vec<facts.Unread> = []
+    let found = provide { disk.Read.Look(disk.found()) } { scan.read(home, folder, who) }
+    let enabled = reads_history(who)
+    let fresh = if enabled { refresh_count(g, home, found, now, mut lost)? } else { uses.empty(this_machine()) }
     let unsure: Vec<facts.Unread> = []
     let counted_by = records(home, who, mut unsure)
     let (a, all) = look_by(who, home, found, counted_by, unsure)
@@ -294,10 +303,10 @@ fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<
     let (rows, skills) = counted(a, all, q, mut about, known)?
     if !name.is_empty() && about.is_empty() && (q.only is .None || candidates(a, brought, Question { only: .None, ..q.clone() }).is_empty()) { return no_source(a, plugins, home, name) }
     let heard = heard_of(a, known)
-    let out = answer.Uses { from: written(from), to: std.time.format_date(to), here: if q.here { .Some(q.root.clone()) } else { .None }, counted: local_time(now.ns)?, agents: heard, skills, uses: rows, unread: answer.unread(home, a.agents, lost) }
+    let out = answer.Uses { from: written(from), to: std.time.format_date(to), here: if q.here { .Some(q.root.clone()) } else { .None }, counted: if enabled { .Some(local_time(now.ns)?) } else { .None }, agents: heard, skills, uses: rows, unread: answer.unread(home, a.agents, lost) }
 
     let next = answer.allow(lost)
-    if from is .Some(_) {
+    if enabled && from is .Some(_) {
         let args: Vec<str> = ["uses"]
         if !name.is_empty() { args.push(name) }
         args.append_move(["--days", "all"])
@@ -313,12 +322,17 @@ fn count_uses(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<
 
 /// The answer as a person reads it. `matter` are the agents to say something about.
 fn uses_text(who: Vec<agents.Agent>, home: str, q: Question, p: Period, u: answer.Uses, matter: Vec<u64>, lost: Vec<facts.Unread>) -> str {
+    let .Some(at) = u.counted else {
+        let out = "${HISTORY_OFF} Skill use is unknown.\n"
+        for x in lost { out.push("${closed(x, who, home)}\n") }
+        return out
+    }
     let when = if u.from is .Some(first) {
         "${if p.since is .None && p.until is .None { "in the last ${p.days} days, " } else { "" }}${first} to ${u.to}"
     } else { "in all known time${if p.until is .Some(_) { " up to ${u.to}" } else { "" }}${if u.uses.is_empty() { "" } else { ", the first on ${u.uses[u.uses.len() - 1].at[0..10]}" }}" }
     let whom = if q.only is .Some(i) { ", by ${u.agents[i].name}" } else { "" }
     let place = if q.here { ", in ${answer.short(home, q.root)} and ${if q.repo.is_empty() { "below" } else { "its worktrees" }}" } else { "" }
-    let out = "Uses${if q.name.is_empty() { "" } else { " of ${q.name}" }} ${when}${whom}${place}. Counted ${day(u.counted)}. One use is one session in which the skill was typed, called or read as a file.\n"
+    let out = "Uses${if q.name.is_empty() { "" } else { " of ${q.name}" }} ${when}${whom}${place}. Counted ${day(at)}. One use is one session in which the skill was typed, called or read as a file.\n"
     let (none, unknown): (Vec<str>, Vec<str>) = ([], [])
     if u.skills.is_empty() && !q.name.is_empty() && q.only is .Some(i) { out.push("${u.agents[i].name} cannot load ${q.name} from here, and no use of it by ${u.agents[i].name} is known.\n") }
     if !u.uses.is_empty() { out.push("  total  typed called   read  skill (agents)\n") }

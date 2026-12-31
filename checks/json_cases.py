@@ -986,14 +986,19 @@ def all_of(folder):
     return {str(p.relative_to(folder)): (oct(p.lstat().st_mode), os.readlink(p) if p.is_symlink() else p.is_file() and (p.read_bytes(), p.stat().st_mtime_ns)) for p in folder.rglob("*") if "skill-studio-blood" not in str(p)}
 
 
-def history_permission():
-    """An older change with agent names must not overrule a newer decision about reading logs. See change.same."""
-    home = new_home(("pdf",), TWO)
+def one_claude_session(home):
     session = home / ".claude/projects/session/one.jsonl"
     session.parent.mkdir(parents=True)
     read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md")}}
     row = {"type": "assistant", "cwd": str(home), "sessionId": "one", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "message": {"content": [read]}}
     session.write_text(json.dumps(row, separators=(",", ":")) + "\n")
+    return session
+
+
+def history_permission():
+    """An older change with agent names must not overrule a newer decision about reading logs. See change.same."""
+    home = new_home(("pdf",), TWO)
+    one_claude_session(home)
 
     def save(*words):
         return ask(home, "agents", "settings", *words)["undo"]
@@ -1024,9 +1029,38 @@ def history_permission():
          and not ask(home, "list")["data"]["history"], refused["said"])
 
 
+def history_off():
+    """No command should recommend a count that cannot work, read a session or replace the last count. See reads_history."""
+    home = new_home(("pdf",), TWO)
+    session = one_claude_session(home)
+    folder = home / ".agents/skill-studio-blood/uses"
+
+    def blocked(more):
+        os.utime(session, (1, session.stat().st_mtime))
+        before = {p.name: p.stat().st_mtime_ns for p in folder.glob("*.json")}
+        commands = (["list"], ["list", "--all-repos"], ["repo"], ["advice"], ["look"], ["show", "pdf"], ["agents"], ["uses"])
+        answers = [ask(home, *args, more=more) for args in commands]
+        offers = [args for args, a in zip(commands, answers) if "skill-studio uses" in a["said"] or any(n["args"][0] == "uses" for n in a["next"])]
+        count = answers[-1]["data"]
+        after = {p.name: p.stat().st_mtime_ns for p in folder.glob("*.json")}
+        case("no history is read, counted or suggested " + ("before first consent" if more else "after turning it off"),
+             all(a["end"] == "Done" for a in answers) and not offers and not count["uses"] and count["counted"] is None
+             and session.stat().st_atime == 1 and before == after, [offers, count["counted"], before, after])
+
+    blocked({"SKILL_STUDIO_HISTORY": "ask"})
+    ask(home, "agents", "settings", "on")
+    offered = ask(home, "repo")["next"]
+    found = ask(home, "uses")["data"]["uses"]
+    case("allowing history offers the first count and reads the session",
+         any(n["args"] == ["uses"] for n in offered) and len(found) == 1, [offered, found])
+    ask(home, "agents", "settings", "off")
+    blocked({})
+
+
 def which_agents_count():
     """When these fail: `counting` in the package `app`, or a command that goes by other agents than `Run.who`."""
     history_permission()
+    history_off()
     few = new_home(agents=TWO)
     rows = ask(few, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
     case("an agent that is not on this Mac is in no answer, and agents names it", ids(rows["agents"]) == ids(ask(few, "list")["data"]["agents"]) == ["claude", "codex"] and ids(rows["absent"]) == ["opencode", "pi", "cursor", "grok"] and "Cursor" not in run(few, "look").stdout + run(few, "show", "pdf").stdout, rows)

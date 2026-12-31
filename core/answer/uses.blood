@@ -24,4 +24,4 @@ pub struct Use { skill: str, agent: str, session: str, folder: Option<str>, repo
 
 /// `from` is `None` for all known time, and `here` for every folder.
 @derive(Eq, Show, std.Json)
-pub struct Uses { from: Option<str>, to: str, here: Option<str>, counted: str, agents: Vec<Heard>, skills: Vec<Used>, uses: Vec<Use>, unread: Vec<Unread> }
+pub struct Uses { from: Option<str>, to: str, here: Option<str>, counted: Option<str>, agents: Vec<Heard>, skills: Vec<Used>, uses: Vec<Use>, unread: Vec<Unread> }

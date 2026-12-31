@@ -180,8 +180,8 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`record.sources`** are the names of the entries of [Sources](#sources) the copy comes from. It is empty for one made by hand, and null when that is not known.
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used"**: so it is too when a folder of an agent's logs was closed at the last count. With `--agent` only that agent's uses count.
 - **`record.by_agent`** is only in `list`, without `--agent`: `[{ "agent": "codex", "used": { "sessions": 1, … } }]`, one for each of `agents`. `used` is what `list --agent codex` has there, so null is not known. It is left out while `counted` is null. A reader that lets a person choose an agent needs no other question.
-- **`history`** names the agents whose logs may be read. When empty, the window clears Activity and skips `uses`. In this case `counted` is null even if there was a count before.
-- **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
+- **`history`** names the agents whose logs may be read. When empty, the window clears Activity and skips `uses`. In this case `counted` is null even if there was a count before. No command suggests `uses` while reading history is off for all selected agents.
+- **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. With history allowed, it is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
   nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
@@ -197,7 +197,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - Every other option works on all rows, before `--sort` and `--limit`. `--not claude` goes by what Claude Code has in the folder the row is from. `--here` leaves out the home folder.
 - **`unread`** has what cannot be read in any of them. One closed repo hides no other.
 - **`watch`** has the paths of all of them, also those where a repo without skills would have its first one.
-- Before `uses` ran here, only added repos are known: `said` says so, and `next` holds `uses`.
+- Before `uses` ran here or while history is off, only added repos are known. `said` says so and `next` holds `uses` only when history is allowed.
 
 ## Repos
 
@@ -214,7 +214,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - It is in `repos` while it is there and has a skill of its own, in a folder where some agent looks in any repo, such as `.claude/skills`. `skills` is how many. Those of plugins, and those that only pi's settings lead to, do not count. An added one that is gone or has none is in `empty`, and one that cannot be read is in `unread`. While the choices file cannot be read, or is one of a later version, it is not known which repos are hidden: then `repos` is empty, and `unread` has that file.
 - **A worktree** is no repo of its own: its main folder counts. Outside git the folder itself does. The home folder is never one, nor is a folder for temporary files outside it.
 - **`hidden`** are those that `repo hide` took out. They stay out after new sessions, until `repo add`.
-- **`counted`** is the time of the last `uses` on this Mac, or null when it did not run here since this program keeps where sessions were started. Then `next` holds `uses`.
+- **`counted`** is the time of the last `uses` on this Mac, or null when history is off or it did not run here since this program keeps where sessions were started. Then `next` holds `uses` only when history is allowed.
 - `repo add PATH...` leaves out each folder that has no skill of its own, and `said` names it: so `repo add ~/src/*` works. It is `Failed` when none is left, or when a path is not there.
 
 ## Scripts that may hide code
@@ -467,6 +467,7 @@ name it asks only for that skill or that source.
 }
 ```
 
+- **`counted`** is null when no selected agent allows history. In that case `uses` reads no sessions or saved counts and leaves any previous count untouched.
 - **Days and times are local**, each time with its own distance to UTC, also over a change of the clock. The first ten characters of a time are its day. `from` and `to` are both
   counted. `from` is null for all known time. The last row of `uses` then has the day of the first use.
 - **`used` is null when it is not known**, never 0: no agent that can load the skill left a history for that time, or some of one could not be read. With 0 sessions
@@ -533,7 +534,7 @@ name it asks only for that skill or that source.
 - **`next`** is the command that does it. `set` accepts it as the answer was made, and after it the same advice is not given again. `why` goes after the name of the skill.
 - **`ids`** are all copies of that name: a choice goes by name. **`agents`** are those that have it on their own now and left a history here, and `chars` is the length of its description, in characters.
 - **`left_out`** are the skills that no agent started by itself either, and that nothing is advised for, by the reason. Not in it are those the person chose something for with `set`, those of plugins, and those no agent has on its own.
-- **`counted`** is as in [List](#list). An agent in it that left no history is taken as not used. It is null when nothing was counted, or not in the last 7 days. Then both lists are empty, and `next` of the answer holds `uses`.
+- **`counted`** is as in [List](#list). An agent in it that left no history is taken as not used. It is null when nothing was counted, or not in the last 7 days. Then both lists are empty and `next` holds `uses` only when history is allowed.
 
 ## Limit
 

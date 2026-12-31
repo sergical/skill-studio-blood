@@ -21,11 +21,14 @@ fn counting(home: str, all: Vec<agents.Agent>) -> Agents needs { disk.Read, std.
 /// The choices file as it is now, also when it cannot be opened: `no` then says so.
 fn choices_now(home: str) -> wants.Choices needs { disk.Read } { load_wishes(home) catch { std.sys.IoError { kind, .. } => wants.Choices { wishes: [], repos: [], no: "cannot be read: ${kind}.", later: false } } }
 
+fn reads_history(who: Vec<agents.Agent>) -> bool { who.any { a => a.no_history.is_empty() } }
+const HISTORY_OFF: str = "Reading agent history is off for all selected agents."
+
 /// The records of uses, with what they hold of the agents `who` alone. `lost` gets what could not be read, also the choices file: without it nobody knows which repos and agents are hidden.
 fn records(home: str, who: Vec<agents.Agent>, mut lost: Vec<facts.Unread>) -> Vec<uses.Index> needs { disk.Read } {
     let c = choices_now(home)
     if c.hidden is .None { lost.push(facts.Unread { path: std.path.join(home, WANTS), by: "", why: "It ${c.no} Until then it is not known which repos and agents are hidden, so no such repo is looked at, every agent counts, and no history is read", privacy: false, of: .History, agents: [] }) }
-    if who.all({ a => !a.no_history.is_empty() }) { return [] }
+    if !reads_history(who) { return [] }
     uses.load(std.path.join(home, USES), mut lost).map { x => uses.only(x, who) }
 }
 
@@ -82,7 +85,7 @@ fn list_agents(g: Agents, home: str, folder: str) -> answer.Answer<answer.Agents
     if !g.absent.is_empty() && !none { out.push("Not found on this Mac: ${called_all(g.absent)}\n") }
     for u in not_read(a, from) { out.push("${closed(u, a.agents, home)}\n") }
     let next: Vec<answer.Next> = if g.hidden.is_empty() { [] } else { [show_again(g.hidden)] }
-    if count is .None && g.who.any({ a => a.no_history.is_empty() }) { next.push(answer.Next { say: "To see when each was last used", args: ["uses"] }) }
+    if count is .None && reads_history(g.who) { next.push(answer.Next { say: "To see when each was last used", args: ["uses"] }) }
     answer.Answer { next, ..answer.done(out, answer.Agents { agents: rows, hidden: answer.agents_of(g.hidden), absent: answer.agents_of(g.absent), unread: answer.unread(home, a.agents, not_read(a, from)), counted: if count is .Some(c) { .Some(c.at) } else { .None } }) }
 }
 

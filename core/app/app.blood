@@ -97,9 +97,18 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
     if name == "list" && json { return answer.print(list_to_follow(home, folder, asked, told)?, name, json) }
     let g = counting(home, scan.here(home, told))
+    if name == "uses" {
+        if !reads_history(g.who) { return answer.print(count_uses(g, home, folder, asked)?, name, json) }
+        // One count at a time reads the record, brings it up to date and saves it. A second one waits as long as that takes. Showing counts does not wait for that.
+        std.sys.Fs.make_dir_all(std.path.join(home, USES))?
+        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) {
+            let g = counting(home, g.all)
+            count_uses(g, home, folder, asked)?
+        }?, name, json)
+    }
     let who = g.who
     // A command that writes, and a count, ask that once no other run is at work.
-    if !asked.writes && name != "uses" && not_counted<bool>(g, asked) is .Some(no) { return answer.print(no, name, json) }
+    if !asked.writes && not_counted<bool>(g, asked) is .Some(no) { return answer.print(no, name, json) }
     if name == "agents" && asked.words == ["settings"] { return answer.print(agent_settings(g, home), name, json) }
     if name == "agents" && !asked.writes { return answer.print(list_agents(g, home, folder)?, name, json) }
     let shell_room = std.sys.Env.var(sources.CLAUDE_ROOM) ?? ""
@@ -149,14 +158,6 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "history" { return answer.print(history(r, asked.words, asked.limit)?, name, json) }
     if name == "hashes" { return answer.print(hashes(look(who, home, folder), home), name, json) }
     if name == "paths" { return answer.print(paths(asked.words[0])?, name, json) }
-    if name == "uses" {
-        // One count at a time reads the record, brings it up to date and saves it. A second one waits as long as that takes. Showing counts does not wait for that.
-        std.sys.Fs.make_dir_all(std.path.join(home, USES))?
-        return answer.print(std.sys.Fs.with_lock(std.path.join(home, "${USES}/lock"), .Exclusive) {
-            let g = counting(home, g.all)
-            if not_counted<answer.Uses>(g, asked) is .Some(no) { no } else { count_uses(g, home, folder, asked)? }
-        }?, name, json)
-    }
     if name == "new" {
         let text = given_text()?
         if unwritten(who, asked.words[0], text) is .Some(why) { return answer.print(answer.refused<answer.Changed>(.Failed, "Nothing was changed, because ${why}"), name, json) }

@@ -73,6 +73,7 @@ fn differences(a: Look, agent: u64, room: Option<Room>) -> str {
 
 /// The uses the last run of `uses` counted, in one line, without reading any log.
 fn uses_line(a: Look, used: Vec<uses.Count>) -> str {
+    if !reads_history(a.agents) { return "${HISTORY_OFF} Skill use is unknown.\n" }
     if a.counted.is_empty() && a.facts.unread.any({ u => u.of is .History && u.agents.is_empty() }) { return "How often skills were used is not known: what was counted cannot be read.\n" }
     if a.counted.is_empty() { return "Uses are not counted yet. Run: skill-studio uses\n" }
     let ran = ""
