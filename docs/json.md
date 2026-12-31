@@ -21,7 +21,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 | `end` | Exit | Means | `data` | `undo` |
 |---|---|---|---|---|
 | `Done` | 0 | All of it holds now, also when nothing had to change | yes, or null: see below | if something changed |
-| `Failed` | 1 | Nothing changed, also when `set` asks for what is not in `can`, or `apply` can follow no choice at all. `said` tells why | null | null |
+| `Failed` | 1 | Nothing changed, also when `set` asks for what is not in `can`, or `apply` can follow no choice at all. `said` tells why | null, but for an `update` that [`overlaps`](#updates) stand in the way of: `left` has them | null |
 | `WrongUse` | 2 | The words after the command are wrong. Nothing changed | null | null |
 | `Busy` | 3 | Another run holds the lock, also after a wait of 2 s. Nothing changed | null | null |
 | `Partial` | 4 | Some of it holds, some does not. `said` names both | what holds now, or null: see below | the part that changed |
@@ -393,6 +393,17 @@ name it asks only for that skill or that source.
 - **`turned`** has each agent that counts and stands to the skill, or to the one inside it that `name` says, otherwise after the update than before, in the words of `state`, and null for one that does not load it. The preview has it too.
 - **`before`** is there only for a skill that `--from` moves: the source it came from until then. `from` is a commit of that one, and `to` one of `source`.
 - **`given_up`** is there only with `--original`: the files that the person had edited, added or deleted, by their paths in the skill, which are the source's from then on. It is empty for a skill that was not edited, and not there when it is not known which files were. The preview has it too.
+- **`kept`** is there only for a skill that the person edited and `update` merged: the files in which their edits stay, by their paths in the skill. It is empty when the new version has each of them, byte for byte. The preview has it too.
+- **`overlaps`** are the places that the person and the new version both changed, each otherwise. A skill with one is not updated: they stand in its entry of `left`, also when `end` is `Failed` because nothing else was asked for. With `--mine` they stand in `updates`, and the person's are in those places. The field is not there when there is none.
+
+```json
+"overlaps": [
+  { "path": "SKILL.md", "why": null, "here": { "from": 7, "lines": ["Mine."] }, "there": { "from": 7, "lines": ["Newer."] } },
+  { "path": "run.sh", "why": "you deleted it, and the new version changed it.", "here": null, "there": null }
+]
+```
+
+  `here` is what the person has and `there` what the new version has, each with the number of its first line. Without `lines` the lines that stood before `from` were taken out. What the person chose is written into both, so a number in `there` may be higher than in the source by those lines. Both are null for a file that cannot be put together line by line, and `why` says what each did.
 
 ## Skills of a git repo
 

@@ -1,0 +1,161 @@
+/// How `update` puts the newer version of a skill together with what a person edited in it: file by file against the version that both began with, and a text line by line.
+namespace app
+
+/// Lines `from` to `to` of a text, counted from 0 and without the last one, which are `at` to `end` in another version of it.
+@derive(Copy)
+struct Turn { from: u64, to: u64, at: u64, end: u64 }
+
+/// The lines of `text`, each with its end.
+fn whole_lines(text: str) -> Vec<str> {
+    let out = text.split("\n").map { l => "${l}\n" }
+    let last = out.pop() ?? ""
+    if last.len() > 1 { out.push(last[0..last.len() - 1].clone()) }
+    out
+}
+
+/// Lines `from` to `to` of `all` without their ends.
+fn bare_lines(all: Vec<str>, from: u64, to: u64) -> Vec<str> { all.slice(from, to).map { l => { let text = std.text.strip_suffix(l, "\n") ?? l; std.text.strip_suffix(text, "\r") ?? text } } }
+
+/// What is otherwise in `now` than in `was`, in order, with a line that stays between any two. The same edit made in two versions is at the same lines in both, also between lines that repeat.
+fn turns(was: str, now: str) -> Vec<Turn> {
+    let out: Vec<Turn> = []
+    for e in diff.compare(was, now, diff.Options {}, was.len() + now.len()).edits {
+        if e.op is .Equal { continue }
+        let n = out.len()
+        if n > 0 && out[n - 1].to == e.a_start && out[n - 1].end == e.b_start { out[n - 1].to += e.a_len; out[n - 1].end += e.b_len } else { out.push(Turn { from: e.a_start, to: e.a_start + e.a_len, at: e.b_start, end: e.b_start + e.b_len }) }
+    }
+    out
+}
+
+/// Where lines `from` to `to` are in another version, all of whose changes there are `some`.
+fn led_by(some: Vec<Turn>, from: u64, to: u64) -> (u64, u64) { let last = some[some.len() - 1]; (some[0].at - (some[0].from - from), last.end + (to - last.to)) }
+
+/// THE RULE of a merge, for one text: what only one of `own` and `its` changed since `was` is taken from that one, and what both changed alike is taken once. Changes with no line between them that stays are one. Where both changed a place, each otherwise, `own` stands in the text, and the second is each such place in both.
+fn joined(was: str, own: str, its: str) -> (str, Vec<(answer.Lines, answer.Lines)>) {
+    let (first, a, b) = (whole_lines(was), whole_lines(own), whole_lines(its))
+    let (mine, theirs) = (turns(was, own), turns(was, its))
+    let (out, clashes): (Vec<str>, Vec<(answer.Lines, answer.Lines)>) = ([], [])
+    let (at, i, j): (u64, u64, u64) = (0, 0, 0)
+    while i < mine.len() || j < theirs.len() {
+        let from = if j == theirs.len() || (i < mine.len() && mine[i].from < theirs[j].from) { mine[i].from } else { theirs[j].from }
+        let (to, m, n) = (from, i, j)
+        loop {
+            if m < mine.len() && mine[m].from <= to { to = std.num.max(to, mine[m].to); m += 1 } else if n < theirs.len() && theirs[n].from <= to { to = std.num.max(to, theirs[n].to); n += 1 } else { break }
+        }
+        out.append_move(first.slice(at, from))
+        if m == i { let (x, y) = led_by(theirs.slice(j, n), from, to); out.append_move(b.slice(x, y)) } else {
+            let (x, y) = led_by(mine.slice(i, m), from, to)
+            out.append_move(a.slice(x, y))
+            if n > j {
+                let (v, w) = led_by(theirs.slice(j, n), from, to)
+                if a.slice(x, y) != b.slice(v, w) { clashes.push((answer.Lines { from: x + 1, lines: bare_lines(a, x, y) }, answer.Lines { from: v + 1, lines: bare_lines(b, v, w) })) }
+            }
+        }
+        at = to
+        i = m
+        j = n
+    }
+    out.append_move(first.slice(at, first.len()))
+    (std.text.join(out, ""), clashes)
+}
+
+/// How a merge takes something in a skill: as the person has it, as the new version has it, line by line, or not at all, since each made something else of it.
+@derive(Eq, Show, Copy)
+enum Take { Own, Its, Lines, None }
+
+fn is_file(i: Option<fetch.Item>) -> bool { i is .Some(x) && x.mode.starts_with("100") }
+
+/// The same rule for a whole file, a link or a folder, by what each version has there. Of two files the text and the bit that lets it run are asked for one by one.
+fn way_of(was: Option<fetch.Item>, own: Option<fetch.Item>, its: Option<fetch.Item>) -> Take {
+    if own == its || own == was { .Its } else if its == was { .Own } else if is_file(own) && is_file(its) && (was is .None || is_file(was)) { .Lines } else { .None }
+}
+
+/// What is at `path` in a version that has the files `all`. A folder counts as one thing with all that is in it.
+fn thing_at(all: Vec<fetch.Item>, path: str) -> Option<fetch.Item> {
+    if all.find({ i => i.path == path }) is .Some(i) { return .Some(i.clone()) }
+    let inside = all.filter { i => i.path.starts_with("${path}/") }
+    if inside.is_empty() { .None } else { .Some(fetch.Item { path: path.clone(), mode: "040000", hash: std.text.join(inside.map { i => "${i.mode} ${i.hash} ${i.path}" }, "\n") }) }
+}
+
+/// What a version did with something that was `was` and is `now`, in words.
+fn done_to(was: Option<fetch.Item>, now: Option<fetch.Item>) -> str {
+    let (.Some(a), .Some(b)) = (was.clone(), now.clone()) else { return if now is .None { "deleted it" } else { "added it" } }
+    if is_file(was) == is_file(now) && (a.mode == b.mode || is_file(now)) { "changed it" } else { "made it a ${if is_file(now) { "file" } else if b.mode == "040000" { "folder" } else { "link" }}" }
+}
+
+/// Puts `bytes` at `path`, where a file is, with the bits of the file `like`.
+fn put_as(path: str, bytes: [u8], like: str, room: str) needs { disk.Change } fails { std.sys.IoError } {
+    let spare = std.path.join(room, "was/${std.enc.hex_str(disk.file_hash("${path}\n${like}"))}.${std.enc.hex_str(disk.file_hash(bytes))}")
+    disk.Change.stage(spare, bytes, like, 0o644u32)?
+    disk.Change.swap(spare, path)?
+}
+
+/// Writes what the person did to the files `edited` in the folder `own` into `its`, a copy of the new version. `was` is a copy of the one that both began with, and in both copies stands already what `set` wrote. Gives back the files that are not the new version's then, and where the two overlap: there the person's stands.
+fn merged(was: str, own: str, its: str, edited: Vec<str>, room: str) -> (Vec<str>, Vec<answer.Overlap>) needs { std.sys.Fs, disk.Read, disk.Change } fails { std.sys.IoError } {
+    let (old, here, new): (Vec<fetch.Item>, Vec<fetch.Item>, Vec<fetch.Item>) = ([], [], [])
+    fetch.files(was, "", mut old)?
+    fetch.files(own, "", mut here)?
+    fetch.files(its, "", mut new)?
+    // What is below a file or a link of the source is not a thing by itself: there the person made a folder of that.
+    let paths: Vec<str> = []
+    for e in edited {
+        let above = old.filter { i => e.starts_with("${i.path}/") }.map { i => i.path.clone() }
+        above.append_move(new.filter { i => e.starts_with("${i.path}/") }.map { i => i.path.clone() })
+        above.sort_by { x, y => std.text.cmp(x, y) }
+        let path = if above.is_empty() { e.clone() } else { above[0].clone() }
+        if !paths.contains(path) { paths.push(path) }
+    }
+    // What the person deleted goes first: something else of theirs may be in its place.
+    let (gone, there) = (paths.filter { p => thing_at(here, p) is .None }, paths.filter { p => thing_at(here, p) is .Some(_) })
+    gone.append_move(there)
+    let (kept, overlaps): (Vec<str>, Vec<answer.Overlap>) = ([], [])
+    for path in gone {
+        let (a, b, c) = (thing_at(old, path), thing_at(here, path), thing_at(new, path))
+        let (from, to, how, why) = (std.path.join(own, path), std.path.join(its, path), way_of(a, b, c), "")
+        if how is .Its { continue }
+        kept.push(path.clone())
+        if how is .Lines && b is .Some(x) && c is .Some(y) {
+            let (base, bytes) = (a.clone() ?? fetch.Item { path: path.clone(), mode: x.mode.clone(), hash: "" }, std.bytes.Bytes.new())
+            let like = if (if x.mode == base.mode { y.mode } else { x.mode }) == x.mode { from.clone() } else { to.clone() }
+            if x.hash == base.hash || x.hash == y.hash { disk.Read.read_into(to, mut bytes)? } else if y.hash == base.hash { disk.Read.read_into(from, mut bytes)? } else {
+                let (first, mine, theirs) = (if a is .None { ("", "") } else { text_in(std.path.join(was, path))? }, text_in(from)?, text_in(to)?)
+                why = if !mine.1.is_empty() { mine.1 } else if !theirs.1.is_empty() { theirs.1 } else { first.1 }
+                if why.is_empty() {
+                    let (text, clashes) = joined(first.0, mine.0, theirs.0)
+                    bytes.push_str(text)
+                    for (x, y) in clashes { overlaps.push(answer.Overlap { path: path.clone(), why: .None, here: .Some(x.clone()), there: .Some(y.clone()) }) }
+                }
+            }
+            if why.is_empty() { put_as(to, bytes.view_of(), like, room)?; continue }
+        }
+        if !(how is .Own) { overlaps.push(answer.Overlap { path: path.clone(), why: .Some("you ${done_to(a, b)}, and the new version ${done_to(a, c)}.${if why.is_empty() { "" } else { " ${why}" }}"), here: .None, there: .None }) }
+        std.sys.Fs.remove_tree(to)?
+        let .Some(x) = b else { continue }
+        std.sys.Fs.make_dir_all(std.path.parent(to) ?? its)?
+        if x.mode == "120000" { std.sys.Fs.symlink(disk.Read.read_link(from)?, to)? } else if x.mode == "040000" { disk.Change.copy(from, to)? } else { let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})? }
+    }
+    kept.sort_by { x, y => std.text.cmp(x, y) }
+    overlaps.sort_by { x, y => std.text.cmp(x.path, y.path) }
+    (kept, overlaps)
+}
+
+/// The lines `l` as a person counts them.
+fn line_words(l: answer.Lines) -> str { if l.lines.is_empty() { "nothing at line ${l.from}" } else if l.lines.len() == 1 { "line ${l.from}" } else { "lines ${l.from} to ${l.from + l.lines.len() - 1}" } }
+
+/// The most lines of one side that an overlap shows as text.
+const MOST_SHOWN: u64 = 5
+
+/// Each of `all` with where it is, and with `lines` what both have there.
+fn overlap_words(all: Vec<answer.Overlap>, lines: bool) -> str {
+    let out = ""
+    for o in all {
+        let (.Some(here), .Some(there)) = (o.here.clone(), o.there.clone()) else { out.push("  ${o.path}: ${o.why ?? ""}\n"); continue }
+        out.push("  ${o.path}, ${line_words(here)} here and ${line_words(there)} in the new version\n")
+        if !lines { continue }
+        for (word, side) in [("here:", here), ("new: ", there)] {
+            for l in side.lines.slice(0, std.num.min(MOST_SHOWN, side.lines.len())) { out.push("    ${word} ${l}\n") }
+            if side.lines.len() > MOST_SHOWN { out.push("    ${word} … and ${plural(side.lines.len() - MOST_SHOWN, "more line")}\n") }
+        }
+    }
+    out
+}

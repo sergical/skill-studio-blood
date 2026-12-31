@@ -434,6 +434,13 @@ def original(h):
     return "update csv --original"
 
 
+# The same for an edit that is merged with the new version, and stays.
+def merged(h):
+    git_update(h)
+    with open(h / ".agents/skills/csv/SKILL.md", "a") as f: f.write("Mine.\n")
+    return "update csv --newest"
+
+
 # The key by which a row is told from others, its source, changes with it.
 def dotagents_move(h):
     dotagents_update(h)
@@ -468,7 +475,7 @@ def many_set(h):
     return "set pdf lint ask"
 
 
-CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_own, original, dotagents_move, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
+CASES = [plain_add, undo_add, git_add, undo_git, git_update, npx_update, dotagents_update, dotagents_own, original, merged, dotagents_move, undo_moved, first_new, undo_new, middle_undo, many_set, plain_fix, undo_fix, parent_set, parent_undo, parent_redo, copy_undo, copy_remove, history, plain_set, plain_undo, plain_redo, one_remove, plain_remove, undo_remove, redo_remove, npx_remove, dotagents_remove, repo_apply, repo_add, private_folder, no_shared, no_shared_link]
 # Cases stopped twice before a whole run.
 TWICE = [plain_undo]
 # Cases where, after each stop, what history and the two previews pick is held against what was picked before: the same command run again whole must take that one.

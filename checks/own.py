@@ -145,6 +145,48 @@ def original():
     case("... and it is never for all, or for a whole source", 0 not in codes and now(home) == was, codes)
 
 
+def described(top, name="pdf"): at = top / f".agents/skills/{name}/SKILL.md"; at.write_text(at.read_text().replace(f"About {name}.", f"My {name}."))
+def lines_of(a): return [(o["path"], o["here"] and (o["here"]["from"], o["here"]["lines"]), o["there"] and (o["there"]["from"], o["there"]["lines"])) for l in a["data"]["left"] for o in l.get("overlaps", [])]
+
+
+def merged():
+    home = new("merge", "npx"); shared = home / ".agents/skills/pdf"; do(home, "own", "pdf"); do(home, "set", "pdf", "ask"); described(home); write(shared / "notes.txt", "Mine.\n"); was = now(home); seen = do(home, "outdated", "pdf")
+    look = do(home, "update", "pdf", "--preview"); held = now(home) == was; a = do(home, "update", "pdf"); text = (shared / "SKILL.md").read_text(); wants = (home / ".agents/wants.toml").read_text(); state = do(home, "list", "pdf")["data"]["skills"][0]["all"]["state"]
+    # When this fails: `merged` in app/merge.blood, or `merges` in `read_new`.
+    case("update brings what is new in a skill of the person's own together with their edits, and the choice and the new commit are there", held and ["update", "pdf"] in offers(seen) and look["end"] == a["end"] == "Done" and [x["data"]["updates"][0]["kept"] for x in (look, a)] == [["SKILL.md", "notes.txt"]] * 2 and "My pdf." in text and "Newer." in text and text.count("disable-model-invocation: true") == 1 and state == "ask" and (shared / "notes.txt").read_text() == "Mine.\n" and (shared / "steps.txt").read_text() == "two\n" and f'at = "{LAST}"' in wants, [look, a, text, wants])
+    after = now(home); again = do(home, "update", "pdf"); still = now(home) == after; do(home, "undo"); undone = now(home) == was; do(home, "redo")
+    case("... then it is the newest, undo brings back every byte, and redo makes it again", "The newest already" in again["said"] and still and undone and now(home) == after, again)
+
+    home = new("overlap", "npx"); shared = home / ".agents/skills/pdf"; do(home, "own", "pdf"); do(home, "set", "pdf", "ask"); described(home); edit(home); was = now(home); look = do(home, "update", "pdf", "--preview"); a = do(home, "update", "pdf")
+    # When this fails: `joined`, or what `read_new` does with `overlaps`.
+    case("where both changed the same lines nothing is written, and the answer has the file, both sides' lines and three ways on", [x["end"] for x in (look, a)] == ["Failed"] * 2 and now(home) == was and [lines_of(x) for x in (look, a)] == [[("SKILL.md", (7, ["Mine."]), (7, ["Newer."]))]] * 2 and "SKILL.md, line 7 here and line 7 in the new version" in a["said"] and offers(a) == [["update", "pdf", "--mine"], ["update", "pdf", "--original"], ["update", "pdf"]], [look, a])
+    b = do(home, "update", "pdf", "--mine"); text = (shared / "SKILL.md").read_text(); wants = (home / ".agents/wants.toml").read_text(); mine = now(home); c = do(home, "update", "pdf"); do(home, "undo")
+    case("... --mine keeps the person's lines there and takes all the rest, once, and undo brings back every byte", b["end"] == c["end"] == "Done" and "Mine." in text and "Newer." not in text and "My pdf." in text and (shared / "steps.txt").read_text() == "one\n" and mine[".agents/skills/pdf/steps.txt"] == b"two\n" and f'at = "{LAST}"' in wants and "yours is in its place" in b["said"] and "The newest already" in c["said"] and now(home) == was, [b, text, c])
+    at = shared / "SKILL.md"; at.write_text(at.read_text().replace("Mine.\n", "Newer.\nMine.\n")); a = do(home, "update", "pdf"); at.write_text(at.read_text().replace("Newer.\nMine.\n", "Newer.\n")); b = do(home, "update", "pdf")
+    case("... and once their lines say the same it goes without --mine", a["end"] == "Failed" and b["end"] == "Done" and "My pdf." in at.read_text(), [a, b])
+
+    home = new("both", "npx"); do(home, "own", "pdf", "csv"); described(home, "csv"); edit(home); was = now(home); a = do(home, "update", "--all"); after = now(home)
+    case("update --all merges the skills without an overlap, and names the one that stays", a["end"] == "Partial" and [u["name"] for u in a["data"]["updates"] if u.get("kept")] == ["csv"] and "pdf" in [l["id"].split("/")[-1] for l in a["data"]["left"]] and lines_of(a) and all(after[k] == was[k] for k in was if "/pdf/" in k) and b"My csv." in after[".agents/skills/csv/SKILL.md"] and b"Newer." in after[".agents/skills/csv/SKILL.md"], a)
+
+    # Whole files, each changed by one side or by both.
+    home = new("kinds", "npx"); at = home / ".agents/skills/kinds"; shutil.copytree(OLD / "skills/kinds", at, symlinks=True); write(home / ".agents/wants.toml", f'form = 1\n\n[skills]\nkinds = {{ from = "acme/kit", path = "skills/kinds", at = "{FIRST}" }}\n')
+    (at / "run.sh").chmod(0o755); (at / "mine-gone.txt").unlink(); (at / "their-gone.txt").write_text("Mine.\n"); (at / "their-change.txt").unlink(); (at / "picture").write_bytes(b"\0mine"); (at / "refs/a.txt").rename(at / "refs/b.txt"); (at / "mine-link.txt").unlink(); (at / "mine-link.txt").symlink_to("run.sh"); write(at / "own/new.txt", "Mine.\n"); (at / "same.txt").write_text("New.\n")
+    was = now(home); a = do(home, "update", "kinds"); whys = {o["path"]: o["why"] for l in a["data"]["left"] for o in l["overlaps"]}; held = now(home) == was; b = do(home, "update", "kinds", "--mine"); got = {str(p.relative_to(at)): os.readlink(p) if p.is_symlink() else p.read_bytes() for p in at.rglob("*") if p.is_symlink() or p.is_file()}
+    # When this fails: `way_of`, or the end of `merged`.
+    case("a file that one deleted and the other changed, and one that is no text, are overlaps, in words", held and a["end"] == "Failed" and whys == {"picture": "you changed it, and the new version changed it. It is not text.", "their-change.txt": "you deleted it, and the new version changed it.", "their-gone.txt": "you changed it, and the new version deleted it."}, a)
+    case("... and with --mine the person's stands there, and each file that one side alone added, deleted, renamed, linked or made to run is as that side has it", b["end"] == "Done" and got == {"SKILL.md": text_of("kinds", "Newer.\n").encode(), "run.sh": b"new\n", "their-gone.txt": b"Mine.\n", "picture": b"\0mine", "refs/b.txt": b"a\n", "mine-link.txt": "run.sh", "own/new.txt": b"Mine.\n", "same.txt": b"New.\n", "their-new.txt": b"new\n"} and os.access(at / "run.sh", os.X_OK), [b, got])
+
+    # Each of the two headers can be read, and both together have a key twice.
+    home = new("header", "npx"); (home / ".pi/agent").mkdir(parents=True); at = home / ".agents/skills/two"; shutil.copytree(OLD / "skills/two", at); write(home / ".agents/wants.toml", f'form = 1\n\n[skills]\ntwo = {{ from = "acme/kit", path = "skills/two", at = "{FIRST}" }}\n'); file = at / "SKILL.md"; file.write_text(file.read_text().replace("---\nname", "---\nlicense: Mine\nname", 1)); was = now(home); a = do(home, "update", "two")
+    # When this fails: the look at each agent in `update`.
+    case("a merge that an agent could not load any more is not made, and the answer says why", a["end"] == "Failed" and now(home) == was and "pi could not load it with what is new and what you edited together" in a["said"] and ["update", "two", "--original"] in offers(a), a)
+
+    home = new("no-commit", "npx"); file = home / ".agents/.skill-lock.json"; file.write_text(re.sub(r'\s+"commit": "\w+",', "", file.read_text())); do(home, "own", "pdf"); described(home); was = now(home); a = do(home, "update", "pdf")
+    # When this fails: `may`.
+    case("without a commit in the record nothing is merged, and --original is offered", a["end"] == "Failed" and now(home) == was and "does not say which commit" in a["said"] and offers(a) == [["update", "pdf", "--original"]], a)
+    codes = [start(home, home, PROGRAM, "update", *w, "--mine").returncode for w in (["--all"], ["acme/kit"], ["pdf", "--original"])]; case("--mine is for skills by name, and not with --original", codes == [2, 1, 2] and now(home) == was, codes)
+
+
 def taken_back():
     home = new("back", "dot"); file = home / ".agents/agents.toml"; old = file.read_text(); do(home, "own", "pdf"); edit(home); quiet = do(home, "look"); file.write_text(old); seen = do(home, "look"), do(home, "show", "pdf"), do(home, "outdated", "pdf"); do(home, "own", "pdf"); after = do(home, "look")
     # When this fails: `claimed` in app/own.blood.
@@ -157,9 +199,9 @@ def reviewed():
     # When this fails: `foremost` or `held` in `owned`.
     case("a second folder with a skill of that name does not hide the installer's: both are named, and without it own works", a["end"] == "Failed" and held and ["remove", "~/.claude/skills/backup"] in offers(a) and ["remove", "~/.agents/skills/pdf"] in offers(a) and b["end"] == "Done" and "pdf" not in (home / ".agents/.skill-lock.json").read_text(), [a, b])
 
-    home = new("gone", "dot"); do(home, "own", "pdf"); (home / ".agents/skills/pdf/guide.txt").unlink(); was = now(home); a = do(home, "outdated", "pdf"); b = do(home, "update", "pdf")
+    home = new("gone", "dot"); do(home, "own", "pdf"); (home / ".agents/skills/pdf/guide.txt").unlink(); a = do(home, "outdated", "pdf"); b = do(home, "update", "pdf")
     # When this fails: `exact` in `changes` in fetch/compare.blood.
-    case("a link that a person took out of their skill is an edit", a["data"]["sources"][0]["skills"][0]["edited"] is True and b["end"] == "Failed" and now(home) == was, [a, b])
+    case("a link that a person took out of their skill is an edit, which stays", a["data"]["sources"][0]["skills"][0]["edited"] is True and b["end"] == "Done" and b["data"]["updates"][0]["kept"] == ["guide.txt"] and ".agents/skills/pdf/guide.txt" not in now(home), [a, b])
 
     home = new("old-lock", "npx", at="p"); top = home / "p"; lock = top / "skills-lock.json"; has = json.loads(lock.read_text()); has["version"] = 1
     for k in has["skills"].values(): del k["commit"], k["skillFolderHash"]
@@ -181,6 +223,8 @@ def real():
     # When this fails: the installer does something new. See what it wrote, and then `dotagents_says` or `without`.
     case("dotagents: install, sync and install leave the edited skill alone, and bring the newest of the others", a["end"] == "Done" and [r.returncode for r in runs] == [0] * 3 and "Mine." in text and "Newer." in (d / "skills/csv/SKILL.md").read_text(), [a, [r.stdout + r.stderr for r in runs], text])
     b = do(home, "outdated", "pdf"), do(home, "look"); case("... and pdf is still ours alone after sync", [s["installer"] for s in b[0]["data"]["sources"]] == ["skill-studio"] and "for it too" not in b[1]["said"], b)
+    home = new("real-merge", "dot"); d = home / ".agents"; start(home, home, *dot, "install"); do(home, "own", "pdf"); described(home); newest = commit({"skills/pdf/more.txt": "again\n"}); a = do(home, "update", "pdf"); runs = [start(home, home, *dot, w) for w in ("install", "sync")]; text = (d / "skills/pdf/SKILL.md").read_text()
+    case("... and after an update has merged what is new, install and sync leave that alone too", a["end"] == "Done" and a["data"]["updates"][0]["kept"] and [r.returncode for r in runs] == [0] * 2 and "My pdf." in text and "Newer." in text and (d / "skills/pdf/more.txt").read_text() == "again\n" and newest in (d / "wants.toml").read_text(), [a, [r.stdout + r.stderr for r in runs], text])
     home = new("real-none", "dot"); edit(home); start(home, home, *dot, "install"); case("... and without own it writes over the edit", "Mine." not in (home / ".agents/skills/pdf/SKILL.md").read_text())
 
     # When one of these three fails: `dotagents_says`, `held_still` or `other_own`.
@@ -233,11 +277,11 @@ if __name__ == "__main__":
     write(BASE / "gitconfig", f'[url "git://127.0.0.1:{port}/"]\n insteadOf = https://github.com/\n[user]\n name = a\n email = a@example.org\n[init]\n defaultBranch = main\n')
     git(KIT, "init", "-q"); git(KIT, "config", "uploadpack.allowFilter", "true"); git(KIT, "config", "uploadpack.allowAnySHA1InWant", "true"); (KIT.parent / "kit.git").symlink_to("kit")
     write(KIT / "shared/terms.txt", "Terms.\n"); (KIT / "skills/pdf").mkdir(parents=True); (KIT / "skills/pdf/guide.txt").symlink_to("steps.txt"); (KIT / "skills/doc").mkdir(); (KIT / "skills/doc/terms.txt").symlink_to("../../shared/terms.txt")
-    FIRST = commit({f"skills/{n}/SKILL.md": text_of(n) for n in NAMES} | {"skills/pdf/steps.txt": "one\n", "skills/tool/SKILL.md": text_of("tool")})
-    OLD = BASE / "old"; git(BASE, "clone", "-q", str(KIT), str(OLD)); LAST = commit({f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in NAMES} | {"skills/pdf/steps.txt": "two\n"})
+    FIRST = commit({f"skills/{n}/SKILL.md": text_of(n) for n in NAMES} | {"skills/pdf/steps.txt": "one\n", "skills/tool/SKILL.md": text_of("tool"), "skills/two/SKILL.md": text_of("two"), "skills/kinds/SKILL.md": text_of("kinds"), "skills/kinds/refs/a.txt": "a\n", "skills/kinds/picture": "\0one"} | {f"skills/kinds/{n}": "one\n" for n in ("run.sh", "mine-gone.txt", "their-gone.txt", "their-change.txt", "mine-link.txt", "same.txt")})
+    OLD = BASE / "old"; git(BASE, "clone", "-q", str(KIT), str(OLD)); (KIT / "skills/kinds/their-gone.txt").unlink(); LAST = commit({f"skills/{n}/SKILL.md": text_of(n, "Newer.\n") for n in (*NAMES, "kinds")} | {"skills/pdf/steps.txt": "two\n", "skills/two/SKILL.md": text_of("two").replace("\n---\nUse", "\nlicense: Theirs\n---\nUse"), "skills/kinds/picture": "\0two", "skills/kinds/same.txt": "New.\n"} | {f"skills/kinds/{n}": "new\n" for n in ("run.sh", "their-change.txt", "their-new.txt")})
     daemon = subprocess.Popen(["git", "daemon", "--export-all", "--reuseaddr", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE / 'srv'}"], env=env(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.5)
     try:
         if "--real" in sys.argv: real()
-        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); taken_back(); reviewed()
+        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); merged(); taken_back(); reviewed()
     finally: daemon.terminate(); daemon.wait(); shutil.rmtree(BASE)
     print(f"{len(wrong)} wrong"); sys.exit(1 if wrong else 0)

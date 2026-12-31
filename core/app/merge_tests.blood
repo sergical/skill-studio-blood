@@ -1,0 +1,58 @@
+namespace app
+
+/// A text of a few lines out of three, so that lines repeat, and sometimes without an end after the last.
+fn drawn(mut t: std.Tape) -> str {
+    let out = ""
+    for _ in 0..t.pick(7) { out.push(["a\n", "b\n", "\n"][t.pick(3)]) }
+    if t.pick(4) == 0 { out.push("c") }
+    out
+}
+
+/// `was` with one or two lines of it taken out, put in or written anew.
+fn edited_text(was: str, mut t: std.Tape) -> str {
+    let all = whole_lines(was)
+    for _ in 0..t.pick(3) {
+        let at = t.pick(all.len() + 1)
+        let new = ["a\n", "x\n", "y\n"][t.pick(3)]
+        let next = all.slice(0, at)
+        if t.pick(3) > 0 { next.push(new.clone()) }
+        next.append_move(all.slice(if t.pick(2) == 0 { std.num.min(at + 1, all.len()) } else { at }, all.len()))
+        all = next
+    }
+    std.text.join(all, "")
+}
+
+test "a merge is the one git makes, whichever side it is asked from" (seed: u64, mut t: std.Tape) {
+    for _ in 0..200 {
+        let was = drawn(mut t)
+        let (own, its) = (edited_text(was, mut t), edited_text(was, mut t))
+        let (text, clashes) = joined(was, own, its)
+        let by = diff.merge_lines_3way(was, own, its, diff.Merge3Options {})
+        assert clashes.len() == by.conflicts
+        if clashes.is_empty() { assert text == std.text.from_utf8_lossy(by.bytes) && text == joined(was, its, own).0 }
+        // What the answer shows is what stands there.
+        for (here, there) in clashes {
+            for (side, l) in [(own.clone(), here.clone()), (its.clone(), there.clone())] { assert l.lines == bare_lines(whole_lines(side), l.from - 1, l.from - 1 + l.lines.len()) }
+        }
+        assert joined(was, own, was).0 == own && joined(was, was, its).0 == its
+    }
+}
+
+test "an overlap keeps the person's lines and takes the rest" {
+    let (text, clashes) = joined("one\ntwo\nthree\nfour\nfive\n", "one\nMINE\nthree\nfour\nfive\n", "one\nTHEIRS\nalso\nthree\nfour\nFIVE\n")
+    assert text == "one\nMINE\nthree\nfour\nFIVE\n"
+    assert clashes == [(answer.Lines { from: 2, lines: ["MINE"] }, answer.Lines { from: 2, lines: ["THEIRS", "also"] })]
+}
+
+fn at(mode: str, hash: str) -> Option<fetch.Item> { .Some(fetch.Item { path: "x", mode: mode.clone(), hash: hash.clone() }) }
+
+test "of each pair of changes to a whole file one is taken, or it is an overlap" {
+    let (none, file, mine, its, run, link, folder): (Option<fetch.Item>, Option<fetch.Item>, Option<fetch.Item>, Option<fetch.Item>, Option<fetch.Item>, Option<fetch.Item>, Option<fetch.Item>) = (.None, at("100644", "1"), at("100644", "2"), at("100644", "3"), at("100755", "1"), at("120000", "4"), at("040000", "5"))
+    // Only one side changed it.
+    for now in [none.clone(), mine.clone(), run.clone(), link.clone(), folder.clone()] { assert way_of(file, now, file) is .Own && way_of(file, file, now) is .Its && way_of(file, now, now) is .Its }
+    assert way_of(none, mine, none) is .Own
+    // Both did, each otherwise.
+    for (a, b) in [(mine.clone(), its.clone()), (mine.clone(), run.clone())] { assert way_of(file, a, b) is .Lines && way_of(none, a, b) is .Lines }
+    for (a, b) in [(none.clone(), its.clone()), (mine.clone(), none.clone()), (link.clone(), its.clone()), (mine.clone(), folder.clone())] { assert way_of(file, a, b) is .None }
+    assert way_of(link, mine, its) is .None && done_to(file, none) == "deleted it" && done_to(none, file) == "added it" && done_to(file, link) == "made it a link" && done_to(link, at("120000", "6")) == "changed it"
+}

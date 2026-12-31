@@ -30,7 +30,7 @@ const BY_ITSELF: [str; 3] = ["__pycache__", "__pypackages__", ".DS_Store"]
 fn by_itself(path: str) -> bool { path.split("/").any { p => BY_ITSELF.any { l => l == p } } }
 
 /// Adds each file and link below `dir` as git would have it, and a checkout that a person made there as one thing, as git has a repo in a repo.
-fn files(dir: str, rel: str, mut out: Vec<Item>) needs { disk.Read } fails { std.sys.IoError } {
+pub fn files(dir: str, rel: str, mut out: Vec<Item>) needs { disk.Read } fails { std.sys.IoError } {
     for e in disk.Read.list(dir)? {
         let (at, path) = (std.path.join(dir, e.name), if rel.is_empty() { e.name.clone() } else { "${rel}/${e.name}" })
         if e.name == ".git" { out.push(Item { path, mode: "160000", hash: "" }); continue }
@@ -63,11 +63,11 @@ fn Repo.copied(r: Repo, all: Vec<Item>, inside: str, lost: Vec<str>) -> (Vec<Ite
 }
 fn is_link(i: Item) -> bool { i.mode == "120000" || i.mode == "160000" }
 
-/// THE RULE of what a person has in `folder` that another version would take from them: how its files differ from those the source has, `base`, and the first one there of which that is not known. A file called as one of `left_out` may be missing here, and so may what
+/// THE RULE of what a person has in `folder` that another version would take from them: how its files differ from those the source has, `base`, and those there of which that is not known. A file called as one of `left_out` may be missing here, and so may what
 /// an installer put for one of `links`. A link there may also be the source's own, or lead to the same place in a copy of the source.
 /// With `exact`, for a skill that is the person's own, no installer may have left out what a link stands for: when it is missing, the person took it away.
-fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>, exact: bool) -> (Vec<Change>, Option<str>) needs { disk.Read } fails { std.sys.IoError } {
-    let (here, doubt): (Vec<Item>, Option<str>) = ([], .None)
+fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>, exact: bool) -> (Vec<Change>, Vec<str>) needs { disk.Read } fails { std.sys.IoError } {
+    let (here, doubt): (Vec<Item>, Vec<str>) = ([], [])
     files(folder, "", mut here)?
     let has: Map<str, Item> = Map.new()
     for i in base { has.insert(i.path.clone(), i.clone()) }
@@ -77,7 +77,7 @@ fn changes(folder: str, base: Vec<Item>, links: Vec<Led>, left_out: Vec<str>, ex
         let _ = seen.insert(i.path.clone())
         if links.find({ l => l.path == i.path || i.path.starts_with("${l.path}/") }) is .Some(l) {
             if i.mode == "120000" && l.path == i.path && (i.hash == l.hash || (!l.to.is_empty() && disk.Read.read_link(std.path.join(folder, i.path))?.ends_with("/${l.to}"))) { continue }
-            if l.to.is_empty() { if doubt is .None && !by_itself(i.path) { doubt = .Some(i.path.clone()) }; continue }
+            if l.to.is_empty() { if !by_itself(i.path) { doubt.push(i.path.clone()) }; continue }
         }
         let was = has.lookup_str(i.path)
         let as_before = if was is .Some(w) { w == i } else { by_itself(i.path) }
@@ -207,11 +207,12 @@ fn settable(base: Vec<Item>, path: str) -> Option<str> {
     .None
 }
 
-/// The files in `folder` that a person edited, added or deleted since the skill was installed, which `s` has at `inside`, with all its texts: by the same rules as `compare`, and `left_out` and `exact` as there.
+/// The files in `folder` that a person edited, added or deleted since the skill was installed, and those of which that is not known, which `s` has at `inside`, with all its texts: by the same rules as `compare`, and `left_out` and `exact` as there.
 pub fn Shelf.edited(s: Shelf, inside: str, folder: str, left_out: Vec<str>, exact: bool) -> Vec<str> needs { disk.Read, tools.Tools } fails { std.sys.IoError, Unknown } {
     let (base, links) = s.repo.copied(s.all, inside, [])
-    let (out, now): (Vec<str>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
-    for c in changes(folder, base, links, left_out, exact)?.0 {
+    let (all, out) = changes(folder, base, links, left_out, exact)?
+    let now = std.bytes.Bytes.new()
+    for c in all {
         if c.text && settable(base, c.path) is .Some(name) {
             now.clear()
             disk.Read.read_into(c.at, mut now)?
@@ -271,7 +272,7 @@ fn half(r: Repo, s: Installed, from: Option<(Vec<Item>, str)>, old: Option<Vec<I
     for f in folders {
         let (all, not_known) = changes(f, out.base, links, left_out, exact) catch { std.sys.IoError { kind, path } => { out.stand.why = .Some("${path} could not be read: ${kind}."); return out } }
         out.all.append_move(all)
-        if not_known is .Some(p) { doubt = .Some(std.path.join(f, p)) }
+        if !not_known.is_empty() { doubt = .Some(std.path.join(f, not_known[0])) }
     }
     if may_be_ours(out.base, out.all) { out.stand.edited = .Some(false) } else if out.sure { out.stand.edited = .Some(true) }
     if doubt is .Some(p) && out.stand.edited != .Some(true) { out.stand.edited = .None; out.stand.why = .Some("The source has a link for ${p}, and what that leads to is not known.") }
