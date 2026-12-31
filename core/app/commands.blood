@@ -131,8 +131,13 @@ fn commands() -> Vec<Command> {
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
         Command { name: "redo", words: ["[ID]"], options: ["--allow-shared", "--preview"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
+        Command {
+            name: "mcp", about: "offer these commands as tools to an agent that talks MCP, until it goes away"
+            more: "An agent starts it by itself. To add it: claude mcp add --scope user skill-studio -- skill-studio mcp, or codex mcp add skill-studio -- skill-studio mcp.\nEach tool gives the answer that its command gives with --json.", ..read.clone()
+        }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
+        Command { name: "shell", about: "the variables that your own shell sets, which mcp asks for", for_checks: true, ..read.clone() }
         Command { name: "hashes", about: "the hash git gives each skill folder", for_checks: true, ..read.clone() }
         Command { name: "paths", words: ["FILE"], about: "the keys this program reads in a TOML file, for checking it against another parser", for_checks: true, ..read.clone() }
     ]

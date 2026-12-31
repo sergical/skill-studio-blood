@@ -2,8 +2,8 @@ Package {
     name: "app"
     entry: "app.main"
     caps: [.Fs, .Process, .Stdio, .Env, .Clock, .Scheduler]
-    // The two calls to the system in `disk.System`, and the one in `Folder`.
-    ffi: Ffi { symbols: ["renamex_np", "fchmod", "chdir"] }
+    // The two calls to the system in `disk.System`, and those in `Folder` and `Terminal`.
+    ffi: Ffi { symbols: ["renamex_np", "fchmod", "chdir", "setsid"] }
     deps: [
         Dep { name: "disk", caps: [.Fs, .Process] }
         Dep { name: "agents" }
@@ -21,6 +21,8 @@ Package {
         Dep { name: "tools", caps: [.Fs, .Process] }
         Dep { name: "fetch", caps: [.Fs, .Process] }
         Dep { name: "store", caps: [.Fs, .Process] }
+        Dep { name: "mcp", source: .Blood, caps: [] }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
         // All of it is Blood. What is approved are the names it offers to programs in C, which nothing here calls.
         Dep {
             name: "diff", source: .Blood, allow_ffi: true
