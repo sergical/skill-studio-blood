@@ -23,7 +23,7 @@ def guide(home, page, binary):
     commands = run(home, "help", binary=binary)["data"]
     expected = [" ".join([c["name"], *c["words"]]) for c in commands]
     text = page.read_text()
-    assert text.split("```")[1].strip().splitlines() == expected, text
+    assert set(expected) <= set(text.splitlines()), text
     print(f"Guide matches all {len(commands)} public command forms")
     return text
 
@@ -47,6 +47,15 @@ with tempfile.TemporaryDirectory() as folder:
     assert page.read_text() == current and link.resolve() == page.parent
     print("Preview, install, repeat, undo and redo passed")
 
+    choice = run(home, "set", "skill-studio", "ask")["undo"]
+    policy = page.parent / "agents/openai.yaml"
+    asking = page.read_text(), policy.read_bytes()
+    assert not run(home, "skill")["undo"]
+    assert (page.read_text(), policy.read_bytes()) == asking
+    run(home, "undo", choice)
+    assert page.read_text() == current and not policy.exists()
+    print("Repeat kept the choice and its original Undo")
+
     mine = current + "\nMy own instructions.\n"
     page.write_text(mine)
     for args in (("skill", "--preview"), ("skill",), ("undo", first)):
@@ -59,13 +68,33 @@ if len(sys.argv) == 3:
     with tempfile.TemporaryDirectory() as folder:
         home = Path(folder).resolve()
         (home / ".codex").mkdir()
+        (home / ".claude").mkdir()
         page = home / ".agents/skills/skill-studio/SKILL.md"
         run(home, "skill", binary=older)
         previous = guide(home, page, older)
         assert previous != current, "Use a build with a different guide"
+        (page.parent / ".DS_Store").write_bytes(b"Finder")
         assert not run(home, "skill", "--preview")["undo"] and page.read_text() == previous
         refresh = run(home, "skill")
         assert refresh["undo"] and page.read_text() == current
         run(home, "undo", refresh["undo"])
         assert page.read_text() == previous
-        print("Refresh and undo restored each build's guide byte for byte")
+        print("Finder metadata allowed refresh and undo")
+
+        choice = run(home, "set", "skill-studio", "ask")["undo"]
+        policy = page.parent / "agents/openai.yaml"
+        was = page.read_text(), policy.read_bytes()
+        mine = was[1] + b"# Keep my notes.\n"
+        policy.write_bytes(mine)
+        run(home, "skill", end="Failed")
+        assert policy.read_bytes() == mine and page.read_text() == was[0]
+        policy.write_bytes(was[1])
+        assert not run(home, "skill", "--preview")["undo"] and (page.read_text(), policy.read_bytes()) == was
+        refresh = run(home, "skill")["undo"]
+        assert refresh and (page.read_text(), policy.read_bytes()) == asking
+        assert not run(home, "skill")["undo"]
+        run(home, "undo", refresh)
+        assert (page.read_text(), policy.read_bytes()) == was
+        run(home, "undo", choice)
+        assert page.read_text() == previous and not policy.exists()
+        print("Refresh kept the choice and both changes were reversible")

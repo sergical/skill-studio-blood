@@ -171,7 +171,7 @@ fn evened(name: str, text: str) -> Option<str> {
 }
 
 /// Whether the file `name` of a skill, which held `was`, holds that with what `set` writes put into it, and is otherwise the same by every byte. This is the rule for what Skill Studio put in place.
-fn is_set(name: str, was: str, now: str) -> bool { was == now || (evened(name, was) is .Some(a) && evened(name, now) == .Some(a)) }
+pub fn is_set(name: str, was: str, now: str) -> bool { was == now || (evened(name, was) is .Some(a) && evened(name, now) == .Some(a)) }
 
 /// The same for what another installer put there: apart from the lines and quotes that the Skill Studio before this one may have written or dropped, the lines are the
 /// same, and the YAML still says the same. In a text of several lines such a line or such quotes are part of what it says. Where there is no YAML, nothing was written.

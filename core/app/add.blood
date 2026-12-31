@@ -257,14 +257,15 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
         }
     }
     if !same {
+        if there && command != "skill" { return in_use(r, at, name) }
+        // Capture the original folder before comparison so a later edit stops the exchange.
         let edit = change.put_of(at, .Folder { from: from.clone(), holds })
-        if there {
-            if command != "skill" { return in_use(r, at, name) }
-            if !refreshable(r.root, edit)? {
-                return because("${answer.short(r.home, at)} is not an unchanged copy installed by skill-studio skill. Move it aside to keep it before installing this version", [answer.Next { say: "Inspect the existing skill", args: ["show", name.clone()] }])
-            }
-        } else if !(edit is .Put { was: .Nothing, .. }) { return in_use(r, at, name) }
-        edits.push(edit)
+        if !there {
+            if !(edit is .Put { was: .Nothing, .. }) { return in_use(r, at, name) }
+            edits.push(edit)
+        } else if !refresh_guide(r.root, edit, mut edits)? {
+            return because("${answer.short(r.home, at)} has local changes or its installation cannot be verified", [answer.Next { say: "Inspect the existing skill", args: ["show", name.clone()] }])
+        }
     }
     let reach = reach_of(r, a, base, name)
     if reach.taken is .Some(path) { return in_use(r, path, name) }

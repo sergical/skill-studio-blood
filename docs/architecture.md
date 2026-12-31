@@ -80,8 +80,9 @@ skill-studio undo                 take back the last command, or any one: undo I
 - `--repo PATH` with any command is the same as running it in that folder. The program goes to the folder before it does anything else, so nothing else knows of it.
 - A word or option the program does not know is an error, and nothing runs. It never does more than was asked.
 - Run `skill-studio skill` to install the guide in the shared skills folder, then start a new agent session.
-  Run it again after upgrading to refresh the command list. It replaces a guide only when its folder still
-  matches the copy this command installed. One undo restores the previous version or takes back the install and its links.
+  Run it again after upgrading to refresh the command list. Refresh keeps the choices made with `set` and `apply`.
+  It ignores Finder’s `.DS_Store` and refuses to overwrite local edits. One undo restores the previous version
+  or takes back the install and its links.
 - Each command is declared once. The help text, the check of its arguments and the shipped skill come from that.
   A window or a server that comes later starts this program and shows its answer.
 

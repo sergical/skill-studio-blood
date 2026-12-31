@@ -626,6 +626,18 @@ fn newest(dir: str, c: Change, p: Past, i: u64) -> Option<(Flip, bool)> needs { 
 /// Where what flip `f` took from its spot is now, in the change's folder `dir`.
 fn tucked(dir: str, c: Change, f: Flip) -> str needs { disk.Read } { "${spare_of(dir, c, f)}${if f.top.is_empty() { "" } else { spot_of(c.edits[f.edit]).real[f.top.len()..].clone() }}" }
 
+/// The text before a recorded key edit, only when applying that edit gives exactly
+/// `now`. An empty string stands for a file the edit created.
+pub fn before_keys(root: str, name: str, c: Change, i: u64, now: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
+    let .Keys { sets, .. } = c.edits[i] else { return .None }
+    let dir = std.path.join(root, name)
+    let .Some(p) = past(dir, c)? else { return .None }
+    let .Some((f, true)) = newest(dir, c, p, i) else { return .None }
+    if mark(spare_of(dir, c, f)) != f.live { return .None }
+    let was = if f.live.is is .Nothing { "" } else { text_at(tucked(dir, c, f))? ?? { return .None } }
+    if with_sets(was, sets, .After) == .Some(now.clone()) { .Some(was) } else { .None }
+}
+
 /// Change `c`, kept in the folder `name` and taken back, with each folder it put in place to be made from the copy it kept of that: what it was made from first may be gone.
 pub fn from_kept(root: str, name: str, c: Change) -> Change needs { disk.Read } fails { std.sys.IoError } {
     let dir = std.path.join(root, name)

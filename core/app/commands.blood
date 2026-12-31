@@ -121,7 +121,7 @@ fn commands() -> Vec<Command> {
         }
         Command {
             name: "skill", about: "install or refresh the skill-studio skill so agents can use these commands"
-            more: "Run it again after upgrading. It updates only an unchanged copy it installed. Start a new agent session to see the skill.", ..write.clone()
+            more: "Run it again after upgrading. It keeps your settings and refuses to overwrite local edits. Start a new agent session to see the skill.", ..write.clone()
         }
         Command { name: "apply", about: "make the disk match ~/${WANTS} again, after an install", ..write.clone() }
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
