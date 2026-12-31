@@ -106,7 +106,7 @@ pub struct Counted { from: Option<str>, to: str, at: str, agents: Vec<Heard> }
 /// What `list` answers. `found` is how many skills there are of those asked for, also when a limit leaves some out, and `counted` is `None` when uses were never counted here.
 /// `watch` are the paths where a change can change this answer, see `disk.watch`.
 @derive(Eq, Show, std.Json)
-pub struct List { agents: Vec<Agent>, history: Vec<str>, skills: Vec<Skill>, unread: Vec<Unread>, found: u64, counted: Option<Counted>, watch: Vec<str> }
+pub struct List { repo: Option<str>, agents: Vec<Agent>, history: Vec<str>, skills: Vec<Skill>, unread: Vec<Unread>, found: u64, counted: Option<Counted>, watch: Vec<str> }
 
 /// Something that could not be read, at its real place. `agents` are those for which the answer may leave something out because of it.
 @derive(Eq, Show, std.Json)

@@ -203,6 +203,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 
 ```json
 {
+  "repo": null,
   "found": 230,
   "history": ["codex"],
   "counted": { "from": "2026-11-30", "to": "2026-12-29", "at": "2026-12-29T14:03:22+01:00", "agents": [{ "id": "codex", "name": "Codex", "since": "2026-11-30", "why": null, "may_have_more": false }] },
@@ -212,6 +213,7 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 
 and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { "sessions": 2, … }, "by_agent": [ … ] }`
 
+- **`repo`** on the list is the folder `repo add` and `repo hide` use, even when there are no skills. It is the main Git folder for a subfolder or worktree, the current folder outside Git, and null at home or with `--all-repos`. Keep the original working folder for commands, since agents can see different skills there.
 - **`record`** is only in `list` and `show`. A command that changes something leaves it out, because it did not look: a reader then keeps what it has.
 - **`record.sources`** are the names of the entries of [Sources](#sources) the copy comes from. It is empty for one made by hand, and null when that is not known.
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used"**: so it is too when a folder of an agent's logs was closed at the last count. With `--agent` only that agent's uses count.

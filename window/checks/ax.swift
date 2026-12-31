@@ -6,8 +6,11 @@
 //   ax PID button NAME              presses a button of the page
 //   ax PID toggle NAME              presses a checkbox or switch
 //   ax PID menu NAME                presses an item of the menu bar, such as Undo
+//   ax PID menu-absent NAME         fails if a menu offers the item
 //   ax PID state "Codex"            prints a switch
 //   ax PID press "Codex" "Off"      presses one part of a switch, and prints the switch before and after
+//   ax PID choose "Codex in this repo" "Off"  presses a switch that needs confirmation
+//   ax PID page-scroll middle|read  sets or reads the scroll position on a long skill page
 //   ax PID copy FROM TO             selects the text from one phrase to another, presses Cmd+C, prints what
 //                                   the clipboard got, and puts the old clipboard back
 //   ax PID keys                     arrows, Cmd+F, Cmd+1/2/3 while the filter has the keyboard, Escape, and the three again
@@ -99,14 +102,14 @@ case "names":
     }
     let list = try JSONDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: args[3]))).data
     let (told, doubted) = (list.skills, Set(list.unread.flatMap(\.agents)))
-    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
+    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute).map { $0 as! AXUIElement }
     var seen: [Int: String] = [:]
     for step in 0...60 where seen.count < rows().count {
-        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 60) as CFNumber)
+        if let bar { AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 60) as CFNumber) }
         usleep(120_000)
         for (at, row) in rows().enumerated() where seen[at] == nil { let w = words(row); if !w.isEmpty { seen[at] = w } }
     }
-    AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0 as CFNumber)
+    if let bar { AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0 as CFNumber) }
     var wrong = rows().count == told.count ? 0 : 1
     let marks = ["ask": "only when I ask", "off": "off", "agent-only": "only the agent may start it"]
     let none = ["no agent loads it", "not known for every agent", "differs by agent"]
@@ -130,7 +133,7 @@ case "names":
 case "open":
     let like = args.count > 4 ? Int(args[4])! : 1
     let at = Array(rows().enumerated().filter { words($0.element).hasPrefix(args[3] + ",") })[like - 1].offset
-    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute) as! AXUIElement
+    let bar = get(get(skills!, kAXParentAttribute) as! AXUIElement, kAXVerticalScrollBarAttribute).map { $0 as! AXUIElement }
     // The list only guesses how tall rows out of sight are, so it is scrolled until the row is there.
     func top(_ e: AXUIElement) -> CGFloat {
         var p = CGPoint.zero
@@ -139,6 +142,7 @@ case "open":
     }
     let start = top(get(skills!, kAXParentAttribute) as! AXUIElement)
     for step in 0...100 where !(start + 80..<start + 500).contains(top(rows()[at])) {
+        guard let bar else { break }
         AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, (Double(step) / 100) as CFNumber)
         usleep(20_000)
     }
@@ -157,20 +161,46 @@ case "button", "toggle":
     }
     print(AXUIElementPerformAction(control, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
-case "menu":
-    let item = find(get(app, kAXMenuBarAttribute) as! AXUIElement) { text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] }!
+case "menu", "menu-absent":
+    // A newly loaded repo can add menu items after its rows are visible.
+    let bar = get(app, kAXMenuBarAttribute) as! AXUIElement
+    let start = ContinuousClock.now
+    var found: AXUIElement?
+    repeat {
+        found = find(bar) {
+            text($0, kAXRoleAttribute) == "AXMenuItem" && name($0) == args[3] && get($0, kAXEnabledAttribute) as? Bool == true
+        }
+        if args[2] == "menu-absent" {
+            if found != nil { print("Menu still offers \(args[3])"); exit(1) }
+            exit(0)
+        }
+        if found == nil { usleep(50_000) }
+    } while found == nil && ContinuousClock.now - start < .seconds(3)
+    guard let item = found else { print("No enabled menu item: \(args[3])"); exit(1) }
     print("\(args[3]) is \((get(item, kAXEnabledAttribute) as? Bool) == true ? "open" : "closed"):", AXUIElementPerformAction(item, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")
     usleep(500_000)
 case "state": print(line(group(args[3])))
 case "tree":
     all(window) { e, depth in
-        let words = [name(e), text(e, kAXValueAttribute)].map { String($0.prefix(110)).replacingOccurrences(of: "\n", with: "⏎") }
+        let words = [name(e), text(e, kAXValueAttribute)].map { String($0.prefix(1024)).replacingOccurrences(of: "\n", with: "⏎") }
         let flags = [("selected", kAXSelectedAttribute), ("focused", kAXFocusedAttribute)].filter { get(e, $0.1) as? Bool == true }.map(\.0)
         let role = text(e, kAXRoleAttribute)
         if words == ["", ""], flags.isEmpty, !["AXOutline", "AXTextField", "AXTextArea"].contains(role) { return }
         let count = role == "AXOutline" ? "\(kids(e).count { text($0, kAXRoleAttribute) == "AXRow" }) rows" : ""
         print(String(repeating: " ", count: depth) + role, words[0].debugDescription, words[1].debugDescription, count, flags.joined(separator: " "))
     }
+case "page-scroll":
+    let page = find(window) { text($0, kAXRoleAttribute) == "AXScrollArea" && find($0, { text($0, kAXRoleAttribute) == "AXTextArea" }) != nil }!
+    let bar = get(page, kAXVerticalScrollBarAttribute) as! AXUIElement
+    if args[3] == "middle" {
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0.5 as CFNumber)
+        usleep(300_000)
+    }
+    print(text(bar, kAXValueAttribute))
+case "choose":
+    // A choice that needs confirmation opens a sheet, leaving the switch where it was.
+    let part = kids(group(args[3])).first { name($0) == args[4] }!
+    guard AXUIElementPerformAction(part, kAXPressAction as CFString) == .success else { exit(1) }
 case "press":
     print("before  " + line(group(args[3])))
     let part = kids(group(args[3])).first { name($0) == args[4] }!

@@ -3,6 +3,7 @@ import SwiftUI
 /// The same controls on first launch and in Settings.
 struct AgentChoices: View {
     let browser: Browser
+    @State private var managing = false
     private var setup: Setup { browser.setup }
 
     var body: some View {
@@ -36,6 +37,7 @@ struct AgentChoices: View {
         .defaultScrollAnchor(.center, for: .alignment)
         .background(Color("Page"))
         .task { await setup.load(browser.library) }
+        .sheet(isPresented: $managing) { RepoSettings(browser: browser) }
     }
 
     private var heading: some View {
@@ -100,6 +102,7 @@ struct AgentChoices: View {
 
     private var actions: some View {
         HStack {
+            if setup.editing { Button("Manage Repos…") { managing = true } }
             if !setup.editing { Text("You can change this in Settings.").font(.callout).foregroundStyle(.secondary) }
             Spacer()
             if setup.editing {

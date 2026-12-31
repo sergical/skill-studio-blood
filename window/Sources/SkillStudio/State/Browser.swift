@@ -24,6 +24,7 @@ final class Browser {
     }
 
     let setup = Setup()
+    let navigation: Navigation
     let library: Library
     let activity: Activity
     let history: History
@@ -86,9 +87,16 @@ final class Browser {
 
     init(library: Library) {
         self.library = library
+        navigation = Navigation(startingRepo: library.repo)
         activity = Activity(library: library)
         history = History(library: library)
         home = Home(library: library, history: history) { [activity] in await activity.counted() }
+    }
+
+    func resetPages() {
+        home.page = nil
+        home = Home(library: library, history: history) { [activity] in await activity.counted() }
+        (problems, problemTrouble, change) = (nil, nil, nil)
     }
 
     /// What of Home the window shows: all of it, or the page of an agent.
@@ -148,10 +156,13 @@ final class Browser {
             let now = library.moment
             do throws(Trouble) {
                 let told = try await library.withProblem()
+                guard now == library.moment else { continue }
                 (problems, problemTrouble) = (told, nil)
-            } catch { problemTrouble = error }
+            } catch {
+                guard now == library.moment else { continue }
+                problemTrouble = error
+            }
             // An answer that comes again moves no choice that there is.
-            guard now == library.moment else { continue }
             if chosen == nil { keepChoiceInSight() }
             return
         }
@@ -181,12 +192,19 @@ final class Browser {
         return "\(here == all ? "" : words(here, on: shelf) + " of ")\(words(all, on: .all)) \(all == 1 ? "skill" : "skills")"
     }
 
-    /// The sidebar and filters can still point at an agent that Settings or Undo just hid.
+    /// Settings and Undo can withdraw access while a filter is on screen or in a saved visit.
+    func available(_ saved: Filters) -> Filters {
+        var current = saved
+        if let agent = current.agent, !isListed(agent) { current.agent = nil }
+        if library.historyAgents.isEmpty { current.isUnused = false }
+        return current
+    }
+
     func agentsChanged() {
         if let agent = shelf.agent, !isListed(agent) { shelf = .home }
-        if let agent = filters.agent, !isListed(agent) { filters.agent = nil }
         if shelf == .activity, library.historyAgents.isEmpty { shelf = .home }
-        if library.historyAgents.isEmpty, filters.isUnused { filters.isUnused = false }
+        let current = available(filters)
+        if current != filters { filters = current }
         activity.clear()
         Task { await count() }
     }
@@ -250,7 +268,10 @@ final class Browser {
         // What hides it is cleared: a shelf that it is not on, and the filters.
         if shelf.hasSkills, let row = library.skill(skill) {
             if !passing(Filters())(row) { shelf = .all }
-            if !passing(filters)(row) { filters = Filters() }
+            if !passing(filters)(row) {
+                navigation.link = skill
+                filters = Filters()
+            }
         }
         chosen = skill
     }

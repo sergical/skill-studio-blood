@@ -10,6 +10,8 @@ nonisolated struct Program: Sendable {
     var historyMode: String?
     /// Where it is started. The answer is about the skills of the whole Mac and those of this folder.
     var folder: String = Program.start
+    /// Blood changes directory for this command alone. The login shell never starts in a picked repo.
+    var repo: String?
     /// How long a command may take before it is asked to stop.
     var patience: Duration = .seconds(10)
     /// How long a change that was asked to stop may take to finish the edit it is making, and to answer.
@@ -20,13 +22,26 @@ nonisolated struct Program: Sendable {
     /// The one inside this app, or the one a developer names.
     static var bundled: Program {
         let named = ProcessInfo.processInfo.environment["SKILL_STUDIO_PROGRAM"]
-        return Program(file: named.map { URL(filePath: $0) } ?? Bundle.main.bundleURL.appending(path: "Contents/Helpers/skill-studio"), historyMode: "ask")
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? start
+        return Program(file: named.map { URL(filePath: $0) } ?? Bundle.main.bundleURL.appending(path: "Contents/Helpers/skill-studio"), historyMode: "ask", folder: home, repo: start == home ? nil : start)
     }
 
     /// The folder of the terminal that opened the app. The Dock opens it in `/`, which is nobody's: then it is the home.
     private static var start: String {
         let here = FileManager.default.currentDirectoryPath
         return here == "/" ? ProcessInfo.processInfo.environment["HOME"] ?? here : here
+    }
+
+    func inRepo(_ path: String?) -> Program {
+        var copy = self
+        copy.repo = path
+        return copy
+    }
+
+    func repos() async throws(Trouble) -> Repos {
+        let reply: Reply<Repos?> = try await inRepo(nil).ask(reading("repo"))
+        guard let repos = reply.content else { throw .unreadable }
+        return repos
     }
 
     func list() async throws(Trouble) -> Reply<SkillList> {
@@ -61,7 +76,16 @@ nonisolated struct Program: Sendable {
     /// Answers also when only a part was done. Without content it is done, and only a new list tells what holds now.
     /// When this returns, the program has ended, so nothing can come late.
     func set(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?) async throws(Trouble) -> Reply<Change?> {
-        try await ask(changing(["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? [])))
+        try await take(Self.setting(skill, to: want, for: agent, here: false))
+    }
+
+    static func setting(_ skill: Skill.ID, to want: Want, for agent: Agent.ID?, here: Bool) -> [String] {
+        ["set", skill, want.rawValue] + (agent.map { ["--agent", $0] } ?? []) + (here ? ["--here"] : [])
+    }
+
+    func preview(_ args: [String]) async throws(Trouble) -> String {
+        let reply: Reply<Change?> = try await ask(reading(args + ["--preview"]))
+        return reply.said
     }
 
     /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
@@ -164,6 +188,7 @@ nonisolated struct Program: Sendable {
     @concurrent
     private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {
         var command = asked
+        if let repo { command.words += ["--repo", repo] }
         command.words.append("--json")
         var program = self
         if let historyMode { program.environment = environment.updating(["SKILL_STUDIO_HISTORY": historyMode]) }

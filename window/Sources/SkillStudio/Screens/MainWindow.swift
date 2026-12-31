@@ -6,6 +6,8 @@ struct MainWindow: View {
 
     var body: some View {
         @Bindable var setup = browser.setup
+        @Bindable var navigation = browser.navigation
+        @Bindable var library = browser.library
         VStack(spacing: 0) {
             if setup.isOpen {
                 if let notice = setup.notice {
@@ -23,12 +25,19 @@ struct MainWindow: View {
             UpdateBar(updates: updates)
         }
         .frame(minWidth: 860, minHeight: 480)
+        .sheet(isPresented: $navigation.managing) { RepoSettings(browser: browser) }
+        .sheet(item: $library.review) { change in ReviewSwitch(change: change, library: library) }
+        .alert("Couldn’t open repo", isPresented: Binding { navigation.failure != nil } set: { if !$0 { navigation.failure = nil } }) {
+            Button("OK") { navigation.failure = nil }
+        } message: { Text(navigation.failure ?? "") }
         .sheet(isPresented: $setup.editing) {
             AgentChoices(browser: browser)
                 .frame(width: 504, height: 560)
                 .interactiveDismissDisabled(setup.busy)
         }
     }
+
+    private struct RepoRead: Equatable { var moment: Library.Moment, counted: Date?, canMove: Bool }
 
     private var split: some View {
         NavigationSplitView {
@@ -43,6 +52,7 @@ struct MainWindow: View {
                 default: SkillListColumn(browser: browser)
                 }
             }
+            .id(browser.library.repo)
             .safeAreaInset(edge: .bottom, spacing: 0) { Unseen(browser: browser) }
             .navigationSplitViewColumnWidth(min: 260, ideal: 330, max: 460)
         } detail: {
@@ -56,7 +66,7 @@ struct MainWindow: View {
                 } else if browser.showsGrid {
                     SkillGrid(browser: browser)
                 } else if let id = browser.chosen, let skill = browser.library.skill(id) {
-                    SkillPage(skill: skill, library: browser.library, history: browser.history, open: browser.open, copy: browser.copy)
+                    SkillPage(skill: skill, library: browser.library, history: browser.history, navigation: browser.navigation, open: browser.open, copy: browser.copy)
                 } else if browser.shelf == .changes, browser.change != nil {
                     ContentUnavailableView("No page for this change", systemImage: "clock.arrow.circlepath", description: Text("It was about no skill, or about one that is not here now."))
                 } else if browser.library.hasList {
@@ -65,17 +75,23 @@ struct MainWindow: View {
                     Color("Page").ignoresSafeArea()
                 }
             }
+            .id(browser.library.repo)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color("Page"), ignoresSafeAreaEdges: .all)
             .toolbar {
-                // It stays while nothing is chosen, so that the title beside it does not jump.
-                if case .agent = browser.shelf {
-                    ToolbarItem(placement: .navigation) {
-                        let words = "Back\(browser.wayBack.map { " to \($0.name)" } ?? "")"
-                        Button(words, systemImage: "chevron.left") { browser.goBack() }.help(words).disabled(browser.wayBack == nil)
-                    }
+                ToolbarItemGroup(placement: .navigation) {
+                    Button("Back", systemImage: "chevron.left") { Task { await browser.travel(back: true) } }
+                        .help("Back").disabled(!browser.canBack)
+                    Button("Forward", systemImage: "chevron.right") { Task { await browser.travel(back: false) } }
+                        .help("Forward").disabled(!browser.canForward)
+                    RepoPicker(browser: browser)
                 }
             }
+        }
+        .disabled(browser.library.moving)
+        .onChange(of: browser.visit) { old, new in browser.navigation.remember(old, new) }
+        .task(id: RepoRead(moment: browser.library.moment, counted: browser.activity.counted, canMove: browser.library.canMove)) {
+            if browser.library.canMove { await browser.readRepos() }
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // Nobody hears of a change while the Mac sleeps.

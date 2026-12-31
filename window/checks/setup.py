@@ -11,10 +11,10 @@ program = app / "Helpers/skill-studio"
 
 
 @contextlib.contextmanager
-def opened(home):
+def opened(home, cwd="/"):
     env = dict(HOME=str(home), CFFIXED_USER_HOME=str(home), ZDOTDIR=str(home), SHELL="/bin/zsh",
                PATH="/usr/bin:/bin:/usr/sbin:/sbin", USER=os.environ["USER"], TMPDIR=os.environ["TMPDIR"])
-    window = subprocess.Popen([app / "MacOS/SkillStudio"], cwd="/", env=env)
+    window = subprocess.Popen([app / "MacOS/SkillStudio"], cwd=cwd, env=env)
     try:
         def press(*args):
             return subprocess.run([ax, str(window.pid), *args], capture_output=True, text=True, timeout=8)
@@ -27,11 +27,12 @@ def opened(home):
                 if for_text in tree and (not gone or gone not in tree):
                     return tree
                 time.sleep(0.1)
-            raise AssertionError(f"Missing {for_text}, exit {window.poll()}\n{tree[:1600]}")
+            raise AssertionError(f"Missing {for_text}, exit {window.poll()}\n{tree[:6400]}")
 
-        def use(kind, label):
-            result = press(kind, label)
+        def use(kind, label, *args):
+            result = press(kind, label, *args)
             assert result.returncode == 0 and "not pressed" not in result.stdout and "not chosen" not in result.stdout, (label, result.stdout, result.stderr)
+            return result.stdout
 
         yield wait, use
     finally:
@@ -56,9 +57,23 @@ def check(home):
     (skill / "SKILL.md").write_text("---\nname: pdf\ndescription: Read a PDF.\n---\n")
     at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     call = {"type": "function_call", "name": "exec_command", "arguments": json.dumps({"cmd": "cat ~/.agents/skills/pdf/SKILL.md"}), "call_id": "c"}
+    repo = home / "Shop"
+    own = repo / ".agents/skills/invoice"
+    own.mkdir(parents=True)
+    (own / "SKILL.md").write_text("---\nname: invoice\ndescription: Process invoices.\n---\n")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=test@example.invalid", *args],
+                       cwd=repo, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, check=True, capture_output=True)
+
+    git("init", "-b", "empty")
+    git("commit", "--allow-empty", "-m", "Empty")
+    git("switch", "-c", "project")
+    git("add", ".agents")
+    git("commit", "-m", "Add a skill")
     log = home / "moved/sessions/one.jsonl"
     log.write_text("".join(json.dumps({"type": kind, "timestamp": at, "payload": payload}, separators=(",", ":")) + "\n"
-                           for kind, payload in [("session_meta", {"id": "one", "cwd": str(home)}), ("response_item", call)]))
+                           for kind, payload in [("session_meta", {"id": "one", "cwd": str(repo)}), ("response_item", call)]))
     uses = home / ".agents/skill-studio-blood/uses"
     with opened(home) as (wait, use):
         wait("Continue")
@@ -77,7 +92,34 @@ def check(home):
         wait("Claude Code")
         assert choices(home) == (True, ["claude", "codex"])
         assert sum(len(s["hits"]) for file in uses.glob("*.json") for s in json.loads(file.read_text())["seen"]) == 1
-        print("Settings showed both agents and counted one test session.")
+        use("menu", "Manage Repos…")
+        wait("Exclude ~/Shop")
+        use("button", "Done")
+        use("menu", "~/Shop")
+        wait("invoice")
+        git("switch", "empty")
+        wait("Skills, 1", gone="invoice")
+        use("menu", "Manage Repos…")
+        wait("No repos with skills to show.")
+        use("button", "Done")
+        wait('AXMenuButton "~/Shop"', gone="Done")
+        use("menu", "Home folder")
+        wait('AXMenuButton "Home folder"')
+        git("switch", "project")
+        use("menu", "Back")
+        wait("invoice")
+        print("A branch without skills kept the session repo open. Back found its skill after switching back.")
+        use("menu", "Settings…")
+        wait("Save")
+        use("toggle", "Read agent history")
+        use("button", "Save")
+        wait("Skills, 1", gone="invoice")
+        use("menu", "Settings…")
+        wait("Save")
+        use("toggle", "Read agent history")
+        use("button", "Save")
+        wait("Activity")
+        print("Settings counted one session. Turning history off closed the repo it found.")
     with opened(home) as (wait, use):
         wait("Activity")
         use("shelf", "Activity")

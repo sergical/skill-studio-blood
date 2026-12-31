@@ -50,6 +50,8 @@ final class Library {
         var words: String
         /// Whether it is about agents or repos. Then only a new list tells what came of it.
         var needsList = false
+        /// Undo and Redo belong to the same folder, even if the person has gone elsewhere.
+        var repo: String?
     }
 
     /// How many changes of this window, and how many looks, have ended. What was asked for at another moment may be out of date.
@@ -72,7 +74,7 @@ final class Library {
 
     private struct Press {
         enum What {
-            case set(Skill.ID, Want, Agent.ID?)
+            case set([String], Want)
             /// Without a change it is the one that is the newest when its turn comes.
             case undo(Done?)
             /// The one that was taken back last when its turn comes.
@@ -171,11 +173,24 @@ final class Library {
     var isBusy: Bool { !presses.isEmpty }
     var isAskingShell: Bool { asking != nil }
     /// Whether the list is that of the folders where a change would go.
-    private(set) var canChange = false
-    var canUndo: Bool { !made.isEmpty || isBusy }
-    var canRedo: Bool { presses.last.map { !$0.isNew } ?? !undone.isEmpty }
+    private var ready = false
+    private(set) var moving = false
+    private(set) var saving = false
+    var repo: String? { program.repo }
+    private(set) var repoRoot: String?
+
+    /// The program's home may be different from the one Finder knows.
+    func label(_ path: String) -> String {
+        let prefix = program.folder + "/"
+        return path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
+    }
+
+    var canChange: Bool { ready && !moving && !saving && review == nil }
+    var canMove: Bool { !moving && !isBusy && !saving && review == nil }
+    var canUndo: Bool { canChange && (!made.isEmpty || isBusy) }
+    var canRedo: Bool { canChange && (presses.last.map { !$0.isNew } ?? !undone.isEmpty) }
     /// Where the change was made that Undo takes back now.
-    var newest: Place? { made.last?.place }
+    var newest: Place? { made.last?.repo == repo ? made.last?.place : nil }
     /// What it did, in a few words.
     var newestWords: String? { made.last?.words }
 
@@ -251,27 +266,44 @@ final class Library {
     func settings() async throws(Trouble) -> AgentSettings {
         await prepare()
         guard !isShellSilent else { throw .refused("Your shell didn’t answer. Check your shell settings and try again.") }
-        return try await program.settings()
+        return try await program.inRepo(nil).settings()
     }
 
     func skipHistory() { program.historyMode = "off" }
 
+    func repos() async throws(Trouble) -> Repos {
+        await asking?.value
+        return try await program.repos()
+    }
+
+    /// Repo preferences are personal and do not grant permission to read history.
+    func include(_ path: String, _ include: Bool) async throws(Trouble) {
+        guard canChange else { throw .refused("Wait for the list to load and try again.") }
+        try await save(["repo", include ? "add" : "hide", path], words: include ? "Included a repo" : "Excluded a repo")
+    }
+
     /// Only available before the first look or in the settings sheet, between changes.
     func saveSettings(_ arguments: [String]) async throws(Trouble) {
-        guard !isBusy else { throw .refused("Wait for the current change to finish and try again.") }
-        let reply = try await program.take(arguments)
-        guard !reply.isPartial else { throw .refused(reply.said) }
+        try await save(arguments, words: "Changed agent settings")
         program.historyMode = "ask"
+    }
+
+    private func save(_ arguments: [String], words: String) async throws(Trouble) {
+        guard canMove else { throw .refused("Wait for the current change to finish and try again.") }
+        saving = true
+        defer { saving = false }
+        let reply = try await program.inRepo(nil).take(arguments)
+        guard !reply.isPartial else { throw .refused(reply.said) }
         if let id = reply.undo {
             undone = []
-            made.append(Done(id: id, place: .change(id), words: "Changed agent settings", needsList: true))
+            made.append(Done(id: id, place: .change(id), words: words, needsList: true))
         }
         changes += 1
     }
 
     /// The person says that no agent's folder was moved. Holds until the app is opened again.
     func useUsualFolders() {
-        if isShellSilent, asking == nil { (shell, isShellSilent, canChange) = (nil, false, hasList) }
+        if isShellSilent, asking == nil { (shell, isShellSilent, ready) = (nil, false, hasList) }
     }
 
     /// Asks the program for the whole list, as it is after this call. When that fails, the old list stays. There is one look at
@@ -333,21 +365,42 @@ final class Library {
         return isBusy && !isSettling
     }
 
+    /// Keep the previous list and watch until Blood can read the new folder. While a press is
+    /// queued the folder cannot change, and while we move no new press can enter the queue.
+    func visit(_ path: String?) async throws(Trouble) {
+        guard canMove else { throw .refused("Wait for the current change to finish and try again.") }
+        moving = true
+        defer { moving = false }
+        let since = Watch.now
+        let destination = program.inRepo(path)
+        let reply = try await destination.list()
+        program = destination
+        // Even an unread folder must never carry rows over from a different repo.
+        (skills, missed, note, unseen, complaints) = ([], nil, nil, nil, [:])
+        looks += 1
+        show(reply, since: since)
+    }
+
+    private func show(_ reply: Reply<SkillList>, since: UInt64) {
+        take(reply.content)
+        if let watch { isFollowing = watch.follow(reply.content.watch, since: since) }
+        (read, hasList, trouble, remark) = (.now, true, nil, reply.isPartial ? reply.said : nil)
+        retry?.cancel()
+        retry = nil
+        if shell == nil { ready = true }
+    }
+
     /// Whether nothing happened meanwhile that calls for another look.
     private func lookOnce() async -> Bool {
-        let (call, change, isTold, since) = (calls, changes, shell == nil, Watch.now)
+        let (call, change, isTold, since, folder) = (calls, changes, shell == nil, Watch.now, repo)
         defer { looks += 1 }
         do {
             let reply = try await program.list()
-            // One from before the shell has told may be from other folders.
+            guard folder == repo else { return false }
             guard change == changes, isTold == (shell == nil) else { return false }
-            take(reply.content)
-            if let watch { isFollowing = watch.follow(reply.content.watch, since: since) }
-            (read, hasList, trouble, remark) = (.now, true, nil, reply.isPartial ? reply.said : nil)
-            retry?.cancel()
-            retry = nil
-            if isTold { canChange = true }
+            show(reply, since: since)
         } catch {
+            guard folder == repo else { return false }
             trouble = error
             if error.isBroken { forget() }
             if watch != nil, retry == nil {
@@ -411,6 +464,7 @@ final class Library {
             }
         }
         // What is written with the same value is told to nobody, so nothing is drawn again for it.
+        repoRoot = list.repo
         historyAgents = list.history
         (agents, skills, unread, heard) = (list.agents, rows, list.unread, list.counted?.agents ?? [])
     }
@@ -419,12 +473,42 @@ final class Library {
 
     /// Asks the program to set a switch, also when it seems to stand there already. One that has not started yet gives
     /// way to a newer one on the same switch.
-    func press(_ want: Want, at place: Place) {
-        guard case .one(let skill, let agent) = place else { return }
+    func press(_ want: Want, at place: Place, here: Bool = false) {
+        guard case .one(let skill, let agent) = place, canChange else { return }
+        let args = Program.setting(skill, to: want, for: agent, here: here)
+        if let repo {
+            review = Review(repo: repo, args: args, place: place, want: want, here: here)
+            return
+        }
+        guard !here else { return }
+        enqueue(args, want, place)
+    }
+
+    struct Review: Identifiable {
+        let id = UUID()
+        let repo: String
+        let args: [String]
+        let place: Place
+        let want: Want
+        let here: Bool
+    }
+    var review: Review?
+
+    func preview(_ change: Review) async throws(Trouble) -> String {
+        try await program.inRepo(change.repo).preview(change.args)
+    }
+
+    func confirm(_ change: Review) {
+        guard review?.id == change.id, repo == change.repo else { return }
+        review = nil
+        enqueue(change.args, change.want, change.place)
+    }
+
+    private func enqueue(_ args: [String], _ want: Want, _ place: Place) {
         // An undo takes back what was pressed before it, so that has to stay.
         let first = max(1, (presses.lastIndex { !$0.isNew } ?? 0) + 1)
         if first < presses.count { presses[first...].removeAll { $0.place == place } }
-        begin(Press(what: .set(skill, want, agent), place: place))
+        begin(Press(what: .set(args, want), place: place))
     }
 
     /// Takes back this change, or else the newest one, with those that still wait. Which one that is, is known only when its
@@ -444,7 +528,7 @@ final class Library {
     func take(_ way: Past.Way, of change: Past) {
         let place = Place.change(change.id)
         guard progress(at: place) == nil else { return }
-        begin(Press(what: .take(way, Done(id: change.id, place: place, words: change.words(name).whole, needsList: change.isAboutList)), place: place))
+        begin(Press(what: .take(way, Done(id: change.id, place: place, words: change.words(name).whole, needsList: change.isAboutList, repo: repo)), place: place))
     }
 
     /// Runs a command that the program offered for these skills, on the page of this agent or else on Home. Undo takes it back as any other.
@@ -493,7 +577,7 @@ final class Library {
         var place = press.place
         /// Goes to the switch of a change that was made before.
         func turn(to change: Done) {
-            place = change.place
+            place = change.repo == repo ? change.place : .change(change.id)
             presses[0].place = place
         }
         /// There is no such change.
@@ -512,9 +596,9 @@ final class Library {
             var did: String?
             var new: Note?
             switch press.what {
-            case .set(let skill, let want, let agent):
+            case .set(let args, let want):
                 words = want.title
-                reply = try await program.set(skill, to: want, for: agent)
+                reply = try await program.take(args)
                 // One that changed nothing leaves the way back open.
                 if reply.undo != nil { undone = [] }
             case .offered(let args, let said):
@@ -525,19 +609,19 @@ final class Library {
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
                 turn(to: change)
                 (target, way, words, did) = (change, ["undo", change.id], change.words, "Taken back")
-                reply = try await program.take(way)
+                reply = try await program.inRepo(change.repo).take(way)
             case .take(let offered, let row):
                 // Cmd+Z goes back to the switch it was made at, if that was in this window.
                 let change = (made + undone).last { $0.id == row.id } ?? row
                 (target, way, words) = (change, offered.args, change.words)
-                reply = try await program.take(way)
+                reply = try await program.inRepo(change.repo).take(way)
             case .redo:
                 guard let change = undone.last else { return say("Nothing was made again, because no change is known to have been taken back.") }
                 turn(to: change)
                 (target, way, words, did) = (change, ["redo", change.id], change.words, "Made again")
-                reply = try await program.take(way)
+                reply = try await program.inRepo(change.repo).take(way)
             }
-            let done = reply.undo.map { Done(id: $0, place: place, words: words) }
+            let done = reply.undo.map { Done(id: $0, place: place, words: words, repo: repo) }
             // What the program names can be taken back, also when only a part was done. What it does not name is no longer in effect.
             if let target {
                 undone.removeAll { $0.id == target.id }
@@ -551,6 +635,8 @@ final class Library {
             if let did { new = Note(place: place, did: did, what: done == nil || way.first == "redo" ? words : nil) }
             // What was pressed since may have changed it again.
             if presses.count == 1, let new { note = new }
+            // A reply from undoing a change elsewhere describes that folder, never this list.
+            if let target, target.repo != repo { return true }
             guard let change = reply.content else {
                 // It is done, and only a new list tells what changed.
                 forget()

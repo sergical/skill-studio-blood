@@ -190,7 +190,7 @@ Step 28b, on 30 December, on the same home. It stands beside the skills of an ag
 | A button | "Make room for all of it" changed the settings, said so on the page with Undo, and Cmd+Z brought the old bytes back. A change belongs to the page it was made on: with pi chosen nothing of it is shown but the line after Cmd+Z or Shift+Cmd+Z, whose Show goes to the page of Claude Code: a test |
 | Keys | The menu "Change" has the buttons, with Cmd+Return where there is one. Not while the person types: with "pdf" in the filter Cmd+Return left the settings of Codex as they were, and after Escape it changed them. The same guard is on "Change" beside Changes |
 | Show in Activity | Opens all 30 days and every start of this agent, whatever day was chosen there: 45 uses of pi on both. "Show All Activity" on Home does so for all agents, and the name of an agent on Home opens all its skills without the words in the filter: a test |
-| The way back | An arrow over the list and Cmd+[, in the menu "View" as "Back to Claude Code". Both rest while the page is there |
+| The way back | The toolbar arrows and Back and Forward in the Go menu (Cmd+[ and Cmd+]) return to earlier pages, including the page of an agent |
 | When it asks | Like Home: `look`, then `limit`, with `uses` beside them, when the page is opened and when the person comes back to the window, and the first two after each change and look, so also once the list has learned the uses. Nothing beside the page of a skill: in the same test |
 
 ## The list, its filters and the grid
@@ -210,7 +210,8 @@ Step 28c, on 30 December, on the same home. "As Grid" in the menu View, Option+C
 | VoiceOver | Read through the accessibility interface: a cell is a menu button named "api-docs, Codex: Automatic", with the folder after the name where two skills have one, and an arrow to the side speaks the agent and its state. VoiceOver itself was not listened to |
 | 444 skills by 5 agents | Three runs with other work on the Mac. The window is busy for 0.23 to 0.26 s to open the grid, for 67 to 77 ms (half of them) for a key in the search and 0.24 s at most, for 20 ms (half of them) for an arrow and 36 at most, and for 0.25 s at most for a filter or an order. Scrolling: 52 ms at most in one go. Most of a key is the menus of the new rows. A key over the list takes 23 to 34 ms |
 | The same, coming back to the window | All is read again in 0.34 to 0.9 s beside the work, on a Mac with a load of 25 to 60, and the window is busy for 4 to 7 ms of it (half of them), once for 0.57 s. With a new use it was 46 ms. In that load the grid opens in 0.31 to 0.37 s, before and after this change alike: three runs of each in turns |
-| Not there | Skills of a repo are in the list only when the window was started in that repo, so the filter Repo shows only then. Choosing a repo is step 32. In a window under about 1,100 points the grid scrolls sideways, and the choice does not scroll it by itself |
+| Repo | The toolbar picker and Go menu change which repo the list and its filters show. [The window check](../../window/checks/repos.py) compares two folders with `list` run inside each and returns to the starting folder with history off. [The settings check](../../window/checks/setup.py) switches Git branches in a repo found through history, then turns history off |
+| Grid width | In a window under about 1,100 points the grid scrolls sideways, and the choice does not scroll it by itself |
 
 ## Evidence
 
