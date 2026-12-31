@@ -175,6 +175,14 @@ def several():
     case("several skills of a source go in together or not at all: a wrong name, or doubts that nobody trusted yet, leave every file as it was", [x["end"] for x in (wrong_one, no)] == ["Failed"] * 2 and "Did you mean hammer?" in wrong_one["said"] and look["data"]["trust"] == ["new-source", "may-hide-code"] and still, [wrong_one, no, look["said"], look["data"]["trust"]])
     a = do(both, *look["next"][0]["args"]); after = now(both); do(both, "undo"); gone = now(both) == was; do(both, "redo")
     case("what the preview offers leaves the same files as adding them one by one, one undo takes all away, and redo brings them back", a["end"] == "Done" and {"hammer", "nail", "saw"} <= {k["name"] for k in a["data"]["skills"]} and after == now(alone) and gone and now(both) == after, [look["next"], a, sorted(p for p in {**after, **now(alone)} if after.get(p) != now(alone).get(p)), gone])
+    two, nested = do(both, "add", "acme/kit", "nail", "saw", "--trust"), do(new("nested"), "add", "acme/kit", "hammer", "skills/hammer/examples/inner", "--trust")
+    case("a name that two folders have is refused beside others as it is alone, with the folders to choose from, and so are two skills that bring one name", [x["end"] for x in (two, nested)] == ["Failed"] * 2 and [n["args"][2] for n in two["next"]] == ["skills/nail", "tools/nail"] and "two skills called inner" in nested["said"], [two, nested])
+    # Claude Code comes after the first skill, so that one gets a link and the other its files.
+    ends = []
+    for first, way in (("hammer", lambda h: do(h, "add", "acme/kit", "hammer", "saw", "--preview")["next"][0]), ("saw", lambda h: do(h, "add", "acme/kit", "saw", "hammer")["next"][1])):
+        home = BASE / "several" / f"after-{first}"; (home / ".codex").mkdir(parents=True); do(home, "add", "acme/kit", first, "--trust"); (home / ".claude").mkdir()
+        offered = way(home); a = do(home, *offered["args"]); ends.append((a["end"], sorted(p.name for p in (home / ".claude/skills").glob("*")), offered, a["said"]))
+    case("with one that is here and one that is not, what the program offers next links the first and adds the second", [e[:2] for e in ends] == [("Done", ["hammer", "saw"])] * 2, ends)
 
 
 def whose(repo, first, last):

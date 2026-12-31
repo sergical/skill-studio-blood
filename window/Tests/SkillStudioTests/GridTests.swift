@@ -107,7 +107,7 @@ extension LibraryTests {
     }
 
     @Test func `rows chosen together are the ones that a press changes, also once a filter or another app took some away`() async throws {
-        for name in ["alpha", "beta", "gamma", "delta"] { try write(".agents/skills/\(name)/SKILL.md", "---\nname: \(name)\ndescription: About \(name).\n---\n") }
+        for name in ["alpha", "beta", "gamma", "delta", "gamma2"] { try write(".agents/skills/\(name)/SKILL.md", "---\nname: \(name)\ndescription: About \(name).\n---\n") }
         for folder in [".agents", ".codex"] { try write("\(folder)/skills/twin/SKILL.md", "---\nname: twin\ndescription: Two of it.\n---\n") }
         let browser = Browser(library: library)
         await browser.start()
@@ -137,6 +137,21 @@ extension LibraryTests {
         await library.look()
         await browser.reread()
         #expect(browser.selection == ids("alpha", "beta") && target() == ids("alpha", "beta"))
+
+        // On the way back one of them is on the shelf no more, since a switch took it off.
+        (browser.filters, browser.shelf) = (Filters(), .want(.automatic))
+        browser.selection = ids("alpha", "beta", "gamma2")
+        let group = browser.visit
+        browser.chosen = ids("alpha").first
+        browser.navigation.remember(group, browser.visit)
+        browser.press(.off)
+        while library.isBusy { try await Task.sleep(for: .milliseconds(20)) }
+        await library.look()
+        await browser.setup.load(library)
+        await browser.setup.save(library)
+        await browser.travel(back: true)
+        #expect(browser.selection == ids("beta", "gamma2") && target() == ids("beta", "gamma2"))
+        browser.shelf = .all
 
         // One of two copies. A removal by name would take the other one too.
         let twins = library.skills.filter { $0.name == "twin" }

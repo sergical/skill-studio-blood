@@ -575,11 +575,12 @@ final class Library {
     var plan: Plan?
 
     /// For several skills they are all of this repo or all for every folder: one command is about one of the two.
-    func plan(_ act: Act, for skills: [Skill], at place: Place) {
+    /// `all` are those that the person chose, when some of them have nothing to do for this command.
+    func plan(_ act: Act, for skills: [Skill], of all: [Skill]? = nil, at place: Place) {
         guard canChange, let skill = skills.first else { return }
         // Those that go by names would change a copy that nobody chose.
         let isByID = act == .mend || (act == .remove && skills.count == 1)
-        guard isByID || hasOther(skills) == nil else { return }
+        guard isByID || hasOther(all ?? skills) == nil else { return }
         let (here, names) = (skill.repo == nil ? [] : ["--here"], once(skills.map(\.name)))
         let args = switch act {
         case .mend: ["fix", skill.id]
@@ -785,7 +786,14 @@ final class Library {
                 (target, way, words, did) = (change, ["redo", change.id], change.words, "Made again")
                 reply = try await program.inRepo(change.repo).take(way + allowed)
             }
-            let done = reply.undo.map { Done(id: $0, place: place, words: words, repo: repo) }
+            // What was not changed has no part in taking it back.
+            var its = place
+            if case .many(let skills) = place {
+                let changed = Set((reply.content?.skills ?? []).map(\.id) + (reply.content?.gone ?? []))
+                let those = skills.filter(changed.contains)
+                if !those.isEmpty, those.count < skills.count { its = those.count == 1 ? .page(those[0]) : .many(those) }
+            }
+            let done = reply.undo.map { Done(id: $0, place: its, words: words, repo: repo) }
             // What the program names can be taken back, also when only a part was done. What it does not name is no longer in effect.
             if let target {
                 undone.removeAll { $0.id == target.id }

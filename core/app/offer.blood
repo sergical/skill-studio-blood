@@ -51,11 +51,12 @@ fn here_lines(here: Vec<answer.Twin>, home: str) -> str {
 
 /// What `add` answers for a git source. `git` is where what is fetched goes, and `files` an empty folder for the files that are read.
 fn from_git(r: Run, asked: Asked, git: str, files: str) -> answer.Answer<answer.Offer> needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
-    let (word, name) = (asked.words[0].clone(), name_of(asked))
+    let (word, name, several) = (asked.words[0].clone(), name_of(asked), asked.words.len() > 2)
     if !asked.allow_reported_source && sources.reported(word) { return reported_refusal<answer.Offer>() }
     let t = match sources.typed(word, asked.pin) { .Err(why) => return answer.refused(.Failed, why), .Ok(x) => x }
     if !asked.allow_reported_source && sources.reported(t.address) { return reported_refusal<answer.Offer>() }
-    if !name.is_empty() { t.skill = if name.contains("/") { "" } else { name.clone() } }
+    // A name beside an address takes the place of the one that the address ends in.
+    if !name.is_empty() || several { t.skill = if name.contains("/") { "" } else { name.clone() } }
     try { offered(r, asked, t, if name.contains("/") { name } else { "" }, git, files)? } catch {
         fetch.Unknown { why } => {
             let here = if why == fetch.NO_REPO && word.starts_with(t.name) && t.name != t.address && is_from_git(t.name) { " Nor is there a folder ${t.name} on this Mac." } else { "" }
@@ -74,6 +75,12 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
         let .Some(dir) = s.shared(asked.confirm_tree)? else { return answer.refused(.Failed, "The files at this commit differ from the shared copy. Nothing was added. Ask the sender to export their local files.") }
         s.skills = [dir]
     }
+    let several = asked.words.len() > 2
+    // A folder is counted from the top of the repo and may be one that is not listed, as where it is asked for alone.
+    if several { for word in asked.words.slice(1, asked.words.len()) {
+        let dir = std.path.normalize(word)
+        if word.contains("/") && !s.skills.contains(dir) && s.all.any({ i => i.path == "${dir}/SKILL.md" && i.mode.starts_with("100") }) { s.skills.push(dir) }
+    } }
     let source = answer.ReadAt { name: t.name.clone(), address: t.address.clone(), pin: s.pin.clone(), commit: s.commit.clone(), inside: s.inside.clone() }
     // Whatever a branch or a tag is called, a whole hash is a commit, which may be a stranger's.
     let bare = s.pin is .Some(p) && fetch.is_commit(p)
@@ -104,14 +111,13 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
             return out
         }
     }
-    let several = asked.words.len() > 2
     if several {
         let picks: Vec<answer.Offered> = []
         for word in asked.words.slice(1, asked.words.len()) {
-            let its = all.filter { k => k.name == word || k.inside == std.path.normalize(word) }
-            if its.is_empty() { its = all.filter { k => (std.path.file_name(k.inside) ?? "") == word } }
+            let its = if word.contains("/") { all.filter { k => k.inside == std.path.normalize(word) } } else { all.filter { k => k.name == word } }
+            if its.is_empty() && !word.contains("/") { its = all.filter { k => (std.path.file_name(k.inside) ?? "") == word } }
             if its.is_empty() { return answer.Answer { next: [answer.Next { say: "To see all ${count}", args: words_for(source, if s.inside == "." { "" } else { s.inside }, asked.here) }], ..answer.refused(.Failed, "${t.name} has no skill called ${word}${at}.${if closest(names, word) is .Some(x) { " Did you mean ${x}?" } else { "" }}") } }
-            if its.len() > 1 { return answer.refused(.Failed, "${t.name} has ${its.len()} skills called ${word}${at}: ${spoken(its.map { k => k.inside.clone() })}. Give the folder of the one you mean.") }
+            if its.len() > 1 { return answer.Answer { next: its.map { k => answer.Next { say: k.inside.clone(), args: words_for(source, k.inside, asked.here) } }, ..answer.refused(.Failed, "${t.name} has ${its.len()} skills called ${word}${at}. Ask for one by its folder.") } }
             if !(picks.any { k => k.inside == its[0].inside }) { picks.push(its[0].clone()) }
         }
         all = picks
@@ -122,19 +128,20 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
     let full = asked.preview || several || !name_of(asked).is_empty()
     let (trust, confirm): (Vec<answer.Doubt>, Vec<str>) = (doubts_of(a, from, t.address, bare, .None), [])
     if several || (full && all.len() == 1) {
-        s.put(all.map { k => k.inside.clone() }, fetch.MOST_FILES, files)?
+        s.put(all.map { k => k.inside.clone() }, fetch.MOST_FILES * all.len(), files)?
         let doubts: Vec<answer.Doubt> = []
         for i in 0..all.len() {
             out.push("${if i == 0 { "" } else { "\n" }}${whole(r, t, s, mut all[i], files, when)?}")
-            for d in doubts_of(a, from, t.address, bare, all[i].scripts) { if !doubts.contains(d) { doubts.push(d) } }
+            // It is asked only when files come in, as `place_all` does: not for a link to what is here already.
+            let is_here = !change.nothing(std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${all[i].name}"))
+            for d in if is_here && r.preview { [] } else { doubts_of(a, from, t.address, bare, all[i].scripts) } { if !doubts.contains(d) { doubts.push(d) } }
         }
         trust = doubts
         if r.preview && all.all({ k => k.can_add }) {
             let these = all.map { k => brought(asked, source, k, doubts_of(a, from, t.address, bare, k.scripts), files) }
             let would = place_all(r, "", command_of(these), these.map { b => (b.folder.clone(), .Some(Brought { trusted: true, warned: "", ..b.clone() })) }, asked.here)?
             if would.end is .Failed { for i in 0..all.len() { all[i].blocked = .Some(would.said.clone()) } }
-            // It is asked only when files come in, as `place_all` does: not for a link to what is here already.
-            if would.end is .Failed || all.all({ k => !change.nothing(std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${k.name}")) }) { trust = [] }
+            if would.end is .Failed { trust = [] }
             out.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " ${if asked.confirm_tree.is_empty() { "It would take --trust." } else { "It would ask for trust in the terminal." }} ${doubted(trust, t.name)}" }}\n")
             next.append_cloned(would.next)
             confirm = would.confirm.clone()
@@ -220,5 +227,6 @@ fn ready_of(asked: Asked, out: answer.Answer<answer.Offer>, files: str) -> Resul
     }
     if asked.words.len() == 2 && d.skills.len() != 1 { return .Err(because("${d.source.inside} holds ${plural(d.skills.len(), "skill")}: ${some(d.skills.map { k => k.inside.clone() })}. Give the folder of one as NAME", [])) }
     if d.skills.find({ k => !k.can_add }) is .Some(k) { return .Err(answer.refused(.Failed, "Nothing was changed, because ${k.name} cannot be added: ${k.why ?? ""}")) }
-    .Ok(d.skills.map { k => brought(asked, d.source, k, d.trust, files) })
+    // What is told for all of them holds for each only where it is about the source.
+    .Ok(d.skills.map { k => brought(asked, d.source, k, d.trust.filter { x => match x { .MayHideCode => k.scripts is .Some(l) && !l.may_hide.is_empty(), .NotLookedAt => k.scripts is .Some(l) && !l.not_looked_at.is_empty(), _ => true } }, files) })
 }

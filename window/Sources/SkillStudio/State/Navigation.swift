@@ -156,7 +156,7 @@ extension Browser {
                 do { try await library.visit(next.repo) }
                 catch { navigation.failure = error.words; return }
                 resetPages()
-            } else if next.shelf.hasSkills, let id = next.skill, library.skill(id) == nil { continue }
+            } else if next.shelf.hasSkills, let id = next.skill, library.skill(id) == nil, !next.skills.contains(where: { library.skill($0) != nil }) { continue }
             (shelf, filters, order, wantsGrid, column) = (next.shelf, available(next.filters), next.order, next.grid, next.column)
             (change, home.chosen) = (next.change, next.need)
             if !library.historyAgents.isEmpty {
@@ -165,9 +165,12 @@ extension Browser {
                 (activity.lens, activity.day) = (lens, next.day)
             }
             // Two copies can be pages of the same change. Restoring its row alone picks the first copy.
-            if let id = next.skill, library.skill(id) != nil, next.shelf.hasSkills || next.shelf == .changes {
+            if let id = ([next.skill].compactMap(\.self) + next.skills).first(where: { library.skill($0) != nil }), next.shelf.hasSkills || next.shelf == .changes {
                 chosen = id
-                if !next.skills.isEmpty { selection = next.skills.filter { library.skill($0) != nil } }
+                if !next.skills.isEmpty {
+                    selection = next.skills.filter { library.skill($0) != nil }
+                    keepPickedInSight()
+                }
             } else if next.shelf.hasSkills {
                 chosen = next.skill == nil ? nil : shown.first?.id
             }

@@ -26,9 +26,9 @@ struct SkillActs: View {
                 // The agent itself updates and removes what a plugin brings, with no way back.
                 if plugin == nil, sources?.isEmpty == false {
                     Group {
-                        Button("Update…") { library.plan(.update, for: installed, at: place) }
-                        Button("Keep as My Own…") { library.plan(.own, for: installed, at: place) }
-                        Button("Back to the Original…") { library.plan(.original, for: installed, at: place) }
+                        Button("Update…") { library.plan(.update, for: installed, of: skills, at: place) }
+                        Button("Keep as My Own…") { library.plan(.own, for: installed, of: skills, at: place) }
+                        Button("Back to the Original…") { library.plan(.original, for: installed, of: skills, at: place) }
                     }
                     .disabled(other != nil)
                 }
@@ -128,11 +128,13 @@ struct ReviewAct: View {
 
     /// The title says what is asked now. That can be a way out, which is another command than the one that was pressed.
     private func title(_ args: [String]) -> String {
-        switch args.first {
-        case "fix": "Mend \(plan.name)?"
-        case "own": "Keep \(plan.name) as your own?"
-        case "remove": "Remove \(plan.name)?"
-        default: !args.contains("--original") ? "Update \(plan.name)?" : plan.names.count == 1 ? "Take \(plan.name) as its source has it?" : "Take \(plan.name) as their sources have them?"
+        let named = args.dropFirst().prefix { !$0.hasPrefix("--") }.map { browser.library.skill($0)?.name ?? $0 }
+        let name = named.count == 1 ? named[0] : "\(named.count) skills"
+        return switch args.first {
+        case "fix": "Mend \(name)?"
+        case "own": "Keep \(name) as your own?"
+        case "remove": "Remove \(name)?"
+        default: !args.contains("--original") ? "Update \(name)?" : named.count == 1 ? "Take \(name) as its source has it?" : "Take \(name) as their sources have them?"
         }
     }
 
