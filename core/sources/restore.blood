@@ -1,8 +1,19 @@
-/// Only the part of a project's installer input that asks for skills from Git.
+/// Only the part of a project's installer input that asks for skills.
 /// Never pass a repo's other instructions (plugins, hooks, extra targets) on.
 namespace sources
 
-pub struct Request { installer: Installer, name: str, source: str, address: str, pin: str, commit: str = "", hash: str = "", entry: str = "" }
+pub struct Request { installer: Installer, name: str, source: str, address: str, pin: str, commit: str = "", hash: str = "", entry: str = "", package_path: str = "", version: str = "" }
+
+pub fn Request.bundled(r: Request) -> bool { !r.package_path.is_empty() }
+
+/// A package name in a sync record is a name or @scope/name, never an address.
+fn package_name(s: str) -> bool {
+    let parts = (std.text.strip_prefix(s, "@") ?? s).split("/")
+    if parts.len() != (if s.starts_with("@") { 2 } else { 1 }) { return false }
+    parts.all { part => !part.is_empty() && !part.starts_with(".") && std.bytes.of_str(part).all { b =>
+        (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.'
+    } }
+}
 
 /// Give the installer only plain repo addresses. In particular a web page, an
 /// arbitrary git helper and a local path must not turn into another source.
@@ -33,9 +44,14 @@ pub fn frozen(text: str) -> Result<(Vec<Request>, Vec<SkippedSource>), str> {
         let address = if !url.is_empty() { url } else if kind == "github" && is_short(source) { "https://github.com/${source}" } else { source.clone() }
         let path = facts.text(v, "skillPath")
         let whole_hash = hash.len() == 64 && std.bytes.of_str(hash).all { b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') }
-        if ["local", "well-known", "download", "node_modules"].any({ k => k == kind }) {
+        if ["local", "well-known", "download"].any({ k => k == kind }) {
             if source.is_empty() || (kind == "local" && (!whole_hash || source.contains("://") || !url.is_empty() && url != source)) { return .Err(bad) }
             skipped.push(SkippedSource { name, kind })
+            continue
+        }
+        if kind == "node_modules" {
+            if !package_name(source) || !url.is_empty() || !contained(path) || !(path == "SKILL.md" || path.ends_with("/SKILL.md")) || !whole_hash || v.get_view("computedHashScope") is .Some(_) { return .Err(bad) }
+            out.push(Request { installer: .NpxSkills, name, address: source.clone(), source, pin: "", hash, package_path: path, version: facts.text(v, "version"), entry: std.json.encode(v) })
             continue
         }
         if !["github", "git", "gitlab"].any({ k => k == kind }) || source.is_empty() || !remote(address, pin) || !contained(path) || !whole_hash || v.get_view("computedHashScope") is .Some(_) {
