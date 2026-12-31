@@ -11,6 +11,8 @@ final class Library {
     enum Place: Hashable {
         /// One switch: a skill, and one agent or all of them.
         case one(Skill.ID, Agent.ID?)
+        /// The buttons on the page of a skill.
+        case page(Skill.ID)
         /// A row of the history.
         case change(Past.ID)
         /// A command that the program offered, on the page of this agent, or else on Home.
@@ -187,8 +189,8 @@ final class Library {
         return path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
     }
 
-    var canChange: Bool { ready && !moving && !saving && review == nil }
-    var canMove: Bool { !moving && !isBusy && !saving && review == nil }
+    var canChange: Bool { ready && !moving && !saving && review == nil && plan == nil }
+    var canMove: Bool { !moving && !isBusy && !saving && review == nil && plan == nil }
     var canUndo: Bool { canChange && (!made.isEmpty || isBusy) }
     var canRedo: Bool { canChange && (presses.last.map { !$0.isNew } ?? !undone.isEmpty) }
     /// Where the change was made that Undo takes back now.
@@ -507,6 +509,57 @@ final class Library {
         enqueue(change.args, change.want, change.place, allowing: allowing)
     }
 
+    /// What can be done with the files of a skill.
+    enum Act { case mend, update, original, own, remove }
+
+    /// A command about one skill that the person reads before it runs.
+    struct Plan: Identifiable {
+        let id = UUID()
+        let act: Act
+        let skill: Skill.ID
+        let name: String
+        let repo: String?
+        var args: [String]
+
+        /// The command that does what was read, in the program's own words: only they say whether it takes trust. Nothing when there is nothing to do.
+        func command(after told: Weighed) -> [String]? {
+            guard !told.isRefused else { return nil }
+            // `fix` and `remove` offer no command after their preview. With nothing to do they refuse.
+            return told.next.first { $0.args.first == args.first }?.args ?? (["fix", "remove"].contains(args.first) ? args : nil)
+        }
+
+        /// The ways out of a refusal that can be read the same way.
+        func ways(after told: Weighed) -> [Past.Way] {
+            told.isRefused ? told.next.filter { ["fix", "update", "own", "remove"].contains($0.args.first) } : []
+        }
+    }
+    var plan: Plan?
+
+    func plan(_ act: Act, for skill: Skill) {
+        guard canChange else { return }
+        let here = skill.repo == nil ? [] : ["--here"]
+        let args = switch act {
+        case .mend: ["fix", skill.id]
+        case .update: ["update", skill.name] + here
+        case .original: ["update", skill.name, "--original"] + here
+        case .own: ["own", skill.name] + here
+        // With other copies it is about this one.
+        case .remove: twins(of: skill).isEmpty ? ["remove", skill.name] + here : ["remove", skill.id]
+        }
+        plan = Plan(act: act, skill: skill.id, name: skill.name, repo: repo, args: args)
+    }
+
+    func weigh(_ plan: Plan) async throws(Trouble) -> Weighed {
+        try await program.inRepo(plan.repo).weigh(plan.args)
+    }
+
+    /// Runs what the person has read. `allowing` when that named settings that other people get from Git.
+    func confirm(_ plan: Plan, _ args: [String], allowing: Bool) {
+        guard self.plan?.id == plan.id, repo == plan.repo else { return }
+        self.plan = nil
+        begin(Press(what: .offered(args, Past.words(args.joined(separator: " "), skills: [plan.name], name).whole), place: .page(plan.skill), isAllowed: allowing))
+    }
+
     /// What the first press would do to settings that other people get from Git. It and those behind it wait for the person's answer,
     /// so the yes is for the very change that was asked about.
     struct Consent { let said: String }
@@ -631,7 +684,11 @@ final class Library {
             case .offered(let args, let said):
                 words = said
                 reply = try await program.take(args + allowed)
-                if reply.undo != nil { (undone, new) = ([], Note(place: place, what: said)) }
+                if let id = reply.undo {
+                    (undone, new) = ([], Note(place: place, what: said))
+                    // The page it was pressed on goes with the skill.
+                    if case .page(let skill) = place, reply.content?.gone.contains(skill) == true { unseen = (.change(id), said) }
+                }
             case .undo(let named):
                 guard let change = named ?? made.last else { return say("Nothing was taken back, because no change is known to have been made.") }
                 turn(to: change)

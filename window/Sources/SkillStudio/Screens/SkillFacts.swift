@@ -76,6 +76,7 @@ struct SkillFacts: View {
 
 /// Which agents refuse this copy, for what, and what to write instead.
 struct FaultsCard: View {
+    let skill: Skill
     let faults: [Skill.Header.Fault]
     let library: Library
 
@@ -88,6 +89,7 @@ struct FaultsCard: View {
                     Text(fault.toDo)
                 }
             }
+            Button("Mend…") { library.plan(.mend, for: skill) }.disabled(!library.canChange)
         }
     }
 }

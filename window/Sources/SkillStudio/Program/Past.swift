@@ -92,6 +92,7 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
         case "new": return Words(title: "Created", skills: skills, place: repo)
         case "fix": return Words(title: "Mended the header", skills: skills, place: places())
         case "update": return Words(title: "Updated", skills: skills, place: places())
+        case "own": return Words(title: "Kept as your own", skills: skills, place: places())
         case "remove": return Words(title: "Removed", skills: skills, place: places())
         case "apply" where isHere: return Words(title: "Restored", skills: skills, place: repo)
         case "apply": return Words(title: "Put my choices back", skills: skills)

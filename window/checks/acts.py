@@ -1,0 +1,95 @@
+"""After window/run.sh build, run python3 window/checks/acts.py with Accessibility access.
+Each button on the page of a skill is pressed in the real app. The files then equal those that the command makes in a second home.
+"""
+import os, shutil, socket, subprocess, tempfile, time
+from pathlib import Path
+
+from setup import opened, program
+
+CLEAN = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+
+
+def text_of(name, more=""): return f"---\nname: {name}\ndescription: About {name}.\n---\nUse {name}.\n{more}"
+def write(path, text): path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+
+
+def git(at, *args):
+    return subprocess.run(["git", "-C", str(at), "-c", "user.name=a", "-c", "user.email=a@example.org", *args], env={"HOME": str(at), **CLEAN}, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def home_at(home, address, first):
+    """Two skills from dotagents, one of them edited, one with a fault in its header and one made by hand."""
+    lists, locks = "version = 1\n", "version = 1\n"
+    for name in ("plain", "edited"):
+        lists += f'\n[[skills]]\nname = "{name}"\nsource = "acme/pack"\n'
+        locks += f'\n[skills.{name}]\nsource = "acme/pack"\nresolved_url = "{address}"\nresolved_path = "skills/{name}"\nresolved_commit = "{first}"\n'
+        write(home / f".agents/skills/{name}/SKILL.md", text_of(name) + ("Mine.\n" if name == "edited" else ""))
+    write(home / ".agents/agents.toml", lists); write(home / ".agents/agents.lock", locks)
+    write(home / ".agents/skills/broken/SKILL.md", "---\nname: broken\ndescription: Use when: a colon breaks it\n---\nText.\n")
+    write(home / ".agents/skills/byhand/SKILL.md", text_of("byhand"))
+    # pi refuses that header, and Codex reads it.
+    for folder in (".codex", ".pi/agent"): (home / folder).mkdir(parents=True)
+    subprocess.run([program, "agents", "settings", "off"], cwd=home, env={"HOME": str(home), **CLEAN}, check=True, capture_output=True)
+    return home
+
+
+def files(home):
+    """All that agents and installers read, with one name for both homes."""
+    return {str(p.relative_to(home)): (p.read_bytes().replace(str(home).encode(), b"~"), p.stat().st_mode) for p in (home / ".agents").rglob("*") if p.is_file() and "skill-studio-blood" not in str(p)}
+
+
+def check(base):
+    pack = base / "pack"
+    for n in ("plain", "edited"): write(pack / f"skills/{n}/SKILL.md", text_of(n))
+    git(pack, "init", "-q", "-b", "main"); git(pack, "config", "uploadpack.allowFilter", "true"); git(pack, "add", "-A"); git(pack, "commit", "-qm", "x"); first = git(pack, "rev-parse", "HEAD")
+    for n in ("plain", "edited"): write(pack / f"skills/{n}/SKILL.md", text_of(n, "Newer.\n"))
+    git(pack, "commit", "-qam", "y")
+    with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
+    daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={base}", "--export-all", "--reuseaddr"], env=CLEAN, stderr=subprocess.DEVNULL)
+    try:
+        address = f"git://127.0.0.1:{port}/pack"
+        one, two = home_at(base / "one", address, first), home_at(base / "two", address, first)
+
+        def same(*command):
+            subprocess.run([program, *command], cwd=two, env={"HOME": str(two), **CLEAN}, check=True, capture_output=True)
+            until = time.monotonic() + 20
+            while files(one) != files(two) and time.monotonic() < until: time.sleep(0.1)
+            now, want = files(one), files(two)
+            assert now == want, {k: (now.get(k), want.get(k)) for k in {*now, *want} if now.get(k) != want.get(k)}
+            print("The window did the same as", " ".join(command))
+
+        with opened(one) as (wait, use):
+            def press(label, opens=""):
+                """A button works once the page is loaded, and in the sheet once the program has told what it would do.
+                Of a press that opens a sheet macOS says that it failed, so then the sheet itself tells."""
+                until = time.monotonic() + 8
+                while True:
+                    try: use("button", label); break
+                    except AssertionError:
+                        if opens and "AXSheet" in wait(""): break
+                        if time.monotonic() > until: raise
+                        time.sleep(0.1)
+                if opens: wait(opens)
+
+            wait("Skills, 4")
+            use("shelf", "Skills")
+            use("open", "broken"); wait("Mend…"); press("Mend…", "Mend broken?"); press("Mend"); same("fix", "broken")
+            use("open", "plain"); wait("Update…"); press("Update…", "+ Newer."); press("Update"); same("update", "plain")
+            wait("Updated")
+            # The program refuses to write over an edit, and the sheet has its way out.
+            use("open", "edited"); wait("Global · ~/.agents/skills/edited"); press("Update…", "Close")
+            press("Close"); wait("Keep as My Own…"); press("Keep as My Own…", "is yours"); press("Keep as My Own"); same("own", "edited")
+            before = files(one)
+            use("open", "byhand"); wait("Global · ~/.agents/skills/byhand", gone="Update…"); press("Remove…", "would take away"); press("Remove"); same("remove", "byhand")
+            wait("Removed")
+            use("menu", "Undo")
+            until = time.monotonic() + 20
+            while files(one) != before and time.monotonic() < until: time.sleep(0.1)
+            assert files(one) == before
+            wait("byhand")
+            print("Undo brought the removed skill back, byte for byte.")
+    finally: daemon.terminate(); daemon.wait()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as base: check(Path(base).resolve())

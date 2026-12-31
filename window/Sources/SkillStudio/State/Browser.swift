@@ -283,6 +283,9 @@ final class Browser {
             open(skill)
             // One that is hidden has no cell. The page of the skill is there.
             if let agent { if isListed(agent) { column = agent } else { wantsGrid = false } }
+        case .page(let skill):
+            open(skill)
+            wantsGrid = false
         case .change(let id): (shelf, change) = (.changes, id)
         case .offer(_, let agent):
             if let agent = library.page(of: agent) { (shelf, chosen) = (.agent(agent), nil) } else { shelf = .home }
@@ -370,6 +373,7 @@ final class Browser {
             if shelf == .home || shelf == .activity || agent.map(isListed) == false { false }
             else if !showsGrid, chosen == skill { true }
             else { shelf.hasSkills && library.skill(skill).map(passing(filters)) == true }
+        case .page(let skill): shelf != .home && shelf != .activity && !showsGrid && chosen == skill
         case .change: shelf == .changes
         case .offer(_, let agent): page == (library.page(of: agent).map(Home.Page.agent) ?? .all)
         }
@@ -414,7 +418,7 @@ final class Browser {
             chosen = skill
             if let agent { column = agent }
         case .change(let id): change = id
-        case .offer: break
+        case .page, .offer: break
         }
     }
 

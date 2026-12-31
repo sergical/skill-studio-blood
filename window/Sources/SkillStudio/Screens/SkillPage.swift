@@ -55,7 +55,8 @@ struct SkillPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header.id(Self.top)
-                    if let faults = skill.header?.faults, !faults.isEmpty { FaultsCard(faults: faults, library: library) }
+                    SkillActs(skill: skill, sources: isTold ? opened?.page.record.sources : nil, library: library, history: history)
+                    if let faults = skill.header?.faults, !faults.isEmpty { FaultsCard(skill: skill, faults: faults, library: library) }
                     if isTold, let hiding = opened?.page.scripts.mayHide, !hiding.isEmpty { HidingCard(scripts: hiding) }
                     if library.repo != nil, isTold, let page = opened?.page {
                         repoSwitches(page)

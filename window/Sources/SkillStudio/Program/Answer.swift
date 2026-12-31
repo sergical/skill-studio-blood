@@ -67,6 +67,15 @@ nonisolated struct Reply<Content: Sendable>: Sendable {
     var content: Content
 }
 
+/// What a command would do, or why it would not.
+nonisolated struct Weighed: Hashable, Sendable {
+    var said: String
+    var next: [Past.Way]
+    /// Whether it writes settings that other people get from Git.
+    var isShared: Bool
+    var isRefused: Bool
+}
+
 /// What an agent does with a skill.
 nonisolated enum Want: String, Decodable, Sendable {
     case automatic = "auto", ask, off

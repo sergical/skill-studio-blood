@@ -87,6 +87,12 @@ nonisolated struct Program: Sendable {
         try await ask(reading(args + ["--preview"]))
     }
 
+    /// The same for a command about one skill. What is refused is an answer too, since it can hold the ways out.
+    func weigh(_ args: [String]) async throws(Trouble) -> Weighed {
+        let answer: Answer<Change> = try await tell(reading(args + ["--preview"]))
+        return Weighed(said: answer.said, next: answer.next, isShared: answer.isShared, isRefused: answer.end != .done && answer.end != .partial)
+    }
+
     /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
     func take(_ args: [String]) async throws(Trouble) -> Reply<Change?> {
         try await ask(changing(args))
@@ -186,6 +192,13 @@ nonisolated struct Program: Sendable {
 
     @concurrent
     private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {
+        let answer: Answer<Content> = try await tell(asked)
+        guard answer.end == .done || answer.end == .partial else { throw answer.isShared ? .shared(answer.said) : .refused(answer.said) }
+        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, next: answer.next, isShared: answer.isShared, content: answer.content)
+    }
+
+    @concurrent
+    private func tell<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Answer<Content> {
         var command = asked
         if let repo { command.words += ["--repo", repo] }
         command.words.append("--json")
@@ -195,8 +208,7 @@ nonisolated struct Program: Sendable {
         guard let answer = try? JSONDecoder().decode(Answer<Content>.self, from: Data(output)) else { throw .unreadable }
         if answer.form > Answer<Content>.knownForm { throw .newer }
         guard answer.command == command.words[0], answer.end.exit == number else { throw .unreadable }
-        guard answer.end == .done || answer.end == .partial else { throw answer.isShared ? .shared(answer.said) : .refused(answer.said) }
-        return Reply(said: answer.said, undo: answer.undo, isPartial: answer.end == .partial, next: answer.next, isShared: answer.isShared, content: answer.content)
+        return answer
     }
 
     /// Runs the program to its end. When patience runs out or the task is cancelled, it is ended as the command says.
