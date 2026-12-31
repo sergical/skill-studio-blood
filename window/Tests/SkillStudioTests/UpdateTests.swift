@@ -133,6 +133,23 @@ struct UpdateTests {
         #expect(sparkle.checks == 2)
         #expect(sparkle.finds(one) == .dismiss)
         #expect(updates.stage == .found(one, cameBetween: false))
+        sparkle.ends()
+        await sparkle.hasSetClock()
+
+        // Cancel a download, then immediately ask for that same build before the old download reports its error.
+        updates.update(one)
+        #expect(sparkle.finds(one) == .install)
+        sparkle.loads()
+        updates.cancel()
+        #expect(sparkle.wasCancelled)
+        updates.update(one)
+        sparkle.ends(.downloadError)
+        await sparkle.hasSetClock()
+        #expect(sparkle.checks == 4)
+        #expect(sparkle.finds(one) == .install)
+        sparkle.loads()
+        #expect(sparkle.installer.ready() == .install)
+        #expect(updates.stage == .installing(one))
     }
 
     @Test func `a press while the app looks by itself is answered by that check, and the next one installs`() async {
