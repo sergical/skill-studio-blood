@@ -705,9 +705,12 @@ fn in_vain(a: Look, after: Look, c: change.Change) -> str needs { disk.Read, dis
         // Of a new version only the skills in it that the old one had not.
         let had = if deep && change.exchanges(e) { scan.inside(at.real).map { x => x.1.clone() } } else { [] }
         if !change.exchanges(e) { brought.push((at.real.clone(), name.clone(), "")) }
+        // A restored alias occupies its destination and is loaded by its header name.
+        if c.asked == "apply --here" && scan.name_in(from) is .Some(header) && header != name { brought.push((at.real.clone(), header, "")) }
         for (path, inner) in if deep { scan.inside(from).filter { x => !had.contains(x.1) } } else { [] } { brought.push((std.path.join(at.real, path), inner.clone(), "${name} holds another one, in ${path}, ")) }
     }
     for (folder, name, holds) in brought {
+        if c.asked == "apply --here" && brought.any({ other => other.0 != folder && other.1 == name }) { return "the restore would bring two skills called ${name}. Keep just one in the repo's records" }
         for k in after.facts.skills {
             if k.folder != folder && facts.name_of(k) == name { return "there is a skill called ${name} already, at ${answer.short(a.facts.home, k.folder)}, ${holds}and most agents take only one of the two. Move that one to another place first, or give one of them another name in its header" }
         }

@@ -44,8 +44,8 @@ def start(folder, *args):
     return result.stdout.strip()
 
 
-def ask(*args):
-    result = run(project / "src", PROGRAM, *args, "--json")
+def ask(*args, at=None):
+    result = run(at or project / "src", PROGRAM, *args, "--json")
     data = json.loads(result.stdout)
     assert (result.returncode, data["end"]) in [(0, "Done"), (1, "Failed")], result
     return data
@@ -60,6 +60,73 @@ def commit(names, version):
     start(source, GIT, "add", ".")
     start(source, GIT, "-c", "user.name=Example", "-c", "user.email=a@example.org", "commit", "-qm", "skills")
     return start(source, GIT, "rev-parse", "HEAD")
+
+
+def copies():
+    folder = base / "copies"
+    folder.mkdir()
+    start(folder, GIT, "init", "-qb", "main")
+    start(folder, "skills", "add", "acme/kit", "-s", "atlas", "map", "--copy", "-a", "claude-code", "-y")
+    claude, shared = folder / ".claude/skills", folder / ".agents/skills"
+    shutil.rmtree(claude / "map")
+    # If either fails, check all the installer's real copies, including agent-only installs.
+    before = files(folder)
+    restored = ask("apply", "--here", "--trust", at=folder)
+    check("an unchanged Claude copy stays while its missing sibling returns",
+          restored["end"] == "Done" and [r["name"] for r in restored["data"]["restores"]] == ["map"]
+          and files(shared / "map") == files(source / "skills/map") and not (shared / "atlas").exists()
+          and files(claude / "atlas") == files(source / "skills/atlas"), restored)
+    back = ask("undo", restored["undo"], at=folder)
+    check("Undo leaves the original Claude copy alone", back["end"] == "Done" and files(folder) == before, back)
+    shutil.copytree(claude / "atlas", shared / "atlas")
+    write(claude / "atlas/run.sh", "edited\n")
+    before = files(folder)
+    no = ask("apply", "--here", "--trust", at=folder)
+    check("an edited Claude copy blocks restore even with an unchanged shared copy",
+          no["end"] == "Failed" and not no["undo"] and files(folder) == before, no)
+
+
+def declarations():
+    folder = base / "declared"
+    folder.mkdir()
+    start(folder, GIT, "init", "-qb", "main")
+    shutil.copytree(source / "skills/atlas", folder / "custom/atlas")
+    config = folder / "agents.toml"
+    write(config, '''version = 1
+agents = ["claude"]
+[[skills]]
+name = "atlas"
+source = "path:custom/atlas"
+[[skills]]
+name = "*"
+source = "acme/kit"
+exclude = ["pdf"]
+[[skills]]
+name = "custom-name"
+source = "acme/kit"
+path = "skills/pdf"
+''')
+    start(folder, "dotagents", "--project", "install")
+    shared = folder / ".agents/skills"
+    original = files(folder)
+    for name in ["map", "custom-name"]:
+        shutil.rmtree(shared / name)
+    # On failure separate the declared destination from the source path and name.
+    before = files(folder)
+    dry = ask("apply", "--here", "--preview", at=folder)
+    check("an explicit local source still excludes its name from a wildcard",
+          dry["end"] == "Done" and {(r["name"], r["header"]) for r in dry["data"]["restores"]}
+          == {("map", "map"), ("custom-name", "pdf")} and files(folder) == before, dry)
+    made = ask("apply", "--here", "--trust", at=folder)
+    check("restoring an alias alongside a local skill reproduces the install",
+          made["end"] == "Done" and files(folder) == original, made)
+    back = ask("undo", made["undo"], at=folder)
+    check("Undo preserves local skills, links and records", back["end"] == "Done" and files(folder) == before, back)
+    # On failure check for collisions by the name agents read as well as the folder.
+    shutil.copytree(source / "skills/pdf", shared / "another")
+    before = files(folder)
+    no = ask("apply", "--here", "--trust", at=folder)
+    check("an alias cannot hide a duplicate header", no["end"] == "Failed" and files(folder) == before, no)
 
 
 def restore():
@@ -85,6 +152,8 @@ export GIT_CONFIG_GLOBAL={shlex.quote(str(config))} GIT_ALLOW_PROTOCOL=file
 exec {shlex.quote(GIT)} "$@"
 """)
     wrapper.chmod(0o755)
+    copies()
+    declarations()
     start(seed, "skills", "add", "acme/kit", "-s", "pdf", "-a", "universal", "-y")
     config_text = '''version = 1
 agents = ["claude"]
@@ -104,6 +173,11 @@ exclude = ["pdf"]
     write(project / ".mcp.json", '{"mcpServers":{"mine":{"command":"mine"}}}\n')
     write(project / ".agents/.gitignore", "# keep this\n/skills/atlas\n")
     shutil.copytree(seed / ".agents/skills/atlas", shared / "atlas")
+    # Refuse a new directory link exposing skills outside this dotagents install.
+    before = files(project)
+    no = ask("apply", "--here", "--trust")
+    check("a new directory link cannot share unrelated skills", no["end"] == "Failed" and files(project) == before, no)
+    (project / ".claude/skills").symlink_to("../.agents/skills")
     original = files(project)
     second = commit(["map", "atlas"], 2)
     trace.write_text("")
@@ -119,7 +193,7 @@ exclude = ["pdf"]
               for tool in ["skills", "dotagents"]) and str(project) not in trace.read_text(), trace.read_text())
     no = ask("apply", "--here")
     check("the repo's records do not grant trust", no["end"] == "Failed" and not no["undo"] and files(project) == original, no)
-    # On failure check staged folder selection, per-skill links, lock fields and ignore lines.
+    # On failure check staged folder selection, directory links, lock fields and ignore lines.
     result = ask("apply", "--here", "--trust")
     check("one change restores both skills, with their executable scripts",
           result["end"] == "Done" and result["undo"] and files(shared / "pdf") == files(seed / ".agents/skills/pdf")
@@ -128,7 +202,7 @@ exclude = ["pdf"]
     after = files(project)
     changed = {p for p in original.keys() | after.keys() if original.get(p) != after.get(p)}
     check("no hooks, MCP, other skills or unrelated records changed",
-          changed == {"agents.lock", ".agents/.gitignore", ".claude/skills/map"} |
+          changed == {"agents.lock", ".agents/.gitignore"} |
           {f".agents/skills/{name}/{file}" for name in ["pdf", "map"] for file in ["SKILL.md", "run.sh"]}
           and first in dot.read_text().split("[skills.atlas]")[1].split("[skills.map]")[0]
           and second in dot.read_text().split("[skills.map]")[1].split("[skills.atlas]")[0], changed)
@@ -178,14 +252,35 @@ exclude = ["pdf"]
     made = ask("apply", "--here", "--trust")
     check("a shared declaration works without agents.lock", made["end"] == "Done" and second in dot.read_text()
           and (project / ".claude/skills/map").resolve() == shared / "map", made)
+    # A real install must recognize the link. Run on a copy so its own writes
+    # cannot affect the checks on Undo below.
+    again = base / "again"
+    shutil.copytree(project, again, symlinks=True)
+    rerun = run(again, "dotagents", "--project", "install")
+    check("the next dotagents install uses the restored directory link",
+          rerun.returncode == 0 and os.readlink(project / ".claude/skills") == "../.agents/skills"
+          and (again / ".claude/skills/map").resolve() == again / ".agents/skills/map", rerun)
     prior = dot.read_text()
     write(dot, prior + '\n[skills.other]\nsource = "acme/kit"\n')
     added = files(project)
     no = ask("undo", made["undo"])
     check("Undo keeps a new lock that another install used", no["end"] == "Failed" and files(project) == added, no)
     write(dot, prior)
+    shutil.copytree(source / "skills/pdf", shared / "pdf")
+    added = files(project)
+    no = ask("undo", made["undo"])
+    check("Undo cannot hide a skill added since restore", no["end"] == "Failed" and files(project) == added, no)
+    shutil.rmtree(shared / "pdf")
     back = ask("undo", made["undo"])
     check("Undo removes a lock it created", back["end"] == "Done" and files(project) == before, back)
+    # Refuse before creating the directory link if the folder has gained another skill.
+    shutil.copytree(source / "skills/pdf", shared / "pdf")
+    added = files(project)
+    dry = ask("redo", made["undo"], "--preview")
+    no = ask("redo", made["undo"])
+    check("Redo cannot share a skill added since Undo",
+          dry["end"] == no["end"] == "Failed" and files(project) == added, no)
+    shutil.rmtree(shared / "pdf")
     redo = ask("redo", made["undo"])
     check("Redo restores both siblings from the change", redo["end"] == "Done" and (shared / "map").exists()
           and (shared / "atlas").exists() and second in dot.read_text(), redo)

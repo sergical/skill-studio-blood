@@ -2,19 +2,29 @@
 /// Nothing from either one reaches the repo except through the normal change.
 namespace app
 
-struct Restore { top: str, seen: Vec<(str, str)>, skills: Vec<sources.Request>, dot: Vec<sources.Request>, room: str, lock: str }
+@derive(Eq)
+struct Inputs { stamps: Vec<(str, str)>, copies: Vec<str> }
+
+struct Restore { top: str, seen: Inputs, names: Vec<str>, skills: Vec<sources.Request>, dot: Vec<sources.Request>, room: str, lock: str }
 
 /// Take the records and the destination folders before asking either owner.
-fn restore_inputs(top: str, who: Vec<agents.Agent>) -> Vec<(str, str)> needs { disk.Read } fails { std.sys.IoError } {
+fn restore_inputs(top: str, who: Vec<agents.Agent>, names: Vec<str>) -> Inputs needs { disk.Read } fails { std.sys.IoError } {
     let paths: Vec<str> = ["skills-lock.json", "agents.toml", "agents.lock", ".agents/.gitignore", SHARED]
     for agent in who { for dir in agent.project_reads { if !paths.contains(dir) { paths.push(dir.clone()) } } }
+    // Also guard agent copies outside the folders Skill Studio knows.
+    let copies = sources.npx_copies(top, names)?
+    copies.sort_by { a, b => std.bytes.cmp(a, b) }
+    for path in copies {
+        let rel = std.text.strip_prefix(path, "${top}/") ?? ""
+        if !paths.any({ dir => rel.starts_with("${dir}/") }) { paths.push(rel) }
+    }
     let out: Vec<(str, str)> = []
     for rel in paths {
         let path = std.path.join(top, rel)
         let stamp = if disk.firm(path) != path { "via ${disk.firm(path)}" } else if change.nothing(path) { "" } else if disk.Read.stat(path)?.kind is .Dir { disk.whole(path, [])? } else { "${disk.print(path)?}" }
         out.push((rel.clone(), stamp))
     }
-    out
+    Inputs { stamps: out, copies }
 }
 
 fn stage_install(dot: bool, room: str, top: str, input: str) -> str needs { disk.Read, disk.Change, tools.Tools } fails { std.sys.IoError } {
@@ -66,11 +76,16 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
         let p = std.path.join(top, rel)
         if disk.firm(p) != p || (!change.nothing(p) && disk.Read.stat(p)?.kind is .Symlink) { return .Err(because("${rel} leads through a link. Restore into the repo itself", [])) }
     }
-    let batch = Restore { top: top.clone(), seen: restore_inputs(top, r.all)?, room: room.clone(), skills: [], dot: [], lock: "" }
-    let (frozen, list, record) = (change.text_at("${top}/skills-lock.json")?, change.text_at("${top}/agents.toml")?, change.text_at("${top}/agents.lock")?)
+    let frozen = change.text_at("${top}/skills-lock.json")?
+    let skills = if frozen is .Some(text) { match sources.frozen(text) { .Ok(v) => v, .Err(why) => return .Err(answer.refused(.Failed, why)) } } else { [] }
+    let names = skills.map { x => x.name.clone() }
+    if names.any({ name => !is_name(name) }) { return .Err(because("invalid skill name in skills-lock.json", [])) }
+    let seen = restore_inputs(top, r.all, names)?
+    if change.text_at("${top}/skills-lock.json")? != frozen { return .Err(because("skills-lock.json changed while reading. Preview again", [])) }
+    let batch = Restore { top: top.clone(), seen, names, room: room.clone(), skills: [], dot: [], lock: "" }
+    let (list, record) = (change.text_at("${top}/agents.toml")?, change.text_at("${top}/agents.lock")?)
     if list is .Some(_) && record == .Some("") { return .Err(because("agents.lock is empty", [])) }
     let lock = record ?? ""
-    let skills = if frozen is .Some(text) { match sources.frozen(text) { .Ok(v) => v, .Err(why) => return .Err(answer.refused(.Failed, why)) } } else { [] }
     let (dot, config): (Vec<sources.Request>, str) = if list is .Some(text) { match sources.declared(text, lock) { .Ok(v) => v, .Err(why) => return .Err(answer.refused(.Failed, why)) } } else { ([], "") }
     if skills.is_empty() && dot.is_empty() { return .Err(because("this repo has no skills in skills-lock.json or agents.toml", [])) }
     let all = skills.clone()
@@ -80,9 +95,13 @@ fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answ
         if !asked.allow_reported_source && (sources.reported(x.source) || sources.reported(x.address)) { return .Err(reported_refusal<answer.Changed>()) }
     }
     for x in skills {
-        let path = "${top}/${SHARED}/${x.name}"
-        if change.nothing(path) { batch.skills.push(x.clone()) }
-        else if !(disk.Read.stat(path)?.kind is .Dir) || sources.npx_hash(path)? != .Some(x.hash.clone()) { return .Err(edited_copy(x.name)) }
+        let shared = "${top}/${SHARED}/${x.name}"
+        let copies = batch.seen.copies.filter { p => (std.path.file_name(p) ?? "") == x.name }
+        if !change.nothing(shared) && !copies.contains(shared) { return .Err(edited_copy(x.name)) }
+        for path in copies {
+            if !(disk.Read.stat(path)?.kind is .Dir) || sources.npx_hash(path)? != .Some(x.hash.clone()) { return .Err(edited_copy(x.name)) }
+        }
+        if copies.is_empty() { batch.skills.push(x.clone()) }
     }
     if !batch.skills.is_empty() {
         let why = stage_install(false, room, top, sources.frozen_for(batch.skills))?
@@ -131,25 +150,24 @@ fn dot_record(batch: Restore, name: str, mut files: Vec<File>) -> bool needs { d
     true
 }
 
-/// dotagents links an entire folder. Give only the requested skills to those
-/// agents, never everything else the shared folder happens to hold.
-fn dot_links(r: Run, batch: Restore, name: str, mut edits: Vec<change.Edit>) -> Result<Vec<str>, str> needs { disk.Read } {
+/// dotagents expects a directory link on its next install. Never migrate an
+/// existing directory or expose anything else through a new link.
+fn dot_links(r: Run, batch: Restore, mut edits: Vec<change.Edit>) -> Result<Vec<str>, str> needs { disk.Read } fails { std.sys.IoError } {
     let links: Vec<str> = []
+    if batch.dot.is_empty() { return .Ok(links) }
     let shared = "${batch.top}/${SHARED}"
     for agent in r.all {
         for rel in agent.project_reads {
             if rel == SHARED || (disk.Read.resolve("${batch.room}/dotagents/${rel}") ?? "") != "${batch.room}/dotagents/${SHARED}" { continue }
             let dir = "${batch.top}/${rel}"
-            let path = "${dir}/${name}"
-            if links.contains(path) || (disk.Read.resolve(dir) ?? "") == shared { continue }
-            if disk.firm(path) != path || disk.firm(dir) != dir { return .Err(dir) }
-            let target = "${std.text.repeat("../", rel.split("/").len())}${SHARED}/${name}"
-            if !change.nothing(path) {
-                if (disk.Read.read_link(path) ?? "") == target { continue }
-                return .Err(path)
+            let target = "${std.text.repeat("../", rel.split("/").len() - 1)}${SHARED}"
+            if links.contains(dir) || (disk.Read.resolve(dir) ?? "") == shared || (disk.firm(dir) == dir && (disk.Read.read_link(dir) ?? "") == target) { continue }
+            if disk.firm(dir) != dir || !change.nothing(dir) { return .Err("dotagents needs a directory link at ${rel}. Move the existing folder or link aside first") }
+            if !batch.skills.is_empty() || disk.items(shared)?.any({ e => !(e.name == ".DS_Store" && e.kind is .File) }) {
+                return .Err("linking ${rel} to ${SHARED} for dotagents would also share other skills. Review the folder and make that link yourself if intended")
             }
-            edits.push(.Put { at: change.Spot { asked: path.clone(), real: path.clone() }, was: .Nothing, what: .Link { target } })
-            links.push(path)
+            edits.push(.Put { at: change.Spot { asked: dir.clone(), real: dir.clone() }, was: .Nothing, what: .Link { target } })
+            links.push(dir)
         }
     }
     .Ok(links)
@@ -159,12 +177,13 @@ fn restore(r: Run, id: str, batch: Restore, asked: Asked) -> answer.Answer<answe
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let (top, edits, files, rows): (str, Vec<change.Edit>, Vec<File>, Vec<answer.Restore>) = (batch.top.clone(), [], [], [])
     let a = look(r.who, r.home, top)
-    if a.facts.root != top || restore_inputs(top, r.all)? != batch.seen { return because("the repo's skills or records changed while fetching. Preview again", []) }
+    if a.facts.root != top || restore_inputs(top, r.all, batch.names)? != batch.seen { return because("the repo's skills or records changed while fetching. Preview again", []) }
     if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
     let origins = sources.read(a.facts, a.agents, r.state)
     if barred(origins.unread, r.home) is .Some(no) { return no }
     let all = batch.skills.clone()
     all.append_cloned(batch.dot)
+    let linked = match dot_links(r, batch, mut edits)? { .Ok(v) => v, .Err(why) => return because(why, []) }
     let said = ""
     for x in all {
         let dot = x.installer is .Dotagents
@@ -174,20 +193,21 @@ fn restore(r: Run, id: str, batch: Restore, asked: Asked) -> answer.Answer<answe
         if (disk.Read.resolve(staged) ?? "") != staged || !(disk.Read.stat(staged)?.kind is .Dir) { return because("${owner} did not restore ${x.name} in the shared folder", []) }
         let skill = source_of(r, top, staged, x.name)?
         if !skill.no.is_empty() { return answer.refused(.Failed, "Nothing was changed. ${skill.no}") }
-        if skill.name != x.name || (!dot && sources.npx_hash(staged)? != .Some(x.hash.clone())) { return because("${owner} returned different files than the record for ${x.name}", []) }
+        if !dot && (skill.name != x.name || sources.npx_hash(staged)? != .Some(x.hash.clone())) { return because("${owner} returned different files than the record for ${x.name}", []) }
         edits.push(.Put { at: change.Spot { asked: path.clone(), real: path.clone() }, was: .Nothing, what: .Folder { from: staged.clone(), holds: skill.holds } })
         let links = if dot {
             if !dot_record(batch, x.name, mut files)? { return because("dotagents wrote no record for ${x.name}", []) }
-            match dot_links(r, batch, x.name, mut edits) { .Ok(v) => v, .Err(at) => return in_use(r, at, x.name) }
+            linked.clone()
         } else { [] }
         let scripts = scripts_of(staged)
         let trust = doubts_of(a, origins, x.address, !dot && !x.commit.is_empty() || fetch.is_hex(std.text.lower(x.pin)), .Some(scripts.clone()))
         let source = sources.public(x.address)
-        said.push("\n  ${x.name} from ${source}${if x.commit.is_empty() { "" } else { " at ${short_commit(x.commit)}" }} (${owner})")
+        let alias = if skill.name == x.name { "" } else { " (named ${skill.name} in its header)" }
+        said.push("\n  ${x.name}${alias} from ${source}${if x.commit.is_empty() { "" } else { " at ${short_commit(x.commit)}" }} (${owner})")
         for link in links { said.push("\n    Link at ${answer.short(r.home, link)}") }
         if !trust.is_empty() { said.push("\n    ${doubted(trust, source)}") }
         for line in script_lines(r.home, x.name, source, .Some(scripts.clone()), true) { said.push("\n    ${line}") }
-        rows.push(answer.Restore { name: x.name.clone(), path, source, installer: x.installer, commit: x.commit.clone(), links, trust, scripts })
+        rows.push(answer.Restore { name: x.name.clone(), header: skill.name, path, source, installer: x.installer, commit: x.commit.clone(), links, trust, scripts })
     }
     let seen = from_here(r, a)
     let data = answer.Changed { restores: .Some(rows.clone()), ..unchanged(seen, []) }
@@ -217,7 +237,7 @@ fn restore(r: Run, id: str, batch: Restore, asked: Asked) -> answer.Answer<answe
     let vain = in_vain(a, a, c)
     if !vain.is_empty() { return because(vain, []) }
     let was = before(r, seen)
-    if restore_inputs(top, r.all)? != batch.seen { return because("the repo's skills or records changed while planning. Preview again", []) }
+    if restore_inputs(top, r.all, batch.names)? != batch.seen { return because("the repo's skills or records changed while planning. Preview again", []) }
     let done = begun(r, id, c)?
     if !done.ok() { return answer.refused(.Failed, trouble(done, r.home)) }
     if r.preview { return answer.Answer { next: [next], ..answer.done("Would restore ${plural(rows.len(), "skill")}${if trust { " with --trust" } else { "" }}. Nothing was changed.${said}", data) } }

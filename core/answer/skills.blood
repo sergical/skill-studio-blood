@@ -131,7 +131,7 @@ pub struct Update { id: str, name: str, source: str, from: str, to: str, pin: Op
 
 /// One missing skill in a repo, in both the preview and the change.
 @derive(Eq, Show, std.Json)
-pub struct Restore { name: str, path: str, source: str, installer: sources.Installer, commit: str, links: Vec<str>, trust: Vec<Doubt>, scripts: Scripts }
+pub struct Restore { name: str, header: str, path: str, source: str, installer: sources.Installer, commit: str, links: Vec<str>, trust: Vec<Doubt>, scripts: Scripts }
 
 /// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin. `updates` is there only in the answer of `update`.
 @derive(Eq, Show, std.Json)

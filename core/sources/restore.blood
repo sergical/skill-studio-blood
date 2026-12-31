@@ -78,7 +78,7 @@ pub fn declared(list: str, lock: str) -> Result<(Vec<Request>, str), str> {
     }
     // sync records skills that already live here too. Those are not
     // install sources. Their explicit names still override wildcard rows.
-    let local = asked.filter { w => w.source == "path:.agents/skills/${w.name}" || w.source == "path:skills/${w.name}" }.map { w => w.name.clone() }
+    let local = asked.filter { w => w.name != "*" && w.source.starts_with("path:") }.map { w => w.name.clone() }
     for i in 0..asked.len() {
         let w = asked[i].clone()
         if local.contains(w.name) { continue }
@@ -102,7 +102,12 @@ pub fn installed(text: str, lock: str, requests: Vec<Request>) -> Option<Vec<Req
     let out: Vec<Request> = []
     for name in rows.keys_view() {
         let row = rows.lookup_str(name)?
-        let i = decides(asked, name, no_at(row.lookup_str("source")?), row.lookup_str("resolved_path")?)?
+        let inside = row.lookup_str("resolved_path")?
+        if inside.is_empty() || !contained(inside) { return .None }
+        let i = decides(asked, name, no_at(row.lookup_str("source")?), inside)?
+        // A named declaration can give a skill at an explicit path a new folder name.
+        let w = asked[i]
+        if w.name != "*" && !w.path.is_empty() && std.path.normalize(w.path) != std.path.normalize(inside) { return .None }
         let r = requests[i]
         if key_of(row.lookup_str("resolved_url")?) != key_of(r.address) { return .None }
         out.push(Request { name: name.clone(), commit: row.lookup_str("resolved_commit")?, ..r.clone() })

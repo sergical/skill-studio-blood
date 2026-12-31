@@ -211,6 +211,29 @@ fn strangers(c: Change, back: bool) -> Vec<str> needs { disk.Read } {
     out
 }
 
+/// A link to a parent of the folders we put in place shares all its children.
+/// Check before each turn, including Redo, so it never shares or hides a sibling.
+fn other_children(c: Change) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
+    let dirs: Vec<str> = []
+    let folders: Vec<str> = []
+    for e in c.edits {
+        if e is .Put { at, was: .Nothing, what: .Folder { .. } } { folders.push(at.real.clone()) }
+        if e is .Put { at, was: .Nothing, what: .Link { target } } {
+            dirs.push(std.path.normalize(from(std.path.parent(at.real) ?? "/", target)))
+        }
+    }
+    let out: Vec<str> = []
+    for dir in dirs {
+        if !folders.any({ path => (std.path.parent(path) ?? "") == dir }) { continue }
+        if disk.firm(dir) != dir || !nothing(dir) && !(disk.Read.stat(dir)?.kind is .Dir) { out.push(dir.clone()); continue }
+        for e in disk.items(dir)? {
+            let path = std.path.join(dir, e.name)
+            if !folders.contains(path) && !(e.name == ".DS_Store" && e.kind is .File) { out.push(path) }
+        }
+    }
+    out
+}
+
 /// Each place that following `path` comes by, link by link: its own first, and where it ends last.
 pub fn chain(path: str) -> Vec<str> needs { disk.Read } {
     let out: Vec<str> = [disk.firm(path)]
@@ -993,6 +1016,7 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     let out = Settled { later: later(root, all, id_in(name), c), ..CLEAN }
     if !out.ok() { return Ready { n, held: [], seen: [], flips: [], out } }
     out.changed_since = strangers(c, t is .Undo)
+    out.changed_since.append_move(other_children(c)?)
     out.held = held(all, name, c)
     let flips: Vec<Flip> = []
     let supplied: Vec<str> = []
