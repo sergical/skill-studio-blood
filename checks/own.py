@@ -255,6 +255,13 @@ def as_read():
     case("update: a version that came after the preview is not taken by its confirm", no["end"] == "Failed" and now(home) == was, no)
 
 
+def same_name():
+    """A row for every skill, whose source now has one called as the person's own. `dotagents install` would write over that."""
+    home = new("same", "dot"); write(home / ".agents/skills/late/SKILL.md", text_of("late", "Mine.\n")); commit({"skills/late/SKILL.md": text_of("late", "Theirs.\n")}); a = do(home, "update", "csv")
+    # When this fails: `own` in `news_of` in app/update.blood.
+    case("update leaves a skill of the person's own that a source has a namesake of, offers no install, and says how to keep it", a["end"] == "Done" and "Mine." in (home / ".agents/skills/late/SKILL.md").read_text() and 'exclude = ["late"]' in a["said"] and "npx" not in a["said"] and "late" not in (home / ".agents/agents.lock").read_text(), a)
+
+
 def real():
     """What the installers themselves do next. `npm` puts them into a folder of their own, and they get the source from the daemon."""
     tools = BASE / "tools"; tools.mkdir(); start(tools, BASE, "npm", "install", "--prefix", tools, "--cache", BASE / "npm", "--no-audit", "--no-fund", "skills@1.13.1", "@sentry/dotagents@3.5.0"); bins = tools / "node_modules/.bin"
@@ -323,6 +330,6 @@ if __name__ == "__main__":
     daemon = subprocess.Popen(["git", "daemon", "--export-all", "--reuseaddr", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE / 'srv'}"], env=env(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.5)
     try:
         if "--real" in sys.argv: real()
-        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); merged(); taken_back(); reviewed(); as_read()
+        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); merged(); taken_back(); reviewed(); as_read(); same_name()
     finally: daemon.terminate(); daemon.wait(); shutil.rmtree(BASE)
     print(f"{len(wrong)} wrong"); sys.exit(1 if wrong else 0)

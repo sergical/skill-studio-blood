@@ -40,6 +40,9 @@ fn its_update(o: answer.Origin, name: str) -> str {
     match o.installer { .NpxSkills => "${at} skills update ${disk.typed(name)}${if o.repo is .Some(_) { " --project" } else { " --global" }} --yes", .Dotagents => "${at} @sentry/dotagents ${if o.repo is .Some(_) { "--project " } else { "" }}install", _ => "" }
 }
 
+/// The names that a row for every skill leaves out once `own` are left out too.
+fn left_out(but: Vec<str>, own: Vec<str>) -> Vec<str> { let out = but.clone(); out.append_cloned(own); out }
+
 /// Whether skill `k` of the source `o` may be brought to the newest commit. This alone decides it, for `update`, its preview and what `outdated` offers. With `to` the person says what it is to follow from now on, `shares` is whether its record moves for another skill with it, see `Source.together`, `original` that they give up what they edited in it, and `moves` that `o` is a new source for it.
 fn may(o: answer.Origin, k: answer.Aged, to: Option<fetch.Follow>, shares: bool, original: bool, moves: bool) -> May needs { std.sys.Fs } {
     let asked = to is .Some(_)
@@ -515,7 +518,10 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         let more = try {
             if !moves && of.takes is .Some(t) && o.newest is .Some(n) && o.commit is .Some(was) {
                 let fresh = fetch.added(o.address ?? "", repo_in(room, o.address ?? ""), was, n.commit, t.inside ?? ".")?.filter { d => !(o.skills.any { k => k.inside_now == .Some(d.clone()) }) }.map { d => std.path.file_name(d) ?? d.clone() }.filter { d => !t.but.contains(d) && !((of.skills ?? []).any { k => k.name == d }) }
-                let said = "${sources.public(o.name)} has skills that are not here: ${some(fresh)}. ${answer.short(r.home, of.records[0])} asks for all it has, so the next install of dotagents brings them: ${its_update(o, "")}"
+                // dotagents writes over a folder that it did not make, and asks nobody.
+                let own = fresh.filter { d => !change.nothing(std.path.join(o.repo ?? r.home, "${SHARED}/${d}")) }.map { d => d.clone() }
+                let list = answer.short(r.home, of.records[0])
+                let said = if own.is_empty() { "${sources.public(o.name)} has skills that are not here: ${some(fresh)}. ${list} asks for all it has, so the next install of dotagents brings them: ${its_update(o, "")}" } else { "${sources.public(o.name)} has ${spoken(own)} now too, and ${list} asks for all it has. What you have under ${if own.len() == 1 { "that name" } else { "those names" }} is not from there, and the next install of dotagents writes over it, with no way back. To keep it, first write in the row for ${sources.public(o.name)} in ${list}:\n  exclude = ${std.json.encode(left_out(t.but, own))}" }
                 if !fresh.is_empty() && !out.all.more.contains(said) { out.all.more.push(said) }
             }
             if go[x].is_empty() { nothing_found() } else { read_new(r, spelled, a, every, o, of, go[x], to_new, old_at[x], room)? }
