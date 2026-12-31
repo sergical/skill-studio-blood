@@ -3,13 +3,16 @@
 
     checks/app.py                    after ship/build.sh: makes the lists with throwaway keys, and tries what has to stop them
     checks/app.py --release FOLDER   the files of a release, which have their lists. Changes nothing
-    checks/app.py ... --open         opens the app too, for five seconds, on a home of its own. A window comes up
+    checks/app.py ... --open         opens the app too, on a home of its own, until it has read the skill there. A window comes up
 
-Everything is written to a temporary folder and out/ship. A test build is opened under a bundle id of its own, and what macOS
-notes down about that one is taken away at the end. If something about the app fails, change ship/build.sh or window/bundle.sh,
-and for the lists ship/lists.py.
+Everything is written to a temporary folder and out/ship, but for one file: macOS keeps where the window was in the real
+~/Library/Preferences, whatever home the app is given. So a test build is opened under a bundle id made up for this run. The check
+looks for that id in ~/Library before it starts, and at its end deletes there only what was missing then. An app that is signed
+for people cannot get another id, so it is opened only on a machine of GitHub.
+
+If something about the app fails, change ship/build.sh or window/bundle.sh, and for the lists ship/lists.py.
 """
-import argparse, base64, hashlib, json, os, plistlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time
+import argparse, base64, hashlib, json, os, plistlib, re, secrets, shutil, signal, subprocess, sys, tarfile, tempfile, time
 import xml.etree.ElementTree as xml
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -28,7 +31,7 @@ top = Path(os.path.realpath(tempfile.mkdtemp()))
 home = top / "home"
 home.mkdir()
 ENV = {**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), "npm_config_cache": str(top / "npm"), "npm_config_update_notifier": "false"}
-OWN_ID = f"dev.skill-studio.check-app-{os.getpid()}"
+OWN_ID = f"dev.skill-studio.check-app-{secrets.token_hex(6)}"
 failed = 0
 
 
@@ -53,37 +56,40 @@ def out(*words, **more):
 def make_lists():
     """The lists with throwaway keys, after everything that has to stop them."""
     signer = root / "out/signer"
-    if not (signer / "node_modules").exists():
+    if not lists.SIGNER.exists():
         shutil.copytree(root / "ship/signer", signer, dirs_exist_ok=True)
         out("npm", "ci", "--ignore-scripts", "--prefix", signer)
     for name in "old", "other-old":
-        out(signer / "node_modules/.bin/tauri", "signer", "generate", "--ci", "-p", "x", "-w", top / name)
+        out(lists.SIGNER, "signer", "generate", "--ci", "-p", "x", "-w", top / name)
         (top / f"{name}.pub").write_text(base64.b64decode((top / f"{name}.pub").read_text()).decode().splitlines()[1])
     out("swift", root / "ship/ed25519.swift", "new", top / "other")
-    keys = {"SPARKLE_PRIVATE_KEY": (root / "out/test-keys/sparkle.key").read_text(), "TAURI_SIGNING_PRIVATE_KEY": (top / "old").read_text(),
-            "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "x"}
+    new_key, old_key = (root / "out/test-keys/sparkle.key").read_text(), (top / "old").read_text()
+    version = out(ship / "skill-studio", "--version").split()[-1]
 
-    last = top / "last"
-    last.mkdir()
-    (last / "latest.json").write_text('{"version": "0.0.0", "platforms": {}}\n')
-    shutil.copy(last / "latest.json", top / "latest.json")
-    (last / "latest-macos15.json").write_text('{"version": "0.0.0"}')
+    # The last release of the old app, 0.5.7, as `lists.py fetch` leaves it. The newest release here offered 0.0.0, so that the version of this build is above it.
+    last, url = top / "last", f"{lists.OUR_FILES[0]}download/v0.5.7/old.tar.gz"
+    file = lists.kept(last, url)
+    file.parent.mkdir(parents=True)
+    file.write_text("the old app")
+    out(lists.SIGNER, "signer", "sign", "--app-version", "0.5.7", file, env={**ENV, "TAURI_SIGNING_PRIVATE_KEY": old_key, "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "x"})
+    one = {"signature": Path(f"{file}.sig").read_text(), "url": url}
 
-    def attempt(*words, last=last, folder=ship, old_list=top / "latest.json", old_key=top / "old.pub", **other):
-        return run(sys.executable, root / "ship/lists.py", last, *(words or ["--test"]), "--ship", folder, "--old-list", old_list, "--old-key", old_key,
-                   env={**ENV, **keys, **other})
+    def old_list(name, version="0.5.7", **platforms):
+        (top / name).write_text(json.dumps({"version": version, "platforms": platforms}))
+        return top / name
 
-    def last_with(name, text, also=("appcast.xml",)):
+    both = {"darwin-aarch64": one, "darwin-x86_64": one}
+    good = old_list("latest.json", **both)
+    shutil.copy(good, last / "latest.json")
+
+    def last_with(offered="0.0.0", appcast_key=root / "out/test-keys/sparkle.key", latest=good):
         folder = Path(tempfile.mkdtemp(dir=top, prefix="last-"))
         shutil.copytree(last, folder, dirs_exist_ok=True)
-        (folder / name).write_text(text)
-        for other in also:
-            (folder / other).write_text("a list")
-        return folder
-
-    def last_signed_with(key):
-        folder = last_with("appcast.xml", "<rss></rss>\n", also=())
-        out(root / "window/.build/artifacts/sparkle/Sparkle/bin/sign_update", "-f", key, "--disable-signing-warning", folder / "appcast.xml")
+        shutil.copy(latest, folder / "latest.json")
+        (folder / "latest-macos15.json").write_text(json.dumps({"version": offered}))
+        if appcast_key:
+            (folder / "appcast.xml").write_text("<rss></rss>\n")
+            out(root / "window/.build/artifacts/sparkle/Sparkle/bin/sign_update", "-f", appcast_key, "--disable-signing-warning", folder / "appcast.xml")
         return folder
 
     def app_with(name, change):
@@ -92,55 +98,89 @@ def make_lists():
         app = folder / "Skill Studio.app"
         shutil.copytree(ship / app.name, app, symlinks=True)
         change(app)
-        out("tar", "--no-mac-metadata", "-czf", folder / "Skill-Studio.app.tar.gz", "-C", folder, app.name)
+        out("tar", "--no-mac-metadata", "-czf", folder / lists.ARCHIVE, "-C", folder, app.name)
         shutil.copy(ship / "Skill-Studio.dmg", folder)
         return folder
 
-    def stamp(key, value):
+    def stamp(key, value, program=None):
         def change(app):
             out("plutil", "-replace", key, "-string", value, app / "Contents/Info.plist")
+            if program:
+                shutil.copy(program, app / "Contents/Helpers/skill-studio")
             out("codesign", "--force", "--sign", "-", app)
         return change
 
-    version = out(ship / "skill-studio", "--version").split()[-1]
-
     def as_built():
-        folder = Path(tempfile.mkdtemp(dir=top))
-        for name in "Skill-Studio.app.tar.gz", "Skill-Studio.dmg":
+        folder = Path(tempfile.mkdtemp(dir=top, prefix="ship-"))
+        for name in lists.ARCHIVE, "Skill-Studio.dmg":
             shutil.copy(ship / name, folder)
         return folder
 
+    def attempt(who="--test", team=None, last=None, folder=None, old=good, new_key=new_key, old_key=old_key, only_look=False):
+        """The parts of lists.py as a release runs them, each with its own key, until one stops."""
+        folder = folder or as_built()
+        places = "--ship", folder, "--work", folder / "work", "--old-list", old, "--old-key", top / "old.pub"
+        said = ""
+        for words, keys in (("look", last or last_with(), who, *([team] if team is not None else [])), {}), (("sign-new",), {"SPARKLE_PRIVATE_KEY": new_key}), (
+                ("sign-old",), {"TAURI_SIGNING_PRIVATE_KEY": old_key, "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "x"}), (("finish",), {}):
+            code, more = run(sys.executable, root / "ship/lists.py", *words, *places, env={**ENV, **keys})
+            said += more + "\n"
+            if code or only_look:
+                break
+        return code, said, folder
+
+    (top / "six.c").write_text('#include <stdio.h>\nint main(void) { puts("skill-studio 0.6.0"); }\n')
+    out("clang", "-o", top / "six", top / "six.c")
+    changed = old_list("changed.json", **both, extra=one)
+    half, early = old_list("half.json", **{"darwin-aarch64": one}), old_list("early.json", version="0.5.6", **both)
+    wrong = old_list("wrong.json", version="0.5.8", **both)  # The signature is for 0.5.7.
+    no_key = "made-up-words-in-the-place-of-a-key"
     stops = {
         "another bundle id": ("bundle id", dict(folder=app_with("id", stamp("CFBundleIdentifier", "com.example.app")))),
         "an app that was changed after it was signed": ("signature of the app", dict(folder=app_with("cut", lambda app: (app / "Contents/Resources/AppIcon.icns").write_bytes(b"x")))),
         "a version in the app that its program does not have": ("its program", dict(folder=app_with("version", stamp("CFBundleShortVersionString", "9.9.9")))),
-        "the version people have already": ("not above", dict(last=last_with("latest-macos15.json", json.dumps({"version": version})))),
-        "a version below the last one": ("not above", dict(last=last_with("latest-macos15.json", '{"version": "99.0.0"}'))),
-        "a last release without appcast.xml that is not the old app's": ("no appcast.xml", dict(last=last_with("latest-macos15.json", '{"version": "0.0.0-rc.1"}', also=()))),
-        "another key of Sparkle in the app than the last release had": ("trust that one alone", dict(last=last_signed_with(top / "other.key"))),
-        "a latest.json that changed": ("must never change", dict(last=last_with("latest.json", '{"version": "0.0.0", "platforms": {} }\n'))),
-        "no latest.json to keep": ("has to come first", dict(old_list=top / "none.json")),
-        "another key of Sparkle than the app knows": ("SPARKLE_PRIVATE_KEY does not belong", dict(SPARKLE_PRIVATE_KEY=(top / "other.key").read_text())),
-        "another key than 0.5.6 knows": ("TAURI_SIGNING_PRIVATE_KEY does not belong", dict(old_key=top / "other-old.pub")),
-        "a key that is not set": ("is not set", dict(SPARKLE_PRIVATE_KEY="")),
+        "an app that no Apple team signed": ("not signed by the Apple team", dict(who="--team", team="ABCDE12345")),
+        "a team that is not set": ("team is not set", dict(who="--team", team="")),
+        "the version people have already": ("not above", dict(last=last_with(version))),
+        "a version below the last one": ("not above", dict(last=last_with("99.0.0"))),
+        "a last release without appcast.xml that is not the old app's": ("no appcast.xml", dict(last=last_with(appcast_key=None))),
+        "another key of Sparkle in the app than the last release had": ("trust that one alone", dict(last=last_with(appcast_key=top / "other.key"))),
+        "a latest.json that changed": ("must never change", dict(last=last_with(latest=changed))),
+        "no latest.json to keep": ("has to come first", dict(old=top / "none.json")),
+        "a latest.json without Intel Macs": ("nothing for darwin-x86_64", dict(old=half, last=last_with(latest=half))),
+        "a latest.json with an app before 0.5.7": ("has to be 0.5.7", dict(old=early, last=last_with(latest=early))),
+        "a latest.json with an older file than it says": ("wrong signature", dict(old=wrong, last=last_with(latest=wrong))),
+        "another key of Sparkle than the app knows": ("SPARKLE_PRIVATE_KEY does not belong", dict(new_key=(top / "other.key").read_text())),
+        "another key than 0.5.6 knows": ("TAURI_SIGNING_PRIVATE_KEY does not belong", dict(old_key=(top / "other-old").read_text())),
+        "a key that is not set": ("is not set", dict(new_key="")),
+        "a key of Sparkle that is none, and does not show it": ("Sparkle's tool did not sign", dict(new_key=no_key)),
+        "an old key that is none, and does not show it": ("old signature did not sign", dict(old_key=no_key)),
     }
     with ThreadPoolExecutor(4) as pool:
-        seen = pool.map(lambda case: attempt(**{"folder": as_built(), **case[1]}), stops.values())
-        for (name, (why, _)), (code, said) in zip(stops.items(), seen):
-            check(f"stops at {name}", code == 1 and "STOPPED" in said and why in said, said)
-    for name, team, why in ("an app that no Apple team signed", "ABCDE12345", "not signed by the Apple team"), ("a team that is not set", "", "team is not set"):
-        code, said = attempt("--team", team, folder=as_built())
-        check(f"stops at {name}", code == 1 and why in said, said)
-    made = [p.name for folder in top.iterdir() for p in folder.glob("*") if p.name in ("latest-macos15.json", "appcast.xml", "skill-studio.rb") and not folder.name.startswith("last") or p.suffix == ".sig"]
-    check("a stop leaves no list and no signature behind", not made, made)
+        seen = list(pool.map(lambda case: attempt(**case[1]), stops.values()))
+    for (name, (why, _)), (code, said, _) in zip(stops.items(), seen):
+        check(f"stops at {name}", code == 1 and "STOPPED" in said and why in said and no_key not in said, said)
+    left = [str(p) for *_, folder in seen for p in folder.iterdir() if p.suffix in (".json", ".xml", ".rb", ".sig")]
+    check("a stop leaves no list and no signature beside the app", not left, left)
 
-    code, said = attempt(folder=as_built())
-    check("goes on after the last release of the old app, which had no appcast.xml", code == 0, said)
-    code, said = attempt(last=last_signed_with(root / "out/test-keys/sparkle.key"))
+    six = app_with("six-app", stamp("CFBundleShortVersionString", "0.6.0", top / "six"))
+    code, said, _ = attempt(folder=six, last=last_with("0.5.7", appcast_key=None), only_look=True)
+    check("0.6.0 may follow 0.5.7, the last release of the old app, which had no appcast.xml", code == 0, said)
+    code, said, folder = attempt()
     check("goes on after a release with the same key of Sparkle", code == 0, said)
     if code:
         raise SystemExit(said)
-    return last / "latest.json", (top / "old.pub").read_text()
+    for name in "latest.json", "latest-macos15.json", "appcast.xml", "skill-studio.rb":
+        shutil.copy(folder / name, ship)
+    return good, (top / "old.pub").read_text()
+
+
+def may_be_newest():
+    """The question before a release goes public, with made-up answers of GitHub and npm."""
+    public = ["0.5.6", "0.6.0", "0.6.1", "0.7.0-rc.1"]
+    seen = {v: lists.newest(v, public) is None for v in ("0.6.0", "0.6.1", "0.6.2", "0.7.0-rc.1", "0.7.0-rc.2", "0.6.2-rc.1", "0.7.0")}
+    check("a version goes public only above those that are, and a full one also below a trial",
+          [v for v, may in seen.items() if may] == ["0.6.1", "0.6.2", "0.7.0-rc.1", "0.7.0-rc.2", "0.7.0"] and lists.newest("0.6.2", []), seen)
 
 
 def machine_code(app):
@@ -149,7 +189,7 @@ def machine_code(app):
 
 
 def look(old_list, old_key):
-    with tarfile.open(ship / "Skill-Studio.app.tar.gz") as tar:
+    with tarfile.open(ship / lists.ARCHIVE) as tar:
         tar.extractall(top / "app", filter="tar")
     app = top / "app/Skill Studio.app"
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
@@ -162,6 +202,10 @@ def look(old_list, old_key):
     needs = {p.name: re.findall(r"minos ([\d.]+)", out("vtool", "-show-build", p)) + re.findall(r"LC_VERSION_MIN_MACOSX\n.*\n\s+version ([\d.]+)", out("vtool", "-show-build", p)) for p in parts}
     check("none of them needs more than macOS 15.0, nor does the app",
           info["LSMinimumSystemVersion"] == "15.0" and all(len(v) == 2 and all(tuple(map(int, n.split("."))) <= (15, 0) for n in v) for v in needs.values()), needs)
+    signed = {p.name: out("codesign", "-d", "--entitlements", "-", "--verbose=2", p) for p in parts}
+    loads_any = {name for name, said in signed.items() if "disable-library-validation" in said}
+    check("all have Apple's hardened runtime, and only the window of a test build may load a library that no Apple team signed",
+          all(re.search(r"flags=\S*runtime", said) for said in signed.values()) and loads_any == ({"SkillStudio"} if "Signature=adhoc" in signed["SkillStudio"] else set()), signed)
     libraries = {line.split()[0] for p in parts for line in out("otool", "-L", p).splitlines() if line.startswith("\t")}
     foreign = {lib for lib in libraries if not lib.startswith(("/usr/lib/", "/System/Library/"))}
     check("the only library that is not of macOS is Sparkle", foreign == {"@rpath/Sparkle.framework/Versions/B/Sparkle"}, foreign)
@@ -171,7 +215,7 @@ def look(old_list, old_key):
     new, cast, cask = json.loads((ship / "latest-macos15.json").read_text()), ship / "appcast.xml", (ship / "skill-studio.rb").read_text()
     item = xml.parse(cast).find("channel/item")
     enclosure = item.find("enclosure").attrib
-    url = f"https://github.com/sergical/skill-studio/releases/download/v{version}/Skill-Studio.app.tar.gz"
+    at = f"https://github.com/sergical/skill-studio/releases/download/v{version}/"
     places = {
         "app": info["CFBundleShortVersionString"], "latest-macos15.json": new["version"], "appcast.xml": item.findtext(f"{lists.SPARKLE}shortVersionString"),
         "Homebrew": re.search(r'version "(.+)"', cask)[1],
@@ -188,21 +232,22 @@ def look(old_list, old_key):
     check("Sparkle's strict settings are on", not loose and not info.get("SUEnableSystemProfiling") and "NSAppTransportSecurity" not in info, loose)
     check("the app reads its list from the newest release", info["SUFeedURL"] == "https://github.com/sergical/skill-studio/releases/latest/download/appcast.xml", info["SUFeedURL"])
 
-    archive = ship / "Skill-Studio.app.tar.gz"
+    archive, for_sparkle = ship / lists.ARCHIVE, ship / lists.FOR_SPARKLE
     changed = top / "changed.xml"
     changed.write_bytes(cast.read_bytes().replace(b"<title>", b"<title>x", 1))
     check("appcast.xml is signed with the key that the app knows, and not after a change",
           lists.appcast_right(info["SUPublicEDKey"], cast) and not lists.appcast_right(info["SUPublicEDKey"], changed))
-    check("appcast.xml has the right signature, size and address of the archive, and names the app and macOS 15",
-          lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], archive) and int(enclosure["length"]) == archive.stat().st_size and enclosure["url"] == url
+    check("appcast.xml has the right signature, size and address of its file, and names the app and macOS 15",
+          lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], for_sparkle) and int(enclosure["length"]) == for_sparkle.stat().st_size and enclosure["url"] == at + for_sparkle.name
           and xml.parse(cast).findtext(f"channel/{lists.SPARKLE}bundleIdentifier") == info["CFBundleIdentifier"] == lists.ID
           and item.findtext(f"{lists.SPARKLE}minimumSystemVersion") == "15.0", enclosure)
     check("latest-macos15.json has the right signature and address, for both chips",
-          set(new["platforms"]) == {"darwin-aarch64", "darwin-x86_64"} and all(p["url"] == url and lists.minisign_right(old_key, p["signature"], archive) for p in new["platforms"].values()), new)
+          set(new["platforms"]) == {"darwin-aarch64", "darwin-x86_64"} and all(p["url"] == at + archive.name and lists.minisign_right(old_key, p["signature"], archive, version) for p in new["platforms"].values()), new)
+    check("that signature holds the version, and is wrong for another one", not lists.minisign_right(old_key, new["platforms"]["darwin-aarch64"]["signature"], archive, "99.0.0"))
     cut = top / "cut.tar.gz"
     cut.write_bytes(archive.read_bytes()[:-1] + b"x")
     check("both signatures are wrong for a changed archive", not lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], cut)
-          and not lists.minisign_right(old_key, new["platforms"]["darwin-aarch64"]["signature"], cut))
+          and not lists.minisign_right(old_key, new["platforms"]["darwin-aarch64"]["signature"], cut, version))
     check("latest.json is the one of the last release of the old app, to the byte", (ship / "latest.json").read_bytes() == old_list.read_bytes())
 
     check("the checksum for Homebrew is that of the disk image", re.search(r'sha256 "(.+)"', cask)[1] == hashlib.sha256((ship / "Skill-Studio.dmg").read_bytes()).hexdigest())
@@ -224,29 +269,44 @@ def look(old_list, old_key):
 
 
 def opens(app):
-    """Starts the app as it is, or a test build under an id of its own, so that nothing is noted down for the real one."""
-    library = Path.home() / "Library"
+    """Starts the app until its window has read the list of the skills in its home."""
     ad_hoc = "Signature=adhoc" in out("codesign", "-dvv", app)
     if ad_hoc:
         out("plutil", "-replace", "CFBundleIdentifier", "-string", OWN_ID, app / "Contents/Info.plist")
-        out("codesign", "--force", "--sign", "-", app)
+        out("codesign", "--force", "--preserve-metadata=entitlements,flags", "--sign", "-", app)
+    elif "GITHUB_ACTIONS" not in os.environ:
+        raise SystemExit("This app is signed for people. Opened here, it would write into the preferences of the one you use")
+    # The skill lies elsewhere, and only a link leads there. The window watches the folders that the list names, so once it has that one open, the
+    # program was asked, it found the skill, and the window has read its answer.
+    skill = home / "made-up/pdf"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: pdf\ndescription: Read PDF files.\n---\n")
+    (home / ".agents/skills").mkdir(parents=True)
+    (home / ".agents/skills/pdf").symlink_to(skill)
+    library = Path.home() / "Library"
+    missing = [p for p in (library / f"Preferences/{OWN_ID}.plist", library / f"Caches/{OWN_ID}", library / f"HTTPStorages/{OWN_ID}",
+                           library / f"Saved Application State/{OWN_ID}.savedState") if ad_hoc and not p.exists()]
     try:
         for chip in ["arm64", "x86_64"] if os.uname().machine == "arm64" else ["x86_64"]:
             with open(top / f"said-{chip}", "w") as said:
                 it = subprocess.Popen(["arch", f"-{chip}", app / "Contents/MacOS/SkillStudio"], stdout=said, stderr=said, cwd="/",
                                       env={"HOME": str(home), "CFFIXED_USER_HOME": str(home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "SHELL": "/bin/zsh", "TMPDIR": os.environ["TMPDIR"], "USER": os.environ["USER"]})
             try:
-                time.sleep(5)
-                check(f"the app opens and stays open, {chip}", it.poll() is None, (top / f"said-{chip}").read_text()[-600:])
+                end, read = time.monotonic() + 60, False
+                while not read and it.poll() is None and time.monotonic() < end:
+                    time.sleep(0.3)
+                    read = f"n{skill}\n" in run("/usr/sbin/lsof", "-a", "-p", it.pid, "-Fn")[1] + "\n"
+                check(f"the app opens and reads the list with the skill of its home, {chip}", read and it.poll() is None, f"ended with {it.poll()}: {(top / f'said-{chip}').read_text()[-600:]}")
             finally:
                 it.kill()
                 it.wait()
     finally:
-        if ad_hoc:
-            run("defaults", "delete", OWN_ID, env=os.environ)
-            (library / f"Preferences/{OWN_ID}.plist").unlink(missing_ok=True)
-            for place in f"Caches/{OWN_ID}", f"HTTPStorages/{OWN_ID}", f"Saved Application State/{OWN_ID}.savedState":
-                shutil.rmtree(library / place, ignore_errors=True)
+        for place in missing:
+            if place.suffix == ".plist":
+                run("defaults", "delete", OWN_ID, env=os.environ)  # Else macOS writes it again from memory.
+                place.unlink(missing_ok=True)
+            else:
+                shutil.rmtree(place, ignore_errors=True)
 
 
 signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))  # so that what it made is taken away then too
@@ -255,6 +315,7 @@ try:
         app = look(root / "ship/latest.json", (root / "ship/tauri.pub").read_text())
     else:
         app = look(*make_lists())
+        may_be_newest()
     if a.open:
         opens(app)
 finally:
