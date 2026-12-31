@@ -1,7 +1,7 @@
 /// `skill-studio mcp`: the commands as tools for an agent, over MCP on standard input and output. The tools come from the table of commands, and a call runs this same program with `--json`, so its answer is the command's own.
 namespace app
 
-/// The most characters of an answer that a tool gives. Agents cut a longer one or refuse it, so then `data` is left out, as `said` has the same in words, and then the end of `said`. Of a home with 440 skills `list` has 900,000 with `data` and 30,000 without.
+/// The most characters of an answer that a tool gives. Agents cut a longer one or refuse it, so then `data` is left out, as `said` has the same in words. When that is not enough, the last entries of `next` go, and the end of `said`, which keeps at least half of the room. Of a home with 440 skills `list` has 900,000 with `data` and 30,000 without.
 const MOST: u64 = 40000
 
 /// How long the person's shell may take to start.
@@ -145,27 +145,41 @@ fn beginning(text: str, most: u64) -> str {
     text[0..bytes].clone()
 }
 
-/// The answer `out` of a command as a tool gives it: without `data`, and with the beginning of `said`, when it is too long for an agent.
+/// The longest beginning of `text` that takes at most `room` characters as JSON.
+fn fitting(text: str, room: u64) -> str {
+    let (fits, not): (u64, u64) = (0, length(text) + 1)
+    while fits + 1 < not {
+        let half = (fits + not) / 2
+        if length(quoted(beginning(text, half))) <= room { fits = half } else { not = half }
+    }
+    beginning(text, fits)
+}
+
+/// The answer `out` of a command as a tool gives it, short enough for an agent.
 fn shortened(out: str) -> str {
     let all = length(out)
     if all <= MOST { return out.trim_end().clone() }
     let whole = try { std.json.decode<std.json.Value>(out)? } catch { std.json.Bad { .. } => return out.trim_end().clone() }
     let .Object { keys: names, values } = whole else { return out.trim_end().clone() }
-    let (parts, said, at, rest): (Vec<str>, str, u64, u64) = ([], "", 0, 400)
+    let (parts, said, offers): (Vec<str>, str, Vec<str>) = ([], "", [])
+    // The rest is for `cut` and what stands between the parts.
+    let room = MOST - 600
     for i in 0..names.len() {
-        if names[i] == "said" && values[i] is .Str { value } { said = value.clone(); at = i }
-        parts.push("${quoted(names[i])}:${if names[i] == "data" { "null" } else { std.json.encode(values[i]) }}")
-        rest += if names[i] == "said" { 0 } else { length(parts[i]) + 1 }
+        if names[i] == "said" && values[i] is .Str { value } { said = value.clone(); continue }
+        if names[i] == "next" && values[i] is .List { items } { for k in 0..items.len() { offers.push(std.json.encode(items[k])) }; continue }
+        let part = "${quoted(names[i])}:${if names[i] == "data" { "null" } else { std.json.encode(values[i]) }}"
+        room -= std.num.min(room, length(part))
+        parts.push(part)
     }
-    let kept = said.clone()
-    // A line end and a quote are two characters in JSON, so one cut may not do.
-    while length(quoted(kept)) + rest > MOST && !kept.is_empty() {
-        let (over, now) = (length(quoted(kept)) + rest - MOST, length(kept))
-        kept = beginning(kept, if over < now { now - over } else { 0 })
+    let (kept, for_said): (Vec<str>, u64) = ([], std.num.min(length(quoted(said)), room / 2))
+    for o in offers {
+        if length(o) + 1 + for_said > room { break }
+        room -= length(o) + 1
+        kept.push(o.clone())
     }
-    let whole_said = kept == said
-    if !whole_said { parts[at] = "\"said\":${quoted(kept)}" }
-    parts.push("\"cut\":${quoted("`data` is left out, because the answer has ${all} characters. ${if whole_said { "`said` has it in words." } else { "`said` is only the beginning of its ${length(said)} characters." }} For less, name one skill, or give limit or another filter where the tool has one.")}")
+    let words = fitting(said, room)
+    let less = "${if words == said { "`said` has it in words." } else { "`said` is only the beginning of its ${length(said)} characters." }}${if kept.len() == offers.len() { "" } else { " `next` has the first ${kept.len()} of ${offers.len()}." }}"
+    parts.append_move(["\"said\":${quoted(words)}", "\"next\":[${std.text.join(kept, ",")}]", "\"cut\":${quoted("`data` is left out, because the answer has ${all} characters. ${less} For less, name one skill, or give limit or another filter where the tool has one.")}"])
     "{${std.text.join(parts, ",")}}"
 }
 

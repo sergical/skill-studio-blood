@@ -80,9 +80,14 @@ def a_long_list(base):
     # When this fails: `shortened`.
     case("a list too long for an agent has its words and says how to ask for less", got["data"] is None and "skill-59" in got["said"] and "limit" in got["cut"] and len(json.dumps(got)) < 40000, str(got)[:300])
     agent.end()
-    home, env = home_with(base, [f"{'long-' * 11}{i}" for i in range(600)]); agent = Agent(home, env)
-    got = agent.call("list")["structuredContent"]
-    case("a list too long in words as well ends early, and says so", got["said"] and "beginning" in got["cut"] and 39000 < len(json.dumps(got, ensure_ascii=False, separators=(",", ":"))) <= 40000, str(got)[-600:])
+    # Three that are too long in words as well: many names, many offers, and a text of quotes, each two characters in JSON.
+    names = [f"{'long-' * 11}{i}" for i in range(600)]; home, env = home_with(base, [*names, "table"]); repo = home / "shop"
+    subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
+    write(repo / ".agents/skills/table/SKILL.md", text_of("table") + "".join(json.dumps({"id": f"{i}", "name": f"row {i}", "of": "table"}) + "\n" for i in range(1800)))
+    agent = Agent(repo, env)
+    for tool, given in (("list", {}), ("set", {"names": names, "state": "off", "agent": "codex", "here": True, "preview": True}), ("show", {"name": "table", "diff": True})):
+        got = agent.call(tool, **given)["structuredContent"]; size = len(json.dumps(got, ensure_ascii=False, separators=(",", ":")))
+        case(f"{tool}: an answer too long in words as well keeps the beginning of them, and says so", len(got["said"]) > 5000 and "beginning" in got["cut"] and 38000 < size <= 40000, (size, len(got["said"]), len(got["next"]), got["cut"]))
     agent.end()
 
 
