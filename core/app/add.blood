@@ -132,11 +132,14 @@ fn for_none(a: Look, s: answer.Skill) -> Option<(str, bool)> needs { disk.Read }
     .None
 }
 
-/// Whether `add` of skill `s`, which is in the shared folder of `base` already, makes the links that `reach` has: it refuses what it would refuse from any folder, and makes none when one cannot be made.
-fn makes_links(r: Run, base: str, here: bool, s: answer.Skill, reach: Reach) -> bool needs { disk.Read } {
-    if reach.links.is_empty() || reach.taken is .Some(_) || (here && leads_out(r, base) is .Some(_)) { return false }
-    let source = source_of(r, base, s.path, s.name) catch { std.sys.IoError { .. } => return false }
-    source.no.is_empty()
+/// Offer the same link-only change from show and restore, with the checks
+/// add makes for a skill already in the shared folder.
+fn offer_links(r: Run, a: Look, base: str, here: bool, s: answer.Skill, reach: Reach) -> Option<answer.Next> needs { disk.Read } {
+    if reach.links.is_empty() || reach.taken is .Some(_) || (here && leads_out(r, base) is .Some(_)) { return .None }
+    let source = source_of(r, base, s.path, s.name) catch { std.sys.IoError { .. } => return .None }
+    if !source.no.is_empty() { return .None }
+    let without = a.agents.filter { g => reach.links.any { l => l.1.agent == .Some(g.key.clone()) } }
+    .Some(answer.Next { say: "To give ${s.name} to ${called_all(without)}", args: if here { ["add", s.path.clone(), "--here"] } else { ["add", s.path.clone()] } })
 }
 
 /// How the agents stand to the skills in `folders`, by the look `here` from the folder the command runs in, which the lists of its answer are from too. Only of a skill that is not found there it says how it is `there`, where the change was made.

@@ -121,8 +121,7 @@ fn show(r: Run, name: str) -> answer.Answer<answer.Shown> needs { disk.Read, dis
         if for_none(a, c) is .Some((base, here)) {
             let reach = reach_of(r, a, base, c.name)
             for l in reach.left { out.push("${l.why}.\n") }
-            let without = a.agents.filter { g => reach.links.any { l => l.1.agent == .Some(g.key.clone()) } }
-            if makes_links(r, base, here, c, reach) { offers.push(answer.Next { say: "To give it to ${called_all(without)}", args: if here { ["add", c.path.clone(), "--here"] } else { ["add", c.path.clone()] } }) }
+            if offer_links(r, a, base, here, c, reach) is .Some(next) { offers.push(next) }
         }
         if c.all.why is .Some(why) && why.starts_with(answer.NOBODY) { out.push("${answer.NOBODY}\n") }
         for line in script_lines(home, c.name, c.path, c.scripts, true) { out.push("${line}\n") }
