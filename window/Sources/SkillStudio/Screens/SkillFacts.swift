@@ -10,6 +10,8 @@ struct SkillFacts: View {
     let library: Library
     let open: (Skill.ID) -> Void
 
+    @State private var isComparing = false
+
     var body: some View {
         if let missing = page?.missing, !missing.isEmpty {
             WarningCard {
@@ -29,6 +31,8 @@ struct SkillFacts: View {
                         ForEach(twins) { twin in
                             Button(twin.folder) { open(twin.id) }.buttonStyle(.link).help("Open this copy")
                         }
+                        Button("Compare…") { isComparing = true }.controlSize(.small)
+                            .sheet(isPresented: $isComparing) { CompareCopies(skill: skill, library: library) }
                     }
                 }
             }
@@ -71,6 +75,48 @@ struct SkillFacts: View {
     private func size(_ page: Page) -> String {
         guard let size = page.size else { return "Not known" }
         return "\(size.files) \(size.files == 1 ? "file" : "files"), \(size.bytes.formatted(.byteCount(style: .file)))"
+    }
+}
+
+/// How the copies of a skill differ, in the lines of the program: - is only in the first, + only in the other.
+private struct CompareCopies: View {
+    let skill: Skill
+    let library: Library
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var told: AttributedString?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Copies of \(skill.name)").font(.title2).bold()
+            ScrollView {
+                if let told {
+                    Text(told).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                } else { ProgressView("Comparing…").frame(maxWidth: .infinity) }
+            }
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 680, height: 520)
+        .task {
+            do throws(Trouble) { told = Self.drawn(try await library.compare(skill.id)) } catch { told = AttributedString(error.words) }
+        }
+    }
+
+    static func drawn(_ said: String) -> AttributedString {
+        var all = AttributedString()
+        for line in said.split(separator: "\n", omittingEmptySubsequences: false) {
+            var part = AttributedString(line + "\n")
+            part.font = .system(.callout, design: .monospaced)
+            // The names of the copies stand at the edge, and lines of a file after four spaces.
+            if line.hasPrefix("    - ") || line.hasPrefix("- ") { part.foregroundColor = .red }
+            if line.hasPrefix("    + ") || line.hasPrefix("+ ") { part.foregroundColor = .green }
+            all += part
+        }
+        return all
     }
 }
 

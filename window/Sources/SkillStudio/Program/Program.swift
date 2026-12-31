@@ -63,6 +63,13 @@ nonisolated struct Program: Sendable {
         return pages
     }
 
+    /// How this copy of a skill and the one in the shared folder differ, line by line. Of that one, how all others differ from it.
+    func compare(_ skill: Skill.ID) async throws(Trouble) -> String {
+        struct Copies: Decodable, Sendable { var name: String }
+        let reply: Reply<Copies?> = try await ask(reading("show", skill, "--diff"))
+        return reply.said
+    }
+
     /// Reads what is new in the agents' logs, all of them the first time, and that can be gigabytes. It writes only its own record, in one move at the end, so it
     /// can be killed at any moment.
     func uses() async throws(Trouble) -> Uses {

@@ -346,6 +346,11 @@ final class Library {
         return try await program.problems()
     }
 
+    func compare(_ skill: Skill.ID) async throws(Trouble) -> String {
+        await asking?.value
+        return try await program.compare(skill)
+    }
+
     func withProblem() async throws(Trouble) -> Set<Skill.ID> {
         await asking?.value
         return try await program.withProblem()
