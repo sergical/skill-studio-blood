@@ -138,8 +138,8 @@ differs: `data` and `undo` may be null, and `next` holds arguments.
   shared: its row in the table of commands, a new package's line in `core/app/package.blood` and `core/answer/package.blood`, its line in the window's
   sidebar and, for a new package of Blood's, `package.lock`. Who merges second adds them again.
 - A program we start (`git`, `curl`, an installer) stays in our process group. The window ends that whole group when a change hangs.
-- Who builds a step runs the package tests and the cases for what it changes, one check at a time. The whole `checks/flow.sh` with `cuts.py` takes half an hour and several cores: who merges runs it, once
-  for a step that changes what is written, and never two at a time on one Mac.
+- Which checks a builder, a reviewer and who merges run is in [AGENTS.md](../../AGENTS.md#which-checks-and-when): a part while a step is built, the whole of
+  `checks/flow.sh` once on the merged result, and never two at a time on one Mac.
 - Checks run in a temporary home with an empty environment. An inherited `CODEX_HOME` would lead a test to real settings.
 - Blood's own advice, from [proof-services.md](proof-services.md#good-practice-and-where-core-breaks-it): step 3 splits
   files and names results; step 4 handles read errors, gives `keys` its `caps` line and fixes the compiler version.
