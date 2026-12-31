@@ -207,8 +207,7 @@ fn its_installs(from: sources.Origins, name: str, codex: bool) -> Vec<sources.So
 /// The one install of the plugin `name` that `verb` is about, or why there is none: `scope` tells it when it is installed more than once.
 fn install_of(r: Run, a: Look, from: sources.Origins, verb: str, name: str, scope: str) -> Result<sources.Source, answer.Answer<answer.Changed>> needs { disk.Read, disk.Database } {
     // Its ID says which install, and so for whom.
-    if from.sources.find({ s => s.has_id(name) }) is .Some(s) && !(s.installer is .CodexPlugin) && (scope.is_empty() || (s.scope ?? "user") == scope) { return .Ok(s.clone()) }
-    let all = its_installs(from, if from.sources.find({ s => s.has_id(name) }) is .Some(s) { s.name.clone() } else { name.clone() }, sources.is_id(name))
+    let all = if sources.is_id(name) { from.sources.filter { s => s.has_id(name) } } else { its_installs(from, name, false) }
     if all.is_empty() { return .Err(no_plugin(a, from, r.home, name, verb, [], "")) }
     if all[0].installer is .CodexPlugin { return .Err(answer.refused(.Failed, "${name} is a plugin of Codex, and only Codex can do that. ${ways(all[0])}. Nothing was changed.")) }
     let meant = all.filter { s => scope.is_empty() || (s.scope ?? "user") == scope }

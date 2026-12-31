@@ -151,9 +151,12 @@ const MARK: str = "source-"
 /// Whether `word` is the ID of a source.
 pub fn is_id(word: str) -> bool { marked(word) > 0 }
 
-/// What tells `s` from every other source: the installer, the record it stands in, for whom, and where it is, also that this is not known. Two installers can have one source, and so can two records of one repo. The name behind it is for the person.
+/// What tells `s` from every other source: the installer, the record it stands in, for whom, and where it is, also that this is not known. Two installers can have one source, and so can two records of one repo. A marketplace is one address with many plugins, so of those the name counts too. The name behind it is for the person.
 fn id_of(s: Source) -> str {
-    let of: Vec<str> = ["${s.installer}", std.text.join(s.records.map { p => std.path.parent(p) ?? "" }, " "), s.repo.clone() ?? "", s.scope.clone() ?? "", if s.address is .Some(a) { "at ${key_of(a)}" } else { "called ${key_of(s.name)}" }]
+    // Not which of its two files a record has: a later one is no other source.
+    let dirs: Vec<str> = []
+    for p in s.records { let dir = std.path.parent(p) ?? ""; if !dirs.contains(dir) { dirs.push(dir) } }
+    let of: Vec<str> = ["${s.installer}", std.text.join(dirs, " "), if s.installer.has_plugins() { s.name.clone() } else { "" }, s.repo.clone() ?? "", s.scope.clone() ?? "", if s.address is .Some(a) { "at ${key_of(a)}" } else { "called ${key_of(s.name)}" }]
     "${MARK}${std.enc.hex_str(disk.file_hash(std.text.join(of, "\n")))[0..8]}:${s.name}"
 }
 

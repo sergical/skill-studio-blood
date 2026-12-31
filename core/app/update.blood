@@ -650,7 +650,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let (a, n) = (look(r.who, r.home, news.base), news.all.settled(news.moves))
     // Another command may have written while the sources were asked.
     let (choices, from) = (load_wishes(r.home)?, sources.read(a.facts, a.agents, r.state))
-    if n.fresh.find({ f => !(from.sources.any { s => s.installer == f.of.installer && s.name == f.of.name && s.repo == f.of.repo && (s.skills ?? []).contains(f.skill) }) }) is .Some(f) {
+    if n.fresh.find({ f => !(from.sources.any { s => s.id == f.of.id && s.name == f.of.name && (s.skills ?? []).contains(f.skill) }) }) is .Some(f) {
         let words = news.args.clone()
         words.append_cloned(news.rest)
         return because("another command changed where ${f.shown.name} is from, or its version, while its source was asked", [answer.Next { say: "Ask again", args: words }])
