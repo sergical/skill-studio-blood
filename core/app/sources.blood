@@ -33,6 +33,7 @@ fn no_skill(s: sources.Source) -> str { if s.skills is .None { "which skills it 
 
 /// A source with all that is true of the whole of it: its name, its address when the name does not tell it, and what it is held at.
 fn titled(s: sources.Source, home: str) -> str {
+    if s.reported_source == .Some(true) { return "Source reported for malware" }
     let place = if s.address is .Some(a) && sources.key_of(a) != sources.key_of(s.name) { " (${answer.short(home, a)})" } else { "" }
     let mixed = if s.at == (sources.At { pin: .None, commit: .None, version: .None }) && (s.skills ?? []).any({ k => k.at != s.at }) { ", held at more than one version" } else { "" }
     "${answer.short(home, s.name)}${place}${mixed}${if s.takes is .Some(t) && !s.installer.has_plugins() { taken(t) } else { "" }}${stands_as(s)}${held(s.at)}${scoped(s, home)}"
@@ -43,6 +44,7 @@ fn only_asked(s: sources.Source, k: sources.Skill) -> bool { k.installed == .Som
 
 /// Where skill `k` of source `s` comes from, which others came with it, and where it lies.
 fn origin(s: sources.Source, k: sources.Skill, home: str) -> str {
+    if s.reported_source == .Some(true) { return "${k.name}: ${REPORTED} ${CAUTION}\n" }
     if s.installer is .ClaudeCode { return "${std.text.join((k.folders ?? []).map { p => answer.short(home, p) }, " and ")}: Claude Code's own, which it brings itself.\n" }
     let others = (s.skills ?? []).filter { o => o.name != k.name }.map { o => o.name.clone() }
     let with = if others.is_empty() { "" } else { ", with ${others.len()} ${if others.len() == 1 { "other" } else { "others" }}: ${some(others)}" }
@@ -124,7 +126,7 @@ fn show_source(a: Look, from: sources.Origins, home: str, name: str) -> answer.A
     let (out, next): (str, Vec<answer.Next>) = ("", [])
     for s in found {
         out.push("${titled(s, home)}, by ${installer(s.installer)}\n")
-        if s.address is .Some(address) { out.push("  Address: ${answer.short(home, address)}\n") }
+        if s.reported_source != .Some(true) && s.address is .Some(address) { out.push("  Address: ${answer.short(home, address)}\n") }
         if !s.records.is_empty() { out.push("  Record: ${std.text.join(s.records.map { p => answer.short(home, p) }, " and ")}\n") }
         if s.plugin is .Some(p) {
             out.push("  ${if p.state is .None { "Not known whether it is on" } else if p.state is .Some(.Auto) { "On" } else { "Off" }}${if p.state is .Some(_) && p.by is .Some(by) { ", by ${answer.short(home, by)}" } else { "" }}${if p.why is .Some(why) { ". ${why}" } else { "" }}\n  ${ways(s)}\n")

@@ -270,6 +270,32 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 | Finder left a `.DS_Store` in it | `undo` works | That is no edit |
 | `new` without a text | Refused, with a line that shows how | It does not wait for a person to type a whole file |
 
+### Sources reported for malware
+
+Before asking Git, Skill Studio checks both the source in the record and the address to fetch.
+It compares whole GitHub repositories and whole hosts elsewhere, ignoring case.
+`add` (including listing and preview), a named `update` and `update --from` stop if they would
+contact a listed source. Switching checks the old source too, since Git compares the installed files.
+`update --all` skips those skills and continues with the rest. Blood fetches each Git source
+itself, so a clean neighbour can still update even when both came from dotagents.
+
+Only use `--allow-reported-source` if you are sure. It applies to the current request, including
+all selected skills with `--all`. A new source or a script may still require `--trust`.
+`outdated` leaves the version unknown and explains why. `look`, `list --problems` and
+`show NAME` warn about installed copies. An unlisted source has no guarantee of safety.
+
+The check works offline. The [catalog list](https://github.com/sergical/skill-studio/blob/main/apps/server/src/blocked-sources.json)
+ships with each build. To refresh it from a local Rust checkout, run the following from this repo
+and commit the [generated list](../../core/sources/reports.blood) with the change.
+
+```sh
+git -C ../skill-studio show origin/main:apps/server/src/blocked-sources.json | python3 checks/sync_reported.py
+```
+
+The [sync script](../../checks/sync_reported.py) also includes the reserved host
+`reported-source.example`. After building, run `python3 checks/add_git.py out/skill-studio --reported`
+to exercise the rule with Git on loopback and a temporary home.
+
 ### What `add` does with a git repo
 
 `add SOURCE` lists the skills of a repo, and `add SOURCE NAME --preview` shows one whole. Both write nothing. `add SOURCE NAME` puts one on this Mac as `add PATH` does, and a line in the wants file says from where. Decided on 30 December:
@@ -306,7 +332,7 @@ not look there, which is Claude Code, gets a link in its own skills folder, a re
 ### What `update` does
 
 `update NAME...`, `update SOURCE` and `update --all` exchange the folder of each skill that came from git for the one in the newest commit of what it follows, all in one change with one `undo`. Who installed it makes no difference: the same change writes the new version into the record of Skill Studio, `npx skills` or dotagents, and neither tool runs. `--here` is for a repo's own skills.
-Everything is fetched and judged before anything is written, so Ctrl-C until then changes nothing. Whether a skill may be updated is worked out in one place, `may` in `core/app/update.blood`, for the command, its preview and what `outdated` offers. Decided on 30 December:
+After the [reported source check](#sources-reported-for-malware), eligible sources are fetched and judged before anything is written, so Ctrl-C until then changes nothing. Whether a skill may be updated is worked out in one place, `may` in `core/app/update.blood`, for the command, its preview and what `outdated` offers. Decided on 30 December:
 
 | When | Then | Why |
 |---|---|---|

@@ -34,3 +34,19 @@ test "what an administrator set goes before the person's own limit" {
         assert limit_of(f, who[1], "") is .Some(l) && l.size.above && l.size.value == .Some("700") && l.omits.above
     }
 }
+
+// A pin, a folder or an SSH spelling must not change the decision. Keep
+// account names out of failure messages by reporting the boolean alone.
+test "reported sources match whole hosts and GitHub repos in Git spellings" {
+    for source in REPORTED {
+        if source.contains("/") {
+            assert reported("git@github.com:${source}.git")
+            assert reported("https://www.github.com/${std.text.upper(source)}/tree/main/skills")
+            assert reported("${source}@main")
+        } else {
+            assert reported("https://${std.text.upper(source)}:8443/skills")
+        }
+    }
+    assert !reported("https://reported-source.example.org/skills")
+    assert !reported("https://clean.example/reported-source.example")
+}

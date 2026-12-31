@@ -4,7 +4,7 @@ namespace app
 /// What kind of thing it is, in the order a person should see them.
 @derive(Eq, Show, Copy, std.Json)
 @std.Json(rename_all: "kebab-case")
-enum Trouble { Claimed, Refused, Nobody, Choice, Copies, Link, Script, Unread, List }
+enum Trouble { ReportedSource, Claimed, Refused, Nobody, Choice, Copies, Link, Script, Unread, List }
 
 /// One thing that needs the person. `say` is the same for all skills with the same reason, so that a reader can count them, and `why` is what there is to say of this one.
 /// `name` is `None` when it is about no skill, `ids` are its copies, none for a dead link, and `at` where it is, as a person reads a path. `agents` are those it is about. `next` holds only what changes something, or what a person has to allow.

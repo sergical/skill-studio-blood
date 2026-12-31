@@ -60,6 +60,8 @@ pub struct Record {
     used: Option<Count>
     @std.Json(omit_empty)
     by_agent: Option<Vec<By>>
+    @std.Json(omit_empty)
+    reported_source: Option<bool>
 }
 /// The uses by one agent, as `list --agent` has them.
 @derive(Eq, Show, std.Json)
@@ -129,7 +131,7 @@ pub struct Update { id: str, name: str, source: str, from: str, to: str, pin: Op
 
 /// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin. `updates` is there only in the answer of `update`.
 @derive(Eq, Show, std.Json)
-pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left>, @std.Json(omit_empty) updates: Option<Vec<Update>> }
+pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left>, @std.Json(omit_empty) updates: Option<Vec<Update>>, @std.Json(omit_empty) skipped_reported: Option<Vec<str>> = .None }
 
 pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { id: a.key.clone(), name: a.name.clone() } } }
 

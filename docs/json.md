@@ -11,6 +11,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 | Field | Holds |
 |---|---|
 | `form` | 1 |
+| `error` | Only present for a [reported source refusal](#reported-sources), with the value `reported_source` |
 | `command` | The command that answered, such as `set`. A reader refuses an answer to another command |
 | `end` | `Done`, `Failed`, `WrongUse`, `Busy` or `Partial` |
 | `said` | One or more whole sentences for a person. Shown as they are, never taken apart |
@@ -54,6 +55,21 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - Without `--json`, `said` and `next` are printed as text: `Done` and `Partial` to stdout, the others to stderr.
 - `--repo PATH` with any command is the same as running it in the folder PATH, and so is the answer. A reader that runs an entry of `next` adds the same `--repo`. When PATH is no folder, the answer is `WrongUse`.
 - `--help` and `--version` answer as the commands `help` and `version`. With no command, the answer is that of `look`.
+
+### Reported sources
+
+- `add`, `update NAME`, `update SOURCE` and `update NAME --from SOURCE` can fail before any fetch,
+  including during preview. The frame has `end: "Failed"`, `error: "reported_source"`, null `data`
+  and null `undo`. Never retry automatically. Only explicit permission for this request allows
+  `--allow-reported-source`. The separate `--trust` check still applies.
+- In `update --all`, `data.skipped_reported` lists the skill names skipped for this reason.
+  The field is absent when none were skipped. These skips alone leave `end` at `Done` and
+  `left` empty, even if every skill was skipped. Preview uses the same rule.
+- A source in `sources`, `show` or `outdated` and a skill's `record` in `list` or `show` include
+  `reported_source: true` when marked. Otherwise the field is absent. In `outdated` the source's
+  `newest` and `moved` are null and `why` explains why it was not contacted.
+- `look` includes a problem of kind `reported-source` with the installed copy's ID.
+  `list --problems` includes these copies too. See [how to refresh the list](parity/install.md#sources-reported-for-malware).
 
 ## Skills
 
@@ -181,7 +197,7 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
   nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
-- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` gives the copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that may hide code](#scripts-that-may-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
+- **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` includes copies from [reported sources](#reported-sources), copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that may hide code](#scripts-that-may-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
 - **`--source`** takes a source by any name that `show` takes for it, or `by-hand`.
 
@@ -496,7 +512,7 @@ name it asks only for that skill or that source.
 }
 ```
 
-- **`kind`**, in the order of the list: `claimed`, a skill that is the person's own is still in an installer's record, so its next run writes over it; `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
+- **`kind`**, in the order of the list: `reported-source` for a copy from a [reported source](#reported-sources), `claimed`, a skill that is the person's own is still in an installer's record, so its next run writes over it; `refused`, an agent cannot load it; `nobody`, its header keeps it from the person and the agents; `choice`, it does not stand as the person chose or cannot, or a line in the file of choices stops them all; `copies` with different content, or that could not be compared; `link`, one that leads nowhere;
   `script`, one that [may hide code](#scripts-that-may-hide-code) or was not looked at; `unread`, something that could not be read, or not in full, and what may be missing for it; `list`, an agent's newest list had no room for all.
 - **`say`** is the same for every skill with the same reason, so a reader can show those as one with their number. **`why`** is what there is to say of this one. Neither repeats what the author of a skill wrote, but for a word before a colon in its header.
 - **`name`** is null when it is about no skill, and a dead link's own name. **`ids`** are its copies, as in `list`, and empty for a dead link. **`at`** are the files or folders, and `agents` those it is about, empty when that is all or none in particular.

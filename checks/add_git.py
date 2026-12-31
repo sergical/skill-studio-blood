@@ -1,7 +1,7 @@
 """Asks the built program which skills a git repo has, and what one of them holds, and compares that with repos made here.
 
-Usage: add_git.py PROGRAM [--quick | --update | --real]. It works in temporary homes, without a network and without the logins of whoever runs it: git's own server, `git daemon`, gives out the repos made here on
-127.0.0.1, also under the names they would have on GitHub. One case waits the 30 seconds after which a source that does not answer is given up, beside all others, and --quick leaves it out. --update runs the cases of `update` alone.
+Usage: add_git.py PROGRAM [--quick | --update | --reported | --real]. It works in temporary homes, without a network and without the logins of whoever runs it: git's own server, `git daemon`, gives out the repos made here on
+127.0.0.1, also under the names they would have on GitHub. One case waits the 30 seconds after which a source that does not answer is given up, beside all others, and --quick leaves it out. --update runs the cases of `update` alone. --reported runs the reported source flow alone.
 With --real it does another part instead: it asks public repos on GitHub without a login, and compares the list with a plain `git clone` that is counted here a second way. Beside each check stands what to change in the program when it fails.
 """
 import concurrent.futures, hashlib, http.server, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
@@ -257,6 +257,56 @@ def refused(home, slow):
     try: ended = waits.wait(5)
     except subprocess.TimeoutExpired: ended = None
     case("asked to stop while a source does not answer, it ends at once", ended == -15, ended)
+
+
+def reported():
+    """Two real repos served on loopback. Git's trace must show only the allowed fetches."""
+    home, trace = BASE / "reported-home", BASE / "reported.trace"
+    (home / ".claude").mkdir(parents=True)
+    listed, clean = "https://reported-source.example/kit", "acme/clean"
+    allow = "--allow-reported-source"
+    with (BASE / "gitconfig").open("a") as config:
+        config.write(f'[url "git://127.0.0.1:{PORT}/listed/"]\n\tinsteadOf = https://reported-source.example/\n')
+    def call(*args):
+        trace.write_text("")
+        result = run(home, *args, "--json", more={"GIT_TRACE": str(trace)})
+        return json.loads(result.stdout), trace.read_text()
+
+    def revision(n):
+        commit(BASE / "listed/kit", {f"{name}/SKILL.md": text_of(name, f"Revision {n}.\n") for name in ("atlas", "map")})
+        commit(BASE / clean, {"map/SKILL.md": text_of("map", f"Revision {n}.\n")})
+
+    def installed(name):
+        return (home / ".agents/skills" / name / "SKILL.md").read_text()
+
+    revision(0)
+    # A failure here means the check in from_git came too late or accepted ordinary trust.
+    a, log = call("add", listed, "atlas", "--trust")
+    case("ordinary trust cannot fetch a reported source", a.get("error") == "reported_source" and a["end"] == "Failed" and not log and listed not in a["said"], a)
+    a, log = call("add", listed, "atlas", allow)
+    case("allowing the fetch still requires trust to install", a["end"] == "Failed" and listed in log and any("--trust" in n["args"] for n in a["next"]), a)
+    a, _ = call("add", listed, "atlas", allow, "--trust")
+    b, _ = call("add", clean, "map", "--trust")
+    case("both skills installed from local Git", a["end"] == b["end"] == "Done", [a, b])
+    # The records used by look must mark the same skill as the planner.
+    a, _ = call("look")
+    case("the installed copy carries a warning", [p["name"] for p in a["data"]["problems"] if p["kind"] == "reported-source"] == ["atlas"], a)
+    revision(1)
+    for args in [("update", "map", "--from", listed, "--trust"), ("update", "atlas", "--trust")]:
+        a, log = call(*args)
+        case(f"{' '.join(args[:2])} refuses before Git runs", a.get("error") == "reported_source" and a["end"] == "Failed" and not log and listed not in a["said"], a)
+    a, log = call("outdated")
+    marked = [s for s in a["data"]["sources"] if s.get("reported_source")]
+    case("outdated explains the skipped source and only offers the clean update",
+         listed not in log and len(marked) == 1 and marked[0]["why"] and marked[0]["newest"] is None
+         and [n["args"] for n in a["next"] if n["args"][:1] == ["update"]] == [["update", "map"]], a)
+    # A failure here means news_of dropped a neighbour, or skipped after the fetch.
+    a, log = call("update", "--all")
+    case("bulk update fetched only the clean neighbour and left the reported copy at revision 0",
+         a["end"] == "Done" and a["data"].get("skipped_reported") == ["atlas"] and listed not in log and clean in log
+         and installed("atlas") == text_of("atlas", "Revision 0.\n") and installed("map") == text_of("map", "Revision 1.\n"), a)
+    a, log = call("update", "atlas", allow)
+    case("explicit permission updates the reported copy to revision 1", a["end"] == "Done" and listed in log and installed("atlas") == text_of("atlas", "Revision 1.\n"), a)
 
 
 def updated():
@@ -617,9 +667,10 @@ with tempfile.TemporaryDirectory() as made:
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
+            if "--reported" in sys.argv: raise StopIteration(reported())
             if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others(), moved()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2])
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass

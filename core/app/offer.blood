@@ -52,7 +52,9 @@ fn here_lines(here: Vec<answer.Twin>, home: str) -> str {
 /// What `add` answers for a git source. `git` is where what is fetched goes, and `files` an empty folder for the files that are read.
 fn from_git(r: Run, asked: Asked, git: str, files: str) -> answer.Answer<answer.Offer> needs { std.sys.Fs, disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
     let (word, name) = (asked.words[0].clone(), if asked.words.len() > 1 { asked.words[1].clone() } else { "" })
+    if !asked.allow_reported_source && sources.reported(word) { return reported_refusal<answer.Offer>() }
     let t = match sources.typed(word, asked.pin) { .Err(why) => return answer.refused(.Failed, why), .Ok(x) => x }
+    if !asked.allow_reported_source && sources.reported(t.address) { return reported_refusal<answer.Offer>() }
     if !name.is_empty() { t.skill = if name.contains("/") { "" } else { name.clone() } }
     try { offered(r, asked, t, if name.contains("/") { name } else { "" }, git, files)? } catch {
         fetch.Unknown { why } => {
@@ -176,7 +178,9 @@ fn name_of(asked: Asked) -> str { if asked.words.len() > 1 { asked.words[1].clon
 fn brought(asked: Asked, s: answer.ReadAt, k: answer.Offered, doubts: Vec<answer.Doubt>, files: str) -> Brought needs { std.sys.Fs } {
     let came = wants.Came { from: s.name.clone(), path: k.inside.clone(), at: s.commit.clone(), pin: s.pin.clone() }
     let warned = std.text.join(script_lines("", k.name, "${came.from}/${came.path}", k.scripts, true).map { l => "\n${l}" }, "")
-    Brought { folder: if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }, name: k.name.clone(), address: s.address.clone(), came, doubts: doubts.clone(), warned, trusted: asked.trust, asked: words_for(s, k.inside, asked.here, k.name) }
+    let args = words_for(s, k.inside, asked.here, k.name)
+    if asked.allow_reported_source { args.push("--allow-reported-source") }
+    Brought { folder: if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }, name: k.name.clone(), address: s.address.clone(), came, doubts: doubts.clone(), warned, trusted: asked.trust, asked: args }
 }
 
 /// The command as the history has it.
@@ -184,7 +188,7 @@ fn Brought.command(b: Brought) -> str { "add ${b.came.from} ${b.name}${if b.came
 
 /// The one skill that `out`, the answer for a source and a name, has in full, ready to be put in place, or why there is none.
 fn ready_of(asked: Asked, out: answer.Answer<answer.Offer>, files: str) -> Result<Brought, answer.Answer<answer.Changed>> needs { std.sys.Fs } {
-    let .Some(d) = out.data else { return .Err(answer.Answer { next: out.next.clone(), ..answer.refused(out.end, "Nothing was changed. ${out.said}") }) }
+    let .Some(d) = out.data else { return .Err(answer.Answer { error: out.error.clone(), next: out.next.clone(), ..answer.refused(out.end, "Nothing was changed. ${out.said}") }) }
     if d.skills.len() != 1 { return .Err(because("${d.source.inside} holds ${plural(d.skills.len(), "skill")}: ${some(d.skills.map { k => k.inside.clone() })}. Give the folder of one as NAME", [])) }
     let k = d.skills[0]
     if !k.can_add { return .Err(answer.refused(.Failed, "Nothing was changed, because ${k.name} cannot be added: ${k.why ?? ""}")) }

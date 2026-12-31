@@ -129,7 +129,7 @@ struct Seen { agents: Vec<Tally>, needs: Vec<str>, problems: Vec<Problem>, unrea
 fn summary(a: Look, used: Vec<uses.Count>, r: Run) -> answer.Answer<Seen> needs { disk.Read, disk.Database } {
     let (home, problems): (str, Vec<Problem>) = (r.home.clone(), [])
     let local = a.facts.folder != home
-    let from = sources.plugins(a.facts, a.agents)
+    let from = sources.read(a.facts, a.agents, r.state)
     let brought = of_plugins(a, mut from)
     let unread = a.facts.unread.clone()
     unread.append_cloned(from.unread)
@@ -174,7 +174,12 @@ fn summary(a: Look, used: Vec<uses.Count>, r: Run) -> answer.Answer<Seen> needs 
     for u in lost { needs.push("  ${closed(u, a.agents, home)}\n") }
     let copies = a.facts.skills.map { s => (facts.name_of(s), s.folder.clone()) }
     for s in brought { copies.push((s.name.clone(), s.path.clone())) }
+    let reported = from.sources.filter { s => s.reported_source == .Some(true) }
     for (name, folder) in copies {
+        if reported.any({ s => (s.skills ?? []).any { k => sources.is_skill(s, k, folder, "") } }) {
+            needs.push("  ${name}: ${REPORTED} ${CAUTION}\n")
+            problems.push(Problem { kind: .ReportedSource, say: REPORTED, why: CAUTION, name: .Some(name.clone()), ids: [folder.clone()], at: [answer.short(home, folder)], agents: [], next: [] })
+        }
         let found = scripts_of(folder)
         if r.json { problems.append_move(script_ones(home, name, folder, found)) }
         for line in script_lines(home, name, folder, .Some(found), false) { needs.push("  ${line}\n") }
@@ -208,9 +213,8 @@ fn summary(a: Look, used: Vec<uses.Count>, r: Run) -> answer.Answer<Seen> needs 
         }
     }
     let next = answer.allow(unread)
-    // The records are read only where one of a skill that is the person's own may be at odds with an installer's.
     if w.wishes.any({ x => x.came is .Some(_) }) || w.repos.any({ p => p.wishes.any { x => x.came is .Some(_) } }) {
-        for (k, by) in claimed(sources.read(a.facts, a.agents, r.state).sources) {
+        for (k, by) in claimed(from.sources) {
             let (said, way) = claim(k, by, home)
             needs.push("  ${said}\n")
             problems.push(taken_back(k, said, way, home))
@@ -250,7 +254,7 @@ fn summary(a: Look, used: Vec<uses.Count>, r: Run) -> answer.Answer<Seen> needs 
         problems.push(Problem { kind: .Copies, say, why: "${c.folders.len()} folders have a skill of this name, and ${why}.", name: .Some(c.name.clone()), ids: c.folders.clone(), at: c.folders.map { f => answer.short(home, f) }, agents: [], next: [] })
     }
     let sorted: Vec<Problem> = []
-    for kind in [Trouble.Claimed, .Refused, .Nobody, .Choice, .Copies, .Link, .Script, .Unread, .List] { sorted.append_move(problems.filter { p => p.kind == kind }) }
+    for kind in [Trouble.ReportedSource, .Claimed, .Refused, .Nobody, .Choice, .Copies, .Link, .Script, .Unread, .List] { sorted.append_move(problems.filter { p => p.kind == kind }) }
     // The whole answer stays under 2 KB. The lines that do not fit are counted, and --json has them all.
     let last = uses_line(a, used)
     let room: u64 = 80

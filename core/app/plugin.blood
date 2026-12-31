@@ -302,10 +302,11 @@ fn not_done(x: After, s: sources.Source, verb: str, said: str) -> answer.Answer<
 fn warn(r: Run, what: str) needs { std.sys.Stdio } { if !r.json { std.sys.Stdio.eprintln("${what} ${NO_UNDO}") } }
 
 /// `update NAME`: asks the plugin's marketplace again, and then has Claude Code bring that one install to the newest version. Without an answer of the marketplace nothing is called up to date.
-fn update_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, change.Stop, std.sys.Stdio, tools.Tools } {
+fn update_plugin(r: Run, name: str, scope: str, allowed: bool) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, change.Stop, std.sys.Stdio, tools.Tools } {
     let a = look(r.who, r.home, r.folder)
     let from = sources.plugins(a.facts, a.agents)
     let s = match install_of(r, a, from, "update", name, scope) { .Ok(s) => s, .Err(no) => return no }
+    if !allowed && s.reported_source == .Some(true) { return reported_refusal<answer.Changed>() }
     let (market, typed, folder) = (halves(s.name).1, typed_for(s, "update"), s.repo.clone() ?? r.home)
     if r.preview { return answer.done("update ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  claude plugin marketplace update ${disk.typed(market)}\n  ${typed}\nWhether there is a version newer than ${at_now(s)} shows only then. ${NO_UNDO} Nothing was changed.", unchanged(a, [])) }
     warn(r, "Updating ${name}, for ${whom(s, r.home)}.")
