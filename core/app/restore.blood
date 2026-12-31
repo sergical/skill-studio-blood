@@ -12,7 +12,7 @@ fn restore_inputs(top: str, who: Vec<agents.Agent>, names: Vec<str>) -> Inputs n
     let paths: Vec<str> = ["skills-lock.json", "agents.toml", "agents.lock", ".agents/.gitignore", SHARED]
     for agent in who { for dir in agent.project_reads { if !paths.contains(dir) { paths.push(dir.clone()) } } }
     // Also guard agent copies outside the folders Skill Studio knows.
-    let copies = sources.npx_copies(top, names)?
+    let copies = sources.npx_copies(top, names, true)?
     copies.sort_by { a, b => std.bytes.cmp(a, b) }
     for path in copies {
         let rel = std.text.strip_prefix(path, "${top}/") ?? ""

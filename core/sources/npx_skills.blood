@@ -74,10 +74,15 @@ pub fn Source.copies(s: Source, k: Skill, home: str) -> Option<Vec<str>> needs {
 }
 
 /// The installer may have made only agent copies, with no shared copy at all.
-pub fn npx_copies(base: str, folders: Vec<str>) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
+/// Restore also checks Eve and AstrBot's non-hidden destinations for edits.
+/// They can contain authored files, so updates may not replace them.
+pub fn npx_copies(base: str, folders: Vec<str>, restoring: bool = false) -> Vec<str> needs { disk.Read } fails { std.sys.IoError } {
     if folders.is_empty() { return [] }
     let top = disk.Read.resolve(base)?
-    npx_spots(base, folders)?.filter { p => p.starts_with("${top}/.") && disk.firm(p) == p && (disk.Read.read_link(p) ?? "").is_empty() }
+    npx_spots(base, folders)?.filter { p =>
+        let agent = p.starts_with("${top}/.") || (restoring && !p.starts_with("${top}/skills/"))
+        agent && disk.firm(p) == p && (disk.Read.read_link(p) ?? "").is_empty()
+    }
 }
 
 /// What the record of source `s` has to say once its skill `name` is as `to` has it, as its own `update` writes it. In a repo's record of version 1 it kept no commit, and wrote another hash.

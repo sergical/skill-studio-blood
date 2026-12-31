@@ -81,7 +81,7 @@ pub fn declared(list: str, lock: str) -> Result<(Vec<Request>, str), str> {
     let local = asked.filter { w => w.name != "*" && w.source.starts_with("path:") }.map { w => w.name.clone() }
     for i in 0..asked.len() {
         let w = asked[i].clone()
-        if local.contains(w.name) { continue }
+        if w.source.starts_with("path:") { continue }
         if w.name == "*" { w.exclude.append_cloned(local) }
         let address = address_of(w.source, "", "${host}.com")
         if !remote(address, w.pin) || !contained(w.path) || (!is_short(w.source) && !w.source.starts_with("git:") && !["https://github.com/", "https://gitlab.com/", "git@github.com:", "git@gitlab.com:"].any({ x => w.source.starts_with(x) })) { return .Err("Cannot restore ${w.name} from agents.toml. Give a Git source and a path inside it.") }

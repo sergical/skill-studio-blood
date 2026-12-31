@@ -62,27 +62,27 @@ def commit(names, version):
     return start(source, GIT, "rev-parse", "HEAD")
 
 
-def copies():
-    folder = base / "copies"
+def copies(agent, directory):
+    folder = base / agent
     folder.mkdir()
     start(folder, GIT, "init", "-qb", "main")
-    start(folder, "skills", "add", "acme/kit", "-s", "atlas", "map", "--copy", "-a", "claude-code", "-y")
-    claude, shared = folder / ".claude/skills", folder / ".agents/skills"
-    shutil.rmtree(claude / "map")
+    start(folder, "skills", "add", "acme/kit", "-s", "atlas", "map", "--copy", "-a", agent, "-y")
+    existing, shared = folder / directory, folder / ".agents/skills"
+    shutil.rmtree(existing / "map")
     # If either fails, check all the installer's real copies, including agent-only installs.
     before = files(folder)
     restored = ask("apply", "--here", "--trust", at=folder)
-    check("an unchanged Claude copy stays while its missing sibling returns",
+    check(f"an unchanged {agent} copy stays while its missing sibling returns",
           restored["end"] == "Done" and [r["name"] for r in restored["data"]["restores"]] == ["map"]
           and files(shared / "map") == files(source / "skills/map") and not (shared / "atlas").exists()
-          and files(claude / "atlas") == files(source / "skills/atlas"), restored)
+          and files(existing / "atlas") == files(source / "skills/atlas"), restored)
     back = ask("undo", restored["undo"], at=folder)
-    check("Undo leaves the original Claude copy alone", back["end"] == "Done" and files(folder) == before, back)
-    shutil.copytree(claude / "atlas", shared / "atlas")
-    write(claude / "atlas/run.sh", "edited\n")
+    check(f"Undo leaves the original {agent} copy alone", back["end"] == "Done" and files(folder) == before, back)
+    shutil.copytree(existing / "atlas", shared / "atlas")
+    write(existing / "atlas/run.sh", "edited\n")
     before = files(folder)
     no = ask("apply", "--here", "--trust", at=folder)
-    check("an edited Claude copy blocks restore even with an unchanged shared copy",
+    check(f"an edited {agent} copy blocks restore even with an unchanged shared copy",
           no["end"] == "Failed" and not no["undo"] and files(folder) == before, no)
 
 
@@ -91,6 +91,7 @@ def declarations():
     folder.mkdir()
     start(folder, GIT, "init", "-qb", "main")
     shutil.copytree(source / "skills/atlas", folder / "custom/atlas")
+    write(folder / "local/notes/SKILL.md", "---\nname: notes\ndescription: Keep notes.\n---\nMy notes.\n")
     config = folder / "agents.toml"
     write(config, '''version = 1
 agents = ["claude"]
@@ -99,8 +100,11 @@ name = "atlas"
 source = "path:custom/atlas"
 [[skills]]
 name = "*"
+source = "path:local"
+[[skills]]
+name = "*"
 source = "acme/kit"
-exclude = ["pdf"]
+exclude = ["pdf", "notes"]
 [[skills]]
 name = "custom-name"
 source = "acme/kit"
@@ -114,7 +118,7 @@ path = "skills/pdf"
     # On failure separate the declared destination from the source path and name.
     before = files(folder)
     dry = ask("apply", "--here", "--preview", at=folder)
-    check("an explicit local source still excludes its name from a wildcard",
+    check("local sources stay local and explicit names still override a Git wildcard",
           dry["end"] == "Done" and {(r["name"], r["header"]) for r in dry["data"]["restores"]}
           == {("map", "map"), ("custom-name", "pdf")} and files(folder) == before, dry)
     made = ask("apply", "--here", "--trust", at=folder)
@@ -152,7 +156,8 @@ export GIT_CONFIG_GLOBAL={shlex.quote(str(config))} GIT_ALLOW_PROTOCOL=file
 exec {shlex.quote(GIT)} "$@"
 """)
     wrapper.chmod(0o755)
-    copies()
+    for agent, directory in (("claude-code", ".claude/skills"), ("eve", "agent/skills"), ("astrbot", "data/skills")):
+        copies(agent, directory)
     declarations()
     start(seed, "skills", "add", "acme/kit", "-s", "pdf", "-a", "universal", "-y")
     config_text = '''version = 1
