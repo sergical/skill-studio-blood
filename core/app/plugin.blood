@@ -314,6 +314,11 @@ fn update_plugin(r: Run, name: str, scope: str, allowed: bool) -> answer.Answer<
     let asked = claude_plugin(["marketplace", "update", market.clone()], folder, ASKING)
     if !asked.ok { return not_done(after(r, mine, s, was), s, "update", "Whether ${name} has a newer version is not known, because its marketplace could not be asked. ${its_words(asked, "claude plugin marketplace update ${disk.typed(market)}")}") }
     if change.Stop.asked() { return answer.refused(.Failed, "Nothing was changed.") }
+    // Refresh can point the same plugin at a different repo.
+    if !allowed {
+        let .Some(now) = sources.plugins(a.facts, a.agents).sources.find { n => same_install(n, s) } else { return answer.refused(.Failed, "The marketplace was refreshed, but this install could no longer be found. The plugin was not updated.") }
+        if now.reported_source == .Some(true) { return reported_refusal<answer.Changed>("The marketplace was refreshed. The plugin was not updated.") }
+    }
     let did = claude_plugin(["update", s.name.clone(), "--scope", s.scope.clone() ?? "user"], folder, FETCHING)
     let x = after(r, mine, s, was)
     if !did.ok { return not_done(x, s, "update", its_words(did, typed)) }

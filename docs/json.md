@@ -62,6 +62,9 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
   including during preview. The frame has `end: "Failed"`, `error: "reported_source"`, null `data`
   and null `undo`. Never retry automatically. Only explicit permission for this request allows
   `--allow-reported-source`. The separate `--trust` check still applies.
+- A Claude Code plugin is marked if either its marketplace or its own source is reported.
+  If a marketplace refresh reveals a reported source, the same error stops the plugin update.
+  In that case `said` explains that the marketplace was already refreshed.
 - In `update --all`, `data.skipped_reported` lists the skill names skipped for this reason.
   The field is absent when none were skipped. These skips alone leave `end` at `Done` and
   `left` empty, even if every skill was skipped. Preview uses the same rule.

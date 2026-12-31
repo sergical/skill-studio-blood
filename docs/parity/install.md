@@ -279,6 +279,10 @@ contact a listed source. Switching checks the old source too, since Git compares
 `update --all` skips those skills and continues with the rest. Blood fetches each Git source
 itself, so a clean neighbour can still update even when both came from dotagents.
 
+For Claude Code plugins, the warning covers both the marketplace and the plugin's own source.
+`update` checks both before refreshing the marketplace and reads the refreshed entry again
+before asking Claude Code to update the plugin.
+
 Only use `--allow-reported-source` if you are sure. It applies to the current request, including
 all selected skills with `--all`. A new source or a script may still require `--trust`.
 `outdated` leaves the version unknown and explains why. `look`, `list --problems` and

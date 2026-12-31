@@ -188,7 +188,10 @@ fn Brought.command(b: Brought) -> str { "add ${b.came.from} ${b.name}${if b.came
 
 /// The one skill that `out`, the answer for a source and a name, has in full, ready to be put in place, or why there is none.
 fn ready_of(asked: Asked, out: answer.Answer<answer.Offer>, files: str) -> Result<Brought, answer.Answer<answer.Changed>> needs { std.sys.Fs } {
-    let .Some(d) = out.data else { return .Err(answer.Answer { error: out.error.clone(), next: out.next.clone(), ..answer.refused(out.end, "Nothing was changed. ${out.said}") }) }
+    let .Some(d) = out.data else {
+        let said = if out.error is .Some(_) { out.said.clone() } else { "Nothing was changed. ${out.said}" }
+        return .Err(answer.Answer { error: out.error.clone(), next: out.next.clone(), ..answer.refused(out.end, said) })
+    }
     if d.skills.len() != 1 { return .Err(because("${d.source.inside} holds ${plural(d.skills.len(), "skill")}: ${some(d.skills.map { k => k.inside.clone() })}. Give the folder of one as NAME", [])) }
     let k = d.skills[0]
     if !k.can_add { return .Err(answer.refused(.Failed, "Nothing was changed, because ${k.name} cannot be added: ${k.why ?? ""}")) }

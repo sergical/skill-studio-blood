@@ -279,22 +279,33 @@ def reported():
     def installed(name):
         return (home / ".agents/skills" / name / "SKILL.md").read_text()
 
+    def snapshot():
+        wants = home / ".agents/wants.toml"
+        return (all_of(home / ".agents/skills"), all_of(home / ".claude/skills"),
+                all_of(home / ".agents/skill-studio-blood/changes"), wants.read_bytes() if wants.exists() else None)
+
+    def refused(*args):
+        before = snapshot()
+        a, log = call(*args)
+        case(f"{' '.join(args[:2])} refuses before Git runs and leaves files and history alone",
+             a.get("error") == "reported_source" and a["end"] == "Failed" and not log and listed not in a["said"]
+             and a["undo"] is None and snapshot() == before, a)
+
     revision(0)
     # A failure here means the check in from_git came too late or accepted ordinary trust.
-    a, log = call("add", listed, "atlas", "--trust")
-    case("ordinary trust cannot fetch a reported source", a.get("error") == "reported_source" and a["end"] == "Failed" and not log and listed not in a["said"], a)
+    refused("add", listed, "atlas", "--trust")
+    before = snapshot()
     a, log = call("add", listed, "atlas", allow)
-    case("allowing the fetch still requires trust to install", a["end"] == "Failed" and listed in log and any("--trust" in n["args"] for n in a["next"]), a)
+    case("allowing the fetch still requires trust to install", a["end"] == "Failed" and listed in log
+         and any("--trust" in n["args"] for n in a["next"]) and a["undo"] is None and snapshot() == before, a)
     a, _ = call("add", listed, "atlas", allow, "--trust")
     b, _ = call("add", clean, "map", "--trust")
     case("both skills installed from local Git", a["end"] == b["end"] == "Done", [a, b])
-    # The records used by look must mark the same skill as the planner.
     a, _ = call("look")
     case("the installed copy carries a warning", [p["name"] for p in a["data"]["problems"] if p["kind"] == "reported-source"] == ["atlas"], a)
     revision(1)
-    for args in [("update", "map", "--from", listed, "--trust"), ("update", "atlas", "--trust")]:
-        a, log = call(*args)
-        case(f"{' '.join(args[:2])} refuses before Git runs", a.get("error") == "reported_source" and a["end"] == "Failed" and not log and listed not in a["said"], a)
+    refused("update", "map", "--from", listed, "--trust")
+    refused("update", "atlas", "--trust")
     a, log = call("outdated")
     marked = [s for s in a["data"]["sources"] if s.get("reported_source")]
     case("outdated explains the skipped source and only offers the clean update",
@@ -307,6 +318,55 @@ def reported():
          and installed("atlas") == text_of("atlas", "Revision 0.\n") and installed("map") == text_of("map", "Revision 1.\n"), a)
     a, log = call("update", "atlas", allow)
     case("explicit permission updates the reported copy to revision 1", a["end"] == "Done" and listed in log and installed("atlas") == text_of("atlas", "Revision 1.\n"), a)
+    reported_plugin()
+
+
+def reported_plugin():
+    """The marketplace and the plugin it offers can be two different repos."""
+    home = BASE / "plugin-home"
+    root, market = home / ".claude/plugins", home / "shop"
+    plugin = root / "cache/shop/tools/1"
+    listed = "https://reported-source.example/repo"
+    write(plugin / "skills/drill/SKILL.md", text_of("drill"))
+    write(root / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [
+        {"scope": "user", "installPath": str(plugin), "version": "1"}]}}))
+
+    def marketplace(url):
+        write(root / "known_marketplaces.json", json.dumps({"shop": {"source": {"source": "git", "url": url}, "installLocation": str(market)}}))
+
+    def catalog(url):
+        return json.dumps({"name": "shop", "plugins": [{"name": "tools", "source": {"source": "url", "url": url}}]})
+
+    # Record exactly which actions the CLI starts. Refresh only replaces the local catalog.
+    current = market / ".claude-plugin/marketplace.json"
+    current_catalog = catalog("https://clean.example/tools")
+    write(current, current_catalog)
+    write(home / "next.json", catalog(listed))
+    write(home / "bin/claude", """#!/bin/sh
+echo "$@" >> "$HOME/actions"
+if [ "$2" = marketplace ]; then cp "$HOME/next.json" "$HOME/shop/.claude-plugin/marketplace.json"; fi
+echo '{"outcome":"ok"}'
+""")
+    (home / "bin/claude").chmod(0o755)
+    def update(*args):
+        return json.loads(run(home, "update", "tools@shop", "--json", *args, more={"PATH": f"{home}/bin:/usr/bin:/bin"}).stdout)
+
+    marketplace(listed)
+    warning = json.loads(run(home, "list", "--problems", "--json").stdout)["data"]["skills"]
+    denied = [update("--preview"), update()]
+    case("a reported marketplace marks the external plugin and blocks even a refresh",
+         [s["name"] for s in warning if s["record"].get("reported_source")] == ["tools:drill"]
+         and all(a.get("error") == "reported_source" and a["undo"] is None for a in denied)
+         and not (home / "actions").exists(), [warning, denied])
+    (home / "actions").unlink(missing_ok=True)
+    write(current, current_catalog)
+    marketplace("https://clean.example/shop")
+    before = all_of(plugin)
+    a = update()
+    actions = (home / "actions").read_text().splitlines() if (home / "actions").exists() else []
+    case("a newly reported plugin source stops the update after the marketplace refresh",
+         a.get("error") == "reported_source" and a["undo"] is None and all_of(plugin) == before
+         and len(actions) == 1 and actions[0].startswith("plugin marketplace update "), [a, actions])
 
 
 def updated():
