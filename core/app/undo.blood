@@ -95,7 +95,7 @@ fn no_change(id: str) -> answer.Answer<answer.Changed> { answer.Answer { next: [
 /// `undo` and `redo`: sends change `picked` back, or forth again, at the moment `when`, and checks what came of it from the folder its command ran in. One that is taken back already has nothing left to
 /// take back, and one that did not finish and that `recover` left open is taken back, or made again, by its keys. Only the change that `to_redo` names is made again, whoever named it here: another one would go over what was changed since.
 fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answer<answer.Changed>
-    needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Env } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop, std.sys.Env, tools.Tools } fails { std.sys.IoError } {
     let undo = t is .Undo
     let .Some(id) = picked else { return answer.refused(.Failed, "There is nothing to ${if undo { "undo" } else { "redo" }}.") }
     let all = change.entries(r.root)?
@@ -123,11 +123,14 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     let removal = match asks { .Ok(x) => x, .Err(no) => return no }
     // What is true after it is told of those that count now.
     if removal is .Some(_) { removal = match same_removal(r, there, whole)? { .Ok(x) => x, .Err(_) => .None } }
+    let shared = if undo { [] } else { shared_settings(whole.edits) }
+    if needs_consent(r, shared, ["redo", id.clone()]) is .Some(no) { return no }
     if r.preview {
         let no = if sure.back { sure } else { change.foreseen(r.all, r.root, x.name, c, t)? }
         if !no.ok() { return in_the_way(no, r.home) }
         let out = answer.done("${if sure.back { "undo would find nothing to take back" } else if undo { "undo would take back" } else { "redo would make again" }}: ${c.asked} (change ${id}). Nothing was changed.${also_hidden(r, c)}", unchanged(here, []))
         if undo { return out }
+        out = with_warning(r, shared, out)
         if removal is .Some(x) { return x.told(out) }
         if r.folder != c.from { let texts = texts_with(whole.edits)?; out = partly(out, provide { Over(texts) } { otherwise(look(r.who, r.home, r.folder), whole) }) }
         return if change.adds(c) { with_reach(r, there, c, out)? } else { out }
@@ -148,6 +151,7 @@ fn again(r: Run, picked: Option<str>, t: change.Turn, when: str) -> answer.Answe
     // An undone change is no change that `undo` could take back: `redo` makes it again.
     if undo { if redoes(r, id)? { out.next.push(make_again(id)) } } else { out.undo = .Some(id.clone()); out.next.push(take_back(id)) }
     if !undo && r.folder != c.from { out = partly(out, otherwise(seen, whole)) }
+    out = with_warning(r, shared, out)
     if removal is .Some(x) { x.told(out) } else if !undo && change.adds(c) { with_reach(r, now, c, out)? } else { out }
 }
 

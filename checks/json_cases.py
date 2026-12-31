@@ -28,7 +28,12 @@ def broken(command, ran):
     """What is wrong with the frame of an answer, or nothing. When this fails: package `answer`, or the command that says one thing and exits with another."""
     try: a = json.loads(ran.stdout)
     except ValueError as x: return f"not one JSON document: {x}: {ran.stdout[:200]}"
-    if list(a) != ["form", "command", "end", "said", "next", "undo", "data"]: return f"fields {list(a)}"
+    fields = ["form", "command", "end", "said", "next", "undo", "data"]
+    if "shared_settings" in a:
+        if not a["shared_settings"] or any(not Path(s["path"]).is_absolute() or s["tracked"] not in (True, None) for s in a["shared_settings"]): return "invalid shared_settings"
+        fields.insert(0, "shared_settings")
+        if a["end"] == "Failed" and a.get("error") == "shared_settings": fields.insert(1, "error")
+    if list(a) != fields: return f"fields {list(a)}"
     if (a["form"], a["command"], EXIT[a["end"]]) != (1, command, ran.returncode): return f"{a['form']} {a['command']} {a['end']} with exit {ran.returncode}"
     if ran.stderr or not a["said"].strip(): return f"said {a['said']!r}, stderr {ran.stderr!r}"
     # An answer that holds something may be without `data` only when its command changes skills. One that holds nothing has neither `data` nor `undo`.
@@ -617,11 +622,18 @@ def settings_of_a_repo():
     case("off for a skill in a folder that pi's settings in the repo name is refused with that file and that entry", all(a["end"] == "Failed" and f"{repo}/.pi/settings.json" in a["said"] and f'"{entry}"' in a["said"] for a, entry in ((extra, home / "more"), (mine, "../own"))), [extra, mine])
 
 
+def git_in(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, env={"HOME": str(repo.parent), "PATH": "/usr/bin:/bin"})
+
+
 def one_repo_alone():
     # checks/agents/repos.py asks the agents whether what is written holds. When these fail: core/app/here.blood.
     def two_repos():
         home = new_home()
-        for name in ("a", "b"): (home / name / ".git").mkdir(parents=True); (home / name / "deep").mkdir(); skill_at(home, f"{name}/.agents/skills/own", "own")
+        for name in ("a", "b"):
+            (home / name / "deep").mkdir(parents=True)
+            git_in(home / name, "init", "-q")
+            skill_at(home, f"{name}/.agents/skills/own", "own")
         (home / ".pi/agent/trust.json").write_text(json.dumps({str(home): True}))
         (home / ".grok/trusted_folders.toml").write_text("".join(f'[folders."{home / name}"]\ntrusted = true\ndecided_at = 1798585177\n' for name in ("a", "b")))
         return home
@@ -629,6 +641,49 @@ def one_repo_alone():
     def row(home, folder, name): return next(s for s in at(home, folder, "show", name)["data"]["skills"] if s["name"] == name)
     def states(home, folder, name): return {e["agent"]: e["state"] for e in row(home, folder, name)["each"]}
     def written(home): return {str(p): p.is_file() and p.read_bytes() for name in ("a", "b") for p in (home / name).rglob("*")}
+    # Git tracks even a file named "local". Neither a preview nor a refusal
+    # may save a choice or change either checkout. When this fails: shared_settings.
+    home = two_repos()
+    repo = home / "a"
+    for folder in (repo, home / "b"):
+        (folder / ".claude").mkdir()
+        (folder / ".claude/skills").symlink_to("../.agents/skills")
+    local, config = repo / ".claude/settings.local.json", repo / "opencode.json"
+    for path in (local, config): path.write_text("{}\n")
+    git_in(repo, "add", "-A")
+    git_in(repo, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "settings")
+    for name, agent, path in (("own", "claude", local), ("pdf", "opencode", config)):
+        args = ["set", name, "off", "--here", "--agent", agent]
+        expected = [{"path": str(path), "tracked": True}]
+        was, history = files(home), past(home)
+        preview = at(home, "a/deep", *args, "--preview")
+        no = at(home, "a/deep", *args)
+        case(f"{agent} names the tracked file before writing and waits for consent",
+             preview["end"] == "Done" and no["end"] == "Failed" and no.get("error") == "shared_settings"
+             and all(a.get("shared_settings") == expected and a["undo"] is None for a in (preview, no))
+             and no["data"] is None and files(home) == was and past(home) == history, [preview, no])
+        yes = at(home, "a/deep", *no["next"][0]["args"])
+        here, there = states(home, "a", name), states(home, "b", name)
+        back = ask(home, "undo", yes["undo"])
+        case(f"{agent} changes one repo with consent and undo restores its files",
+             yes["end"] == back["end"] == "Done" and here[agent] == "off" and there[agent] == "auto"
+             and files(home) == was, [yes, here, there, back])
+    redo = ask(home, "redo")
+    case("redo checks the settings again before writing", redo.get("error") == "shared_settings" and files(home) == was, redo)
+    args = ["set", "pdf", "ask", "--here", "--agent", "claude"]
+    no_git = json.loads(run(home, *args, "--repo", str(repo), "--json", path="/missing").stdout)
+    case("without Git the command reports unknown tracking and waits",
+         no_git["end"] == "Failed" and no_git.get("shared_settings") == [{"path": str(local), "tracked": None}] and files(home) == was, no_git)
+    at(home, "a", *args, "--allow-shared")
+    no = at(home, "a", "set", "pdf", "auto", "--here", "--agent", "claude")
+    kept = states(home, "a", "pdf")["claude"]
+    local.unlink()
+    held = at(home, "b", "apply")
+    missing = not local.exists()
+    put = at(home, "b", *held["next"][0]["args"])
+    case("removing a shared rule and restoring a missing tracked file both need fresh consent",
+         no.get("error") == held.get("error") == "shared_settings" and kept == "ask" and missing
+         and put["end"] == "Done" and states(home, "a", "pdf")["claude"] == "ask" and ask(home, "apply")["undo"] is None, [no, held, put])
     home = two_repos(); done = at(home, "a/deep", "set", "pdf", "off", "--here"); here, there = states(home, "a", "pdf"), states(home, "b", "pdf")
     case("off for one repo is off there for the agents that can, names the others, and leaves every other folder alone", done["end"] == "Partial" and {a for a, s in here.items() if s == "off"} == {"claude", "opencode"} and set(there.values()) == {"auto"}
          and {l["agent"] for l in done["data"]["left"]} == {"codex", "pi", "cursor", "grok"} and "a/opencode.json" in done["said"], [done["said"], here, there])
@@ -657,8 +712,10 @@ def one_repo_alone():
                     if (to in stand["can_here"]) != (end in ("Done", "Partial")) and not (end in ("Done", "Partial") and stand["state"] == to): unlike.append([name, folder, whom, to, stand, end])
     case("can_here is exactly what set --here accepts", not unlike and ask(home, "show", "pdf")["data"]["skills"][0]["all"]["can_here"] == [], unlike)
     # In a worktree Claude Code goes by the file of the main folder.
-    home = two_repos(); shutil.rmtree(home / "a/.git"); git = ["git", "-C", str(home / "a"), "-c", "user.name=a", "-c", "user.email=a@example.com"]
-    for words in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"], ["worktree", "add", "-q", "../wt"]): subprocess.run(git + words, check=True, capture_output=True)
+    home = two_repos()
+    git_in(home / "a", "add", "-A")
+    git_in(home / "a", "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "x")
+    git_in(home / "a", "worktree", "add", "-q", "../wt")
     at(home, "wt", "set", "pdf", "off", "--here"); kept = tomllib.loads((home / ".agents/wants.toml").read_text())["repos"]; idle = ask(home, "apply")
     case("in a worktree the choice for Claude Code is kept with the main folder, and apply has nothing to do", kept == {"~/a": {"pdf": {"claude": "off"}}, "~/wt": {"pdf": "off"}} and (states(home, "wt", "pdf")["claude"], states(home, "a", "pdf")["claude"]) == ("off", "off") and idle["undo"] is None, [kept, idle])
     no = [ask(home, "set", "pdf", "off", "--here"), at(home, "a", "set", "pdf", "off", "--here", "--agent", "codex")]; case("in the home folder, and for an agent without a setting for one repo, --here changes nothing", all(a["end"] == "Failed" for a in no) and "Codex" in no[1]["said"], no)
@@ -806,7 +863,29 @@ def any_one_change():
 
     # Settings kept elsewhere behind a link, and moved. When this fails: `change.planned`, where a file is gone.
     home = new_home(); settings = home / ".claude/settings.json"; old, new = home / "dots/a.json", home / "dots/b.json"; old.parent.mkdir(); old.write_text("{}\n"); settings.symlink_to(old)
-    id = ask(home, "set", "pdf", "off", "--agent", "claude")["undo"]; old.rename(new); settings.unlink(); settings.symlink_to(new); was = files(home); no = ask(home, "undo", id)
+    git_in(old.parent, "init", "-q")
+    git_in(old.parent, "add", old.name)
+    # Limit writes the same file as set. Consent follows the link and lasts for one change.
+    was = files(home)
+    args = ["limit", "claude", "0.02"]
+    preview, no = ask(home, *args, "--preview"), ask(home, *args)
+    case("a limit names the linked setting and waits for consent",
+         preview["end"] == "Done" and no.get("error") == "shared_settings" and files(home) == was
+         and all(a.get("shared_settings") == [{"path": str(old), "tracked": True}] for a in (preview, no)), (preview, no))
+    yes = ask(home, *no["next"][0]["args"])
+    changed = json.loads(old.read_text()).get("skillListingBudgetFraction")
+    same = ask(home, *args)
+    back = ask(home, "undo")
+    case("a confirmed limit changes the linked file once and undo restores it",
+         yes["end"] == same["end"] == back["end"] == "Done" and yes["undo"] and same["undo"] is None
+         and changed == 0.02 and settings.is_symlink() and files(home) == was, (yes, same, back))
+    was = files(home)
+    no = ask(home, "set", "pdf", "off", "--agent", "claude")
+    case("a personal setting linked to a tracked file waits for consent before saving the choice",
+         no.get("error") == "shared_settings" and not no["undo"] and files(home) == was, no)
+    yes = ask(home, *no["next"][0]["args"])
+    case("consent changes the linked file", yes["end"] == "Done" and json.loads(old.read_text())["skillOverrides"]["pdf"] == "off", yes)
+    id = yes["undo"]; old.rename(new); settings.unlink(); settings.symlink_to(new); was = files(home); no = ask(home, "undo", id)
     case("undo of a setting whose file was moved says where it is now, and changes nothing", no["end"] == "Failed" and "dots/b.json" in no["said"] and files(home) == was and not past(home)[0]["next"], no)
 
     # A command that stores every choice, but writes only one. When these fail: `skill` of `change.Set`, which `fulfil` in the package `app` gives, or `back` in `change.ready`.
@@ -1085,7 +1164,7 @@ def which_agents_count():
          and tomllib.loads(choices.read_text()) == tomllib.loads(old) and not ask(half, "list", more=window)["data"]["history"], [first, after["history"]])
 
     # One session of Claude Code and one of Cursor that read pdf. A skill of the repo, so that every command has something to do.
-    home = new_home(("pdf", "notes")); repo = home / "r"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
+    home = new_home(("pdf", "notes")); repo = home / "r"; repo.mkdir(); git_in(repo, "init", "-q"); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
     read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md"), "path": str(home / ".agents/skills/pdf/SKILL.md")}}
     def session(agent, name):
         """A session of Claude Code or Cursor that read the skill pdf."""
@@ -1144,6 +1223,7 @@ def skills_no_agent_loads():
 def hiding_an_agent_later():
     """What was chosen, changed or counted before an agent was hidden. When these fail: `can.waits`, `unwelcome`, `begun`, `counting`, or `uses.refresh`."""
     home = new_home(("pdf",)); repo = home / "r"; (repo / ".git").mkdir(parents=True)
+    git_in(repo, "init", "-q")
     here = lambda *args: json.loads(program(repo, home, *args).stdout)
     here("set", "pdf", "ask", "--here", "--agent", "claude"); ask(home, "agents", "hide", "claude"); off = here("set", "pdf", "off", "--here"); stands = tomllib.loads((home / ".agents/wants.toml").read_text())
     case("set --here for all others leaves a hidden agent's choice for that repo", off["end"] in ("Done", "Partial") and stands["repos"] == {"~/r": {"pdf": {"all": "off", "claude": "ask"}}}, [off["said"], stands])
@@ -1383,7 +1463,7 @@ def removing_by_id():
     # In the repo Claude Code has the repo's pdf only once the global one is gone, and Codex has the global tax with or without the repo's: only what can be chosen for it differs. lint is a plugin's skill with a link of the person's own to it. When these fail: `changed` in the package `app`, or the look from the reader's folder in `again`.
     def of(at, *args): return json.loads(program(at, home, *args).stdout)
     def listed(at): return {s["id"]: s for s in of(at, "list")["data"]["skills"]}
-    home = new_home(("pdf", "notes")); repo = home / "shop"; (repo / ".git").mkdir(parents=True); skill_at(home, "shop/.claude/skills/pdf", "pdf"); skill_at(home, "shop/.opencode/skills/tax", "tax"); skill_at(home, ".codex/skills/tax", "tax"); skill_at(home, ".codex/skills/pdf", "pdf"); tool = home / ".claude/plugins/cache/shop/tools/1"
+    home = new_home(("pdf", "notes")); repo = home / "shop"; repo.mkdir(); git_in(repo, "init", "-q"); skill_at(home, "shop/.claude/skills/pdf", "pdf"); skill_at(home, "shop/.opencode/skills/tax", "tax"); skill_at(home, ".codex/skills/tax", "tax"); skill_at(home, ".codex/skills/pdf", "pdf"); tool = home / ".claude/plugins/cache/shop/tools/1"
     for name in ("lint", "drill"): skill_at(home, tool / "skills" / name, name)
     (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(tool), "version": "1"}]}})); (home / ".claude/settings.json").write_text('{"enabledPlugins":{"tools@shop":true}}')
     (home / ".agents/skills/lint").symlink_to(tool / "skills/lint"); pdf, lint = str(home / ".agents/skills/pdf"), str(tool / "skills/lint"); stale, all_done = [], []
@@ -1741,6 +1821,7 @@ def what_to_watch():
     def write(name, text): after(name, lambda: ((home / name).parent.mkdir(parents=True, exist_ok=True), (home / name).write_text(text)))
     for n, folder in enumerate((".claude", ".codex", ".config/opencode", ".pi/agent", ".cursor", ".grok")): write(f"{folder}/skills/own{n}/SKILL.md", skill(f"own{n}"))
     skill_at(home, "r/.claude/skills/theirs7", "theirs7"); after("a new repo", lambda: (repo / ".git").mkdir())
+    git_in(repo, "init", "-q")
     for n, folder in enumerate((".claude", ".codex", ".opencode", ".agents", ".cursor", ".grok")): write(f"r/{folder}/skills/theirs{n}/SKILL.md", skill(f"theirs{n}"))
     write("r/a/.pi/skills/theirs6/SKILL.md", skill("theirs6")); write(".pi/agent/trust.json", json.dumps({str(repo): True})); write(".grok/trusted_folders.toml", f'[folders."{repo}"]\ntrusted = true\ndecided_at = 1\n')
     for agent, own in (("claude", 0), ("codex", 1), ("opencode", 2), ("pi", None), ("grok", 5)):
@@ -1770,6 +1851,7 @@ def all_my_repos():
         (src / name / ".git").mkdir(parents=True)
         for skill in own: skill_at(src / name, f".claude/skills/{skill}", skill)
     (src / "README.md").write_text("Mine.\n"); (src / "shop/web").mkdir(); tree = home / "trees/shop-2"; tree.mkdir(parents=True); (src / "shop/.git/worktrees/shop-2").mkdir(parents=True)
+    git_in(src / "shop", "init", "-q")
     (tree / ".git").write_text(f"gitdir: {src}/shop/.git/worktrees/shop-2\n"); skill_at(tree, ".claude/skills/lint", "lint")
     def session(id, folder, skill=None):
         """A session of Claude Code, as it writes one, that calls a skill or none."""
@@ -1853,6 +1935,7 @@ def what_is_worth_changing():
 def advice_for_every_folder():
     """What `advice` asked from the home folder has to know of: the history of changes, every known repo, and the count of another Mac. `spare` is advised all along. When this fails: `put_since`, `named_by_others` and `chose` in `advice`, or `histories`."""
     names = ("spare", "pdf", "notes", "lint"); home = new_home(names, (".claude",)); repo = home / "r"; (repo / ".git").mkdir(parents=True); now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()); long = 31 * 86400 * 10**9
+    git_in(repo, "init", "-q")
     skill_at(repo, ".claude/skills/ship", "ship").open("a").write("Then use the `notes` skill.\n"); log = home / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(repo)) / "c1.jsonl"; log.parent.mkdir(parents=True)
     log.write_text(json.dumps({"cwd": str(repo), "sessionId": "c1", "timestamp": now, "version": "2.1.358", "type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "names": names, "content": "\n".join(f"- {n}: About {n}." for n in names)}}, separators=(",", ":")) + "\n")
     index = lambda at: next((at / ".agents/skill-studio-blood/uses").glob("*.json"))

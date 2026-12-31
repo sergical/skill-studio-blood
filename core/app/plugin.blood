@@ -151,7 +151,7 @@ fn mixed_in(a: Look, names: Vec<str>, to: agents.Want, key: str) -> Option<answe
 
 /// `set NAME auto` or `off` for a plugin: one key in the settings file that decides it now, or when none says a word of it, in the one of its install. No wish is stored, because `apply` puts nothing back that a plugin brought.
 fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) -> answer.Answer<answer.Changed>
-    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    needs { disk.Read, disk.Database, disk.Change, change.Stop, tools.Tools } fails { std.sys.IoError } {
     let from = sources.plugins(a.facts, a.agents)
     let all = its_installs(from, name, key == "codex")
     if all.is_empty() { return no_plugin(a, from, r.home, name, "set", [if to is .Auto { "auto" } else { "off" }], key) }
@@ -176,13 +176,14 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
     let user = claude_settings(a.agents)
     let file = p.by.clone() ?? s.own_switch(user)
     let files: Vec<File> = []
-    want(mut files, file, name, sources.switch_of(name), .Some(if to is .Off { "false" } else { "true" }))?
-    let whom = if file == user { "in every folder whose own settings do not say otherwise" } else if file.ends_with(sources.SHARED_SETTINGS) { "for sessions that start in ${answer.short(r.home, r.folder)}. All who work in that repo share this setting" } else { "for you, in ${answer.short(r.home, std.text.strip_suffix(file, "/${sources.LOCAL}") ?? file)}" }
     // A plugin that no file names is off already.
+    if p.state != .Some(power) { want(mut files, file, name, sources.switch_of(name), .Some(if to is .Off { "false" } else { "true" }))? }
+    let whom = if file == user { "in every folder whose own settings do not say otherwise" } else if file.ends_with(sources.SHARED_SETTINGS) { "for sessions that start in ${answer.short(r.home, r.folder)}" } else { "in ${answer.short(r.home, std.text.strip_suffix(file, "/${sources.LOCAL}") ?? file)}" }
+    let (edits, shown, shared) = match set_edits(r, a, files, [name.clone()], to, key, false) { .Err(no) => return no, .Ok(x) => x }
     let was = before(r, a)
-    let made: Made = if p.state == .Some(power) { .Same } else { commit(r, id, a, "set ${name} ${word}", "claude", [name.clone()], files, [])? }
-    match made {
-        .Refused { why } => answer.refused(.Failed, why),
+    let made = commit_edits(r, id, a, "set ${name} ${word}", "claude", [name.clone()], edits, shown, [])?
+    let result = match made {
+        .Refused { why } => return answer.refused(.Failed, why),
         .Shown { would, .. } => answer.done("${would}${name} would be ${on} ${whom}.", unchanged(a, [])),
         .Same => answer.done("Nothing to change: ${name} is ${on} already${if p.by is .Some(by) { ", by ${answer.short(r.home, by)}" } else { ". No settings file turns it on" }}.", unchanged(a, [])),
         .Open { now } => {
@@ -193,6 +194,7 @@ fn set_plugin(r: Run, id: str, a: Look, name: str, to: agents.Want, key: str) ->
             out
         }
     }
+    with_warning(r, shared, result)
 }
 
 /// The installs of the plugin `name` in Claude Code, or when it has none, or with `codex`, those in Codex: both may have one of the same name.
@@ -336,16 +338,31 @@ fn remove_plugin(r: Run, name: str, scope: str) -> answer.Answer<answer.Changed>
     let s = match install_of(r, a, from, "remove", name, scope) { .Ok(s) => s, .Err(no) => return no }
     let typed = typed_for(s, "uninstall --keep-data")
     let brings = "${plural((s.skills ?? []).len(), "skill")} and ${plural(s.commands().len(), "command")}"
-    let shared = if s.scope == .Some("project") { " This also takes it out of ${sources.SHARED_SETTINGS} there, which all who work in that repo share." } else { "" }
+    // Uninstall removes the key for this scope, even when another file overrides it.
+    let file = s.own_switch(claude_settings(a.agents))
+    let settings = sources.settings_at(file)
+    let shared: Vec<answer.SharedSetting> = []
+    if settings.says(name) is .Some(_) || !settings.why.is_empty() {
+        try { check_setting(mut shared, disk.Read.resolve(file)?) } catch {
+            std.sys.IoError { .. } => shared.push(answer.SharedSetting { path: file.clone(), tracked: .None })
+        }
+    }
+    if needs_consent(r, shared, ["remove", name.clone(), "--scope", s.scope.clone() ?? "user"]) is .Some(no) {
+        no.said.push(" ${NO_UNDO}")
+        return no
+    }
     let back = "To install it again: ${typed_for(s, "install")}"
-    if r.preview { return answer.done("remove ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  ${typed}\n${at_now(s)} would go, with ${brings}.${shared} ${NO_UNDO} ${back}\nNothing was changed.", unchanged(a, [])) }
+    if r.preview {
+        let key = if settings.says(name) is .Some(_) { " Claude Code would remove its entry from ${answer.short(r.home, file)}." } else { "" }
+        return with_warning(r, shared, answer.done("remove ${name} would have Claude Code do this for ${whom(s, r.home)}:\n  ${typed}\n${at_now(s)} would go, with ${brings}.${key} ${NO_UNDO} ${back}\nNothing was changed.", unchanged(a, [])))
+    }
     warn(r, "Taking ${name} away, for ${whom(s, r.home)}.")
     let (was, mine) = (switches(s, a), before(r, a))
     let did = claude_plugin(["uninstall", s.name.clone(), "--scope", s.scope.clone() ?? "user", "--keep-data"], s.repo.clone() ?? r.home, FETCHING)
     let x = after(r, mine, s, was)
-    if !did.ok { return not_done(x, s, "remove", its_words(did, typed)) }
-    if x.install is .Some(_) { return not_done(x, s, "remove", "Claude Code says: ${did.said} But its record still names the plugin.") }
-    let out = answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}.${shared} What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", x.data)
+    if !did.ok { return with_warning(r, shared, not_done(x, s, "remove", its_words(did, typed))) }
+    if x.install is .Some(_) { return with_warning(r, shared, not_done(x, s, "remove", "Claude Code says: ${did.said} But its record still names the plugin.")) }
+    let out = answer.done("${name} is taken away for ${whom(s, r.home)}: ${at_now(s)}, with ${brings}. What it kept as its data stays. ${NEXT_SESSION} ${NO_UNDO} ${back}", x.data)
     only_known(x.now, mut out)
-    out
+    with_warning(r, shared, out)
 }

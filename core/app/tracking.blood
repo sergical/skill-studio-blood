@@ -1,0 +1,90 @@
+/// An agent setting can live in a file that other people get from Git.
+namespace app
+
+/// Ask the index of the checkout containing the file we would actually write.
+/// A deleted file may still be tracked, and a worktree has its own index.
+/// Outside a checkout there is no Git change. A failed lookup is not a no.
+fn tracked(path: str) -> Option<bool> needs { disk.Read, tools.Tools } {
+    let dir = std.path.parent(path) ?? ""
+    while dir.len() > 1 {
+        let _ = disk.Read.stat(std.path.join(dir, ".git")) catch { std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) { return .None }
+            dir = std.path.parent(dir) ?? ""
+            continue
+        } }
+        let args: Vec<str> = ["--git-dir=.git", "--work-tree=.", "-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files", "--cached", "--", path[dir.len() + 1..].clone()]
+        let git = tools.Tools.run(.PlainGit, args, dir, 5) catch { std.sys.IoError { .. } => return .None }
+        return if git.code == 0 { .Some(!git.out.is_empty()) } else { .None }
+    }
+    .Some(false)
+}
+
+fn check_setting(mut out: Vec<answer.SharedSetting>, path: str) needs { disk.Read, tools.Tools } {
+    if out.any({ s => s.path == path }) { return }
+    let status = tracked(path)
+    if status != .Some(false) { out.push(answer.SharedSetting { path: path.clone(), tracked: status }) }
+}
+
+/// Only actual settings edits count, including removal of an override. Codex
+/// and Grok Build keep a repo choice in the person's own settings, which can
+/// themselves be linked to a checkout.
+fn shared_settings(edits: Vec<change.Edit>) -> Vec<answer.SharedSetting> needs { disk.Read, tools.Tools } {
+    let out: Vec<answer.SharedSetting> = []
+    for e in edits {
+        let .Keys { at, sets, .. } = e else { continue }
+        // The keys identify the setting even when a plugin or an environment
+        // variable selects a different file from the agent's usual one.
+        if change.whose(sets) is .None { continue }
+        check_setting(mut out, at.real)
+    }
+    out
+}
+
+/// Check the exact edits the command will commit, including a limit set in a linked file.
+fn checked_edits(r: Run, a: Look, files: Vec<File>, move args: Vec<str>)
+    -> Result<(Vec<change.Edit>, str, Vec<answer.SharedSetting>), answer.Answer<answer.Changed>> needs { disk.Read, tools.Tools } {
+    let (edits, shown) = match edits_of(a, files) { .Err(why) => return .Err(answer.refused(.Failed, why)), .Ok(x) => x }
+    let shared = shared_settings(edits)
+    if needs_consent(r, shared, args) is .Some(no) { return .Err(no) }
+    .Ok((edits, shown, shared))
+}
+
+/// Keep the original names or paths and agent in the command offered for confirmation.
+fn set_edits(r: Run, a: Look, files: Vec<File>, typed: Vec<str>, to: agents.Want, key: str, here: bool)
+    -> Result<(Vec<change.Edit>, str, Vec<answer.SharedSetting>), answer.Answer<answer.Changed>> needs { disk.Read, tools.Tools } {
+    let args: Vec<str> = ["set"]
+    args.append_cloned(typed)
+    args.push(wants.word_of(to))
+    if here { args.push("--here") }
+    if !key.is_empty() { args.append_move(["--agent", key.clone()]) }
+    checked_edits(r, a, files, args)
+}
+
+fn sharing(r: Run, shared: Vec<answer.SharedSetting>) -> str {
+    let lines: Vec<str> = []
+    for s in shared {
+        let file = answer.short(r.home, s.path)
+        lines.push(if s.tracked == .Some(true) { "Git tracks ${file}." } else { "Could not tell whether Git tracks ${file}." })
+    }
+    lines.push("If you commit and share this change, it can affect everyone who uses these settings.")
+    std.text.join(lines, "\n")
+}
+
+/// Consent is for this command alone. A preview remains a preview, even with consent.
+fn needs_consent(r: Run, shared: Vec<answer.SharedSetting>, move args: Vec<str>) -> Option<answer.Answer<answer.Changed>> {
+    if shared.is_empty() || r.preview || r.allow_shared { return .None }
+    args.push("--allow-shared")
+    .Some(answer.Answer {
+        error: .Some("shared_settings"), shared_settings: .Some(shared.clone())
+        next: [answer.Next { say: "To allow this change", args }]
+        ..answer.refused(.Failed, "Nothing was changed. ${sharing(r, shared)}")
+    })
+}
+
+fn with_warning(r: Run, shared: Vec<answer.SharedSetting>, move out: answer.Answer<answer.Changed>) -> answer.Answer<answer.Changed> {
+    if shared.is_empty() { return out }
+    out.shared_settings = .Some(shared.clone())
+    out.said = "${out.said.trim_end()}\n${sharing(r, shared)}"
+    if r.preview { out.said.push(" Run again without --preview and with --allow-shared to allow this change.") }
+    out
+}

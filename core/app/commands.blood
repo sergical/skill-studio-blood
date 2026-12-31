@@ -38,6 +38,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
+        Extra { name: "--allow-shared", takes: "", about: "allow this command to change settings that Git tracks or could not check" }
         Extra { name: "--preview", takes: "", about: "print what would change, and change nothing" }
         Extra { name: "--repo", takes: "PATH", about: "the same as running it in the folder PATH" }
         Extra { name: "--json", takes: "", about: "answer as one JSON document, for programs" }
@@ -84,11 +85,11 @@ fn commands() -> Vec<Command> {
             more: "One that is hidden is in no answer and no count, and no choice is written there. A file it shares with another agent may still change, and the answer then says so.\nWhat was counted of it is kept, and comes back with show unless reading history is off.\nsettings shows the choices without reading history. To save them together: agents settings on|off|keep [hide=AGENT...] [show=AGENT...]. The first word sets or keeps permission to read history. Individual history exclusions stay.", ..read.clone()
         }
         Command {
-            name: "limit", words: ["AGENT", "[VALUE]"], options: ["--preview"], writes: true, about: "how much room Claude Code or Codex has for its list of skills, and whether it cut any description. Or give it another limit"
+            name: "limit", words: ["AGENT", "[VALUE]"], options: ["--allow-shared", "--preview"], writes: true, about: "how much room Claude Code or Codex has for its list of skills, and whether it cut any description. Or give it another limit"
             more: "Each gives its model a list of your skills with their descriptions, and cuts what goes over the limit.\nVALUE is all, for what holds the whole list, default, for what the agent does by itself, or for claude a share of the model's context, such as 0.02, and for codex a number of tokens up to 10000. Codex then gives descriptions, which it leaves out by itself. none, for codex, keeps the descriptions and takes your own limit out.\nIt goes by the last list the agent wrote down, and counts from its next session on.", ..read.clone()
         }
         Command {
-            name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--here", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
+            name: "set", words: ["NAME...", "auto|ask|off"], options: ["--agent", "--here", "--allow-shared", "--preview"], about: "whether agents start a skill by themselves, only when you ask, or not at all"
             more: "auto  the agents may start it by themselves again\nask   only when I ask (in a repo, for a skill of that repo: edits its copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, unless a repo's own settings or copy still have it, also after a reinstall\nSeveral skills are one change, which one undo takes back. When one name is wrong nothing is changed.\nWith --agent the choice is for that agent alone, where it has a setting that no other agent reads. Else the answer says who would change with it.\nWith --here the choice is for this repo alone, and every other folder stays as it is. Claude Code and OpenCode can do that for any skill, Codex, pi and Grok Build for a skill of the repo itself. An agent that cannot is named and left as it is. apply puts these choices back too.\nNAME may be a plugin of Claude Code with its marketplace, as in tools@shop. It is auto or off as a whole, and stands alone in the command.", ..write.clone()
         }
         Command {
@@ -96,7 +97,7 @@ fn commands() -> Vec<Command> {
             more: "NAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.", ..write.clone()
         }
         Command {
-            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--allow-reported-source", "--here", "--scope", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
+            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--allow-reported-source", "--here", "--scope", "--allow-shared", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
             more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nWhat you edited in a skill of your own stays, together with what is new. Where both changed the same lines nothing of it is changed, and the answer shows them: then --mine keeps yours there and takes the rest. An edited skill of an installer is left alone, see own.\nOne that is pinned to a tag or a commit is left alone too. --pin moves it and its pin, and --newest lets it follow the newest again.\n--original brings what the source has in the place of your edits. With --preview it names the files that would lose them, and undo brings them back. \n--from moves one skill to another source, such as your fork of its repo: update pdf --from me/skills. It is the skill of that name there, or the one in the folder that SOURCE names. An edited skill goes too when your files are those of the new source.\nUpdates skip sources reported for malware with --all and stop for a named skill or source. Only --allow-reported-source permits fetching from them.\nIt takes --trust for a source that no skill here is from yet, and when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
         }
         Command {
@@ -104,7 +105,7 @@ fn commands() -> Vec<Command> {
             more: "It works before the first edit as well as after it. The files stay as they are, and so does what you chose for the skill. Its installer's record lets go of it, and ~/${WANTS} says where it is from. No source is asked, and undo gives the skill back.\nWith --here it is about a skill of this repo, whose installer's record you share with the others who work in it.", ..write.clone()
         }
         Command {
-            name: "remove", words: ["NAME"], options: ["--here", "--scope", "--preview"], about: "take a skill away for every agent, or one copy of it, or a plugin"
+            name: "remove", words: ["NAME"], options: ["--here", "--scope", "--allow-shared", "--preview"], about: "take a skill away for every agent, or one copy of it, or a plugin"
             more: "NAME is a skill: its folder goes, and every link to it. undo brings it all back.\nOr it is the path of one copy too many, or of a dead link, as in ~/.claude/skills/pdf. Or a source, as in owner/repo, for all its skills.\nWithout --here it is about your home folder, and with it about what agents find in this repo from the folder you are in. What you chose for a skill stays, for when it comes back.\nWhat dotagents or npx skills put there they have to take away, and the answer says how.\nOr it is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does that, and there is no undo for it. What the plugin keeps as its data stays.", ..write.clone()
         }
         Command {
@@ -124,11 +125,11 @@ fn commands() -> Vec<Command> {
             more: "Run it again after upgrading. It keeps your settings and refuses to overwrite local edits. Start a new agent session to see the skill.", ..write.clone()
         }
         Command {
-            name: "apply", options: ["--here", "--trust", "--allow-reported-source", "--preview"], about: "make the disk match ~/${WANTS} again, or restore missing skills with --here"
+            name: "apply", options: ["--here", "--allow-shared", "--trust", "--allow-reported-source", "--preview"], about: "make the disk match ~/${WANTS} again, or restore missing skills with --here"
             more: "With --here, restore missing skills from skills-lock.json, agents.toml and installed npm packages. Have skills or dotagents on PATH. Package discovery uses skills sync --no-remote. --preview lists the skills and sources. A new source, a commit by hash or a suspicious script takes --trust. A source reported for malware also needs --allow-reported-source. One undo takes back the whole restore.", ..write.clone()
         }
         Command { name: "undo", words: ["[ID]"], options: ["--let-go", "--preview"], about: "take back the newest change, or the one with this ID", more: "With an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.", ..write.clone() }
-        Command { name: "redo", words: ["[ID]"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
+        Command { name: "redo", words: ["[ID]"], options: ["--allow-shared", "--preview"], about: "make the change again that was taken back last", more: "With an ID it makes that change again and no other, and says why when it cannot.", ..write.clone() }
         Command { name: "history", words: ["[NAME]"], options: ["--limit"], about: "what was changed, newest first, for every skill or one, and whether it stands", ..read.clone() }
         Command { name: "help", words: ["[COMMAND]"], about: "what every command does, or all about one", ..read.clone() }
         Command { name: "version", about: "which version this is", ..read.clone() }
@@ -154,7 +155,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", allow_reported_source: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", allow_reported_source: bool = false, allow_shared: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -183,6 +184,7 @@ fn read_words(given: Vec<str>) -> Asked {
         out.preview = out.preview || word == "--preview"
         out.let_go = out.let_go || word == "--let-go"
         out.history = out.history || word == "--history"
+        out.allow_shared = out.allow_shared || word == "--allow-shared"
         out.here = out.here || word == "--here"
         out.all_repos = out.all_repos || word == "--all-repos"
         out.not_used = out.not_used || word == "--not-used"
@@ -252,6 +254,7 @@ fn read_words(given: Vec<str>) -> Asked {
     let at = all.find_index { c => c.name == out.command } ?? all.len()
     let c = all[at]
     for name in added { if name != "--repo" && !c.options.contains(name) { out.wrong = "${c.name} does not take ${name}." } }
+    if c.name == "apply" && out.here && out.allow_shared { out.wrong = "apply --here changes no agent settings, so it takes no --allow-shared." }
     if c.name == "apply" && !out.here && (out.trust || out.allow_reported_source) { out.wrong = "For apply, --trust and --allow-reported-source need --here." }
     // A word that a script left empty is never taken for one that was not given. Only the text that `list` looks for may be: every skill has it.
     if c.name != "list" && out.words.any({ w => w.is_empty() }) { out.wrong = "A word of the command is empty." }
@@ -293,7 +296,7 @@ fn read_words(given: Vec<str>) -> Asked {
     if out.command == "repo" && out.words.len() == 1 && out.wrong.is_empty() { out.wrong = "repo ${out.words[0]} needs PATH." }
     if out.command == "limit" && !out.words.is_empty() && out.wrong.is_empty() {
         let key = agent_key(out.words[0])
-        if key.is_empty() { out.wrong = "There is no agent ${out.words[0]}. AGENT is claude or codex." } else if out.words.len() > 1 { out.wrong = wrong_limit(key, out.words[1]) } else if out.preview { out.wrong = "--preview goes with a new VALUE." }
+        if key.is_empty() { out.wrong = "There is no agent ${out.words[0]}. AGENT is claude or codex." } else if out.words.len() > 1 { out.wrong = wrong_limit(key, out.words[1]) } else if out.preview { out.wrong = "--preview goes with a new VALUE." } else if out.allow_shared { out.wrong = "--allow-shared goes with a new VALUE." }
         out.words[0] = key.clone()
         out.agent = key
     }

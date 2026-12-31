@@ -112,7 +112,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     if name == "agents" && asked.words == ["settings"] { return answer.print(agent_settings(g, home), name, json) }
     if name == "agents" && !asked.writes { return answer.print(list_agents(g, home, folder)?, name, json) }
     let shell_room = std.sys.Env.var(sources.CLAUDE_ROOM) ?? ""
-    let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "", shell_room }
+    let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, allow_shared: asked.allow_shared, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "", shell_room }
     if name == "export" { return answer.print(export_pack(r, asked)?, name, json) }
     if name == "look" {
         let (a, all) = look_with_uses(who, home, folder)

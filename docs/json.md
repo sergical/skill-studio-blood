@@ -11,7 +11,8 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 | Field | Holds |
 |---|---|
 | `form` | 1 |
-| `error` | Only present for a [reported source refusal](#reported-sources), with the value `reported_source` |
+| `error` | Present for a [reported source refusal](#reported-sources) as `reported_source`, or when a change needs consent for [shared settings](#shared-settings) as `shared_settings` |
+| `shared_settings` | Only for [settings that Git tracks or could not check](#shared-settings) |
 | `command` | The command that answered, such as `set`. A reader refuses an answer to another command |
 | `end` | `Done`, `Failed`, `WrongUse`, `Busy` or `Partial` |
 | `said` | One or more whole sentences for a person. Shown as they are, never taken apart |
@@ -55,6 +56,21 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 - Without `--json`, `said` and `next` are printed as text: `Done` and `Partial` to stdout, the others to stderr.
 - `--repo PATH` with any command is the same as running it in the folder PATH, and so is the answer. A reader that runs an entry of `next` adds the same `--repo`. When PATH is no folder, the answer is `WrongUse`.
 - `--help` and `--version` answer as the commands `help` and `version`. With no command, the answer is that of `look`.
+
+### Shared settings
+
+`set`, `limit AGENT VALUE`, `apply`, `update` and `redo` check the agent settings they would edit, including when removing a rule.
+This includes `set --here` and switching a Claude Code plugin with `set tools@shop off` or `auto`.
+Before removing a Claude Code plugin, `remove` checks the settings of the selected install. Its confirmation command
+includes `--scope` so it keeps that choice. Show the warning that plugin removal has no undo even after consent.
+Their preview, refusal and completed change include `shared_settings` when a file needs consent.
+Each entry has an absolute `path` (the target for a link) and `tracked`, either `true` if the path is in the Git index or `null` if the check failed.
+Untracked files and files outside Git need no consent. With no such warning the field is absent.
+
+A preview still returns the planned result and names the edits in `said`. Without consent a write returns
+`Failed` with `error` set to `shared_settings`, null `data` and null `undo`. It makes no change.
+Show the warning and ask before running the command in `next` with `--allow-shared` in the same folder.
+Declining takes no command. Permission lasts for one run. Undo needs no extra option.
 
 ### Reported sources
 

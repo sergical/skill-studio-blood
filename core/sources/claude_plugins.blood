@@ -203,9 +203,12 @@ pub fn stands_by(name: str, files: Vec<Settings>, home: str) -> Plugin {
 }
 
 /// The settings file in which plugin `s` is turned on when none says a word of it: that of its install.
-pub fn Source.own_switch(s: Source, user: str) -> str {
+pub fn Source.own_switch(s: Source, user: str) -> str needs { disk.Read } {
     let .Some(repo) = s.repo else { return user.clone() }
-    std.path.join(repo, if s.scope == .Some("local") { LOCAL } else { SHARED_SETTINGS })
+    if s.scope != .Some("local") { return std.path.join(repo, SHARED_SETTINGS) }
+    // Even when installed from a subfolder or worktree, local settings live in the main checkout.
+    let top = disk.repo_of(repo)
+    std.path.join(if top.is_empty() { repo.clone() } else { top }, LOCAL)
 }
 
 /// Adds every plugin that Claude Code, whose own settings are the file `user`, has installed for the Mac or for a folder that counts for `f`, each install as a source of its own. The

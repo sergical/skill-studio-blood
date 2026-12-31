@@ -485,9 +485,19 @@ def choices_hold():
     home = BASE / "hold/pair"; (home / ".claude").mkdir(parents=True); [do(home, "add", "acme/keep", n, "--pin", "stable", "--trust") for n in ("east", "west")]; (home / ".codex").mkdir(); do(home, "set", "child", "ask", "--agent", "codex"); a = do(home, "update", "east", "west", "--newest"); d = a["data"] or {"updates": [], "left": []}
     # When this fails: `unheld_by` pairs a skill in one folder with that of the same name in another.
     case("of two skills with one of the same name inside, only the one that cannot hold the choice for it is left alone", a["end"] == "Partial" and [u["name"] for u in d["updates"]] == ["east"] and [l["id"].rpartition("/")[2] for l in d["left"]] == ["west"], a)
-    home = new("lost"); p = home / "p"; file = p / ".claude/settings.local.json"; do(home, "add", "acme/keep", "gate", "--pin", "stable", "--trust"); do(home, "set", "gate", "ask", "--agent", "claude", "--here", at=p); file.unlink(); both = [do(home, "update", "gate", "--newest", *more) for more in (["--preview"], [])]
-    # When this fails: `shown` in `update`.
-    case("a file outside the skill that update writes, so that a choice for one repo holds, is named with its line, also in the preview", all("~/p/.claude/settings.local.json" in a["said"] and "skillOverrides.gate" in a["said"] for a in both) and stands(home, "gate", "claude", p) == "ask" and file.is_file(), both)
+    home = new("lost"); p = home / "p"; file = p / ".claude/settings.local.json"; do(home, "add", "acme/keep", "gate", "--pin", "stable", "--trust"); do(home, "set", "gate", "ask", "--agent", "claude", "--here", at=p)
+    file.write_text("{}")
+    git(p, "add", ".claude/settings.local.json")
+    file.unlink()
+    preview, no = [do(home, "update", "gate", "--newest", *more) for more in (["--preview"], [])]
+    held = not file.exists() and last not in (home / ".agents/wants.toml").read_text()
+    yes = do(home, *no["next"][0]["args"])
+    # When this fails: settings reapplied by `update` outside the skill.
+    case("update names a tracked setting and waits before changing the skill or restoring the setting",
+         held and no.get("error") == "shared_settings" and yes["end"] == "Done" and last in (home / ".agents/wants.toml").read_text()
+         and all(a.get("shared_settings") == [{"path": str(file), "tracked": True}] for a in (preview, no, yes))
+         and all("~/p/.claude/settings.local.json" in a["said"] and "skillOverrides.gate" in a["said"] for a in (preview, yes))
+         and stands(home, "gate", "claude", p) == "ask" and file.is_file(), [preview, no, yes])
 
 
 def whoever_counts():

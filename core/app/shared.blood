@@ -524,7 +524,7 @@ fn told(e: change.Edit) -> str {
 }
 
 /// One command that changes the disk, for the agents `who`, which are those of `all` that count: see `counting`. A change is made and taken back by `all`. `hidden` are those a person hid. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
-struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, json: bool, made: str, state: str, shell_room: str }
+struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, allow_shared: bool, json: bool, made: str, state: str, shell_room: str }
 
 /// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
 fn typed_path(home: str, folder: str, given: str) -> str {
@@ -795,6 +795,12 @@ fn make(r: Run, id: str, move plan: Plan) -> Made needs { disk.Read, disk.Change
 fn commit(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, files: Vec<File>, hopes: Vec<change.Hope>) -> Made
     needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     let (edits, shown) = match edits_of(a, files) { .Err(why) => return .Refused { why }, .Ok(x) => x }
+    commit_edits(r, id, a, asked, who, about, edits, shown, hopes)?
+}
+
+/// Commit the same edits that were checked for shared settings.
+fn commit_edits(r: Run, id: str, a: Look, asked: str, who: str, about: Vec<str>, edits: Vec<change.Edit>, shown: str, hopes: Vec<change.Hope>) -> Made
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
     match plan_of(a, if edits.is_empty() { a.clone() } else { look_with(a.agents, r.home, r.folder, edits)? }, asked, who, about, edits, shown, hopes) {
         .No { why } => .Refused { why },
         .Same => .Same,
