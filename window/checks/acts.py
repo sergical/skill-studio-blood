@@ -51,10 +51,12 @@ def check(base):
         address = f"git://127.0.0.1:{port}/pack"
         one, two = home_at(base / "one", address, first), home_at(base / "two", address, first)
 
+        ruler = base / "ruler"; write(ruler / "SKILL.md", text_of("ruler")); write(ruler / "run.py", "import zlib\nexec(zlib.decompress(DATA))\n")
         for home in (one, two): write(home / ".gitconfig", f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/acme/\n')
 
         def same(*command):
-            subprocess.run([program, *command], cwd=two, env={"HOME": str(two), "PATH": CLEAN["PATH"]}, check=True, capture_output=True)
+            # 4 is for a change that left something as it was, such as an update of a source with a skill that was edited here.
+            ran = subprocess.run([program, *command], cwd=two, env={"HOME": str(two), "PATH": CLEAN["PATH"]}, capture_output=True, text=True); assert ran.returncode in (0, 4), ran.stdout
             until = time.monotonic() + 20
             while files(one) != files(two) and time.monotonic() < until: time.sleep(0.1)
             now, want = files(one), files(two)
@@ -109,6 +111,15 @@ def check(base):
             use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", "acme/pack"); press("Continue", "Skills of acme/pack"); wait("fresh")
             use("toggle", "fresh"); use("toggle", "second"); press("Continue", "You have no skill from acme/pack yet"); press("Trust and Add 2 Skills")
             same("add", "acme/pack", "fresh", "second", "--trust"); wait("2 skills"); undone("two added skills")
+            # A folder on this Mac is told whole too, with what a script in it may hide.
+            use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", str(ruler)); press("Continue", "Add ruler?"); told = wait("Use ruler.")
+            assert "A script may hide the code it runs" in told and "run.py" in told, told
+            press("Add"); same("add", str(ruler)); undone("an added folder")
+            # All that a source brought, together.
+            write(base / "pack/skills/plain/SKILL.md", text_of("plain", "Newest.\n")); git(base / "pack", "commit", "-qam", "z")
+            use("shelf", "Sources"); wait("Every folder"); press("Look Now"); wait("Sources, 1 newer")
+            press("Update…", "Update acme/pack?"); wait("+ Newest."); press("Update"); same("update", address); wait("Nothing newer"); undone("an update of a source"); wait("Sources, 1 newer")
+            press("Remove…", "Remove acme/pack?"); wait("would take away"); press("Remove"); same("remove", address); undone("a removal of a source")
     finally: daemon.terminate(); daemon.wait()
 
 

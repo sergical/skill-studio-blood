@@ -8,6 +8,13 @@ nonisolated struct Offer: Decodable, Hashable, Sendable {
         var commit: String
     }
 
+    struct Scripts: Decodable, Hashable, Sendable {
+        struct Line: Decodable, Hashable, Sendable { var file: String }
+        var mayHide: [Line], notLookedAt: [Line]
+
+        private enum CodingKeys: String, CodingKey { case mayHide = "may_hide", notLookedAt = "not_looked_at" }
+    }
+
     struct Skill: Decodable, Hashable, Identifiable, Sendable {
         struct Here: Decodable, Hashable, Sendable {
             /// Nothing when no record names where that one is from.
@@ -26,12 +33,13 @@ nonisolated struct Offer: Decodable, Hashable, Sendable {
         var here: [Here]?
         /// What on this Mac keeps it from being put here.
         var blocked: String?
+        var scripts: Scripts?
 
         var id: String { inside ?? name }
         /// As `add` takes it: a word without `/` would be a name.
         var asked: String { id.contains("/") ? id : "./" + id }
 
-        private enum CodingKeys: String, CodingKey { case name, about, inside, canAdd = "can_add", why, here, blocked }
+        private enum CodingKeys: String, CodingKey { case name, about, inside, canAdd = "can_add", why, here, blocked, scripts }
     }
 
     /// Why `add` takes a word of trust.
@@ -42,7 +50,21 @@ nonisolated struct Offer: Decodable, Hashable, Sendable {
     /// Nothing for a folder on this Mac.
     var source: Source?
     var skills: [Skill]
-    var trust: [Doubt]?
+    var trust: [Doubt]
+
+    private enum Key: String, CodingKey { case source, skills, trust, offered }
+
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        source = try fields.decodeIfPresent(Source.self, forKey: .source)
+        guard source == nil else {
+            (skills, trust) = (try fields.decode([Skill].self, forKey: .skills), try fields.decode([Doubt].self, forKey: .trust))
+            return
+        }
+        // For a folder the program takes the person's word by itself, and still what a script may hide is to be seen.
+        skills = try fields.decodeIfPresent([Skill].self, forKey: .offered) ?? []
+        trust = (skills.contains { $0.scripts?.mayHide.isEmpty == false } ? [.mayHideCode] : []) + (skills.contains { $0.scripts?.notLookedAt.isEmpty == false } ? [.notLookedAt] : [])
+    }
 }
 
 /// One answer about a source, and the words that add exactly what it told.

@@ -201,12 +201,14 @@ def two_hosts():
     known = [(s["address"], s["name"], s["repo"]) for s in do("sources")["data"]["sources"]]; ends = []
     for host, more in (("github.com", []), ("gitlab.com", ["--here"])):
         other = next(h for h in at if h != host)
-        for word in ("update", "remove"):
+        address = next(a for a, *_ in known if host in a)
+        # The record of the one from GitLab has its address, and nothing here says that short names mean GitLab: the last one is asked for by its own name.
+        for word, what in (("update", address), ("remove", address), ("update", "saw")):
             # As the window does it: the address from `sources`, a preview, and the words of its confirm.
-            was = now(); address = next(a for a, *_ in known if host in a); told = do(word, address, *more, "--preview"); a = do(*(told.get("confirm") or ["look"])); then = now(); do("undo"); back = now()
-            ends.append((word, host, a["end"], then[other] == was[other], then[host] != was[host], back == was, told["said"], a["said"]))
+            was = now(); told = do(word, what, *more, "--preview"); a = do(*(told.get("confirm") or ["look"])); then = now(); do("undo"); back = now()
+            ends.append((word, host, a["end"], then[other] == was[other], then[host] != was[host] and (word == "remove" or any(b"Newer on " + host.encode() in x[1] for x in then[host].values() if isinstance(x[1], bytes))), back == was, told["said"], a["said"]))
     # When this fails: `is_called` in sources/sources.blood, and who asks it.
-    case("update and remove by a whole address change the skill from there and leave the one of another host with the same short name byte for byte", [e[2:6] for e in ends] == [("Done", True, True, True)] * 4, [known, ends])
+    case("update and remove by a whole address change the skill from there and leave the one of another host with the same short name byte for byte", [e[2:6] for e in ends] == [("Done", True, True, True)] * 6, [known, ends])
     # The one from GitLab becomes the person's own, and what is new for it still comes from GitLab.
     was = all_of(home / ".agents/skills"); mine = do("own", "saw", "--here"); looked = [(s["installer"], s["address"], [k["state"] for k in s["skills"]]) for s in do("outdated", "saw")["data"]["sources"] if s["repo"]]; new = do("update", "saw", "--here")
     # When this fails: `came_of` in app/own.blood, or `address_of` in sources/dotagents.blood.
@@ -218,6 +220,26 @@ def two_hosts():
     mine = do("own", "saw", "--here"); notes = (home / ".agents/wants.toml").read_text(); gone = do("undo") and do("remove", "team/kit", "--here")
     # When this fails: `address` in `dotagents_rows`, or `is_called` in sources/sources.blood.
     case("a short name in a record without an address is of no known host: nothing is looked up or written by what short names mean now, and its name still removes it", kept and [x[0] for x in looked] == [None] and "not known on which host" in (looked[0][3] or "") and all(a["end"] == "Failed" for a in ends) and '"~/old"' not in notes and gone["end"] == "Done", [looked, [a["said"] for a in ends], mine, notes, gone["said"]])
+
+
+def as_previewed():
+    """What `confirm` in a preview of `add` adds is what the preview told, or nothing."""
+    base = BASE / "previewed"; src = base / "src/tidy"; write(src / "SKILL.md", text_of("tidy")); write(src / "run.py", "import zlib\nexec(zlib.decompress(DATA))\n"); ends = []
+    def do(home, *args): return json.loads(run(home, *args, "--json").stdout)
+    def files(home): return {p: x for p, x in all_of(home).items() if x[1] and "skill-studio-blood" not in p}
+    def after(name, change, there=False):
+        home = base / name; (home / ".codex").mkdir(parents=True); at = src
+        if there: at = home / ".agents/skills/tidy"; shutil.copytree(src, at)
+        (home / ".claude").mkdir(); told = do(home, "add", str(at), "--preview"); change(home); was = files(home); a = do(home, *told["confirm"])
+        kept = files(home) == was; ends.append((name, a["end"], kept, a["said"])); return told, a
+    told, a = after("same", lambda h: None)
+    k = told["data"]["offered"][0]
+    case("a folder on this Mac is told whole in a preview, with what its scripts may hide, and its confirm adds it", a["end"] == "Done" and a["undo"] and (k["name"], [f["path"] for f in k["files"]], len(k["scripts"]["may_hide"])) == ("tidy", ["SKILL.md", "run.py"], 1) and "May hide code: tidy, run.py" in told["said"] and "Use tidy." in told["said"], [told, a]); ends.clear()
+    after("text", lambda h: write(h / ".agents/skills/tidy/SKILL.md", text_of("tidy", "Other.\n")), there=True)
+    after("setting", lambda h: write(h / ".codex/config.toml", f'[[skills.config]]\npath = "{h}/.agents/skills/tidy/SKILL.md"\nenabled = false\n'))
+    after("copied", lambda h: (shutil.copytree(src, h / ".agents/skills/tidy"), (h / ".claude/skills").mkdir(), (h / ".claude/skills/tidy").symlink_to("../../.agents/skills/tidy")))
+    # When this fails: `read` in `place_all`.
+    case("when the text, a setting or the skill itself came after the preview, its confirm changes nothing and says to look again", all(e[1:3] == ("Failed", True) and "Look at the preview again" in e[3] for e in ends), ends)
 
 
 def whose(repo, first, last):
@@ -805,7 +827,7 @@ with tempfile.TemporaryDirectory() as made:
             if "--hosts" in sys.argv: raise StopIteration(two_hosts())
             if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others(), moved()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); two_hosts(); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); as_previewed(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); two_hosts(); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass

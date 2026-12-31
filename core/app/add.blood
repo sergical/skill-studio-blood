@@ -352,10 +352,12 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
         return no
     }
     let (seen, lies) = (from_here(r, a), all.map { p => p.lies.clone() })
-    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${std.text.join(all.map { p => "${p.name} is at ${answer.short(r.home, p.at)}" }, ", ")} already, with the same files.\n${standing_for(r, seen, a, lies)}", unchanged(seen, lies)))? }
-    // The files, the links and where they are from are in `c`. The doubts are what a person read beside them.
-    let read = std.json.encode(if fresh.is_empty() { [] } else { together(fresh).doubts.clone() })
+    // What a person read, or agreed to: besides the change itself the doubts, the files of what is here already and only gets a link, and what the agents' settings say, which decides who may start the skill.
+    let doubts: Vec<answer.Doubt> = if fresh.is_empty() { [] } else { together(fresh).doubts.clone() }
+    let held: Vec<str> = all.map { p => if p.there { disk.whole(p.lies, disk.litter()) ?? "" } else { "" } }
+    let read = "${std.json.encode(doubts)}${std.json.encode(held)}${std.json.encode(a.facts.shut)}${std.json.encode(a.facts.switches)}"
     if other_than_read(r, c, read) is .Some(no) { return no }
+    if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${std.text.join(all.map { p => "${p.name} is at ${answer.short(r.home, p.at)}" }, ", ")} already, with the same files.\n${standing_for(r, seen, a, lies)}", unchanged(seen, lies)))? }
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
@@ -371,6 +373,12 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
             let args: Vec<str> = ["add", all[0].from.clone()]
             if here { args.push("--here") }
             out.confirm = confirming(r, args, c, read)
+            // A folder on this Mac is told whole too, before it is where agents read it.
+            let (p, text, yaml) = (all[0].clone(), std.bytes.Bytes.new(), facts.Yaml.new())
+            disk.Read.read_start(std.path.join(p.from, "SKILL.md"), facts.LONGEST, mut text)?
+            let k = answer.Offered { name: p.name.clone(), about: facts.skill_in(p.from, text, mut yaml).description.clone(), inside: ".", can_add: true, why: .None, here: [], skill_md: .None, files: .None, scripts: .None, blocked: .None }
+            out.said = "${p.name}, from ${answer.short(r.home, p.from)}.\n${contents(r, mut k, p.from, answer.short(r.home, p.from))?}\n${out.said}"
+            if out.data.clone() is .Some(data) { data.offered = .Some([k]); out.data = .Some(data) }
         }
         return with_reach(r, a, c, out)?
     }

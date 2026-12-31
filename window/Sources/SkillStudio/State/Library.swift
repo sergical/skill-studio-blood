@@ -811,7 +811,10 @@ final class Library {
             // What was not changed has no part in taking it back.
             var its = place
             if case .many(let skills) = place {
-                let changed = Set((reply.content?.skills ?? []).map(\.id) + (reply.content?.gone ?? []))
+                // A switch answers for all it was asked about, also for one that stood there already.
+                let isSwitch = if case .set = press.what { true } else { false }
+                let told = (reply.content?.skills ?? []).filter { row in !isSwitch || skill(row.id).map { $0.all != row.all || $0.each != row.each } != false }
+                let changed = Set(told.map(\.id) + (reply.content?.gone ?? []))
                 let those = skills.filter(changed.contains)
                 if !those.isEmpty, those.count < skills.count { its = those.count == 1 ? .page(those[0]) : .many(those) }
             }

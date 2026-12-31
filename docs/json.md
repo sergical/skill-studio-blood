@@ -534,7 +534,7 @@ name it asks only for that skill or that source.
 ## Skills of a git repo
 
 `add SOURCE` lists what a repo has, and `add SOURCE NAME --preview` shows one skill whole, before it is on this Mac. Both only read. `add SOURCE NAME` puts it on this Mac and answers as in the table above. With several names all of them go in one change with one `undo`, or none does: `--trust` and `trust` are then for all of them together. `--pin` names a branch, a tag or a whole commit. How a source can be spelled is in
-[install.md](parity/install.md#what-add-does-with-a-git-repo). A word that is a path on this Mac is no source: `add` then answers as in the table above, which has `agents` and no `source`.
+[install.md](parity/install.md#what-add-does-with-a-git-repo). A word that is a path on this Mac is no source: `add` then answers as in the table above, which has `agents` and no `source`. Its preview also has `offered`: the skill in that folder, as a row of `skills` below with its files, its text and its scripts.
 
 ```json
 {
