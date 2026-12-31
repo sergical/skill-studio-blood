@@ -51,6 +51,7 @@ def check(base):
         address = f"git://127.0.0.1:{port}/pack"
         one, two = home_at(base / "one", address, first), home_at(base / "two", address, first)
 
+        ruler = base / "ruler"; write(ruler / "SKILL.md", text_of("ruler")); write(ruler / "run.py", "import zlib\nexec(zlib.decompress(DATA))\n")
         for home in (one, two): write(home / ".gitconfig", f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/acme/\n')
 
         def same(*command):
@@ -109,6 +110,10 @@ def check(base):
             use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", "acme/pack"); press("Continue", "Skills of acme/pack"); wait("fresh")
             use("toggle", "fresh"); use("toggle", "second"); press("Continue", "You have no skill from acme/pack yet"); press("Trust and Add 2 Skills")
             same("add", "acme/pack", "fresh", "second", "--trust"); wait("2 skills"); undone("two added skills")
+            # A folder on this Mac is told whole too, with what a script in it may hide.
+            use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", str(ruler)); press("Continue", "Add ruler?"); told = wait("Use ruler.")
+            assert "A script may hide the code it runs" in told and "run.py" in told, told
+            press("Add"); same("add", str(ruler)); undone("an added folder")
     finally: daemon.terminate(); daemon.wait()
 
 

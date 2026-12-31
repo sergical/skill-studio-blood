@@ -115,7 +115,7 @@ struct AddSkills: View {
     /// What the person ought to know first. The text below has the lines and the files.
     private func doubts(_ offer: Offer) -> [String] {
         let blocked = offer.skills.compactMap(\.blocked).first.map { [$0] } ?? []
-        return blocked + (offer.trust ?? []).map { doubt in
+        return blocked + offer.trust.map { doubt in
             switch doubt {
             case .newSource: "You have no skill from \(offer.source?.name ?? "this source") yet. A skill tells your agents what to do, and its scripts run with all your rights."
             case .bareCommit: "This is a commit by its number, which can be from anybody’s copy of the repo."

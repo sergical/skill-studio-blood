@@ -49,7 +49,8 @@ def broken(command, ran):
         if s["header"] and (not s["header"]["faults"] or any(not next(e["refuses"] for e in s["each"] if e["agent"] == g) for x in s["header"]["faults"] for g in x["agents"]) or s["header"]["can_fix"] != (s["header"]["why"] is None)): return f"header {s['header']}"
     if command in WRITES and a["data"]:
         d = a["data"]
-        if list(d) != ["agents", "skills", "gone", "plugins", "left"]: return f"data has {list(d)}"
+        # `offered` is there only when `add` previews a folder, and never once it is added.
+        if list(d) != ["agents", "skills", "gone", "plugins", "left"] + (["offered"] if command == "add" and a["undo"] is None and "offered" in d else []): return f"data has {list(d)}"
         for s in d["skills"]:
             if [e["agent"] for e in s["each"]] != [g["id"] for g in d["agents"]] or any(e["loads"] != (e["state"] is not None) and not (e["loads"] and e["why"]) for e in s["each"]): return f"rows of {s['each']}"
         if (a["end"] == "Partial") != bool(d["left"]): return f"{a['end']} with left {d['left']}"

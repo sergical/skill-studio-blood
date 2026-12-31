@@ -169,34 +169,39 @@ fn in_lfs(path: str, size: u64) -> bool needs { disk.Read } fails { std.sys.IoEr
     std.text.from_utf8_lossy(data).starts_with("version https://git-lfs.github.com/spec/")
 }
 
-/// Looks at all files of skill `k`, which were fetched, adds to it what a person looks at before having it, and says that in words.
-fn whole(r: Run, t: sources.Typed, s: fetch.Shelf, mut k: answer.Offered, files: str, when: str) -> str needs { disk.Read, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
-    let folder = if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }
+/// Looks at all files of skill `k` in `folder`, adds to it what a person looks at before having it, and says that in words. `place` is what the person knows the folder by.
+fn contents(r: Run, mut k: answer.Offered, folder: str, place: str) -> str needs { disk.Read } fails { std.sys.IoError } {
     let (sizes, text): (Vec<(str, u64)>, std.bytes.Bytes) = ([], std.bytes.Bytes.new())
     files_in(folder, "", mut sizes)?
     disk.Read.read_start(std.path.join(folder, "SKILL.md"), facts.LONGEST, mut text)?
-    // The same rule as for a folder on this Mac, which also knows of links that lead out of it.
-    let no = std.text.replace(source_of(r, r.home, folder, k.name)?.no, "${folder}/", "")
-    if !no.is_empty() { k.can_add = false; k.why = .Some(no) }
-    let (list, bytes, lines, far, long): (Vec<answer.Sized>, u64, str, Vec<str>, bool) = ([], 0, "", [], false)
+    let (list, bytes, lines, long): (Vec<answer.Sized>, u64, str, bool) = ([], 0, "", false)
     for (path, size) in sizes {
         let link: Option<str> = try { .Some(disk.Read.read_link(std.path.join(folder, path))?) } catch { std.sys.IoError { .. } => .None }
         lines.push("  ${path}, ${if link is .Some(to) { "a link to ${to}" } else { sized(size) }}\n")
         bytes += size
         long = long || (path == "SKILL.md" && size > facts.LONGEST)
-        if link is .None && in_lfs(std.path.join(folder, path), size)? { far.push(path.clone()) }
         list.push(answer.Sized { path: path.clone(), bytes: size, link })
     }
     k.skill_md = .Some(std.text.from_utf8_lossy(text))
-    if k.can_add && !far.is_empty() { k.can_add = false; k.why = .Some("these files are kept in Git LFS, and a copy would only have a note of where they are: ${some(far)}.") }
-    // Names that differ only in case, for one, are two files there and one here.
-    if k.can_add && (disk.folder_hash(folder, mut text)? is .Some(h) && std.enc.hex_str(h) == s.tree(k.inside)?) == false { k.can_add = false; k.why = .Some("its files here are not those of the repo. Two names that differ only in capital letters are one file on this Mac, and a repo inside the skill is not fetched.") }
     // What a link leads to outside the skill is no part of it, and is not touched.
     if leading_out(disk.Read.resolve(folder)?, folder, 0)?.is_empty() { k.scripts = .Some(scripts_of(folder)) }
     k.files = .Some(list)
-    let place = "${t.name}/${k.inside}"
     let warned = script_lines(r.home, k.name, place, k.scripts, true)
-    "${k.name}, from ${t.name} (${k.inside}), ${when}. Reading it put nothing on this Mac.\n${notes(k, r.home)}${plural(sizes.len(), "file")}, ${sized(bytes)}:\n${lines}${if k.scripts is .None { "Its scripts were not looked at, because it has links that lead out of it. " } else if warned.is_empty() { "No script in it was found to hide the code it runs. " } else { "${std.text.join(warned, "\n")}\n" }}That there is no warning does not mean that it is safe: read what it tells your agent to do.\nIts SKILL.md${if long { ", of which only the first ${sized(facts.LONGEST)} were read" } else { "" }}:\n\n${k.skill_md ?? ""}\n"
+    "${plural(sizes.len(), "file")}, ${sized(bytes)}:\n${lines}${if k.scripts is .None { "Its scripts were not looked at, because it has links that lead out of it. " } else if warned.is_empty() { "No script in it was found to hide the code it runs. " } else { "${std.text.join(warned, "\n")}\n" }}That there is no warning does not mean that it is safe: read what it tells your agent to do.\nIts SKILL.md${if long { ", of which only the first ${sized(facts.LONGEST)} were read" } else { "" }}:\n\n${k.skill_md ?? ""}\n"
+}
+
+/// The same for one of the source `t`, whose files were fetched, and whether it can be added.
+fn whole(r: Run, t: sources.Typed, s: fetch.Shelf, mut k: answer.Offered, files: str, when: str) -> str needs { disk.Read, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
+    let folder = if k.inside == "." { files.clone() } else { std.path.join(files, k.inside) }
+    // The same rule as for a folder on this Mac, which also knows of links that lead out of it.
+    let no = std.text.replace(source_of(r, r.home, folder, k.name)?.no, "${folder}/", "")
+    if !no.is_empty() { k.can_add = false; k.why = .Some(no) }
+    let (told, far, text): (str, Vec<str>, std.bytes.Bytes) = (contents(r, mut k, folder, "${t.name}/${k.inside}")?, [], std.bytes.Bytes.new())
+    for f in k.files ?? [] { if f.link is .None && in_lfs(std.path.join(folder, f.path), f.bytes)? { far.push(f.path.clone()) } }
+    if k.can_add && !far.is_empty() { k.can_add = false; k.why = .Some("these files are kept in Git LFS, and a copy would only have a note of where they are: ${some(far)}.") }
+    // Names that differ only in case, for one, are two files there and one here.
+    if k.can_add && (disk.folder_hash(folder, mut text)? is .Some(h) && std.enc.hex_str(h) == s.tree(k.inside)?) == false { k.can_add = false; k.why = .Some("its files here are not those of the repo. Two names that differ only in capital letters are one file on this Mac, and a repo inside the skill is not fetched.") }
+    "${k.name}, from ${t.name} (${k.inside}), ${when}. Reading it put nothing on this Mac.\n${notes(k, r.home)}${told}"
 }
 
 /// The one word after the source, or empty, also where there are several.

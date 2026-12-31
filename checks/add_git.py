@@ -187,6 +187,26 @@ def several():
     case("with one that is here and one that is not, what the program offers next links the first and adds the second", [e[:2] for e in ends] == [("Done", ["hammer", "saw"])] * 2, ends)
 
 
+def as_previewed():
+    """What `confirm` in a preview of `add` adds is what the preview told, or nothing."""
+    base = BASE / "previewed"; src = base / "src/tidy"; write(src / "SKILL.md", text_of("tidy")); write(src / "run.py", "import zlib\nexec(zlib.decompress(DATA))\n"); ends = []
+    def do(home, *args): return json.loads(run(home, *args, "--json").stdout)
+    def files(home): return {p: x for p, x in all_of(home).items() if x[1] and "skill-studio-blood" not in p}
+    def after(name, change, there=False):
+        home = base / name; (home / ".codex").mkdir(parents=True); at = src
+        if there: at = home / ".agents/skills/tidy"; shutil.copytree(src, at)
+        (home / ".claude").mkdir(); told = do(home, "add", str(at), "--preview"); change(home); was = files(home); a = do(home, *told["confirm"])
+        kept = files(home) == was; ends.append((name, a["end"], kept, a["said"])); return told, a
+    told, a = after("same", lambda h: None)
+    k = told["data"]["offered"][0]
+    case("a folder on this Mac is told whole in a preview, with what its scripts may hide, and its confirm adds it", a["end"] == "Done" and a["undo"] and (k["name"], [f["path"] for f in k["files"]], len(k["scripts"]["may_hide"])) == ("tidy", ["SKILL.md", "run.py"], 1) and "May hide code: tidy, run.py" in told["said"] and "Use tidy." in told["said"], [told, a]); ends.clear()
+    after("text", lambda h: write(h / ".agents/skills/tidy/SKILL.md", text_of("tidy", "Other.\n")), there=True)
+    after("setting", lambda h: write(h / ".codex/config.toml", f'[[skills.config]]\npath = "{h}/.agents/skills/tidy/SKILL.md"\nenabled = false\n'))
+    after("copied", lambda h: (shutil.copytree(src, h / ".agents/skills/tidy"), (h / ".claude/skills").mkdir(), (h / ".claude/skills/tidy").symlink_to("../../.agents/skills/tidy")))
+    # When this fails: `read` in `place_all`.
+    case("when the text, a setting or the skill itself came after the preview, its confirm changes nothing and says to look again", all(e[1:3] == ("Failed", True) and "Look at the preview again" in e[3] for e in ends), ends)
+
+
 def whose(repo, first, last):
     """Whose word counts for a source, and whose skill a line in wants.toml is about. Each case has a home of its own."""
     def new(name): home = BASE / "whose" / name; (home / ".claude").mkdir(parents=True); return home
@@ -766,7 +786,7 @@ with tempfile.TemporaryDirectory() as made:
             if "--reported" in sys.argv: raise StopIteration(reported())
             if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others(), moved()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); as_previewed(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass
