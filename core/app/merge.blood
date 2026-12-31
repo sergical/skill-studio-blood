@@ -59,6 +59,12 @@ fn joined(was: str, own: str, its: str) -> (str, Vec<(answer.Lines, answer.Lines
     (std.text.join(out, ""), clashes)
 }
 
+/// The same for two texts that both added, of which no version came before: nobody knows which lines are the same ones, so all of both is one place.
+fn apart(own: str, its: str) -> (str, Vec<(answer.Lines, answer.Lines)>) {
+    let (a, b) = (whole_lines(own), whole_lines(its))
+    (own.clone(), [(answer.Lines { from: 1, lines: bare_lines(a, 0, a.len()) }, answer.Lines { from: 1, lines: bare_lines(b, 0, b.len()) })])
+}
+
 /// How a merge takes something in a skill: as the person has it, as the new version has it, line by line, or not at all, since each made something else of it.
 @derive(Eq, Show, Copy)
 enum Take { Own, Its, Lines, None }
@@ -75,6 +81,28 @@ fn thing_at(all: Vec<fetch.Item>, path: str) -> Option<fetch.Item> {
     if all.find({ i => i.path == path }) is .Some(i) { return .Some(i.clone()) }
     let inside = all.filter { i => i.path.starts_with("${path}/") }
     if inside.is_empty() { .None } else { .Some(fetch.Item { path: path.clone(), mode: "040000", hash: std.text.join(inside.map { i => "${i.mode} ${i.hash} ${i.path}" }, "\n") }) }
+}
+
+/// The same in the folder `dir` as the disk finds it: on most Macs `note` and `Note` are one file, and so are the two ways to write `é`. The path it gives back is the one that `dir` has.
+fn found_at(all: Vec<fetch.Item>, dir: str, path: str) -> Option<fetch.Item> needs { disk.Read } {
+    if thing_at(all, path) is .Some(i) { return .Some(i) }
+    let id = disk.Read.stat(std.path.join(dir, path)) catch { std.sys.IoError { .. } => return .None }
+    for i in all {
+        let at = i.path.clone()
+        while !at.is_empty() && at != "." {
+            let same = try { disk.Read.stat(std.path.join(dir, at))?.file_id() == id.file_id() } catch { std.sys.IoError { .. } => false }
+            if same { return thing_at(all, at) }
+            at = std.path.parent(at) ?? ""
+        }
+    }
+    .None
+}
+
+/// Every folder above `path`, the topmost first, and `path` itself.
+fn down_to(path: str) -> Vec<str> {
+    let (out, at): (Vec<str>, str) = ([], "")
+    for part in path.split("/") { at = std.path.join(at, part); out.push(at.clone()) }
+    out
 }
 
 /// What a version did with something that was `was` and is `now`, in words.
@@ -99,36 +127,39 @@ fn merged(was: str, own: str, its: str, edited: Vec<str>, room: str) -> (Vec<str
     // What is below a file or a link of the source is not a thing by itself: there the person made a folder of that.
     let paths: Vec<str> = []
     for e in edited {
-        let above = old.filter { i => e.starts_with("${i.path}/") }.map { i => i.path.clone() }
-        above.append_move(new.filter { i => e.starts_with("${i.path}/") }.map { i => i.path.clone() })
-        above.sort_by { x, y => std.text.cmp(x, y) }
-        let path = if above.is_empty() { e.clone() } else { above[0].clone() }
-        if !paths.contains(path) { paths.push(path) }
+        for p in down_to(e) {
+            if p != e && ![found_at(old, was, p), found_at(new, its, p)].any({ i => i is .Some(x) && x.mode != "040000" }) { continue }
+            if !paths.contains(p) { paths.push(p.clone()) }
+            break
+        }
     }
     // What the person deleted goes first: something else of theirs may be in its place.
     let (gone, there) = (paths.filter { p => thing_at(here, p) is .None }, paths.filter { p => thing_at(here, p) is .Some(_) })
     gone.append_move(there)
     let (kept, overlaps): (Vec<str>, Vec<answer.Overlap>) = ([], [])
     for path in gone {
-        let (a, b, c) = (thing_at(old, path), thing_at(here, path), thing_at(new, path))
+        let (a, b, c, twin) = (thing_at(old, path), thing_at(here, path), thing_at(new, path), "")
+        // The new version may have it by another name that is the same one on this disk.
+        if b is .Some(_) && c is .None && found_at(new, its, path) is .Some(i) { c = .Some(fetch.Item { path: path.clone(), ..i.clone() }); twin = " ${i.path}, as it is called there, is the same name on this Mac." }
         let (from, to, how, why) = (std.path.join(own, path), std.path.join(its, path), way_of(a, b, c), "")
+        if a is .None && b is .Some(x) && c is .Some(y) && !twin.is_empty() && x.hash != y.hash { how = .None }
         if how is .Its { continue }
         kept.push(path.clone())
         if how is .Lines && b is .Some(x) && c is .Some(y) {
-            let (base, bytes) = (a.clone() ?? fetch.Item { path: path.clone(), mode: x.mode.clone(), hash: "" }, std.bytes.Bytes.new())
-            let like = if (if x.mode == base.mode { y.mode } else { x.mode }) == x.mode { from.clone() } else { to.clone() }
-            if x.hash == base.hash || x.hash == y.hash { disk.Read.read_into(to, mut bytes)? } else if y.hash == base.hash { disk.Read.read_into(from, mut bytes)? } else {
+            let (bytes, like) = (std.bytes.Bytes.new(), if a is .Some(base) && x.mode == base.mode { to.clone() } else { from.clone() })
+            let before = if a is .Some(base) { base.hash.clone() } else { "" }
+            if x.hash == y.hash || x.hash == before { disk.Read.read_into(to, mut bytes)? } else if y.hash == before { disk.Read.read_into(from, mut bytes)? } else {
                 let (first, mine, theirs) = (if a is .None { ("", "") } else { text_in(std.path.join(was, path))? }, text_in(from)?, text_in(to)?)
                 why = if !mine.1.is_empty() { mine.1 } else if !theirs.1.is_empty() { theirs.1 } else { first.1 }
                 if why.is_empty() {
-                    let (text, clashes) = joined(first.0, mine.0, theirs.0)
+                    let (text, clashes) = if a is .None { apart(mine.0, theirs.0) } else { joined(first.0, mine.0, theirs.0) }
                     bytes.push_str(text)
                     for (x, y) in clashes { overlaps.push(answer.Overlap { path: path.clone(), why: .None, here: .Some(x.clone()), there: .Some(y.clone()) }) }
                 }
             }
             if why.is_empty() { put_as(to, bytes.view_of(), like, room)?; continue }
         }
-        if !(how is .Own) { overlaps.push(answer.Overlap { path: path.clone(), why: .Some("you ${done_to(a, b)}, and the new version ${done_to(a, c)}.${if why.is_empty() { "" } else { " ${why}" }}"), here: .None, there: .None }) }
+        if !(how is .Own) { overlaps.push(answer.Overlap { path: path.clone(), why: .Some("you ${done_to(a, b)}, and the new version ${done_to(a, c)}.${twin}${if why.is_empty() { "" } else { " ${why}" }}"), here: .None, there: .None }) }
         std.sys.Fs.remove_tree(to)?
         let .Some(x) = b else { continue }
         std.sys.Fs.make_dir_all(std.path.parent(to) ?? its)?

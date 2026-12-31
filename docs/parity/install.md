@@ -117,6 +117,8 @@ What `update` leaves as it is, because it is rare:
 - `--from` a source that is not on GitHub and has two skills of that name: SOURCE cannot name a folder there, so the skill cannot be moved to either. `remove` and `add` with the folder do it.
 - `show SOURCE` says where a skill came from before only for one that Skill Studio added: the records of the two installers have no place for it. How many commits lie between the two is not said, since the record has one commit and `show` asks no source. It has the command that compares them instead.
 - `redo` gives a script back its executable bit when a person changed only that bit after `undo`. Another `undo` recovers it.
+- Very rare: a person puts a file with the same text in the place of a link of the source. `update` makes it a link again. `npx skills` puts such a file for each link, `own` leaves it, and no record says which of the two made it.
+- Rare: a person deletes `metadata.json` from a skill. The next update brings it back. `npx skills` never copies that file, so it is missing in each skill that `own` took over from there, and our record does not say which those are.
 
 What `own` leaves as it is:
 
@@ -365,7 +367,9 @@ In a text the lines are held against each other with Blood's package `diff`. Wha
 | The same as in the new version | | That, once |
 | The text changed | The text changed | Line by line |
 | The text changed | Another bit for running, or the other way round | Both |
-| Added | Added too, with another text | An overlap, with all of both |
+| Added | Added too, with another text | An overlap, with all of both, also when one is empty. No version came before both, so none is made up |
+| Added | Added too, with the same text, and only one of the two may run | The person's bit |
+| Added under a name such as `note` | Added as `Note`, or with the other Unicode form of `é` | The same as with one name, since this Mac takes both for one file. Another text is an overlap, and the answer has the other name |
 | Changed, and it is not text or longer than 2 MB | Changed too | An overlap |
 | Deleted | Changed | An overlap |
 | Changed | Deleted | An overlap |
@@ -386,6 +390,8 @@ With an overlap anywhere in a skill nothing of that skill is written, so agents 
 | `update` of several, of a source, or `--all` | Each is merged by itself. Those with an overlap are named and stay, and the others go | |
 | `--mine` with `--all`, a source, `--from` or `--original` | Refused | It leaves out what an author changed, so the person names each skill |
 | An agent that loads the skill could not load the merged one, as when both sides added the same key to the header | Left alone, with the agent and what it says, also with `--mine` | Two good headers can make a bad one |
+| Both sides added the same key to `agents/openai.yaml`, in two places | Left alone, with the name of the file | Codex takes no key twice |
+| Two skills of one source, of which one lies in the other | Each gets its own copy of the old and the new version. What the person edited or chose in one is never in the other | |
 | The record has `tree` or nothing, and no commit | Left alone, with `--original` | Only a commit says from what both began |
 | The skill's folder has a `.git` in it | Left alone: the person merges with git | The folder is exchanged as a whole, and `.git` is never copied |
 | The person's edits are all in the new version | Only the record changes | |

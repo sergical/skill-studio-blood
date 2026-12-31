@@ -102,6 +102,9 @@ pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want { if withheld(a, s) i
 /// The file beside a `SKILL.md` that only Codex reads.
 pub const SIDECAR: str = "agents/openai.yaml"
 
+/// Whether Codex can read `src`, a skill's `SIDECAR`: it takes no key twice.
+pub fn sidecar_reads(src: str) -> bool { let y = Yaml.new(); strict(std.bytes.of_str(src), true, mut y) is .None }
+
 /// Whether `src`, a skill's `SIDECAR`, sets `policy.allow_implicit_invocation` to false.
 pub fn sidecar_asks(src: [u8], mut y: Yaml) -> bool {
     yaml.Doc.parse_bytes_view_into(src, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return false }

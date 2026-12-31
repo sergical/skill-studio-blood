@@ -96,6 +96,12 @@ const MOST_MB: u64 = 50
 
 /// Puts `paths` of the source, files or whole folders of at most `most` files, for several skills that many times as much, below the folder `to` at their places, byte for byte as it has them. All of them are fetched in one request.
 pub fn Shelf.put(s: Shelf, paths: Vec<str>, most: u64, to: str) needs { tools.Tools, std.sys.Fs } fails { Unknown, std.sys.IoError } {
+    s.bring(paths, most)?
+    s.lay(paths, to)?
+}
+
+/// The first half of `put`: fetches `paths`, so that `lay` can put them in several places.
+pub fn Shelf.bring(s: Shelf, paths: Vec<str>, most: u64) needs { tools.Tools } fails { Unknown } {
     let (wants, met, count): (Vec<str>, Set<str>, u64) = ([], Set.new(), 0)
     for i in s.all {
         if i.mode == "160000" || !(paths.any { p => p == "." || i.path == p || i.path.starts_with("${p}/") }) { continue }
@@ -114,11 +120,15 @@ pub fn Shelf.put(s: Shelf, paths: Vec<str>, most: u64, to: str) needs { tools.To
     }
     let limit = MOST_MB * std.num.max(1, most / MOST_FILES)
     if bytes > limit * 1024 * 1024 { fail Unknown { why: "That is ${bytes / 1024 / 1024} MB, and at most ${limit} MB are shown." } }
+}
+
+/// The second half of `put`, which asks the source for nothing.
+pub fn Shelf.lay(s: Shelf, paths: Vec<str>, to: str) needs { tools.Tools, std.sys.Fs } fails { Unknown, std.sys.IoError } {
     // The repo's own attributes may name a program to start for a file, and other line ends for it. These win over them.
     let info = std.path.join(s.repo.folder, "info")
     std.sys.Fs.make_dir_all(info)?
     std.sys.Fs.write_durable(std.path.join(info, "attributes"), std.bytes.of_str("* -text -eol -ident -filter -working-tree-encoding\n"), .Ordered)?
-    args = ["-C", to.clone(), "--work-tree=${to}", "--literal-pathspecs", "checkout", "--quiet", s.commit.clone(), "--"]
+    let args: Vec<str> = ["-C", to.clone(), "--work-tree=${to}", "--literal-pathspecs", "checkout", "--quiet", s.commit.clone(), "--"]
     args.append_cloned(paths)
     let ran = s.repo.git(.PlainGit, args)?
     if ran.code != 0 { fail Unknown { why: reason(ran.err) } }
