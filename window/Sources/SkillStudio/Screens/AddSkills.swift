@@ -1,11 +1,13 @@
 import SwiftUI
 
 /// Skills are added in three steps: where from, which ones, and what they hold. Nothing is written before the last button.
-/// Instead of a source the person can type words, and gets what skills.sh has for them. One of those is read next.
+/// The person chooses whether to type a source or to search skills.sh, and one that was found there is read next. What is typed as a source is never sent as words.
 struct AddSkills: View {
     let browser: Browser
 
     @State private var typed = ""
+    @State private var isSearch = false
+    @State private var query = ""
     /// What skills.sh has for the words that were typed.
     @State private var finds: Finds?
     /// The skills of the source, to choose from.
@@ -23,8 +25,7 @@ struct AddSkills: View {
 
     private var isBusy: Bool { asking != nil || isAdding }
     private var source: String { typed.trimmingCharacters(in: .whitespaces) }
-    /// A source is a repo, an address or a folder, and each has one of these signs. Anything else is words to look for.
-    private var isWords: Bool { !source.contains("/") && !source.contains(":") && !source.hasPrefix("~") && !source.hasPrefix(".") }
+    private var wanted: String { query.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -66,14 +67,22 @@ struct AddSkills: View {
 
     private var start: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Source", text: $typed, prompt: Text("owner/repo, or words to look for"))
-                .accessibilityLabel("Source")
+            Picker("Where from", selection: $isSearch) {
+                Text("Repo or Folder").tag(false)
+                Text("Search skills.sh").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .disabled(isBusy)
+            .onChange(of: isSearch) { (problem, isTyping) = (nil, true) }
+            TextField(isSearch ? "Words" : "Source", text: isSearch ? $query : $typed, prompt: Text(isSearch ? "Words to look for" : "owner/repo"))
+                .accessibilityLabel(isSearch ? "Words" : "Source")
                 .textFieldStyle(.roundedBorder)
                 .focused($isTyping)
                 .onAppear { isTyping = true }
                 .disabled(isBusy)
-            if let finds { found(finds) } else {
-                Text("A repo on GitHub as owner/repo, a folder in one, an https or ssh address of git, or a folder on this Mac. Or words, to search skills.sh. You see what is in a skill before it is added.")
+            if isSearch, let finds { found(finds) } else {
+                Text(isSearch ? "Your words go to skills.sh when you press Search. You see what is in a skill before it is added." : "A repo on GitHub as owner/repo, a folder in one, an https or ssh address of git, or a folder on this Mac. You see what is in it before anything is added.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
             }
@@ -179,9 +188,9 @@ struct AddSkills: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(chosen.isEmpty || isBusy)
         } else {
-            Button(source.isEmpty ? "Show the Most Installed" : isWords ? "Search skills.sh" : "Continue") { if isWords { find() } else { read(source, []) } }
+            Button(!isSearch ? "Continue" : wanted.isEmpty ? "Show the Most Installed" : "Search") { if isSearch { find() } else { read(source, []) } }
                 .keyboardShortcut(.defaultAction)
-                .disabled(isBusy)
+                .disabled(isBusy || (!isSearch && source.isEmpty))
         }
     }
 
@@ -195,7 +204,7 @@ struct AddSkills: View {
         asking = Task {
             defer { (asking, isFinding) = (nil, false) }
             do throws(Trouble) {
-                let answer = try await browser.library.find(source)
+                let answer = try await browser.library.find(wanted)
                 if !Task.isCancelled { finds = answer }
             } catch { if !Task.isCancelled { problem = error.words } }
         }

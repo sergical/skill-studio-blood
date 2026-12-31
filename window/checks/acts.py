@@ -127,9 +127,10 @@ def check(base):
             use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", str(ruler)); press("Continue", "Add ruler?"); told = wait("Use ruler.")
             assert "A script may hide the code it runs" in told and "run.py" in told, told
             press("Trust and Add"); same("add", str(ruler)); undone("an added folder")
-            # One that skills.sh has: the words go out only by that button, and the skill is read before it is added.
-            use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", "fresh paint"); wait("Search skills.sh"); assert not Store.asked; press("Search skills.sh", "On skills.sh for fresh paint"); wait("Not in a repo on GitHub")
-            press("Read fresh from acme/pack"); wait("Use fresh."); press("Trust and Add"); same("add", "acme/pack", "fresh", "--trust"); undone("a skill found on skills.sh"); assert len(Store.asked) == 1 and "q=fresh%20paint" in Store.asked[0], Store.asked
+            # One that skills.sh has: what is typed as a source never goes out, words only by that button, and the skill is read before it is added.
+            use("menu", "Add Skills…"); wait("A repo on GitHub"); (one / "payroll").mkdir(); use("type", "Source", "payroll"); press("Continue"); wait("payroll", gone="Reading the source"); (one / "payroll").rmdir()
+            use("choose", "Where from", "Search skills.sh"); use("type", "Words", ".NET paint"); assert not Store.asked, Store.asked; press("Search", "On skills.sh for .NET paint"); wait("Not in a repo on GitHub")
+            press("Read fresh from acme/pack"); wait("Use fresh."); press("Trust and Add"); same("add", "acme/pack", "fresh", "--trust"); undone("a skill found on skills.sh"); assert len(Store.asked) == 1 and "q=.NET%20paint" in Store.asked[0], Store.asked
             # All that a source brought, together.
             write(base / "pack/skills/plain/SKILL.md", text_of("plain", "Newest.\n")); git(base / "pack", "commit", "-qam", "z")
             # The skill that is the person's own is from there too, by another record, and stays out of it.
