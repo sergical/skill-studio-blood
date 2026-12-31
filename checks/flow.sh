@@ -11,7 +11,13 @@ set -eu
 began="$(date +%s)"
 bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/skill-studio}")"
 all="$(cd "$(mktemp -d)" && pwd -P)"; home="$all/home"; mkdir "$home"
-[ -n "${KEEP:-}" ] || trap 'chmod -R u+rwx "$all"; rm -rf "$all"' EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
+# However it ends, it says how long it took and whether it was a part.
+ended() {
+  took="$(($(date +%s) - began))"; echo "Took $((took / 60)) min $((took % 60)) s."
+  [ -z "${CUTS_ONLY:-}" ] || echo "A part, not the whole check: of the stops of cuts.py only: $CUTS_ONLY"
+  [ -n "${KEEP:-}" ] || { chmod -R u+rwx "$all"; rm -rf "$all"; }
+}
+trap ended EXIT; [ -z "${KEEP:-}" ] || echo "home: $home"
 # Every command runs from a folder of the throwaway home, so the folder it is started in is never a real one.
 # A refusal goes to stderr. These helpers give both, as a person sees them in a terminal; json_cases.py checks which is which.
 run() { ( cd "$home" && HOME="$home" "$bin" "$@" 2>&1 ); }
@@ -1686,7 +1692,7 @@ r show cur | grep -q '^Grok Build' && fail "Grok Build does not read Cursor's fo
 echo "ok: moved folders, OpenCode's two files, and Cursor's folder for Grok Build"
 
 # Every writing command stopped at every call that changes the disk, and the commands that follow: see cuts.py. It fails when no stop happens.
-cc -dynamiclib -o "$home/cut.dylib" "$(dirname "$0")/cut.c" || fail "the cut library must build: the stops at every call need a C compiler"
+cc -dynamiclib -install_name cut.dylib -o "$home/cut.dylib" "$(dirname "$0")/cut.c" || fail "the cut library must build: the stops at every call need a C compiler"
 # Beside the home folder and not in it: OpenCode also reads the skills of every folder above the one it runs in.
 if [ "${CUTS_ONLY:-}" = none ]; then echo "left out: every stop of cuts.py"
 else
@@ -1937,5 +1943,3 @@ for root, _, files in os.walk(sys.argv[1]):
         except Exception: print(os.path.relpath(p, sys.argv[1]))' "$home" | sort | sed 's|/changes/[^/]*/|/changes/ID/|' | tr '\n' ' ')"
 [ "$broken" = "case-closed/.agents/skill-studio-blood/changes/ID/change.json case-codexlist/was.toml case-unreadable/.agents/wants.toml " ] || fail "an outside parser refuses a settings file a case did not break on purpose: $broken"
 echo "ok: every TOML, JSON and YAML file left in the homes is one an outside parser reads"
-took="$(($(date +%s) - began))"; echo "Took $((took / 60)) min $((took % 60)) s."
-[ -z "${CUTS_ONLY:-}" ] || echo "A part, not the whole check: of the stops of cuts.py only: $CUTS_ONLY"

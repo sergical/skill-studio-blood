@@ -12,7 +12,7 @@ who runs which. CUTS_WORKERS is how many homes are worked on at a time, 6 unless
 
 CUTS_KEEP=FILE writes each case down in FILE once all of it passed. A run that was cut off, or failed in
 another case, is started again with the same FILE and does not run those cases again, as long as the
-program, this script and cut.c are the very same. Their numbers count as if they had run.
+program, this script and the library are the very same. Their numbers count as if they had run.
 
 Each case builds a home and names a command. The command runs once whole, to list its calls and to see
 whether it works. Then, for each call and each way of stopping, it runs in a fresh home and is stopped
@@ -1071,14 +1071,16 @@ def only():
     names = {name: of or about(next(c for c in CASES if c.__name__ == name)) for name, of in names.items()}
     words = sorted({word for of in names.values() for word in of})
     unknown = [word for word in QUICK if word not in names and word not in words]
-    broken = [word for word in words if word.startswith("not known")]
-    if unknown or broken:
-        for word in words:
+    for word in words:
+        if unknown or word.startswith("not known"):
             print(f"{word}: {' '.join(name for name, of in names.items() if word in of)}")
+        # Such a case may be one that was asked for. The cases that are known run, and the part then fails.
+        if word.startswith("not known") and QUICK != ["list"]:
+            failures.append(f"FAILED: {' '.join(name for name, of in names.items() if word in of)}: {word}, so it is not known whether CUTS_ONLY asks for them")
+    if unknown:
         if QUICK == ["list"]:
             sys.exit(0)
-        # Such a case may be one that was asked for, so the part cannot be said to have passed.
-        sys.exit("FAILED: the homes of some cases cannot be built with this program: see the lines above that begin with `not known`" if broken else f"FAILED: CUTS_ONLY names {' and '.join(unknown)}, which is no command above and no case. A command that writes and has no word runs the words of the command it writes as, or gets a case of its own")
+        sys.exit(f"FAILED: CUTS_ONLY names {' and '.join(unknown)}, which is no command above and no case. A command that writes and has no word runs the words of the command it writes as, or gets a case of its own")
     return {name for name, of in names.items() if name in QUICK or of & set(QUICK)}
 
 
@@ -1099,9 +1101,8 @@ def got(job, none):
 KEEP, KEPT, AGAIN = os.environ.get("CUTS_KEEP"), {}, []
 
 
-def this_run():
-    """What a result that was written down holds for: this very program, this script and the library's source."""
-    return hashlib.sha256(b"".join(Path(p).read_bytes() for p in (BIN, __file__, Path(__file__).with_name("cut.c")))).hexdigest()
+# What a result that was written down holds for: this very program, library and script, as they were when the run began. A script changed while it runs is still the old one.
+THIS = hashlib.sha256(b"".join(Path(p).read_bytes() for p in (BIN, LIB, __file__))).hexdigest()
 
 
 def kept_before():
@@ -1109,7 +1110,7 @@ def kept_before():
     if KEEP and Path(KEEP).exists():
         for line in Path(KEEP).read_text().splitlines():
             row = json.loads(line)
-            if row["for"] == this_run():
+            if row["for"] == THIS:
                 KEPT[row["name"]] = row
 
 
@@ -1128,7 +1129,7 @@ def part(name, start):
     concurrent.futures.wait(jobs_all[first:])
     if KEEP and len(failures) == was[3] and checked > was[0] and not any(job.exception() for job in jobs_all[first:]):
         with open(KEEP, "a") as f:
-            f.write(json.dumps({"for": this_run(), "name": name, "checked": checked - was[0], "stops": stops - was[1], "kinds": {kind: n - was[2][kind] for kind, n in kinds.items()}}) + "\n")
+            f.write(json.dumps({"for": THIS, "name": name, "checked": checked - was[0], "stops": stops - was[1], "kinds": {kind: n - was[2][kind] for kind, n in kinds.items()}}) + "\n")
 
 
 def every_stop(pool, case):
