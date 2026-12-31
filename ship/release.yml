@@ -37,6 +37,8 @@ jobs:
           if [ "$draft" = false ]; then
             echo "::error::The release $TAG is public already. Re-run only the job that failed, or make a new version."; exit 1
           fi
+      - name: npm does not have this version yet
+        run: |
           versions=$(npm view skill-studio versions --json)
           if [ "$(jq --arg v "${TAG#v}" 'index($v) != null' <<< "$versions")" != false ]; then
             echo "::error::npm has skill-studio ${TAG#v} already. Make a new version."; exit 1
@@ -64,6 +66,7 @@ jobs:
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }} # ACCOUNT
         run: |
           # GitHub gives an empty text for a secret that is not set.
+          export -n APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD # no program that runs here finds them in its environment
           [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] || { echo "::error::The Apple certificate is not set."; exit 1; }
           keychain="$RUNNER_TEMP/release.keychain-db" password=$(openssl rand -hex 16)
           printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
@@ -84,51 +87,60 @@ jobs:
           [ "$(out/ship/skill-studio --version)" = "skill-studio ${TAG#v}" ] || { echo "::error::VERSION in core/app/app.blood is not ${TAG#v}."; exit 1; }
 
       # The app and the disk image carry Apple's answer with them, so they open without a network. A program that is one file
-      # cannot: a Mac asks for its answer online.
-      - name: Apple's check, then the disk image and the archive
+      # cannot: a Mac asks for its answer online. Each secret is there only in the step that asks Apple, or that signs.
+      - name: Pack the program and the app for Apple
+        run: |
+          ditto -c -k out/ship/skill-studio "$RUNNER_TEMP/program.zip"
+          ditto -c -k --keepParent "out/ship/Skill Studio.app" "$RUNNER_TEMP/app.zip"
+      - name: Apple's check of the program and the app
         env:
-          SIGN_AS: Developer ID Application
           APPLE_ID: ${{ secrets.APPLE_ID }} # ACCOUNT
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }} # ACCOUNT
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }} # ACCOUNT
+        run: ship/ask-apple.sh "$RUNNER_TEMP/program.zip" "$RUNNER_TEMP/app.zip"
+      - name: Make the disk image and the archive
+        env:
+          SIGN_AS: Developer ID Application
         run: |
-          who=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
-          ask_apple() {
-            # The answer counts, not the exit number, which is 0 for a refusal too.
-            answer=$(xcrun notarytool submit "$1" "${who[@]}" --wait --output-format json) || true
-            if [ "$(jq -r .status <<< "$answer")" != Accepted ]; then
-              echo "::error::Apple did not accept $1: $answer"
-              xcrun notarytool log "$(jq -r .id <<< "$answer")" "${who[@]}" || true
-              exit 1
-            fi
-          }
-          ditto -c -k out/ship/skill-studio "$RUNNER_TEMP/program.zip"
-          ditto -c -k --keepParent "out/ship/Skill Studio.app" "$RUNNER_TEMP/app.zip"
-          ask_apple "$RUNNER_TEMP/program.zip"
-          ask_apple "$RUNNER_TEMP/app.zip"
           xcrun stapler staple "out/ship/Skill Studio.app"
           ship/build.sh pack
-          ask_apple out/ship/Skill-Studio.dmg
-          xcrun stapler staple out/ship/Skill-Studio.dmg
+      - name: Apple's check of the disk image
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }} # ACCOUNT
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }} # ACCOUNT
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }} # ACCOUNT
+        run: ship/ask-apple.sh out/ship/Skill-Studio.dmg
+      - run: xcrun stapler staple out/ship/Skill-Studio.dmg
 
-      # Stops before it signs anything when people must not be offered this app. The tool of the old signature is fetched first,
-      # in a step that has no key.
+      # First everything is loaded and looked at, with no key. It stops there when people must not be offered this app. Then each
+      # list is signed in a step that has the one key for it, and at last both signatures are checked, again without a key.
       - name: Fetch the tool of the old signature
         run: |
           mkdir -p out/signer
           cp ship/signer/package.json ship/signer/package-lock.json out/signer/
           npm ci --ignore-scripts --prefix out/signer
-      - name: Make the lists
+      - name: Fetch the lists of the newest release, and the files of the last old app
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }} # ACCOUNT
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }} # ACCOUNT
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }} # ACCOUNT
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }} # ACCOUNT
         run: |
           gh release download --dir "$RUNNER_TEMP/last" --pattern latest.json --pattern latest-macos15.json --pattern appcast.xml
-          ship/lists.py "$RUNNER_TEMP/last" --team "$APPLE_TEAM_ID"
+          ship/lists.py fetch "$RUNNER_TEMP/last"
+      - name: Look whether people may be offered this app
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }} # ACCOUNT
+        run: ship/lists.py look "$RUNNER_TEMP/last" --team "$APPLE_TEAM_ID"
+      - name: Sign for the new app
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }} # ACCOUNT
+        run: ship/lists.py sign-new
+      - name: Sign for the last old app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }} # ACCOUNT
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }} # ACCOUNT
+        run: ship/lists.py sign-old
+      - name: Check both signatures and write the lists
+        run: ship/lists.py finish
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -192,23 +204,32 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ship
           path: files
       - name: The draft holds the files that were verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release download "$TAG" --dir draft
           rm files/*.tgz # for npm alone
           for file in files/*; do cmp "$file" "draft/${file#files/}"; done
           for name in arm64 intel; do cmp files/Skill-Studio.dmg "draft/Skill-Studio-$name.dmg"; done
           ls files/{latest.json,latest-macos15.json,appcast.xml,Skill-Studio.app.tar.gz,skill-studio.rb}
-      - name: Publish the release
+      # The question stands right before the act: this job may be run again long after, when a newer version is out.
+      - name: Publish the release, if none above it is public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          public=$(gh release list --limit 1000 --json tagName,isDraft --jq '[.[] | select(.isDraft | not) | .tagName | ltrimstr("v")]')
+          ship/lists.py newest "${TAG#v}" <<< "$public"
           kind=--latest; case $TAG in *-*) kind=--prerelease ;; esac
           gh release edit "$TAG" --draft=false "$kind"
 
@@ -220,6 +241,9 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -231,11 +255,13 @@ jobs:
           path: files
       - run: npm install -g "npm@^11.5.1" # the first that can publish without a token
       # npm may have taken the package in a run that never heard so. If this question fails, npm still refuses a second publish.
-      - name: Publish to npm
+      - name: Publish to npm, if nothing above it is there
         run: |
           ours="sha512-$(openssl dgst -sha512 -binary files/skill-studio-*.tgz | openssl base64 -A)"
           theirs=$(npm view "skill-studio@${TAG#v}" dist.integrity) || theirs=
           if [ "$theirs" = "$ours" ]; then echo "npm has this very package already."; exit; fi
           if [ -n "$theirs" ]; then echo "::error::npm has another package as skill-studio ${TAG#v}. Make a new version."; exit 1; fi
+          public=$(npm view skill-studio versions --json)
+          ship/lists.py newest "${TAG#v}" <<< "$public"
           tag=latest; case $TAG in *-*) tag=next ;; esac
           npm publish ./files/skill-studio-*.tgz --access public --provenance --tag "$tag"
