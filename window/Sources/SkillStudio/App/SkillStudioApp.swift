@@ -23,7 +23,11 @@ struct SkillStudioApp: App {
                     .keyboardShortcut(",")
                     .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || !browser.library.canMove)
             }
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button("Add Skills…") { browser.isAdding = true }
+                    .keyboardShortcut("n")
+                    .disabled(!browser.setup.isOpen || browser.setup.editing || browser.navigation.managing || browser.isAdding || !browser.library.canChange)
+            }
             ChangeCommands(browser: browser)
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }

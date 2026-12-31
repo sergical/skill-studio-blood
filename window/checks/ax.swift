@@ -5,6 +5,7 @@
 //   ax PID pick NAME NAME...       chooses these rows together
 //   ax PID shelf NAME               chooses a row of the sidebar
 //   ax PID button NAME              presses a button of the page
+//   ax PID type NAME WORDS          writes words into a text field, as dictation does
 //   ax PID toggle NAME              presses a checkbox or switch
 //   ax PID menu NAME                presses an item of the menu bar, such as Undo
 //   ax PID menu-absent NAME         fails if a menu offers the item
@@ -159,9 +160,16 @@ case "shelf":
     all(window) { e, _ in if row == nil, text(e, kAXRoleAttribute) == "AXRow", words(e).hasPrefix(args[3]) { row = e } }
     print(AXUIElementSetAttributeValue(row!, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success ? "chosen" : "not chosen")
     usleep(500_000)
+case "type":
+    guard let field = find(window, { text($0, kAXRoleAttribute) == "AXTextField" && name($0) == args[3] }) else { print("No such field: \(args[3])"); exit(1) }
+    AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    print(AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, args[4] as CFString) == .success ? "typed" : "not pressed")
 case "button", "toggle":
     let roles = args[2] == "toggle" ? ["AXCheckBox", "AXSwitch"] : ["AXButton", "AXLink"]
-    guard let control = find(window, { roles.contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }) else {
+    var inList: AXUIElement?
+    // A list of choices names each by all its words.
+    if args[2] == "toggle" { all(window) { e, _ in if inList == nil, roles.contains(text(e, kAXRoleAttribute)), name(e).hasPrefix(args[3] + ",") { inList = e } } }
+    guard let control = inList ?? find(window, { roles.contains(text($0, kAXRoleAttribute)) && name($0) == args[3] }) else {
         print("No such control: \(args[3])"); exit(1)
     }
     print(AXUIElementPerformAction(control, kAXPressAction as CFString) == .success ? "pressed" : "not pressed")

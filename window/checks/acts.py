@@ -43,15 +43,18 @@ def check(base):
     for n in ("plain", "edited"): write(pack / f"skills/{n}/SKILL.md", text_of(n))
     git(pack, "init", "-q", "-b", "main"); git(pack, "config", "uploadpack.allowFilter", "true"); git(pack, "add", "-A"); git(pack, "commit", "-qm", "x"); first = git(pack, "rev-parse", "HEAD")
     for n in ("plain", "edited"): write(pack / f"skills/{n}/SKILL.md", text_of(n, "Newer.\n"))
-    git(pack, "commit", "-qam", "y")
+    for n in ("fresh", "second"): write(pack / f"skills/{n}/SKILL.md", text_of(n))
+    git(pack, "add", "-A"); git(pack, "commit", "-qm", "y")
     with socket.create_server(("127.0.0.1", 0)) as s: port = s.getsockname()[1]
     daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={port}", f"--base-path={base}", "--export-all", "--reuseaddr"], env=CLEAN, stderr=subprocess.DEVNULL)
     try:
         address = f"git://127.0.0.1:{port}/pack"
         one, two = home_at(base / "one", address, first), home_at(base / "two", address, first)
 
+        for home in (one, two): write(home / ".gitconfig", f'[url "git://127.0.0.1:{port}/"]\n\tinsteadOf = https://github.com/acme/\n')
+
         def same(*command):
-            subprocess.run([program, *command], cwd=two, env={"HOME": str(two), **CLEAN}, check=True, capture_output=True)
+            subprocess.run([program, *command], cwd=two, env={"HOME": str(two), "PATH": CLEAN["PATH"]}, check=True, capture_output=True)
             until = time.monotonic() + 20
             while files(one) != files(two) and time.monotonic() < until: time.sleep(0.1)
             now, want = files(one), files(two)
@@ -102,6 +105,10 @@ def check(base):
             assert held(pack) and held(pack) == held(two / "Skills"), held(pack)
             print("The window did the same as export")
             press("Remove…", "Remove 3 skills?"); press("Remove"); same("remove", "broken", "byhand", "plain"); undone("a removal of three skills")
+            # Where from, which ones, and what they hold.
+            use("menu", "Add Skills…"); wait("A repo on GitHub"); use("type", "Source", "acme/pack"); press("Continue", "Skills of acme/pack"); wait("fresh")
+            use("toggle", "fresh"); use("toggle", "second"); press("Continue", "You have no skill from acme/pack yet"); press("Trust and Add 2 Skills")
+            same("add", "acme/pack", "fresh", "second", "--trust"); wait("2 skills"); undone("two added skills")
     finally: daemon.terminate(); daemon.wait()
 
 

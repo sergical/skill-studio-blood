@@ -100,6 +100,14 @@ nonisolated struct Program: Sendable {
         return Weighed(said: answer.said, next: answer.next, confirm: answer.confirm, isShared: answer.isShared)
     }
 
+    /// What a source has, or with names what those hold in full. For a folder on this Mac `--preview` is what keeps it from being added.
+    func offer(_ source: String, _ names: [String]) async throws(Trouble) -> Offered {
+        let answer: Answer<Offer> = try await tell(reading(["add", source] + names + ["--preview"]))
+        guard answer.end == .done || answer.end == .partial else { throw .refused(answer.said) }
+        guard let offer = answer.content else { throw .unreadable }
+        return Offered(said: answer.said, offer: offer, confirm: answer.confirm)
+    }
+
     /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.
     func take(_ args: [String]) async throws(Trouble) -> Reply<Change?> {
         try await ask(changing(args))
@@ -194,15 +202,18 @@ nonisolated struct Program: Sendable {
     private func reading(_ words: String...) -> Command { reading(words) }
     private func reading(_ words: [String]) -> Command {
         Command(
-            words: words, patience: patience,
+            words: words, patience: time(for: words),
             ending: [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: .milliseconds(200))])
     }
 
     /// Only the program itself is asked to stop, because the edit it is making may need those it started. The package
     /// kills it after that, which is allowed: the next run settles what it left.
     private func changing(_ words: [String]) -> Command {
-        Command(words: words, patience: patience, ending: [.gracefulShutDown(allowedDurationToNextStep: grace)], isChange: true)
+        Command(words: words, patience: time(for: words), ending: [.gracefulShutDown(allowedDurationToNextStep: grace)], isChange: true)
     }
+
+    /// Those that ask a source first wait for the network and for git.
+    private func time(for words: [String]) -> Duration { ["add", "update"].contains(words[0]) ? max(patience, .seconds(180)) : patience }
 
     @concurrent
     private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {

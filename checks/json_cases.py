@@ -34,7 +34,7 @@ def broken(command, ran):
         fields.insert(0, "shared_settings")
         if a["end"] == "Failed" and a.get("error") == "shared_settings": fields.insert(1, "error")
     if "confirm" in a:
-        if command not in ("fix", "update", "own", "remove") or "--preview" not in ran.args or a["undo"] or a["confirm"][0] != command or a["confirm"][-2:-1] != ["--as-previewed"]: return f"confirm {a['confirm']}"
+        if command not in ("add", "fix", "update", "own", "remove") or "--preview" not in ran.args or a["undo"] or a["confirm"][0] != command or a["confirm"][-2:-1] != ["--as-previewed"]: return f"confirm {a['confirm']}"
         fields.insert(-1, "confirm")
     if list(a) != fields: return f"fields {list(a)}"
     if (a["form"], a["command"], EXIT[a["end"]]) != (1, command, ran.returncode): return f"{a['form']} {a['command']} {a['end']} with exit {ran.returncode}"

@@ -600,6 +600,17 @@ final class Library {
     /// Two copies have one name.
     private func once(_ names: [String]) -> [String] { names.enumerated().filter { names.firstIndex(of: $1) == $0 }.map(\.element) }
 
+    /// What a source has. It is for every folder, wherever the window looks.
+    func offer(_ source: String, _ names: [String]) async throws(Trouble) -> Offered {
+        await asking?.value
+        return try await program.inRepo(nil).offer(source, names)
+    }
+
+    /// Adds what the person has read, in the words the program gave for it.
+    func add(_ args: [String], _ names: [String], ended: @escaping (Place) -> Void) {
+        begin(Press(what: .offered(args, words(args, about: names), names), place: .offer(args, nil), ended: ended))
+    }
+
     func weigh(_ plan: Plan) async throws(Trouble) -> Weighed {
         try await program.inRepo(plan.repo).weigh(plan.args)
     }

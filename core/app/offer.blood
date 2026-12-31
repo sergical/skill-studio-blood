@@ -120,7 +120,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
     lost.append_cloned(from.unread)
     let (out, next) = ("", answer.allow(lost))
     let full = asked.preview || several || !name_of(asked).is_empty()
-    let trust = doubts_of(a, from, t.address, bare, .None)
+    let (trust, confirm): (Vec<answer.Doubt>, Vec<str>) = (doubts_of(a, from, t.address, bare, .None), [])
     if several || (full && all.len() == 1) {
         s.put(all.map { k => k.inside.clone() }, fetch.MOST_FILES, files)?
         let doubts: Vec<answer.Doubt> = []
@@ -137,6 +137,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
             if would.end is .Failed || all.all({ k => !change.nothing(std.path.join(if asked.here { a.facts.root } else { r.home }, "${SHARED}/${k.name}")) }) { trust = [] }
             out.push("\n${would.said.trim_end()}${if trust.is_empty() { "" } else { " ${if asked.confirm_tree.is_empty() { "It would take --trust." } else { "It would ask for trust in the terminal." }} ${doubted(trust, t.name)}" }}\n")
             next.append_cloned(would.next)
+            confirm = would.confirm.clone()
         }
     } else if full && !want.is_empty() {
         let out = answer.refused<answer.Offer>(.Failed, "${t.name} has ${all.len()} skills called ${want}${at}. Ask for one by its folder.")
@@ -151,7 +152,7 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
     }
     if !lost.is_empty() { out.push("What of it is on this Mac may not be all told.\n") }
     for u in lost { out.push("${closed(u, r.who, r.home)}\n") }
-    answer.Answer { next, ..answer.done(out, answer.Offer { source, skills: all, left_out: s.left_out.clone(), helpers: s.helpers.clone(), trust, unread: answer.unread(r.home, a.agents, lost) }) }
+    answer.Answer { next, confirm, ..answer.done(out, answer.Offer { source, skills: all, left_out: s.left_out.clone(), helpers: s.helpers.clone(), trust, unread: answer.unread(r.home, a.agents, lost) }) }
 }
 
 /// Whether the file at `path`, of `size` bytes, is what git has for one that is kept in Git LFS: a few lines on where that one is.

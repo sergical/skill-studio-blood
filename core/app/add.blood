@@ -349,6 +349,9 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
     }
     let (seen, lies) = (from_here(r, a), all.map { p => p.lies.clone() })
     if c.edits.is_empty() { return with_reach(r, a, c, answer.done("Nothing to change: ${std.text.join(all.map { p => "${p.name} is at ${answer.short(r.home, p.at)}" }, ", ")} already, with the same files.\n${standing_for(r, seen, a, lies)}", unchanged(seen, lies)))? }
+    // The files, the links and where they are from are in `c`. The doubts are what a person read beside them.
+    let read = std.json.encode(if fresh.is_empty() { [] } else { together(fresh).doubts.clone() })
+    if other_than_read(r, c, read) is .Some(no) { return no }
     let was = before(r, seen)
     let no = begun(r, id, c)?
     if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
@@ -360,7 +363,12 @@ fn place_all(r: Run, id: str, command: str, sent: Vec<(str, Option<Brought>)>, h
         if !brought.is_empty() {
             let (args, ask) = (together(brought).asked.clone(), fresh.any { b => !b.doubts.is_empty() })
             if ask && !brought[0].shared { args.push("--trust") }
-            out.next.push(answer.Next { say: if fresh.is_empty() { "To make the link" } else { "To add ${if all.len() == 1 { "it" } else { "them" }}${if ask { ", when you trust ${if all.len() == 1 { "it" } else { "them" }}" } else { "" }}" }, args })
+            out.next.push(answer.Next { say: if fresh.is_empty() { "To make the link" } else { "To add ${if all.len() == 1 { "it" } else { "them" }}${if ask { ", when you trust ${if all.len() == 1 { "it" } else { "them" }}" } else { "" }}" }, args: args.clone() })
+            if !brought[0].shared { out.confirm = confirming(r, args, c, read) }
+        } else if command.starts_with("add ") {
+            let args: Vec<str> = ["add", all[0].from.clone()]
+            if here { args.push("--here") }
+            out.confirm = confirming(r, args, c, read)
         }
         return with_reach(r, a, c, out)?
     }

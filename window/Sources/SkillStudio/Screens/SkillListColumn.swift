@@ -94,6 +94,9 @@ struct SkillListColumn: View {
         .onChange(of: browser.filterCalls) { focus = .filter }
         .onChange(of: library.hasList, initial: true) { focus = .list }
         .toolbar {
+            Button("Add Skills", systemImage: "plus") { browser.isAdding = true }
+                .help("Add skills from a repo or a folder")
+                .disabled(!library.canChange)
             if browser.shelf.agent == nil {
                 Picker("Show skills as", selection: $browser.wantsGrid) {
                     Label("List", systemImage: "list.bullet").tag(false)

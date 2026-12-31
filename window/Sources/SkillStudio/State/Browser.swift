@@ -435,6 +435,21 @@ final class Browser {
         }
     }
 
+    /// Whether the person adds skills now.
+    var isAdding = false
+
+    /// Adds skills and goes to them, or tells why not.
+    func add(_ args: [String], _ names: [String], ended: @escaping (String?) -> Void) {
+        let before = Set(library.skills.map(\.id))
+        library.add(args, names) { place in
+            if let complaint = self.library.complaints[place], complaint.undo == nil { return ended(complaint.said) }
+            let new = self.library.skills.filter { !before.contains($0.id) && names.contains($0.name) }.map(\.id)
+            if new.count == 1 { self.open(new[0]) } else if !new.isEmpty { self.open(.many(new)) }
+            if let words = self.library.complaints[place]?.said { self.library.unseen = (place, words) }
+            ended(nil)
+        }
+    }
+
     /// Takes the newest change back.
     func undo() {
         let from = spot
