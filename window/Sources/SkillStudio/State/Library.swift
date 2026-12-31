@@ -521,9 +521,9 @@ final class Library {
         let repo: String?
         var args: [String]
 
-        /// What can be read in the same way when there is nothing to confirm. What Claude Code does with a plugin has no way back, so it is not done here.
+        /// What can be read in the same way when there is nothing to confirm. A plugin can be read about here too, but its preview has nothing to confirm: Claude Code has no way back for it.
         func ways(after told: Weighed) -> [Past.Way] {
-            told.confirm != nil ? [] : told.next.filter { ["fix", "update", "own", "remove"].contains($0.args.first) && !$0.args.contains("--scope") }
+            told.confirm != nil ? [] : told.next.filter { ["fix", "update", "own", "remove"].contains($0.args.first) }
                 .map { Past.Way(say: $0.say, args: $0.args.filter { $0 != "--preview" }) }
         }
 
