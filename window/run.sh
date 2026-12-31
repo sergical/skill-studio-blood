@@ -10,6 +10,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/out/window"
 mkdir -p "$out"
+. "$root/window/bundle.sh"
 
 program() {
     (. "$root/env.sh" && cd "$root" && blood build app.main --release -o "$out/skill-studio")
@@ -21,21 +22,13 @@ home() {
 
 # app NAME [swift build options]
 app() {
-    local to="$out/$1.app/Contents"
+    local app="$out/$1.app"
     shift
     program
-    swift build --package-path "$root/window" -c release --product SkillStudio "$@"
-    rm -rf "$to"
-    mkdir -p "$to/MacOS" "$to/Helpers" "$to/Resources"
-    cp "$(swift build --package-path "$root/window" -c release --show-bin-path "$@")/SkillStudio" "$to/MacOS/"
-    strip -x "$to/MacOS/SkillStudio"
-    cp "$out/skill-studio" "$to/Helpers/"
-    cp "$root/window/Resources/Info.plist" "$to/"
-    cp "$root/window/Resources/AppIcon.icns" "$to/Resources/"
-    xcrun actool "$root/window/Resources/Assets.xcassets" --compile "$to/Resources" --platform macosx \
-        --minimum-deployment-target 15.0 --accent-color AccentColor --output-partial-info-plist "$out/assets.plist" > /dev/null
-    codesign --force --sign - "$to/Helpers/skill-studio"
-    codesign --force --sign - "$(dirname "$to")"
+    codesign --force --sign - "$out/skill-studio"
+    rm -rf "$app"
+    bundle "$app" "$out/skill-studio" "$("$out/skill-studio" --version | sed 's/.* //')" 1 "$@"
+    sign_bundle "$app"
 }
 
 case "${1:-build}" in
@@ -58,6 +51,6 @@ case "${1:-build}" in
     test)
         program
         # Four at a time: each test watches a home of its own, for which macOS opens some hundred files, and one process has 10,240.
-        REAL_PROGRAM="$out/skill-studio" SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=4 swift test --package-path "$root/window" ;;
+        REAL_PROGRAM="$out/skill-studio" SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=4 swift test "${swift_quiet[@]}" ;;
     *) echo "run.sh program, build, home, open, test or measure" >&2; exit 2 ;;
 esac
