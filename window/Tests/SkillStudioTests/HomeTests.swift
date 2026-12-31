@@ -30,7 +30,7 @@ extension LibraryTests {
         try await addNeeds()
         // One that only an agent may start, and two of one name whose author's words come into the program's reason.
         try write(".agents/skills/house-style/SKILL.md", "---\nname: house-style\ndescription: How we write.\nuser-invocable: false\n---\nWrite so.\n")
-        for folder in ["odd-header", "odd-header-2"] { try write(".agents/skills/\(folder)/SKILL.md", "---\nname: odd-header\ndescription: Has a header of its own.\nExample-Header: harmless: value\n---\nHi.\n") }
+        for folder in ["odd-header", "odd-header-2"] { try write(".agents/skills/\(folder)/SKILL.md", "---\nname: odd-header\ndescription: Has a header of its own.\nExample-Header: [harmless\n---\nHi.\n") }
         let browser = Browser(library: library)
         await browser.start()
         let home = browser.home!
