@@ -1,6 +1,6 @@
 # The Mac app: how people get it, and how it updates itself
 
-Design for step 34, 30 December 2026. Nothing here is built yet.
+Step 34. **34a, built:** the app, its lists and the Homebrew file, all in [ship](../../ship/README.md). **34b, next:** the part in the window that updates.
 
 **[Sparkle](https://sparkle-project.org) 2.11.2, the usual updater for Mac apps, updates the new app. The old app, 0.5.6, comes over through one last
 Rust release, 0.5.7.** From 0.5.6 that is two clicks: one to 0.5.7, one to the new app.
@@ -17,12 +17,19 @@ Rust release, 0.5.7.** From 0.5.6 that is two clicks: one to 0.5.7, one to the n
 
 `ship/` also fills in the Homebrew file, `skill-studio.rb`. All lists are read from the newest release, so they change in the moment it is published.
 
+[lists.py](../../ship/lists.py) makes the lists. Before it signs anything it stops at another bundle id, another Apple team, an app without
+Apple's check, a version that is not above the last one, or a changed `latest.json`; before it writes anything, at a key the apps do not know.
+
 ## How the app does it
 
 - It looks at start, every four hours, and on "Check for Updates…". The window draws the line itself: "Skill Studio 0.6.1 is here", with
   **Update and Restart**. One click loads, checks, installs and restarts. Only a pressed check tells of an error.
-- **One check is ours.** Sparkle alone took an app of another Apple team and one with another bundle id, if its own signature was right. So
-  before installing, the app holds the unpacked one against its own signature: same team, same id. Both are refused then.
+- **Sparkle's strict settings are on:** a list has to be signed and to name this app, the archive is checked before it is unpacked, and
+  only an app can be installed, never an installer.
+- **The app does not check the bundle id and Apple team itself, `ship/` does.** Sparkle does not look at them when its own signature is right. A check
+  in the app would have to read a folder inside Sparkle, and when that changes, no app could be updated any more. Who has the
+  Sparkle key has the signing secrets too, as both are in one place.
+- Two settings that forbid a new Sparkle key for ever stay off: with them, a lost key would strand everybody.
 - If Homebrew's folder `Caskroom/skill-studio` links to this app, the line says `brew upgrade --cask skill-studio` and has no button.
 - Sparkle sends the app's name and version, its own version and the Mac's language. Its report about the Mac stays off.
 
@@ -31,31 +38,32 @@ Rust release, 0.5.7.** From 0.5.6 that is two clicks: one to 0.5.7, one to the n
 1. Before each check it asks macOS for its version. **15 or later: read `latest-macos15.json`. Older, or no answer: read `latest.json`**, as now.
 2. On macOS 13 and 14 Settings says: "This is the last version for this macOS. Newer ones need macOS 15."
 3. Its release carries both lists, with the same content. Without the second one 0.5.7 shows an error until the new app is out.
-4. The same id, Apple team and signing key. Try it with a test address on macOS 15, and on 14 or 13.
+4. **It turns parked skills on again, or asks, before parking goes.** The new app does not list them, so they would seem lost.
+5. The same id, Apple team and signing key. Try it with a test address on macOS 15, and on 14 or 13.
 
 I found no way without it that is as safe: 0.5.6 sends no macOS version, and its updater installed a test app that needs macOS 99, which then does not open.
 
 ## Order at the first release
 
 1. Make the Sparkle key, store it as the secret `SPARKLE_PRIVATE_KEY`, and keep a copy elsewhere.
-2. Publish 0.5.7 and try it. Write the checksum of its `latest.json` into `ship/`: later releases stop if the file differs.
-3. `v0.6.0-rc.1` as a pre-release, which nobody is offered: signed, checked by Apple, opened on both kinds of Mac.
-4. `v0.6.0`. **Not before step 38:** when a person connects their agents, 0.5.6 writes `npx -y skill-studio@latest mcp` into the agents' settings, and
+2. Publish 0.5.7 and try it. Put its `latest.json` into `ship/`.
+3. Finish step 38, `mcp`: when a person connects their agents, 0.5.6 writes `npx -y skill-studio@latest mcp` into the agents' settings, and
    the new command has no `mcp` yet.
+4. `v0.6.0-rc.1` as a pre-release, which nobody is offered: signed, checked by Apple, opened on both kinds of Mac.
+5. `v0.6.0`.
 
 ## What can go wrong for a person
 
 | What | What they see |
 |---|---|
 | No network, or GitHub is down | Nothing at start. After a press, why |
-| Changed archive or list, wrong key, older version, other team or id | "The update was not installed", and why. The old app goes on |
+| Changed archive or list, wrong key, older version | "The update was not installed", and why. The old app goes on |
 | The Mac is too old | Nothing. After a press: "Needs macOS N" |
 | Not tried yet: opened inside the disk image; no right to write to Applications; a change is still running | "Move Skill Studio to Applications first"; macOS asks for an administrator's password; the change ends, then the app restarts |
 | Coming from 0.5.7 | The new window can open behind others |
 
 **Files of 0.5.6.** The new app deletes and changes none of them: `~/.agents/skill-studio.json`, `~/.agents/skills-parked`, folders named
 `.skill-studio-disabled`, `~/.skill-studio`, and `com.skillstudio.app` in `~/Library`. It takes over one choice, "no automatic updates". There is no autostart.
-**One loss to prevent:** skills parked in 0.5.6 are on the disk, but the new app does not list them. 0.5.7 should name them and offer to turn them on first.
 
 ## What cannot be undone
 
@@ -73,11 +81,6 @@ With small throwaway apps, keys and a local address, on an Apple chip. The real 
 | Sparkle in `window/`, Swift 6.4.4, both chips | Builds in 34 s. 0.8 MB more to download, about 11 MB in all; 0.5.6 has 23. MIT license |
 | Sparkle: good update | Installed and restarted, signature whole |
 | Sparkle: changed archive, wrong key, changed list, older version, archive older than its list, needs macOS 99 | All refused, old app whole |
-| Sparkle with our check: other team, other id | Refused, also after quitting. Without it both were installed |
+| Sparkle: another Apple team, another bundle id, with the right key | Installed. That is why `ship/` stops at them |
 | 0.5.6's updater (`tauri-plugin-updater` 2.14.1) in a small app, with an archive of the new form | Installed and restarted, signature whole |
 | The same: changed archive, wrong key, older version | Refused. An archive older than its list says was installed |
-
-## The work, about 1,050 lines in two parts
-
-1. **34a, `ship`, about 450:** app, disk image, archive, lists, Homebrew file, `release.yml`, `checks/app.py`.
-2. **34b, `window/update`, about 600:** the updater and its line (250), window tests (130), `checks/update.py` with the tries above (220).
