@@ -25,7 +25,27 @@ Skill Studio has no users yet, so commands, files and formats may still change.
    to the one in `beta`'s.
 2. Start threads with T3 Code's `delegate_task`. They come back after T3 Code restarts; a Workflow run did not.
 3. Astra reviews it until nothing is left that must or should be fixed, at most three rounds.
-4. Merge it into `beta`, and run the checks there again.
+4. Merge it into `beta`, and run the whole check once on the merged result before `beta` is pushed: see below.
+
+## Which checks, and when
+
+`checks/flow.sh` ends with `checks/cuts.py`, which stops every writing command at every call that changes the disk. That part
+guards people's files and Undo, and it is nearly all of the time: the rest takes about a minute, the whole took 85 and 132
+minutes on 30 December, and more when two ran at once. So it runs whole once for each push to `beta`, and in part before that.
+
+- **Who builds a step** runs the package tests, the step's own file in `checks/`, and
+  `CUTS_ONLY="fix update" sh checks/flow.sh PROGRAM` with the commands the step changed. `CUTS_ONLY=list` names the words;
+  `undo` and `redo` are words too. A step that changes nothing that writes runs `CUTS_ONLY=none`.
+- **Shared code**, which more than one writing command uses, such as `core/change` (the record and Undo) and `core/disk`
+  (the writes): name every command that uses it. When that is all of them, the builder runs the whole check, once, on the
+  step's last commit.
+- **Who reviews** reads the diff and the builder's output, and runs no whole check. One case, to show a finding, is fine.
+- **Who merges** runs `sh checks/flow.sh PROGRAM` with no `CUTS_ONLY` once on the merged result, with the other checks, and
+  only then pushes `beta`. Steps merged together need one run, not one each. A whole run counts for the files it ran on:
+  when `git rev-parse HEAD^{tree}` is the same as then, it is not run again. A commit that changes only `docs/` or `window/`
+  needs none.
+- Never two of them at a time on one Mac. On a busy Mac, `CUTS_WORKERS=3`.
+- A part says "A part, not the whole check" at its end and prints one `ok` line less. Never report it as the whole.
 
 ## Take care
 

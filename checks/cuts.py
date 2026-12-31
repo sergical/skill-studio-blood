@@ -4,6 +4,12 @@ Usage: cuts.py <program> <cut library> <folder for homes>. checks/cut.c is the l
 such call the program makes, and at one of them kills the run after the call, refuses the call, or, for
 a write, writes half the bytes and kills the run.
 
+CUTS_ONLY="fix update" runs a part of it, for a step that changed those commands: the cases that stop `fix`
+or `update`, and those that stop the `undo` or `redo` of one. A word may also be the name of one case.
+CUTS_ONLY=list names every word and its cases. A part ends well when none of its checks failed. It is not
+the whole check: that one, with no CUTS_ONLY, also fails when one kind of check never ran. AGENTS.md says
+who runs which. CUTS_WORKERS is how many homes are worked on at a time, 6 unless it says otherwise.
+
 Each case builds a home and names a command. The command runs once whole, to list its calls and to see
 whether it works. Then, for each call and each way of stopping, it runs in a fresh home and is stopped
 there. What must hold afterwards is one state, not one of several:
@@ -72,6 +78,8 @@ OWN = (f".{OURS}.lock", f".{OURS}.setup", f".{OURS}.new")
 OPEN = (".making", ".undoing", ".redoing")
 SAID_OPEN = ("stays open", "left as it is", "Left as they are", "could not be fully reversed", "move it away to go on")
 QUICK = os.environ.get("CUTS_ONLY", "").split()
+# The commands that `done` runs to build a case's home, while `about` asks for them.
+SETUP = None
 failures = []
 for above in [BASE, *BASE.parents]:
     # An agent would take a skill there for one of the test's own, and commands that should write would find nothing to do.
@@ -169,6 +177,7 @@ def home(h):
 
 def done(h, *commands):
     for command in commands:
+        if SETUP is not None: SETUP.append(command.split()[0])
         assert run(h, command.split()).code == 0, command
 
 
@@ -1029,6 +1038,37 @@ def on_the_way(calls):
     return range(first + 1, len(calls) + 1)
 
 
+# The checks that are no case of CASES, each with the commands it is about.
+EXTRAS = {"filled": {"add"}, "read_later": {"fix", "apply"}, "stuck": {"set", "undo"}, "handed": {"remove", "undo"}, "gone_on": {"set", "undo", "redo"}}
+
+
+def about(case):
+    """The commands a case is about: the one it stops, and for `undo` and `redo` also the one whose change that is, the last one its home was built with."""
+    global SETUP
+    SETUP = []
+    h, cmd = fresh(case)
+    shutil.rmtree(h)
+    made, SETUP = [word for word in SETUP if word not in ("undo", "redo")], None
+    return {cmd[0], *(made[-1:] if cmd[0] in ("undo", "redo") else [])}
+
+
+def only():
+    """The names of the cases and of the other checks that CUTS_ONLY asks for, or nothing when it asks for all. A word nobody knows ends the run: a part that checks nothing must not look like one that passed."""
+    names = {c.__name__: None for c in CASES} | EXTRAS
+    if not QUICK:
+        return None
+    if all(word in names for word in QUICK):
+        return set(QUICK)
+    names = {name: of or about(next(c for c in CASES if c.__name__ == name)) for name, of in names.items()}
+    words = sorted({word for of in names.values() for word in of})
+    unknown = [word for word in QUICK if word not in names and word not in words]
+    if unknown:
+        for word in words:
+            print(f"{word}: {' '.join(name for name, of in names.items() if word in of)}")
+        sys.exit(0 if QUICK == ["list"] else f"FAILED: CUTS_ONLY names {' and '.join(unknown)}, which is no command above and no case")
+    return {name for name, of in names.items() if name in QUICK or of & set(QUICK)}
+
+
 jobs_all = []
 
 
@@ -1044,13 +1084,14 @@ def got(job, none):
 
 
 def main():
+    started, ONLY = time.time(), only()
     probe, cmd = fresh(plain_set)
     r = run(probe, cmd, at=1)
     shutil.rmtree(probe)
     if not (r.fired and r.code == -9 and r.calls):
         sys.exit("FAILED: the cut library is not loaded into the program: no call was counted and no stop happened")
     with concurrent.futures.ThreadPoolExecutor(max_workers=int(os.environ.get("CUTS_WORKERS", "6"))) as pool:
-        for case in [c for c in CASES if not QUICK or c.__name__ in QUICK]:
+        for case in [c for c in CASES if ONLY is None or c.__name__ in ONLY]:
             whole = Whole(case)
             n, jobs, hands, seconds = len(whole.calls), [], [], []
             for k in range(1, n + 1):
@@ -1090,15 +1131,15 @@ def main():
                 # And a link is made just before each call of the taking back, after its look and before its move among them.
                 for j in range(1, len(follows[2]) + 1) if again[0] is deep else ():
                     go(pool, raced, case, whole, again[3], j)
-        if not QUICK or "plain_add" in QUICK:
+        if ONLY is None or ONLY & {"plain_add", "filled"}:
             go(pool, filled)
-        if not QUICK or "plain_fix" in QUICK:
+        if ONLY is None or ONLY & {"plain_fix", "read_later"}:
             go(pool, read_later)
-        for way in ([], ["--let-go"]) if not QUICK or "stuck" in QUICK else ():
+        for way in ([], ["--let-go"]) if ONLY is None or "stuck" in ONLY else ():
             for k in range(1, way_out(way, 0, "after") + 1):
                 go(pool, way_out, way, k, "after")
                 go(pool, way_out, way, k, "fail")
-        for does in (TAKES, REFUSES) if not QUICK or "handed" in QUICK else ():
+        for does in (TAKES, REFUSES) if ONLY is None or "handed" in ONLY else ():
             calls = handed(does, 0, "after", "")[0]
             first = [(go(pool, handed, does, k, how, then), k, how, then) for k in on_the_way(calls) for how in ("after", "fail", "tear") for then in ("undo", "next") if how != "tear" or " write " in calls[k - 1]]
             # What comes next is stopped too, the undo at each call by which it puts the copies back: once for each place where the first stop left the copies.
@@ -1110,7 +1151,7 @@ def main():
                     for j in on_the_way(more) if then == "next" else range(1, next(n for n, c in enumerate(more, 1) if "/record" in c)):
                         go(pool, handed, does, k, how, then, j, "after")
                         go(pool, handed, does, k, how, then, j, "fail")
-        for redo in (False, True) if not QUICK or "gone_on" in QUICK else ():
+        for redo in (False, True) if ONLY is None or "gone_on" in ONLY else ():
             calls, want = gone_on(redo)
             for k in range(1, len(calls) + 1):
                 for how in ("after", "fail"):
@@ -1123,8 +1164,14 @@ def main():
             failures.append(f"FAILED: a check broke: {job.exception()!r}")
     for line in sorted(set(failures))[:60]:
         print(line)
-    print(f"{checked} checks after {stops} stops in {len(CASES)} commands, with {', '.join(f'{n} {k}' for k, n in kinds.items())}: {len(failures)} failed")
-    sys.exit(1 if failures or not checked or not stops or not all(kinds.values()) else 0)
+    minutes, seconds = divmod(round(time.time() - started), 60)
+    print(f"Took {minutes} min {seconds} s with {os.environ.get('CUTS_WORKERS', '6')} at a time.")
+    if ONLY is not None:
+        print(f"A part, not the whole check: {' '.join(sorted(ONLY))}.")
+    ran = len(CASES) if ONLY is None else f"{len([c for c in CASES if c.__name__ in ONLY])} of {len(CASES)}"
+    print(f"{checked} checks after {stops} stops in {ran} commands, with {', '.join(f'{n} {k}' for k, n in kinds.items())}: {len(failures)} failed")
+    # The whole check also fails when one kind of check never ran. A part has only the kinds its cases make.
+    sys.exit(1 if failures or not checked or (ONLY is None and (not stops or not all(kinds.values()))) else 0)
 
 
 main()

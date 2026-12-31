@@ -3,6 +3,9 @@
 # repo's skills also from a folder below, count uses by every agent, set ask, auto and off with every agent's
 # own setting, the wants file, a preview, the history, undo and redo.
 # Usage: checks/flow.sh [path to the built program]. Exits non-zero on the first thing that is wrong.
+# The stops of cuts.py take nearly all of its time. While a step is built, CUTS_ONLY="fix update" runs only
+# those of the commands the step changed, and CUTS_ONLY=none runs none: see cuts.py for the words. Such a run
+# prints one `ok` line less and says at its end that it was a part. AGENTS.md says who runs the whole.
 set -eu
 bin="$(cd "$(dirname "${1:-out/skill-studio}")" && pwd)/$(basename "${1:-out/skill-studio}")"
 all="$(cd "$(mktemp -d)" && pwd -P)"; home="$all/home"; mkdir "$home"
@@ -1683,8 +1686,11 @@ echo "ok: moved folders, OpenCode's two files, and Cursor's folder for Grok Buil
 # Every writing command stopped at every call that changes the disk, and the commands that follow: see cuts.py. It fails when no stop happens.
 cc -dynamiclib -o "$home/cut.dylib" "$(dirname "$0")/cut.c" || fail "the cut library must build: the stops at every call need a C compiler"
 # Beside the home folder and not in it: OpenCode also reads the skills of every folder above the one it runs in.
-mkdir "$all/cuts"; python3 "$(dirname "$0")/cuts.py" "$bin" "$home/cut.dylib" "$all/cuts" || fail "a command stopped at one of its calls did not end as it must"
-echo "ok: what the twenty-second review found stays fixed: a stop at any call is taken back to the very files and folders that were there, what a person adds meanwhile stays, failed tries leave the history usable, and the folder a command runs in changes nothing"
+if [ "${CUTS_ONLY:-}" = none ]; then echo "left out: every stop of cuts.py"
+else
+  mkdir "$all/cuts"; python3 "$(dirname "$0")/cuts.py" "$bin" "$home/cut.dylib" "$all/cuts" || fail "a command stopped at one of its calls did not end as it must"
+  [ -n "${CUTS_ONLY:-}" ] || echo "ok: what the twenty-second review found stays fixed: a stop at any call is taken back to the very files and folders that were there, what a person adds meanwhile stays, failed tries leave the history usable, and the folder a command runs in changes nothing"
+fi
 
 # What the twenty-third review of 28 December found. What a person put into a folder is theirs, also into one a stopped setup made: no cleanup moves it. The owner's right to
 # write is asked of the file and of each folder that moves with it. A stopped turn is judged by what its taking back changes, not by what others changed since.
@@ -1929,3 +1935,4 @@ for root, _, files in os.walk(sys.argv[1]):
         except Exception: print(os.path.relpath(p, sys.argv[1]))' "$home" | sort | sed 's|/changes/[^/]*/|/changes/ID/|' | tr '\n' ' ')"
 [ "$broken" = "case-closed/.agents/skill-studio-blood/changes/ID/change.json case-codexlist/was.toml case-unreadable/.agents/wants.toml " ] || fail "an outside parser refuses a settings file a case did not break on purpose: $broken"
 echo "ok: every TOML, JSON and YAML file left in the homes is one an outside parser reads"
+[ -z "${CUTS_ONLY:-}" ] || echo "A part, not the whole check: of the stops of cuts.py only: $CUTS_ONLY"
