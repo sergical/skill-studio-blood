@@ -202,7 +202,8 @@ and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { 
 - **`history`** names the agents whose logs may be read. When empty, the window clears Activity and skips `uses`. In this case `counted` is null even if there was a count before. No command suggests `uses` while reading history is off for all selected agents.
 - **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. With history allowed, it is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
-  nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.
+  nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. For a skill linked from another checkout, the watch includes the sibling files it needs there, even before they exist.
+  A reader takes the paths of each new answer, since they change with what is there.
 - **`found`** is how many rows there are, also when `--limit` leaves some out.
 - **An agent has a skill** when it loads it and it is not off. `--agent codex` gives those, also where the state is not known, and `--not claude` takes out each name that Claude Code has. `--problems` includes copies that [need a missing skill](#missing-skills), copies from [reported sources](#reported-sources), copies that an agent refuses for their header, and those whose state is not known for an agent that can see them, and those with a [script that may hide code](#scripts-that-may-hide-code) or one that was not looked at. With `--state` it is that state, for the agent or for any: `auto`, `ask`, `off`, `agent-only` or `unknown`.
 - **`--not-used`** gives the skills with 0 sessions, and none whose `used` is null: `said` tells how many those are.
@@ -270,7 +271,8 @@ There is one entry per target. Ordinary `list` and copies without warnings omit 
 - `reads` checks the relative path to a sibling's SKILL.md or to another file of a known sibling.
   It checks both the real folder and the paths by which the agents reach this copy.
 - `starts` checks an explicit Skill tool call against the skills of each agent loading the copy, including plugins.
-  A copy installed only for a different agent cannot satisfy the call.
+  A copy installed only for a different agent cannot satisfy the call. A copy set to `ask` counts only when that agent can start it without the person asking.
+  An unreadable installer record can hide who installed a skill. It does not hide whether an agent can start it.
 - One reader that can reach the target is enough. Agents absent from this Mac and copies they have off do not count as readers.
   An intentional off, an optional reference, a code sample or a name alone gives no warning.
 - `file` is relative to the referring copy. `line` counts from one, including the header.

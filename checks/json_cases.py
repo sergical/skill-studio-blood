@@ -1594,7 +1594,15 @@ Call the Skill tool with "review".
 Call the Skill tool with "quiet".
 Use the `format` skill. Run /other.
 If installed, read `../optional/SKILL.md`.
-Call the Skill tool with "extra" if available.
+Call the Skill tool with "extra" only if available.
+Call the Skill tool twice, for "draft" and "finish" only if installed.
+If installed, read ../charts/SKILL.md and ../graphs/SKILL.md.
+See also [more](../more/SKILL.md).
+Do not read [old notes](../old/SKILL.md).
+
+    Call the Skill tool with "demo".
+    Read ../sample/SKILL.md.
+
 Read ../fallback/SKILL.md (optional).
 Do not read ../retired/SKILL.md.
 ```
@@ -1604,6 +1612,8 @@ Call the Skill tool with "example".
     refs = report / "references"
     refs.mkdir()
     (refs / "steps.md").write_text("# Steps\nRead [forms](../../forms/SKILL.md).\n")
+    # An unknown version of the installer record hides ownership only.
+    (home / ".agents/.skill-lock.json").write_text('{"version":4,"skills":{}}')
     looked, listed, shown = ask(home, "look"), ask(home, "list", "--problems", "report"), ask(home, "show", str(report))
     warnings = [p for p in looked["data"]["problems"] if p["kind"] == "missing-skill"]
     missing = shown["data"]["skills"][0].get("missing", [])
@@ -1620,6 +1630,27 @@ Call the Skill tool with "example".
          not any(p["kind"] == "missing-skill" for p in ask(home, "look")["data"]["problems"])
          and not ask(home, "list", "--problems", "report")["data"]["skills"]
          and "missing" not in ask(home, "show", str(report))["data"]["skills"][0])
+
+    # The only reader that could call review now needs the person to start it.
+    ask(home, "set", "review", "ask", "--agent", "claude")
+    asked = ask(home, "show", str(report))["data"]["skills"][0].get("missing", [])
+    ask(home, "set", "review", "off", "--agent", "claude")
+    case("the Skill tool loses access on ask but a deliberate off is left alone",
+         [x["skill"] for x in asked] == ["review"] and "missing" not in ask(home, "show", str(report))["data"]["skills"][0], asked)
+
+    # The checkout itself is outside every agent's skills folder.
+    home = new_home((), TWO)
+    outside = home / "work"
+    page = skill_at(home, "work/report", "report")
+    page.open("a").write("Read ../forms/SKILL.md.\n")
+    (page.parent / "steps.md").write_text("Read ../tables/SKILL.md.\n")
+    shared = home / ".agents/skills"
+    shared.mkdir(parents=True)
+    (shared / "report").symlink_to(page.parent)
+    watch = ask(home, "list")["data"]["watch"]
+    case("the watch includes just the linked skill's referenced siblings, even before they exist",
+         all(any((outside / n / "SKILL.md").is_relative_to(p) for p in watch) for n in ("forms", "tables"))
+         and not any((outside / "unrelated").is_relative_to(p) for p in watch), watch)
 
 
 def who_needs_it():

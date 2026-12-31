@@ -13,23 +13,57 @@ fn absent(path: str) -> bool needs { disk.Read } {
     try { let _ = disk.Read.stat(disk.Read.resolve(path)?)?; false } catch { std.sys.IoError { kind, .. } => disk.gone(kind) }
 }
 
-fn missing_for(a: Look, all: Vec<Copy>, c: Copy, pages: Vec<str>, unread: Vec<facts.Unread>) -> Vec<answer.Missing> needs { disk.Read } {
-    if c.loads.is_empty() { return [] }
+fn references(a: Look, folder: str, pages: Vec<str>, all: Vec<Copy> = []) -> Vec<links.Link> needs { disk.Read } {
     // The initial scan already read SKILL.md for every ordinary skill.
-    let own = a.at.lookup_str(c.folder)
+    let own = a.at.lookup_str(folder)
     let found: Vec<links.Link> = if own is .Some(k) { a.facts.skills[k].required.clone() } else { [] }
     let data = std.bytes.Bytes.new()
     let room: u64 = 16 * 1024 * 1024
     for file in pages {
         if file == "SKILL.md" && own is .Some(_) { continue }
-        let at = std.path.join(c.folder, file)
-        if file.contains("/") && innermost(all, at) is .Some(other) && other.folder != c.folder { continue }
+        let at = std.path.join(folder, file)
+        if file.contains("/") && innermost(all, at) is .Some(other) && other.folder != folder { continue }
         if room == 0 { break }
         data.clear()
         disk.Read.read_start(at, std.num.min(facts.LONGEST, room), mut data) catch { std.sys.IoError { .. } => continue }
         room -= data.len()
         found.append_move(links.required(file, std.text.from_utf8_lossy(data)))
     }
+    found
+}
+
+/// The watch already covers the siblings in an agent's skills folder.
+/// A link can lead into another checkout. Note just the referenced files there,
+/// including those that do not yet exist, without watching the entire checkout.
+fn watch_siblings(a: Look, rows: Vec<answer.Skill>) needs { disk.Read } {
+    for s in rows {
+        // Plugin folders are already watched with their cache.
+        if !a.at.contains_str(s.path) { continue }
+        let parent = std.path.parent(s.path) ?? "/"
+        if a.facts.places.any({ p => within(parent, p.real) }) { continue }
+        let pages = scan.scripts(s.path, true).pages
+        for x in references(a, s.path, pages) {
+            if x.how is .Reads { let _ = disk.Read.stat(from_skill(s.path, x.path)) catch { std.sys.IoError { .. } => continue } }
+        }
+    }
+}
+
+/// Only a skill location or an agent's plugin inventory can hide a copy.
+/// Installers' lock files say who installed it, not whether an agent can see it.
+fn could_hide(a: Look, readers: Vec<u64>, u: facts.Unread) -> bool {
+    if u.of is .Skills { return u.agents.any { i => readers.contains(i) } }
+    if !(u.of is .Sources) { return false }
+    readers.any { i =>
+        let agent = a.agents[i]
+        let plugins = std.path.join(std.path.parent(agent.switch_file) ?? "/", "plugins")
+        (agent.id is .Claude && u.path == std.path.join(plugins, "installed_plugins.json")) ||
+            (agent.id is .Codex | .Claude && within(u.path, std.path.join(plugins, "cache")))
+    }
+}
+
+fn missing_for(a: Look, all: Vec<Copy>, c: Copy, pages: Vec<str>, unread: Vec<facts.Unread>) -> Vec<answer.Missing> needs { disk.Read } {
+    if c.loads.is_empty() { return [] }
+    let found = references(a, c.folder, pages, all)
     if found.is_empty() { return [] }
     let out: Vec<answer.Missing> = []
     let who = spoken(c.loads.map { i => a.agents[i].name.clone() })
@@ -44,15 +78,17 @@ fn missing_for(a: Look, all: Vec<Copy>, c: Copy, pages: Vec<str>, unread: Vec<fa
             if targets.is_empty() && x.path != "../${name}/SKILL.md" { continue }
             if c.loads.any({ i => ways_to(a, i, c, x).any { p => !absent(p) } }) { continue }
         } else {
-            if targets.any({ o => o.loads.any { i => c.loads.contains(i) } }) { continue }
-            if unread.any({ u => (u.of is .Skills | .Sources) && (u.agents.is_empty() || u.agents.any { i => c.loads.contains(i) }) }) { continue }
+            if targets.any({ o => o.starts.any { i => c.loads.contains(i) } }) { continue }
+            if unread.any({ u => could_hide(a, c.loads, u) }) { continue }
         }
         let why = if read {
             "${who} cannot find ${x.path} from this skill."
         } else if targets.is_empty() {
             "${who} cannot call ${name} with the Skill tool. No copy was found."
+        } else if targets.any({ o => o.loads.any { i => c.loads.contains(i) } }) {
+            "${who} cannot call ${name} with the Skill tool. It can only be started when you ask."
         } else {
-            "${who} cannot call ${name} with the Skill tool from here. No installed copy is visible to ${who}."
+            "${who} cannot call ${name} with the Skill tool. No installed copy is visible from here."
         }
         out.push(answer.Missing { skill: name, how: x.how, file: x.file.clone(), line: x.line, agents: c.loads.map { i => a.agents[i].key.clone() }, why })
     }
