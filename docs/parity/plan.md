@@ -288,6 +288,21 @@ parking goes. Every later release carries the old list unchanged. The first rele
 were connected in the old app start from npm. [ship-app.md](ship-app.md) has the order.
 The homepage, docs, README and setup prompt describe parking and the MCP server. They must change with the first release, and no step here does it.
 
+### Changes since the Rust comparison on 28 December
+
+Check these before calling the rewrite complete. The command, window and MCP must give the same answer wherever they offer the action.
+Use temporary homes and local sources. For a refusal, compare the files and the history before and after.
+
+| Steps | What must hold | How to tell |
+|---|---|---|
+| 19, 21, 22, 31, 37 | [Reported sources](https://github.com/sergical/skill-studio/issues/1264) need a separate warning and permission. Checking scripts alone misses a reported source. | Use the Rust list's test entry with a local URL. Add and update must stop before fetching that source. A bulk update skips it, says why and updates a clean neighbour. Ordinary trust cannot stand in for explicit permission. |
+| 21–23 | Keep [edits made during a download](https://github.com/sergical/skill-studio/issues/1188) and [edits in dotagents plugins](https://github.com/sergical/skill-studio/issues/1051). | Pause the source, save an edit, finish the download. Check that edit and an edited sibling plugin after update and Undo. Blood writes the selected folders itself, so the plugin should never change. |
+| 8, 19, 22, 30b | Undo covers [every folder added](https://github.com/sergical/skill-studio/issues/1214), protects [an edited agent copy](https://github.com/sergical/skill-studio/issues/1210) and agrees with [history](https://github.com/sergical/skill-studio/issues/1246). | Stop an add with two matching names and an update with two copies. Keep a later edit in the agent copy even when the shared copy is gone. A [failed add with no writes](https://github.com/sergical/skill-studio/issues/1259) must offer no Undo. |
+| 8, 30b, 32 | [One history for the Dock and shell](https://github.com/sergical/skill-studio/issues/1240) | Set XDG_DATA_HOME only in the shell. Change a skill there, then find and undo that change in the window. |
+| 10, 11, 28 | [Warnings about skill references and invocation](https://github.com/sergical/skill-studio/issues/1019) | Show the evidence for a missing skill, a home path that will not travel, and a change in who can invoke a skill. |
+| 17, 19, 21, 22 | [Stalled connections](https://github.com/sergical/skill-studio/issues/1250) must end, and a [permission-only update](https://github.com/sergical/skill-studio/issues/1232) counts. | Try a server that accepts and never answers. Then change only the executable bit in git. Check the installed mode and Undo. |
+| 7b, 32, 37 | [Off in one repo](https://github.com/sergical/skill-studio/issues/1273) | Try both a repo skill and a home skill. Warn before writing a tracked file, check a second repo stays on, then undo. |
+
 ## 5. Choices made
 
 Sergiy was shown these four on 28 December 2026 and then asked to work through the whole plan and build what is best.
