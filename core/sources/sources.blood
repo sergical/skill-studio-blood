@@ -51,7 +51,7 @@ pub struct Plugin { state: Option<Power>, can: Vec<Power>, by: Option<str>, why:
 /// for. `scope`, `folder` and `plugin` are a plugin's: whom it was installed for, where its files lie, and how it stands. `skills` is `None` when it is not known which it has. docs/json.md says it
 /// field by field.
 @derive(Eq, Show, std.Json)
-pub struct Source { installer: Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, records: Vec<str>, takes: Option<Takes>, folder: Option<str>, at: At, plugin: Option<Plugin>, skills: Option<Vec<Skill>> }
+pub struct Source { installer: Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, records: Vec<str>, takes: Option<Takes>, folder: Option<str>, at: At, plugin: Option<Plugin>, skills: Option<Vec<Skill>>, @std.Json(omit_empty) reported_source: Option<bool> = .None }
 
 /// A skill that no record names.
 @derive(Eq, Show, std.Json)
@@ -258,9 +258,10 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
     let (mine, has): (Vec<Source>, Vec<Vec<Skill>>) = ([], [])
     for row in rows {
         let key = key_of(row.address ?? row.from)
-        let at = mine.find_index { s => key_of(s.address ?? s.name) == key } ?? mine.len()
+        let mark: Option<bool> = if reported(row.from) || (row.address is .Some(a) && reported(a)) { .Some(true) } else { .None }
+        let at = mine.find_index { s => s.reported_source == mark && key_of(s.address ?? s.name) == key } ?? mine.len()
         if at == mine.len() {
-            mine.push(Source { installer: r.installer, name: row.from.clone(), address: row.address.clone(), repo: r.repo.clone(), scope: .None, records: r.files.clone(), takes: .None, folder: .None, at: row.at.clone(), plugin: .None, skills: .None })
+            mine.push(Source { reported_source: mark, installer: r.installer, name: row.from.clone(), address: row.address.clone(), repo: r.repo.clone(), scope: .None, records: r.files.clone(), takes: .None, folder: .None, at: row.at.clone(), plugin: .None, skills: .None })
             has.push([])
         }
         if mine[at].takes is .None { mine[at].takes = row.takes.clone() }
@@ -373,6 +374,7 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
 /// Takes what may be secret out of every address.
 fn Origins.make_public(mut out: Origins) {
     for i in 0..out.sources.len() {
+        if out.sources[i].installer.has_plugins() && out.sources[i].address is .Some(a) && reported(a) { out.sources[i].reported_source = .Some(true) }
         out.sources[i].name = public(out.sources[i].name)
         out.sources[i].address = if out.sources[i].address is .Some(a) { .Some(public(a)) } else { .None }
         out.sources[i].skills = if out.sources[i].skills is .Some(all) { .Some(all.map { k => Skill { name: public(k.name), before: if k.before is .Some(b) { .Some(public(b)) } else { .None }, ..k.clone() } }) } else { .None }

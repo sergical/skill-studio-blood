@@ -21,7 +21,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--not", takes: "AGENT", about: "without the skills that this agent has too" }
         Extra { name: "--state", takes: "STATE", about: "only those that are ${STATES} for the agent, or for any" }
         Extra { name: "--not-used", takes: "", about: "only those without a use in that time. One of which that is not known is left out" }
-        Extra { name: "--problems", takes: "", about: "only those that some agent refuses, whose state is not known, or with a script that may hide the code it runs or was not looked at. That a skill is not among them does not mean it is safe" }
+        Extra { name: "--problems", takes: "", about: "only those from a source reported for malware, that some agent refuses, whose state is not known, or with a script that may hide the code it runs or was not looked at. That a skill is not among them does not mean it is safe" }
         Extra { name: "--source", takes: "NAME", about: "only those from this source, or ${BY_HAND}" }
         Extra { name: "--history", takes: "", about: "for hide: only its history. It is not read, and what the agent used is not known" }
         Extra { name: "--diff", takes: "", about: "compare the copies of the skill" }
@@ -33,6 +33,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--newest", takes: "", about: "follow the newest again, and no pin" }
         Extra { name: "--original", takes: "", about: "as the source has it, and give up what you edited here" }
         Extra { name: "--mine", takes: "", about: "keep what you edited where the new version changed the same lines, and take the rest" }
+        Extra { name: "--allow-reported-source", takes: "", about: "allow this command to fetch from sources reported for malware. Use only if you are sure. Any --trust requirement still applies" }
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
@@ -59,7 +60,7 @@ fn commands() -> Vec<Command> {
         Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
         Command {
             name: "outdated", words: ["[NAME]"], about: "which skills have a newer version, and which sources have moved on past your pin"
-            more: "NAME is a skill or a source. It asks each source with your own git and its logins, and compares each skill's own folder. Nothing is changed.", ..read.clone()
+            more: "NAME is a skill or a source. It skips sources reported for malware. It asks the rest with your own git and its logins, and compares each skill's own folder. Nothing is changed.", ..read.clone()
         }
         Command {
             name: "uses", words: ["[NAME]"], options: ["--days", "--since", "--until", "--here", "--agent"], about: "how often each skill was typed, called or read in the last 30 days"
@@ -90,8 +91,8 @@ fn commands() -> Vec<Command> {
             more: "NAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.", ..write.clone()
         }
         Command {
-            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--here", "--scope", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
-            more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nWhat you edited in a skill of your own stays, together with what is new. Where both changed the same lines nothing of it is changed, and the answer shows them: then --mine keeps yours there and takes the rest. An edited skill of an installer is left alone, see own.\nOne that is pinned to a tag or a commit is left alone too. --pin moves it and its pin, and --newest lets it follow the newest again.\n--original brings what the source has in the place of your edits. With --preview it names the files that would lose them, and undo brings them back. \n--from moves one skill to another source, such as your fork of its repo: update pdf --from me/skills. It is the skill of that name there, or the one in the folder that SOURCE names. An edited skill goes too when your files are those of the new source.\nIt takes --trust for a source that no skill here is from yet, and when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
+            name: "update", words: ["[NAME...]"], options: ["--all", "--pin", "--newest", "--from", "--original", "--mine", "--trust", "--allow-reported-source", "--here", "--scope", "--preview"], about: "bring skills to the newest version of their git repo, whoever installed them, or a plugin"
+            more: "NAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nWhat you edited in a skill of your own stays, together with what is new. Where both changed the same lines nothing of it is changed, and the answer shows them: then --mine keeps yours there and takes the rest. An edited skill of an installer is left alone, see own.\nOne that is pinned to a tag or a commit is left alone too. --pin moves it and its pin, and --newest lets it follow the newest again.\n--original brings what the source has in the place of your edits. With --preview it names the files that would lose them, and undo brings them back. \n--from moves one skill to another source, such as your fork of its repo: update pdf --from me/skills. It is the skill of that name there, or the one in the folder that SOURCE names. An edited skill goes too when your files are those of the new source.\nUpdates skip sources reported for malware with --all and stop for a named skill or source. Only --allow-reported-source permits fetching from them.\nIt takes --trust for a source that no skill here is from yet, and when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.", ..write.clone()
         }
         Command {
             name: "own", words: ["NAME..."], options: ["--here", "--preview"], about: "keep a skill that an installer put here as your own, so that no installer writes over what you edit in it"
@@ -106,7 +107,7 @@ fn commands() -> Vec<Command> {
             more: "It shows 10, or with --limit up to ${store.MOST}, and says which of them are on this Mac already. Nothing is put here: add SOURCE NAME --preview shows one whole, and without --preview adds it.\nOnly your words are sent, to Skill Studio's server, which asks skills.sh. What is on this Mac is compared here, and no name of it leaves.", ..read.clone()
         }
         Command {
-            name: "add", words: ["SOURCE", "[NAME]"], options: ["--pin", "--trust", "--here", "--preview"], about: "put a copy of the skill in the folder SOURCE, or the skill NAME of a git repo, where every agent on this Mac has it"
+            name: "add", words: ["SOURCE", "[NAME]"], options: ["--pin", "--trust", "--allow-reported-source", "--here", "--preview"], about: "put a copy of the skill in the folder SOURCE, or the skill NAME of a git repo, where every agent on this Mac has it"
             more: "SOURCE is a folder on this Mac, or a git repo: owner/repo, a folder in one as in owner/repo/skills, an address on GitHub or skills.sh, or any https or ssh address. What begins with /, ~ or . is always a folder here, and so is anything else that is there.\nA repo's skills are listed, and with NAME and --preview one of them is shown whole, before you have it. NAME may be its folder there. With NAME alone it is put on this Mac, and ~/${WANTS} says where it is from. Your own git asks, with its logins.\nIt takes --trust when no skill of that source is here yet, when the pin is a commit, or when a script in it may hide the code it runs.\nThe copy goes to ~/${SHARED}, or with --here to ${SHARED} of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. A folder that is copied stays as it is, and its .git is not copied.", ..write.clone()
         }
         Command {
@@ -135,7 +136,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, allow_reported_source: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -169,6 +170,7 @@ fn read_words(given: Vec<str>) -> Asked {
         out.not_used = out.not_used || word == "--not-used"
         out.problems = out.problems || word == "--problems"
         out.diff = out.diff || word == "--diff"
+        out.allow_reported_source = out.allow_reported_source || word == "--allow-reported-source"
         out.trust = out.trust || word == "--trust"
         out.all = out.all || word == "--all"
         out.newest = out.newest || word == "--newest"

@@ -44,7 +44,8 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
 fn record_of(from: sources.Origins, count: Option<(answer.Counted, Map<str, Option<answer.Count>>)>, s: answer.Skill) -> answer.Record {
     let of = from.of_skill(s.path, "")
     let used: Option<answer.Count> = if count is .Some((_, uses)) { uses.lookup_str(s.name) ?? .None } else { .None }
-    answer.Record { sources: if !of.not_known.is_empty() { .None } else { .Some(of.sources.map { x => x.name.clone() }) }, used, by_agent: .None }
+    let reported: Option<bool> = if of.sources.any({ x => x.reported_source == .Some(true) }) { .Some(true) } else { .None }
+    answer.Record { reported_source: reported, sources: if !of.not_known.is_empty() { .None } else { .Some(of.sources.map { x => x.name.clone() }) }, used, by_agent: .None }
 }
 
 /// All that `list` and `show` could not read, and that may hide a skill, a state, a source or a use.
@@ -135,7 +136,7 @@ fn list(who: Vec<agents.Agent>, home: str, folder: str, asked: Asked) -> answer.
     // Only this filter reads the scripts, so that every other `list` stays as fast.
     if asked.problems {
         for s in mut rows { s.scripts = .Some(scripts_of(s.path)) }
-        rows.retain { s => (s.scripts is .Some(x) && !(x.may_hide.is_empty() && x.not_looked_at.is_empty())) || s.each.any { e => e.refuses || (e.loads && e.state is .None) } }
+        rows.retain { s => (s.record is .Some(r) && r.reported_source == .Some(true)) || (s.scripts is .Some(x) && !(x.may_hide.is_empty() && x.not_looked_at.is_empty())) || s.each.any { e => e.refuses || (e.loads && e.state is .None) } }
     }
     let unsure = if asked.not_used { rows.count { s => uses_of(s) is .None } } else { 0 }
     if asked.not_used { rows.retain { s => uses_of(s) == .Some(0) } }
@@ -210,7 +211,7 @@ fn table(home: str, parts: Vec<Part>, of: Map<str, u64>, rows: Vec<answer.Skill>
     let out = "  ${padded("name", wide)}   uses  ${padded("state", long)}  from\n"
     for i in 0..rows.len() {
         let s = rows[i]
-        let from = if s.record is .Some(r) && r.sources is .Some(all) { if all.is_empty() { "by hand" } else { std.text.join(all.map { n => answer.short(home, n) }, ", ") } } else { "not known" }
+        let from = if s.record is .Some(r) && r.reported_source == .Some(true) { "${REPORTED} ${CAUTION}" } else if s.record is .Some(r) && r.sources is .Some(all) { if all.is_empty() { "by hand" } else { std.text.join(all.map { n => answer.short(home, n) }, ", ") } } else { "not known" }
         let part = of.lookup_str(row_key(s)) ?? 0
         let top = if part > 0 { answer.short(home, parts[part].a.facts.folder) } else { "" }
         let twice = rows.count { x => x.name == s.name } > 1

@@ -1,0 +1,22 @@
+/// The warning and refusal name no account. Only the person can give
+/// permission, for this command alone, independent of script trust.
+namespace app
+
+const REPORTED: str = "This source is on the list of sources reported for malware."
+const CAUTION: str = "Do not use this skill until you have checked what it does."
+
+fn reported_refusal<T>(result: str = "Nothing was fetched or changed.") -> answer.Answer<T> {
+    answer.Answer { error: .Some("reported_source"), ..answer.refused(.Failed, "${REPORTED} ${result} If you are sure it is safe, run the command again with --allow-reported-source.") }
+}
+
+/// Drop reported sources before asking Git even for a comparison. Blood
+/// fetches each source itself, including those recorded by dotagents.
+fn skip_reported(mut all: Vec<Entry>) -> Vec<str> {
+    let names: Vec<str> = []
+    for e in all {
+        if e.of.reported_source != .Some(true) { continue }
+        for k in e.held.skills { if !names.contains(k.name) { names.push(k.name.clone()) } }
+    }
+    all.retain { e => e.of.reported_source != .Some(true) }
+    names
+}

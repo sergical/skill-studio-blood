@@ -1,0 +1,31 @@
+/// The catalog lists whole GitHub repos and whole hosts elsewhere. Check the
+/// spelling in the record as well as the address Git would actually ask.
+namespace sources
+
+pub fn reported(source: str) -> bool {
+    let word = std.text.lower(source.trim())
+    if word.is_empty() || word.starts_with("/") || word.starts_with(".") || word.starts_with("~") || word.starts_with("file:") { return false }
+    if !word.starts_with("git://") { word = std.text.strip_prefix(word, "git:") ?? std.text.strip_prefix(word, "github:") ?? word }
+    let url = word.contains("://")
+    let address = cut(cut(if url { cut(word, "://").1 } else { word }, "?").0, "#").0
+    let (host, path) = cut(address, "/")
+    // SSH also accepts git@host:owner/repo. In a URL a colon starts the port.
+    while host.contains("@") { host = cut(host, "@").1 }
+    if host.contains(":") {
+        if !url { path = "${cut(host, ":").1}/${path}" }
+        host = cut(host, ":").0
+    }
+    host = std.text.strip_suffix(host, ".") ?? host
+    let github = host == "github.com" || host == "www.github.com"
+    if !github && (url || host.contains(".")) { return REPORTED.any { x => x == host } }
+    let parts = path.split("/").filter { p => !p.is_empty() }
+    if github {
+        if parts.len() < 2 { return false }
+        host = parts[0].clone()
+        parts = parts.slice(1, parts.len())
+    }
+    if parts.is_empty() { return false }
+    let repo = cut(parts[0], "@").0
+    let key = "${host}/${std.text.strip_suffix(repo, ".git") ?? repo}"
+    REPORTED.any { x => x == key }
+}

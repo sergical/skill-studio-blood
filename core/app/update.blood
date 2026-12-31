@@ -90,6 +90,7 @@ fn follows(asked: Asked) -> Vec<str> {
     if asked.newest { out.push("--newest") }
     if asked.original { out.push("--original") }
     if asked.mine { out.push("--mine") }
+    if asked.allow_reported_source { out.push("--allow-reported-source") }
     out
 }
 /// The other options of `update` that go into each command it offers in the place of the one that was asked.
@@ -169,7 +170,7 @@ struct Fresh { spot: change.Edit, files: str, of: sources.Source, skill: sources
 struct Go { k: answer.Aged, spot: change.Edit, skill: sources.Skill, with: Vec<str>, asked: bool, copies: u64 }
 
 /// What `update` fetched and judged before it changes anything, asked for by `args`, with `rest` behind them, for the home folder or the repo at `base`. `moves` says that the person asked for another pin.
-struct News { args: Vec<str>, rest: Vec<str>, base: str, moves: bool, all: Found }
+struct News { args: Vec<str>, rest: Vec<str>, base: str, moves: bool, all: Found, skipped: Option<Vec<str>> = .None }
 /// `same` are the skills that are the newest already, `stay` why pinned ones are not touched, and `more` what else there is to say, each as a sentence without its end.
 struct Found { fresh: Vec<Fresh>, same: Vec<str>, stay: Vec<str>, more: Vec<str>, left: Vec<answer.Left>, next: Vec<answer.Next> }
 fn nothing_found() -> Found { Found { fresh: [], same: [], stay: [], more: [], left: [], next: [] } }
@@ -421,6 +422,14 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
             let no: answer.Answer<answer.Changed> = no_source(a, every, r.home, word)
             return .Err(answer.Answer { said: "Nothing was changed. ${no.said}", ..no })
         }
+        if !asked.allow_reported_source {
+            let skipped = skip_reported(mut found)
+            if !skipped.is_empty() {
+                if !asked.all { return .Err(reported_refusal<answer.Changed>()) }
+                out.all.stay.push("Skipped ${spoken(skipped)} because of a malware report about the source")
+                out.skipped = .Some(skipped)
+            }
+        }
         if !own && !asked.from.is_empty() { return .Err(because("--from is for one skill, and ${sources.public(word)} is a source. Move its skills one by one", [])) }
         if !own && (asked.original || asked.mine) { return .Err(because("${if asked.mine { "--mine leaves out what the authors changed" } else { "--original gives up what you edited" }}, and ${sources.public(word)} is a source. Name the skills one by one", [])) }
         for e in found { named.push(own); all.push(e.clone()) }
@@ -448,7 +457,7 @@ fn news_of(r: Run, asked: Asked, room: str) -> Result<News, answer.Answer<answer
         // Without the edits it is the version that the person pinned it to.
         if asked.original && follow is .None && all[i].shown.pin is .Some(p) && !(all[i].of.installer is .Dotagents && fetch.is_hex(p)) { all[i].held.follow = .Named { name: p.clone() } }
     }
-    let (found, met, moving): (Vec<answer.Origin>, Vec<(sources.Installer, str)>, Vec<(sources.Source, Vec<str>)>) = (asked_all(all, room), [], [])
+    let (found, met, moving): (Vec<answer.Origin>, Vec<(sources.Installer, str)>, Vec<(sources.Source, Vec<str>)>) = (asked_all(all, room, asked.allow_reported_source), [], [])
     let go: Vec<Vec<Go>> = all.map { _ => [] }
     let old_at = found.map { o => if to_new is .Some(b) && o.newest is .None { b.address.clone() } else { o.address.clone() ?? "" } }
     if to_new is .Some(b) { found = led_to(b, all, found, room) }
@@ -632,7 +641,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
             return answer.Answer { next: n.next.clone(), data, ..answer.refused(.Failed, "Nothing was changed. ${std.text.join(n.left.map { l => "${l.why}." }, "\n")}") }
         }
         let folders = n.same.map { name => disk.firm(std.path.join(news.base, "${SHARED}/${name}")) }
-        return partly(answer.Answer { next: n.next.clone(), ..answer.done("Nothing to change${if rest.is_empty() { ": no record names a skill from git ${if news.base == r.home { "for every folder" } else { "in this repo" }}." } else { ".\n${rest}" }}", answer.Changed { updates: .Some([]), ..unchanged(from_here(r, a), folders) }) }, n.left)
+        return partly(answer.Answer { next: n.next.clone(), ..answer.done("Nothing to change${if rest.is_empty() { ": no record names a skill from git ${if news.base == r.home { "for every folder" } else { "in this repo" }}." } else { ".\n${rest}" }}", answer.Changed { skipped_reported: news.skipped.clone(), updates: .Some([]), ..unchanged(from_here(r, a), folders) }) }, n.left)
     }
     // Of a folder that two records name one exchange is made. A skill whose files are the same goes along unseen when others of its row change.
     let (told, quiet, first): (Vec<Fresh>, Vec<str>, str) = ([], [], "")
@@ -749,7 +758,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
         let ask = all.filter { u => !u.trust.is_empty() }
         if !ask.is_empty() { args.push("--trust") }
         for u in ask { said.push("${u.name} would take --trust. ${doubted(u.trust, u.source)}\n") }
-        let out = answer.done("${asked} would update ${plural(names.len(), "skill")}. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}\n", answer.Changed { updates: .Some(all), ..unchanged(seen, []) })
+        let out = answer.done("${asked} would update ${plural(names.len(), "skill")}. Nothing was changed.\n${said.trim_end()}${also_hidden(r, c)}\n", answer.Changed { skipped_reported: news.skipped.clone(), updates: .Some(all), ..unchanged(seen, []) })
         out.next.push(answer.Next { say: "To do that${if ask.is_empty() { "" } else { ", when you trust it" }}", args })
         out.next.append_cloned(n.next)
         return partly(out, n.left)
@@ -757,7 +766,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     change.keep(r.root, id, .Make)?
     let now = look(r.who, r.home, news.base)
     let here = from_here(r, now)
-    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("Updated ${plural(names.len(), "skill")}.\n${said}${standing_for(r, here, now, folders)}", answer.Changed { updates: .Some(all), ..changed(was, here, folders) }) }
+    let out = answer.Answer { undo: .Some(id.clone()), ..answer.done("Updated ${plural(names.len(), "skill")}.\n${said}${standing_for(r, here, now, folders)}", answer.Changed { skipped_reported: news.skipped.clone(), updates: .Some(all), ..changed(was, here, folders) }) }
     out.next.push(take_back(id))
     out.next.append_cloned(n.next)
     partly(out, n.left)

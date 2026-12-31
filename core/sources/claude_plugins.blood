@@ -229,11 +229,14 @@ fn claude_plugins(f: facts.Facts, user: str, mut out: Vec<Source>, mut lost: Vec
     for i in 0..names.len() {
         let .List { items } = values[i] else { lose(mut lost, damaged(file, "It does not say how ${names[i]} was installed")); unsure.push(root.clone()); continue }
         let (name, market) = cut(names[i], "@")
+        // Claude refreshes the marketplace even when another repo hosts the plugin.
+        let catalog = markets.get(market) ?? .Null
+        let listed = address_in(catalog.get("source") ?? .Null) is .Some(address) && reported(address)
         for j in 0..items.len() {
             let v = items[j]
             let repo = some(facts.text(v, "projectPath"))
             if repo is .Some(r) && !dirs.contains(r) { continue }
-            let offer = offer_of(markets.get(market) ?? .Null, name, mut lost, mut unsure)
+            let offer = offer_of(catalog, name, mut lost, mut unsure)
             let live = if offer.live is .Some(l) { there(l) } else { false }
             let dir = if live { offer.live ?? "" } else { facts.text(v, "installPath") }
             let kept = !dir.is_empty() && there(dir)
@@ -249,6 +252,7 @@ fn claude_plugins(f: facts.Facts, user: str, mut out: Vec<Source>, mut lost: Vec
             let at = At { pin: offer.pin.clone(), commit: if live { .None } else { some(facts.text(v, "gitCommitSha")) }, version: if version == "unknown" { .None } else { some(version) } }
             let stands = stands_by(names[i], settings, f.home)
             let source = Source { installer: .ClaudePlugin, name: names[i].clone(), address: offer.address.clone(), repo, scope: some(facts.text(v, "scope")), records: [file.clone()], takes: .None, folder: if kept { .Some(dir.clone()) } else { .None }, at: at.clone(), plugin: .None, skills: .None }
+            if listed { source.reported_source = .Some(true) }
             if clash || (kept && own is .None && there(manifest)) {
                 unsure.push(dir)
             } else {
