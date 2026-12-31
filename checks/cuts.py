@@ -705,7 +705,7 @@ def closed(case, whole, k, j=0, jhow="after"):
     run(h, cmd, at=k)
     now = State(h, "-")
     # A copy that was removed, and a skill that was added or removed, move whole, with whatever bits their files have: they are not asked here.
-    mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith((".codex/", ".agents/skills/csv/", "r/.agents/skills/"))] if kept(h) == was_kept else []
+    mine = [h / rel for rel in now.ids if now.ids[rel] != before.ids.get(rel) and (h / rel).is_file() and not (h / rel).is_symlink() and not rel.startswith((".codex/", ".agents/skills/csv/", ".agents/skills/skill-studio/", "r/.agents/skills/"))] if kept(h) == was_kept else []
     for p in mine:
         os.chmod(p, 0o444)
     follows = []
@@ -745,7 +745,7 @@ def leaned(case, whole, k, where, j=0, jhow="after"):
             slot.parent.mkdir(parents=True, exist_ok=True)
             slot.symlink_to(os.path.relpath(above, slot.parent))
             # A skill that a stopped `add`, or undo of a `remove`, brought goes again: a link to the whole folder is no link to that skill, and still leads to the folder.
-            links += [slot / f.name for f in folders if f.parent == above and f.name != "csv"]
+            links += [slot / f.name for f in folders if f.parent == above and f.name not in ("csv", "skill-studio")]
         folders = []
     for folder in folders:
         link = base / ".claude/skills" / f"{folder.name}-{len(links)}"
