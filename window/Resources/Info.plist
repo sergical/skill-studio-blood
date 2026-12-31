@@ -7,10 +7,14 @@
 	<key>CFBundleExecutable</key><string>SkillStudio</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.0.1</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleShortVersionString</key><string>set by window/bundle.sh</string>
+	<key>CFBundleVersion</key><string>set by window/bundle.sh</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>NSAccentColorName</key><string>AccentColor</string>
+	<key>NSDesktopFolderUsageDescription</key><string>Skill Studio looks for skills in your projects here, so you can see and manage them.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Skill Studio looks for skills in your projects here, so you can see and manage them.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Skill Studio looks for skills in your projects here, so you can see and manage them.</string>
 	<key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

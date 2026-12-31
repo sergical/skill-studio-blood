@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "The tool that signs the archive for 0.5.6 and 0.5.7, the one that signed their own updates",
+  "dependencies": { "@tauri-apps/cli": "2.13.1" }
+}
