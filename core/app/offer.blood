@@ -76,11 +76,9 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
         s.skills = [dir]
     }
     let several = asked.words.len() > 2
-    // A folder is counted from the top of the repo and may be one that is not listed, as where it is asked for alone.
-    if several { for word in asked.words.slice(1, asked.words.len()) {
-        let dir = std.path.normalize(word)
-        if word.contains("/") && !s.skills.contains(dir) && s.all.any({ i => i.path == "${dir}/SKILL.md" && i.mode.starts_with("100") }) { s.skills.push(dir) }
-    } }
+    // A folder is counted from the top of the repo and may be one that is not listed, as where it is asked for alone. A name means one of those that are.
+    let listed = s.skills.len()
+    if several { for word in asked.words.slice(1, asked.words.len()) { if word.contains("/") { for dir in s.below(std.path.normalize(word)) { if !s.skills.contains(dir) { s.skills.push(dir.clone()) } } } } }
     let source = answer.ReadAt { name: t.name.clone(), address: t.address.clone(), pin: s.pin.clone(), commit: s.commit.clone(), inside: s.inside.clone() }
     // Whatever a branch or a tag is called, a whole hash is a commit, which may be a stranger's.
     let bare = s.pin is .Some(p) && fetch.is_commit(p)
@@ -114,10 +112,11 @@ fn offered(r: Run, asked: Asked, t: sources.Typed, instead: str, git: str, files
     if several {
         let picks: Vec<answer.Offered> = []
         for word in asked.words.slice(1, asked.words.len()) {
-            let its = if word.contains("/") { all.filter { k => k.inside == std.path.normalize(word) } } else { all.filter { k => k.name == word } }
-            if its.is_empty() && !word.contains("/") { its = all.filter { k => (std.path.file_name(k.inside) ?? "") == word } }
+            let its: Vec<answer.Offered> = []
+            if word.contains("/") { let dirs = s.below(std.path.normalize(word)); its = all.filter { k => dirs.contains(k.inside) } } else { its = all.slice(0, listed).filter { k => k.name == word } }
+            if its.is_empty() && !word.contains("/") { its = all.slice(0, listed).filter { k => (std.path.file_name(k.inside) ?? "") == word } }
             if its.is_empty() { return answer.Answer { next: [answer.Next { say: "To see all ${count}", args: words_for(source, if s.inside == "." { "" } else { s.inside }, asked.here) }], ..answer.refused(.Failed, "${t.name} has no skill called ${word}${at}.${if closest(names, word) is .Some(x) { " Did you mean ${x}?" } else { "" }}") } }
-            if its.len() > 1 { return answer.Answer { next: its.map { k => answer.Next { say: k.inside.clone(), args: words_for(source, k.inside, asked.here) } }, ..answer.refused(.Failed, "${t.name} has ${its.len()} skills called ${word}${at}. Ask for one by its folder.") } }
+            if its.len() > 1 { return answer.Answer { next: its.map { k => answer.Next { say: k.inside.clone(), args: words_for(source, k.inside, asked.here) } }, ..answer.refused(.Failed, "${t.name} has ${its.len()} skills ${if word.contains("/") { "in" } else { "called" }} ${word}${at}. Ask for one by its folder.") } }
             if !(picks.any { k => k.inside == its[0].inside }) { picks.push(its[0].clone()) }
         }
         all = picks

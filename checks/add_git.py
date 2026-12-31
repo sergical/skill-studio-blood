@@ -177,6 +177,8 @@ def several():
     case("what the preview offers leaves the same files as adding them one by one, one undo takes all away, and redo brings them back", a["end"] == "Done" and {"hammer", "nail", "saw"} <= {k["name"] for k in a["data"]["skills"]} and after == now(alone) and gone and now(both) == after, [look["next"], a, sorted(p for p in {**after, **now(alone)} if after.get(p) != now(alone).get(p)), gone])
     two, nested = do(both, "add", "acme/kit", "nail", "saw", "--trust"), do(new("nested"), "add", "acme/kit", "hammer", "skills/hammer/examples/inner", "--trust")
     case("a name that two folders have is refused beside others as it is alone, with the folders to choose from, and so are two skills that bring one name", [x["end"] for x in (two, nested)] == ["Failed"] * 2 and [n["args"][2] for n in two["next"]] == ["skills/nail", "tools/nail"] and "two skills called inner" in nested["said"], [two, nested])
+    b = new("folders"); a = do(b, "add", "acme/kit", "saw", ".claude/skills", "--trust")
+    case("a folder that is not listed and has one skill goes in beside a name", a["end"] == "Done" and sorted(p.name for p in (b / ".agents/skills").iterdir()) == ["own", "saw"], a)
     # Claude Code comes after the first skill, so that one gets a link and the other its files.
     ends = []
     for first, way in (("hammer", lambda h: do(h, "add", "acme/kit", "hammer", "saw", "--preview")["next"][0]), ("saw", lambda h: do(h, "add", "acme/kit", "saw", "hammer")["next"][1])):
