@@ -263,8 +263,11 @@ def same_name():
     home = new("same", "dot"); d = home / ".agents"; write(d / "skills/late/SKILL.md", text_of("late", "Mine.\n")); write(d / "agents.toml", (d / "agents.toml").read_text() + 'exclude = ["old", "tool"]\n'); commit({"skills/late/SKILL.md": text_of("late", "Theirs.\n"), "skills/another/SKILL.md": text_of("another")}); a = do(home, "update", "csv")
     # When this fails: `say_offered` in app/update.blood.
     case("update leaves a skill of the person's own that a source has a namesake of, offers no install, and says how to keep it beside what is left out already", a["end"] == "Done" and "Mine." in (d / "skills/late/SKILL.md").read_text() and 'exclude = ["old","tool","late"]' in a["said"] and "npx" not in json.dumps(a) and "late" not in (d / "agents.lock").read_text(), a)
-    do(home, "undo"); write(d / "agents.toml", (d / "agents.toml").read_text().replace('"tool"', '"tool", "late"') + '\n[[skills]]\nname = "*"\nsource = "beta/kit"\n'); b = do(home, "update", "csv")
-    case("... nor while another source is asked for all it has, which may have one too", b["end"] == "Done" and all(w in b["said"] for w in ("another", "beta/kit", "a skill of yours", "late")) and "npx" not in json.dumps(b), b)
+    commit({"skills/third/SKILL.md": text_of("third"), "skills/csv/more.txt": "x\n"}); b = do(home, "update", "csv")
+    case("... also at the next update, when what is new in the source has another name", b["end"] == "Done" and "third" in b["said"] and 'exclude = ["old","tool","late"]' in b["said"] and "npx" not in json.dumps(b), b)
+    write(d / "agents.toml", (d / "agents.toml").read_text() + '\n[[skills]]\nname = "*"\nsource = "beta/kit"\n')
+    shutil.rmtree(d / "skills/csv"); commit({"skills/fourth/SKILL.md": text_of("fourth")}); c = do(home, "update", "csv"); back = do(home, *c["next"][0]["args"])
+    case("... for each source that is asked for all it has, and when nothing could be updated, where what is offered brings the lost skill back and leaves the person's own", c["end"] == "Failed" and 'exclude = ["old","tool","late"]' in c["said"] and 'beta/kit: exclude = ["late"]' in c["said"] and "npx" not in json.dumps(c) and back["end"] == "Done" and (d / "skills/csv/SKILL.md").is_file() and "Mine." in (d / "skills/late/SKILL.md").read_text(), [c, back])
 
 
 def real():
