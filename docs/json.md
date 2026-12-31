@@ -18,6 +18,7 @@ One JSON document, alone on stdout, for every `--json` run that ends by itself.
 | `said` | One or more whole sentences for a person. Shown as they are, never taken apart |
 | `next` | What the person can do now, each `{ "say": "…", "args": ["apply"] }`. `args` run the program; it is empty when a person must act |
 | `undo` | The ID of the change this command made, for `undo ID`, or null |
+| `confirm` | Only in a preview of `fix`, `update`, `own` or `remove` that would change something: the words that do exactly what it told. They end in `--as-previewed HASH`, and are `Failed`, with nothing changed, once the files, the settings or the source would make it another change. A plugin's preview has none, as Claude Code changes that itself |
 | `data` | The command's own part, or null |
 
 | `end` | Exit | Means | `data` | `undo` |

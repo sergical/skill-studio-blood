@@ -523,8 +523,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk, for the agents `who`, which are those of `all` that count: see `counting`. A change is made and taken back by `all`. `hidden` are those a person hid. `json` says that a program reads the answer. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
-struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, allow_shared: bool, json: bool, made: str, state: str, shell_room: str }
+/// One command that changes the disk, for the agents `who`, which are those of `all` that count: see `counting`. A change is made and taken back by `all`. `hidden` are those a person hid. `json` says that a program reads the answer. `as_previewed` is the hash of the change that the person read, or empty: see `hash_of`. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
+struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, as_previewed: str, allow_shared: bool, json: bool, made: str, state: str, shell_room: str }
 
 /// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
 fn typed_path(home: str, folder: str, given: str) -> str {
@@ -778,6 +778,27 @@ fn plan_of(a: Look, after: Look, asked: str, who: str, about: Vec<str>, edits: V
 fn foreseen(who: Vec<agents.Agent>, a: Look, plan: Plan) -> str needs { disk.Read } fails { std.sys.IoError } {
     let no = change.foreseen(who, std.path.join(a.facts.home, CHANGES), "", plan.c, .Make)?
     if no.ok() { "" } else { trouble(no, a.facts.home) }
+}
+
+/// What tells change `c` from every other: what it is about, for whom, and what each edit takes away and puts in its place. Where the new files wait is no part of it, as each run has a folder of its own for them.
+fn hash_of(c: change.Change) -> str {
+    let edits: Vec<change.Edit> = []
+    for e in c.edits {
+        edits.push(match e {
+            .Put { at, was, what } => .Put { at: at.clone(), was: was.clone(), what: match what { .Folder { holds, .. } => .Folder { from: "", holds: holds.clone() }, .File { holds, .. } => .File { from: "", holds: holds.clone() }, .Link { target } => .Link { target: target.clone() } } }
+            _ => e.clone()
+        })
+    }
+    match disk.print_of(std.json.encode(change.Change { asked: "", edits, ..c.clone() })) { .File { hash } => hash.clone(), _ => "" }
+}
+
+/// The command `args` for exactly the change `c`, which a preview told of.
+fn confirming(move args: Vec<str>, c: change.Change) -> Vec<str> { args.append_move(["--as-previewed", hash_of(c)]); args }
+
+/// The refusal of change `c` when the person read another one, or `None`.
+fn other_than_read(r: Run, c: change.Change) -> Option<answer.Answer<answer.Changed>> {
+    if r.preview || r.as_previewed.is_empty() || r.as_previewed == hash_of(c) { return .None }
+    .Some(answer.refused(.Failed, "Nothing was changed, because this would no longer do what its preview told: a file, a setting or the source is another one now. Look at the preview again."))
 }
 
 /// Begins `c` as the change `id`, or for a preview says what stands in its way. Every command that makes a change goes through here, so its preview asks what the command asks, and of every agent.

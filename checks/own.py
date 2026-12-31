@@ -243,6 +243,18 @@ def reviewed():
     case("own --here writes nothing where a link leads out of the repo", a["end"] == "Failed" and "outside this repo" in a["said"] and now(home) == was, a)
 
 
+def as_read():
+    """`confirm` of a preview does what was read, and nothing once that would be something else."""
+    home = new("read", "npx"); write(home / ".agents/skills/bad/SKILL.md", "---\nname: bad\ndescription: Use when: a colon\n---\nx\n"); (home / ".pi/agent").mkdir(parents=True); edit(home); shared = home / ".agents/skills"
+    for args, touched in ((["update", "pdf", "--original"], "pdf/late.txt"), (["own", "pdf"], "../.skill-lock.json"), (["remove", "csv", "doc"], "doc/late.txt"), (["fix", "bad"], "bad/SKILL.md")):
+        told = do(home, *args, "--preview")["confirm"]; before = now(home); at = shared / touched; write(at, at.read_text().replace(FIRST, LAST, 1).replace("a colon", "my colon") if at.exists() else "late\n"); was = now(home); no = do(home, *told); same = now(home) == was
+        told = do(home, *args, "--preview")["confirm"]; yes = do(home, *told); do(home, "undo"); back = now(home) == was
+        # When this fails: `hash_of` or `other_than_read` in app/shared.blood.
+        case(f"{args[0]}: what a person wrote after the preview is not taken by its confirm, and a new preview's does it", told[-2] == "--as-previewed" and no["end"] == "Failed" and "preview" in no["said"] and same and yes["end"] == "Done" and yes["undo"] and back, [told, no, yes])
+    told = do(home, "update", "csv", "--preview")["confirm"]; commit({"skills/csv/unseen.txt": "x\n"}); was = now(home); no = do(home, *told)
+    case("update: a version that came after the preview is not taken by its confirm", no["end"] == "Failed" and now(home) == was, no)
+
+
 def real():
     """What the installers themselves do next. `npm` puts them into a folder of their own, and they get the source from the daemon."""
     tools = BASE / "tools"; tools.mkdir(); start(tools, BASE, "npm", "install", "--prefix", tools, "--cache", BASE / "npm", "--no-audit", "--no-fund", "skills@1.13.1", "@sentry/dotagents@3.5.0"); bins = tools / "node_modules/.bin"
@@ -311,6 +323,6 @@ if __name__ == "__main__":
     daemon = subprocess.Popen(["git", "daemon", "--export-all", "--reuseaddr", "--listen=127.0.0.1", f"--port={port}", f"--base-path={BASE / 'srv'}"], env=env(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.5)
     try:
         if "--real" in sys.argv: real()
-        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); merged(); taken_back(); reviewed()
+        else: taken_up(); kept(); in_repo(); nothing_to_do(); elsewhere(); original(); merged(); taken_back(); reviewed(); as_read()
     finally: daemon.terminate(); daemon.wait(); shutil.rmtree(BASE)
     print(f"{len(wrong)} wrong"); sys.exit(1 if wrong else 0)
