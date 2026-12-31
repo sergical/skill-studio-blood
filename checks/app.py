@@ -81,6 +81,11 @@ def make_lists():
             (folder / other).write_text("a list")
         return folder
 
+    def last_signed_with(key):
+        folder = last_with("appcast.xml", "<rss></rss>\n", also=())
+        out(root / "window/.build/artifacts/sparkle/Sparkle/bin/sign_update", "-f", key, "--disable-signing-warning", folder / "appcast.xml")
+        return folder
+
     def app_with(name, change):
         folder = top / name
         folder.mkdir()
@@ -112,6 +117,7 @@ def make_lists():
         "the version people have already": ("not above", dict(last=last_with("latest-macos15.json", json.dumps({"version": version})))),
         "a version below the last one": ("not above", dict(last=last_with("latest-macos15.json", '{"version": "99.0.0"}'))),
         "a last release without appcast.xml that is not the old app's": ("no appcast.xml", dict(last=last_with("latest-macos15.json", '{"version": "0.0.0-rc.1"}', also=()))),
+        "another key of Sparkle in the app than the last release had": ("trust that one alone", dict(last=last_signed_with(top / "other.key"))),
         "a latest.json that changed": ("must never change", dict(last=last_with("latest.json", '{"version": "0.0.0", "platforms": {} }\n'))),
         "no latest.json to keep": ("has to come first", dict(old_list=top / "none.json")),
         "another key of Sparkle than the app knows": ("SPARKLE_PRIVATE_KEY does not belong", dict(SPARKLE_PRIVATE_KEY=(top / "other.key").read_text())),
@@ -128,7 +134,10 @@ def make_lists():
     made = [p.name for folder in top.iterdir() for p in folder.glob("*") if p.name in ("latest-macos15.json", "appcast.xml", "skill-studio.rb") and not folder.name.startswith("last") or p.suffix == ".sig"]
     check("a stop leaves no list and no signature behind", not made, made)
 
-    code, said = attempt()
+    code, said = attempt(folder=as_built())
+    check("goes on after the last release of the old app, which had no appcast.xml", code == 0, said)
+    code, said = attempt(last=last_signed_with(root / "out/test-keys/sparkle.key"))
+    check("goes on after a release with the same key of Sparkle", code == 0, said)
     if code:
         raise SystemExit(said)
     return last / "latest.json", (top / "old.pub").read_text()
@@ -180,10 +189,10 @@ def look(old_list, old_key):
     check("the app reads its list from the newest release", info["SUFeedURL"] == "https://github.com/sergical/skill-studio/releases/latest/download/appcast.xml", info["SUFeedURL"])
 
     archive = ship / "Skill-Studio.app.tar.gz"
-    text, _, tail = cast.read_bytes().partition(b"<!-- sparkle-signatures:")
-    (top / "list").write_bytes(text)
-    signature = re.search(rb"edSignature: (\S+)\s+length: (\d+)", tail)
-    check("appcast.xml is signed with the key that the app knows", int(signature[2]) == len(text) and lists.signed_by(info["SUPublicEDKey"], signature[1].decode(), top / "list"))
+    changed = top / "changed.xml"
+    changed.write_bytes(cast.read_bytes().replace(b"<title>", b"<title>x", 1))
+    check("appcast.xml is signed with the key that the app knows, and not after a change",
+          lists.appcast_right(info["SUPublicEDKey"], cast) and not lists.appcast_right(info["SUPublicEDKey"], changed))
     check("appcast.xml has the right signature, size and address of the archive, and names the app and macOS 15",
           lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], archive) and int(enclosure["length"]) == archive.stat().st_size and enclosure["url"] == url
           and xml.parse(cast).findtext(f"channel/{lists.SPARKLE}bundleIdentifier") == info["CFBundleIdentifier"] == lists.ID

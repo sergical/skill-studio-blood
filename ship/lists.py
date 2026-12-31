@@ -44,6 +44,18 @@ def signed_by(key, signature, file):
     return run("swift", root / "ship/ed25519.swift", "check", key, signature, file).returncode == 0
 
 
+def appcast_right(key, file):
+    """Sparkle's tool puts the signature of a list, and the length of what it signed, in a comment at its end."""
+    text, _, tail = file.read_bytes().partition(b"<!-- sparkle-signatures:")
+    told = re.search(rb"edSignature: (\S+)\s+length: (\d+)", tail)
+    if not told or int(told[2]) != len(text):
+        return False
+    with tempfile.NamedTemporaryFile() as t:
+        t.write(text)
+        t.flush()
+        return signed_by(key, told[1].decode(), t.name)
+
+
 def minisign_right(key, signature, file):
     """The format of the old updater: https://jedisct1.github.io/minisign. `signature` is what a list holds."""
     key, lines = base64.b64decode(key), base64.b64decode(signature).decode().splitlines()
@@ -109,16 +121,19 @@ def main():
     for name in "SPARKLE_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY":
         if not os.environ.get(name):
             stop(f"{name} is not set")
+    sparkle_key = os.environ.pop("SPARKLE_PRIVATE_KEY")  # Only Sparkle's own tool gets to see it.
 
     info = look_at_app(a.ship, a.team)
     version, archive = info["CFBundleShortVersionString"], a.ship / "Skill-Studio.app.tar.gz"
     offered = last_version(a.last, a.old_list)
     if order(version) <= order(offered):
         stop(f"{version} is not above {offered}, the newest version so far")
+    if (a.last / "appcast.xml").exists() and not appcast_right(info["SUPublicEDKey"], a.last / "appcast.xml"):
+        stop("The key in the app is not the one that signed the last appcast.xml. The apps people have trust that one alone")
 
     # From here on it signs.
     tool = root / "window/.build/artifacts/sparkle/Sparkle/bin/sign_update"
-    sparkle = lambda *words: must("Sparkle's tool did not sign", tool, "-f", "-", *words, input=os.environ["SPARKLE_PRIVATE_KEY"]).strip()
+    sparkle = lambda *words: must("Sparkle's tool did not sign", tool, "-f", "-", *words, input=sparkle_key).strip()
     signer = root / "out/signer"
     if not (signer / "node_modules").exists():
         shutil.copytree(root / "ship/signer", signer, dirs_exist_ok=True)

@@ -18,7 +18,7 @@ Rust release, 0.5.7.** From 0.5.6 that is two clicks: one to 0.5.7, one to the n
 `ship/` also fills in the Homebrew file, `skill-studio.rb`. All lists are read from the newest release, so they change in the moment it is published.
 
 [lists.py](../../ship/lists.py) makes the lists. Before it signs anything it stops at another bundle id, another Apple team, an app without
-Apple's check, a version that is not above the last one, or a changed `latest.json`; before it writes anything, at a key the apps do not know.
+Apple's check, a version that is not above the last one, another Sparkle key than the last release had, or a changed `latest.json`; before it writes anything, at a key the apps do not know.
 
 ## How the app does it
 
