@@ -72,7 +72,7 @@ Step 27 put the real program in its place and checked again on 30 December, on a
 
 ```sh
 window/run.sh open [light|dark]   # builds the app and opens it on 202 made-up skills
-window/run.sh test                # 40 tests, one to two minutes, no window. One waits for macOS itself to tell of a file change, which shows that it reaches us and not that no edit is missed; the others give the watcher the path
+window/run.sh test                # 43 tests, one to two minutes, no window. One waits for macOS itself to tell of a file change, which shows that it reaches us and not that no edit is missed; the others give the watcher the path
 ```
 
 `Program/` starts the Blood program and reads its JSON, `State/` keeps the list and the waiting switches, `Screens/` and
@@ -191,7 +191,8 @@ Step 28c, on 30 December, on the same home. "As Grid" in the menu View, Option+C
 | What is on | "Only: Codex, not used in 30 days, with a problem" above the rows with Clear, and Shift+Cmd+F. No row at all: "No skill has all of this", which filters are on, and "Clear Filters" |
 | Sort | By name, last use and uses in 30 days, with the number beside the name. Skills whose uses are not known come last. Uses are counted anew when the person comes back to the window or to a shelf with skills, and when they sort or filter by uses. The list learns them after each count, also that they are not known any more: a test each |
 | A cell | A native menu with the three choices of the switch on the page of the skill, and those that cannot be taken are closed there too. It goes into the one queue of changes. Beside the grid stands what is said about the chosen cell: the program's reason, a refusal, "Changed to: Off" with Undo. A test: `set` for that agent alone, then Undo goes back to that cell, and no key changes a skill whose row is not there: in the same test |
-| Undo and Redo | Go to the skill when it is in sight. When it is not, the shelf, the filters and the choice stay, and a line below the rows says "Taken back for pdf in Codex: Off", or why it was not. Only its button Show clears what hides the skill: a test. The same line stands on every shelf, and leads to Home, to the page of an agent or to a change too |
+| Undo and Redo | Go to the skill when it is in sight. When it is not, the shelf, the filters and the choice stay, and a line below the rows says "Taken back for pdf in Codex: Off", or why it was not. Only its button Show clears what hides the skill: a test. The same line stands on every shelf, and leads to Home, to the page of an agent or to a change too. It is written once, when the Undo ends, and goes with the next press anywhere, with Show or when it is closed: a test |
+| No key hits a skill that nobody chose | The filters choose only on a shelf of skills: in Changes the choice is the skill of the chosen change, and none without one. An Undo that ends after the person went to another skill leaves them there, a new answer about problems moves no choice, and no other cell is chosen for that of a hidden agent: in the tests |
 | The first look for problems fails | The bar with Try Again, as for a later one. Pressed in the window, with a program that crashed once |
 | Keys | Arrows go through the cells, Cmd+1, 2, 3 press the switch of the chosen one, Return opens the page and the list has the keyboard then. Cmd+3 on a cell of Codex wrote `enabled = false`, and Cmd+Z brought the old bytes back |
 | VoiceOver | Read through the accessibility interface: a cell is a menu button named "api-docs, Codex: Automatic", with the folder after the name where two skills have one, and an arrow to the side speaks the agent and its state. VoiceOver itself was not listened to |
