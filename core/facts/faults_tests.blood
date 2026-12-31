@@ -83,6 +83,7 @@ test "each agent goes by a header as its own reader does" {
         // The words for yes are each agent's own.
         ("description: Read\ndisable-model-invocation: \"True\"", "pmpmm")
         ("description: Read\ndisable-model-invocation: yes", "pmpmm")
+        ("description: Read\ndisable-model-invocation: tRuE", "pmpmm")
         ("description: |-\n  Read\n  ---\n  files\ndisable-model-invocation: true", "mmppm")
     ]
     let y = Yaml.new()
@@ -107,13 +108,37 @@ test "who may start a skill is what each agent's reader says, also without an en
     assert inside.asks.contains(.Claude) && !inside.stops.contains(.Claude) && inside.stops.contains(.Grok)
 }
 
-test "a word that not every agent takes for no gives way to a plain one, and comes back" {
-    let text = "---\nname: pdf\nuser-invocable: False\n---\nBody\n"
-    for stop in [true, false] {
-        let new = text.clone()
-        for (place, to) in hand_edits(text, .Some(stop)) { new = keys.set(new, place, to) ?? "" }
-        assert keys.get(new, hand_key()) == .Some(if stop { "false" } else { "true" })
-        for (place, to) in hand_edits(new, .None) { new = keys.set(new, place, to) ?? "" }
-        assert new == text
+test "OpenCode mends nothing in a header that no line ends" {
+    let y = Yaml.new()
+    for (about, fine) in [("Review notes", true), ("Review notes: summarize", false), ("[beta] Review notes", false)] { assert (reading(.OpenCode, "---\nname: pdf\ndescription: ${about}\n", mut y).no is .None) == fine }
+}
+
+test "a word that every agent takes as wanted stays, any other gives way to a plain one and comes back, and a person's own word below the mark stays" {
+    // What stands behind the key, or nothing, whether the person shall be kept from starting the skill, and what stands there then.
+    let cases: Vec<(str, bool, str)> = [
+        ("", true, "false"), ("true", true, "false"), ("True", true, "false"), ("yes", true, "false"), ("false", true, "false"), ("False", true, "False"), ("no", true, "no")
+        ("", false, ""), ("true", false, "true"), ("True", false, "True"), ("yes", false, "true"), ("false", false, "true"), ("False", false, "true"), ("no", false, "true")
+    ]
+    for (word, stop, want) in cases {
+        let text = "---\nname: pdf\n${if word.is_empty() { "" } else { "user-invocable: ${word}\n" }}---\nBody\n"
+        let new = with_edits(text, .Some(stop))
+        assert (keys.get(new, hand_key()) ?? "") == want && (keys.get(new, hand_mark()) is .Some(_)) == (want != word)
+        assert with_edits(new, .None) == text
+        // Of a word that agents take in two ways the mark cannot tell which of the two was written.
+        if want == word || word == "yes" { continue }
+        let own = keys.set(new, hand_key(), .Some(if want == "true" { "false" } else { "true" })) ?? ""
+        assert hand_before(own) == keys.get(own, hand_key()) && keys.get(with_edits(own, .None), hand_key()) == keys.get(own, hand_key())
     }
+}
+
+test "a mark that somebody damaged is read" {
+    let y = Yaml.new()
+    let skill = skill_in("/h/pdf", std.bytes.of_str("---\nname: pdf\ndescription: Read\n# Before Skill Studio, user-invocable was \"❌\nuser-invocable: true\n---\nBody\n"), mut y)
+    assert skill.stops.is_empty() && skill.author_stops.len() == 3
+}
+
+fn with_edits(text: str, stop: Option<bool>) -> str {
+    let new = text.clone()
+    for (place, to) in hand_edits(text, stop) { new = keys.set(new, place, to) ?? "<unfit>" }
+    new
 }

@@ -190,7 +190,7 @@ const GONE: str = "gone"
 /// The settings about skills in `text`, the Markdown file of OpenCode's own agent that its path calls `name`. `None` when its header cannot be read. OpenCode reads it as it reads a SKILL.md.
 pub fn own_agent_in(name: str, text: str) -> Option<Vec<Switch>> {
     let y = Yaml.new()
-    let inner = if between(.OpenCode, text) is .Some(lines) { read_by(.OpenCode, lines, mut y)? } else { "" }
+    let inner = if between(.OpenCode, text) is .Some((lines, mends)) { read_by(.OpenCode, lines, mends, mut y)? } else { "" }
     let head = std.bytes.of_str(inner)
     yaml.Doc.parse_bytes_view_into(head, mut y.scratch, mut y.doc) catch { yaml.Error { .. } => return .None }
     let entry = keys.parsed(if y.doc.root_id() is .Some(root) { json_of(y.doc, head, root) } else { "{}" }, false)?

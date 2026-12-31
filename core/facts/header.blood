@@ -42,18 +42,22 @@ const HAND: str = "user-invocable"
 pub fn hand_key() -> keys.Place { .Header { key: HAND } }
 pub fn hand_mark() -> keys.Place { .Before { key: HAND } }
 
-/// What `hand_key` was in the `SKILL.md` that holds `text` before Skill Studio wrote it. The mark tells it as long as the key says what Skill Studio writes below that mark. Another value is a
-/// person's, and one without a mark is the author's or a person's: that one counts.
+/// What `hand_key` was in the `SKILL.md` that holds `text` before Skill Studio wrote it. The mark tells it as long as the key says what Skill Studio would write over that word: `true` over one that stops
+/// some agent, `false` over one that does not stop each. Any other value is a person's, and one without a mark is the author's or a person's: that one counts. Over a word that agents take in two ways it may have written either.
 pub fn hand_before(text: str) -> Option<str> {
     let (now, mark) = (keys.get(text, hand_key()), keys.get(text, hand_mark()))
     let .Some(was) = mark else { return now }
-    if !((now == .Some("true") && was != "true" && was != keys.NOT_SET) || (now == .Some("false") && was != "false")) { now } else if was == keys.NOT_SET { .None } else { .Some(was) }
+    let before: Option<str> = if was == keys.NOT_SET { .None } else { .Some(was) }
+    if (now == .Some("true") && !says(before, false)) || (now == .Some("false") && !says(before, true)) { before } else { now }
 }
+
+/// Whether `word` behind `hand_key` keeps the person from starting the skill in every agent that knows the key, for `stop`, or in none of them.
+fn says(word: Option<str>, stop: bool) -> bool { who_stops(word).len() == (if stop { who_stops(.Some("false")).len() } else { 0 }) }
 
 /// The edits that make `hand_key` in `text` keep the person from starting the skill, or not, or say what it was for `None`. An author's word stays when every agent takes it so. Any other gives way to `true` or `false` under a mark, so that it is not lost.
 pub fn hand_edits(text: str, stop: Option<bool>) -> Vec<(keys.Place, Option<str>)> {
     let was = hand_before(text)
-    let own = stop is .None || was == .Some(if stop == .Some(true) { "false" } else { "true" }) || (stop == .Some(false) && was is .None)
+    let own = if stop is .Some(to) { says(was, to) } else { true }
     if own { [(hand_mark(), .None), (hand_key(), was)] } else { [(hand_key(), .Some(if stop == .Some(true) { "false" } else { "true" })), (hand_mark(), .Some(was ?? keys.NOT_SET))] }
 }
 

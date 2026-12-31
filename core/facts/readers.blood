@@ -13,10 +13,11 @@ const READERS: Vec<agents.Id> = [.Claude, .Codex, .OpenCode, .Pi, .Grok]
 /// What agent `id` takes for yes, of a word as it stands in the header, with its quotes. All else is no. For Cursor it is a guess.
 fn yes(id: agents.Id, word: str) -> bool {
     let text = std.text.lower(bare(word).trim())
+    let plain = ["true", "True", "TRUE"].any { w => w == word }
     match id {
         .Claude | .OpenCode => ["true", "yes", "on", "1"].any { w => w == text },
-        .Pi => std.text.lower(word) == "true",
-        .Grok => std.text.lower(word) == "true" || bare(word) == "true",
+        .Pi => plain,
+        .Grok => plain || bare(word) == "true",
         _ => text == "true",
     }
 }
@@ -24,19 +25,19 @@ fn yes(id: agents.Id, word: str) -> bool {
 pub fn who_asks(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .OpenCode, .Pi, .Cursor, .Grok]; all.filter { id => word is .Some(w) && yes(id, w) } }
 pub fn who_stops(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .Cursor, .Grok]; all.filter { id => word is .Some(w) && !yes(id, w) } }
 
-/// `word` without the quotes around it.
-fn bare(word: str) -> str { if word.len() > 1 && (word.starts_with("\"") || word.starts_with("'")) { word[1..word.len() - 1].clone() } else { word.clone() } }
+/// `word` without the quotes around it. One that is not closed stays.
+fn bare(word: str) -> str { if word.len() > 1 && ["\"", "'"].any({ q => word.starts_with(q) && word.ends_with(q) }) { word[1..word.len() - 1].clone() } else { word.clone() } }
 
 /// The byte order mark, which some editors put at the start of a file.
 const MARK: str = "\u{FEFF}"
 
-/// The lines of `text` that agent `id` takes for the header, or `None` when it finds none.
-fn between(id: agents.Id, text: str) -> Option<str> {
+/// The lines of `text` that agent `id` takes for the header, and whether it mends them when they are no YAML, or `None` when it finds none.
+fn between(id: agents.Id, text: str) -> Option<(str, bool)> {
     let plain = std.text.replace(std.text.strip_prefix(text, if id is .Codex | .Grok { "" } else { MARK }) ?? text, "\r\n", "\n")
     if id is .Codex {
         let lines = plain.split("\n")
         let end = lines.slice(1, lines.len()).find_index { l => l.trim() == "---" }?
-        return if lines[0].trim() == "---" && end > 0 { .Some(std.text.join(lines.slice(1, end + 1), "\n")) } else { .None }
+        return if lines[0].trim() == "---" && end > 0 { .Some((std.text.join(lines.slice(1, end + 1), "\n"), true)) } else { .None }
     }
     if id is .Grok { plain = plain.trim_start().clone() }
     if !plain.starts_with("---") { return .None }
@@ -48,7 +49,9 @@ fn between(id: agents.Id, text: str) -> Option<str> {
     let end = rest.find(if id is .Claude { "---" } else { "\n---" }) ?? rest.len()
     // Grok Build finds no header where a line in it is a fence behind spaces.
     if id is .Grok && rest[0..end].clone().split("\n").any({ l => l.trim() == "---" }) { return .None }
-    if end < rest.len() || id is .OpenCode { .Some(rest[0..end].clone()) } else { .None }
+    // OpenCode mends only between two fences, the first without a blank behind it, and pi nothing.
+    let mends = id is .Claude | .Grok || (id is .OpenCode && first.is_empty() && end < rest.len())
+    if end < rest.len() || id is .OpenCode { .Some((rest[0..end].clone(), mends)) } else { .None }
 }
 
 /// Reads `head` into `y` as the YAML library of agent `id` does, and gives what `y` has read, or `None`. Here stands what those libraries do otherwise than Blood's.
@@ -71,12 +74,11 @@ fn as_two(id: agents.Id, line: str) -> str {
     if at == 0 { "${indent}${text}" } else { "${indent}${text[0..at]}\n${indent}${text[at..text.len()].trim_start()}" }
 }
 
-/// `inner`, the lines of a header, as agent `id` goes by them: as they stand, or mended in its own way. `y` holds what they say then. `None` when it cannot read them.
-fn read_by(id: agents.Id, inner: str, mut y: Yaml) -> Option<str> {
+/// `inner`, the lines of a header, as agent `id` goes by them: as they stand, or, when it `mends` them, in its own way. `y` holds what they say then. `None` when it cannot read them.
+fn read_by(id: agents.Id, inner: str, mends: bool, mut y: Yaml) -> Option<str> {
     let head = "${inner}\n"
     if parsed_by(id, head, mut y) is .Some(read) { return .Some(read) }
-    // OpenCode mends none below a fence with a blank behind it.
-    if id is .Pi || (id is .OpenCode && !inner.starts_with("\n")) { return .None }
+    if !mends { return .None }
     let (out, block, flow): (Vec<str>, Option<u64>, Flow) = ([], .None, Flow { open: [], quote: 0 })
     for line in inner.split("\n") {
         let indent = line.len() - line.trim_start().len()
@@ -136,7 +138,7 @@ fn picked(inner: str, key: str) -> str {
     let lines = inner.split("\n")
     let text = if lines.find({ l => key_in(l) == key }) is .Some(l) { l[key.len() + 1..l.len()].trim().clone() } else { "" }
     if ["|", ">", "|-", ">-", "|+", ">+"].any({ s => s == text }) { return "" }
-    for q in ["\"", "'"] { if text.len() > 1 && text.starts_with(q) && text.ends_with(q) { return text[1..text.len() - 1].clone() } }
+    if bare(text) != text { return bare(text) }
     text[0..text.find(" #") ?? text.len()].trim_end().clone()
 }
 
@@ -185,8 +187,8 @@ fn no_keys_in(src: [u8], y: Yaml, key: str) -> bool { y.doc.root_id() is .Some(r
 /// What agent `id` makes of the header of the file `text`.
 fn reading(id: agents.Id, text: str, mut y: Yaml) -> Reading {
     let out = Reading { no: .None, held: false, name: "", about: "", asks: false, stops: false, auto: "", deaf: true }
-    let .Some(inner) = between(id, text) else { return Reading { no: if id is .Codex | .Pi { .Some("") } else { .None }, held: id is .OpenCode, ..out } }
-    let .Some(head) = read_by(id, inner, mut y) else {
+    let .Some((inner, mends)) = between(id, text) else { return Reading { no: if id is .Codex | .Pi { .Some("") } else { .None }, held: id is .OpenCode, ..out } }
+    let .Some(head) = read_by(id, inner, mends, mut y) else {
         return if id is .Grok { Reading { name: picked(inner, "name"), about: picked(inner, "description"), ..out } } else { Reading { no: if id is .Claude { .None } else { .Some("") }, ..out } }
     }
     let src = std.bytes.of_str(head)
