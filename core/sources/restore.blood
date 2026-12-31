@@ -1,0 +1,125 @@
+/// Only the part of a project's installer input that asks for skills from Git.
+/// Never pass a repo's other instructions (plugins, hooks, extra targets) on.
+namespace sources
+
+pub struct Request { installer: Installer, name: str, source: str, address: str, pin: str, commit: str = "", hash: str = "", entry: str = "" }
+
+/// Give the installer only plain repo addresses. In particular a web page, an
+/// arbitrary git helper and a local path must not turn into another source.
+fn remote(address: str, pin: str) -> bool {
+    if !["https://", "ssh://", "git@"].any({ x => address.starts_with(x) }) || ["?", "#", "%", "\\", "..", "/./"].any({ x => address.contains(x) }) { return false }
+    if std.bytes.of_str("${address}${pin}").any({ b => b <= 32 || b == 127 }) { return false }
+    typed(address, pin) is .Ok(t) && t.inside == "." && t.skill.is_empty() && key_of(t.address) == key_of(address)
+}
+
+pub fn frozen(text: str) -> Result<(Vec<Request>, Vec<str>), str> {
+    let local: Vec<str> = []
+    let out: Vec<Request> = []
+    let bad = "Cannot read skills-lock.json as a skills lock of version 2."
+    let whole = std.json.decode_value_bytes(text, 64) catch { std.json.Bad { .. } => return .Err(bad) }
+    if version_in(whole) == 1 { return .Err("The skills installer cannot verify a missing folder with a version 1 lock. Ask for a version 2 lock from a checkout that still has the skills.") }
+    if version_in(whole) != 2 { return .Err(bad) }
+    let .Some(.Object { keys: names, values }) = whole.get_view("skills") else { return .Err(bad) }
+    for i in 0..names.len() {
+        let v = values[i]
+        let name = names[i].clone()
+        let (source, kind, url) = (facts.text(v, "source"), facts.text(v, "sourceType"), facts.text(v, "sourceUrl"))
+        let (commit, pin, hash) = (facts.text(v, "commit"), facts.text(v, "ref"), facts.text(v, "computedHash"))
+        let address = if !url.is_empty() { url } else if kind == "github" && is_short(source) { "https://github.com/${source}" } else { source.clone() }
+        let path = facts.text(v, "skillPath")
+        let whole_hash = hash.len() == 64 && std.bytes.of_str(hash).all { b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') }
+        // Local rows name files on the original checkout. Do not send them
+        // to a tool with a different working folder or read the paths here.
+        if kind == "local" {
+            if !whole_hash || source.is_empty() || source.contains("://") || !url.is_empty() && url != source { return .Err(bad) }
+            local.push(name)
+            continue
+        }
+        if !["github", "git", "gitlab"].any({ k => k == kind }) || source.is_empty() || !remote(address, pin) || !contained(path) || !whole_hash || v.get_view("computedHashScope") is .Some(_) {
+            return .Err("Cannot restore ${name} from skills-lock.json. It needs a Git source and the hash of the whole skill folder.")
+        }
+        // Re-encode only the checked fields. The CLI gives sourceUrl priority over source.
+        let fields: Vec<str> = []
+        for key in ["source", "sourceType", "sourceUrl", "skillPath", "computedHash", "commit", "ref", "installMode", "pluginName", "skillName"] {
+            if v.get_view(key) is .Some(x) {
+                let value = x.as_str() ?? { return .Err(bad) }
+                fields.push("${std.json.encode(key)}: ${std.json.encode(value)}")
+            }
+        }
+        out.push(Request { installer: .NpxSkills, name, source, address, pin, commit, hash, entry: "{${std.text.join(fields, ",")}}" })
+    }
+    .Ok((out, local))
+}
+
+pub fn frozen_for(missing: Vec<Request>) -> str {
+    let entries = missing.map { x => "${std.json.encode(x.name)}: ${x.entry}" }
+    "{\"version\": 2, \"skills\": {${std.text.join(entries, ",")}}}"
+}
+
+fn contained(path: str) -> bool { !path.starts_with("/") && !path.contains("\\") && !path.split("/").contains("..") }
+
+/// Rebuild the skill rows and the policies that constrain them, including an
+/// empty [trust] table (which means no source is allowed).
+pub fn declared(list: str, lock: str) -> Result<(Vec<Request>, str), str> {
+    let bad = "Cannot read the skills or their policy in agents.toml."
+    if keys.get(list, .Toml { at: [], key: "version" }) != .Some("1") { return .Err(bad) }
+    let asked = wishes(list) ?? { return .Err(bad) }
+    if !lock.is_empty() && (keys.get(lock, .Toml { at: [], key: "version" }) != .Some("1") || locked(lock) is .None) { return .Err("Cannot read agents.lock.") }
+    let (out, text): (Vec<Request>, str) = ([], "version = 1\n")
+    let host = keys.bare(keys.get(list, .Toml { at: [], key: "defaultRepositorySource" }) ?? "\"github\"")
+    if host != "github" && host != "gitlab" { return .Err(bad) }
+    text.push("defaultRepositorySource = ${std.json.encode(host)}\n")
+    if keys.get(list, .Toml { at: [], key: "minimum_release_age" }) is .Some(age) {
+        let n = std.num.parse_u64(age) ?? { return .Err(bad) }
+        text.push("minimum_release_age = ${n}\n")
+    }
+    for key in ["agents", "minimum_release_age_exclude"] {
+        let values = keys.items(list, [], key) ?? { return .Err(bad) }
+        text.push("${key} = ${std.json.encode(values)}\n")
+    }
+    if keys.has(list, ["trust"]) {
+        text.push("[trust]\n")
+        if keys.get(list, .Toml { at: ["trust"], key: "allow_all" }) == .Some("true") { text.push("allow_all = true\n") }
+        for key in ["github_orgs", "github_repos", "git_domains"] {
+            let values = keys.items(list, ["trust"], key) ?? { return .Err(bad) }
+            text.push("${key} = ${std.json.encode(values)}\n")
+        }
+    }
+    // sync records skills that already live here too. Those are not
+    // install sources. Their explicit names still override wildcard rows.
+    let local = asked.filter { w => w.name != "*" && w.source.starts_with("path:") }.map { w => w.name.clone() }
+    for i in 0..asked.len() {
+        let w = asked[i].clone()
+        if w.source.starts_with("path:") { continue }
+        if w.name == "*" { w.exclude.append_cloned(local) }
+        let address = address_of(w.source, "", "${host}.com")
+        if !remote(address, w.pin) || !contained(w.path) || (!is_short(w.source) && !w.source.starts_with("git:") && !["https://github.com/", "https://gitlab.com/", "git@github.com:", "git@gitlab.com:"].any({ x => w.source.starts_with(x) })) { return .Err("Cannot restore ${w.name} from agents.toml. Give a Git source and a path inside it.") }
+        out.push(Request { installer: .Dotagents, name: w.name.clone(), source: w.source.clone(), address, pin: w.pin.clone() })
+        text.push("[[skills]]\nname = ${std.json.encode(w.name)}\nsource = ${std.json.encode(w.source)}\n")
+        if !field(list, i, "ref").is_empty() { text.push("ref = ${std.json.encode(w.pin)}\n") }
+        if !w.path.is_empty() { text.push("path = ${std.json.encode(w.path)}\n") }
+        if !w.exclude.is_empty() { text.push("exclude = ${std.json.encode(w.exclude)}\n") }
+    }
+    .Ok((out, text))
+}
+
+/// A wildcard may produce many rows. Only accept what the declaration
+/// actually selects and check the resolved address against the one approved.
+pub fn installed(text: str, lock: str, requests: Vec<Request>) -> Option<Vec<Request>> {
+    let asked = wishes(text)?
+    let rows = locked(lock)?
+    let out: Vec<Request> = []
+    for name in rows.keys_view() {
+        let row = rows.lookup_str(name)?
+        let inside = row.lookup_str("resolved_path")?
+        if inside.is_empty() || !contained(inside) { return .None }
+        let i = decides(asked, name, no_at(row.lookup_str("source")?), inside)?
+        // A named declaration can give a skill at an explicit path a new folder name.
+        let w = asked[i]
+        if w.name != "*" && !w.path.is_empty() && std.path.normalize(w.path) != std.path.normalize(inside) { return .None }
+        let r = requests[i]
+        if key_of(row.lookup_str("resolved_url")?) != key_of(r.address) { return .None }
+        out.push(Request { name: name.clone(), commit: row.lookup_str("resolved_commit")?, ..r.clone() })
+    }
+    if requests.any({ x => x.name != "*" && !rows.contains_str(x.name) }) { .None } else { .Some(out) }
+}

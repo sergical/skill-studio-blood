@@ -1,0 +1,264 @@
+/// apply --here. Installers see only their own temporary home and project.
+/// Nothing from either one reaches the repo except through the normal change.
+namespace app
+
+@derive(Eq)
+struct Inputs { stamps: Vec<(str, str)>, copies: Vec<str> }
+
+struct Restore { top: str, seen: Inputs, names: Vec<str>, local: Vec<str>, skills: Vec<sources.Request>, dot: Vec<sources.Request>, room: str, lock: str }
+
+/// Take the records and the destination folders before asking either owner.
+fn restore_inputs(top: str, who: Vec<agents.Agent>, names: Vec<str>) -> Inputs needs { disk.Read } fails { std.sys.IoError } {
+    let paths: Vec<str> = ["skills-lock.json", "agents.toml", "agents.lock", ".agents/.gitignore", SHARED]
+    for agent in who { for dir in agent.project_reads { if !paths.contains(dir) { paths.push(dir.clone()) } } }
+    // Also guard agent copies outside the folders Skill Studio knows.
+    let copies = sources.npx_copies(top, names, true)?
+    copies.sort_by { a, b => std.bytes.cmp(a, b) }
+    for path in copies {
+        let rel = std.text.strip_prefix(path, "${top}/") ?? ""
+        if !paths.any({ dir => rel.starts_with("${dir}/") }) { paths.push(rel) }
+    }
+    let out: Vec<(str, str)> = []
+    for rel in paths {
+        let path = std.path.join(top, rel)
+        let stamp = if disk.firm(path) != path { "via ${disk.firm(path)}" } else if change.nothing(path) { "" } else if disk.Read.stat(path)?.kind is .Dir { disk.whole(path, [])? } else { "${disk.print(path)?}" }
+        out.push((rel.clone(), stamp))
+    }
+    Inputs { stamps: out, copies }
+}
+
+fn stage_install(dot: bool, room: str, top: str, input: str) -> str needs { disk.Read, disk.Change, tools.Tools } fails { std.sys.IoError } {
+    let (name, file) = if dot { ("dotagents", "agents.toml") } else { ("skills", "skills-lock.json") }
+    let (project, home) = ("${room}/${name}", "${room}/${name}-home")
+    disk.Change.private_folder(home)?
+    disk.Change.stage("${project}/${file}", std.bytes.of_str(input), "", 0o600u32)?
+    let ran = tools.Tools.install(dot, project, home, top) catch {
+        std.sys.IoError { kind, .. } => return if kind is .NotFound { "Install ${if dot { "@sentry/dotagents" } else { "skills" }} on your PATH to restore ${file}." } else if kind is .TimedOut { "${name} did not finish in two minutes." } else { "Could not start ${name}: ${kind}." }
+    }
+    if !dot && change.text_at("${project}/${file}")? != .Some(input.clone()) { return "The skills installer changed its frozen lock. Nothing was restored." }
+    if ran.code == 0 { "" } else { "${name} could not install the skills in ${file} (exit ${ran.code}). Check the sources and pins, access to them, and your version of ${name}." }
+}
+
+fn edited_copy(name: str) -> answer.Answer<answer.Changed> {
+    because("${name} differs from the repo's record. Move your edited copy aside before restoring it", [])
+}
+
+fn restore_next(asked: Asked, trust: bool) -> answer.Next {
+    let args: Vec<str> = ["apply", "--here"]
+    if trust { args.push("--trust") }
+    if asked.allow_reported_source { args.push("--allow-reported-source") }
+    answer.Next { say: if trust { "Restore when you trust these sources" } else { "Restore these skills" }, args }
+}
+
+/// dotagents always installs the newest matching revision. Compare an existing
+/// copy to its own recorded commit when that revision has moved.
+fn still_installed(x: sources.Request, lock: str, batch: Restore, mut fetched: Vec<fetch.Shelf>) -> bool needs { disk.Read, tools.Tools } fails { std.sys.IoError, fetch.Unknown } {
+    let (live, staged) = ("${batch.top}/${SHARED}/${x.name}", "${batch.room}/dotagents/${SHARED}/${x.name}")
+    let at: Vec<str> = ["skills", x.name.clone()]
+    let old = keys.bare(keys.get(lock, .Toml { at: at.clone(), key: "resolved_commit" }) ?? keys.get(lock, .Toml { at: at.clone(), key: "commit" }) ?? "")
+    let url = keys.bare(keys.get(lock, .Toml { at: at.clone(), key: "resolved_url" }) ?? "")
+    if !old.is_empty() && (sources.key_of(url) != sources.key_of(x.address) || !fetch.is_commit(old)) { return false }
+    if old.is_empty() || old == x.commit { return disk.whole(live, disk.litter())? == disk.whole(staged, disk.litter())? }
+    let inside = keys.bare(keys.get(lock, .Toml { at, key: "resolved_path" }) ?? "")
+    if inside.is_empty() { return false }
+    let i = fetched.find_index { s => s.repo.address == x.address && s.commit == old } ?? fetched.len()
+    if i == fetched.len() { fetched.push(fetch.offers(x.address, .Some(old), ".", false, "", "${batch.room}/old-${x.name}")?) }
+    let shelf = fetched[i]
+    shelf.bring([inside.clone()], fetch.MOST_FILES)?
+    shelf.edited(inside, live, [], true)?.is_empty()
+}
+
+fn stage_restore(r: Run, asked: Asked, room: str) -> Result<Restore, answer.Answer<answer.Changed>> needs { disk.Read, disk.Change, tools.Tools } fails { std.sys.IoError } {
+    let top = look(r.who, r.home, r.folder).facts.root
+    if change.under(room, top, true) { return .Err(because("the temporary folder is in this repo. Set TMPDIR to a folder outside it", [])) }
+    if top == (disk.Read.resolve(r.home) ?? r.home) || top == r.home { return .Err(because("--here is for a project, not your home folder", [])) }
+    for rel in [SHARED, ".agents/.gitignore", "skills-lock.json", "agents.toml", "agents.lock"] {
+        let p = std.path.join(top, rel)
+        if disk.firm(p) != p || (!change.nothing(p) && disk.Read.stat(p)?.kind is .Symlink) { return .Err(because("${rel} leads through a link. Restore into the repo itself", [])) }
+    }
+    let frozen = change.text_at("${top}/skills-lock.json")?
+    let (skills, local): (Vec<sources.Request>, Vec<str>) = if frozen is .Some(text) { match sources.frozen(text) { .Ok(v) => v, .Err(why) => return .Err(answer.refused(.Failed, why)) } } else { ([], []) }
+    let names = skills.map { x => x.name.clone() }
+    if names.any({ name => !is_name(name) }) || local.any({ name => !is_name(name) }) { return .Err(because("invalid skill name in skills-lock.json", [])) }
+    let seen = restore_inputs(top, r.all, names)?
+    if change.text_at("${top}/skills-lock.json")? != frozen { return .Err(because("skills-lock.json changed while reading. Preview again", [])) }
+    let batch = Restore { top: top.clone(), seen, names, local: local.clone(), room: room.clone(), skills: [], dot: [], lock: "" }
+    let (list, record) = (change.text_at("${top}/agents.toml")?, change.text_at("${top}/agents.lock")?)
+    if list is .Some(_) && record == .Some("") { return .Err(because("agents.lock is empty", [])) }
+    let lock = record ?? ""
+    let (dot, config): (Vec<sources.Request>, str) = if list is .Some(text) { match sources.declared(text, lock) { .Ok(v) => v, .Err(why) => return .Err(answer.refused(.Failed, why)) } } else { ([], "") }
+    if skills.is_empty() && dot.is_empty() && local.is_empty() { return .Err(because("this repo has no skills in skills-lock.json or agents.toml", [])) }
+    let all = skills.clone()
+    all.append_cloned(dot)
+    for x in all {
+        if !(is_name(x.name) || (x.name == "*" && x.installer is .Dotagents)) || (!x.commit.is_empty() && !fetch.is_commit(x.commit)) { return .Err(because("a skill has an invalid name or commit in the repo's records", [])) }
+        if !asked.allow_reported_source && (sources.reported(x.source) || sources.reported(x.address)) { return .Err(reported_refusal<answer.Changed>()) }
+    }
+    for x in skills {
+        let shared = "${top}/${SHARED}/${x.name}"
+        let copies = batch.seen.copies.filter { p => (std.path.file_name(p) ?? "") == x.name }
+        if !change.nothing(shared) && !copies.contains(shared) { return .Err(edited_copy(x.name)) }
+        for path in copies {
+            if !(disk.Read.stat(path)?.kind is .Dir) || sources.npx_hash(path)? != .Some(x.hash.clone()) { return .Err(edited_copy(x.name)) }
+        }
+        if copies.is_empty() { batch.skills.push(x.clone()) }
+    }
+    if !batch.skills.is_empty() {
+        let why = stage_install(false, room, top, sources.frozen_for(batch.skills))?
+        if !why.is_empty() { return .Err(answer.refused(.Failed, why)) }
+    }
+    if !dot.is_empty() {
+        let why = stage_install(true, room, top, config)?
+        if !why.is_empty() { return .Err(answer.refused(.Failed, why)) }
+        batch.lock = change.text_at("${room}/dotagents/agents.lock")? ?? ""
+        let rows = sources.installed(config, batch.lock, dot) ?? { return .Err(because("dotagents did not record the requested skills from the expected sources", [])) }
+        let fetched: Vec<fetch.Shelf> = []
+        for x in rows {
+            if !is_name(x.name) || !fetch.is_commit(x.commit) { return .Err(because("dotagents returned an invalid skill name or commit", [])) }
+            if local.contains(x.name) || skills.any({ k => k.name == x.name }) { return .Err(because("both installers claim ${x.name}. Keep it in just one record", [])) }
+            let path = "${top}/${SHARED}/${x.name}"
+            if change.nothing(path) { batch.dot.push(x.clone()); continue }
+            if !(disk.Read.stat(path)?.kind is .Dir) { return .Err(edited_copy(x.name)) }
+            let same = still_installed(x, lock, batch, mut fetched) catch {
+                fetch.Unknown { why } => return .Err(answer.refused(.Failed, "Cannot check ${x.name} against agents.lock. ${sources.public(why)}")),
+                std.sys.IoError { kind, path } => fail std.sys.io(kind, path)
+            }
+            if !same { return .Err(edited_copy(x.name)) }
+        }
+    }
+    .Ok(batch)
+}
+
+/// Only the restored skill's row and ignore line. Update known fields in an
+/// existing row so comments and keys added by other tools stay with it.
+fn dot_record(batch: Restore, name: str, mut files: Vec<File>) -> bool needs { disk.Read } fails { std.sys.IoError } {
+    let file = "${batch.top}/agents.lock"
+    let at = current(mut files, file)?
+    let was = files[at].old.clone() ?? ""
+    let table: keys.Place = .Table { at: ["skills"], key: name.clone() }
+    let row = keys.get(batch.lock, table) ?? { return false }
+    want(mut files, "${batch.top}/.agents/.gitignore", name, .Line { line: "/skills/${name}" }, .Some(""))?
+    if files[at].old is .None { return true }
+    if keys.get(was, table) is .None {
+        want(mut files, file, name, table, .Some(row))?
+    } else {
+        for key in ["source", "resolved_commit", "resolved_ref", "resolved_path", "resolved_url", "commit"] {
+            let place: keys.Place = .Toml { at: ["skills", name.clone()], key: key.clone() }
+            want(mut files, file, name, place, keys.get(batch.lock, place))?
+        }
+    }
+    true
+}
+
+/// dotagents expects a directory link on its next install. Never migrate an
+/// existing directory or expose anything else through a new link.
+fn dot_links(r: Run, batch: Restore, reaches: Vec<Reach>, mut edits: Vec<change.Edit>) -> Result<Vec<str>, str> needs { disk.Read } fails { std.sys.IoError } {
+    let links: Vec<str> = []
+    if batch.dot.is_empty() { return .Ok(links) }
+    let shared = "${batch.top}/${SHARED}"
+    for agent in r.all {
+        for rel in agent.project_reads {
+            if rel == SHARED || (disk.Read.resolve("${batch.room}/dotagents/${rel}") ?? "") != "${batch.room}/dotagents/${SHARED}" { continue }
+            let dir = "${batch.top}/${rel}"
+            let target = "${std.text.repeat("../", rel.split("/").len() - 1)}${SHARED}"
+            if links.contains(dir) || (disk.Read.resolve(dir) ?? "") == shared || (disk.firm(dir) == dir && (disk.Read.read_link(dir) ?? "") == target) { continue }
+            if disk.firm(dir) != dir || !change.nothing(dir) { return .Err("dotagents needs a directory link at ${rel}. Move the existing folder or link aside first") }
+            if reaches.any({ reach => !reach.hopes.any({ h => h.agent == agent.key }) }) || disk.items(shared)?.any({ e => !(e.name == ".DS_Store" && e.kind is .File) }) {
+                return .Err("linking ${rel} to ${SHARED} for dotagents would also share other skills. Review the folder and make that link yourself if intended")
+            }
+            edits.push(.Put { at: change.Spot { asked: dir.clone(), real: dir.clone() }, was: .Nothing, what: .Link { target } })
+            links.push(dir)
+        }
+    }
+    .Ok(links)
+}
+
+fn restore(r: Run, id: str, batch: Restore, asked: Asked) -> answer.Answer<answer.Changed>
+    needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let (top, edits, files, rows): (str, Vec<change.Edit>, Vec<File>, Vec<answer.Restore>) = (batch.top.clone(), [], [], [])
+    let a = look(r.who, r.home, top)
+    if a.facts.root != top || restore_inputs(top, r.all, batch.names)? != batch.seen { return because("the repo's skills or records changed while fetching. Preview again", []) }
+    if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
+    let origins = sources.read(a.facts, a.agents, r.state)
+    if barred(origins.unread, r.home) is .Some(no) { return no }
+    let all = batch.skills.clone()
+    all.append_cloned(batch.dot)
+    let reaches = batch.skills.map { x => reach_of(r, a, top, x.name) }
+    let linked = match dot_links(r, batch, reaches, mut edits)? { .Ok(v) => v, .Err(why) => return because(why, []) }
+    let (hopes, left): (Vec<change.Hope>, Vec<answer.Left>) = ([], [])
+    let said = if batch.local.is_empty() { "" } else { "\nSkipped ${spoken(batch.local)}. These entries use local paths. Only Git sources can be restored." }
+    for i in 0..all.len() {
+        let x = all[i]
+        let dot = x.installer is .Dotagents
+        let owner = if dot { "dotagents" } else { "skills" }
+        let (path, staged) = ("${top}/${SHARED}/${x.name}", "${batch.room}/${owner}/${SHARED}/${x.name}")
+        if !change.nothing(path) || disk.firm(path) != path { return in_use(r, path, x.name) }
+        if (disk.Read.resolve(staged) ?? "") != staged || !(disk.Read.stat(staged)?.kind is .Dir) { return because("${owner} did not restore ${x.name} in the shared folder", []) }
+        let skill = source_of(r, top, staged, x.name)?
+        if !skill.no.is_empty() { return answer.refused(.Failed, "Nothing was changed. ${skill.no}") }
+        if !dot && (skill.name != x.name || sources.npx_hash(staged)? != .Some(x.hash.clone())) { return because("${owner} returned different files than the record for ${x.name}", []) }
+        edits.push(.Put { at: change.Spot { asked: path.clone(), real: path.clone() }, was: .Nothing, what: .Folder { from: staged.clone(), holds: skill.holds } })
+        let links = if dot {
+            if !dot_record(batch, x.name, mut files)? { return because("dotagents wrote no record for ${x.name}", []) }
+            linked.clone()
+        } else {
+            let reach = reaches[i]
+            if reach.taken is .Some(at) { return in_use(r, at, x.name) }
+            hopes.append_cloned(reach.hopes)
+            left.append_cloned(reach.left)
+            let paths = linked.clone()
+            for (edit, _) in reach.links {
+                let at = change.path_of(edit)
+                // A single dotagents link may already supply this whole directory.
+                if linked.contains(std.path.parent(at) ?? "") { continue }
+                paths.push(at)
+                edits.push(edit.clone())
+            }
+            paths
+        }
+        let scripts = scripts_of(staged)
+        let trust = doubts_of(a, origins, x.address, !dot && !x.commit.is_empty() || fetch.is_hex(std.text.lower(x.pin)), .Some(scripts.clone()))
+        let source = sources.public(x.address)
+        let alias = if skill.name == x.name { "" } else { " (named ${skill.name} in its header)" }
+        said.push("\n  ${x.name}${alias} from ${source}${if x.commit.is_empty() { "" } else { " at ${short_commit(x.commit)}" }} (${owner})")
+        for link in links { said.push("\n    Link at ${answer.short(r.home, link)}") }
+        if !trust.is_empty() { said.push("\n    ${doubted(trust, source)}") }
+        for line in script_lines(r.home, x.name, source, .Some(scripts.clone()), true) { said.push("\n    ${line}") }
+        rows.push(answer.Restore { name: x.name.clone(), header: skill.name, path, source, installer: x.installer, commit: x.commit.clone(), links, trust, scripts })
+    }
+    let seen = from_here(r, a)
+    let data = answer.Changed { skipped_local: batch.local.clone(), restores: .Some(rows.clone()), ..unchanged(seen, []) }
+    if rows.is_empty() { return answer.done(if batch.local.is_empty() { "All requested skills are here already." } else { "No Git skills need restoring.${said}" }, data) }
+    let trust = rows.any { x => !x.trust.is_empty() }
+    let next = restore_next(asked, trust)
+    if trust && !asked.trust && !r.preview { return because("these skills need --trust before they can be restored.${said}", [next]) }
+    match edits_of(a, files) { .Ok((more, _)) => edits.append_move(more), .Err(why) => return answer.refused(.Failed, why) }
+    // A brand new lock belongs to the change as a file. Undo must never
+    // strip its version out from under another row that someone added later.
+    let lock = "${top}/agents.lock"
+    if !batch.dot.is_empty() && files.any({ f => f.asked == lock && f.old is .None }) {
+        let text = "version = 1\n"
+        for x in batch.dot {
+            let row = keys.get(batch.lock, .Table { at: ["skills"], key: x.name.clone() }) ?? { return because("dotagents did not record ${x.name}", []) }
+            text.push("\n${row}\n")
+        }
+        let from = "${batch.room}/new.lock"
+        disk.Change.stage(from, text, "", 0o644u32)?
+        let holds = std.enc.hex_str(disk.file_hash(text))
+        edits.push(.Put { at: change.Spot { asked: lock.clone(), real: lock.clone() }, was: .Nothing, what: .File { from, holds } })
+    }
+    if outside(r, a, edits, "this repo") is .Some(why) { return because(why, []) }
+    let c = change.new("apply --here", r.home, top, edits, hopes)
+    c.about = rows.map { x => x.name.clone() }
+    c.counted = r.who.map { g => g.key.clone() }
+    let vain = in_vain(a, a, c)
+    if !vain.is_empty() { return because(vain, []) }
+    let was = before(r, seen)
+    if restore_inputs(top, r.all, batch.names)? != batch.seen { return because("the repo's skills or records changed while planning. Preview again", []) }
+    let done = begun(r, id, c)?
+    if !done.ok() { return answer.refused(.Failed, trouble(done, r.home)) }
+    if r.preview { return partly(answer.Answer { next: [next], ..answer.done("Would restore ${plural(rows.len(), "skill")}${if trust { " with --trust" } else { "" }}. Nothing was changed.${said}", data) }, left) }
+    change.keep(r.root, id, .Make)?
+    let now = look(r.who, r.home, r.folder)
+    partly(answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Restored ${plural(rows.len(), "skill")}.${said}", answer.Changed { skipped_local: batch.local.clone(), restores: .Some(rows), ..changed(was, now, []) }) }, left)
+}
