@@ -521,17 +521,14 @@ final class Library {
         let repo: String?
         var args: [String]
 
-        /// The command that does what was read, in the program's own words: only they say whether it takes trust. Nothing when there is nothing to do.
-        func command(after told: Weighed) -> [String]? {
-            guard !told.isRefused else { return nil }
-            // `fix` and `remove` offer no command after their preview. With nothing to do they refuse.
-            return told.next.first { $0.args.first == args.first }?.args ?? (["fix", "remove"].contains(args.first) ? args : nil)
+        /// What can be read in the same way when there is nothing to confirm. What Claude Code does with a plugin has no way back, so it is not done here.
+        func ways(after told: Weighed) -> [Past.Way] {
+            told.confirm != nil ? [] : told.next.filter { ["fix", "update", "own", "remove"].contains($0.args.first) && !$0.args.contains("--scope") }
+                .map { Past.Way(say: $0.say, args: $0.args.filter { $0 != "--preview" }) }
         }
 
-        /// The ways out of a refusal that can be read the same way.
-        func ways(after told: Weighed) -> [Past.Way] {
-            told.isRefused ? told.next.filter { ["fix", "update", "own", "remove"].contains($0.args.first) } : []
-        }
+        /// What the person has to do outside this app.
+        func toDo(after told: Weighed) -> [String] { told.next.filter(\.args.isEmpty).map(\.say) }
     }
     var plan: Plan?
 
@@ -544,7 +541,7 @@ final class Library {
         case .original: ["update", skill.name, "--original"] + here
         case .own: ["own", skill.name] + here
         // With other copies it is about this one.
-        case .remove: twins(of: skill).isEmpty ? ["remove", skill.name] + here : ["remove", skill.id]
+        case .remove: twins(of: skill).isEmpty ? ["remove", skill.name] + here : ["remove", skill.id] + here
         }
         plan = Plan(act: act, skill: skill.id, name: skill.name, repo: repo, args: args)
     }
@@ -553,11 +550,11 @@ final class Library {
         try await program.inRepo(plan.repo).weigh(plan.args)
     }
 
-    /// Runs what the person has read. `allowing` when that named settings that other people get from Git.
-    func confirm(_ plan: Plan, _ args: [String], allowing: Bool) {
+    /// Runs what the person has read, in the words the program gave for it. `allowing` when that named settings that other people get from Git.
+    func confirm(_ plan: Plan, _ args: [String], allowing: Bool, ended: @escaping (Place) -> Void) {
         guard self.plan?.id == plan.id, repo == plan.repo else { return }
         self.plan = nil
-        begin(Press(what: .offered(args, Past.words(args.joined(separator: " "), skills: [plan.name], name).whole), place: .page(plan.skill), isAllowed: allowing))
+        begin(Press(what: .offered(args, Past.words(args.joined(separator: " "), skills: [plan.name], name).whole), place: .page(plan.skill), isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
     }
 
     /// What the first press would do to settings that other people get from Git. It and those behind it wait for the person's answer,

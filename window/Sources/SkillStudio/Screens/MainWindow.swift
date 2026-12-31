@@ -27,7 +27,7 @@ struct MainWindow: View {
         .frame(minWidth: 860, minHeight: 480)
         .sheet(isPresented: $navigation.managing) { RepoSettings(browser: browser) }
         .sheet(item: $library.review) { change in ReviewSwitch(change: change, library: library) }
-        .sheet(item: $library.plan) { plan in ReviewAct(plan: plan, library: library) }
+        .sheet(item: $library.plan) { plan in ReviewAct(plan: plan, browser: browser) }
         .alert("Change settings shared through Git?", isPresented: Binding { library.consent != nil } set: { _ in }) {
             Button("Cancel", role: .cancel) { library.refuse() }
             Button("Change Them") { library.allow() }

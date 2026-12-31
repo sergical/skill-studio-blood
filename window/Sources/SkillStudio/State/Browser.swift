@@ -387,6 +387,13 @@ final class Browser {
         if let target, canPress(want) { library.press(want, at: target.place) }
     }
 
+    /// Runs what the person has read about a skill. When it fails after they went elsewhere, a line says so.
+    func confirm(_ plan: Library.Plan, _ args: [String], allowing: Bool) {
+        library.confirm(plan, args, allowing: allowing) { place in
+            if !self.sees(place), let words = self.library.complaints[place]?.said { self.library.unseen = (place, words) }
+        }
+    }
+
     /// Takes the newest change back.
     func undo() {
         let from = spot

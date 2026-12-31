@@ -32,11 +32,13 @@ struct SkillActs: View {
 /// What a command about a skill would do, in the program's own words, before it runs.
 struct ReviewAct: View {
     let plan: Library.Plan
-    let library: Library
+    let browser: Browser
 
     /// The command that is shown now: the one that was pressed, or a way out that the program offered.
     @State private var shown: Library.Plan?
     @State private var told: Weighed?
+    /// How often it was asked for: the same command can be read again.
+    @State private var round = 0
     @State private var problem: String?
 
     var body: some View {
@@ -49,21 +51,22 @@ struct ReviewAct: View {
                 } else { ProgressView("Checking…").frame(maxWidth: .infinity) }
             }
             if let told {
+                ForEach(plan.toDo(after: told), id: \.self) { Text($0).textSelection(.enabled) }
                 ForEach(plan.ways(after: told), id: \.self) { way in
                     Button(way.say) {
                         var other = plan
                         other.args = way.args
-                        (shown, self.told, problem) = (other, nil, nil)
+                        (shown, self.told, problem, round) = (other, nil, nil, round + 1)
                     }
                 }
             }
             HStack {
                 Spacer()
-                let command = told.flatMap(plan.command)
-                Button(command == nil && told != nil ? "Close" : "Cancel") { library.plan = nil }.keyboardShortcut(.cancelAction)
+                let command = told?.confirm
+                Button(command == nil && told != nil ? "Close" : "Cancel") { browser.library.plan = nil }.keyboardShortcut(.cancelAction)
                 if told == nil || command != nil {
                     Button(verb(command ?? plan.args)) {
-                        if let command { library.confirm(self.plan, command, allowing: told?.isShared == true) }
+                        if let command { browser.confirm(self.plan, command, allowing: told?.isShared == true) }
                     }
                     .disabled(command == nil)
                     .buttonStyle(.borderedProminent)
@@ -72,8 +75,8 @@ struct ReviewAct: View {
         }
         .padding(24)
         .frame(width: 560, height: 440)
-        .task(id: plan.args) {
-            do throws(Trouble) { told = try await library.weigh(plan) } catch { problem = error.words }
+        .task(id: round) {
+            do throws(Trouble) { told = try await browser.library.weigh(plan) } catch { problem = error.words }
         }
     }
 

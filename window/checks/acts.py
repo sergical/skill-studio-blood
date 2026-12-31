@@ -78,7 +78,11 @@ def check(base):
             wait("Updated")
             # The program refuses to write over an edit, and the sheet has its way out.
             use("open", "edited"); wait("Global · ~/.agents/skills/edited"); press("Update…", "Close")
-            press("Close"); wait("Keep as My Own…"); press("Keep as My Own…", "is yours"); press("Keep as My Own"); same("own", "edited")
+            press("Close")
+            # What comes after the preview was not read, so it stays.
+            press("Back to the Original…", "given up"); late = one / ".agents/skills/edited/late.txt"; late.write_text("late\n"); press("Take the Original"); wait("Look at the preview again"); late.unlink()
+            assert files(one) == files(two)
+            press("Keep as My Own…", "is yours"); press("Keep as My Own"); same("own", "edited")
             before = files(one)
             use("open", "byhand"); wait("Global · ~/.agents/skills/byhand", gone="Update…"); press("Remove…", "would take away"); press("Remove"); same("remove", "byhand")
             wait("Removed")

@@ -90,7 +90,7 @@ nonisolated struct Program: Sendable {
     /// The same for a command about one skill. What is refused is an answer too, since it can hold the ways out.
     func weigh(_ args: [String]) async throws(Trouble) -> Weighed {
         let answer: Answer<Change> = try await tell(reading(args + ["--preview"]))
-        return Weighed(said: answer.said, next: answer.next, isShared: answer.isShared, isRefused: answer.end != .done && answer.end != .partial)
+        return Weighed(said: answer.said, next: answer.next, confirm: answer.confirm, isShared: answer.isShared)
     }
 
     /// Takes a change back or makes it again, in the words the program offers for it. Answers as `set` does.

@@ -26,12 +26,14 @@ nonisolated struct Answer<Content: Decodable & Sendable>: Decodable, Sendable {
     var said: String
     var undo: String?
     var next: [Past.Way] = []
+    /// In a preview, the words that do exactly what it told.
+    var confirm: [String]?
     /// Whether it writes settings that other people get from Git. A change then waits for `--allow-shared`.
     var isShared = false
     /// What holds now, at `done` and `partial`. Nothing when a change cannot name all that it changed.
     var content: Content?
 
-    private enum Key: String, CodingKey { case form, command, end, said, undo, next, data, shared = "shared_settings" }
+    private enum Key: String, CodingKey { case form, command, end, said, undo, next, confirm, data, shared = "shared_settings" }
 
     init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
@@ -46,6 +48,7 @@ nonisolated struct Answer<Content: Decodable & Sendable>: Decodable, Sendable {
         said = try fields.decode(String.self, forKey: .said)
         undo = try fields.decodeIfPresent(String.self, forKey: .undo)
         next = try fields.decode([Past.Way].self, forKey: .next)
+        confirm = try fields.decodeIfPresent([String].self, forKey: .confirm)
         isShared = fields.contains(.shared)
         // The field is always there, also as null. Without it this is no answer.
         let isEmpty = try fields.decodeNil(forKey: .data)
@@ -71,9 +74,10 @@ nonisolated struct Reply<Content: Sendable>: Sendable {
 nonisolated struct Weighed: Hashable, Sendable {
     var said: String
     var next: [Past.Way]
+    /// The words that do exactly this, and nothing once it would be something else. Nothing when there is nothing to do, or nothing that can be taken back.
+    var confirm: [String]?
     /// Whether it writes settings that other people get from Git.
     var isShared: Bool
-    var isRefused: Bool
 }
 
 /// What an agent does with a skill.
